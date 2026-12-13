@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Restaurant — Kitchen display</title>
+<style>
+:root {
+    --bg: #030508;
+    --panel: rgba(255, 255, 255, 0.045);
+    --panel-strong: rgba(255, 255, 255, 0.07);
+    --border: rgba(255, 255, 255, 0.1);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --text: rgba(255, 255, 255, 0.95);
+    --text2: rgba(255, 255, 255, 0.62);
+    --text3: rgba(255, 255, 255, 0.42);
+    --accent: #10b981;
+    --accent-bg: rgba(16, 185, 129, 0.13);
+    --warn: #f59e0b;
+    --warn-bg: rgba(245, 158, 11, 0.13);
+    --err: #f43f5e;
+    --err-bg: rgba(244, 63, 94, 0.13);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+    background:
+        radial-gradient(1100px 460px at 60% -12%, rgba(16, 185, 129, 0.07), transparent 60%),
+        var(--bg);
+    color: var(--text);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+}
+.scene { width: 1440px; height: 900px; padding: 22px 26px; display: flex; flex-direction: column; gap: 14px; }
+
+.topbar { display: flex; align-items: center; gap: 14px; }
+.mark { width: 34px; height: 34px; border-radius: 10px; background: var(--accent-bg); border: 1px solid var(--border-strong); display: flex; align-items: center; justify-content: center; color: var(--accent); font-weight: 700; font-size: 15px; }
+.hd { font-size: 16px; font-weight: 650; }
+.hd small { display: block; font-size: 11px; color: var(--text3); font-weight: 500; }
+.spacer { flex: 1; }
+.chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); font-size: 12px; color: var(--text2); white-space: nowrap; }
+.chip b { color: var(--text); }
+
+.allday { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 14px; background: var(--panel); border: 1px solid var(--border); }
+.allday .lbl { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text3); }
+.allday .it { font-size: 13px; font-weight: 650; }
+.allday .it b { color: var(--accent); }
+
+.rail { flex: 1; display: grid; grid-template-columns: 1.25fr 1fr 0.8fr; gap: 14px; min-height: 0; }
+.st { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.st-head { display: flex; align-items: baseline; justify-content: space-between; padding: 2px 4px 8px; border-bottom: 1px solid var(--border); }
+.st-head .t { font-size: 14px; font-weight: 700; }
+.st-head .n { font-size: 12px; color: var(--text3); }
+
+.ticket { background: var(--panel-strong); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.ticket .row { display: flex; align-items: center; gap: 8px; }
+.ticket .num { font-size: 20px; font-weight: 800; letter-spacing: .01em; }
+.ticket .where { font-size: 11.5px; color: var(--text3); }
+.age { margin-left: auto; font-size: 14px; font-weight: 750; padding: 4px 12px; border-radius: 8px; }
+.age--ok { color: var(--accent); background: var(--accent-bg); }
+.age--warn { color: var(--warn); background: var(--warn-bg); }
+.age--err { color: var(--err); background: var(--err-bg); }
+.ticket .item { font-size: 14px; font-weight: 600; line-height: 1.4; }
+.ticket .mod { display: block; font-size: 12px; color: var(--warn); font-weight: 550; }
+.ticket .foot { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.bump { font-size: 11.5px; font-weight: 650; padding: 6px 14px; border-radius: 8px; background: var(--accent-bg); border: 1px solid rgba(16,185,129,.4); color: var(--accent); }
+.noitem { font-size: 11.5px; font-weight: 650; padding: 6px 14px; border-radius: 8px; background: var(--err-bg); border: 1px solid rgba(244,63,94,.4); color: var(--err); }
+.note { margin-left: auto; font-size: 11px; color: var(--text3); }
+.ticket--hero { border-color: rgba(16,185,129,.55); box-shadow: 0 0 0 1px rgba(16,185,129,.25), 0 10px 30px rgba(16,185,129,.08); }
+.ticket--late { border-color: rgba(244,63,94,.5); }
+.synced { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--err); }
+.synced::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--err); }
+</style>
+</head>
+<body>
+<div class="scene">
+    <div class="topbar">
+        <div class="mark">У</div>
+        <div class="hd"><span data-i="h">Раздача — кухня</span><small data-i="h2">Смена до 23:00 · 19:12 · 12 билетов</small></div>
+        <div class="spacer"></div>
+        <span class="chip"><span data-i="t1">время до раздачи: <b>14 мин</b></span></span>
+        <span class="chip"><span data-i="t2">цель: <b>12 мин</b></span></span>
+    </div>
+
+    <div class="allday">
+        <span class="lbl" data-i="ad">всего в очереди</span>
+        <span class="it">лосось <b>×7</b></span>
+        <span class="it">курица <b>×4</b></span>
+        <span class="it">стейк <b>×3</b></span>
+        <span class="it">лазанья <b>×5</b></span>
+        <span class="it" data-i="ad5">том ям <b>×4</b></span>
+    </div>
+
+    <div class="rail">
+        <div class="st">
+            <div class="st-head"><span class="t" data-i="s1">Гриль</span><span class="n">4 билета</span></div>
+            <div class="ticket ticket--hero">
+                <div class="row"><span class="num">№47</span><span class="where" data-i="w47">стол 5 · заказ 19:00</span><span class="age age--warn">12:04</span></div>
+                <div class="item">Стейк рибай<span class="mod">medium well · без лука · соус отдельно</span></div>
+                <div class="item">Картофель по-селянски</div>
+                <div class="foot"><span class="bump" data-i="done">готово</span><span class="note" data-i="n47">подавать с салатом №47</span></div>
+            </div>
+            <div class="ticket ticket--late">
+                <div class="row"><span class="num">№38</span><span class="where" data-i="w38">доставка · 18:50</span><span class="age age--err">21:47</span></div>
+                <div class="item">Лосось на гриле<span class="mod">без масла</span></div>
+                <div class="foot"><span class="bump" data-i="done2">готово</span><span class="note" data-i="n38">курьер ждёт</span></div>
+            </div>
+            <div class="ticket">
+                <div class="row"><span class="num">№51</span><span class="where" data-i="w51">самовывоз · 19:08</span><span class="age age--ok">04:12</span></div>
+                <div class="item">Курица су-вид</div>
+                <div class="foot"><span class="bump" data-i="done3">готово</span></div>
+            </div>
+        </div>
+
+        <div class="st">
+            <div class="st-head"><span class="t" data-i="s2">Холодный цех</span><span class="n">5 билетов</span></div>
+            <div class="ticket">
+                <div class="row"><span class="num">№47</span><span class="where" data-i="w47b">стол 5</span><span class="age age--ok">03:38</span></div>
+                <div class="item">Салат с бурратой<span class="mod">заправка отдельно</span></div>
+                <div class="foot"><span class="bump" data-i="done4">готово</span></div>
+            </div>
+            <div class="ticket">
+                <div class="row"><span class="num">№52</span><span class="where" data-i="w52">доставка · 19:11</span><span class="age age--ok">01:20</span></div>
+                <div class="item">Цезарь с креветками ×2<span class="mod">без сухарей · пармезан крупно</span></div>
+                <div class="foot"><span class="bump" data-i="done5">готово</span></div>
+            </div>
+            <div class="ticket">
+                <div class="row"><span class="num">№46</span><span class="where" data-i="w46">стол 11</span><span class="age age--warn">09:55</span></div>
+                <div class="item">Тартар из лосося</div>
+                <div class="foot">
+                    <span class="noitem" data-i="no">нет позиции</span>
+                    <span class="synced" data-i="no2">лосось ушёл с витрины · 1 с</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="st">
+            <div class="st-head"><span class="t" data-i="s3">Бар</span><span class="n">3 билета</span></div>
+            <div class="ticket">
+                <div class="row"><span class="num">№47</span><span class="where" data-i="w47c">стол 5</span><span class="age age--ok">02:10</span></div>
+                <div class="item">Лимонад мятный ×2</div>
+                <div class="foot"><span class="bump" data-i="done6">готово</span></div>
+            </div>
+            <div class="ticket">
+                <div class="row"><span class="num">№53</span><span class="where" data-i="w53">стол 7 · 19:10</span><span class="age age--ok">01:44</span></div>
+                <div class="item">Раф ванильный ×2<span class="mod">один — без сиропа</span></div>
+                <div class="foot"><span class="bump" data-i="done7">готово</span></div>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+const EN = {
+    h: 'Expo — kitchen', h2: 'Shift till 23:00 · 19:12 · 12 tickets',
+    t1: 'time to pass: <b>14 min</b>', t2: 'target: <b>12 min</b>',
+    ad: 'all day', ad5: 'tom yum <b>×4</b>',
+    s1: 'Grill', s2: 'Cold station', s3: 'Bar',
+    w47: 'table 5 · order 19:00', w38: 'delivery · 18:50', w51: 'pickup · 19:08',
+    w47b: 'table 5', w52: 'delivery · 19:11', w46: 'table 11', w47c: 'table 5', w53: 'table 7 · 19:10',
+    done: 'done', done2: 'done', done3: 'done', done4: 'done', done5: 'done', done6: 'done', done7: 'done',
+    n47: 'serve with salad №47', n38: 'courier waiting',
+    no: 'item out', no2: 'salmon off storefront · 1 s',
+};
+const lang = new URLSearchParams(location.search).get('lang');
+if (lang === 'en') {
+    document.documentElement.lang = 'en';
+    for (const el of document.querySelectorAll('[data-i]')) {
+        const k = el.getAttribute('data-i');
+        if (EN[k] !== undefined) el.innerHTML = EN[k];
+    }
+}
+</script>
+</body>
+</html>

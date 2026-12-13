@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Restaurant — Waiter floor</title>
+<style>
+:root {
+    --bg: #030508;
+    --panel: rgba(255, 255, 255, 0.045);
+    --panel-strong: rgba(255, 255, 255, 0.07);
+    --border: rgba(255, 255, 255, 0.1);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --text: rgba(255, 255, 255, 0.95);
+    --text2: rgba(255, 255, 255, 0.62);
+    --text3: rgba(255, 255, 255, 0.42);
+    --accent: #10b981;
+    --accent-bg: rgba(16, 185, 129, 0.13);
+    --warn: #f59e0b;
+    --warn-bg: rgba(245, 158, 11, 0.13);
+    --err: #f43f5e;
+    --err-bg: rgba(244, 63, 94, 0.13);
+    --blue: #99a6f9;
+    --blue-bg: rgba(153, 166, 249, 0.13);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+    background:
+        radial-gradient(1000px 460px at 80% -10%, rgba(153, 166, 249, 0.07), transparent 60%),
+        radial-gradient(900px 420px at 10% 110%, rgba(16, 185, 129, 0.06), transparent 60%),
+        var(--bg);
+    color: var(--text);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+}
+.scene { width: 1440px; height: 900px; padding: 22px 26px; display: flex; flex-direction: column; gap: 14px; }
+.topbar { display: flex; align-items: center; gap: 14px; }
+.mark { width: 34px; height: 34px; border-radius: 10px; background: var(--accent-bg); border: 1px solid var(--border-strong); display: flex; align-items: center; justify-content: center; color: var(--accent); font-weight: 700; font-size: 15px; }
+.hd { font-size: 16px; font-weight: 650; }
+.hd small { display: block; font-size: 11px; color: var(--text3); font-weight: 500; }
+.spacer { flex: 1; }
+.chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); font-size: 12px; color: var(--text2); }
+.chip b { color: var(--text); }
+.chip--blue { border-color: rgba(153,166,249,.35); background: var(--blue-bg); color: var(--blue); }
+
+.wrap { flex: 1; display: grid; grid-template-columns: 1fr 320px; gap: 14px; min-height: 0; }
+.floor { position: relative; background: var(--panel); border: 1px solid var(--border); border-radius: 18px; padding: 22px; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(3, 1fr); gap: 18px; }
+.tbl { border: 1.5px solid var(--border-strong); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; justify-content: space-between; background: rgba(255,255,255,.02); }
+.tbl .n { font-size: 15px; font-weight: 700; }
+.tbl .w { font-size: 11px; color: var(--text3); }
+.tbl .st { font-size: 12px; font-weight: 600; }
+.tbl .sub { font-size: 11px; color: var(--text3); }
+.tbl--ok { border-color: rgba(16,185,129,.45); }
+.tbl--ok .st { color: var(--accent); }
+.tbl--warn { border-color: rgba(245,158,11,.5); }
+.tbl--warn .st { color: var(--warn); }
+.tbl--err { border-color: rgba(244,63,94,.55); }
+.tbl--err .st { color: var(--err); }
+.tbl--free { opacity: .45; }
+.tbl--qr { border-style: dashed; }
+.tag { align-self: flex-start; font-size: 10px; padding: 2px 7px; border-radius: 5px; background: var(--blue-bg); color: var(--blue); font-weight: 650; }
+
+.side { display: flex; flex-direction: column; gap: 12px; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 14px; }
+.panel h3 { font-size: 12px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--text3); margin-bottom: 10px; }
+.wrow { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.wrow:last-child { border-bottom: 0; }
+.ava { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+.a-anna { background: var(--accent-bg); color: var(--accent); }
+.a-timur { background: var(--blue-bg); color: var(--blue); }
+.a-maria { background: var(--warn-bg); color: var(--warn); }
+.wrow .nm { font-size: 13px; font-weight: 650; }
+.wrow .tbls { font-size: 11px; color: var(--text3); }
+.wrow .rt { margin-left: auto; font-size: 11.5px; color: var(--warn); font-weight: 650; }
+.btn { display: block; text-align: center; padding: 8px 10px; border-radius: 10px; font-size: 12.5px; font-weight: 650; }
+.btn--accent { background: var(--accent-bg); border: 1px solid rgba(16,185,129,.4); color: var(--accent); }
+.qr-card { border: 1px dashed var(--border-strong); border-radius: 16px; padding: 14px; font-size: 12.5px; color: var(--text2); line-height: 1.5; }
+.qr-card b { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="scene">
+    <div class="topbar">
+        <div class="mark">У</div>
+        <div class="hd"><span data-i="h">Зал — экран официанта</span><small data-i="h2">12 столов · смена до 23:00 · 19:12</small></div>
+        <div class="spacer"></div>
+        <span class="chip"><span data-i="t1">гостей: <b>28</b></span></span>
+        <span class="chip chip--blue" data-i="t2">Мария → Анна: подмена с 19:00</span>
+    </div>
+
+    <div class="wrap">
+        <div class="floor">
+            <div class="tbl tbl--ok"><span class="n">Стол 1</span><span class="w">Анна</span><span class="st" data-i="s1">ужин подан</span></div>
+            <div class="tbl tbl--err"><span class="n">Стол 2</span><span class="w">Анна</span><span class="st" data-i="s2">просят счёт · 8 мин</span></div>
+            <div class="tbl tbl--ok"><span class="n">Стол 3</span><span class="w">Анна</span><span class="st" data-i="s3">десерты на подходе</span></div>
+            <div class="tbl tbl--free"><span class="n">Стол 4</span><span class="w">—</span><span class="st" data-i="s4">свободен</span></div>
+            <div class="tbl tbl--ok" style="border-width:2px"><span class="n">Стол 5 · №47</span><span class="w">Анна</span><span class="st" data-i="s5">горячее ~4 мин</span><span class="sub" data-i="s5b">стейк на гриле</span></div>
+            <div class="tbl tbl--warn"><span class="n">Стол 6</span><span class="w">Тимур</span><span class="st" data-i="s6">ждут меню · 6 мин</span></div>
+            <div class="tbl tbl--ok tbl--qr"><span class="n">Стол 7</span><span class="w" data-i="s7w">заказ по QR</span><span class="st" data-i="s7">№53 принят без официанта</span></div>
+            <div class="tbl tbl--free"><span class="n">Стол 8</span><span class="w">—</span><span class="st" data-i="s8">свободен</span></div>
+            <div class="tbl tbl--warn"><span class="n">Стол 9</span><span class="w">Тимур</span><span class="st" data-i="s9">долго нет горячего</span></div>
+            <div class="tbl tbl--ok"><span class="n">Стол 10</span><span class="w">Мария</span><span class="st" data-i="s10">аперитивы</span></div>
+            <div class="tbl tbl--ok tbl--qr"><span class="n">Стол 11</span><span class="w" data-i="s11w">заказ по QR</span><span class="st" data-i="s11">№46 · тартар</span></div>
+            <div class="tbl tbl--free"><span class="n">Стол 12</span><span class="w">—</span><span class="st" data-i="s12">свободен</span></div>
+        </div>
+
+        <div class="side">
+            <div class="panel">
+                <h3 data-i="p1">Официанты на смене</h3>
+                <div class="wrow"><span class="ava a-anna">А</span><div><div class="nm" data-i="w1">Анна — столы 1–5</div><div class="tbls" data-i="w1s">4 активных · подмена до 21:00</div></div><span class="rt">4.9★</span></div>
+                <div class="wrow"><span class="ava a-timur">Т</span><div><div class="nm" data-i="w2">Тимур — столы 6–9</div><div class="tbls" data-i="w2s">3 активных</div></div><span class="rt">4.7★</span></div>
+                <div class="wrow"><span class="ava a-maria">М</span><div><div class="nm" data-i="w3">Мария — столы 10–12</div><div class="tbls" data-i="w3s">подменяет Анну</div></div><span class="rt">4.4★</span></div>
+                <div style="margin-top:10px"><span class="btn btn--accent" data-i="p1b">Передать стол — 1 тап</span></div>
+            </div>
+            <div class="qr-card" data-i="qr">
+                <b>Заказ со стола:</b> гость сканирует QR и дозаказывает без официанта — позиции уходят прямо на станции, а заказ считается в статистику стола.
+            </div>
+            <div class="qr-card" data-i="qr2">
+                <b>Счёт и чаевые:</b> гость платит по QR со стола — официант не носит терминал, стол освобождается быстрее.
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+const EN = {
+    h: 'Hall — waiter screen', h2: '12 tables · shift till 23:00 · 19:12',
+    t1: 'guests: <b>28</b>', t2: 'Maria → Anna: cover since 19:00',
+    s1: 'dinner served', s2: 'asks for bill · 8 min', s3: 'desserts on the way', s4: 'free',
+    s5: 'hot dishes ~4 min', s5b: 'steak on grill', s6: 'waiting for menu · 6 min',
+    s7w: 'QR order', s7: '№53 taken w/o waiter', s8: 'free', s9: 'hot dishes delayed',
+    s10: 'aperitifs', s11w: 'QR order', s11: '№46 · tartare', s12: 'free',
+    p1: 'Waiters on shift',
+    w1: 'Anna — tables 1–5', w1s: '4 active · covered till 21:00',
+    w2: 'Timur — tables 6–9', w2s: '3 active',
+    w3: 'Maria — tables 10–12', w3s: 'covering Anna',
+    p1b: 'Hand over a table — 1 tap',
+    qr: '<b>Order from the table:</b> guest scans QR and re-orders without a waiter — items go straight to stations and count toward the table stats.',
+    qr2: '<b>Bill & tips:</b> guest pays via QR — no terminal trips, the table frees up sooner.',
+};
+const lang = new URLSearchParams(location.search).get('lang');
+if (lang === 'en') {
+    document.documentElement.lang = 'en';
+    for (const el of document.querySelectorAll('[data-i]')) {
+        const k = el.getAttribute('data-i');
+        if (EN[k] !== undefined) el.innerHTML = EN[k];
+    }
+}
+</script>
+</body>
+</html>

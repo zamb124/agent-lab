@@ -1207,6 +1207,13 @@ export class LandingHeader extends PlatformElement {
                                 false,
                             )}
                             ${this._renderProductNavCard(
+                                '/products/restaurant',
+                                '/static/core/assets/service_logos/shop_logo.svg',
+                                h('product_restaurant_title'),
+                                h('product_restaurant_desc'),
+                                false,
+                            )}
+                            ${this._renderProductNavCard(
                                 '/products/geo',
                                 '/static/core/assets/service_logos/geo_logo.svg',
                                 h('product_geo_title'),
@@ -1345,6 +1352,13 @@ export class LandingHeader extends PlatformElement {
                                 '/static/core/assets/service_logos/shop_logo.svg',
                                 h('product_shop_title'),
                                 h('product_shop_desc'),
+                                true,
+                            )}
+                            ${this._renderProductNavCard(
+                                '/products/restaurant',
+                                '/static/core/assets/service_logos/shop_logo.svg',
+                                h('product_restaurant_title'),
+                                h('product_restaurant_desc'),
                                 true,
                             )}
                             ${this._renderProductNavCard(

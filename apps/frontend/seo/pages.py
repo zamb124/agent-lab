@@ -92,6 +92,10 @@ PUBLIC_PAGES: tuple[PublicPage, ...] = (
         "products/shop", "product", "0.90", "weekly", True,
         ("software_app", "breadcrumb"), route_key="product-shop",
     ),
+    PublicPage(
+        "products/restaurant", "product", "0.90", "weekly", True,
+        ("software_app", "breadcrumb"), route_key="product-restaurant",
+    ),
     PublicPage("policy", "legal", "0.30", "monthly", False, (), route_key="policy"),
     PublicPage("terms", "legal", "0.30", "monthly", False, (), route_key="terms"),
     PublicPage("cookies", "legal", "0.30", "monthly", False, (), route_key="cookies"),
@@ -138,6 +142,7 @@ class ProductKey(StrEnum):
     GEO = "geo"
     WIKI = "wiki"
     SHOP = "shop"
+    RESTAURANT = "restaurant"
     WORKTRACKER = "worktracker"
     STOCK = "stock"
 

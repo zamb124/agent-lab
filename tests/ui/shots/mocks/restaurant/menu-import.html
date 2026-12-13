@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Restaurant — menu import from photo</title>
+<style>
+:root {
+    --bg: #030508;
+    --panel: rgba(255, 255, 255, 0.05);
+    --border: rgba(255, 255, 255, 0.12);
+    --text: rgba(255, 255, 255, 0.95);
+    --text2: rgba(255, 255, 255, 0.62);
+    --text3: rgba(255, 255, 255, 0.45);
+    --accent: #10b981;
+    --accent-bg: rgba(16, 185, 129, 0.14);
+    --warn: #f59e0b;
+    --err: #f43f5e;
+    --blue: #99a6f9;
+    --paper: #efe9dc;
+    --ink: #3a3428;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+    background:
+        radial-gradient(1100px 500px at 50% -10%, rgba(16, 185, 129, 0.08), transparent 60%),
+        radial-gradient(700px 400px at 95% 100%, rgba(153, 166, 249, 0.06), transparent 60%),
+        var(--bg);
+    color: var(--text);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    overflow: hidden;
+}
+.scene { width: 1440px; height: 900px; padding: 22px 30px; display: flex; flex-direction: column; gap: 14px; }
+.topbar { display: flex; align-items: center; gap: 14px; }
+.mark { width: 34px; height: 34px; border-radius: 10px; background: var(--accent-bg); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; color: var(--accent); font-weight: 700; font-size: 15px; }
+.hd { font-size: 16px; font-weight: 650; }
+.hd small { display: block; font-size: 11px; color: var(--text3); font-weight: 500; }
+.spacer { flex: 1; }
+.chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); font-size: 12px; color: var(--text2); }
+.chip b { color: var(--accent); }
+
+.flow { flex: 1; display: flex; gap: 16px; align-items: stretch; }
+.stage { flex: 1; display: flex; flex-direction: column; border: 1px solid var(--border); background: var(--panel); border-radius: 16px; padding: 16px 18px; min-width: 0; }
+.stage-h { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.stage-h .ic { width: 30px; height: 30px; border-radius: 9px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.stage-h .ic svg { width: 17px; height: 17px; }
+.stage-t { font-size: 14.5px; font-weight: 700; line-height: 1.25; }
+.stage-s { font-size: 11px; color: var(--text3); margin-top: 2px; }
+.stage-body { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; }
+.join { flex: 0 0 40px; display: flex; align-items: center; justify-content: center; color: var(--text3); }
+.join svg { width: 34px; height: 30px; }
+
+/* --- фото бумажного меню --- */
+.photo { position: relative; width: 330px; padding: 14px; border-radius: 14px; background: rgba(255,255,255,.04); border: 1px solid var(--border); transform: rotate(-2deg); }
+.paper { background: var(--paper); color: var(--ink); border-radius: 8px; padding: 18px 16px 14px; box-shadow: 0 14px 40px rgba(0,0,0,.55); font-family: 'Segoe Script', 'Caveat', cursive, serif; }
+.paper h4 { font-family: inherit; text-align: center; font-size: 15px; letter-spacing: .18em; margin-bottom: 10px; font-weight: 700; }
+.paper .sec { font-size: 11px; font-weight: 700; letter-spacing: .1em; margin: 8px 0 4px; opacity: .8; }
+.paper .row { display: flex; justify-content: space-between; font-size: 11px; line-height: 1.9; }
+.paper .row i { font-style: normal; opacity: .75; }
+.paper .row.spot { background: rgba(16,185,129,.22); border-radius: 3px; margin: 0 -6px; padding: 0 6px; }
+.cam-corner { position: absolute; width: 26px; height: 26px; border: 2.5px solid var(--accent); }
+.c1 { top: 6px; left: 6px; border-right: 0; border-bottom: 0; border-radius: 6px 0 0 0; }
+.c2 { top: 6px; right: 6px; border-left: 0; border-bottom: 0; border-radius: 0 6px 0 0; }
+.c3 { bottom: 6px; left: 6px; border-right: 0; border-top: 0; border-radius: 0 0 0 6px; }
+.c4 { bottom: 6px; right: 6px; border-left: 0; border-top: 0; border-radius: 0 0 6px 0; }
+.shot-btn { position: absolute; left: 50%; bottom: -14px; transform: translateX(-50%); width: 40px; height: 40px; border-radius: 50%; background: var(--bg); border: 3px solid var(--accent); }
+.shot-btn::after { content: ''; position: absolute; inset: 7px; border-radius: 50%; background: var(--accent); }
+.formats { display: flex; gap: 8px; justify-content: center; margin-top: 20px; }
+.fmt { font-size: 10.5px; color: var(--text2); border: 1px solid var(--border); border-radius: 6px; padding: 3px 9px; background: rgba(255,255,255,.04); }
+
+/* --- AI раскладка --- */
+.ai-list { width: 100%; display: flex; flex-direction: column; gap: 7px; }
+.ai-row { display: flex; align-items: center; gap: 9px; padding: 7px 12px; border-radius: 10px; background: rgba(255,255,255,.045); border: 1px solid var(--border); font-size: 12px; }
+.ai-row .nm { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ai-row .pr { color: var(--text2); font-weight: 650; }
+.ai-row .sec-tag { font-size: 9.5px; color: var(--blue); background: var(--blue-bg); border-radius: 5px; padding: 2px 7px; }
+.ai-row.ok::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+.ai-row.check { border-color: rgba(245,158,11,.5); background: rgba(245,158,11,.07); }
+.ai-row.check::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex-shrink: 0; }
+.ai-row.check .nm { color: var(--warn); }
+.ai-stats { display: flex; gap: 8px; margin-top: 12px; justify-content: center; flex-wrap: wrap; }
+.ai-chip { font-size: 10.5px; font-weight: 650; padding: 4px 11px; border-radius: 999px; border: 1px solid rgba(16,185,129,.45); color: var(--accent); background: var(--accent-bg); }
+.ai-chip.warn { border-color: rgba(245,158,11,.5); color: var(--warn); background: rgba(245,158,11,.09); }
+
+/* --- витрина --- */
+.store { width: 100%; max-width: 400px; border-radius: 16px; border: 1px solid var(--border); background: #070b10; overflow: hidden; }
+.store-h { display: flex; align-items: center; gap: 9px; padding: 11px 14px; border-bottom: 1px solid var(--border); }
+.store-h .logo { width: 26px; height: 26px; border-radius: 8px; background: linear-gradient(135deg, var(--accent), #0d9488); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; color: #04110b; }
+.store-h .t { font-size: 12.5px; font-weight: 700; }
+.store-h .s { font-size: 10px; color: var(--text3); }
+.store-h .qr { margin-left: auto; font-size: 10px; color: var(--accent); border: 1px dashed rgba(16,185,129,.5); border-radius: 6px; padding: 3px 8px; }
+.dish-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; padding: 12px 14px; }
+.dish { border: 1px solid var(--border); border-radius: 11px; overflow: hidden; background: rgba(255,255,255,.03); }
+.dish .pic { height: 44px; background: linear-gradient(135deg, rgba(16,185,129,.25), rgba(153,166,249,.15)); display: flex; align-items: center; justify-content: center; font-size: 17px; }
+.dish .n { font-size: 10.5px; font-weight: 650; padding: 7px 9px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dish .p { font-size: 10px; color: var(--accent); font-weight: 700; padding: 0 9px 8px; }
+.store-f { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); font-size: 10.5px; color: var(--text2); }
+.store-f b { color: var(--accent); }
+
+.path { display: flex; align-items: center; justify-content: center; gap: 0; padding: 12px 6px 2px; }
+.pstep { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text2); }
+.pstep .ic { width: 24px; height: 24px; border-radius: 8px; display: flex; align-items: center; justify-content: center; }
+.pstep .ic svg { width: 13px; height: 13px; }
+.pstep b { color: var(--text); font-weight: 650; }
+.pline { flex: 0 0 60px; height: 0; border-top: 2px dashed var(--border); margin: 0 12px; }
+</style>
+</head>
+<body>
+<div class="scene">
+    <div class="topbar">
+        <div class="mark">У</div>
+        <div class="hd"><span data-i="h">Внедрение за вечер — меню из фото</span><small data-i="h2">сняли доску у входа → AI разложил → витрина живая</small></div>
+        <div class="spacer"></div>
+        <span class="chip"><span data-i="t1">без клавиатуры и сервера в подсобке</span></span>
+    </div>
+
+    <div class="flow">
+        <!-- СТАДИЯ: фото -->
+        <div class="stage">
+            <div class="stage-h">
+                <span class="ic" style="background:rgba(153,166,249,.14);color:var(--blue)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="5.5" width="15" height="11" rx="2.5"/><circle cx="10" cy="11" r="3.4"/><path d="M7 5.5 8.2 3.5h3.6L13 5.5"/></svg></span>
+                <div><div class="stage-t" data-i="a_t">Сфотографируйте меню</div><div class="stage-s" data-i="a_s">доска у входа, PDF, Excel — что есть</div></div>
+            </div>
+            <div class="stage-body">
+                <div style="display:flex;flex-direction:column;align-items:center;">
+                    <div class="photo">
+                        <span class="cam-corner c1"></span><span class="cam-corner c2"></span><span class="cam-corner c3"></span><span class="cam-corner c4"></span>
+                        <div class="paper">
+                            <h4 data-i="m_title">МЕНЮ · ТРАКТИР</h4>
+                            <div class="sec" data-i="m_s1">— ГОРЯЧЕЕ —</div>
+                            <div class="row spot"><span>Том-ям с креветками</span><i>520</i></div>
+                            <div class="row"><span>Стейк из судака</span><i>690</i></div>
+                            <div class="row"><span>Паста карбонара</span><i>450</i></div>
+                            <div class="sec" data-i="m_s2">— ЗАВТРАКИ —</div>
+                            <div class="row"><span>Сырники со сметаной</span><i>380</i></div>
+                            <div class="row"><span>Каша с ягодами</span><i>290</i></div>
+                            <div class="sec" data-i="m_s3">— ДЕСЕРТЫ —</div>
+                            <div class="row"><span>Тарт с лимоном</span><i>320</i></div>
+                        </div>
+                        <span class="shot-btn"></span>
+                    </div>
+                    <div class="formats"><span class="fmt">JPEG / HEIC</span><span class="fmt">PDF</span><span class="fmt">XLSX</span><span class="fmt" data-i="fmt_h">фото доски</span></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="join"><svg viewBox="0 0 34 30" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 15 H27 M20 7 L28 15 L20 23"/></svg></div>
+
+        <!-- СТАДИЯ: AI разложил -->
+        <div class="stage">
+            <div class="stage-h">
+                <span class="ic" style="background:var(--accent-bg);color:var(--accent)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M10 2.5 11.8 7.2 16.5 9 11.8 10.8 10 15.5 8.2 10.8 3.5 9 8.2 7.2Z"/><path d="M15.5 13.5l.9 2.2 2.1.9-2.1.9-.9 2.2-.9-2.2-2.1-.9 2.1-.9z"/></svg></span>
+                <div><div class="stage-t" data-i="b_t">AI разложил по разделам</div><div class="stage-s" data-i="b_s">названия, цены, модификаторы — человек только проверяет</div></div>
+            </div>
+            <div class="stage-body">
+                <div style="width:100%;">
+                    <div class="ai-list">
+                        <div class="ai-row ok"><span class="nm">Том-ям с креветками</span><span class="sec-tag" data-i="sg1">горячее</span><span class="pr">520 ₽</span></div>
+                        <div class="ai-row ok"><span class="nm">Стейк из судака</span><span class="sec-tag" data-i="sg1b">горячее</span><span class="pr">690 ₽</span></div>
+                        <div class="ai-row ok"><span class="nm">Паста карбонара</span><span class="sec-tag" data-i="sg1c">горячее</span><span class="pr">450 ₽</span></div>
+                        <div class="ai-row ok"><span class="nm">Сырники со сметаной</span><span class="sec-tag" data-i="sg2">завтраки</span><span class="pr">380 ₽</span></div>
+                        <div class="ai-row ok"><span class="nm">Каша с ягодами</span><span class="sec-tag" data-i="sg2b">завтраки</span><span class="pr">290 ₽</span></div>
+                        <div class="ai-row ok"><span class="nm">Тарт с лимоном</span><span class="sec-tag" data-i="sg3">десерты</span><span class="pr">320 ₽</span></div>
+                        <div class="ai-row check"><span class="nm" data-i="chk1">«судак том-ям?» — проверьте</span><span class="pr" data-i="chk1p">—</span></div>
+                        <div class="ai-row check"><span class="nm" data-i="chk2">«шафран 0,3 л» — цена не найдена</span><span class="pr" data-i="chk2p">?</span></div>
+                    </div>
+                    <div class="ai-stats">
+                        <span class="ai-chip" data-i="st1">24 позиции · 6 разделов</span>
+                        <span class="ai-chip warn" data-i="st2">2 просят проверки</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="join"><svg viewBox="0 0 34 30" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 15 H27 M20 7 L28 15 L20 23"/></svg></div>
+
+        <!-- СТАДИЯ: витрина -->
+        <div class="stage" style="border-color:rgba(16,185,129,.35)">
+            <div class="stage-h">
+                <span class="ic" style="background:var(--accent-bg);color:var(--accent)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="6.5" height="6.5" rx="1.6"/><rect x="10.5" y="3" width="6.5" height="6.5" rx="1.6"/><rect x="3" y="10.5" width="6.5" height="6.5" rx="1.6"/><rect x="10.5" y="10.5" width="6.5" height="6.5" rx="1.6"/></svg></span>
+                <div><div class="stage-t" data-i="c_t">Витрина живая — в тот же вечер</div><div class="stage-s" data-i="c_s">QR на столе и ссылка в соцсетях ведут сюда</div></div>
+            </div>
+            <div class="stage-body">
+                <div class="store">
+                    <div class="store-h"><span class="logo">Т</span><div><div class="t" data-i="v_t">Трактир «У Моря»</div><div class="s" data-i="v_s">меню · доставка по зоне</div></div><span class="qr">QR</span></div>
+                    <div class="dish-grid">
+                        <div class="dish"><div class="pic">🍜</div><div class="n">Том-ям с креветками</div><div class="p">520 ₽</div></div>
+                        <div class="dish"><div class="pic">🥩</div><div class="n">Стейк из судака</div><div class="p">690 ₽</div></div>
+                        <div class="dish"><div class="pic">🍝</div><div class="n">Паста карбонара</div><div class="p">450 ₽</div></div>
+                        <div class="dish"><div class="pic">🥞</div><div class="n">Сырники со сметаной</div><div class="p">380 ₽</div></div>
+                    </div>
+                    <div class="store-f"><span data-i="v_f">опубликовано · <b>0 ₽ комиссии</b> · гость ваш</span></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="path">
+        <span class="pstep"><span class="ic" style="background:rgba(153,166,249,.14);color:var(--blue)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="6" width="14" height="10" rx="2"/><circle cx="10" cy="11" r="3"/></svg></span><b data-i="p1">фото</b></span>
+        <span class="pline"></span>
+        <span class="pstep"><span class="ic" style="background:var(--accent-bg);color:var(--accent)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 3l1.6 4.2L16 9l-4.4 1.8L10 15l-1.6-4.2L4 9l4.4-1.8z"/></svg></span><b data-i="p2">проверка пары позиций</b></span>
+        <span class="pline"></span>
+        <span class="pstep"><span class="ic" style="background:var(--accent-bg);color:var(--accent)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 17V7l6-3.5L16 7v10"/><path d="M7.5 17v-5h5v5"/></svg></span><b data-i="p3">витрина в работе</b></span>
+        <span class="pline"></span>
+        <span class="pstep" style="color:var(--text3)" data-i="p4">вечер — не спринт</span>
+    </div>
+</div>
+<script>
+const EN = {
+    h: 'Live in one evening — menu from a photo', h2: 'shot the entrance board → AI laid it out → storefront live',
+    t1: 'no keyboard, no server in the back room',
+    a_t: 'Photograph the menu', a_s: 'entrance board, PDF, Excel — whatever you have',
+    m_title: 'MENU · TRAKTIR', m_s1: '— MAINS —', m_s2: '— BREAKFAST —', m_s3: '— DESSERTS —',
+    fmt_h: 'board photo',
+    b_t: 'AI laid it out by sections', b_s: 'names, prices, modifiers — a human just double-checks',
+    sg1: 'mains', sg1b: 'mains', sg1c: 'mains', sg2: 'breakfast', sg2b: 'breakfast', sg3: 'desserts',
+    chk1: '"zander tom-yum?" — please check', chk1p: '—',
+    chk2: '"saffron 0.3l" — price not found', chk2p: '?',
+    st1: '24 items · 6 sections', st2: '2 need a check',
+    c_t: 'Storefront live — same evening', c_s: 'the table QR and social link lead here',
+    v_t: 'Traktir "U Morya"', v_s: 'menu · zone delivery',
+    v_f: 'published · <b>0 ₽ commission</b> · the guest is yours',
+    p1: 'photo', p2: 'check a couple of items', p3: 'storefront at work', p4: 'an evening — not a sprint',
+};
+const lang = new URLSearchParams(location.search).get('lang');
+if (lang === 'en') {
+    document.documentElement.lang = 'en';
+    for (const el of document.querySelectorAll('[data-i]')) {
+        const k = el.getAttribute('data-i');
+        if (EN[k] !== undefined) el.innerHTML = EN[k];
+    }
+}
+</script>
+</body>
+</html>

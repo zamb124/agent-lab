@@ -28,6 +28,8 @@
     "product_wiki_desc": "Team knowledge base",
     "product_shop_title": "Shop",
     "product_shop_desc": "Storefront and online orders",
+    "product_restaurant_title": "Digital Restaurant",
+    "product_restaurant_desc": "Floor, kitchen and delivery on one screen",
     "product_geo_title": "Geo",
     "product_geo_desc": "Routing and delivery zones",
     "product_worktracker_title": "Tasks",
@@ -353,6 +355,7 @@
     "select_headcount_placeholder": "Company size *",
     "product_wiki": "Wiki",
     "product_shop": "Shop",
+    "product_restaurant": "Digital Restaurant",
     "product_geo": "Geo",
     "product_worktracker": "Tasks & processes",
     "product_stock": "Warehouse management"

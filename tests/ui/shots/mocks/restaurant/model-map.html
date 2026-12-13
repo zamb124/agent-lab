@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Restaurant — Digital twin map</title>
+<style>
+:root {
+    --bg: #030508;
+    --panel: rgba(255, 255, 255, 0.05);
+    --border: rgba(255, 255, 255, 0.12);
+    --text: rgba(255, 255, 255, 0.95);
+    --text2: rgba(255, 255, 255, 0.62);
+    --text3: rgba(255, 255, 255, 0.45);
+    --accent: #10b981;
+    --accent-bg: rgba(16, 185, 129, 0.14);
+    --warn: #f59e0b;
+    --err: #f43f5e;
+    --err-bg: rgba(244, 63, 94, 0.12);
+    --blue: #99a6f9;
+    --blue-bg: rgba(153, 166, 249, 0.13);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+    background:
+        radial-gradient(1100px 500px at 50% -10%, rgba(16, 185, 129, 0.08), transparent 60%),
+        radial-gradient(700px 400px at 95% 100%, rgba(153, 166, 249, 0.06), transparent 60%),
+        var(--bg);
+    color: var(--text);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    overflow: hidden;
+}
+.scene { width: 1440px; height: 900px; padding: 22px 30px; display: flex; flex-direction: column; gap: 14px; }
+.topbar { display: flex; align-items: center; gap: 14px; }
+.mark { width: 34px; height: 34px; border-radius: 10px; background: var(--accent-bg); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; color: var(--accent); font-weight: 700; font-size: 15px; }
+.hd { font-size: 16px; font-weight: 650; }
+.hd small { display: block; font-size: 11px; color: var(--text3); font-weight: 500; }
+.spacer { flex: 1; }
+.chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); font-size: 12px; color: var(--text2); }
+.chip b { color: var(--accent); }
+
+.stage { flex: 1; display: flex; gap: 18px; align-items: stretch; border: 1px solid var(--border); background: var(--panel); border-radius: 16px; padding: 14px 18px; }
+.stage-body { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+.stage--2 { border-color: rgba(244, 63, 94, 0.3); }
+.stage--3 { border-color: rgba(16, 185, 129, 0.32); }
+.stage-label { width: 148px; flex-shrink: 0; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+.stage-num { font-size: 10.5px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--text3); }
+.stage--2 .stage-num { color: var(--err); }
+.stage--3 .stage-num { color: var(--accent); }
+.stage-t { font-size: 15px; font-weight: 700; line-height: 1.3; }
+.stage-s { font-size: 11px; color: var(--text3); line-height: 1.45; }
+
+.chain { flex: 1; display: flex; align-items: center; }
+.cnode { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.pill { position: relative; background: rgba(255,255,255,.06); border: 1.5px solid var(--border); border-radius: 12px; padding: 9px 14px; text-align: center; min-width: 128px; }
+.pill .t { font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap; }
+.pill .t i { width: 8px; height: 8px; border-radius: 3px; display: inline-block; flex-shrink: 0; }
+.nic { width: 15px; height: 15px; display: inline-flex; flex-shrink: 0; }
+.nic svg { width: 15px; height: 15px; }
+.pill .s { font-size: 10px; color: var(--text3); margin-top: 3px; white-space: nowrap; }
+.pill--accent { border-color: rgba(16,185,129,.55); background: rgba(16,185,129,.08); }
+.pill--blue { border-color: rgba(153,166,249,.5); background: rgba(153,166,249,.08); }
+.pill--dim { opacity: .55; }
+.step { display: none; }
+.arrow { flex: 0 0 44px; display: flex; align-items: center; color: var(--text3); }
+.arrow svg { width: 100%; height: 14px; }
+.under { display: flex; flex-direction: column; gap: 5px; align-items: center; min-height: 40px; justify-content: flex-start; }
+.pain { font-size: 10.5px; font-weight: 650; color: var(--err); background: var(--err-bg); border: 1px solid rgba(244,63,94,.4); border-radius: 999px; padding: 3.5px 10px; white-space: nowrap; }
+.pain small { display: block; text-align: center; color: rgba(244,63,94,.75); font-weight: 500; font-size: 9.5px; }
+.guard { font-size: 10.5px; font-weight: 650; color: var(--accent); background: var(--accent-bg); border: 1px solid rgba(16,185,129,.4); border-radius: 999px; padding: 3.5px 10px; white-space: nowrap; }
+.guard small { display: block; text-align: center; color: rgba(16,185,129,.75); font-weight: 500; font-size: 9.5px; }
+.ai-rail { display: flex; align-items: center; gap: 10px; margin-top: 4px; padding: 6px 14px; border-radius: 10px; background: linear-gradient(160deg, rgba(153,166,249,.15), rgba(153,166,249,.05)); border: 1px solid rgba(153,166,249,.5); color: var(--blue); font-size: 11.5px; font-weight: 650; white-space: nowrap; }
+.legend { display: flex; gap: 18px; font-size: 11px; color: var(--text2); padding: 0 4px; }
+.legend .k { display: inline-flex; align-items: center; gap: 7px; }
+.legend .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+</style>
+</head>
+<body>
+<div class="scene">
+    <div class="topbar">
+        <div class="mark">У</div>
+        <div class="hd"><span data-i="h">Ресторан в цифре — карта контура</span><small data-i="h2">один заказ, три этапа: путь · потери · защита</small></div>
+        <div class="spacer"></div>
+        <span class="chip"><span data-i="t1">заказ <b>№47</b> идёт по контуру</span></span>
+    </div>
+
+    <!-- ЭТАП 1 — путь заказа -->
+    <div class="stage">
+        <div class="stage-label">
+            <span class="stage-num" data-i="s1n">Путь</span>
+            <span class="stage-t" data-i="s1t">Заказ №47: пять шагов</span>
+            <span class="stage-s" data-i="s1s">от QR на столе до сводки владельца — один поток данных</span>
+        </div>
+        <div class="chain">
+            <div class="cnode"><div class="pill pill--blue"><div class="t"><span class="nic" style="color:var(--blue)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="2.5" width="6" height="6" rx="1"/><rect x="11.5" y="11.5" width="6" height="6" rx="1"/><rect x="2.5" y="11.5" width="6" height="6" rx="1"/><rect x="11.5" y="2.5" width="6" height="6" rx="1"/></svg></span><span data-i="a1">Витрина + QR</span></div><div class="s" data-i="a1s">корзина за 3 тапа</div></div></div>
+            <div class="arrow"><svg viewBox="0 0 44 14"><path d="M2 7 H38 M32 2 L38 7 L32 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></div>
+            <div class="cnode"><div class="pill pill--accent"><div class="t"><span class="nic" style="color:var(--accent)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="4" height="14" rx="1"/><rect x="8" y="3" width="4" height="9" rx="1"/><rect x="13" y="3" width="4" height="12" rx="1"/></svg></span><span data-i="a2">Пульт</span></div><div class="s" data-i="a2s">карточка со статусом</div></div></div>
+            <div class="arrow"><svg viewBox="0 0 44 14"><path d="M2 7 H38 M32 2 L38 7 L32 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></div>
+            <div class="cnode"><div class="pill"><div class="t"><span class="nic" style="color:var(--warn)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 2.5c.8 3.2 4.5 5 4.5 9a4.5 4.5 0 0 1-9 0c0-2.4 1.3-3.6 2.4-5.1.6 1 1.2 1.4 1.6 1.4-.3-2 .2-3.8.5-5.3z"/></svg></span><span data-i="a3">Кухня — гриль</span></div><div class="s" data-i="a3s">билет + таймер</div></div></div>
+            <div class="arrow"><svg viewBox="0 0 44 14"><path d="M2 7 H38 M32 2 L38 7 L32 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></div>
+            <div class="cnode"><div class="pill"><div class="t"><span class="nic" style="color:var(--accent)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="9" r="5.5"/><path d="M10 14.5v3M6.5 17.5h7"/></svg></span><span data-i="a4">Стол 5 · Анна</span></div><div class="s" data-i="a4s">горячее через 4 мин</div></div></div>
+            <div class="arrow"><svg viewBox="0 0 44 14"><path d="M2 7 H38 M32 2 L38 7 L32 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></div>
+            <div class="cnode"><div class="pill"><div class="t"><span class="nic" style="color:var(--text3)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="10" width="3.5" height="7" rx=".8"/><rect x="8.5" y="6" width="3.5" height="11" rx=".8"/><rect x="14" y="3" width="3.5" height="14" rx=".8"/></svg></span><span data-i="a5">Владелец</span></div><div class="s" data-i="a5s">строка в сводке 23:40</div></div></div>
+        </div>
+    </div>
+
+    <!-- ЭТАП 2 — точки разрыва -->
+    <div class="stage stage--2">
+        <div class="stage-label">
+            <span class="stage-num" data-i="s2n">Боли</span>
+            <span class="stage-t" data-i="s2t">Где обычный ресторан теряет</span>
+            <span class="stage-s" data-i="s2s">те же шаги — без общего контура</span>
+        </div>
+        <div class="chain">
+            <div class="cnode"><div class="pill pill--dim"><div class="t"><span class="nic" style="color:var(--blue)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="3" width="10" height="14" rx="1.5"/><path d="M8 7.5h4M8 11h4M8 14.5h2.5"/></svg></span><span data-i="b1">Заказ</span></div></div>
+                <div class="under"><span class="pain" data-i="p1">−450 ₽<small>гость ждёт официанта или уходит на площадку</small></span></div></div>
+            <div class="arrow"><svg viewBox="0 0 44 14"><path d="M2 7 H38 M32 2 L38 7 L32 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></div>
+            <div class="cnode"><div class="pill pill--dim"><div class="t"><span class="nic" style="color:var(--accent)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6h8M4 14h8M12 3l3 3-3 3M12 11l3 3-3 3"/></svg></span><span data-i="b2">Поток</span></div></div>
+                <div class="under"><span class="pain" data-i="p2">−1 800 ₽<small>заказ потерян между каналами</small></span></div></div>
+            <div class="arrow"><svg viewBox="0 0 44 14"><path d="M2 7 H38 M32 2 L38 7 L32 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></div>
+            <div class="cnode"><div class="pill pill--dim"><div class="t"><span class="nic" style="color:var(--warn)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 2.5c.8 3.2 4.5 5 4.5 9a4.5 4.5 0 0 1-9 0c0-2.4 1.3-3.6 2.4-5.1.6 1 1.2 1.4 1.6 1.4-.3-2 .2-3.8.5-5.3z"/></svg></span><span data-i="b3">Кухня</span></div></div>
+                <div class="under"><span class="pain" data-i="p3">−2 200 ₽<small>продали стоп-позицию — отмена</small></span></div></div>
+            <div class="arrow"><svg viewBox="0 0 44 14"><path d="M2 7 H38 M32 2 L38 7 L32 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></div>
+            <div class="cnode"><div class="pill pill--dim"><div class="t"><span class="nic" style="color:var(--accent)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="9" r="5.5"/><path d="M10 14.5v3M6.5 17.5h7"/></svg></span><span data-i="b4">Зал</span></div></div>
+                <div class="under"><span class="pain" data-i="p4">−400 ₽<small>стол без внимания — нет дозаказа</small></span></div></div>
+            <div class="arrow"><svg viewBox="0 0 44 14"><path d="M2 7 H38 M32 2 L38 7 L32 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></div>
+            <div class="cnode"><div class="pill pill--dim"><div class="t"><span class="nic" style="color:var(--blue)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 6h9v9h-9zM11.5 9h3.5l2.5 3v3h-6"/><circle cx="6" cy="15.5" r="1.6"/><circle cx="14" cy="15.5" r="1.6"/></svg></span><span data-i="b5">Доставка</span></div></div>
+                <div class="under"><span class="pain" data-i="p5">−2 500 ₽<small>курьера не нашли — заказ отменён</small></span></div></div>
+        </div>
+    </div>
+
+    <!-- ЭТАП 3 — защита контура -->
+    <div class="stage stage--3">
+        <div class="stage-label">
+            <span class="stage-num" data-i="s3n">Защита</span>
+            <span class="stage-t" data-i="s3t">Что закрывает цифра</span>
+            <span class="stage-s" data-i="s3s">каждая точка разрыва — под присмотром</span>
+        </div>
+        <div class="stage-body">
+        <div class="chain">
+            <div class="cnode"><div class="pill pill--blue"><div class="t"><span class="nic" style="color:var(--blue)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="2.5" width="6" height="6" rx="1"/><rect x="11.5" y="11.5" width="6" height="6" rx="1"/><rect x="2.5" y="11.5" width="6" height="6" rx="1"/><rect x="11.5" y="2.5" width="6" height="6" rx="1"/></svg></span><span data-i="c1">Витрина + QR</span></div></div>
+                <div class="under"><span class="guard" data-i="g1">гость ваш · 0 ₽<small>комиссии нет, данные остаются</small></span></div></div>
+            <div class="arrow"><svg viewBox="0 0 44 14"><path d="M2 7 H38 M32 2 L38 7 L32 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></div>
+            <div class="cnode"><div class="pill pill--accent"><div class="t"><span class="nic" style="color:var(--accent)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="4" height="14" rx="1"/><rect x="8" y="3" width="4" height="9" rx="1"/><rect x="13" y="3" width="4" height="12" rx="1"/></svg></span><span data-i="c2">Пульт</span></div></div>
+                <div class="under"><span class="guard" data-i="g2">все каналы в одной доске<small>причина отмены фиксирована</small></span></div></div>
+            <div class="arrow"><svg viewBox="0 0 44 14"><path d="M2 7 H38 M32 2 L38 7 L32 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></div>
+            <div class="cnode"><div class="pill"><div class="t"><span class="nic" style="color:var(--warn)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 2.5c.8 3.2 4.5 5 4.5 9a4.5 4.5 0 0 1-9 0c0-2.4 1.3-3.6 2.4-5.1.6 1 1.2 1.4 1.6 1.4-.3-2 .2-3.8.5-5.3z"/></svg></span><span data-i="c3">Станции</span></div></div>
+                <div class="under"><span class="guard" data-i="g3">стоп → витрина · 1 с<small>ноль продаж несуществующего</small></span></div></div>
+            <div class="arrow"><svg viewBox="0 0 44 14"><path d="M2 7 H38 M32 2 L38 7 L32 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></div>
+            <div class="cnode"><div class="pill"><div class="t"><span class="nic" style="color:var(--accent)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="6" r="3"/><path d="M4.5 17c0-3 2.5-5 5.5-5s5.5 2 5.5 5"/></svg></span><span data-i="c4">Официант</span></div></div>
+                <div class="under"><span class="guard" data-i="g4">статус каждого блюда<small>подмена смены — один тап</small></span></div></div>
+            <div class="arrow"><svg viewBox="0 0 44 14"><path d="M2 7 H38 M32 2 L38 7 L32 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></div>
+            <div class="cnode">
+                <div class="pill"><div class="t"><span class="nic" style="color:var(--blue)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 6h9v9h-9zM11.5 9h3.5l2.5 3v3h-6"/><circle cx="6" cy="15.5" r="1.6"/><circle cx="14" cy="15.5" r="1.6"/></svg></span><span data-i="c5">Доставка</span></div></div>
+                <div class="under"><span class="guard" data-i="g5">ETA гостю до звонка<small>свои + курьерские сервисы</small></span></div>
+            </div>
+        </div>
+        <div class="ai-rail">✦ <span data-i="ai">AI-диспетчер следит каждый шаг: задержка → эскалация, компенсация, письмо гостю до отзыва</span></div>
+        </div>
+    </div>
+
+    <div class="legend">
+        <span class="k"><span class="dot" style="background:var(--accent)"></span><span data-i="l1">узел контура</span></span>
+        <span class="k"><span class="dot" style="background:var(--err)"></span><span data-i="l2">потеря обычного ресторана, ₽</span></span>
+        <span class="k"><span class="dot" style="background:var(--blue)"></span><span data-i="l3">гостевой контур</span></span>
+        <span class="k" style="color:var(--blue)">✦ <span data-i="l4">AI-диспетчер</span></span>
+    </div>
+</div>
+<script>
+const EN = {
+    h: 'Digital restaurant — system map', h2: 'one order, three stages: path · losses · protection',
+    t1: 'order <b>№47</b> moving through the system',
+    s1n: 'Path', s1t: 'Order #47: five steps', s1s: 'from table QR to owner digest — one data flow',
+    a1: 'Storefront + QR', a1s: 'cart in 3 taps',
+    a2: 'Board', a2s: 'card with status',
+    a3: 'Kitchen — grill', a3s: 'ticket + timer',
+    a4: 'Table 5 · Anna', a4s: 'mains in 4 min',
+    a5: 'Owner', a5s: 'a line in the 23:40 digest',
+    s2n: 'Pains', s2t: 'Where a regular restaurant loses', s2s: 'the same steps — without the shared loop',
+    b1: 'Order', b2: 'Flow', b3: 'Kitchen', b4: 'Floor', b5: 'Delivery',
+    p1: '−450 ₽<small>guest waits for a waiter or leaves for a marketplace</small>',
+    p2: '−1,800 ₽<small>order lost between channels</small>',
+    p3: '−2,200 ₽<small>sold an out-of-stock item — cancelled</small>',
+    p4: '−400 ₽<small>table unattended — no reorder</small>',
+    p5: '−2,500 ₽<small>no courier found — order cancelled</small>',
+    s3n: 'Protection', s3t: 'What digital closes', s3s: 'every breakpoint is watched',
+    c1: 'Storefront + QR', c2: 'Board', c3: 'Stations', c4: 'Waiter', c5: 'Delivery',
+    g1: 'guest is yours · 0 ₽<small>no commission, data stays</small>',
+    g2: 'all channels in one board<small>cancel reason recorded</small>',
+    g3: 'stop → storefront · 1 s<small>zero sales of what is out</small>',
+    g4: 'status of every dish<small>shift cover — one tap</small>',
+    g5: 'ETA to guest before they call<small>own fleet + courier services</small>',
+    ai: 'AI dispatcher watches every step: delay → escalation, compensation, guest message before the review',
+    l1: 'loop node', l2: 'regular restaurant loss, ₽', l3: 'guest loop', l4: 'AI dispatcher',
+};
+const lang = new URLSearchParams(location.search).get('lang');
+if (lang === 'en') {
+    document.documentElement.lang = 'en';
+    for (const el of document.querySelectorAll('[data-i]')) {
+        const k = el.getAttribute('data-i');
+        if (EN[k] !== undefined) el.innerHTML = EN[k];
+    }
+}
+</script>
+</body>
+</html>

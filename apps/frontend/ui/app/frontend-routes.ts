@@ -29,6 +29,7 @@ export const FRONTEND_ROUTES: FrontendRoute[] = [
     { key: 'product-geo',             path: 'products/geo',             parent: 'landing',     titleKey: 'routes.product-geo',       ownsDocumentMeta: true },
     { key: 'product-wiki',            path: 'products/wiki',            parent: 'landing',     titleKey: 'routes.product-wiki',      ownsDocumentMeta: true },
     { key: 'product-shop',            path: 'products/shop',            parent: 'landing',     titleKey: 'routes.product-shop',      ownsDocumentMeta: true },
+    { key: 'product-restaurant',      path: 'products/restaurant',      parent: 'landing',     titleKey: 'routes.product-restaurant', ownsDocumentMeta: true },
     { key: 'policy',                  path: 'policy',                   parent: 'landing',     titleKey: 'routes.policy',            ownsDocumentMeta: true },
     { key: 'terms',                   path: 'terms',                    parent: 'landing',     titleKey: 'routes.terms',             ownsDocumentMeta: true },
     { key: 'cookies',                 path: 'cookies',                  parent: 'landing',     titleKey: 'routes.cookies',           ownsDocumentMeta: true },

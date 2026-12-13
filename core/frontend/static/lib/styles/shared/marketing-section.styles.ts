@@ -934,6 +934,591 @@ export const marketingContentStyles = css`
     }
 `;
 
+export const marketingStatsStyles = css`
+    .marketing-stats {
+        max-width: var(--marketing-content-max-width);
+        margin: 0 auto;
+        padding: var(--marketing-section-padding-y) var(--marketing-section-padding-x);
+    }
+
+    .marketing-stat-row {
+        display: grid;
+        grid-template-columns: minmax(16rem, 0.9fr) 1.1fr;
+        gap: var(--space-8);
+        align-items: baseline;
+        padding: var(--space-8) 0;
+        border-top: 1px solid var(--glass-border-subtle);
+    }
+
+    .marketing-stat-row:last-child {
+        border-bottom: 1px solid var(--glass-border-subtle);
+    }
+
+    .marketing-stat-value {
+        font-size: clamp(3rem, 5.6vw, 4.75rem);
+        font-weight: var(--font-bold);
+        letter-spacing: var(--tracking-tight);
+        line-height: var(--leading-tight);
+        color: var(--marketing-product-accent);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+    }
+
+    .marketing-stat-label {
+        font-size: var(--text-xl);
+        font-weight: var(--font-semibold);
+        color: var(--text-primary);
+        margin: 0 0 var(--space-2);
+    }
+
+    .marketing-stat-note {
+        font-size: var(--text-base);
+        line-height: var(--leading-relaxed);
+        color: var(--text-secondary);
+        margin: 0;
+    }
+
+    @media (max-width: 768px) {
+        .marketing-stat-row {
+            grid-template-columns: 1fr;
+            gap: var(--space-3);
+            padding: var(--space-6) 0;
+        }
+    }
+`;
+
+export const marketingModelStyles = css`
+    .marketing-model {
+        max-width: var(--marketing-content-max-width);
+        margin: 0 auto;
+        padding: var(--marketing-section-padding-y) var(--marketing-section-padding-x);
+    }
+
+    .marketing-model-head {
+        display: grid;
+        grid-template-columns: minmax(9rem, 0.35fr) 1fr;
+        gap: var(--space-8);
+        align-items: baseline;
+        margin-bottom: var(--space-8);
+    }
+
+    .marketing-model-label {
+        font-size: var(--text-xs);
+        font-weight: var(--font-semibold);
+        text-transform: uppercase;
+        letter-spacing: var(--tracking-wide);
+        color: var(--text-tertiary);
+        margin: 0;
+    }
+
+    .marketing-model-title {
+        font-size: var(--text-section-title);
+        font-weight: var(--font-semibold);
+        color: var(--text-primary);
+        margin: 0 0 var(--space-3);
+    }
+
+    .marketing-model-sub {
+        font-size: var(--text-lg);
+        line-height: var(--leading-relaxed);
+        color: var(--text-secondary);
+        margin: 0;
+        max-width: 46rem;
+    }
+
+    @media (max-width: 768px) {
+        .marketing-model-head {
+            grid-template-columns: 1fr;
+            gap: var(--space-3);
+        }
+    }
+`;
+
+export const marketingCompareStyles = css`
+    .marketing-compare {
+        max-width: var(--marketing-content-max-width);
+        margin: 0 auto;
+        padding: var(--marketing-section-padding-y) var(--marketing-section-padding-x);
+    }
+
+    .marketing-compare-head {
+        display: grid;
+        grid-template-columns: minmax(9rem, 0.35fr) 1fr;
+        gap: var(--space-8);
+        align-items: baseline;
+        margin-bottom: var(--space-8);
+    }
+
+    .marketing-compare-label {
+        font-size: var(--text-xs);
+        font-weight: var(--font-semibold);
+        text-transform: uppercase;
+        letter-spacing: var(--tracking-wide);
+        color: var(--text-tertiary);
+        margin: 0;
+    }
+
+    .marketing-compare-title {
+        font-size: var(--text-section-title);
+        font-weight: var(--font-semibold);
+        color: var(--text-primary);
+        margin: 0 0 var(--space-3);
+    }
+
+    .marketing-compare-sub {
+        font-size: var(--text-lg);
+        line-height: var(--leading-relaxed);
+        color: var(--text-secondary);
+        margin: 0;
+        max-width: 46rem;
+    }
+
+    .marketing-gridtable {
+        border: 1px solid var(--glass-border-medium);
+        border-radius: var(--radius-xl);
+        overflow: hidden;
+        background: var(--glass-bg-subtle);
+    }
+
+    .marketing-gridtable-row {
+        display: grid;
+        border-top: 1px solid var(--glass-border-subtle);
+    }
+
+    .marketing-gridtable-row:first-child {
+        border-top: none;
+    }
+
+    .marketing-gridtable-row--head {
+        background: var(--glass-bg-subtle);
+    }
+
+    .marketing-gridtable-cell {
+        padding: var(--space-4) var(--space-5);
+        font-size: var(--text-base);
+        line-height: var(--leading-normal);
+        color: var(--text-secondary);
+        border-left: 1px solid var(--glass-border-subtle);
+    }
+
+    .marketing-gridtable-cell:first-child {
+        border-left: none;
+        color: var(--text-primary);
+        font-weight: var(--font-medium);
+    }
+
+    .marketing-gridtable-row--head .marketing-gridtable-cell {
+        font-weight: var(--font-semibold);
+        color: var(--text-primary);
+        font-size: var(--text-sm);
+        letter-spacing: var(--tracking-wide);
+        text-transform: uppercase;
+    }
+
+    .marketing-gridtable-cell--ours {
+        background: var(--marketing-product-accent-subtle);
+        color: var(--text-primary);
+    }
+
+    .marketing-gridtable-row--head .marketing-gridtable-cell--ours {
+        color: var(--marketing-product-accent);
+    }
+
+    .marketing-gridtable-cell--dim {
+        color: var(--text-tertiary);
+    }
+
+    .marketing-compare-verdict {
+        margin-top: var(--space-6);
+        padding: var(--space-5) var(--space-6);
+        border-radius: var(--radius-lg);
+        border: 1px solid var(--glass-border-medium);
+        background: var(--marketing-product-accent-subtle);
+        font-size: var(--text-lg);
+        font-weight: var(--font-medium);
+        line-height: var(--leading-relaxed);
+        color: var(--text-primary);
+    }
+
+    .marketing-compare-note {
+        margin-top: var(--space-4);
+        font-size: var(--text-base);
+        line-height: var(--leading-relaxed);
+        color: var(--text-secondary);
+        max-width: 46rem;
+    }
+
+    @media (max-width: 900px) {
+        .marketing-gridtable {
+            overflow-x: auto;
+        }
+
+        .marketing-gridtable-row {
+            min-width: 40rem;
+        }
+
+        .marketing-compare-head {
+            grid-template-columns: 1fr;
+            gap: var(--space-3);
+        }
+    }
+`;
+
+export const marketingCycleStyles = css`
+    .marketing-cycle {
+        max-width: var(--marketing-content-max-width);
+        margin: 0 auto;
+        padding: var(--marketing-section-padding-y) var(--marketing-section-padding-x);
+    }
+
+    .marketing-cycle-head {
+        display: grid;
+        grid-template-columns: minmax(9rem, 0.35fr) 1fr;
+        gap: var(--space-8);
+        align-items: baseline;
+        margin-bottom: var(--space-8);
+    }
+
+    .marketing-cycle-label {
+        font-size: var(--text-xs);
+        font-weight: var(--font-semibold);
+        text-transform: uppercase;
+        letter-spacing: var(--tracking-wide);
+        color: var(--text-tertiary);
+        margin: 0;
+    }
+
+    .marketing-cycle-title {
+        font-size: var(--text-section-title);
+        font-weight: var(--font-semibold);
+        color: var(--text-primary);
+        margin: 0 0 var(--space-3);
+    }
+
+    .marketing-cycle-sub {
+        font-size: var(--text-lg);
+        line-height: var(--leading-relaxed);
+        color: var(--text-secondary);
+        margin: 0;
+        max-width: 46rem;
+    }
+
+    .marketing-cycle-step {
+        display: grid;
+        grid-template-columns: 5.5rem 1.05fr 1.25fr;
+        gap: var(--space-8);
+        padding: var(--space-8) 0;
+        border-top: 1px solid var(--glass-border-subtle);
+        align-items: start;
+    }
+
+    .marketing-cycle-num {
+        font-size: clamp(2.5rem, 4vw, 3.5rem);
+        font-weight: var(--font-bold);
+        letter-spacing: var(--tracking-tight);
+        line-height: var(--leading-tight);
+        color: var(--text-tertiary);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .marketing-cycle-name {
+        font-size: var(--text-xl);
+        font-weight: var(--font-semibold);
+        color: var(--text-primary);
+        margin: 0 0 var(--space-3);
+    }
+
+    .marketing-cycle-pain {
+        font-size: var(--text-base);
+        line-height: var(--leading-relaxed);
+        color: var(--text-tertiary);
+        margin: 0;
+    }
+
+    .marketing-cycle-sol {
+        font-size: var(--text-base);
+        line-height: var(--leading-relaxed);
+        color: var(--text-secondary);
+        margin: 0 0 var(--space-4);
+    }
+
+    .marketing-cycle-loss {
+        display: inline-flex;
+        align-items: baseline;
+        gap: var(--space-2);
+        padding: var(--space-2) var(--space-4);
+        border-radius: var(--radius-md);
+        border: 1px solid var(--error-border);
+        background: var(--error-bg);
+        color: var(--error);
+        font-size: var(--text-sm);
+        font-weight: var(--font-semibold);
+    }
+
+    .marketing-cycle-total {
+        margin-top: var(--space-4);
+        padding: var(--space-6) var(--space-8);
+        border-radius: var(--radius-xl);
+        border: 1px solid var(--glass-border-medium);
+        background: var(--glass-bg-subtle);
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: var(--space-6);
+        flex-wrap: wrap;
+    }
+
+    .marketing-cycle-total-label {
+        font-size: var(--text-lg);
+        color: var(--text-secondary);
+        margin: 0;
+    }
+
+    .marketing-cycle-total-value {
+        font-size: var(--text-2xl);
+        font-weight: var(--font-bold);
+        color: var(--error);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+    }
+
+    @media (max-width: 768px) {
+        .marketing-cycle-head {
+            grid-template-columns: 1fr;
+            gap: var(--space-3);
+        }
+
+        .marketing-cycle-step {
+            grid-template-columns: 1fr;
+            gap: var(--space-3);
+            padding: var(--space-6) 0;
+        }
+    }
+`;
+
+export const marketingScreensStyles = css`
+    .marketing-screens {
+        max-width: var(--marketing-content-max-width);
+        margin: 0 auto;
+        padding: var(--marketing-section-padding-y) var(--marketing-section-padding-x);
+    }
+
+    .marketing-screens-title {
+        font-size: var(--text-section-title);
+        font-weight: var(--font-semibold);
+        color: var(--text-primary);
+        margin: 0 0 var(--space-3);
+        text-align: center;
+    }
+
+    .marketing-screens-sub {
+        font-size: var(--text-lg);
+        line-height: var(--leading-relaxed);
+        color: var(--text-secondary);
+        margin: 0 auto var(--space-10);
+        max-width: 44rem;
+        text-align: center;
+    }
+
+    .marketing-screen-row {
+        display: grid;
+        grid-template-columns: minmax(13rem, 0.32fr) 1fr;
+        gap: var(--space-8);
+        align-items: start;
+        padding: var(--space-8) 0;
+        border-top: 1px solid var(--glass-border-subtle);
+    }
+
+    .marketing-screen-caption {
+        font-size: var(--text-base);
+        line-height: var(--leading-relaxed);
+        color: var(--text-secondary);
+        margin: 0;
+    }
+
+    .marketing-screen-caption strong {
+        display: block;
+        font-size: var(--text-xl);
+        font-weight: var(--font-semibold);
+        color: var(--text-primary);
+        margin-bottom: var(--space-2);
+    }
+
+    @media (max-width: 900px) {
+        .marketing-screen-row {
+            grid-template-columns: 1fr;
+            gap: var(--space-4);
+        }
+    }
+`;
+
+export const marketingDigestStyles = css`
+    .marketing-digest {
+        max-width: var(--marketing-content-max-width);
+        margin: 0 auto;
+        padding: var(--marketing-section-padding-y) var(--marketing-section-padding-x);
+    }
+
+    .marketing-digest-title {
+        font-size: var(--text-section-title);
+        font-weight: var(--font-semibold);
+        color: var(--text-primary);
+        margin: 0 0 var(--space-3);
+        text-align: center;
+    }
+
+    .marketing-digest-sub {
+        font-size: var(--text-lg);
+        line-height: var(--leading-relaxed);
+        color: var(--text-secondary);
+        margin: 0 auto var(--space-10);
+        max-width: 44rem;
+        text-align: center;
+    }
+
+    .marketing-digest-grid {
+        display: grid;
+        grid-template-columns: minmax(19rem, 0.38fr) 1fr;
+        gap: var(--space-8);
+        align-items: start;
+    }
+
+    .marketing-digest-card {
+        border-radius: var(--radius-xl);
+        padding: var(--space-6);
+        border: 1px solid var(--glass-border-medium);
+        background: var(--marketing-product-accent-subtle);
+    }
+
+    .marketing-digest-when {
+        font-size: var(--text-xs);
+        font-weight: var(--font-semibold);
+        letter-spacing: var(--tracking-wide);
+        text-transform: uppercase;
+        color: var(--marketing-product-accent);
+        margin: 0 0 var(--space-3);
+    }
+
+    .marketing-digest-card-title {
+        font-size: var(--text-xl);
+        font-weight: var(--font-semibold);
+        color: var(--text-primary);
+        margin: 0 0 var(--space-5);
+    }
+
+    .marketing-digest-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: var(--space-4);
+        padding: var(--space-2) 0;
+        border-top: 1px solid var(--glass-border-subtle);
+        font-size: var(--text-base);
+    }
+
+    .marketing-digest-row-k {
+        color: var(--text-secondary);
+    }
+
+    .marketing-digest-row-v {
+        font-weight: var(--font-semibold);
+        color: var(--text-primary);
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+    }
+
+    .marketing-digest-tip {
+        margin-top: var(--space-5);
+        padding: var(--space-4) var(--space-5);
+        border-radius: var(--radius-lg);
+        border: 1px solid var(--glass-border-medium);
+        background: var(--glass-bg-subtle);
+        font-size: var(--text-sm);
+        line-height: var(--leading-relaxed);
+        color: var(--text-secondary);
+    }
+
+    .marketing-digest-tip strong {
+        color: var(--marketing-product-accent);
+    }
+
+    .marketing-digest-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-3);
+        margin-top: var(--space-6);
+    }
+
+    .marketing-digest-chip {
+        padding: var(--space-2) var(--space-4);
+        border-radius: var(--radius-full);
+        border: 1px solid var(--glass-border-medium);
+        background: var(--glass-bg-subtle);
+        font-size: var(--text-sm);
+        color: var(--text-secondary);
+        white-space: nowrap;
+    }
+
+    @media (max-width: 900px) {
+        .marketing-digest-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+`;
+
+export const marketingRoiStyles = css`
+    .marketing-roi {
+        max-width: var(--marketing-narrow-max-width);
+        margin: 0 auto;
+        padding: var(--marketing-section-padding-y) var(--marketing-section-padding-x);
+    }
+
+    .marketing-roi-head {
+        display: grid;
+        grid-template-columns: minmax(9rem, 0.35fr) 1fr;
+        gap: var(--space-8);
+        align-items: baseline;
+        margin-bottom: var(--space-8);
+    }
+
+    .marketing-roi-label {
+        font-size: var(--text-xs);
+        font-weight: var(--font-semibold);
+        text-transform: uppercase;
+        letter-spacing: var(--tracking-wide);
+        color: var(--text-tertiary);
+        margin: 0;
+    }
+
+    .marketing-roi-title {
+        font-size: var(--text-section-title);
+        font-weight: var(--font-semibold);
+        color: var(--text-primary);
+        margin: 0 0 var(--space-3);
+    }
+
+    .marketing-roi-sub {
+        font-size: var(--text-lg);
+        line-height: var(--leading-relaxed);
+        color: var(--text-secondary);
+        margin: 0;
+    }
+
+    .marketing-roi-note {
+        margin-top: var(--space-4);
+        font-size: var(--text-sm);
+        color: var(--text-tertiary);
+    }
+
+    @media (max-width: 768px) {
+        .marketing-roi-head {
+            grid-template-columns: 1fr;
+            gap: var(--space-3);
+        }
+    }
+`;
+
 export const marketingPublicContentPageStyles = [
     glassStyles,
     marketingPageHostStyles,
@@ -952,4 +1537,11 @@ export const marketingProductPageStyles = [
     marketingFaqStyles,
     marketingCtaStyles,
     marketingDownloadStyles,
+    marketingStatsStyles,
+    marketingModelStyles,
+    marketingCompareStyles,
+    marketingCycleStyles,
+    marketingScreensStyles,
+    marketingDigestStyles,
+    marketingRoiStyles,
 ];

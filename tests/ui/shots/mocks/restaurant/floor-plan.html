@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Restaurant — live floor plan</title>
+<style>
+:root {
+    --bg: #030508;
+    --panel: rgba(255, 255, 255, 0.05);
+    --border: rgba(255, 255, 255, 0.12);
+    --text: rgba(255, 255, 255, 0.95);
+    --text2: rgba(255, 255, 255, 0.62);
+    --text3: rgba(255, 255, 255, 0.45);
+    --accent: #10b981;
+    --accent-bg: rgba(16, 185, 129, 0.14);
+    --warn: #f59e0b;
+    --err: #f43f5e;
+    --blue: #99a6f9;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+    background:
+        radial-gradient(1100px 500px at 50% -10%, rgba(16, 185, 129, 0.08), transparent 60%),
+        radial-gradient(700px 400px at 95% 100%, rgba(153, 166, 249, 0.06), transparent 60%),
+        var(--bg);
+    color: var(--text);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    overflow: hidden;
+}
+.scene { width: 1440px; height: 900px; padding: 22px 30px; display: flex; flex-direction: column; gap: 12px; }
+.topbar { display: flex; align-items: center; gap: 14px; }
+.mark { width: 34px; height: 34px; border-radius: 10px; background: var(--accent-bg); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; color: var(--accent); font-weight: 700; font-size: 15px; }
+.hd { font-size: 16px; font-weight: 650; }
+.hd small { display: block; font-size: 11px; color: var(--text3); font-weight: 500; }
+.spacer { flex: 1; }
+.chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); font-size: 12px; color: var(--text2); }
+.chip b { color: var(--accent); }
+.plan { flex: 1; position: relative; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); overflow: hidden; }
+.plan svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+svg .zone-lbl { font-size: 11px; font-weight: 800; letter-spacing: .16em; fill: var(--text3); text-transform: uppercase; }
+svg .sname { font-size: 13px; font-weight: 700; fill: var(--text); }
+svg .ssub { font-size: 10px; fill: var(--text3); }
+svg .tno { font-size: 12px; font-weight: 800; fill: var(--text); }
+svg .tstat { font-size: 9px; font-weight: 600; fill: var(--text2); }
+svg .flow { fill: none; stroke-width: 2; stroke-dasharray: 7 5; }
+.legend { display: flex; gap: 18px; font-size: 11px; color: var(--text2); padding: 0 4px; }
+.legend .k { display: inline-flex; align-items: center; gap: 7px; }
+.legend .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.legend .ln { width: 22px; height: 0; border-top: 2px dashed var(--accent); display: inline-block; }
+</style>
+</head>
+<body>
+<div class="scene">
+    <div class="topbar">
+        <div class="mark">У</div>
+        <div class="hd"><span data-i="h">Живой план заведения</span><small data-i="h2">столы, люди, заказы и нагрузка — в реальном времени</small></div>
+        <div class="spacer"></div>
+        <span class="chip"><span data-i="c1">зал <b>28 гостей</b></span></span>
+        <span class="chip"><span data-i="c2">кухня <b>14 билетов</b></span></span>
+        <span class="chip"><span data-i="c3">доставка <b>6 в пути</b></span></span>
+    </div>
+
+    <div class="plan">
+        <svg viewBox="0 0 1380 790" preserveAspectRatio="xMidYMid meet">
+            <defs>
+                <marker id="fa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#10b981"/></marker>
+                <marker id="fb" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#99a6f9"/></marker>
+                <radialGradient id="heat" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#f43f5e" stop-opacity=".28"/><stop offset="100%" stop-color="#f43f5e" stop-opacity="0"/></radialGradient>
+            </defs>
+
+            <!-- ======== КУХНЯ ======== -->
+            <rect x="24" y="24" width="980" height="180" rx="14" fill="rgba(255,255,255,.03)" stroke="rgba(255,255,255,.1)"/>
+            <text x="40" y="50" class="zone-lbl" data-i="zk">Кухня — станции · билеты живые</text>
+
+            <!-- Гриль: перегружен -->
+            <rect x="40" y="62" width="212" height="126" rx="12" fill="url(#heat)"/>
+            <rect x="40" y="62" width="212" height="126" rx="12" fill="rgba(244,63,94,.06)" stroke="rgba(244,63,94,.5)" stroke-width="1.5"/>
+            <text x="56" y="88" class="sname" data-i="st1">Гриль</text>
+            <text x="236" y="88" class="ssub" text-anchor="end" fill="#f43f5e" data-i="st1b">−25 мин</text>
+            <rect x="56" y="104" width="180" height="7" rx="3.5" fill="rgba(255,255,255,.08)"/>
+            <rect x="56" y="104" width="168" height="7" rx="3.5" fill="#f43f5e"/>
+            <text x="56" y="132" class="ssub" data-i="st1t">7 билетов · №47 на мангале</text>
+            <text x="56" y="150" class="ssub" data-i="st1n">пик 12–15 — горло станции</text>
+            <circle cx="222" cy="72" r="6" fill="#f43f5e"/>
+
+            <!-- Холодный -->
+            <rect x="272" y="62" width="212" height="126" rx="12" fill="rgba(255,255,255,.04)" stroke="rgba(255,255,255,.14)"/>
+            <text x="288" y="88" class="sname" data-i="st2">Холодный</text>
+            <text x="468" y="88" class="ssub" text-anchor="end" fill="#10b981" data-i="st2b">в норме</text>
+            <rect x="288" y="104" width="180" height="7" rx="3.5" fill="rgba(255,255,255,.08)"/>
+            <rect x="288" y="104" width="72" height="7" rx="3.5" fill="#10b981"/>
+            <text x="288" y="132" class="ssub" data-i="st2t">3 билета · №46 закрыт</text>
+
+            <!-- Бар -->
+            <rect x="504" y="62" width="212" height="126" rx="12" fill="rgba(255,255,255,.04)" stroke="rgba(255,255,255,.14)"/>
+            <text x="520" y="88" class="sname" data-i="st3">Бар</text>
+            <text x="700" y="88" class="ssub" text-anchor="end" fill="#f59e0b" data-i="st3b">+12 мин</text>
+            <rect x="520" y="104" width="180" height="7" rx="3.5" fill="rgba(255,255,255,.08)"/>
+            <rect x="520" y="104" width="132" height="7" rx="3.5" fill="#f59e0b"/>
+            <text x="520" y="132" class="ssub" data-i="st3t">4 билета · коктейли к №41</text>
+
+            <!-- Упаковка / выдача -->
+            <rect x="736" y="62" width="252" height="126" rx="12" fill="rgba(255,255,255,.04)" stroke="rgba(255,255,255,.14)"/>
+            <text x="752" y="88" class="sname" data-i="st4">Упаковка · выдача</text>
+            <rect x="752" y="104" width="220" height="7" rx="3.5" fill="rgba(255,255,255,.08)"/>
+            <rect x="752" y="104" width="96" height="7" rx="3.5" fill="#10b981"/>
+            <text x="752" y="132" class="ssub" data-i="st4t">№41 собран · ждёт курьера</text>
+            <text x="752" y="150" class="ssub" fill="#f43f5e" data-i="st4n">ждёт 8 мин — сверх порога</text>
+
+            <!-- Пульт администратора -->
+            <rect x="1030" y="24" width="326" height="180" rx="14" fill="rgba(16,185,129,.07)" stroke="rgba(16,185,129,.45)"/>
+            <text x="1046" y="50" class="zone-lbl" fill="#10b981" data-i="zp">Пульт администратора</text>
+            <text x="1046" y="80" class="ssub" data-i="zp1">канбан: 28 гостей · 6 курьеров</text>
+            <text x="1046" y="100" class="ssub" data-i="zp2">№47 — карточка со статусом и таймером</text>
+            <rect x="1046" y="118" width="294" height="58" rx="10" fill="rgba(153,166,249,.1)" stroke="rgba(153,166,249,.45)"/>
+            <text x="1060" y="141" class="ssub" fill="#99a6f9" font-weight="700" data-i="zpa">✦ AI-диспетчер</text>
+            <text x="1060" y="160" class="ssub" data-i="zpb">«№43 — 18 мин при пороге 15.<tspan data-i="zpc"> Написать гостю и дать десерт?»</tspan></text>
+
+            <!-- ======== ЗАЛ ======== -->
+            <rect x="24" y="230" width="980" height="476" rx="14" fill="rgba(255,255,255,.02)" stroke="rgba(255,255,255,.1)"/>
+            <text x="40" y="256" class="zone-lbl" data-i="zz">Зал — официанты за столами по именам</text>
+
+            <!-- зоны официантов (пунктир) -->
+            <rect x="48" y="270" width="470" height="410" rx="16" fill="none" stroke="rgba(16,185,129,.35)" stroke-dasharray="6 6"/>
+            <rect x="532" y="270" width="230" height="410" rx="16" fill="none" stroke="rgba(153,166,249,.35)" stroke-dasharray="6 6"/>
+            <rect x="776" y="270" width="212" height="410" rx="16" fill="none" stroke="rgba(245,158,11,.35)" stroke-dasharray="6 6"/>
+
+            <!-- столы: r1 y330, r2 y470, r3 y610 -->
+            <g>
+                <circle cx="140" cy="330" r="34" fill="rgba(16,185,129,.1)" stroke="rgba(16,185,129,.6)" stroke-width="1.5"/>
+                <text x="140" y="327" class="tno" text-anchor="middle" data-i="t1n">Стол 1</text>
+                <text x="140" y="343" class="tstat" text-anchor="middle" fill="#10b981" data-i="t1s">ужин идёт</text>
+
+                <circle cx="330" cy="330" r="34" fill="rgba(244,63,94,.09)" stroke="rgba(244,63,94,.55)" stroke-width="1.5"/>
+                <text x="330" y="327" class="tno" text-anchor="middle" data-i="t2n">Стол 2</text>
+                <text x="330" y="343" class="tstat" text-anchor="middle" fill="#f43f5e" data-i="t2s">просит счёт · 8 мин</text>
+
+                <circle cx="575" cy="330" r="34" fill="rgba(255,255,255,.04)" stroke="rgba(255,255,255,.14)"/>
+                <text x="575" y="327" class="tno" text-anchor="middle" data-i="t3n">Стол 3</text>
+                <text x="575" y="343" class="tstat" text-anchor="middle" data-i="t3s">десятые подали</text>
+
+                <circle cx="880" cy="330" r="34" fill="rgba(255,255,255,.02)" stroke="rgba(255,255,255,.12)" stroke-dasharray="4 4"/>
+                <text x="880" y="327" class="tno" text-anchor="middle" fill="rgba(255,255,255,.4)" data-i="t4n">Стол 4</text>
+                <text x="880" y="343" class="tstat" text-anchor="middle" data-i="t4s">свободен</text>
+
+                <circle cx="140" cy="470" r="34" fill="rgba(16,185,129,.14)" stroke="#10b981" stroke-width="2"/>
+                <text x="140" y="467" class="tno" text-anchor="middle" data-i="t5n">Стол 5</text>
+                <text x="140" y="483" class="tstat" text-anchor="middle" fill="#10b981" data-i="t5s">№47 · горячее 4 мин</text>
+
+                <circle cx="330" cy="470" r="34" fill="rgba(255,255,255,.04)" stroke="rgba(255,255,255,.14)"/>
+                <text x="330" y="467" class="tno" text-anchor="middle" data-i="t6n">Стол 6</text>
+                <text x="330" y="483" class="tstat" text-anchor="middle" data-i="t6s">ждут меню · 8 мин</text>
+
+                <circle cx="575" cy="470" r="34" fill="rgba(255,255,255,.04)" stroke="rgba(255,255,255,.14)"/>
+                <text x="575" y="467" class="tno" text-anchor="middle" data-i="t7n">Стол 7</text>
+                <text x="575" y="483" class="tstat" text-anchor="middle" data-i="t7s">вино со льдом</text>
+
+                <circle cx="880" cy="470" r="34" fill="rgba(255,255,255,.02)" stroke="rgba(255,255,255,.12)" stroke-dasharray="4 4"/>
+                <text x="880" y="467" class="tno" text-anchor="middle" fill="rgba(255,255,255,.4)" data-i="t8n">Стол 8</text>
+                <text x="880" y="483" class="tstat" text-anchor="middle" data-i="t8s">свободен</text>
+
+                <circle cx="140" cy="610" r="34" fill="rgba(255,255,255,.04)" stroke="rgba(255,255,255,.14)"/>
+                <text x="140" y="607" class="tno" text-anchor="middle" data-i="t9n">Стол 9</text>
+                <text x="140" y="623" class="tstat" text-anchor="middle" data-i="t9s">долго нет горячего</text>
+
+                <circle cx="330" cy="610" r="34" fill="rgba(255,255,255,.04)" stroke="rgba(255,255,255,.14)"/>
+                <text x="330" y="607" class="tno" text-anchor="middle" data-i="t10n">Стол 10</text>
+                <text x="330" y="623" class="tstat" text-anchor="middle" data-i="t10s">аперитивы</text>
+
+                <circle cx="575" cy="610" r="34" fill="rgba(255,255,255,.04)" stroke="rgba(255,255,255,.14)"/>
+                <text x="575" y="607" class="tno" text-anchor="middle" data-i="t11n">Стол 11</text>
+                <text x="575" y="623" class="tstat" text-anchor="middle" data-i="t11s">№46 · тарты</text>
+
+                <circle cx="880" cy="610" r="34" fill="rgba(255,255,255,.02)" stroke="rgba(255,255,255,.12)" stroke-dasharray="4 4"/>
+                <text x="880" y="607" class="tno" text-anchor="middle" fill="rgba(255,255,255,.4)" data-i="t12n">Стол 12</text>
+                <text x="880" y="623" class="tstat" text-anchor="middle" data-i="t12s">свободен</text>
+            </g>
+
+            <!-- официанты -->
+            <circle cx="270" cy="400" r="16" fill="#10b981"/>
+            <text x="270" y="404" text-anchor="middle" font-size="11" font-weight="800" fill="#04110b">А</text>
+            <text x="270" y="432" class="ssub" text-anchor="middle" data-i="w1">Анна — 6 столов</text>
+            <circle cx="640" cy="400" r="16" fill="#99a6f9"/>
+            <text x="640" y="404" text-anchor="middle" font-size="11" font-weight="800" fill="#0d1030">Т</text>
+            <text x="640" y="432" class="ssub" text-anchor="middle" data-i="w2">Тимур — 3 стола</text>
+            <circle cx="880" cy="548" r="16" fill="#f59e0b"/>
+            <text x="880" y="552" text-anchor="middle" font-size="11" font-weight="800" fill="#1c1206">М</text>
+            <text x="880" y="576" class="ssub" text-anchor="middle" data-i="w3">Мария — резерв</text>
+
+            <!-- вход / витрина -->
+            <rect x="24" y="720" width="300" height="56" rx="12" fill="rgba(153,166,249,.08)" stroke="rgba(153,166,249,.4)"/>
+            <text x="42" y="743" class="sname" font-size="12" data-i="ve">Вход · витрина + QR</text>
+            <text x="42" y="762" class="ssub" data-i="ves">гость сканирует QR → корзина сама</text>
+
+            <!-- ======== ДОСТАВКА ======== -->
+            <rect x="1030" y="230" width="326" height="476" rx="14" fill="rgba(255,255,255,.02)" stroke="rgba(255,255,255,.1)"/>
+            <text x="1046" y="256" class="zone-lbl" data-i="zd">Доставка — курьеры</text>
+            <rect x="1046" y="276" width="294" height="10" rx="5" fill="rgba(255,255,255,.08)"/>
+            <text x="1046" y="266" class="ssub" data-i="zdc">стойка выдачи</text>
+
+            <circle cx="1080" cy="330" r="16" fill="#10b981"/>
+            <text x="1080" y="334" text-anchor="middle" font-size="10" font-weight="800" fill="#04110b">И</text>
+            <text x="1106" y="327" class="ssub" fill="var(--text)" data-i="d1">Игорь → №41</text>
+            <text x="1106" y="344" class="ssub" fill="#10b981" data-i="d1e">ETA 18 мин</text>
+            <path class="flow" stroke="#10b981" d="M1100 322 C 1180 310 1260 316 1336 330" marker-end="url(#fa)"/>
+            <rect x="1250" y="300" width="90" height="24" rx="8" fill="rgba(16,185,129,.14)" stroke="rgba(16,185,129,.4)"/>
+            <text x="1295" y="316" class="ssub" text-anchor="middle" fill="#10b981" data-i="d1a">ул. Мира, 12</text>
+
+            <circle cx="1080" cy="400" r="16" fill="rgba(255,255,255,.15)"/>
+            <text x="1080" y="404" text-anchor="middle" font-size="10" font-weight="800" fill="var(--text)">М</text>
+            <text x="1106" y="397" class="ssub" fill="var(--text)" data-i="d2">Марат — свободен</text>
+            <text x="1106" y="414" class="ssub" data-i="d2e">следующий на вызов</text>
+
+            <circle cx="1080" cy="470" r="16" fill="#f43f5e"/>
+            <text x="1080" y="474" text-anchor="middle" font-size="10" font-weight="800" fill="#fff">С</text>
+            <text x="1106" y="467" class="ssub" fill="var(--text)" data-i="d3">Сервис — 2 вызова</text>
+            <text x="1106" y="484" class="ssub" fill="#f43f5e" data-i="d3e">ETA 40+ мин · заняты</text>
+            <path class="flow" stroke="#99a6f9" d="M1100 478 C 1180 500 1260 520 1336 560" marker-end="url(#fb)"/>
+            <rect x="1250" y="548" width="90" height="24" rx="8" fill="rgba(153,166,249,.12)" stroke="rgba(153,166,249,.4)"/>
+            <text x="1295" y="564" class="ssub" text-anchor="middle" fill="#99a6f9" data-i="d3a">пр. Мира, 40</text>
+
+            <text x="1046" y="640" class="ssub" data-i="zn">свои курьеры на смене + вызов</text>
+            <text x="1046" y="658" class="ssub" data-i="zn2">через курьерские сервисы — с экрана</text>
+
+            <!-- путь заказа №47: стол 5 → гриль -->
+            <path class="flow" stroke="#10b981" stroke-width="2.5" d="M140 436 C 130 380 120 260 146 198" marker-end="url(#fa)"/>
+            <rect x="40" y="520" width="176" height="24" rx="8" fill="#030508" stroke="rgba(16,185,129,.55)"/>
+            <text x="128" y="536" class="ssub" text-anchor="middle" fill="#10b981" font-weight="700" data-i="f47">№47: стол 5 → гриль → назад</text>
+        </svg>
+    </div>
+
+    <div class="legend">
+        <span class="k"><span class="dot" style="background:var(--accent)"></span><span data-i="l1">стол / человек в работе</span></span>
+        <span class="k"><span class="dot" style="background:var(--warn)"></span><span data-i="l2">внимание: задержка</span></span>
+        <span class="k"><span class="dot" style="background:var(--err)"></span><span data-i="l3">перегруз · сверх порога</span></span>
+        <span class="k"><span class="ln"></span><span data-i="l4">путь заказа №47</span></span>
+        <span class="k"><span class="dot" style="border:1px dashed var(--accent);background:none"></span><span data-i="l5">зона официанта</span></span>
+    </div>
+</div>
+<script>
+const EN = {
+    h: 'Live floor plan', h2: 'tables, people, orders and load — in real time',
+    c1: 'floor <b>28 guests</b>', c2: 'kitchen <b>14 tickets</b>', c3: 'delivery <b>6 en route</b>',
+    zk: 'Kitchen — stations · live tickets',
+    st1: 'Grill', st1b: '−25 min', st1t: '7 tickets · #47 on the grill', st1n: 'peak 12–3 pm — station bottleneck',
+    st2: 'Cold station', st2b: 'on pace', st2t: '3 tickets · #46 closed',
+    st3: 'Bar', st3b: '+12 min', st3t: '4 tickets · cocktails for #41',
+    st4: 'Packing · pass', st4t: '#41 packed · waiting for courier', st4n: 'waiting 8 min — over threshold',
+    zp: 'Admin board',
+    zp1: 'kanban: 28 guests · 6 couriers',
+    zp2: '#47 — card with status and timer',
+    zpa: '✦ AI dispatcher', zpb: '#43 — 18 min against a 15-min threshold.', zpc: ' Message the guest, dessert on the house?',
+    zz: 'Floor — waiters own tables by name',
+    t1n: 'Table 1', t1s: 'dinner on', t2n: 'Table 2', t2s: 'asking bill · 8 min',
+    t3n: 'Table 3', t3s: 'mains served', t4n: 'Table 4', t4s: 'free',
+    t5n: 'Table 5', t5s: '#47 · mains in 4 min', t6n: 'Table 6', t6s: 'waiting for menu · 8 min',
+    t7n: 'Table 7', t7s: 'wine on ice', t8n: 'Table 8', t8s: 'free',
+    t9n: 'Table 9', t9s: 'mains running late', t10n: 'Table 10', t10s: 'aperitifs',
+    t11n: 'Table 11', t11s: '#46 · tarts', t12n: 'Table 12', t12s: 'free',
+    w1: 'Anna — 6 tables', w2: 'Timur — 3 tables', w3: 'Maria — backup',
+    ve: 'Entrance · storefront + QR', ves: 'guest scans QR → cart builds itself',
+    zd: 'Delivery — couriers', zdc: 'pickup counter',
+    d1: 'Igor → #41', d1e: 'ETA 18 min', d1a: 'Mira St, 12',
+    d2: 'Marat — free', d2e: 'next on call',
+    d3: 'Service — 2 calls', d3e: 'ETA 40+ min · busy', d3a: 'Mira Ave, 40',
+    zn: 'own couriers on shift + dispatch', zn2: 'via courier services — from the screen',
+    f47: '#47: table 5 → grill → back',
+    l1: 'table / person working', l2: 'attention: delay', l3: 'overload · over threshold',
+    l4: 'order #47 route', l5: 'waiter zone',
+};
+const lang = new URLSearchParams(location.search).get('lang');
+if (lang === 'en') {
+    document.documentElement.lang = 'en';
+    for (const el of document.querySelectorAll('[data-i]')) {
+        const k = el.getAttribute('data-i');
+        if (EN[k] !== undefined) el.innerHTML = EN[k];
+    }
+}
+</script>
+</body>
+</html>

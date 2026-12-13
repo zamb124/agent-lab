@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Restaurant — Admin board</title>
+<style>
+:root {
+    --bg: #030508;
+    --panel: rgba(255, 255, 255, 0.045);
+    --panel-strong: rgba(255, 255, 255, 0.07);
+    --border: rgba(255, 255, 255, 0.1);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --text: rgba(255, 255, 255, 0.95);
+    --text2: rgba(255, 255, 255, 0.62);
+    --text3: rgba(255, 255, 255, 0.42);
+    --accent: #10b981;
+    --accent-bg: rgba(16, 185, 129, 0.13);
+    --warn: #f59e0b;
+    --warn-bg: rgba(245, 158, 11, 0.13);
+    --err: #f43f5e;
+    --err-bg: rgba(244, 63, 94, 0.13);
+    --blue: #99a6f9;
+    --blue-bg: rgba(153, 166, 249, 0.13);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+    background:
+        radial-gradient(1200px 500px at 70% -10%, rgba(16, 185, 129, 0.07), transparent 60%),
+        radial-gradient(900px 420px at 8% 110%, rgba(153, 166, 249, 0.06), transparent 60%),
+        var(--bg);
+    color: var(--text);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+}
+.scene { width: 1440px; height: 900px; padding: 22px 26px; display: flex; flex-direction: column; gap: 16px; }
+
+.topbar { display: flex; align-items: center; gap: 14px; }
+.mark { width: 34px; height: 34px; border-radius: 10px; background: var(--accent-bg); border: 1px solid var(--border-strong); display: flex; align-items: center; justify-content: center; color: var(--accent); font-weight: 700; font-size: 15px; }
+.venue { font-size: 16px; font-weight: 650; }
+.venue small { display: block; font-size: 11px; color: var(--text3); font-weight: 500; }
+.topbar .spacer { flex: 1; }
+.chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); font-size: 12px; color: var(--text2); white-space: nowrap; }
+.chip b { color: var(--text); font-weight: 650; }
+.chip--accent { border-color: rgba(16,185,129,.35); background: var(--accent-bg); color: var(--accent); }
+.chip--warn { border-color: rgba(245,158,11,.35); background: var(--warn-bg); color: var(--warn); }
+.chip--err { border-color: rgba(244,63,94,.4); background: var(--err-bg); color: var(--err); }
+.chip--blue { border-color: rgba(153,166,249,.35); background: var(--blue-bg); color: var(--blue); }
+.dot { width: 7px; height: 7px; border-radius: 50%; }
+.dot--ok { background: var(--accent); } .dot--warn { background: var(--warn); } .dot--err { background: var(--err); }
+
+.board { flex: 1; display: grid; grid-template-columns: 1fr 1fr 1fr 300px; gap: 14px; min-height: 0; }
+.col { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.col-head { display: flex; align-items: baseline; justify-content: space-between; padding: 2px 4px 8px; border-bottom: 1px solid var(--border); }
+.col-head .t { font-size: 13px; font-weight: 650; letter-spacing: .02em; }
+.col-head .n { font-size: 12px; color: var(--text3); }
+
+.card { background: var(--panel-strong); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; }
+.card .row { display: flex; align-items: center; gap: 8px; }
+.card .num { font-size: 15px; font-weight: 700; }
+.card .type { font-size: 11px; color: var(--text3); }
+.card .items { font-size: 12px; color: var(--text2); line-height: 1.45; }
+.card .foot { display: flex; align-items: center; justify-content: space-between; margin-top: 2px; }
+.card .sum { font-size: 13px; font-weight: 650; }
+.timer { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 650; padding: 3px 9px; border-radius: 999px; }
+.timer--ok { color: var(--accent); background: var(--accent-bg); }
+.timer--warn { color: var(--warn); background: var(--warn-bg); }
+.timer--err { color: var(--err); background: var(--err-bg); }
+.card--hero { border-color: rgba(16,185,129,.5); box-shadow: 0 0 0 1px rgba(16,185,129,.25), 0 10px 30px rgba(16,185,129,.08); }
+.card--dead { opacity: .55; border-style: dashed; }
+.tag { font-size: 10.5px; padding: 2px 8px; border-radius: 6px; background: rgba(255,255,255,.07); color: var(--text2); }
+.tag--stop { background: var(--err-bg); color: var(--err); }
+.tag--pay { background: var(--accent-bg); color: var(--accent); }
+.reason { font-size: 11px; color: var(--err); }
+.mod { color: var(--warn); font-size: 11px; }
+
+.side { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 14px; }
+.panel h3 { font-size: 12px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--text3); margin-bottom: 10px; }
+.load-row { display: grid; grid-template-columns: 74px 1fr 58px; align-items: center; gap: 8px; margin-bottom: 9px; font-size: 12px; }
+.load-row .nm { color: var(--text2); }
+.load-row .mn { text-align: right; font-weight: 650; }
+.bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.07); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 3px; }
+.b-ok { background: var(--accent); } .b-warn { background: var(--warn); } .b-err { background: var(--err); }
+.load-note { font-size: 11px; color: var(--err); margin-top: 2px; }
+.courier { display: flex; align-items: center; gap: 9px; font-size: 12.5px; margin-bottom: 9px; }
+.courier .ava { width: 26px; height: 26px; border-radius: 50%; background: var(--blue-bg); color: var(--blue); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; }
+.courier .st { margin-left: auto; font-size: 11px; color: var(--text3); }
+.btn { display: block; width: 100%; text-align: center; padding: 8px 10px; border-radius: 10px; background: var(--accent-bg); border: 1px solid rgba(16,185,129,.4); color: var(--accent); font-size: 12.5px; font-weight: 650; }
+.btn--ghost { background: transparent; border-color: var(--border-strong); color: var(--text2); }
+.ai { border: 1px solid rgba(153,166,249,.4); background: linear-gradient(160deg, rgba(153,166,249,.12), rgba(153,166,249,.04)); border-radius: 16px; padding: 14px; }
+.ai .hd { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--blue); margin-bottom: 8px; }
+.ai .spark { width: 20px; height: 20px; border-radius: 6px; background: var(--blue-bg); display: flex; align-items: center; justify-content: center; font-size: 12px; }
+.ai p { font-size: 12.5px; line-height: 1.5; color: var(--text); margin-bottom: 10px; }
+.ai .acts { display: flex; gap: 8px; }
+.ai .acts .btn { width: auto; padding: 6px 14px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="scene">
+    <div class="topbar">
+        <div class="mark">У</div>
+        <div class="venue"><span data-i="v">Кофейня «У окна»</span><small data-i="v2">Среда · смена до 23:00 · 19:12</small></div>
+        <div class="spacer"></div>
+        <span class="chip"><span class="dot dot--ok"></span><span data-i="t1">Зал: <b>28 гостей</b></span></span>
+        <span class="chip"><span class="dot dot--warn"></span><span data-i="t2">Доставка: <b>6 в пути</b></span></span>
+        <span class="chip chip--blue">✦ <span data-i="t3">Диспетчер на смене</span></span>
+    </div>
+
+    <div class="board">
+        <div class="col">
+            <div class="col-head"><span class="t" data-i="c1">Новые</span><span class="n">4</span></div>
+            <div class="card">
+                <div class="row"><span class="num">№52</span><span class="type" data-i="ty1">Доставка</span><span class="timer timer--ok" style="margin-left:auto">1 мин</span></div>
+                <div class="items" data-i="o52">Цезарь с креветками ×2 · лимонад</div>
+                <div class="foot"><span class="sum">1 890 ₽</span><span class="tag tag--pay" data-i="paid">оплачен</span></div>
+            </div>
+            <div class="card">
+                <div class="row"><span class="num">№53</span><span class="type" data-i="ty2">Зал · стол 7</span><span class="timer timer--ok" style="margin-left:auto">2 мин</span></div>
+                <div class="items" data-i="o53">Том ям · рис · 2 рафа</div>
+                <div class="foot"><span class="sum">1 240 ₽</span><span class="tag">QR</span></div>
+            </div>
+            <div class="card card--dead">
+                <div class="row"><span class="num">№49</span><span class="type" data-i="ty3">Самовывоз</span><span class="tag tag--stop" style="margin-left:auto" data-i="cn">отменён</span></div>
+                <div class="items">Пицца Маргарита ×2</div>
+                <div class="reason" data-i="o49">причина: ждал 40 мин — ушёл</div>
+            </div>
+        </div>
+
+        <div class="col">
+            <div class="col-head"><span class="t" data-i="c2">Готовится</span><span class="n">6</span></div>
+            <div class="card card--hero">
+                <div class="row"><span class="num">№47</span><span class="type" data-i="ty4">Зал · стол 5</span><span class="timer timer--warn" style="margin-left:auto">12 мин</span></div>
+                <div class="items">Стейк <span class="mod">medium well · без лука</span> · лазанья · 2 лимонада</div>
+                <div class="foot"><span class="sum">2 340 ₽</span><span class="tag" data-i="gr">гриль + холодный</span></div>
+            </div>
+            <div class="card">
+                <div class="row"><span class="num">№45</span><span class="type" data-i="ty5">Доставка</span><span class="timer timer--warn" style="margin-left:auto">14 мин</span></div>
+                <div class="items" data-i="o45">Лосось · картофель · соус</div>
+                <div class="foot"><span class="sum">1 670 ₽</span><span class="tag tag--pay" data-i="paid2">оплачен</span></div>
+            </div>
+            <div class="card">
+                <div class="row"><span class="num">№44</span><span class="type" data-i="ty6">Зал · стол 9</span><span class="timer timer--ok" style="margin-left:auto">6 мин</span></div>
+                <div class="items" data-i="o44">Боул с киноа · смузи ×2</div>
+                <div class="foot"><span class="sum">1 120 ₽</span><span class="tag">QR</span></div>
+            </div>
+        </div>
+
+        <div class="col">
+            <div class="col-head"><span class="t" data-i="c3">Выдача / доставка</span><span class="n">5</span></div>
+            <div class="card">
+                <div class="row"><span class="num">№41</span><span class="type" data-i="ty7">Доставка · Игорь</span><span class="timer timer--ok" style="margin-left:auto">ETA 18</span></div>
+                <div class="items" data-i="o41">Сет «Бизнес-ланч» ×2</div>
+                <div class="foot"><span class="sum">1 960 ₽</span><span class="tag tag--pay" data-i="paid3">оплачен</span></div>
+            </div>
+            <div class="card">
+                <div class="row"><span class="num">№42</span><span class="type" data-i="ty8">Зал · стол 2</span><span class="timer timer--err" style="margin-left:auto" data-i="bill">просят счёт</span></div>
+                <div class="items" data-i="o42">3 480 ₽ · счёт по QR</div>
+                <div class="foot"><span class="sum" data-i="o42b">ждут 8 мин</span><span class="tag tag--stop" data-i="hot">горячо</span></div>
+            </div>
+            <div class="card">
+                <div class="row"><span class="num">№43</span><span class="type" data-i="ty9">Самовывоз</span><span class="timer timer--warn" style="margin-left:auto">18 мин</span></div>
+                <div class="items" data-i="o43">Паста карбонара · чизкейк</div>
+                <div class="foot"><span class="sum">1 050 ₽</span><span class="tag" data-i="thr">у порога</span></div>
+            </div>
+        </div>
+
+        <div class="side">
+            <div class="panel">
+                <h3 data-i="s1">Нагрузка станций</h3>
+                <div class="load-row"><span class="nm" data-i="st1">Гриль</span><div class="bar"><i class="b-err" style="width:92%"></i></div><span class="mn" style="color:var(--err)">~28 мин</span></div>
+                <div class="load-row"><span class="nm" data-i="st2">Холодный</span><div class="bar"><i class="b-warn" style="width:48%"></i></div><span class="mn" style="color:var(--warn)">~12 мин</span></div>
+                <div class="load-row"><span class="nm" data-i="st3">Бар</span><div class="bar"><i class="b-ok" style="width:24%"></i></div><span class="mn" style="color:var(--accent)">~6 мин</span></div>
+                <div class="load-row"><span class="nm" data-i="st4">Упаковка</span><div class="bar"><i class="b-ok" style="width:30%"></i></div><span class="mn" style="color:var(--accent)">~8 мин</span></div>
+                <div class="load-note" data-i="s1n">Гриль — горло смены: 14 билетов в очереди</div>
+            </div>
+            <div class="panel">
+                <h3 data-i="s2">Курьеры</h3>
+                <div class="courier"><span class="ava">И</span><span data-i="cr1">Игорь — №41</span><span class="st">ETA 18 мин</span></div>
+                <div class="courier"><span class="ava">М</span><span data-i="cr2">Марат — свободен</span><span class="st" data-i="cr2s">на точке</span></div>
+                <div class="courier"><span class="ava">С</span><span data-i="cr3">Сервис — 2 вызова</span><span class="st">~9 мин</span></div>
+                <div class="btn" data-i="s2b">Вызвать курьера через сервис</div>
+            </div>
+            <div class="ai">
+                <div class="hd"><span class="spark">✦</span><span data-i="ai1">Диспетчер</span></div>
+                <p data-i="aip">№43 — 18 минут у порога времени. Написать гостю и предложить десерт за счёт дома?</p>
+                <div class="acts"><span class="btn" data-i="aib1">Написать гостю</span><span class="btn btn--ghost" data-i="aib2">Позже</span></div>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+const EN = {
+    v: 'Cafe "By the Window"', v2: 'Wed · shift till 23:00 · 19:12',
+    t1: 'Hall: <b>28 guests</b>', t2: 'Delivery: <b>6 en route</b>', t3: 'Dispatcher on shift',
+    c1: 'New', c2: 'Cooking', c3: 'Serving / delivery',
+    ty1: 'Delivery', ty2: 'Hall · table 7', ty3: 'Pickup', ty4: 'Hall · table 5',
+    ty5: 'Delivery', ty6: 'Hall · table 9', ty7: 'Delivery · Igor', ty8: 'Hall · table 2', ty9: 'Pickup',
+    o52: 'Caesar w/ shrimps ×2 · lemonade', o53: 'Tom yum · rice · 2 rafs',
+    o45: 'Salmon · potatoes · sauce', o44: 'Quinoa bowl · smoothie ×2',
+    o41: '"Business lunch" set ×2', o42: '3 480 ₽ · bill via QR', o42b: 'waiting 8 min',
+    o43: 'Carbonara · cheesecake', o49: 'reason: waited 40 min — left',
+    paid: 'paid', paid2: 'paid', paid3: 'paid', cn: 'cancelled', gr: 'grill + cold',
+    bill: 'asks for bill', hot: 'hot', thr: 'at threshold',
+    s1: 'Station load', st1: 'Grill', st2: 'Cold', st3: 'Bar', st4: 'Packing',
+    s1n: 'Grill is the shift bottleneck: 14 tickets queued',
+    s2: 'Couriers', cr1: 'Igor — №41', cr2: 'Marat — free', cr2s: 'at base',
+    cr3: 'Service — 2 calls', s2b: 'Call courier via service',
+    ai1: 'Dispatcher', aip: '№43 — 18 min at the time threshold. Message the guest and offer a dessert on the house?',
+    aib1: 'Message guest', aib2: 'Later',
+};
+const lang = new URLSearchParams(location.search).get('lang');
+if (lang === 'en') {
+    document.documentElement.lang = 'en';
+    for (const el of document.querySelectorAll('[data-i]')) {
+        const k = el.getAttribute('data-i');
+        if (EN[k] !== undefined) el.innerHTML = EN[k];
+    }
+}
+</script>
+</body>
+</html>

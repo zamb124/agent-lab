@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Restaurant — Owner analytics</title>
+<style>
+:root {
+    --bg: #030508;
+    --panel: rgba(255, 255, 255, 0.045);
+    --panel-strong: rgba(255, 255, 255, 0.07);
+    --border: rgba(255, 255, 255, 0.1);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --text: rgba(255, 255, 255, 0.95);
+    --text2: rgba(255, 255, 255, 0.62);
+    --text3: rgba(255, 255, 255, 0.42);
+    --accent: #10b981;
+    --accent-bg: rgba(16, 185, 129, 0.13);
+    --warn: #f59e0b;
+    --warn-bg: rgba(245, 158, 11, 0.13);
+    --err: #f43f5e;
+    --err-bg: rgba(244, 63, 94, 0.13);
+    --blue: #99a6f9;
+    --blue-bg: rgba(153, 166, 249, 0.13);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+    background:
+        radial-gradient(1100px 480px at 75% -10%, rgba(16, 185, 129, 0.08), transparent 60%),
+        radial-gradient(800px 400px at 5% 115%, rgba(153, 166, 249, 0.06), transparent 60%),
+        var(--bg);
+    color: var(--text);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+}
+.scene { width: 1440px; height: 900px; padding: 22px 26px; display: flex; flex-direction: column; gap: 14px; }
+.topbar { display: flex; align-items: center; gap: 14px; }
+.mark { width: 34px; height: 34px; border-radius: 10px; background: var(--accent-bg); border: 1px solid var(--border-strong); display: flex; align-items: center; justify-content: center; color: var(--accent); font-weight: 700; font-size: 15px; }
+.hd { font-size: 16px; font-weight: 650; }
+.hd small { display: block; font-size: 11px; color: var(--text3); font-weight: 500; }
+.spacer { flex: 1; }
+.chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); font-size: 12px; color: var(--text2); }
+.chip b { color: var(--text); }
+.chip--accent { border-color: rgba(16,185,129,.35); background: var(--accent-bg); color: var(--accent); }
+.chip--err { border-color: rgba(244,63,94,.4); background: var(--err-bg); color: var(--err); }
+
+.grid { flex: 1; display: grid; grid-template-columns: 340px 1fr 330px; grid-template-rows: 1fr 1fr; gap: 14px; min-height: 0; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; min-height: 0; }
+.panel h3 { font-size: 12px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--text3); margin-bottom: 12px; }
+
+.digest { grid-row: 1 / 3; background: linear-gradient(170deg, rgba(16,185,129,.10), rgba(255,255,255,.04)); border: 1px solid rgba(16,185,129,.3); border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.digest .when { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: .05em; text-transform: uppercase; }
+.digest h2 { font-size: 22px; font-weight: 750; line-height: 1.25; }
+.drow { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.07); font-size: 13px; }
+.drow:last-of-type { border-bottom: 0; }
+.drow .k { color: var(--text2); }
+.drow .v { font-weight: 700; }
+.drow .v.up { color: var(--accent); } .drow .v.dn { color: var(--err); }
+.tip { margin-top: auto; background: var(--accent-bg); border: 1px solid rgba(16,185,129,.35); border-radius: 12px; padding: 12px 14px; font-size: 12.5px; line-height: 1.5; }
+.tip b { color: var(--accent); }
+
+.hm-head { display: grid; grid-template-columns: 78px repeat(6, 1fr); gap: 4px; margin-bottom: 6px; font-size: 10.5px; color: var(--text3); text-align: center; }
+.hm-head .l { text-align: left; }
+.hm-row { display: grid; grid-template-columns: 78px repeat(6, 1fr); gap: 4px; margin-bottom: 4px; align-items: center; }
+.hm-row .nm { font-size: 11.5px; color: var(--text2); }
+.cell { height: 34px; border-radius: 7px; display: flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 650; color: rgba(255,255,255,.75); }
+.hm-note { margin-top: 8px; font-size: 11.5px; color: var(--err); }
+.hm-note b { color: var(--err); }
+
+.fc { flex: 1; display: flex; flex-direction: column; }
+.fc svg { flex: 1; width: 100%; }
+.fc .lbl { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text3); margin-top: 4px; }
+.legend { display: flex; gap: 14px; font-size: 11px; color: var(--text2); margin-top: 6px; }
+.legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+
+.rev { display: flex; align-items: flex-end; gap: 10px; flex: 1; padding-top: 8px; }
+.rev .col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.rev .bar { width: 100%; max-width: 34px; border-radius: 6px 6px 3px 3px; background: linear-gradient(180deg, var(--accent), rgba(16,185,129,.3)); }
+.rev .bar.dim { background: rgba(255,255,255,.14); }
+.rev .d { font-size: 10.5px; color: var(--text3); }
+.rev .v { font-size: 10.5px; font-weight: 650; color: var(--text2); }
+
+.staff .row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,.07); font-size: 12.5px; }
+.staff .row:last-child { border: 0; }
+.ava { width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; background: var(--blue-bg); color: var(--blue); }
+.staff .nm { font-weight: 650; }
+.staff .mt { margin-left: auto; color: var(--text3); font-size: 11.5px; }
+.staff .rt { font-size: 12px; font-weight: 700; color: var(--warn); }
+.sent { display: flex; gap: 8px; margin-top: 4px; }
+.sent .s { flex: 1; text-align: center; padding: 8px 4px; border-radius: 10px; font-size: 11.5px; font-weight: 650; }
+.s-pos { background: var(--accent-bg); color: var(--accent); }
+.s-neu { background: rgba(255,255,255,.07); color: var(--text2); }
+.s-neg { background: var(--err-bg); color: var(--err); }
+.review { font-size: 11.5px; color: var(--text2); line-height: 1.5; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,.07); }
+.review:last-child { border: 0; }
+.review b { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="scene">
+    <div class="topbar">
+        <div class="mark">У</div>
+        <div class="hd"><span data-i="h">Аналитика заведения</span><small data-i="h2">Кофейня «У окна» · среда</small></div>
+        <div class="spacer"></div>
+        <span class="chip chip--accent" data-i="t1">✦ сводка владельцу — 23:40</span>
+    </div>
+
+    <div class="grid">
+        <div class="digest">
+            <div class="when" data-i="dw">23:40 · ресторан закрылся</div>
+            <h2 data-i="dt">День в одной сводке — вместо пятнадцати чатов</h2>
+            <div class="drow"><span class="k" data-i="d1">Заказы</span><span class="v">84</span></div>
+            <div class="drow"><span class="k" data-i="d2">Выручка</span><span class="v">126 400 ₽</span></div>
+            <div class="drow"><span class="k" data-i="d3">Средний чек</span><span class="v up">1 505 ₽ · +8%</span></div>
+            <div class="drow"><span class="k" data-i="d4">Отзывы</span><span class="v">4.6★ · 4 новых</span></div>
+            <div class="drow"><span class="k" data-i="d5">Срывы</span><span class="v dn">2 — гриль, пик 19:00</span></div>
+            <div class="drow"><span class="k" data-i="d6">Лучший ETA</span><span class="v">Игорь · 21 мин</span></div>
+            <div class="tip"><b>✦ <span data-i="tip">Предложение:</span></b> <span data-i="tipb">happy hour 14–16 закрыл бы простой — ≈ +12 заказов и +18 000 ₽ в день.</span></div>
+        </div>
+
+        <div class="panel" style="grid-column: 2 / 4;">
+            <h3 data-i="p1">Нагрузка станций по часам — где горло</h3>
+            <div class="hm-head"><span class="l"></span><span>12</span><span>14</span><span>16</span><span>18</span><span>19</span><span>20</span></div>
+            <div class="hm-row"><span class="nm" data-i="r1">Гриль</span>
+                <div class="cell" style="background:rgba(245,158,11,.25)">38</div><div class="cell" style="background:rgba(245,158,11,.35)">52</div><div class="cell" style="background:rgba(16,185,129,.2)">21</div><div class="cell" style="background:rgba(245,158,11,.5)">64</div><div class="cell" style="background:rgba(244,63,94,.55);border:1px solid rgba(244,63,94,.7)">84</div><div class="cell" style="background:rgba(244,63,94,.35)">71</div></div>
+            <div class="hm-row"><span class="nm" data-i="r2">Холодный</span>
+                <div class="cell" style="background:rgba(16,185,129,.25)">25</div><div class="cell" style="background:rgba(245,158,11,.3)">44</div><div class="cell" style="background:rgba(16,185,129,.18)">18</div><div class="cell" style="background:rgba(245,158,11,.35)">49</div><div class="cell" style="background:rgba(245,158,11,.45)">58</div><div class="cell" style="background:rgba(16,185,129,.25)">33</div></div>
+            <div class="hm-row"><span class="nm" data-i="r3">Бар</span>
+                <div class="cell" style="background:rgba(16,185,129,.18)">12</div><div class="cell" style="background:rgba(16,185,129,.22)">20</div><div class="cell" style="background:rgba(16,185,129,.15)">10</div><div class="cell" style="background:rgba(16,185,129,.3)">30</div><div class="cell" style="background:rgba(245,158,11,.3)">41</div><div class="cell" style="background:rgba(16,185,129,.28)">34</div></div>
+            <div class="hm-row"><span class="nm" data-i="r4">Упаковка</span>
+                <div class="cell" style="background:rgba(16,185,129,.15)">9</div><div class="cell" style="background:rgba(16,185,129,.2)">17</div><div class="cell" style="background:rgba(16,185,129,.12)">7</div><div class="cell" style="background:rgba(245,158,11,.3)">40</div><div class="cell" style="background:rgba(245,158,11,.4)">52</div><div class="cell" style="background:rgba(245,158,11,.3)">44</div></div>
+            <div class="hm-note" data-i="hmn">19:00 · гриль: 14 заказов × 6 мин = <b>84 мин очереди</b> — горло смены. Решение: +1 станция в пик.</div>
+        </div>
+
+        <div class="panel">
+            <h3 data-i="p2">Завтра — прогноз по прошлым неделям</h3>
+            <div class="fc">
+                <svg viewBox="0 0 320 150" preserveAspectRatio="none">
+                    <defs><linearGradient id="fg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#10b981" stop-opacity=".3"/><stop offset="1" stop-color="#10b981" stop-opacity="0"/></linearGradient></defs>
+                    <path d="M0,120 C40,118 60,90 90,85 C120,80 140,95 170,60 C195,30 220,20 250,35 C280,50 300,70 320,75 L320,150 L0,150 Z" fill="url(#fg)"/>
+                    <path d="M0,120 C40,118 60,90 90,85 C120,80 140,95 170,60 C195,30 220,20 250,35 C280,50 300,70 320,75" fill="none" stroke="#10b981" stroke-width="2.5"/>
+                    <path d="M0,128 C45,126 70,100 100,96 C130,92 150,108 180,74 C205,44 230,34 258,48 C286,62 305,80 320,86" fill="none" stroke="rgba(255,255,255,.28)" stroke-width="1.5" stroke-dasharray="5 4"/>
+                    <circle cx="250" cy="35" r="4.5" fill="#f43f5e"/>
+                    <text x="228" y="20" fill="#f43f5e" font-size="11" font-weight="700" data-i="pk">пик 19:30</text>
+                </svg>
+                <div class="lbl"><span>12:00</span><span>16:00</span><span>20:00</span><span>23:00</span></div>
+            </div>
+            <div class="legend"><span><i style="background:#10b981"></i><span data-i="lg1">прогноз: ~96 заказов</span></span><span><i style="background:rgba(255,255,255,.35)"></i><span data-i="lg2">среда этой недели</span></span></div>
+        </div>
+
+        <div class="panel">
+            <h3 data-i="p3">Выручка недели</h3>
+            <div class="rev">
+                <div class="col"><div class="v">98</div><div class="bar dim" style="height:58px"></div><div class="d" data-i="d0a">пн</div></div>
+                <div class="col"><div class="v">104</div><div class="bar dim" style="height:66px"></div><div class="d" data-i="d0b">вт</div></div>
+                <div class="col"><div class="v">126</div><div class="bar" style="height:82px"></div><div class="d" data-i="d0c">ср</div></div>
+                <div class="col"><div class="v">118</div><div class="bar dim" style="height:74px"></div><div class="d" data-i="d0d">чт</div></div>
+                <div class="col"><div class="v">149</div><div class="bar dim" style="height:96px"></div><div class="d" data-i="d0e">пт</div></div>
+                <div class="col"><div class="v">171</div><div class="bar dim" style="height:112px"></div><div class="d" data-i="d0f">сб</div></div>
+                <div class="col"><div class="v">132</div><div class="bar dim" style="height:86px"></div><div class="d" data-i="d0g">вс</div></div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <h3 data-i="p4">Люди и отзывы</h3>
+            <div class="staff">
+                <div class="row"><span class="ava">А</span><div><div class="nm" data-i="p1a">Анна</div><div class="mt" data-i="p1as">31 заказ · столы 1–5</div></div><span class="rt">4.9★</span></div>
+                <div class="row"><span class="ava">Т</span><div><div class="nm" data-i="p2a">Тимур</div><div class="mt" data-i="p2as">22 заказа · столы 6–9</div></div><span class="rt">4.7★</span></div>
+                <div class="row"><span class="ava">И</span><div><div class="nm" data-i="p3a">Игорь</div><div class="mt" data-i="p3as">9 доставок · ETA 21 мин</div></div><span class="rt">4.8★</span></div>
+                <div class="row"><span class="ava">М</span><div><div class="nm" data-i="p4a">Мария</div><div class="mt" data-i="p4as">18 заказов · подмена</div></div><span class="rt">4.4★</span></div>
+            </div>
+            <div class="sent"><span class="s s-pos" data-i="sp">+81% позитив</span><span class="s s-neu" data-i="sn">12% нейтр.</span><span class="s s-neg" data-i="sg">7% негатив</span></div>
+            <div class="review" style="margin-top:6px"><b data-i="rv1">«фри сухой»</b> <span data-i="rv1s">— 2 жалобы · картофель</span></div>
+            <div class="review"><b data-i="rv2">«ждали счёт»</b> <span data-i="rv2s">— 1 жалоба · стол 2</span></div>
+        </div>
+    </div>
+</div>
+<script>
+const EN = {
+    h: 'Venue analytics', h2: 'Cafe "By the Window" · Wednesday',
+    t1: '✦ owner digest — 23:40',
+    dw: '23:40 · restaurant closed', dt: 'The whole day in one digest — not fifteen chats',
+    d1: 'Orders', d2: 'Revenue', d3: 'Avg check', d4: 'Reviews', d5: 'Slips', d6: 'Best ETA',
+    tip: 'Suggestion:', tipb: 'a happy hour 14–16 would close the lull — ≈ +12 orders and +18 000 ₽ a day.',
+    p1: 'Station load by hour — where the bottleneck is',
+    r1: 'Grill', r2: 'Cold', r3: 'Bar', r4: 'Packing',
+    hmn: '19:00 · grill: 14 orders × 6 min = <b>84 min queue</b> — shift bottleneck. Fix: +1 station at peak.',
+    p2: 'Tomorrow — forecast from past weeks', pk: 'peak 19:30',
+    lg1: 'forecast: ~96 orders', lg2: 'this Wednesday',
+    p3: 'Week revenue',
+    d0a: 'mo', d0b: 'tu', d0c: 'we', d0d: 'th', d0e: 'fr', d0f: 'sa', d0g: 'su',
+    p4: 'People & reviews',
+    p1a: 'Anna', p1as: '31 orders · tables 1–5',
+    p2a: 'Timur', p2as: '22 orders · tables 6–9',
+    p3a: 'Igor', p3as: '9 deliveries · ETA 21 min',
+    p4a: 'Maria', p4as: '18 orders · covering',
+    sp: '+81% positive', sn: '12% neutral', sg: '7% negative',
+    rv1: '"dry fries"', rv1s: '— 2 complaints · potatoes',
+    rv2: '"waited for the bill"', rv2s: '— 1 complaint · table 2',
+};
+const lang = new URLSearchParams(location.search).get('lang');
+if (lang === 'en') {
+    document.documentElement.lang = 'en';
+    for (const el of document.querySelectorAll('[data-i]')) {
+        const k = el.getAttribute('data-i');
+        if (EN[k] !== undefined) el.innerHTML = EN[k];
+    }
+}
+</script>
+</body>
+</html>

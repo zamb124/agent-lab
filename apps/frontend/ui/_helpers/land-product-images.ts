@@ -66,3 +66,45 @@ export const landWorktrackerMyUrl = `${LAND_IMAGE_BASE}/worktracker-my.png`;
 export const landStockHomeShotUrl = `${LAND_IMAGE_BASE}/stock-home.png`;
 export const landStockProductsShotUrl = `${LAND_IMAGE_BASE}/stock-products.png`;
 export const landStockValuationShotUrl = `${LAND_IMAGE_BASE}/stock-valuation.png`;
+
+// «Ресторан в цифре» — дизайнерские макет-экраны (tests/ui/shots/mocks/restaurant)
+function landRestaurantShotUrl(locale: string, scene: string) {
+    return locale === 'en'
+        ? `${LAND_IMAGE_BASE}/restaurant-${scene}-en.png`
+        : `${LAND_IMAGE_BASE}/restaurant-${scene}.png`;
+}
+
+/** @param {string} locale */
+export function landRestaurantModelMapUrl(locale: string) {
+    return landRestaurantShotUrl(locale, 'model-map');
+}
+
+/** @param {string} locale */
+export function landRestaurantKanbanUrl(locale: string) {
+    return landRestaurantShotUrl(locale, 'kanban-admin');
+}
+
+/** @param {string} locale */
+export function landRestaurantKitchenUrl(locale: string) {
+    return landRestaurantShotUrl(locale, 'kitchen-kds');
+}
+
+/** @param {string} locale */
+export function landRestaurantWaiterUrl(locale: string) {
+    return landRestaurantShotUrl(locale, 'waiter-floor');
+}
+
+/** @param {string} locale */
+export function landRestaurantAnalyticsUrl(locale: string) {
+    return landRestaurantShotUrl(locale, 'analytics-dashboard');
+}
+
+/** @param {string} locale */
+export function landRestaurantFloorPlanUrl(locale: string) {
+    return landRestaurantShotUrl(locale, 'floor-plan');
+}
+
+/** @param {string} locale */
+export function landRestaurantMenuImportUrl(locale: string) {
+    return landRestaurantShotUrl(locale, 'menu-import');
+}
