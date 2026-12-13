@@ -24,6 +24,14 @@ async def test_platform_document_media_viewer_default_gallery(
     await ui_kit_page.load("platform-document-media-viewer", "default")
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
+    await root.locator("audio").evaluate(
+        """audio => new Promise((resolve, reject) => {
+            if (audio.error) return reject(new Error(audio.error.message));
+            if (audio.readyState >= 1) return resolve();
+            audio.addEventListener('loadedmetadata', resolve, {once: true});
+            audio.addEventListener('error', () => reject(new Error(audio.error.message)), {once: true});
+        })"""
+    )
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,

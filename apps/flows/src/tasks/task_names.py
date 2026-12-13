@@ -7,6 +7,9 @@
 from core.tasks import declare_task
 
 TASK_PROCESS_FLOW = declare_task("process_flow_task", queue="flows_worker")
+TASK_CLIENT_TOOLS_DEADLINE_TICK = declare_task(
+    "flows_client_tools_deadline_tick", queue="flows_worker", scheduled=True
+)
 TASK_EXECUTE_SCHEDULED = declare_task(
     "execute_scheduled_task", queue="flows_worker", scheduled=True
 )

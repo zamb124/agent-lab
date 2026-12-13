@@ -44,16 +44,26 @@ def workload_env(spec: WorkloadSpec) -> dict[str, str]:
 
 
 class ProcessSandboxExecutor:
-    """Поднимает каталог execution_workloads отдельными процессами granian."""
+    """Поднимает каталог execution_workloads отдельными процессами granian.
+
+    Runtime-супервизия: health-проба каждого workload по таймауту; зависший
+    event loop (проба не отвечает) — restart дочернего процесса с backoff.
+    Без этого health проверялся один раз на старте и wedged-процесс жил вечно:
+    фасад при этом отвечал, и k8s probe проблему не видел.
+    """
 
     def __init__(self, config: SandboxConfig) -> None:
         self._config: SandboxConfig = config
-        self._running: list[RunningWorkload] = []
+        self._running: dict[str, RunningWorkload] = {}
+        self._health_tasks: dict[str, asyncio.Task[None]] = {}
+        self._restart_count: dict[str, int] = {}
+        self._last_restart_monotonic: dict[str, float] = {}
+        self._closed: bool = False
 
     async def start_all(self) -> None:
         for spec in execution_workloads(self._config):
             running = await self._start_one(spec)
-            self._running.append(running)
+            self._running[spec.name] = running
             logger.info(
                 "sandbox.workload.started",
                 template_class=spec.template_class.value,
@@ -61,11 +71,96 @@ class ProcessSandboxExecutor:
                 port=spec.port,
                 pid=running.process.pid,
             )
+            self._health_tasks[spec.name] = run_with_log_context(
+                self._health_loop(spec),
+                name=f"sandbox.health.{spec.name}",
+                background_kind="supervision",
+            )
 
     async def aclose(self) -> None:
+        self._closed = True
+        for task in self._health_tasks.values():
+            if not task.done():
+                _ = task.cancel()
+        for name, task in self._health_tasks.items():
+            try:
+                await task
+            except asyncio.CancelledError:
+                if not task.cancelled():
+                    raise
+            except Exception:
+                logger.exception("sandbox.health.shutdown_error", name=name)
+        self._health_tasks.clear()
         while self._running:
-            running = self._running.pop()
+            _, running = self._running.popitem()
             await _stop(running)
+
+    async def _health_loop(self, spec: WorkloadSpec) -> None:
+        failures = 0
+        while not self._closed:
+            await asyncio.sleep(self._config.health_interval_seconds)
+            try:
+                healthy = await asyncio.wait_for(
+                    _probe_health(spec),
+                    timeout=self._config.health_probe_timeout_seconds,
+                )
+            except (OSError, TimeoutError, asyncio.TimeoutError):
+                healthy = False
+            except Exception:
+                logger.exception("sandbox.health.probe_error", name=spec.name)
+                continue
+            if healthy:
+                failures = 0
+                continue
+            failures += 1
+            logger.warning(
+                "sandbox.health.failed",
+                name=spec.name,
+                consecutive_failures=failures,
+            )
+            if failures >= self._config.health_failure_threshold:
+                failures = 0
+                await self._restart(spec)
+
+    async def _restart(self, spec: WorkloadSpec) -> None:
+        if self._closed:
+            return
+        now = asyncio.get_running_loop().time()
+        last = self._last_restart_monotonic.get(spec.name, 0.0)
+        if now - last > self._config.restart_backoff_cap_seconds:
+            self._restart_count[spec.name] = 0
+        count = self._restart_count.get(spec.name, 0) + 1
+        self._restart_count[spec.name] = count
+        self._last_restart_monotonic[spec.name] = now
+        backoff_base: float = self._config.restart_backoff_base_seconds
+        delay: float = min(
+            backoff_base * float(1 << (count - 1)),
+            self._config.restart_backoff_cap_seconds,
+        )
+        logger.warning(
+            "sandbox.workload.restart",
+            name=spec.name,
+            restart_count=count,
+            backoff_seconds=round(delay, 3),
+        )
+        running = self._running.get(spec.name)
+        if running is not None:
+            await _stop(running)
+            _ = self._running.pop(spec.name, None)
+        await asyncio.sleep(delay)
+        if self._closed:
+            return
+        try:
+            replacement = await self._start_one(spec)
+        except (OSError, RuntimeError):
+            logger.exception("sandbox.workload.restart_failed", name=spec.name)
+            return
+        self._running[spec.name] = replacement
+        logger.warning(
+            "sandbox.workload.restarted",
+            name=spec.name,
+            pid=replacement.process.pid,
+        )
 
     async def _start_one(self, spec: WorkloadSpec) -> RunningWorkload:
         process = await asyncio.create_subprocess_exec(

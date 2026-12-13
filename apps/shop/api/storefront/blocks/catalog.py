@@ -78,7 +78,7 @@ function render(){
   if(!S.products.length){app.innerHTML=h+feedHtml()+slot('catalog:before')+`<div class="empty">Каталог скоро появится</div>`+slot('catalog:after');return;}
   h+=`${feedHtml()}${slot('catalog:before')}<div id="csw"></div><div id="catalog"></div>${slot('catalog:after')}`;
   app.innerHTML=h;
-  if(S.products.length>=6){document.getElementById('csw').innerHTML=`<div class="csearch"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" placeholder="Поиск по каталогу" autocomplete="off" oninput="catalogSearch(this.value)"></div>`;}
+  if(S.products.length>=6){document.getElementById('csw').innerHTML=`<div class="csearch"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" aria-label="Поиск по каталогу" placeholder="Поиск по каталогу" autocomplete="off" oninput="catalogSearch(this.value)"></div>`;}
   renderCatalog();
 }
 let queue=[],spyIO=null,moreIO=null;

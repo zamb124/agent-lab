@@ -140,7 +140,7 @@ export class OfficeCatalogEditModal extends PlatformFormModal {
                 <div class="form-group">
                     <div class="switch-row">
                         <span class="switch-label">${this.t('catalog_edit_modal.switch_company_visible')}</span>
-                        <platform-switch
+                        <platform-switch aria-label=${this.t('catalog_edit_modal.switch_company_visible')}
                             ?checked=${Boolean(draft.company_visible)}
                             @change=${this._onCompanyVisibleChange}
                         ></platform-switch>

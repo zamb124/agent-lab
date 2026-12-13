@@ -23,6 +23,7 @@ from core.ui_document.protocol import (
     STATE_ARTIFACT_ID,
     JsonPatchOperation,
 )
+from tests.flows._flow_ui_session import a2a_send, text_message
 from tests.search.conftest import make_search_index_slug
 from tests.search.integration.snippet_support import strip_snippet_highlight
 
@@ -323,17 +324,11 @@ async def test_public_search_flow_calls_search_mcp_without_monkeypatches(
         mcp_tool_reference_id("search", "search_result_insights"),
     }
 
-    response = await client.post(
-        "/flows/api/v1/tasks/submit",
-        json={
-            "flow_id": "public_search",
-            "session_id": f"public_search:search-mcp-{unique_id}",
-            "content": query,
-        },
+    payload = await a2a_send(
+        client,
+        flow_id='public_search',
+        message=text_message(context_id=f'search-mcp-{unique_id}', text=query),
     )
-
-    assert response.status_code == 200, response.text
-    payload = response.json()
     assert payload["status"]["state"] == "TASK_STATE_COMPLETED", payload
     search_artifact = json.loads(_task_response_text(payload))
     assert search_artifact["kind"] == "public_search_serp"
@@ -631,18 +626,12 @@ async def test_public_search_source_branch_calls_browser_tool_without_builtin_by
         ]
     )
 
-    response = await client.post(
-        "/flows/api/v1/tasks/submit",
-        json={
-            "flow_id": "public_search",
-            "branch_id": "source",
-            "session_id": f"public_search:source-ai-{unique_id}",
-            "content": "AI по источнику https://example.com/source-ai",
-        },
+    payload = await a2a_send(
+        client,
+        flow_id='public_search',
+        message=text_message(context_id=f'source-ai-{unique_id}', text='AI по источнику https://example.com/source-ai'),
+        branch_id='source',
     )
-
-    assert response.status_code == 200, response.text
-    payload = response.json()
     assert payload["status"]["state"] == "TASK_STATE_COMPLETED", payload
     response_text = _task_response_text(payload)
     assert "SOURCE_AI_OK" in response_text
@@ -705,22 +694,12 @@ async def test_public_search_runet_empty_index_honest(
         ]
     )
 
-    response = await client.post(
-        "/flows/api/v1/tasks/submit",
-        json={
-            "flow_id": "public_search",
-            "session_id": f"public_search:empty-runet-{unique_id}",
-            "content": query,
-            "metadata": {
-                "variables": {
-                    "search_providers": [f"index:{search_index_id}"],
-                }
-            },
-        },
+    payload = await a2a_send(
+        client,
+        flow_id='public_search',
+        message=text_message(context_id=f'empty-runet-{unique_id}', text=query),
+        metadata={'variables': {'search_providers': [f'index:{search_index_id}']}},
     )
-
-    assert response.status_code == 200, response.text
-    payload = response.json()
     assert payload["status"]["state"] == "TASK_STATE_COMPLETED", payload
     search_artifact = json.loads(_task_response_text(payload))
     assert search_artifact["results"] == []
@@ -790,23 +769,13 @@ async def test_public_search_research_branch_runs_agentic_loop(
         ]
     )
 
-    response = await client.post(
-        "/flows/api/v1/tasks/submit",
-        json={
-            "flow_id": "public_search",
-            "branch_id": "research",
-            "session_id": f"public_search:research-{unique_id}",
-            "content": query,
-            "metadata": {
-                "variables": {
-                    "search_providers": ["runet"],
-                }
-            },
-        },
+    payload = await a2a_send(
+        client,
+        flow_id='public_search',
+        message=text_message(context_id=f'research-{unique_id}', text=query),
+        metadata={'variables': {'search_providers': ['runet']}},
+        branch_id='research',
     )
-
-    assert response.status_code == 200, response.text
-    payload = response.json()
     assert payload["status"]["state"] == "TASK_STATE_COMPLETED", payload
     artifact = json.loads(_task_response_text(payload))
     assert artifact["kind"] == "public_search_research_report"

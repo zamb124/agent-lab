@@ -39,20 +39,19 @@ async def test_platform_customer_auth_default_gallery(
             "Look at its state — this is what the user sees."
         ),
     )
+    await ui_kit_page.load("platform-customer-auth", "dark")
     await ui_kit_page.wait_rendered()
+    phone = root.locator('input[type="tel"]')
+    await phone.fill("+7 999 123-45-67")
+    assert await phone.get_attribute("aria-label")
+    assert await root.locator('[role="dialog"]').get_attribute("data-theme") == "dark"
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Проверьте номер в тёмной теме",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Check the number in dark mode",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
+        details="Поле остаётся доступным по имени после ввода номера.",
+        details_en="The phone field keeps its accessible name after typing.",
     )

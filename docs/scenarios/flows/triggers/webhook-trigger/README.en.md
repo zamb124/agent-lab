@@ -23,3 +23,17 @@ Webhook accepts JSON over HTTP POST (not an A2A chat). Set an id and the name Wa
 The secret is the request password — without it the platform rejects the call. Secret header (here Authorization) is the HTTP header name that carries that password. Allowed IPs are address tags; empty means no filter. Ready curl can be copied for a smoke test.
 
 ![Configure secret, header, and allowed IPs](webhook-trigger--03-webhook-security-filled.png)
+
+## Step 4. Add mapping from an example
+
+On the Mapping tab click an example — for example content ← body.text. That turns warehouse JSON text into the agent input. Sample payload shows the expected shape.
+
+![Add mapping from an example](webhook-trigger--04-webhook-mapping-example.png)
+
+## Step 5. Save the webhook and find it in the list
+
+**Result demonstration.** Warehouse events appears in the list — an external system can call the agent on a protected URL.
+
+**Summary.** You can configure a webhook: URL, secret, header, IPs, and mapping.
+
+![Save the webhook and find it in the list](webhook-trigger--05-webhook-saved-in-list.png)

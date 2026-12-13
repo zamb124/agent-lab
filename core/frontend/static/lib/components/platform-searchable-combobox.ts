@@ -8,6 +8,7 @@
  *   - emits `create` with `{ query: string }` (trimmed input; may be empty)
  */
 
+import { isOptionKey, nextOption } from './combobox-navigation.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
@@ -80,6 +81,7 @@ export class PlatformSearchableCombobox extends PlatformElement {
     declare _editing: boolean;
     declare _anchor: HTMLElement | null;
 
+    private _cursor = -1;
     private _blurHandle: number | null;
 
     static override styles: CSSResultGroup = [
@@ -130,6 +132,7 @@ export class PlatformSearchableCombobox extends PlatformElement {
                 font-size: var(--text-sm);
                 color: var(--text-primary);
             }
+            .item[data-active],
             .item:hover,
             .item[aria-selected="true"] {
                 background: var(--accent-subtle);
@@ -276,19 +279,56 @@ export class PlatformSearchableCombobox extends PlatformElement {
         this._open = false;
     }
 
+    private _navigate(e: KeyboardEvent): void {
+        if (e.isComposing) return;
+        if (e.key === 'Escape' && this._open) {
+            e.preventDefault();
+            e.stopPropagation();
+            this._clearBlurHandle();
+            this._editing = false;
+            this._input = this._displayForValue(this.value);
+            this._open = false;
+            return;
+        }
+        const rows = this._filtered();
+        const offset = this.emptyLabel ? 1 : 0;
+        const create = this._createRow();
+        const count = rows.length + offset + (create ? 1 : 0);
+        if (isOptionKey(e, this._open)) {
+            e.preventDefault();
+            this._open = true;
+            this._cursor = nextOption(e.key, this._cursor, count);
+            this.requestUpdate();
+            void this.updateComplete.then(() => {
+                this.renderRoot.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' });
+            });
+        } else if (e.key === 'Enter' && this._open && this._cursor >= 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            const row = rows[this._cursor - offset];
+            if (row) this._onOptionMouseDown(e, row);
+            else if (this._cursor < offset) this._onEmptyMouseDown(e);
+            else if (create && this._cursor === count - 1) this._onCreateMouseDown(e);
+        }
+    }
+
     _onFocus() {
+        this._cursor = -1;
         this._clearBlurHandle();
         this._editing = true;
         this._open = true;
     }
 
     _onInput(e: Event) {
+        this._cursor = -1;
+        this._editing = true;
         const t = e.target;
         this._input = t && 'value' in t ? String(t.value) : '';
         this._open = true;
     }
 
     _onBlur() {
+        if (!this._editing) return;
         this._editing = false;
         this._clearBlurHandle();
         this._blurHandle = window.setTimeout(() => {
@@ -371,10 +411,13 @@ export class PlatformSearchableCombobox extends PlatformElement {
             return null;
         }
         return html`
-            <ul class="list" role="listbox">
+            <ul id="options" class="list" role="listbox">
                 ${hasEmpty
                     ? html`
                         <li
+                            id="option-0"
+                            ?data-active=${this._cursor === 0}
+                            aria-selected=${this.value === ''}
                             class="item item-muted"
                             role="option"
                             @mousedown=${this._onEmptyMouseDown}
@@ -382,8 +425,11 @@ export class PlatformSearchableCombobox extends PlatformElement {
                     `
                     : null}
                 ${rows.map(
-                    (o: ComboboxOption) => html`
+                    (o: ComboboxOption, index: number) => html`
                         <li
+                            id=${`option-${hasEmpty ? index + 1 : index}`}
+                            ?data-active=${this._cursor === (hasEmpty ? index + 1 : index)}
+                            aria-selected=${o.value === this.value}
                             class="item"
                             role="option"
                             @mousedown=${(e: Event) => this._onOptionMouseDown(e, o)}
@@ -396,6 +442,8 @@ export class PlatformSearchableCombobox extends PlatformElement {
                 ${createRow
                     ? html`
                         <li
+                            id=${`option-${hasEmpty ? rows.length + 1 : rows.length}`}
+                            ?data-active=${this._cursor === (hasEmpty ? rows.length + 1 : rows.length)}
                             class="item item-create"
                             role="option"
                             data-create="true"
@@ -428,22 +476,26 @@ export class PlatformSearchableCombobox extends PlatformElement {
     }
 
     override render(): TemplateResult {
-        const hasLabel = typeof this.label === 'string' && this.label.length > 0;
         const aria = typeof this.ariaLabel === 'string' && this.ariaLabel.length > 0
             ? this.ariaLabel
-            : this.placeholder;
+            : (this.label ? this.label : this.placeholder);
         const tip =
             typeof this.ariaLabel === 'string' && this.ariaLabel.length > 0
                 ? this.ariaLabel
                 : (typeof this.placeholder === 'string' && this.placeholder.length > 0 ? this.placeholder : '');
-        const floated = this._input.length > 0 || this._editing;
         const input = html`
             <input
                 class="field-pill-input"
                 data-canon="combobox"
                 type="text"
                 .value=${this._input}
-                placeholder=${floated || !hasLabel ? this.placeholder : ''}
+                placeholder=${this.placeholder}
+                role="combobox"
+                aria-expanded=${this._open}
+                aria-controls=${this._open ? 'options' : nothing}
+                aria-autocomplete="list"
+                aria-activedescendant=${this._open && this._cursor >= 0 ? `option-${this._cursor}` : nothing}
+                @keydown=${this._navigate}
                 aria-label=${aria}
                 title=${tip.length > 0 ? tip : nothing}
                 @focus=${this._onFocus}
@@ -455,7 +507,6 @@ export class PlatformSearchableCombobox extends PlatformElement {
             <div class="root">
                 <platform-field-shell
                     .label=${this.label}
-                    ?floated=${floated}
                     editable
                     density=${this.density}
                 >

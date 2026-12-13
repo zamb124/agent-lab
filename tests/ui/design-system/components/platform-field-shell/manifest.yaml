@@ -10,10 +10,10 @@ variants:
       label: Field label
       editable: true
     scenarios: [render]
-  - id: floated
+  - id: compact
     props:
       label: Field label
-      floated: true
+      density: compact
       editable: true
     scenarios: [render]
   - id: error

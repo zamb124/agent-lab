@@ -13,7 +13,6 @@ use crate::error::CoreResult;
 use crate::file_transfer::FileTransferClient;
 use crate::platform_client::PlatformApi;
 use crate::wave::{execute_wave, WaveHost};
-use crate::workspace_jail::WorkspaceJail;
 
 /// Окно приоритета клиента своей сессии: pump не трогает свежие self-bound волны —
 /// shell-driven исполнитель получает interrupt по SSE и claim'ит волну за доли секунды.
@@ -81,11 +80,10 @@ fn is_claimable(item: &ClientToolPendingItem, device_name: &str) -> bool {
 pub async fn dispatch_pending<H: WaveHost>(
     api: &PlatformApi,
     host: &H,
-    workspace: Option<&WorkspaceJail>,
     device_name: &str,
     tracker: &mut PumpTracker,
 ) -> CoreResult<usize> {
-    let pending = api.client_tools_pending().await?;
+    let pending = api.client_tools_pending(device_name).await?;
     tracker.retain(&pending.items);
     let mut executed = 0;
     for item in pending.items {
@@ -101,19 +99,41 @@ pub async fn dispatch_pending<H: WaveHost>(
             continue;
         }
         let record = item.record;
-        if !api
-            .client_tools_claim(&record.task_id, device_name)
-            .await?
-            .granted
-        {
+        let claim = api.client_tools_claim(&record.task_id, device_name).await?;
+        if !claim.granted {
             continue;
         }
+        let workspace = match crate::prefs::workspace(claim.project_id.as_deref()) {
+            Ok(folder) => folder,
+            Err(err) => {
+                api.client_tools_release(&record.task_id, device_name)
+                    .await?;
+                return Err(err.into());
+            }
+        };
+        let jail = workspace.as_ref().and_then(|(_, jail)| jail.as_ref());
         let transfer = FileTransferClient::new(
             api.connection().clone(),
             record.flow_id.clone(),
             record.session_id.clone(),
         )?;
-        let results = execute_wave(host, workspace, Some(&transfer), &record.calls).await;
+        // Keep-alive lease на время исполнения: approval пользователя может длиться
+        // дольше 600s claim-lease — без refresh sweeper дедлайна закрыл бы волну посреди
+        // подтверждения. Обрыв refresh не фатален: lease переживает минуты партиции,
+        // а потерянный claim сервер отклонит на коммите результатов.
+        let keepalive_api = api.clone();
+        let keepalive_task_id = record.task_id.clone();
+        let keepalive_device = device_name.to_string();
+        let keepalive = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+                let _ = keepalive_api
+                    .client_tools_refresh(&keepalive_task_id, &keepalive_device)
+                    .await;
+            }
+        });
+        let results = execute_wave(host, jail, Some(&transfer), &record.calls).await;
+        keepalive.abort();
         let committed = api
             .a2a(record.flow_id.clone())
             .send_tool_results(&record.context_id, &record.task_id, &results, |_| {}, None)

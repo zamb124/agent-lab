@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from playwright.async_api import expect
 
 from tests.ui.design_system_doc import ComponentDocRecorder
 
@@ -24,6 +25,7 @@ async def test_platform_document_image_viewer_default_gallery(
     await ui_kit_page.load("platform-document-image-viewer", "default")
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
+    await expect(root.locator("img")).to_have_js_property("naturalWidth", 512)
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,

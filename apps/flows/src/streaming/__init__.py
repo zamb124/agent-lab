@@ -1,14 +1,8 @@
-"""
-Модуль для стриминга событий.
+"""Публикация и подписка на события A2A."""
 
-Иерархия классов:
-- BaseEmitter -> Emitter (Redis), InMemoryEmitter
-- BaseSubscriber -> EventSubscriber (Redis), InMemorySubscriber
-"""
-
-from .base import BaseEmitter, BaseSubscriber, StreamEvent
+from .base import BaseEmitter, StreamEvent
 from .emitter import Emitter
-from .memory import InMemoryEmitter, InMemorySubscriber
+from .memory import InMemoryEmitter
 from .speakable import (
     SPEAK_FLAG_KEY,
     SPEAKABLE_ARTIFACT_NAMES,
@@ -16,17 +10,14 @@ from .speakable import (
     is_speakable_artifact,
     iter_speakable_text_parts,
 )
-from .subscriber import EventSubscriber, RedisSubscriber, is_final_event, parse_event
+from .subscriber import EventSubscriber, is_final_event, parse_event
 
 __all__ = [
     "BaseEmitter",
-    "BaseSubscriber",
     "StreamEvent",
     "Emitter",
     "InMemoryEmitter",
-    "InMemorySubscriber",
     "EventSubscriber",
-    "RedisSubscriber",
     "parse_event",
     "is_final_event",
     "SPEAKABLE_ARTIFACT_NAMES",

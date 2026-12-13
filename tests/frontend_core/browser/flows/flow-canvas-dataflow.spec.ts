@@ -9,7 +9,8 @@ import {
     SAMPLE_DATAFLOW_NODES,
     SAMPLE_BRANCH_NODES,
 } from '../../helpers/flows-dataflow-fixtures.js';
-import '../../../../apps/flows/ui/components/flow-canvas/flows-flow-canvas.js';
+import { isPlainObject } from '../../../../apps/flows/ui/_helpers/flows-resolvers.js';
+import { FlowsFlowCanvas } from '../../../../apps/flows/ui/components/flow-canvas/flows-flow-canvas.js';
 import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
 
 describe('flows-flow-canvas dataflow smoke', () => {
@@ -20,6 +21,57 @@ describe('flows-flow-canvas dataflow smoke', () => {
         bootstrapFlowsEditor({ slices: collected.slices });
     });
     afterEach(() => fixtureCleanup());
+
+    it('places consecutive inserts at different locations without relying on a pointer', async () => {
+        const bus = getPlatformBus();
+        bus.dispatch('flows/editor/flow_loaded', {
+            branchId: 'default', flow: { flow_id: 'flow_test', name: 'Test', nodes: {}, edges: [] },
+        });
+        const canvas = await fixture<FlowsFlowCanvas>(html`<flows-flow-canvas flow-id="flow_test" branch-id="default"></flows-flow-canvas>`);
+        expect(canvas).to.be.instanceOf(FlowsFlowCanvas);
+        const item = { nodeType: 'datasource', connectorId: 'mysql', resourceType: '' };
+        canvas.insertFromPalette(item);
+        canvas.insertFromPalette(item);
+        const nodes = Object.values(canvas._nodes()).filter(isPlainObject);
+        expect(nodes).to.have.length(2);
+        expect(nodes[0]).to.include({ node_type: 'datasource', connector_id: 'mysql' });
+        expect(nodes[1]).to.include({ node_type: 'datasource', connector_id: 'mysql' });
+        expect(nodes[0]).not.to.have.deep.property('pos_x', nodes[1]?.pos_x);
+    });
+
+    it('deletes a selection in one reversible draft edit without deleting source files', async () => {
+        const bus = getPlatformBus();
+        bus.dispatch('flows/editor/flow_loaded', {
+            branchId: 'default',
+            flow: {
+                flow_id: 'flow_test', name: 'Test', entry: 'code_1',
+                nodes: {
+                    code_1: { ...SAMPLE_BRANCH_NODES.code_1, node_type: 'code_agent', catalog_id: 'source', pos_x: 0, pos_y: 0 },
+                    llm_1: { ...SAMPLE_BRANCH_NODES.llm_1, pos_x: 300, pos_y: 0 },
+                },
+                edges: [{ from_node: 'code_1', to_node: 'llm_1' }],
+            },
+        });
+        await fixture(html`<flows-flow-canvas flow-id="flow_test" branch-id="default"></flows-flow-canvas>`);
+        const writes: string[] = [];
+        bus.subscribeAny(event => {
+            if (event.type.endsWith('_requested') && event.type.startsWith('flows/')) writes.push(event.type);
+        });
+        const press = (key: string, ctrlKey = false) => document.dispatchEvent(
+            new KeyboardEvent('keydown', { key, ctrlKey, bubbles: true, cancelable: true }),
+        );
+        bus.dispatch('flows/editor/multi_selection_changed', { nodeIds: ['code_1', 'llm_1'] });
+        press('Delete');
+        expect(bus.getState()).to.have.deep.nested.property('flowsEditor.branchData.nodes', {});
+        expect(bus.getState()).to.have.nested.property('flowsEditor.isDirty', true);
+        press('z', true);
+        expect(bus.getState()).to.have.nested.property('flowsEditor.branchData.nodes.code_1.catalog_id', 'source');
+        expect(bus.getState()).to.have.nested.property('flowsEditor.branchData.edges[0].to_node', 'llm_1');
+        expect(bus.getState()).to.have.nested.property('flowsEditor.branchData.entry', 'code_1');
+        press('y', true);
+        expect(bus.getState()).to.have.deep.nested.property('flowsEditor.branchData.nodes', {});
+        expect(writes).to.deep.equal([]);
+    });
 
     it('renders data wires layer when showDataWires is enabled', async () => {
         const bus = getPlatformBus();

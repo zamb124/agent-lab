@@ -5,8 +5,7 @@
 import { html, css } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
-import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/platform-picker-card.js';
+import { pickerGridStyles } from '@platform/lib/components/platform-picker-card.js';
 import type {CSSResultGroup, PropertyDeclarations} from 'lit';
 
 export class FlowsCodeNodeDropModal extends PlatformModal {
@@ -15,15 +14,15 @@ export class FlowsCodeNodeDropModal extends PlatformModal {
 
     static override properties: PropertyDeclarations = {
         ...PlatformModal.properties,
-        onNew: { type: Object, attribute: false },
-        onChooseTemplates: { type: Object, attribute: false },
-    }
-    declare onNew: Record<string, unknown> | null;
-    declare onChooseTemplates: Record<string, unknown> | null;
-;
+        onNew: { attribute: false },
+        onChooseTemplates: { attribute: false },
+    };
+    declare onNew: (() => void) | null;
+    declare onChooseTemplates: (() => void) | null;
 
     static override styles: CSSResultGroup = [
         ...(PlatformModal.styles ? [PlatformModal.styles] : []),
+        pickerGridStyles,
         css`
             .body {
                 display: flex;
@@ -33,29 +32,6 @@ export class FlowsCodeNodeDropModal extends PlatformModal {
             .hint {
                 font-size: var(--text-sm);
                 color: var(--text-secondary);
-            }
-            .choice-grid {
-                display: grid;
-                grid-template-columns: repeat(2, minmax(0, 1fr));
-                gap: var(--space-3);
-            }
-            platform-picker-card {
-                min-width: 0;
-            }
-            .picker-card-icon {
-                width: 56px;
-                height: 56px;
-                border-radius: var(--radius-lg);
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                color: var(--flows-avatar-text);
-            }
-            .picker-card-icon[data-variant='code'] {
-                background: var(--flows-preset-code-gradient);
-            }
-            .picker-card-icon[data-variant='templates'] {
-                background: var(--flows-preset-multi-gradient);
             }
         `,
     ];
@@ -67,7 +43,7 @@ export class FlowsCodeNodeDropModal extends PlatformModal {
         this.onChooseTemplates = null;
     }
 
-    _emitAfterClose(fn: any) {
+    _emitAfterClose(fn: (() => void) | null) {
         this.close();
         if (typeof fn === 'function') {
             queueMicrotask(() => {
@@ -92,24 +68,20 @@ export class FlowsCodeNodeDropModal extends PlatformModal {
         return html`
             <div class="body">
                 <p class="hint">${this.t('code_node_drop_modal.hint')}</p>
-                <div class="choice-grid">
+                <div class="picker-grid">
                     <platform-picker-card
                         value="blank"
                         title=${this.t('code_node_drop_modal.action_blank')}
+                        icon="code" icon-background="var(--flows-preset-code-gradient)"
                         @select=${this._onNew}
                     >
-                        <div slot="icon" class="picker-card-icon" data-variant="code">
-                            <platform-icon name="code" size="28"></platform-icon>
-                        </div>
                     </platform-picker-card>
                     <platform-picker-card
                         value="templates"
                         title=${this.t('code_node_drop_modal.action_templates')}
+                        icon="layers" icon-background="var(--flows-preset-multi-gradient)"
                         @select=${this._onTemplates}
                     >
-                        <div slot="icon" class="picker-card-icon" data-variant="templates">
-                            <platform-icon name="layers" size="28"></platform-icon>
-                        </div>
                     </platform-picker-card>
                 </div>
             </div>

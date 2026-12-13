@@ -2,6 +2,8 @@
  * office-file-actions-menu — kebab-меню действий над документом.
  */
 
+import { menuItem, menuTrigger } from '@platform/lib/styles/shared/action-menu.styles.js';
+import { actionMenu } from '../styles/office-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
@@ -25,50 +27,14 @@ export class OfficeFileActionsMenu extends PlatformElement {
                 position: relative;
                 display: inline-flex;
             }
-            .trigger {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 2rem;
-                height: 2rem;
-                border: none;
-                border-radius: var(--radius-md);
-                background: transparent;
-                color: var(--text-secondary);
-                cursor: pointer;
-                transition: var(--motion-transition-interactive);
-            }
+            .trigger { ${menuTrigger} }
             .trigger:hover,
             :host([menu-open]) .trigger {
                 background: var(--glass-solid-medium);
                 color: var(--text-primary);
             }
-            .menu {
-                position: absolute;
-                top: calc(100% + 4px);
-                right: 0;
-                z-index: var(--platform-popover-z-index);
-                min-width: 10rem;
-                padding: var(--space-1);
-                background: var(--glass-solid-strong);
-                border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-lg);
-                box-shadow: var(--glass-shadow-medium);
-            }
-            .item {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                width: 100%;
-                padding: var(--space-2) var(--space-3);
-                border: none;
-                border-radius: var(--radius-md);
-                background: transparent;
-                color: var(--text-primary);
-                font-size: var(--text-sm);
-                text-align: left;
-                cursor: pointer;
-            }
+            .menu { ${actionMenu} }
+            .item { ${menuItem} }
             .item:hover {
                 background: var(--glass-solid-medium);
             }

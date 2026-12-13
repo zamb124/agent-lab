@@ -30,11 +30,10 @@ export class FlowsBuiltinToolEditor extends PlatformElement {
     declare nodeConfig: Record<string, unknown> | null;
     declare flowNodeType: string;
     declare flowVariables: Record<string, unknown> | null;
-    declare graphNodes: any[] | null;
+    declare graphNodes: Record<string, unknown>[] | null;
     declare previewExecutionState: Record<string, unknown> | null;
     declare dataflowNode: Record<string, unknown> | null;
     declare embedded: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -115,7 +114,7 @@ export class FlowsBuiltinToolEditor extends PlatformElement {
         this.embedded = false;
     }
 
-    _confirmationLabel(floor: any) {
+    _confirmationLabel(floor: string) {
         if (floor === 'preview') {
             return this.t('builtin_tool_editor.confirmation_preview');
         }

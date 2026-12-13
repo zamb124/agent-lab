@@ -2,6 +2,8 @@
  * Evaluation layout rhythm — side panel width aligned with CRM Networkle (324px).
  */
 
+import '../../../../apps/flows/ui/components/evaluation/flows-evaluation-run-toolbar.js';
+import { ensureTokensLoaded } from '../helpers/dom.js';
 import { fixture, html, expect, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '../../../../apps/flows/ui/components/evaluation/flows-evaluation-suite-sidebar.js';
@@ -12,6 +14,27 @@ describe('flows evaluation layout rhythm', () => {
     beforeEach(() => {
         resetPlatformState();
         bootstrapTestBus();
+    });
+
+    it('keeps all run controls within the available toolbar width', async () => {
+        await ensureTokensLoaded();
+        const el = await fixture<TestEl>(html`
+            <flows-evaluation-run-toolbar
+                .selectedSuite=${{ suite_id: 's1', name: 'Support quality assurance and response time' }}
+                .selectedCase=${{ case_id: 'c1', name: 'Check customer delivery details' }}
+                .selectedRun=${{ run_id: 'r1', state: 'failed', total_cases: 140, passed_cases: 105, failed_cases: 35 }}
+            ></flows-evaluation-run-toolbar>`);
+        for (const width of [1392, 1060, 768, 370, 300]) {
+            el.style.width = `${width}px`;
+            await elementUpdated(el);
+            const bar = qs(shadow(el), '.toolbar-shell');
+            const run = qs(shadow(el), '.actions platform-button[variant="primary"]');
+            const bounds = bar.getBoundingClientRect();
+            const action = run.getBoundingClientRect();
+            expect(action.width).to.be.greaterThan(0);
+            expect(action.right).to.be.at.most(bounds.right + 1);
+            expect(bar.scrollWidth, `overflow at ${width}px`).to.be.at.most(bar.clientWidth + 1);
+        }
     });
 
     it('evaluation sidebar rail uses side-panel width token at 1440px viewport', async () => {

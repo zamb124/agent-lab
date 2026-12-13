@@ -30,6 +30,7 @@ export class JoinPage extends PlatformPage {
         PlatformPage.styles,
         pageTitleStyles,
         css`
+            .btn { margin-top: var(--space-4); }
             :host {
                 display: flex; align-items: center; justify-content: center;
                 min-height: 100vh; padding: var(--space-6);
@@ -43,13 +44,6 @@ export class JoinPage extends PlatformPage {
             }
             .card h1 { margin: 0 0 var(--space-6); }
             .card p { color: var(--text-secondary); }
-            .btn {
-                margin-top: var(--space-4); padding: var(--space-3) var(--space-6);
-                background: var(--accent); color: white; border: none;
-                border-radius: var(--radius-lg); cursor: pointer;
-                font-size: var(--text-base);
-            }
-            .btn:disabled { opacity: 0.5; cursor: not-allowed; }
             .err { color: var(--error); margin-top: var(--space-2); }
             .providers { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-6); }
             .provider-button {
@@ -280,7 +274,7 @@ export class JoinPage extends PlatformPage {
                 ${this._renderLoggedInUser()}
                 <p>${this.t('join_page.text')}</p>
                 ${errorMessage ? html`<p class="err">${errorMessage}</p>` : ''}
-                <button class="btn" ?disabled=${busy || codeMissing} @click=${() => this._accept()}>
+                <button class="btn btn-primary" ?disabled=${busy || codeMissing} @click=${() => this._accept()}>
                     ${busy
                         ? this.t('join_page.processing')
                         : this.t('join_page.accept')}

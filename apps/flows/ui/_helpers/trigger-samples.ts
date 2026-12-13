@@ -1,3 +1,11 @@
+interface TriggerRequest {
+    origin: string;
+    flowId: string;
+    triggerId: string;
+    secretToken?: string;
+    secretHeader?: string;
+}
+
 /**
  * Sample payloads and DX helpers for flow trigger editor.
  *
@@ -165,10 +173,10 @@ export const TRIGGER_SAMPLE_PAYLOADS = Object.freeze({
 /** @type {Readonly<Record<string, string>>} */
 export const TRIGGER_SAMPLE_DOCS = Object.freeze({
     telegram: 'https://core.telegram.org/bots/api#update',
-    webhook: '/documentation/flows/triggers_runtime_matrix/',
+    webhook: '/documentation/scenarios/flows/webhook-trigger/',
     email: '',
     cron: '',
-    platform_event: '/flows/platform-events',
+    platform_event: '/documentation/scenarios/flows/platform-event-filters/',
 });
 
 function presentText(value: unknown): string {
@@ -181,7 +189,7 @@ function presentText(value: unknown): string {
  * Absolute webhook URL for the current host.
  * @param {{ origin: string, flowId: string, triggerId: string }} args
  */
-export function buildWebhookEndpointUrl({ origin, flowId, triggerId }: any) {
+export function buildWebhookEndpointUrl({ origin, flowId, triggerId }: TriggerRequest) {
     const base = presentText(origin).replace(/\/$/, '');
     const fid = presentText(flowId).trim();
     const tid = presentText(triggerId).trim();
@@ -202,7 +210,7 @@ export function buildWebhookEndpointUrl({ origin, flowId, triggerId }: any) {
  *   secretHeader?: string,
  * }} args
  */
-export function buildWebhookCurl(args: any) {
+export function buildWebhookCurl(args: TriggerRequest) {
     const secretHeader = String(args.secretHeader || 'X-Trigger-Secret').trim() || 'X-Trigger-Secret';
     const secretToken = typeof args.secretToken === 'string' ? args.secretToken.trim() : '';
     const url = `${buildWebhookEndpointUrl(args)}?ref=order-42`;
@@ -229,7 +237,7 @@ export function buildWebhookCurl(args: any) {
  *   secretToken?: string,
  * }} args
  */
-export function buildTelegramCurl(args: any) {
+export function buildTelegramCurl(args: TriggerRequest) {
     const base = presentText(args.origin).replace(/\/$/, '');
     const fid = presentText(args.flowId).trim();
     const tid = presentText(args.triggerId).trim() || '<trigger_id>';

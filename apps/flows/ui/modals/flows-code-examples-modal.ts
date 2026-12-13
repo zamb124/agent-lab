@@ -143,7 +143,6 @@ export class FlowsCodeExamplesModal extends PlatformModal {
     declare _search: string;
     declare _activeCategory: string;
     declare _selectedId: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
@@ -657,14 +656,14 @@ export class FlowsCodeExamplesModal extends PlatformModal {
      */
     _renderInputs(template: ExampleTemplate): TemplateResult | typeof nothing {
         const schema = template.parametersSchema;
-        if (schema === null || typeof schema !== 'object') {
+        if (!isPlainRecord(schema)) {
             return nothing;
         }
-        const properties = (schema as Record<string, unknown>).properties;
-        if (properties === null || typeof properties !== 'object' || Array.isArray(properties)) {
+        const properties = schema.properties;
+        if (!isPlainRecord(properties)) {
             return nothing;
         }
-        const entries = Object.entries(properties as Record<string, unknown>).filter(
+        const entries = Object.entries(properties).filter(
             (entry): entry is [string, Record<string, unknown>] =>
                 typeof entry[1] === 'object' && entry[1] !== null && !Array.isArray(entry[1]),
         );

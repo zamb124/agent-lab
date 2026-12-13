@@ -6,6 +6,7 @@
  * страницы, и пользователь сам выбирает, что ему нужно сейчас.
  */
 
+import '@platform/lib/components/platform-modal-search-field.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
@@ -90,28 +91,6 @@ export class WikiSearchPage extends PlatformPage {
                 margin-bottom: var(--space-6);
             }
 
-            .search-row {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
-                background: var(--wiki-surface-muted);
-                color: var(--text-tertiary);
-            }
-
-            .search-row input {
-                flex: 1;
-                min-width: 0;
-                border: none;
-                background: transparent;
-                color: var(--text-primary);
-                font-family: inherit;
-                font-size: var(--text-base);
-                outline: none;
-            }
-
             platform-segmented-control {
                 margin: var(--space-3) 0 var(--space-4);
             }
@@ -178,12 +157,8 @@ export class WikiSearchPage extends PlatformPage {
         }
     }
 
-    private _onInput(event: Event) {
-        const input = event.target;
-        if (!(input instanceof HTMLInputElement)) {
-            throw new Error('wiki-search-page: search input required');
-        }
-        this._query = input.value;
+    private _onInput(event: CustomEvent<{ value: string }>) {
+        this._query = event.detail.value;
         this._schedule();
     }
 
@@ -233,20 +208,12 @@ export class WikiSearchPage extends PlatformPage {
         return html`
             <div class="wrap">
                 <h1 class="title">${this.t('search.title')}</h1>
-                <div class="search-row">
-                    <platform-icon name="search" size="18"></platform-icon>
-                    <input
-                        type="text"
-                        data-canon="search-as-you-type"
-                        data-wiki-search-input
-                        spellcheck="false"
-                        autocomplete="off"
-                        aria-label=${this.t('search.placeholder')}
-                        placeholder=${this.t('search.placeholder')}
-                        .value=${this._query}
-                        @input=${(event: Event) => this._onInput(event)}
-                    />
-                </div>
+                <platform-modal-search-field
+                    layout="fill" data-wiki-search-input
+                    .placeholder=${this.t('search.placeholder')}
+                    .value=${this._query}
+                    @change=${this._onInput}
+                ></platform-modal-search-field>
                 <platform-segmented-control
                     density="compact"
                     .value=${this._mode}

@@ -20,6 +20,7 @@ from core.capabilities import (
     locked_down_code_sandbox_policy,
 )
 from core.types import JsonObject, JsonValue, model_json_object, require_json_object
+from tests.flows._flow_ui_session import a2a_send, text_message
 
 pytestmark = pytest.mark.timeout(300)
 
@@ -363,13 +364,12 @@ async def test_worker_python_docx_is_read_by_typescript(
     async with AsyncClient(base_url="http://127.0.0.1:9001", timeout=180.0) as client:
         created_flow = await client.post("/flows/api/v1/flows/", headers=auth_headers_system, json=flow_payload)
         assert created_flow.status_code == 200, created_flow.text
-        submit = await client.post(
-            "/flows/api/v1/tasks/submit",
-            headers=auth_headers_system,
-            json={"flow_id": flow_id, "session_id": session_id, "content": "build docx"},
+        task = await a2a_send(
+            client,
+            flow_id=flow_id,
+            message=text_message(context_id=session_id.split(":", 1)[1], text='build docx'),
+            auth_headers=auth_headers_system,
         )
-        assert submit.status_code == 200, submit.text
-        task = _response_object(submit)
         status = require_json_object(task["status"], "status")
         assert status["state"] == "TASK_STATE_COMPLETED", task
         state_response = await client.get(

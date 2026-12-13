@@ -7,9 +7,8 @@ import: "@platform/lib/components/platform-sparkline.js"
 variants:
   - id: default
     props:
-      stroke: "Пример текста"
-      fill: "Пример текста"
-      emptyLabel: "Основные документы"
+      points: [{value: 4}, {value: 8}, {value: 6}, {value: 11}, {value: 10}, {value: 14}]
+      emptyLabel: "Нет данных"
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -2,6 +2,8 @@
  * Import Agent Skill from agentskills.io SKILL.md (preview then persist).
  */
 
+import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
@@ -26,12 +28,11 @@ export class FlowsAgentSkillImportModal extends PlatformFormModal {
         _step: { state: true },
         _fileName: { state: true },
     }
-    declare onImported: any;
+    declare onImported: ((item: ReturnType<typeof mapAgentSkillItem>) => void) | null;
     declare _markdown: string;
     declare _preview: ReturnType<typeof mapAgentSkillItem> | null;
     declare _step: string;
     declare _fileName: string;
-;
 
     static override styles: CSSResultGroup = [
         ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),
@@ -81,25 +82,12 @@ export class FlowsAgentSkillImportModal extends PlatformFormModal {
                 align-items: center;
                 gap: var(--space-2);
             }
-            .file-row input[type='file'] {
-                display: none;
-            }
             .file-name {
                 font-size: var(--text-xs);
                 color: var(--text-secondary);
                 font-family: var(--font-mono);
             }
-            .import-error {
-                display: flex;
-                align-items: flex-start;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-                background: color-mix(in srgb, var(--error) 14%, transparent);
-                color: var(--error);
-                font-size: var(--text-sm);
-                line-height: 1.35;
-            }
+            .import-error { ${inlineAlert} }
         `,
     ];
     private _importOp: OpController;
@@ -273,12 +261,10 @@ export class FlowsAgentSkillImportModal extends PlatformFormModal {
                         <platform-icon name="upload" size="14"></platform-icon>
                         ${this.t('agent_skill_import_modal.choose_file')}
                     </platform-button>
-                    <input
-                        type="file"
-                        accept=".md,text/markdown,text/plain"
-                        data-canon="composer"
-                        @change=${this._onFile}
-                    />
+                    ${renderFileInput({
+                        accept: '.md,text/markdown,text/plain',
+                        onChange: this._onFile,
+                    })}
                     ${this._fileName
                         ? html`<span class="file-name">${this._fileName}</span>`
                         : nothing}

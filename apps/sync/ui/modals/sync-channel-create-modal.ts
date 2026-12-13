@@ -79,9 +79,6 @@ export class SyncChannelCreateModal extends PlatformFormModal {
             .member-row:hover {
                 background: var(--glass-solid-medium);
             }
-            .member-row input[type='checkbox'] {
-                margin: 0;
-            }
             .member-row platform-user-chip {
                 pointer-events: none;
             }
@@ -176,7 +173,7 @@ export class SyncChannelCreateModal extends PlatformFormModal {
     }
 
     override renderHeader() {
-        return html`<h3>${this.t('channel_modal.title_create')}</h3>`;
+        return this.t('channel_modal.title_create');
     }
 
     override renderBody() {
@@ -224,13 +221,10 @@ export class SyncChannelCreateModal extends PlatformFormModal {
                     ${candidates.map((m: Record<string, unknown>) => {
                         const userId = typeof m.user_id === 'string' ? m.user_id : '';
                         return html`
-                        <label class="member-row" @click=${(e: Event) => {
-                            const target = e.target;
-                            if (target instanceof HTMLInputElement) return;
-                            this._toggleMember(userId);
-                        }}>
+                        <label class="member-row">
                             <input
                                 type="checkbox"
+                                aria-label=${typeof m.name === 'string' && m.name.trim() ? m.name : m.email || userId}
                                 .checked=${this._isSelected(userId)}
                                 @change=${() => this._toggleMember(userId)}
                             />
@@ -250,7 +244,7 @@ export class SyncChannelCreateModal extends PlatformFormModal {
                     <span class="toggle-title">${this.t('channel_modal.field_is_private')}</span>
                     <span class="toggle-hint">${this.t('channel_modal.field_is_private_hint')}</span>
                 </div>
-                <platform-switch
+                <platform-switch aria-label=${this.t('channel_modal.field_is_private')}
                     .checked=${this._isPrivate}
                     @change=${(e: CustomEvent<{ value?: unknown }>) => { this._isPrivate = !!e.detail.value; this.isDirty = true; }}
                 ></platform-switch>
@@ -261,7 +255,7 @@ export class SyncChannelCreateModal extends PlatformFormModal {
                     <span class="toggle-title">${this.t('channel_modal.field_transcribe')}</span>
                     <span class="toggle-hint">${this.t('channel_modal.field_transcribe_hint')}</span>
                 </div>
-                <platform-switch
+                <platform-switch aria-label=${this.t('channel_modal.field_transcribe')}
                     .checked=${this._transcribe}
                     @change=${(e: CustomEvent<{ value?: unknown }>) => { this._transcribe = !!e.detail.value; this.isDirty = true; }}
                 ></platform-switch>
@@ -272,7 +266,7 @@ export class SyncChannelCreateModal extends PlatformFormModal {
                     <span class="toggle-title">${this.t('channel_modal.field_speech_to_chat')}</span>
                     <span class="toggle-hint">${this.t('channel_modal.field_speech_to_chat_hint')}</span>
                 </div>
-                <platform-switch
+                <platform-switch aria-label=${this.t('channel_modal.field_speech_to_chat')}
                     .checked=${this._speechToChat}
                     @change=${(e: CustomEvent<{ value?: unknown }>) => { this._speechToChat = !!e.detail.value; this.isDirty = true; }}
                 ></platform-switch>

@@ -143,6 +143,7 @@ export class PlatformFieldDate extends PlatformElement {
             return html`
                 <input
                     type="text"
+                    aria-label=${this.ariaLabel}
                     class="field-pill-input"
                     .value=${display}
                     placeholder=${this.placeholder}
@@ -155,6 +156,7 @@ export class PlatformFieldDate extends PlatformElement {
         return html`
             <platform-date-picker
                 mode=${pickerMode}
+                .ariaLabel=${this.ariaLabel}
                 value-format="iso"
                 .value=${raw.length === 0 ? null : raw}
                 .placeholder=${this.placeholder}

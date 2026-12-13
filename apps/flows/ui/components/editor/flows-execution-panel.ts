@@ -33,7 +33,7 @@ import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-trace-viewer.js';
 import { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
 import '@platform/lib/flow-ui/components/flow-ui-run-trace.js';
-import { normalizeTraceRoots } from '@platform/lib/utils/trace-view-model.js';
+import { assertTraceSpanRaw, normalizeTraceRoots } from '@platform/lib/utils/trace-view-model.js';
 import type { TraceSpanRaw, TraceViewNode } from '@platform/lib/utils/trace-view-model.js';
 import {
     asString,
@@ -79,7 +79,6 @@ export class FlowsExecutionPanel extends PlatformElement {
     declare _panelTab: string;
     declare _layoutExpanded: boolean;
     declare _collapsed: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -566,7 +565,7 @@ export class FlowsExecutionPanel extends PlatformElement {
         ];
         for (const data of candidates) {
             if (isPlainObject(data) && Array.isArray(data.spans) && data.spans.length > 0) {
-                return data.spans as TraceSpanRaw[];
+                return data.spans.map(assertTraceSpanRaw);
             }
         }
         return [];
@@ -586,7 +585,12 @@ export class FlowsExecutionPanel extends PlatformElement {
         for (const root of normalizeTraceRoots(roots)) {
             walk(root);
         }
-        out.sort((a, b) => (b.startMs ?? 0) - (a.startMs ?? 0));
+        out.sort((a, b) => {
+            if (a.startMs === b.startMs) return 0;
+            if (a.startMs === null) return 1;
+            if (b.startMs === null) return -1;
+            return b.startMs - a.startMs;
+        });
         return out;
     }
 

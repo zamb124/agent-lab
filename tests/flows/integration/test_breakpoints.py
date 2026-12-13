@@ -20,10 +20,13 @@ import pytest
 import pytest_asyncio
 
 from apps.flows.src.models import FlowConfig
+from apps.flows.src.models.flow_dispatch import FlowRun
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.state import ExecutionState
-from apps.flows.src.tasks.task_names import TASK_PROCESS_FLOW
-from core.tasks import enqueue
+from apps.flows.src.tasks.dispatch import enqueue_continuation
+from core.context import require_context
+from tests.flows._flow_ui_session import a2a_send, text_message
+from tests.flows.conftest import persist_owned_flow
 from tests.flows.durable_runtime_harness import run_flow, workflow_state
 
 
@@ -35,15 +38,12 @@ def make_breakpoint_state(
     **extra: object,
 ) -> ExecutionState:
     return workflow_state(
+        user_id=require_context().user.user_id,
         flow_id=flow_id,
         unique_id=unique_id or str(time.time_ns()),
         content=content,
         **extra,
     )
-
-
-async def run_breakpoint_flow(flow: Flow, state: ExecutionState) -> ExecutionState:
-    return await run_flow(di=flow.di, flow=flow, state=state)
 
 
 class TestBreakpointsReactAgent:
@@ -62,7 +62,7 @@ class TestBreakpointsReactAgent:
         return await di.flow_factory.get_flow("example_react", tool_registry=di.tool_registry)
 
     @pytest.mark.asyncio
-    async def test_breakpoint_stops_at_entry_node(self, flow, mock_llm_with_queue):
+    async def test_breakpoint_stops_at_entry_node(self, di, flow, mock_llm_with_queue):
         """
         Breakpoint на entry ноде останавливает выполнение ПЕРЕД её запуском.
 
@@ -79,7 +79,7 @@ class TestBreakpointsReactAgent:
             content="Привет!",
             breakpoints={"main": True},
         )
-        result = await run_breakpoint_flow(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert result.breakpoint_hit == "main", (
             f"Breakpoint должен сработать на 'main', но breakpoint_hit={result.breakpoint_hit}"
         )
@@ -93,7 +93,7 @@ class TestBreakpointsReactAgent:
         assert result.response is None, "Response должен быть None - LLM не вызывался"
 
     @pytest.mark.asyncio
-    async def test_breakpoint_preserves_state_for_inspection(self, flow, mock_llm_with_queue):
+    async def test_breakpoint_preserves_state_for_inspection(self, di, flow, mock_llm_with_queue):
         """
         Breakpoint сохраняет полный projection snapshot для инспекции.
 
@@ -104,22 +104,21 @@ class TestBreakpointsReactAgent:
             flow_id="example_react",
             unique_id="bp-1",
             content="Тестовое сообщение",
-            user_id="user-bp-1",
             variables={"custom_var": "custom_value"},
             breakpoints={"main": True},
         )
-        result = await run_breakpoint_flow(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         snapshot = result.breakpoint_state
         assert snapshot is not None
         assert snapshot["task_id"] == "task-bp-1"
         assert snapshot["context_id"] == "context-bp-1"
-        assert snapshot["user_id"] == "user-bp-1"
+        assert snapshot["user_id"] == require_context().user.user_id
         assert snapshot["content"] == "Тестовое сообщение"
         assert snapshot["variables"]["custom_var"] == "custom_value"
         assert snapshot["breakpoints"]["main"] is True
 
     @pytest.mark.asyncio
-    async def test_continue_after_breakpoint_resumes_execution(self, flow, mock_llm_with_queue):
+    async def test_continue_after_breakpoint_resumes_execution(self, di, flow, mock_llm_with_queue):
         """
         После breakpoint можно продолжить выполнение.
 
@@ -139,10 +138,10 @@ class TestBreakpointsReactAgent:
             content="Привет!",
             breakpoints={"main": True},
         )
-        result = await run_breakpoint_flow(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert result.breakpoint_hit == "main"
         result.breakpoint_state = None
-        final_result = await run_breakpoint_flow(flow, result)
+        final_result = await run_flow(di=di, flow=flow, state=result)
         assert final_result.response is not None, "После continue агент должен вернуть response"
         assert (
             "ассистент" in final_result.response.lower()
@@ -151,7 +150,7 @@ class TestBreakpointsReactAgent:
         assert final_result.breakpoint_hit is None
 
     @pytest.mark.asyncio
-    async def test_breakpoint_with_tool_call(self, flow, mock_llm_with_queue):
+    async def test_breakpoint_with_tool_call(self, di, flow, mock_llm_with_queue):
         """
         Breakpoint работает вместе с tool calls.
 
@@ -171,14 +170,14 @@ class TestBreakpointsReactAgent:
             content="Сколько будет 10 + 5?",
             breakpoints={"main": True},
         )
-        result = await run_breakpoint_flow(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert result.breakpoint_hit == "main"
         assert result.response is None
         assert "calculator" not in result.tool_results
 
     @pytest.mark.asyncio
     async def test_breakpoint_and_interrupt_are_independent(
-        self, flow, mock_llm_with_queue, sync_tools
+        self, di, flow, mock_llm_with_queue, sync_tools
     ):
         """
         Breakpoint и interrupt (ask_user) - независимые механизмы.
@@ -197,11 +196,11 @@ class TestBreakpointsReactAgent:
             content="Начать",
             breakpoints={"main": True},
         )
-        result = await run_breakpoint_flow(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert result.breakpoint_hit == "main"
         assert result.interrupt is None, "Interrupt не должен быть до continue"
         result.breakpoint_state = None
-        result = await run_breakpoint_flow(flow, result)
+        result = await run_flow(di=di, flow=flow, state=result)
         assert result.interrupt is not None, "Должен быть interrupt от ask_user"
         assert "зовут" in result.interrupt.question.lower()
         assert result.breakpoint_hit is None, "breakpoint_hit должен быть None после interrupt"
@@ -223,7 +222,7 @@ class TestBreakpointsGraphAgent:
         return await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
     @pytest.mark.asyncio
-    async def test_breakpoint_on_classifier_function_node(self, flow, mock_llm_with_queue):
+    async def test_breakpoint_on_classifier_function_node(self, di, flow, mock_llm_with_queue):
         """
         Breakpoint на function ноде (classifier) останавливает выполнение.
 
@@ -235,13 +234,13 @@ class TestBreakpointsGraphAgent:
             content="Хочу узнать про мой заказ",
             breakpoints={"classifier": True},
         )
-        result = await run_breakpoint_flow(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert result.breakpoint_hit == "classifier"
         assert result.current_nodes == ["classifier"]
         assert result.get("route") is None
 
     @pytest.mark.asyncio
-    async def test_breakpoint_after_classifier_on_processor(self, flow, mock_llm_with_queue):
+    async def test_breakpoint_after_classifier_on_processor(self, di, flow, mock_llm_with_queue):
         """
         Breakpoint на order_processor после classifier.
 
@@ -256,7 +255,7 @@ class TestBreakpointsGraphAgent:
             content="Хочу узнать про мой заказ",
             breakpoints={"order_processor": True},
         )
-        result = await run_breakpoint_flow(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert result.get("route") == "order", (
             f"route должен быть 'order', но {result.get('route')}"
         )
@@ -265,7 +264,7 @@ class TestBreakpointsGraphAgent:
         assert result.response is None
 
     @pytest.mark.asyncio
-    async def test_breakpoint_on_formatter_after_processor(self, flow, mock_llm_with_queue):
+    async def test_breakpoint_on_formatter_after_processor(self, di, flow, mock_llm_with_queue):
         """
         Breakpoint на formatter после order_processor.
 
@@ -279,14 +278,14 @@ class TestBreakpointsGraphAgent:
             content="Где мой заказ?",
             breakpoints={"formatter": True},
         )
-        result = await run_breakpoint_flow(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert result.get("route") == "order"
         assert result.response is not None, "order_processor должен вернуть response"
         assert result.breakpoint_hit == "formatter"
         assert result.get("processed") is None
 
     @pytest.mark.asyncio
-    async def test_continue_graph_after_breakpoint(self, flow, mock_llm_with_queue):
+    async def test_continue_graph_after_breakpoint(self, di, flow, mock_llm_with_queue):
         """
         После breakpoint граф продолжает выполнение.
 
@@ -301,18 +300,18 @@ class TestBreakpointsGraphAgent:
             content="Где мой заказ?",
             breakpoints={"formatter": True},
         )
-        result = await run_breakpoint_flow(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert result.breakpoint_hit == "formatter"
         assert result.get("processed") is None
         result.breakpoint_state = None
-        final_result = await run_breakpoint_flow(flow, result)
+        final_result = await run_flow(di=di, flow=flow, state=result)
         assert final_result.get("processed") is True
         assert "[ORDER]" in final_result.get("response", ""), (
             f"Response должен содержать [ORDER] prefix: {final_result.get('response')}"
         )
 
     @pytest.mark.asyncio
-    async def test_multiple_breakpoints_sequential(self, flow, mock_llm_with_queue):
+    async def test_multiple_breakpoints_sequential(self, di, flow, mock_llm_with_queue):
         """
         Несколько breakpoints срабатывают последовательно.
 
@@ -332,27 +331,27 @@ class TestBreakpointsGraphAgent:
             content="Хочу узнать про заказ",
             breakpoints={"classifier": True, "order_processor": True, "formatter": True},
         )
-        result = await run_breakpoint_flow(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert result.breakpoint_hit == "classifier"
         result.breakpoint_state = None
-        result = await run_breakpoint_flow(flow, result)
+        result = await run_flow(di=di, flow=flow, state=result)
         assert result.breakpoint_hit == "order_processor", (
             f"После continue с classifier должен быть breakpoint на order_processor, но {result.breakpoint_hit}"
         )
         assert result.get("route") == "order"
         result.breakpoint_state = None
-        result = await run_breakpoint_flow(flow, result)
+        result = await run_flow(di=di, flow=flow, state=result)
         assert result.breakpoint_hit == "formatter", (
             f"После continue с order_processor должен быть breakpoint на formatter, но {result.breakpoint_hit}"
         )
         assert result.response is not None
         result.breakpoint_state = None
-        final_result = await run_breakpoint_flow(flow, result)
+        final_result = await run_flow(di=di, flow=flow, state=result)
         assert final_result.breakpoint_hit is None
         assert final_result.get("processed") is True
 
     @pytest.mark.asyncio
-    async def test_breakpoint_on_complaint_route(self, flow, mock_llm_with_queue):
+    async def test_breakpoint_on_complaint_route(self, di, flow, mock_llm_with_queue):
         """
         Breakpoint на complaint_processor при маршруте complaint.
         """
@@ -362,7 +361,7 @@ class TestBreakpointsGraphAgent:
             content="У меня жалоба на сервис",
             breakpoints={"complaint_processor": True},
         )
-        result = await run_breakpoint_flow(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert result.get("route") == "complaint"
         assert result.breakpoint_hit == "complaint_processor"
         assert result.response is None
@@ -377,7 +376,7 @@ class TestBreakpointsStateManagement:
         return await di.flow_factory.get_flow("example_react", tool_registry=di.tool_registry)
 
     @pytest.mark.asyncio
-    async def test_breakpoint_state_snapshot_is_immutable(self, flow, mock_llm_with_queue):
+    async def test_breakpoint_state_snapshot_is_immutable(self, di, flow, mock_llm_with_queue):
         """
         Projection snapshot в breakpoint_state не меняется после continue.
         """
@@ -387,14 +386,14 @@ class TestBreakpointsStateManagement:
             content="Оригинальный контент",
             breakpoints={"main": True},
         )
-        result = await run_breakpoint_flow(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         snapshot_content = result.breakpoint_state["content"]
         assert snapshot_content == "Оригинальный контент"
         result.content = "Изменённый контент"
         assert result.breakpoint_state["content"] == "Оригинальный контент"
 
     @pytest.mark.asyncio
-    async def test_disabled_breakpoint_does_not_stop(self, flow, mock_llm_with_queue):
+    async def test_disabled_breakpoint_does_not_stop(self, di, flow, mock_llm_with_queue):
         """
         Отключённый breakpoint (False) не останавливает выполнение.
         """
@@ -404,13 +403,13 @@ class TestBreakpointsStateManagement:
             content="Привет",
             breakpoints={"main": False},
         )
-        result = await run_breakpoint_flow(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert result.breakpoint_hit is None
         assert result.breakpoint_state is None
         assert result.response is not None
 
     @pytest.mark.asyncio
-    async def test_empty_breakpoints_does_not_affect_execution(self, flow, mock_llm_with_queue):
+    async def test_empty_breakpoints_does_not_affect_execution(self, di, flow, mock_llm_with_queue):
         """
         Пустой dict breakpoints не влияет на выполнение.
         """
@@ -420,7 +419,7 @@ class TestBreakpointsStateManagement:
             content="Тест",
             breakpoints={},
         )
-        result = await run_breakpoint_flow(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert result.breakpoint_hit is None
         assert result.response is not None
 
@@ -440,12 +439,8 @@ class TestBreakpointsAPIIntegration:
         pass
 
     @pytest_asyncio.fixture
-    async def setup_breakpoint_flow(self, app, di, unique_id, mock_context):
+    async def setup_breakpoint_flow(self, app, di, unique_id):
         """Создает простой flow для тестов breakpoints."""
-        from apps.flows.src.models import FlowConfig
-        from core.context import set_context
-
-        set_context(mock_context)
         flow_id = f"bp_api_test_{unique_id}"
         flow_config = FlowConfig(
             flow_id=flow_id,
@@ -466,7 +461,7 @@ class TestBreakpointsAPIIntegration:
                 {"from_node": "step2", "to_node": None},
             ],
         )
-        await FlowConfig.create_version(flow_config)
+        await persist_owned_flow(di, flow_config)
         return flow_id
 
     @pytest.mark.asyncio
@@ -484,16 +479,17 @@ class TestBreakpointsAPIIntegration:
         mock_context.session_id = session_id
         mock_context.flow_id = flow_id
         mock_context.user.user_id = "test-user"
-        task = await enqueue(
-            TASK_PROCESS_FLOW,
+        task = await enqueue_continuation(FlowRun(
             flow_id=flow_id,
             session_id=session_id,
+            task_id=f"task-{session_id}",
+            context_id=session_id.split(":", 1)[1],
             user_id="test-user",
             content="Start",
             metadata={"breakpoints": {"step2": True}},
-            context_data=mock_context.model_dump(),
+            context_data=mock_context.to_dict(),
             background_kind="background",
-        )
+        ))
         result = await task.wait_result(timeout=5)
         assert not result.is_err, f"Task failed: {result.error}"
         task_state = result.return_value.get("task_state")
@@ -501,40 +497,6 @@ class TestBreakpointsAPIIntegration:
             f"Expected input-required for breakpoint, got task_state='{task_state}', full: {result.return_value}"
         )
         assert result.return_value.get("breakpoint_hit") == "step2"
-
-    @pytest.mark.asyncio
-    async def test_breakpoint_via_a2a_endpoint(self, client, setup_breakpoint_flow, unique_id):
-        """
-        Breakpoint через A2A endpoint останавливает выполнение.
-        """
-        flow_id = setup_breakpoint_flow
-        context_id = f"a2a-bp-{unique_id}"
-        message_id = f"msg-{unique_id}"
-        jsonrpc_id = f"req-{unique_id}"
-        response = await client.post(
-            f"/flows/api/v1/{flow_id}",
-            json={
-                "jsonrpc": "2.0",
-                "id": jsonrpc_id,
-                "method": "SendMessage",
-                "params": {
-                    "message": {
-                        "messageId": message_id,
-                        "role": "ROLE_USER",
-                        "parts": [{"text": "Start"}],
-                        "contextId": context_id,
-                    },
-                    "metadata": {"breakpoints": {"step1": True}},
-                },
-            },
-        )
-        assert response.status_code == 200
-        data = response.json()
-        assert "result" in data, f"Expected result in response: {data}"
-        task_status = data["result"]["status"]
-        assert task_status["state"] == "TASK_STATE_INPUT_REQUIRED", (
-            f"Expected TASK_STATE_INPUT_REQUIRED for breakpoint on A2A wire, got: {task_status}"
-        )
 
     @pytest.mark.asyncio
     async def test_continue_after_breakpoint_via_taskiq(
@@ -548,33 +510,35 @@ class TestBreakpointsAPIIntegration:
         mock_context.session_id = session_id
         mock_context.flow_id = flow_id
         mock_context.user.user_id = "test-user"
-        task1 = await enqueue(
-            TASK_PROCESS_FLOW,
+        task1 = await enqueue_continuation(FlowRun(
             flow_id=flow_id,
             session_id=session_id,
+            task_id=f"task-{session_id}",
+            context_id=session_id.split(":", 1)[1],
             user_id="test-user",
             content="Start",
             metadata={"breakpoints": {"step2": True}},
-            context_data=mock_context.model_dump(),
+            context_data=mock_context.to_dict(),
             background_kind="background",
-        )
+        ))
         result1 = await task1.wait_result(timeout=5)
         assert not result1.is_err
         assert result1.return_value.get("task_state") == "input-required", (
             f"Expected input-required, got: {result1.return_value}"
         )
         assert result1.return_value.get("breakpoint_hit") == "step2"
-        task2 = await enqueue(
-            TASK_PROCESS_FLOW,
+        task2 = await enqueue_continuation(FlowRun(
             flow_id=flow_id,
             session_id=session_id,
+            task_id=f"task-{session_id}",
+            context_id=session_id.split(":", 1)[1],
             user_id="test-user",
             content="",
             is_resume=True,
             metadata={"breakpoints": {"step2": True}},
-            context_data=mock_context.model_dump(),
+            context_data=mock_context.to_dict(),
             background_kind="background",
-        )
+        ))
         result2 = await task2.wait_result(timeout=5)
         assert not result2.is_err, f"Resume failed: {result2.error}"
         assert result2.return_value.get("task_state") == "completed", (
@@ -589,18 +553,12 @@ class TestBreakpointsAPIIntegration:
         """
         flow_id = setup_breakpoint_flow
         context_id = f"api-bp-entry-{unique_id}"
-        session_id = f"{flow_id}:{context_id}"
-        response = await client.post(
-            "/flows/api/v1/tasks/submit",
-            json={
-                "flow_id": flow_id,
-                "content": "Test",
-                "session_id": session_id,
-                "metadata": {"breakpoints": {"step1": True}},
-            },
+        data = await a2a_send(
+            client,
+            flow_id=flow_id,
+            message=text_message(context_id=context_id, text='Test'),
+            metadata={'breakpoints': {'step1': True}},
         )
-        assert response.status_code == 200
-        data = response.json()
         assert data["status"]["state"] == "TASK_STATE_INPUT_REQUIRED", (
             f"Expected TASK_STATE_INPUT_REQUIRED for breakpoint on tasks API wire, got: {data['status']}"
         )
@@ -617,16 +575,17 @@ class TestBreakpointsAPIIntegration:
         mock_context.session_id = session_id
         mock_context.flow_id = flow_id
         mock_context.user.user_id = "test-user"
-        task = await enqueue(
-            TASK_PROCESS_FLOW,
+        task = await enqueue_continuation(FlowRun(
             flow_id=flow_id,
             session_id=session_id,
+            task_id=f"task-{session_id}",
+            context_id=session_id.split(":", 1)[1],
             user_id="test-user",
             content="Start",
             metadata={},
-            context_data=mock_context.model_dump(),
+            context_data=mock_context.to_dict(),
             background_kind="background",
-        )
+        ))
         result = await task.wait_result(timeout=5)
         assert not result.is_err
         assert result.return_value.get("task_state") == "completed"

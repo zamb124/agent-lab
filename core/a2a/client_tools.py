@@ -45,6 +45,13 @@ CLIENT_TOOL_SUPERSEDED_CONTENT = (
     "[cancelled] Локальный вызов не выполнен: волна прервана другим прерыванием (HITL). "
     "Если действие всё ещё нужно — вызови инструмент снова."
 )
+# Fail-fast парковки: живого исполнителя (Linnex Desktop) у пользователя нет,
+# волна не паркуется — модель сразу читает недоступность и отвечает пользователю.
+CLIENT_TOOL_UNAVAILABLE_CONTENT = (
+    "[unavailable] Linnex Desktop недоступен: ни одно устройство пользователя не на связи. "
+    "Действие на компьютере пользователя не выполнено. Сообщи пользователю, что для локальных "
+    "действий нужно запустить Linnex Desktop, и не повторяй вызов, пока пользователь не подтвердит."
+)
 
 
 class ClientToolOutcome(StrEnum):
@@ -140,6 +147,7 @@ __all__ = [
     "CLIENT_TOOL_REJECTED_CONTENT",
     "CLIENT_TOOL_RESULTS_MEDIA_TYPE",
     "CLIENT_TOOL_SUPERSEDED_CONTENT",
+    "CLIENT_TOOL_UNAVAILABLE_CONTENT",
     "CLIENT_TOOL_USER_CANCELLED_CONTENT",
     "LINNEX_AGENT_WEBVIEW_ORIGINS",
     "ClientToolCallSpec",

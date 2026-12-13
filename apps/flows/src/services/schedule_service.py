@@ -6,7 +6,7 @@ from apps.flows.src.models.scheduled_task import ContentType, ScheduledTaskInfo
 from apps.flows.src.models.scheduled_task_payload import FlowScheduledTaskPayload
 from apps.flows.src.tasks.task_names import TASK_EXECUTE_SCHEDULED
 from core.clients.scheduler_client import SchedulerClient
-from core.context import get_context
+from core.clients.service_client import ServiceClientError
 from core.logging import get_logger
 from core.scheduler.models import (
     PlatformScheduleCreateRequest,
@@ -15,11 +15,9 @@ from core.scheduler.models import (
     PlatformScheduleType,
     ScheduledTaskStatus,
 )
-from core.scheduler.service import SchedulerService
 from core.types import JsonObject, parse_json_object
 
 logger = get_logger(__name__)
-
 
 
 class ScheduleService:
@@ -30,13 +28,8 @@ class ScheduleService:
     в shared БД).
     """
 
-    def __init__(
-        self,
-        scheduler_client: SchedulerClient,
-        scheduler_service: SchedulerService | None = None,
-    ) -> None:
+    def __init__(self, scheduler_client: SchedulerClient) -> None:
         self._scheduler_client: SchedulerClient = scheduler_client
-        self._scheduler_service: SchedulerService | None = scheduler_service
 
     def _map_task(self, task: PlatformScheduledTask) -> ScheduledTaskInfo:
         payload = FlowScheduledTaskPayload.model_validate(task.payload)
@@ -100,17 +93,7 @@ class ScheduleService:
                 "FlowScheduledTaskPayload",
             ),
         )
-        if self._scheduler_service is not None:
-            context = get_context()
-            if context is None or context.active_company is None:
-                raise ValueError("company context is required for scheduler service")
-            created = await self._scheduler_service.create(
-                company_id=context.active_company.company_id,
-                user_id=user_id,
-                request=request,
-            )
-        else:
-            created = await self._scheduler_client.create_schedule(request)
+        created = await self._scheduler_client.create_schedule(request)
         return self._map_task(created)
 
     async def schedule_cron_task(
@@ -151,7 +134,11 @@ class ScheduleService:
             description=description,
             cron=cron,
         )
-        logger.info("flows.scheduled.cron.task.created.scheduler", schedule_task_id=task.schedule_task_id, cron=cron)
+        logger.info(
+            "flows.scheduled.cron.task.created.scheduler",
+            schedule_task_id=task.schedule_task_id,
+            cron=cron,
+        )
         return task
 
     async def schedule_interval_task(
@@ -192,7 +179,11 @@ class ScheduleService:
             description=description,
             interval_seconds=interval_minutes * 60,
         )
-        logger.info("flows.scheduled.interval.task.created.scheduler", schedule_task_id=task.schedule_task_id, interval=interval_minutes)
+        logger.info(
+            "flows.scheduled.interval.task.created.scheduler",
+            schedule_task_id=task.schedule_task_id,
+            interval=interval_minutes,
+        )
         return task
 
     async def schedule_one_time_task(
@@ -233,13 +224,15 @@ class ScheduleService:
             description=description,
             run_at=run_at,
         )
-        logger.info("flows.scheduled.one.time.task.created", schedule_task_id=task.schedule_task_id, run_at=run_at)
+        logger.info(
+            "flows.scheduled.one.time.task.created",
+            schedule_task_id=task.schedule_task_id,
+            run_at=run_at,
+        )
         return task
 
     async def list_tasks(
-        self,
-        session_id: str,
-        status: ScheduledTaskStatus | None = None
+        self, session_id: str, status: ScheduledTaskStatus | None = None
     ) -> list[ScheduledTaskInfo]:
         """
         Получает список задач для сессии.
@@ -251,82 +244,35 @@ class ScheduleService:
         Возвращает:
             Список ScheduledTaskInfo
         """
-        if self._scheduler_service is not None:
-            context = get_context()
-            if context is None or context.active_company is None:
-                raise ValueError("company context is required for scheduler service")
-            task_items = await self._scheduler_service.list(
-                company_id=context.active_company.company_id,
-                filters=PlatformScheduleFilter(
-                    status=status,
-                    target_service="flows",
-                    task_name=TASK_EXECUTE_SCHEDULED.name,
-                    limit=500,
-                    offset=0,
-                ),
-            )
-        else:
-            tasks_page = await self._scheduler_client.list_schedules(
+        filtered: list[ScheduledTaskInfo] = []
+        offset = 0
+        while True:
+            page = await self._scheduler_client.list_schedules(
                 PlatformScheduleFilter(
                     status=status,
                     target_service="flows",
                     task_name=TASK_EXECUTE_SCHEDULED.name,
                     limit=500,
-                    offset=0,
+                    offset=offset,
                 )
             )
-            task_items = tasks_page.items
-        filtered: list[ScheduledTaskInfo] = []
-        for item in task_items:
-            item_payload = FlowScheduledTaskPayload.model_validate(item.payload)
-            if item_payload.session_id == session_id:
-                filtered.append(self._map_task(item))
-        return filtered
+            for item in page.items:
+                if item.payload.get("session_id") == session_id:
+                    filtered.append(self._map_task(item))
+            offset += len(page.items)
+            if not page.items or offset >= page.total:
+                return filtered
 
     async def cancel_task(self, schedule_task_id: str) -> bool:
-        """
-        Отменяет задачу.
-
-        Аргументы:
-            schedule_task_id: ID записи платформенного scheduler
-
-        Возвращает:
-            True если задача отменена
-        """
+        """Отсутствующая задача даёт False. Ошибки доступа и транспорта пробрасываются."""
         try:
-            if self._scheduler_service is not None:
-                context = get_context()
-                if context is None or context.active_company is None:
-                    raise ValueError("company context is required for scheduler service")
-                cancelled = await self._scheduler_service.cancel(
-                    company_id=context.active_company.company_id,
-                    schedule_task_id=schedule_task_id,
-                )
-            else:
-                cancelled = await self._scheduler_client.cancel_schedule(schedule_task_id)
-        except ValueError:
-            return False
-        logger.info("flows.task.cancelled.scheduler.api.schedule_task_id", schedule_task_id=cancelled.schedule_task_id)
-        return True
-
-    async def get_task(self, schedule_task_id: str) -> ScheduledTaskInfo | None:
-        """Получает задачу по schedule_task_id."""
-        if self._scheduler_service is not None:
-            context = get_context()
-            if context is None or context.active_company is None:
-                raise ValueError("company context is required for scheduler service")
-            task = await self._scheduler_service.get(
-                company_id=context.active_company.company_id,
-                schedule_task_id=schedule_task_id,
-            )
-        else:
-            task = await self._scheduler_client.get_schedule(schedule_task_id)
-        if task.target_service != "flows" or task.task_name != TASK_EXECUTE_SCHEDULED.name:
-            raise ValueError(f"Task {schedule_task_id} is not flows scheduled task")
-        return self._map_task(task)
-
-    async def mark_executed(self, schedule_task_id: str) -> bool:
-        """Помечает задачу как выполненную."""
-        raise NotImplementedError(
-            f"mark_executed is not supported in scheduler API mode: {schedule_task_id}"
+            cancelled = await self._scheduler_client.cancel_schedule(schedule_task_id)
+        except ServiceClientError as exc:
+            if exc.status_code == 404:
+                return False
+            raise
+        logger.info(
+            "flows.task.cancelled.scheduler.api.schedule_task_id",
+            schedule_task_id=cancelled.schedule_task_id,
         )
+        return True

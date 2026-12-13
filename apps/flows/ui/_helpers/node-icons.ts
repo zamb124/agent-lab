@@ -10,7 +10,7 @@
  * `flows-floating-panel`.
  */
 
-export const NODE_TYPE_META = Object.freeze({
+export const NODE_TYPE_META: Readonly<Record<string, { icon: string; category: string }>> = Object.freeze({
     llm_node:     { icon: 'llm_node', category: 'core' },
     resource:     { icon: 'box', category: 'flow' },
     code:         { icon: 'code',     category: 'code' },
@@ -27,7 +27,7 @@ export const NODE_TYPE_META = Object.freeze({
     reflection:   { icon: 'sparkle',  category: 'core' },
 });
 
-export const CATEGORY_TOKEN = Object.freeze({
+export const CATEGORY_TOKEN: Readonly<Record<string, string>> = Object.freeze({
     core: 'var(--accent)',
     code: 'var(--success)',
     integrations: 'var(--info)',
@@ -39,17 +39,17 @@ export const CATEGORY_TOKEN = Object.freeze({
 
 export const FALLBACK_NODE_META = Object.freeze({ icon: 'box', category: 'core' });
 
-export const DATASOURCE_CONNECTOR_ICONS = Object.freeze({
+export const DATASOURCE_CONNECTOR_ICONS: Readonly<Record<string, { icon: string }>> = Object.freeze({
     postgres: { icon: 'postgres' },
     mysql: { icon: 'mysql' },
     clickhouse: { icon: 'clickhouse' },
 });
 
-export function datasourceIconName(connectorId: any) {
+export function datasourceIconName(connectorId: string) {
     if (typeof connectorId !== 'string' || connectorId.length === 0) {
         throw new Error('datasourceIconName: connector_id required');
     }
-    const meta = (DATASOURCE_CONNECTOR_ICONS as any)[connectorId];
+    const meta = DATASOURCE_CONNECTOR_ICONS[connectorId];
     if (meta) {
         return meta.icon;
     }
@@ -58,12 +58,12 @@ export function datasourceIconName(connectorId: any) {
 
 export function getNodeTypeMeta(type: string) {
     if (typeof type !== 'string' || type.length === 0) return FALLBACK_NODE_META;
-    const meta = (NODE_TYPE_META as any)[type];
+    const meta = NODE_TYPE_META[type];
     return meta ? meta : FALLBACK_NODE_META;
 }
 
 export function getCategoryToken(category: string) {
     if (typeof category !== 'string' || category.length === 0) return CATEGORY_TOKEN.core;
-    const token = (CATEGORY_TOKEN as any)[category];
+    const token = CATEGORY_TOKEN[category];
     return typeof token === 'string' && token.length > 0 ? token : CATEGORY_TOKEN.core;
 }

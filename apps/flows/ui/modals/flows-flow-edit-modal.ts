@@ -5,15 +5,17 @@
  * Настройки ленты и композера живут в блоке conversation интерфейса и правятся в редакторе интерфейса.
  */
 
-import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
-import { html, css } from 'lit';
+import { renderFileInput } from '@platform/lib/components/file-input.js';
+import type { ControllerFor } from '@platform/lib/base/use-resource.js';
+import type { FlowResponse } from '@platform/lib/events/wire/flows.gen.js';
+import { html, css, nothing } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import { buildFlowAssetFileCreateSpecJson } from '@platform/lib/utils/file-create-spec.js';
 import { platformFileImageVariantUrl } from '@platform/lib/utils/platform-files-url.js';
 import '@platform/lib/components/platform-button.js';
-import '@platform/lib/components/fields/platform-field.js';
-import { asArray, isPlainObject } from '../_helpers/flows-resolvers.js';
+import '@platform/lib/components/platform-empty-state.js';
+import { renderNameFields, type IdentityFields } from '@platform/lib/components/form-identity-fields.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
 
@@ -24,22 +26,20 @@ export class FlowsFlowEditModal extends PlatformFormModal {
     static override properties: PropertyDeclarations = {
         ...PlatformFormModal.properties,
         flowId: { type: String },
-        _name: { state: true },
-        _description: { state: true },
+        _identity: { state: true },
         _cardImageUrl: { state: true },
-        _hydrated: { state: true },
-    }
+        _source: { state: true },
+        _failed: { state: true },
+    };
     declare flowId: string;
-    declare _name: string;
-    declare _description: string;
+    declare _identity: IdentityFields;
     declare _cardImageUrl: string;
-    declare _hydrated: boolean;
-;
+    declare _source: FlowResponse | null;
+    declare _failed: boolean;
 
     static override styles: CSSResultGroup = [
-        ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),
+        PlatformFormModal.styles,
         css`
-            .field { display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-3); }
             .flow-id { font-family: var(--font-mono); color: var(--text-tertiary); }
             .card-preview {
                 max-width: 100%;
@@ -53,54 +53,52 @@ export class FlowsFlowEditModal extends PlatformFormModal {
                 font-size: var(--text-sm);
                 color: var(--text-secondary);
             }
-            .visually-hidden {
-                position: absolute;
-                width: 1px;
-                height: 1px;
-                padding: 0;
-                margin: -1px;
-                overflow: hidden;
-                clip: rect(0, 0, 0, 0);
-                border: 0;
-            }
         `,
     ];
-    private _flows: ResourceController;
-    private _update: OpController;
-    private _fileUpload: OpController;
+    private readonly _flows: ControllerFor<'flows/flows'>;
+    private readonly _update: ControllerFor<'flows/flow_update'>;
+    private readonly _fileUpload: ControllerFor<'platform/file_create'>;
 
     constructor() {
         super();
         this.flowId = '';
-        this._name = '';
-        this._description = '';
+        this._identity = { id: '', name: '', description: '' };
         this._cardImageUrl = '';
-        this._hydrated = false;
+        this._source = null;
+        this._failed = false;
         this._flows = this.useResource('flows/flows');
         this._update = this.useOp('flows/flow_update');
         this._fileUpload = this.useOp('platform/file_create');
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
-        if (changed.has('flowId') && this.flowId) {
-            this._hydrated = false;
-            this._name = '';
-            this._description = '';
-            this._cardImageUrl = '';
-        }
-        if (!this._hydrated && this.flowId) {
-            const item = asArray(this._flows.items).find((f) => isPlainObject(f) && f.flow_id === this.flowId);
-            if (isPlainObject(item)) {
-                this._name = typeof item.name === 'string' ? item.name : '';
-                this._description = typeof item.description === 'string' ? item.description : '';
-                const c = item.store_card_image_url;
-                this._cardImageUrl = typeof c === 'string' ? c : '';
-                this._hydrated = true;
-            } else {
-                this._flows.get(this.flowId);
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
+        if (changed.has('flowId') && this.flowId) void this._load();
+    }
+
+    private async _load() {
+        const id = this.flowId;
+        this._failed = false;
+        this._source = null;
+        let item = this._flows.byId[id];
+        if (!item) {
+            try {
+                item = await this._flows.fetchItem(id);
+            } catch (error) {
+                if (!(error instanceof Error)) throw error;
+                if (this.flowId === id) this._failed = true;
+                return;
             }
         }
+        if (this.flowId !== id) return;
+        if (!item || item.flow_id !== id || !item.version) throw new Error('flows: versioned agent required');
+        this._source = item;
+        this._identity = { id, name: item.name, description: item.description === null ? '' : item.description };
+        this._cardImageUrl = item.store_card_image_url ? item.store_card_image_url : '';
+    }
+
+    private get _busy() {
+        return this._fileUpload.busy || this._update.busy;
     }
 
     override renderHeader() {
@@ -108,84 +106,68 @@ export class FlowsFlowEditModal extends PlatformFormModal {
     }
 
     override renderBody() {
-        const cardUrl = (this._cardImageUrl.trim() as any);
+        if (this._source === null) {
+            if (!this._failed) return html`<platform-empty-state loading title=${this.t('flow_edit_modal.loading')}></platform-empty-state>`;
+            return html`<platform-empty-state icon="alert-triangle" title=${this.t('flow_edit_modal.load_failed')}>
+                <platform-button @click=${this._load}>${this.t('flows_sidebar.retry')}</platform-button>
+            </platform-empty-state>`;
+        }
+        const cardUrl = this._cardImageUrl.trim();
         return html`
-            <div class="field">
-                <platform-field
-                    type="string"
-                    mode="edit"
-                    .label=${this.t('flow_edit_modal.field_name')}
-                    .value=${this._name}
-                    @change=${(e: CustomEvent) => {
-                        this._name = typeof e.detail.value === 'string' ? e.detail.value : '';
+            <div class="form-identity">
+                ${renderNameFields({
+                    value: this._identity,
+                    labels: {
+                        name: this.t('flow_edit_modal.field_name'),
+                        description: this.t('flow_edit_modal.field_description'),
+                        id: this.t('flow_create_modal.field_flow_id'),
+                    },
+                    disabled: this._busy,
+                    nameError: this._identity.name.trim() ? '' : this.t('flow_create_modal.name_required'),
+                    onField: (key, value) => {
+                        this._identity = { ...this._identity, [key]: value };
                         this.isDirty = true;
-                    }}
-                ></platform-field>
-            </div>
-            <div class="field">
-                <platform-field
-                    type="text"
-                    mode="edit"
-                    .label=${this.t('flow_edit_modal.field_description')}
-                    .value=${this._description}
-                    @change=${(e: CustomEvent) => {
-                        this._description = typeof e.detail.value === 'string' ? e.detail.value : '';
-                        this.isDirty = true;
-                    }}
-                ></platform-field>
-            </div>
-            <div class="field">
+                    },
+                })}
                 <span class="field-card-label">${this.t('flow_edit_modal.field_card_image')}</span>
-                ${cardUrl.length > 0
-        ? html`<img class="card-preview" src=${platformFileImageVariantUrl(cardUrl, 'md!sq')} alt="" />`
-        : null}
+                ${cardUrl ? html`<img class="card-preview" src=${platformFileImageVariantUrl(cardUrl, 'md!sq')} alt="" />` : nothing}
                 <div class="card-actions">
-                    <input
-                        type="file"
-                        class="visually-hidden"
-                        accept="image/*"
-                        id="flows-flow-edit-card-input"
-                        ?disabled=${this._fileUpload.busy}
-                        @change=${(e: Event) => { void this._onCardFile(e); }}
-                    />
-                    <platform-button
-                        variant="secondary"
-                        ?disabled=${this._fileUpload.busy}
-                        @click=${() => {
-            const el = this.renderRoot.querySelector('#flows-flow-edit-card-input');
-            if (!(el instanceof HTMLInputElement)) {
-                throw new Error('flows-flow-edit-modal: card file input required');
-            }
-            el.click();
-        }}
-                    >${this.t('flow_edit_modal.action_upload_image')}</platform-button>
-                    ${cardUrl.length > 0
-        ? html`<platform-button
-                            variant="secondary"
-                            ?disabled=${this._fileUpload.busy}
-                            @click=${() => {
-            this._cardImageUrl = '';
-            this.isDirty = true;
-        }}
-                        >${this.t('flow_edit_modal.action_clear_image')}</platform-button>`
-        : null}
+                    ${renderFileInput({
+                        accept: 'image/*',
+                        disabled: this._busy,
+                        onChange: this._onCardFile,
+                    })}
+                    <platform-button variant="secondary" ?disabled=${this._busy} ?loading=${this._fileUpload.busy}
+                        @click=${this._chooseImage}>${this.t('flow_edit_modal.action_upload_image')}</platform-button>
+                    ${cardUrl ? html`
+                        <platform-button variant="ghost" ?disabled=${this._busy}
+                            @click=${() => { this._cardImageUrl = ''; this.isDirty = true; }}>
+                            ${this.t('flow_edit_modal.action_clear_image')}
+                        </platform-button>` : nothing}
                 </div>
+                ${this._failed ? html`<div class="form-identity-note" role="alert">${this.t('flow_edit_modal.save_failed')}</div>` : nothing}
             </div>
         `;
     }
 
+    private _chooseImage() {
+        const input = this.renderRoot.querySelector('input[type="file"]');
+        if (!(input instanceof HTMLInputElement)) throw new Error('flows: cover input required');
+        input.click();
+    }
+
     override renderFooter() {
-        const valid = (this._name.trim() as any).length > 0;
-        const busy = this._fileUpload.busy;
-        return html`
-            <platform-button variant="secondary" ?disabled=${!this.flowId} @click=${this._openEvaluationLab}>
-                ${this.t('flow_edit_modal.action_open_evaluation')}
-            </platform-button>
-            <platform-button @click=${() => this.close()}>${this.t('common.action_cancel')}</platform-button>
-            <platform-button variant="primary" ?disabled=${!valid || busy} @click=${this._onSubmit}>
-                ${this.t('flow_edit_modal.action_save')}
-            </platform-button>
-        `;
+        return this.renderSubmitFooter({
+            label: this.t('flow_edit_modal.action_save'),
+            cancelLabel: this.t('common.action_cancel'),
+            busy: this._busy,
+            disabled: !this._source || !this._identity.name.trim(),
+            extra: html`
+                <platform-button variant="secondary" ?disabled=${!this.flowId || this._busy} @click=${this._openEvaluationLab}>
+                    ${this.t('flow_edit_modal.action_open_evaluation')}
+                </platform-button>`,
+            submit: this._onSubmit,
+        });
     }
 
     async _onCardFile(e: Event) {
@@ -207,7 +189,12 @@ export class FlowsFlowEditModal extends PlatformFormModal {
             throw new Error('flows-flow-edit-modal: flowId required for file upload');
         }
         const spec = buildFlowAssetFileCreateSpecJson({ flowId: this.flowId });
+        input.value = '';
         const result = await this._fileUpload.run({ file, spec });
+        if (result === null) {
+            this.toast('flow_edit_modal.upload_failed', { type: 'error' });
+            return;
+        }
         if (!isPlainRecord(result)) {
             throw new Error('flows-flow-edit-modal: file upload missing result.url');
         }
@@ -217,29 +204,35 @@ export class FlowsFlowEditModal extends PlatformFormModal {
         }
         this._cardImageUrl = url;
         this.isDirty = true;
-        input.value = '';
     }
 
     override async _onSubmit(): Promise<void> {
-        if (!this.flowId) return;
-        const item = asArray(this._flows.items).find((f) => isPlainObject(f) && f.flow_id === this.flowId);
-        if (!item) return;
-        const trimmedCard = (this._cardImageUrl.trim() as any);
-        const body = {
-            ...item,
-            name: (this._name.trim() as any),
-            description: this._description,
-            store_card_image_url: trimmedCard.length > 0 ? trimmedCard : null,
-        };
-        this._update.run({ ...body, flow_id: this.flowId });
+        const source = this._source;
+        const name = this._identity.name.trim();
+        if (!source || !name || this._busy) return;
+        this._failed = false;
+        const card = this._cardImageUrl.trim();
+        const result = await this._update.run({
+            ...source,
+            base_version: source.version,
+            name,
+            description: this._identity.description,
+            store_card_image_url: card ? card : null,
+        });
+        if (this._source !== source || !this.isConnected || !this.open) return;
+        if (result === null) {
+            this._failed = true;
+            return;
+        }
+        if (result.flow_id !== source.flow_id || !result.version) throw new Error('flows: updated agent required');
         this.closeAfterSave();
     }
 
-    _openEvaluationLab() {
+    async _openEvaluationLab() {
         if (typeof this.flowId !== 'string' || this.flowId.length === 0) {
             return;
         }
-        this.close();
+        if (!await this.closeWithConfirmation()) return;
         this.navigate('flow_evaluation_branch', { flowId: this.flowId, branchId: 'default' });
     }
 }

@@ -1,6 +1,7 @@
 /**
  * FAQ лендинга — вопросы и ответы с аккордеоном
  */
+import { marketingHeading } from '../../styles/frontend-shared.styles.js';
 import { html, css } from 'lit';
 import { classMap } from 'lit/directives/class-map.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -23,14 +24,7 @@ export class LandingFaq extends PlatformElement {
                 margin: 0 auto;
             }
             
-            .faq-title {
-                font-family: var(--font-sans); letter-spacing: var(--tracking-tight);
-                font-size: 32px;
-                font-weight: 500;
-                color: var(--text-secondary);
-                margin: 0 0 60px 0;
-                text-align: center;
-            }
+            .faq-title { ${marketingHeading} }
             
             .faq-list {
                 display: flex;

@@ -81,12 +81,12 @@ function cleanupPortaledModals() {
 }
 
 describe('flows observability modals polling', () => {
-    let originalFetch: any;
-    let originalWsRequest: any;
-    let originalTraceInterval: any;
-    let originalTraceMax: any;
-    let originalLogsInterval: any;
-    let originalLogsMax: any;
+    let originalFetch: typeof window.fetch;
+    let originalWsRequest: typeof platformWs.request;
+    let originalTraceInterval: number;
+    let originalTraceMax: number;
+    let originalLogsInterval: number;
+    let originalLogsMax: number;
 
     beforeEach(() => {
         originalFetch = window.fetch;

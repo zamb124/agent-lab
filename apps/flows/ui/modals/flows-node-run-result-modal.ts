@@ -53,7 +53,6 @@ export class FlowsNodeRunResultModal extends PlatformModal {
     declare _valueSide: string;
     declare _followLatest: boolean;
     declare _resultsLength: number;
-;
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,

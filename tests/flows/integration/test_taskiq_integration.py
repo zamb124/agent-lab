@@ -18,8 +18,10 @@ import uuid
 import pytest
 
 from apps.flows.src.models import FlowConfig
+from apps.flows.src.models.flow_dispatch import FlowRun
 from apps.flows.src.state import ExecutionState, InterruptData
-from apps.flows.src.tasks.task_names import TASK_EXECUTE_TOOL, TASK_PROCESS_FLOW
+from apps.flows.src.tasks.dispatch import enqueue_continuation
+from apps.flows.src.tasks.task_names import TASK_EXECUTE_TOOL
 from core.clients.llm import LLMToolCall
 from core.config import get_settings
 from core.tasks import enqueue
@@ -265,15 +267,16 @@ class TestTaskIQFlowExecution:
         mock_context.session_id = session_id
         mock_context.flow_id = flow_id
         mock_context.user.user_id = "test-user"
-        task = await enqueue(
-            TASK_PROCESS_FLOW,
+        task = await enqueue_continuation(FlowRun(
             flow_id=flow_id,
             session_id=session_id,
+            task_id=f"task-{session_id}",
+            context_id=session_id.split(":", 1)[1],
             user_id="test-user",
             content="Test",
-            context_data=mock_context.model_dump(),
+            context_data=mock_context.to_dict(),
             background_kind="background",
-        )
+        ))
         result = await task.wait_result(timeout=TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS)
         assert not result.is_err, f"Task failed: {result.error}"
         assert result.return_value["task_state"] == "completed"
@@ -323,15 +326,16 @@ class TestTaskIQInterruptResume:
         mock_context.session_id = session_id
         mock_context.flow_id = flow_id
         mock_context.user.user_id = "test-user"
-        task = await enqueue(
-            TASK_PROCESS_FLOW,
+        task = await enqueue_continuation(FlowRun(
             flow_id=flow_id,
             session_id=session_id,
+            task_id=f"task-{session_id}",
+            context_id=session_id.split(":", 1)[1],
             user_id="test-user",
             content="Start",
-            context_data=mock_context.model_dump(),
+            context_data=mock_context.to_dict(),
             background_kind="background",
-        )
+        ))
         result = await task.wait_result(timeout=TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS)
         assert not result.is_err, f"Task failed: {result.error}"
         assert result.return_value["task_state"] == "input-required"
@@ -351,31 +355,33 @@ class TestTaskIQInterruptResume:
         mock_context.session_id = session_id
         mock_context.flow_id = flow_id
         mock_context.user.user_id = "test-user"
-        task1 = await enqueue(
-            TASK_PROCESS_FLOW,
+        task1 = await enqueue_continuation(FlowRun(
             flow_id=flow_id,
             session_id=session_id,
+            task_id=f"task-{session_id}",
+            context_id=session_id.split(":", 1)[1],
             user_id="test-user",
             content="Start",
-            context_data=mock_context.model_dump(),
+            context_data=mock_context.to_dict(),
             background_kind="background",
-        )
+        ))
         result1 = await task1.wait_result(timeout=TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS)
         if result1.is_err:
             print("\n❌ Task1 failed!")
             print(f"Error: {result1.error}")
         assert not result1.is_err, f"Task1 failed: {result1.error}"
         assert result1.return_value["task_state"] == "input-required"
-        task2 = await enqueue(
-            TASK_PROCESS_FLOW,
+        task2 = await enqueue_continuation(FlowRun(
             flow_id=flow_id,
             session_id=session_id,
+            task_id=f"task-{session_id}",
+            context_id=session_id.split(":", 1)[1],
             user_id="test-user",
             content="Alice",
             is_resume=True,
-            context_data=mock_context.model_dump(),
+            context_data=mock_context.to_dict(),
             background_kind="background",
-        )
+        ))
         result2 = await task2.wait_result(timeout=TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS)
         assert not result2.is_err, f"Resume failed: {result2.error}"
         assert result2.return_value["task_state"] == "completed"
@@ -406,27 +412,9 @@ class TestTaskIQAPIIntegration:
         return flow_id
 
     @pytest.mark.asyncio
-    async def test_api_submit_uses_taskiq(self, client, setup_api_flow, unique_id):
-        """API /tasks/submit использует TaskIQ внутри."""
-        flow_id = setup_api_flow
-        session_id = f"{flow_id}:api-taskiq-{unique_id}-{uuid.uuid4().hex[:8]}"
-        response = await client.post(
-            "/flows/api/v1/tasks/submit",
-            json={"flow_id": flow_id, "content": "Hello TaskIQ", "session_id": session_id},
-        )
-        assert response.status_code == 200
-        data = response.json()
-        assert data["status"]["state"] == "TASK_STATE_COMPLETED"
-        response_text = data["status"]["message"]["parts"][0]["text"]
-        assert "Hello TaskIQ" in response_text
-
-    @pytest.mark.asyncio
     @pytest.mark.timeout(45)
     async def test_a2a_endpoint_uses_taskiq(self, client, setup_api_flow, unique_id):
         """A2A endpoint использует TaskIQ внутри."""
-        import asyncio
-
-        await asyncio.sleep(0.15)
         flow_id = setup_api_flow
         task_id = str(uuid.uuid4())
         context_id = f"a2a-taskiq-{unique_id}-{uuid.uuid4().hex[:8]}"
@@ -451,3 +439,4 @@ class TestTaskIQAPIIntegration:
         data = response.json()
         assert "result" in data
         assert data["result"]["status"]["state"] == "TASK_STATE_COMPLETED"
+        assert "Hello A2A TaskIQ" in data["result"]["status"]["message"]["parts"][0]["text"]

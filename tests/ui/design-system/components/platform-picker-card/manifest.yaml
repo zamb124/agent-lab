@@ -10,8 +10,24 @@ variants:
       selected: true
       icon: "check"
       title: "Заявки за неделю"
-      subtitle: "Заявки за неделю"
-      value: "Пример значения"
+      subtitle: "Поступили за последние 7 дней"
+      value: "weekly"
+    scenarios: [render]
+  - id: action
+    props:
+      icon: "code"
+      iconBackground: "var(--accent)"
+      title: "Сценарий на Python"
+      subtitle: "Обработка данных"
+      value: "python"
+    content: '<platform-button slot="action" variant="ghost">Добавить</platform-button>'
+    scenarios: [render]
+  - id: preview
+    props:
+      title: "Форма заявки"
+      subtitle: "Заявка с контактами"
+      value: "form"
+    content: '<div slot="preview" inert aria-hidden="true">Aa</div>'
     scenarios: [render]
 playwright:
   min_steps: 2

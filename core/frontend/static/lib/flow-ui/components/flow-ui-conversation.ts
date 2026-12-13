@@ -98,6 +98,7 @@ export interface FlowUiConversationHost {
     interface: FlowUiRecord | null;
     platformUiOrigin: string;
     assistantTitle: unknown;
+    readonly sessionNavigation?: boolean;
     contextId: string | null;
     editing: boolean;
     effectiveReadonly: boolean;
@@ -128,12 +129,15 @@ export class FlowUIConversation extends LitElement {
     declare blockId: string;
     declare editing: boolean;
     declare _text: string;
+    declare _sending: boolean;
+    declare _sendFailed: boolean;
     declare _files: File[];
     declare _copiedTaskId: string;
     declare _dropActive: boolean;
     private _unsubscribe: (() => void) | null;
     private _stickToBottom: boolean;
     private _dragDepth: number;
+    private _draftContext: string | null = null;
 
     static override properties = {
         host: { attribute: false },
@@ -141,6 +145,8 @@ export class FlowUIConversation extends LitElement {
         blockId: { attribute: false },
         editing: { type: Boolean, reflect: true },
         _text: { state: true },
+        _sending: { state: true },
+        _sendFailed: { state: true },
         _files: { state: true },
         _copiedTaskId: { state: true },
         _dropActive: { state: true },
@@ -155,6 +161,8 @@ export class FlowUIConversation extends LitElement {
         this.blockId = '';
         this.editing = false;
         this._text = '';
+        this._sending = false;
+        this._sendFailed = false;
         this._files = [];
         this._copiedTaskId = '';
         this._dropActive = false;
@@ -176,9 +184,33 @@ export class FlowUIConversation extends LitElement {
         this._dropActive = false;
     }
 
+    protected override willUpdate() {
+        const context = this.host?.store.contextId;
+        if (context === undefined || this._draftContext === context) return;
+        this._draftContext = context;
+        this._text = '';
+        this._files = [];
+        this._sendFailed = false;
+        this._stickToBottom = true;
+        const field = this.renderRoot.querySelector('textarea');
+        if (field) field.style.height = 'auto';
+    }
+
     override updated(changed: PropertyValues<this>) {
         if (changed.has('host')) this._subscribe();
         const feed = this.renderRoot.querySelector<HTMLElement>('.task-feed');
+        const store = this.host?.store;
+        if (feed && store?.revealTaskId) {
+            const turn = feed.querySelector<HTMLElement>(`article[data-task-id="${CSS.escape(store.revealTaskId)}"]`);
+            if (turn) {
+                store.revealTaskId = null;
+                this._stickToBottom = false;
+                feed.scrollTop += turn.getBoundingClientRect().top - feed.getBoundingClientRect().top - 12;
+                if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                    turn.animate([{ background: 'var(--accent-subtle)' }, { background: 'transparent' }], 1600);
+                }
+            }
+        }
         if (feed && this._stickToBottom) feed.scrollTop = feed.scrollHeight;
     }
 
@@ -229,19 +261,32 @@ export class FlowUIConversation extends LitElement {
     }
 
     private async _send() {
-        // Тот же гейт, что у кнопки send: ход активен — отправка блокируется,
-        // текст остаётся в composer. Enter обязан подчиняться ей же, иначе
-        // сообщение теряется молча: клиент бросает «a turn is already streaming»,
-        // а поле уже очищено.
         const host = this.host;
-        if (host && !host.editing && (host.store.turnActive || host.store.streaming)) return;
-        const text = this._text.trim();
+        if (!host || host.editing || host.effectiveReadonly || this._sending || host.store.turnActive || host.store.streaming) return;
+        const draft = this._text;
+        const text = draft.trim();
         const files = this._files;
         if (text === '' && files.length === 0) return;
+        const contextId = host.contextId;
+        this._sending = true;
+        this._sendFailed = false;
         this._text = '';
         this._files = [];
         this._stickToBottom = true;
-        if (host) await host.sendText(text, files);
+        try {
+            await host.sendText(text, files);
+        } catch (error) {
+            if (this.host !== host || host.contextId !== contextId) return;
+            // A newer draft belongs to the user, even if the earlier request failed.
+            if (this._text === '' && this._files.length === 0) {
+                this._text = draft;
+                this._files = files;
+            }
+            this._sendFailed = true;
+            if (host.store.error !== error) host.store.setError(error);
+        } finally {
+            this._sending = false;
+        }
     }
 
     private _onKeydown(event: KeyboardEvent) {
@@ -434,10 +479,12 @@ export class FlowUIConversation extends LitElement {
             .map((item) => this._label(item))
             .filter((item) => item !== '');
         const title = this._heroTitle();
-        return html`<div class="greeting">
+        const start = !this.editing && !this.host?.effectiveReadonly && greeting === '' && prompts.length === 0
+            && this.host?.sessionNavigation === true;
+        return html`<div class="greeting" ?data-start=${start}>
             <img class="greeting-mark" src=${this._identitySrc()} alt="">
-            ${title !== '' ? html`<h2 class="greeting-title">${title}</h2>` : ''}
-            ${greeting !== '' ? html`<p>${greeting}</p>` : ''}
+            ${start || title !== '' ? html`<h2 class="greeting-title">${start ? flowUIText(this._locale, 'chat_start') : title}</h2>` : nothing}
+            ${greeting !== '' ? html`<p>${greeting}</p>` : nothing}
             ${prompts.length > 0 ? html`<div class="fu-prompts">${prompts.map((prompt) => html`<button type="button" ?disabled=${this.host?.effectiveReadonly ?? true}
                 @click=${() => { this._text = prompt; void this._send(); }}>${prompt}</button>`)}</div>` : ''}
         </div>`;
@@ -467,7 +514,7 @@ export class FlowUIConversation extends LitElement {
         const filesAllowed = editing || (!waitingOperator && host.capabilities.files === true);
         const voiceAllowed = this.settings.allow_voice !== false && !waitingOperator
             && (editing || (host.capabilities.voice === true && host.hitlMode === null && host.voiceSessionReady()));
-        const canSend = !editing && !waitingOperator && (this._text.trim() !== '' || this._files.length > 0) && !turnActive && !streaming;
+        const canSend = !this._sending && !editing && !waitingOperator && (this._text.trim() !== '' || this._files.length > 0) && !turnActive && !streaming;
         const voiceLabel = flowUIText(locale, host.voiceSessionActive ? 'voice_stop' : 'voice_start');
         return html`<div class="composer" data-editing=${editing ? 'true' : nothing}
             ?data-drop-active=${filesAllowed && this._dropActive}
@@ -483,6 +530,7 @@ export class FlowUIConversation extends LitElement {
                 <button type="button" aria-label=${flowUIText(locale, 'remove_file', { name: file.name })}
                     @click=${() => { this._files = this._files.filter((_: File, i: number) => i !== index); }}>${flowUIGlyph('close', 12, host.platformUiOrigin)}</button>
             </span>`)}</div>` : ''}
+            ${this._sendFailed ? html`<div class="bubble error" role="alert">${flowUIText(locale, 'composer_failed')}</div>` : nothing}
             <textarea data-canon="composer" rows="1" .value=${this._text} placeholder=${placeholder} ?readonly=${waitingOperator}
                 aria-label=${flowUIText(locale, 'conversation_feed')}
                 @input=${(event: Event) => this._growComposer(event)}

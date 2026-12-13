@@ -25,7 +25,6 @@ export class FlowsCodeResourceEditor extends PlatformElement {
     declare resourceId: string;
     declare resource: Record<string, unknown> | null;
     declare compactHeader: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -43,7 +42,7 @@ export class FlowsCodeResourceEditor extends PlatformElement {
         this.compactHeader = false;
     }
 
-    _emitConfig(patch: any) {
+    _emitConfig(patch: Record<string, unknown>) {
         const base = this.resource && typeof this.resource.config === 'object' ? this.resource.config : {};
         this.emit('change', { resourceId: this.resourceId, patch: { config: { ...base, ...patch } } });
     }
@@ -61,7 +60,7 @@ export class FlowsCodeResourceEditor extends PlatformElement {
             if (typeof d.language !== 'string' || d.language.length === 0) {
                 throw new Error('flows-code-resource-editor: language required');
             }
-            const patch: any = { language: normalizeFlowCodeLanguage(d.language) };
+            const patch: Record<string, unknown> = { language: normalizeFlowCodeLanguage(d.language) };
             if (typeof d.code === 'string') {
                 patch.code = d.code;
             }

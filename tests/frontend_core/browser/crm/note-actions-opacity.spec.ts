@@ -3,6 +3,8 @@
  * Пустая новая заметка остаётся формой и объясняет, чего не хватает.
  */
 
+import { contrast } from '../helpers/contrast.js';
+import { mockApiFetch } from '../helpers/fake-fetch.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
@@ -135,14 +137,7 @@ describe('note action opacity', function () {
         seedCrm();
         await ensureTokensLoaded();
         platformWs.request = () => new Promise(() => {});
-        const realFetch = window.fetch.bind(window);
-        window.fetch = async () => new Response(JSON.stringify({ items: [], total: 0 }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-        });
-        restoreFetch = () => {
-            window.fetch = realFetch;
-        };
+        restoreFetch = mockApiFetch(async () => Response.json({ items: [], total: 0 }));
         await setViewport({ width: 1200, height: 860 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';
@@ -197,7 +192,9 @@ describe('note action opacity', function () {
         expect(save.disabled).to.equal(false);
         expect(attach.disabled).to.equal(false);
         expect(getComputedStyle(cancel).opacity).to.equal('1');
-        expect(getComputedStyle(save).opacity).to.equal('1');
+        const saveStyle = getComputedStyle(save);
+        expect(saveStyle.opacity).to.equal('1');
+        expect(contrast(saveStyle.color, saveStyle.backgroundColor)).to.be.at.least(4.5);
         expect(getComputedStyle(cancel).width).to.equal('44px');
         expect(getComputedStyle(save).height).to.equal('44px');
         const header = shadow(card).querySelector('header.header');
@@ -225,8 +222,8 @@ describe('note action opacity', function () {
         expect(getComputedStyle(saveButton(card)).opacity).to.equal('1');
         expect(saveButton(card).textContent?.includes('Сохранить')).to.equal(true);
 
-        const realFetch = window.fetch.bind(window);
-        window.fetch = () => new Promise(() => {});
+        restoreFetch();
+        restoreFetch = mockApiFetch(() => new Promise(() => {}));
         const avatarFile = new File([new Uint8Array([137, 80, 78, 71])], 'drawing.png', { type: 'image/png' });
         getPlatformBus().dispatch('platform/file_create/requested', { file: avatarFile, spec: '{}' }, { source: 'local' });
         await waitUntil(() => saveButton(card).disabled === true, 'uploading', { timeout: 3000 });
@@ -237,7 +234,7 @@ describe('note action opacity', function () {
         saveButton(card).click();
         expect(byTitle(card, 'Отмена').disabled).to.equal(false);
         await shoot(header, UPLOADING_SHOT);
-        window.fetch = realFetch;
+        restoreFetch();
 
         getPlatformBus().dispatch('platform/file_create/succeeded', {
             result: { file_id: 'file-1', original_name: 'drawing.png', file_size: 4 },

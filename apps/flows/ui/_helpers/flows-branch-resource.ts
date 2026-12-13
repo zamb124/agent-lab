@@ -4,7 +4,7 @@
 
 import { isPlainObject } from './flows-resolvers.js';
 
-export function branchDataResources(branchData: any) {
+export function branchDataResources(branchData: unknown) {
     if (!isPlainObject(branchData)) {
         return {};
     }
@@ -12,11 +12,11 @@ export function branchDataResources(branchData: any) {
     return isPlainObject(raw) ? raw : {};
 }
 
-export function mergeBranchResourceRef(ref: any, patch: any) {
+export function mergeBranchResourceRef(ref: Record<string, unknown>, patch: Record<string, unknown>) {
     if (!isPlainObject(ref) || !isPlainObject(patch)) {
         throw new Error('flows-branch-resource: mergeBranchResourceRef requires plain objects');
     }
-    const out: any = { ...ref };
+    const out: Record<string, unknown> = { ...ref };
     for (const [k, v] of Object.entries(patch)) {
         if (k === 'config' && isPlainObject(v)) {
             const base = isPlainObject(out.config) ? out.config : {};
@@ -31,14 +31,14 @@ export function mergeBranchResourceRef(ref: any, patch: any) {
 /**
  * @param {string} selectedId
  * @param {object} editorState
- * @param {Array<{ resource_id?: string, type?: string, name?: string, description?: string, tags?: string[], config?: object }>} catalogItems
+ * @param {Array<{ resource_id?: string, resource_type?: string, name?: string, description?: string, tags?: string[], config?: object }>} catalogItems
  * @returns {{ resource: object, storage: 'catalog' | 'branch' } | null}
  */
-export function resolveResourceForPanel(selectedId: any, editorState: any, catalogItems: any) {
+export function resolveResourceForPanel(selectedId: string, editorState: Record<string, unknown>, catalogItems: readonly Record<string, unknown>[]) {
     if (typeof selectedId !== 'string' || selectedId.length === 0) {
         return null;
     }
-    const items = Array.isArray(catalogItems) ? catalogItems : [];
+    const items = catalogItems;
     const fromCatalog = items.find((r) => r && r.resource_id === selectedId);
     if (fromCatalog) {
         return { resource: fromCatalog, storage: 'catalog' };
@@ -69,13 +69,13 @@ export function resolveResourceForPanel(selectedId: any, editorState: any, catal
         const cat = items.find((r) => r && r.resource_id === rid);
         const baseCfg = cat && isPlainObject(cat.config) ? cat.config : {};
         const ov = isPlainObject(ref.config) ? ref.config : {};
-        const catType = cat && typeof cat.type === 'string' ? cat.type : '';
+        if (!cat || typeof cat.resource_type !== 'string' || cat.resource_type.length === 0) return null;
         const catPermission = cat && Array.isArray(cat.permission) ? cat.permission : [];
         return {
             storage: 'branch',
             resource: {
                 resource_id: selectedId,
-                type: catType.length > 0 ? catType : '',
+                resource_type: cat.resource_type,
                 name: typeof ref.name === 'string' && ref.name.length > 0
                     ? ref.name
                     : (cat && typeof cat.name === 'string' && cat.name.length > 0 ? cat.name : rid),
@@ -91,7 +91,7 @@ export function resolveResourceForPanel(selectedId: any, editorState: any, catal
     return null;
 }
 
-export function pinnedResourceIds(nodeConfig: any) {
+export function pinnedResourceIds(nodeConfig: unknown) {
     if (!isPlainObject(nodeConfig)) {
         return [];
     }
@@ -105,7 +105,7 @@ export function pinnedResourceIds(nodeConfig: any) {
         if (!isPlainObject(ref)) {
             continue;
         }
-        const rid = typeof (ref as any).resource_id === 'string' && (ref as any).resource_id.length > 0 ? (ref as any).resource_id : k;
+        const rid = typeof ref.resource_id === 'string' && ref.resource_id.length > 0 ? ref.resource_id : k;
         if (typeof rid !== 'string' || rid.length === 0) {
             continue;
         }
@@ -118,7 +118,7 @@ export function pinnedResourceIds(nodeConfig: any) {
     return out;
 }
 
-export function uniquePinnedResourceType(nodeConfig: any, editorState: any, catalogItems: any) {
+export function uniquePinnedResourceType(nodeConfig: unknown, editorState: Record<string, unknown>, catalogItems: readonly Record<string, unknown>[]) {
     const ids = pinnedResourceIds(nodeConfig);
     const types = [];
     for (const id of ids) {
@@ -136,5 +136,7 @@ export function uniquePinnedResourceType(nodeConfig: any, editorState: any, cata
     if (unique.length !== 1) {
         return null;
     }
-    return unique[0];
+    const [type] = unique;
+    if (type === undefined) return null;
+    return type;
 }

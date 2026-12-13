@@ -94,7 +94,6 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
     declare _hydrated: boolean;
     declare _codeValidationStatus: string;
     declare _codeValidationMessage: string;
-;
 
     static override styles: CSSResultGroup = [
         ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),
@@ -420,7 +419,6 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
             this._reflectionAllowedExitIds(data, currentEdge),
         );
         this._editor.updateBranchData({ data: { ...data, edges } });
-        this._editor.setDirty({ dirty: true });
         this.closeAfterSave();
     }
 

@@ -226,6 +226,7 @@ export class PlatformFieldArray extends PlatformElement {
                             ${tag}
                             <button
                                 type="button"
+                                ?disabled=${this.disabled}
                                 aria-label=${this.t('platform_field.array_remove_value')}
                                 @click=${() => this._removeAllowedAt(i)}
                             >×</button>
@@ -234,7 +235,8 @@ export class PlatformFieldArray extends PlatformElement {
                     <select
                         class="add-select"
                         data-canon="combobox"
-                        aria-label=${placeholder}
+                        aria-label=${this.ariaLabel ? this.ariaLabel : placeholder}
+                        ?disabled=${this.disabled}
                         @change=${this._onSelectAdd}
                     >
                         <option value="">${placeholder}</option>
@@ -246,6 +248,7 @@ export class PlatformFieldArray extends PlatformElement {
 
         return html`
             <tag-input
+                .ariaLabel=${this.ariaLabel}
                 .tags=${items}
                 placeholder=${typeof this.placeholder === 'string' ? this.placeholder : ''}
                 ?preserve-case=${this._preserveCase()}

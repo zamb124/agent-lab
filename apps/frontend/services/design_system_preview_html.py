@@ -73,7 +73,7 @@ def build_design_system_preview_html(
     const importUrl = {import_json};
     const props = {props_json};
 
-    const {{ uiKitRuntimeReady }} = await import('/static/core/lib/design-system/preview-bootstrap.js');
+    const {{ createPreviewElement, uiKitRuntimeReady }} = await import('/static/core/lib/design-system/preview-bootstrap.js');
     await uiKitRuntimeReady;
     await import(importUrl);
     const mount = document.querySelector('#mount');
@@ -81,7 +81,7 @@ def build_design_system_preview_html(
       throw new Error('ui-kit mount node missing');
     }}
 
-    const el = document.createElement(componentTag);
+    const el = createPreviewElement(componentTag);
     // Slot-контент варианта (кнопки, sheets, композиции) вставляется до props —
     // как разметка хост-страницы в реальном приложении.
     const slotContent = {content_json};

@@ -2,7 +2,7 @@
  * office-explorer-tree — nested catalogs for Documents explorer.
  */
 
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
 import './office-catalog-context-menu.js';
@@ -344,6 +344,8 @@ export class OfficeExplorerTree extends PlatformElement {
                 <button
                     class="toggle ${expanded ? 'expanded' : ''}"
                     type="button"
+                    aria-label=${catalog.title}
+                    aria-expanded=${hasChildren ? String(expanded) : nothing}
                     ?disabled=${!hasChildren}
                     @click=${() => this._toggleCatalog(catalog.catalog_id, hasChildren)}
                 >

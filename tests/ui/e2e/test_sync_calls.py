@@ -291,10 +291,7 @@ async def test_scheduled_call_link_create_and_edit(
     await item.click()
     edit_modal = page.locator("sync-call-link-edit-modal")
     await expect(edit_modal).to_be_visible(timeout=15_000)
-    await expect(edit_modal.locator("platform-field").first).to_have_attribute(
-        "value",
-        meeting_title,
-    )
+    await expect(edit_modal.locator('platform-field[type="string"] input').first).to_have_value(meeting_title)
     await scenario.step(
         "Проверьте созданную встречу",
         page,

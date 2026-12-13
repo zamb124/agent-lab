@@ -1,14 +1,12 @@
-/**
- * PlatformButton — унифицированная кнопка платформы
- * Варианты: primary (violet), accent (orange), secondary, danger, ghost
- */
+/** Команда платформы. Ссылка и нативная кнопка формы используют те же buttonStyles. */
+import { buttonStyles } from '../styles/shared/button.styles.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import './platform-spinner.js';
 
 export class PlatformButton extends PlatformElement {
-    static override styles: CSSResultGroup = css`
+    static override styles: CSSResultGroup = [buttonStyles, css`
         :host {
             display: inline-flex;
             max-width: 100%;
@@ -39,23 +37,20 @@ export class PlatformButton extends PlatformElement {
         }
 
         button {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: var(--space-2);
-            padding: var(--btn-padding);
-            font-size: var(--btn-font-size);
-            font-weight: var(--btn-font-weight);
-            font-family: inherit;
-            line-height: var(--btn-line-height);
-            border-radius: var(--btn-radius);
-            border: none;
-            cursor: pointer;
-            transition: var(--motion-transition-interactive);
-            white-space: nowrap;
-            box-sizing: border-box;
+            position: relative;
             min-width: 0;
             max-width: 100%;
+        }
+
+        button[aria-busy="true"] slot {
+            opacity: 0;
+            display: flex;
+            align-items: center;
+            gap: var(--space-2);
+        }
+
+        platform-spinner {
+            position: absolute;
         }
 
         button ::slotted(span) {
@@ -65,16 +60,21 @@ export class PlatformButton extends PlatformElement {
         }
 
         :host([density="compact"]) {
-            --btn-padding: 6px 16px;
+            --button-height: var(--control-height-compact);
+            --btn-radius: var(--control-radius-compact);
+            --btn-padding: 6px 12px;
             --btn-font-size: var(--text-sm);
         }
 
         :host([density="dense"]) {
-            --btn-padding: 4px 12px;
+            --button-height: var(--control-height-dense);
+            --btn-radius: var(--control-radius-dense);
+            --btn-padding: 4px 10px;
             --btn-font-size: var(--text-xs);
         }
 
         :host([icon-only]) button {
+            min-height: var(--platform-button-icon-size, 36px);
             width: var(--platform-button-icon-size, 36px);
             min-width: var(--platform-button-icon-size, 36px);
             height: var(--platform-button-icon-size, 36px);
@@ -91,113 +91,17 @@ export class PlatformButton extends PlatformElement {
             --platform-button-icon-size: 28px;
         }
         
-        button:disabled {
-            opacity: var(--opacity-disabled);
-            cursor: not-allowed;
-        }
-        
-        /* Primary — violet */
-        button.primary {
-            color: var(--platform-btn-primary-text);
-            -webkit-text-fill-color: currentColor;
-            background: var(--platform-btn-primary-bg);
-            box-shadow: var(--platform-btn-primary-shadow);
-        }
-
-        button.primary:hover:not(:disabled) {
-            color: var(--platform-btn-primary-text);
-            background: var(--platform-btn-primary-bg-hover);
-            box-shadow: var(--platform-btn-primary-shadow-hover);
-        }
-
         ::slotted(*) {
             -webkit-text-fill-color: currentColor;
         }
 
-        /* Accent — orange */
-        button.accent {
-            color: var(--platform-btn-accent-text);
-            background: var(--platform-btn-accent-bg);
-            box-shadow: var(--platform-btn-accent-shadow);
+        @media (pointer: coarse), (hover: none) {
+            :host([icon-only]) button {
+                min-width: var(--control-height);
+                min-height: var(--control-height);
+            }
         }
-
-        button.accent:hover:not(:disabled) {
-            background: var(--platform-btn-accent-bg-hover);
-            box-shadow: var(--platform-btn-accent-shadow-hover);
-        }
-        
-        /* Secondary */
-        button.secondary {
-            color: var(--platform-btn-secondary-text);
-            background: var(--platform-btn-secondary-bg);
-            border: none;
-        }
-        
-        button.secondary:hover:not(:disabled) {
-            background: var(--platform-btn-secondary-bg-hover);
-            box-shadow: var(--platform-btn-secondary-shadow-hover);
-        }
-        
-        /* Danger */
-        button.danger {
-            color: white;
-            background: var(--error);
-        }
-        
-        button.danger:hover:not(:disabled) {
-            background: #e11d48;
-            box-shadow: 0 0 10px rgba(244, 63, 94, 0.4);
-        }
-
-        button.ghost-danger {
-            color: var(--error);
-            background: transparent;
-        }
-
-        button.ghost-danger:hover:not(:disabled) {
-            color: var(--error);
-            background: var(--error-bg);
-        }
-        
-        /* Ghost */
-        button.ghost {
-            color: var(--text-secondary);
-            background: transparent;
-        }
-        
-        button.ghost:hover:not(:disabled) {
-            color: var(--text-primary);
-            background: var(--glass-tint-subtle);
-        }
-        
-        /* Светлая тема */
-        :host-context([data-theme="light"]) button.secondary {
-            color: var(--platform-btn-secondary-text);
-            background: var(--platform-btn-secondary-bg);
-        }
-        
-        :host-context([data-theme="light"]) button.secondary:hover:not(:disabled) {
-            background: var(--platform-btn-secondary-bg-hover);
-        }
-        
-        :host-context([data-theme="light"]) button.ghost {
-            color: var(--text-secondary);
-        }
-        
-        :host-context([data-theme="light"]) button.ghost:hover:not(:disabled) {
-            color: var(--text-primary);
-            background: var(--glass-tint-subtle);
-        }
-
-        :host-context([data-theme="light"]) button.ghost-danger {
-            color: var(--error);
-        }
-
-        :host-context([data-theme="light"]) button.ghost-danger:hover:not(:disabled) {
-            color: var(--error);
-            background: var(--error-bg);
-        }
-    `;
+    `];
 
     static override properties: PropertyDeclarations = {
         variant: { type: String },
@@ -208,6 +112,7 @@ export class PlatformButton extends PlatformElement {
         iconOnly: { type: Boolean, attribute: 'icon-only', reflect: true },
         block: { type: Boolean, reflect: true },
         ariaLabel: { type: String, attribute: 'aria-label' },
+        expandedState: { type: String, attribute: 'aria-expanded' },
         primary: { type: Boolean, reflect: true },
         accent: { type: Boolean, reflect: true },
         secondary: { type: Boolean, reflect: true },
@@ -223,6 +128,7 @@ export class PlatformButton extends PlatformElement {
     declare iconOnly: boolean;
     declare block: boolean;
     declare ariaLabel: string;
+    declare expandedState: string | null;
     declare primary: boolean;
     declare accent: boolean;
     declare secondary: boolean;
@@ -239,6 +145,7 @@ export class PlatformButton extends PlatformElement {
         this.iconOnly = false;
         this.block = false;
         this.ariaLabel = '';
+        this.expandedState = null;
         this.primary = false;
         this.accent = false;
         this.secondary = false;
@@ -306,8 +213,10 @@ export class PlatformButton extends PlatformElement {
         return html`
             <button 
                 type="${this.type}"
-                class="${this._effectiveVariant()}"
+                class="btn ${this._effectiveVariant()}"
+                aria-busy=${this.loading ? 'true' : nothing}
                 aria-label=${label.length > 0 ? label : nothing}
+                aria-expanded=${this.expandedState === null ? nothing : this.expandedState}
                 title=${label.length > 0 ? label : nothing}
                 ?disabled=${this.disabled || this.loading}
             >

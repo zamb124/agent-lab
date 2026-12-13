@@ -45,7 +45,7 @@ describe('flows-editor-header flow settings entry', () => {
         expect(btn).to.not.equal(null);
 
         let opened = null;
-        el.openModal = (kind: any, props: any) => {
+        el.openModal = (kind: string, props: Record<string, unknown>) => {
             opened = { kind, props };
         };
 
@@ -146,7 +146,7 @@ describe('flows-editor-header flow settings entry', () => {
         expect(q(shadow(settingsBtn!), 'button.ghost')).to.not.equal(null);
 
         let opened = null;
-        el.openModal = (kind: any, props: any) => {
+        el.openModal = (kind: string, props: Record<string, unknown>) => {
             opened = { kind, props };
         };
 
@@ -185,14 +185,11 @@ describe('flows-editor-header flow settings entry', () => {
         expect(flyout).to.not.equal(null);
 
         let opened = null;
-        el.openModal = (kind: any, props: any) => {
+        el.openModal = (kind: string, props: Record<string, unknown>) => {
             opened = { kind, props };
         };
 
-        const menuButtons = [...qsa(flyout!, 'platform-button')];
-        expect(menuButtons.length).to.be.greaterThan(0);
-
-        menuButtons[0]!.click();
+        qs(flyout!, 'platform-button:has(platform-icon[name="share"])').click();
         await elementUpdated(el);
 
         expect(opened).to.deep.equal({
@@ -219,14 +216,11 @@ describe('flows-editor-header flow settings entry', () => {
         expect(flyout).to.not.equal(null);
 
         let opened = null;
-        el.openModal = (kind: any, props: any) => {
+        el.openModal = (kind: string, props: Record<string, unknown>) => {
             opened = { kind, props };
         };
 
-        const menuButtons = [...qsa(flyout!, 'platform-button')];
-        expect(menuButtons.length).to.be.greaterThan(2);
-
-        menuButtons[2]!.click();
+        qs(flyout!, 'platform-button:has(platform-icon[name="api"])').click();
         await elementUpdated(el);
 
         expect(opened).to.deep.equal({

@@ -5,6 +5,7 @@
  * фишек: drag, multi-select, pan, sticky notes, smart guides.
  */
 
+import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
@@ -32,13 +33,7 @@ export class FlowsCanvasHelpModal extends PlatformModal {
         PlatformModal.styles,
         css`
             .help-section { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); }
-            .section-title {
-                font-size: var(--text-xs);
-                font-weight: var(--font-semibold);
-                color: var(--text-tertiary);
-                text-transform: uppercase;
-                letter-spacing: var(--tracking-wide);
-            }
+            .section-title { ${sectionCaption} }
             .row {
                 display: grid;
                 grid-template-columns: minmax(0, 11rem) minmax(0, 1fr);

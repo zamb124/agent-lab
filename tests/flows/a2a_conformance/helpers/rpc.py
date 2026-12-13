@@ -64,9 +64,10 @@ async def send_streaming(
     text: str,
     *,
     context_id: str | None = None,
+    task_id: str | None = None,
     metadata: dict[str, Any] | None = None,
 ) -> list[JsonObject]:
-    params: dict[str, Any] = {"message": a2a_text_message(text, context_id=context_id)}
+    params: dict[str, Any] = {"message": a2a_text_message(text, context_id=context_id, task_id=task_id)}
     if metadata is not None:
         params["metadata"] = metadata
     response = await client.post(

@@ -14,7 +14,7 @@ export const FLOW_COVER_GRADIENT_VARS = Object.freeze([
     'var(--flows-cover-gradient-8)',
 ]);
 
-export const FLOW_PRESET_GRADIENT_BY_ID = Object.freeze({
+export const FLOW_PRESET_GRADIENT_BY_ID: Readonly<Record<string, string>> = Object.freeze({
     react: 'var(--flows-preset-react-gradient)',
     graph: 'var(--flows-preset-graph-gradient)',
     multi: 'var(--flows-preset-multi-gradient)',
@@ -34,18 +34,20 @@ export function resolveFlowCoverGradient(flowId: string) {
     for (let index = 0; index < flowId.length; index += 1) {
         hash += flowId.charCodeAt(index);
     }
-    return FLOW_COVER_GRADIENT_VARS[hash % FLOW_COVER_GRADIENT_VARS.length];
+    const gradient = FLOW_COVER_GRADIENT_VARS[hash % FLOW_COVER_GRADIENT_VARS.length];
+    if (gradient === undefined) throw new Error('Flow cover palette must contain at least one gradient');
+    return gradient;
 }
 
 /**
  * @param {string} presetId
  * @returns {string}
  */
-export function resolveFlowPresetGradient(presetId: any) {
+export function resolveFlowPresetGradient(presetId: string) {
     if (typeof presetId !== 'string' || presetId.length === 0) {
         throw new Error('resolveFlowPresetGradient: presetId is required');
     }
-    const gradient = (FLOW_PRESET_GRADIENT_BY_ID as any)[presetId];
+    const gradient = FLOW_PRESET_GRADIENT_BY_ID[presetId];
     if (typeof gradient !== 'string') {
         throw new Error(`resolveFlowPresetGradient: unknown presetId ${presetId}`);
     }

@@ -14,6 +14,7 @@ Zero-Guess: все методы работают с ExecutionState, не Dict.
 
 from uuid import UUID
 
+from apps.flows.src.message_identity import turn_message_id
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.runtime.a2a_messages import build_user_message
 from apps.flows.src.state.execution_state import ExecutionState, InterruptPathItem, NestedStateData
@@ -230,6 +231,11 @@ class InterruptManager:
                 nested_id,
                 context_id=nested_state.context_id,
                 task_id=nested_state.task_id,
+                message_id=turn_message_id(
+                    parent_state.turn_input_message_id,
+                    user_answer,
+                    parent_state.task_id,
+                ),
             )
         )
 

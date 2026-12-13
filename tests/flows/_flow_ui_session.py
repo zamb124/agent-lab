@@ -72,11 +72,14 @@ async def a2a_send(
     branch_id: str | None = None,
     auth_headers: dict[str, str] | None = None,
     rpc_id: str | None = None,
+    metadata: JsonObject | None = None,
 ) -> JsonObject:
     """SendMessage к flow; возвращает ``result`` JSON-RPC ответа (Task)."""
     params: JsonObject = {"message": message}
+    if metadata is not None:
+        params["metadata"] = metadata
     if branch_id is not None:
-        params["metadata"] = {"branch": branch_id}
+        params["metadata"] = {**(metadata if metadata is not None else {}), "branch": branch_id}
     response = await client.post(
         f"/flows/api/v1/{flow_id}",
         headers={**(auth_headers or {}), **A2A_HEADERS},

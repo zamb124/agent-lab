@@ -19,25 +19,23 @@
 
 ## Публичный контракт
 
-- Публичные реактивные свойства: `selected`, `icon`, `title`, `subtitle`, `value`, `disabled`.
+- Публичные реактивные свойства: `selected`, `icon`, `iconBackground`, `title`, `subtitle`, `value`, `disabled`.
 - DOM-события из реализации: `select`.
 - Значимые элементы шаблона: `platform-icon`.
 
 ## Варианты и состояния
 
-- `default` — манифест не передаёт свойства; сценарии: `render`.
-
-Контрактные проверки:
-
-- Контрактный тест проверяет регистрацию custom element; отдельное интерактивное поведение тестом не закреплено.
+- `default` показывает значок, название и пояснение. Выбранное значение хранит родитель.
+- `preview` заменяет значок миниатюрой через `slot="preview"`. Поставьте на миниатюру `inert` и `aria-hidden="true"`, чтобы фокус оставался на карточке.
+- `action` добавляет отдельную кнопку через `slot="action"`. Фон значка задаёт токен в `iconBackground`. Для собственного содержимого значка есть `slot="icon"`.
 
 ## Клавиатура и доступность
 
-Реализация явно сопоставляет `KeyboardEvent.key` со значениями `Enter`, ` `; это её клавиатурный контракт. Доступность в шаблоне закреплена через `tabindex`, `role`, `aria-pressed`, `aria-disabled`, role `button`.
+Enter или пробел отправляют одно событие `select` с `detail.value`. Заблокированная карточка пропускается при обходе и скрывает дополнительную кнопку. У кнопки собственный фокус, она не меняет выделение карточки.
 
 ## Мобильные устройства
 
-В реализации нет `@media`-веток. Компонент использует один DOM и один набор свойств на узких и широких экранах; ширину и переполнение определяют его CSS и контейнер.
+Импортируйте `pickerGridStyles` из модуля компонента. Базовый класс `.picker-grid` подходит для выбора. Добавьте `.picker-grid--catalog` для больших списков или `.picker-grid--compact` для коротких вариантов. Количество колонок зависит от доступной ширины.
 
 ## Короткий пример
 
@@ -55,6 +53,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-picker-card/contract.spec.js
+npm run test:ui-components -- --files tests/ui/design-system/components/platform-picker-card/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-picker-card/playwright.spec.py -v
 ```

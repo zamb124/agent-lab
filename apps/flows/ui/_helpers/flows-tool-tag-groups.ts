@@ -6,9 +6,9 @@
  * @param {unknown} item
  * @returns {string[]}
  */
-export function tagsFromRegistryItem(item: any) {
+export function tagsFromRegistryItem(item: Record<string, unknown>) {
     if (item && typeof item === 'object' && Array.isArray(item.tags)) {
-        return item.tags.filter((x: any) => typeof x === 'string' && x.length > 0);
+        return item.tags.filter((x: unknown) => typeof x === 'string' && x.length > 0);
     }
     return [];
 }
@@ -18,7 +18,7 @@ export function tagsFromRegistryItem(item: any) {
  * @param {{ search?: string, descriptionsByTag?: Map<string, { description_ru?: string, description_en?: string }> | Record<string, { description_ru?: string, description_en?: string }>, locale?: string }} [opts]
  * @returns {Array<{ tag: string, description: string, tools: unknown[] }>}
  */
-export function buildToolTagGroups(items: Record<string, unknown>[], opts: Record<string, unknown> = {}) {
+export function buildToolTagGroups<T extends Record<string, unknown>>(items: T[], opts: Record<string, unknown> = {}) {
     const search = typeof opts.search === 'string' ? opts.search.trim().toLowerCase() : '';
     const locale = typeof opts.locale === 'string' && opts.locale.length > 0 ? opts.locale : 'ru';
     const descMap = opts.descriptionsByTag instanceof Map
@@ -26,7 +26,7 @@ export function buildToolTagGroups(items: Record<string, unknown>[], opts: Recor
         : new Map(Object.entries(opts.descriptionsByTag === undefined || opts.descriptionsByTag === null ? {} : opts.descriptionsByTag));
 
     /** @type {Map<string, unknown[]>} */
-    const byTag = new Map();
+    const byTag = new Map<string, T[]>();
     for (const item of items) {
         if (!item || typeof item !== 'object') {
             continue;
@@ -50,7 +50,7 @@ export function buildToolTagGroups(items: Record<string, unknown>[], opts: Recor
     for (const tag of [...byTag.keys()].sort((a, b) => a.localeCompare(b))) {
         const storedTools = byTag.get(tag);
         const tools = storedTools === undefined ? [] : storedTools;
-        tools.sort((left: any, right: any) => {
+        tools.sort((left, right) => {
             const lt = _itemTitle(left);
             const rt = _itemTitle(right);
             return lt.localeCompare(rt, undefined, { sensitivity: 'base' });
@@ -75,7 +75,7 @@ export function buildToolTagGroups(items: Record<string, unknown>[], opts: Recor
  * @param {unknown} item
  * @param {string} q
  */
-function _itemMatchesSearch(item: any, q: any) {
+function _itemMatchesSearch(item: Record<string, unknown>, q: string) {
     const title = _itemTitle(item).toLowerCase();
     const id = typeof item.tool_id === 'string' ? item.tool_id.toLowerCase() : '';
     const desc = typeof item.description === 'string' ? item.description.toLowerCase() : '';
@@ -86,7 +86,7 @@ function _itemMatchesSearch(item: any, q: any) {
 /**
  * @param {unknown} item
  */
-function _itemTitle(item: any) {
+function _itemTitle(item: Record<string, unknown>) {
     if (!item || typeof item !== 'object') {
         return '';
     }

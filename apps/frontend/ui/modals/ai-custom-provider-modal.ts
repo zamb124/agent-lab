@@ -325,7 +325,7 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
                     @change=${(e: CustomEvent) => { this._baseUrl = this._fieldString(e, 'base_url'); this.isDirty = true; }}
                 ></platform-field>
                 <platform-field
-                    type="password"
+                    type="string" input-type="password"
                     mode="edit"
                     .label=${this.t('settings_page.ai_providers.custom_modal_api_key_label')}
                     .value=${this._apiKey}
@@ -338,7 +338,7 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
                     <div class="caps-grid">
                         ${ALL_CAPABILITIES.map((cap) => html`
                             <label class="cap-row">
-                                <platform-switch
+                                <platform-switch aria-label=${this.t(`settings_page.ai_providers.cap_${cap}`)}
                                     size="sm"
                                     .checked=${this._capabilities.includes(cap)}
                                     @change=${(e: CustomEvent) => this._toggleCapability(String(cap), !!(e.detail && e.detail.value))}

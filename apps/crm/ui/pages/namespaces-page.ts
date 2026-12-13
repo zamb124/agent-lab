@@ -166,26 +166,6 @@ export class CRMNamespacesPage extends PlatformPage {
                 flex-wrap: wrap;
                 margin-top: var(--space-2);
             }
-            .btn {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                padding: var(--space-1) var(--space-3);
-                border-radius: var(--radius-md);
-                font-size: var(--text-xs);
-                font-weight: 500;
-                cursor: pointer;
-                border: 1px solid var(--crm-stroke);
-                background: var(--crm-surface);
-                color: var(--text-secondary);
-            }
-            .btn:not(.btn-primary):not(.btn-danger):hover { background: var(--crm-surface-muted); color: var(--text-primary); }
-            .btn-primary {
-                background: var(--accent);
-                border-color: var(--accent);
-                color: var(--platform-btn-primary-text);
-            }
-            .btn-primary:hover { filter: brightness(1.05); color: var(--platform-btn-primary-text); }
         `,
     ];
 
@@ -309,7 +289,7 @@ export class CRMNamespacesPage extends PlatformPage {
                         <platform-icon name="settings" size="12"></platform-icon>
                         ${this.t('namespaces_page.action_settings')}
                     </button>
-                    <button type="button" class="btn" @click=${() => this._onOpenNamespace(nsName)}>
+                    <button type="button" class="btn btn-secondary" @click=${() => this._onOpenNamespace(nsName)}>
                         <platform-icon name="arrow-right" size="12"></platform-icon>
                         ${this.t('namespaces_page.action_open')}
                     </button>

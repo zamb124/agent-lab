@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+from urllib.parse import urlsplit
+
 import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
@@ -126,7 +128,9 @@ async def test_flows_chat_memory_brain(
     page = ui_page_system
     page.set_default_timeout(45_000)
     console_msgs: list[str] = []
-    page.on("console", lambda msg: console_msgs.append(f"{msg.type}: {msg.text[:300]}") if msg.type == "error" else None)
+    page.on("console", lambda msg: console_msgs.append(
+        f"{msg.type}: {msg.text[:300]} at {urlsplit(msg.location['url']).path}"
+    ) if msg.type == "error" else None)
     page.on("pageerror", lambda err: console_msgs.append(f"pageerror: {str(err)[:300]}"))
 
     flow_id = flows_doc_flow_id("chat_memory", unique_id)

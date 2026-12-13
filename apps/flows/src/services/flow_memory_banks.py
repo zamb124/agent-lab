@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-
-from pydantic import ValidationError
-
 from apps.flows.src.models import FlowConfig, ResourceType
 from apps.flows.src.models.resource import (
     AgentMemoryResourceConfig,
     ResourceDefinition,
     ResourceReference,
 )
-from apps.flows.src.resources.merge import merge_shared_definition_config_with_patch
-from core.types import JsonObject, JsonValue
+from apps.flows.src.resources.merge import (
+    branch_inherits_resources,
+    branch_nodes,
+    merge_shared_definition_config_with_patch,
+    node_resource_overrides,
+)
+from core.types import require_json_object
 from core.ui_document.interface import FlowInterfaceMemoryBank
 
 
@@ -24,17 +25,19 @@ async def scan_flow_memory_banks(config: FlowConfig, branch_id: str) -> list[Flo
     обращения — пользователь знает, что агент помнит, с самого первого экрана.
     Банки с show_in_chat=False не показываются; дубликаты по namespace сливаются.
     """
-    refs: list[ResourceReference] = []
-    refs.extend(_as_references(config.resources))
-    # Базовый граф живёт в top-level nodes — именно там ресурсы нод в обычном случае;
-    # branches — варианты-переопределения поверх, их ноды тоже сканируются.
-    # Ноды на этом уровне — сырые конфиги (dict), а не типизированные модели.
-    for node in (config.nodes or {}).values():
-        refs.extend(_as_references(_node_resources(node)))
     branch = config.branches.get(branch_id)
+    inherited = dict(config.resources) if branch_inherits_resources(branch) else {}
     if branch is not None:
-        for node in (branch.nodes or {}).values():
-            refs.extend(_as_references(_node_resources(node)))
+        inherited.update(branch.resources)
+    refs = list(inherited.values())
+    for node in branch_nodes(config.nodes, branch).values():
+        raw = node.get("resources")
+        if raw is None:
+            continue
+        resources = {key: ResourceReference.model_validate(value)
+                     for key, value in require_json_object(raw, "node.resources").items()}
+        for key in node_resource_overrides(inherited, resources):
+            refs.append(resources[key])
     banks: dict[str, FlowInterfaceMemoryBank] = {}
     for ref in refs:
         memory = await _resolve_memory_config(ref)
@@ -45,27 +48,6 @@ async def scan_flow_memory_banks(config: FlowConfig, branch_id: str) -> list[Flo
         display = ref.name.strip() if isinstance(ref.name, str) and ref.name.strip() else memory.namespace
         banks[memory.namespace] = FlowInterfaceMemoryBank(namespace=memory.namespace, name=display)
     return list(banks.values())
-
-
-def _node_resources(node: JsonObject) -> JsonObject:
-    raw = node.get("resources")
-    return raw if isinstance(raw, dict) else {}
-
-
-def _as_references(resources: Mapping[str, ResourceReference | JsonValue]) -> list[ResourceReference]:
-    out: list[ResourceReference] = []
-    for raw in resources.values():
-        if isinstance(raw, ResourceReference):
-            out.append(raw)
-            continue
-        if not isinstance(raw, dict):
-            continue
-        try:
-            ref = ResourceReference.model_validate(raw)
-        except ValidationError:
-            continue
-        out.append(ref)
-    return out
 
 
 async def _resolve_memory_config(ref: ResourceReference) -> AgentMemoryResourceConfig | None:

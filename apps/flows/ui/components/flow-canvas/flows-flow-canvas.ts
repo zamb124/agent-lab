@@ -4,15 +4,15 @@
  * Слои (z по порядку): grid → sticky-notes → edges → guides → nodes → context-menu.
  *
  * Источники state:
- *   - useOp('flows/editor') as unknown as ControllerFor<'flows/editor'>.state.skillsData.{nodes,edges} — граф;
- *   - useOp('flows/editor') as unknown as ControllerFor<'flows/editor'>.state.activeTool — select|pan;
- *   - useOp('flows/editor') as unknown as ControllerFor<'flows/editor'>.state.viewBox — pan/zoom;
- *   - useOp('flows/editor') as unknown as ControllerFor<'flows/editor'>.state.selectedNodeId / multiSelection;
- *   - useOp('flows/editor') as unknown as ControllerFor<'flows/editor'>.state.{runningNodeIds,completedNodeIds,erroredNodes} — push из flows/run/*;
- *   - useOp('flows/editor') as unknown as ControllerFor<'flows/editor'>.state.{runningEdgeIndices,completedEdgeIndices,failedEdgeIndices} — edge_executed / node_*;
- *   - useOp('flows/editor') as unknown as ControllerFor<'flows/editor'>.state.breakpointNodeIds / breakpointHitNodeId — flows/breakpoint/hit;
- *   - useOp('flows/editor') as unknown as ControllerFor<'flows/editor'>.state.entryNodeId — entry-нода;
- *   - useOp('flows/editor') as unknown as ControllerFor<'flows/editor'>.state.stickyNotes / smartGuides / smartGuidesEnabled.
+ *   - editor.state.skillsData.{nodes,edges} — граф;
+ *   - editor.state.activeTool — select|pan;
+ *   - editor.state.viewBox — pan/zoom;
+ *   - editor.state.selectedNodeId / multiSelection;
+ *   - editor.state.{runningNodeIds,completedNodeIds,erroredNodes} — push из flows/run/*;
+ *   - editor.state.{runningEdgeIndices,completedEdgeIndices,failedEdgeIndices} — edge_executed / node_*;
+ *   - editor.state.breakpointNodeIds / breakpointHitNodeId — flows/breakpoint/hit;
+ *   - editor.state.entryNodeId — entry-нода;
+ *   - editor.state.stickyNotes / smartGuides / smartGuidesEnabled.
  *
  * UX:
  *   - drag нод pointermove с snap-to-guide;
@@ -29,17 +29,17 @@
  *     рендерится оверлеем и эмитит `action`/`close`.
  */
 
+import { flowCodeLanguageIconName } from '../../_helpers/flows-code-languages.js';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, svg, nothing } from 'lit';
+import { glassSvgStyles } from '@platform/lib/styles/shared/glass.styles.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import { resolveUiIconFile } from '@platform/lib/utils/file-icons.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 import { getNodeTypeMeta, getCategoryToken, datasourceIconName } from '../../_helpers/node-icons.js';
 import { renderEdgeLabel } from './flows-edge-label.js';
 import './flows-canvas-context-menu.js';
 import './flows-sticky-note.js';
-import '../common/flows-code-language-icon.js';
 import {
     asNumber,
     asString,
@@ -74,7 +74,7 @@ import {
     normalizedLlmToolsForCanvas,
     getToolRefVisualMeta,
     getToolLabel,
-    inferToolRefLanguage,
+    toolRefLanguage,
     MAX_CHIPS_SHOWN,
 } from '../../_helpers/flows-tool-visual.js';
 import { getBlankCodeNodeConfig } from '../../_helpers/code-node-defaults.js';
@@ -411,8 +411,8 @@ function pointerStillInside(start: EventTarget | null, zone: Element): boolean {
 export class FlowsFlowCanvas extends PlatformElement {
     static i18nNamespace = 'flows';
     static override properties: PropertyDeclarations = {
-        flowId: { type: String },
-        branchId: { type: String },
+        flowId: { type: String, attribute: 'flow-id' },
+        branchId: { type: String, attribute: 'branch-id' },
         _drag: { state: true },
         _connection: { state: true },
         _selectionRect: { state: true },
@@ -442,31 +442,26 @@ export class FlowsFlowCanvas extends PlatformElement {
     declare _hoverNodeId: string | null;
     declare _hoverChipRef: CanvasChipRef | null;
     declare _variableWire: CanvasVariableWire | null;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        glassSvgStyles,
         css`
             :host { display: block; flex: 1; min-width: 0; min-height: 0; position: relative; overflow: hidden; }
             svg.canvas-host {
                 width: 100%; height: 100%;
                 user-select: none;
                 cursor: grab;
-                background: var(--bg-elevated);
+                background: var(--flows-canvas-surface);
             }
             svg.canvas-host[data-pan-active] { cursor: grabbing; }
 
-            .grid-pattern path {
-                fill: var(--border-subtle);
-                opacity: 0.4;
-            }
+            .grid-pattern { fill: var(--flows-canvas-dot); }
 
-            /* Нода */
             g.node {
                 --node-accent: var(--accent);
-                --node-surface: color-mix(in oklab, var(--glass-solid-strong) 88%, var(--node-accent) 12%);
-                --node-border: color-mix(in oklab, var(--glass-border-medium) 70%, var(--node-accent) 30%);
-                --node-glow: color-mix(in srgb, var(--node-accent) 34%, transparent);
+                --node-surface: var(--flows-canvas-node);
+                --node-border: var(--glass-border-subtle);
                 transition: opacity var(--motion-duration-micro) var(--motion-ease-standard);
             }
             g.node[data-inherited] { opacity: 0.78; }
@@ -479,42 +474,26 @@ export class FlowsFlowCanvas extends PlatformElement {
             g.node .node-card {
                 fill: var(--node-surface);
                 stroke: var(--node-border);
-                stroke-width: 1.25;
-                filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.18));
+                stroke-width: 1;
+                filter: var(--glass-svg-shadow-subtle);
                 transition:
                     stroke var(--motion-duration-micro) var(--motion-ease-standard),
                     filter var(--motion-duration-micro) var(--motion-ease-standard),
                     fill var(--motion-duration-micro) var(--motion-ease-standard);
                 vector-effect: non-scaling-stroke;
             }
-            g.node .node-sheen {
-                fill: rgba(255, 255, 255, 0.24);
-                opacity: 0.42;
-                pointer-events: none;
-            }
-            g.node:hover .node-aura {
-                opacity: 0.11;
-            }
             g.node:hover .node-card {
-                stroke: color-mix(in oklab, var(--node-accent) 58%, var(--glass-border-strong) 42%);
-                filter:
-                    drop-shadow(0 14px 30px rgba(0, 0, 0, 0.24))
-                    drop-shadow(0 0 14px var(--node-glow));
+                stroke: var(--control-border);
+                filter: var(--glass-svg-shadow-medium);
             }
             g.node[data-inherited] .node-card {
                 stroke-dasharray: 5 4;
             }
-            g.node[data-selected] .node-aura,
-            g.node[data-multi-selected] .node-aura {
-                opacity: 0.18;
-            }
             g.node[data-selected] .node-card,
             g.node[data-multi-selected] .node-card {
-                stroke: var(--node-accent);
+                stroke: var(--accent);
                 stroke-width: 2;
-                filter:
-                    drop-shadow(0 16px 34px rgba(0, 0, 0, 0.26))
-                    drop-shadow(0 0 18px var(--node-glow));
+                filter: var(--glass-svg-shadow-medium);
             }
             g.node[data-multi-selected] .node-card {
                 stroke-dasharray: 6 3;
@@ -527,7 +506,7 @@ export class FlowsFlowCanvas extends PlatformElement {
                 stroke: var(--info);
                 stroke-width: 2;
                 filter:
-                    drop-shadow(0 16px 34px rgba(0, 0, 0, 0.26))
+                    var(--glass-svg-shadow-strong)
                     drop-shadow(0 0 18px color-mix(in srgb, var(--info) 36%, transparent));
             }
             g.node[data-state="completed"] .node-card {
@@ -538,14 +517,14 @@ export class FlowsFlowCanvas extends PlatformElement {
                 stroke: var(--error);
                 stroke-width: 2;
                 filter:
-                    drop-shadow(0 16px 34px rgba(0, 0, 0, 0.24))
+                    var(--glass-svg-shadow-strong)
                     drop-shadow(0 0 16px color-mix(in srgb, var(--error) 34%, transparent));
             }
             g.node[data-state="breakpoint-hit"] .node-card {
                 stroke: var(--warning);
                 stroke-width: 2;
                 filter:
-                    drop-shadow(0 16px 34px rgba(0, 0, 0, 0.24))
+                    var(--glass-svg-shadow-strong)
                     drop-shadow(0 0 16px color-mix(in srgb, var(--warning) 34%, transparent));
             }
 
@@ -574,17 +553,17 @@ export class FlowsFlowCanvas extends PlatformElement {
                 animation: nodeRunArcTravel 2.2s linear infinite;
             }
             .node-run-orbit[data-run-tone="info"] .node-run-arc {
-                stroke: color-mix(in srgb, var(--info) 78%, white 22%);
+                stroke: color-mix(in srgb, var(--info) 78%, var(--glass-svg-highlight) 22%);
             }
             .node-run-orbit[data-run-tone="warning"] .node-run-arc {
-                stroke: color-mix(in srgb, var(--warning) 78%, white 22%);
+                stroke: color-mix(in srgb, var(--warning) 78%, var(--glass-svg-highlight) 22%);
             }
             @keyframes nodeRunArcTravel {
                 from { stroke-dashoffset: 0; }
                 to { stroke-dashoffset: -100; }
             }
             .node-run-firefly-head {
-                fill: white;
+                fill: var(--glass-svg-highlight);
                 opacity: 1;
             }
             .node-run-firefly-trail-1 {
@@ -595,11 +574,11 @@ export class FlowsFlowCanvas extends PlatformElement {
             }
             .node-run-orbit[data-run-tone="info"] .node-run-firefly-head,
             .node-run-orbit[data-run-tone="info"] .node-run-firefly-trail {
-                fill: color-mix(in srgb, var(--info) 72%, white 28%);
+                fill: color-mix(in srgb, var(--info) 72%, var(--glass-svg-highlight) 28%);
             }
             .node-run-orbit[data-run-tone="warning"] .node-run-firefly-head,
             .node-run-orbit[data-run-tone="warning"] .node-run-firefly-trail {
-                fill: color-mix(in srgb, var(--warning) 72%, white 28%);
+                fill: color-mix(in srgb, var(--warning) 72%, var(--glass-svg-highlight) 28%);
             }
 
             @keyframes nodePulseRunning {
@@ -630,7 +609,7 @@ export class FlowsFlowCanvas extends PlatformElement {
                 color: var(--node-accent);
                 box-sizing: border-box;
                 box-shadow:
-                    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+                    var(--glass-inner-glow-strong),
                     0 4px 12px color-mix(in srgb, var(--node-accent) 16%, transparent);
                 flex: 0 0 auto;
                 overflow: hidden;
@@ -638,38 +617,6 @@ export class FlowsFlowCanvas extends PlatformElement {
             }
             .node-icon-wrap[data-language-icon] {
                 background: color-mix(in oklab, var(--glass-solid-strong) 84%, var(--node-accent) 16%);
-            }
-            .canvas-icon {
-                width: var(--canvas-icon-size, 16px);
-                height: var(--canvas-icon-size, 16px);
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                flex: 0 0 auto;
-                line-height: 1;
-            }
-            .canvas-icon-img {
-                width: 100%;
-                height: 100%;
-                display: block;
-                object-fit: contain;
-            }
-            .canvas-icon-img[data-failed] {
-                display: none;
-            }
-            .canvas-icon-fallback {
-                width: 100%;
-                height: 100%;
-                display: none;
-                align-items: center;
-                justify-content: center;
-                color: currentColor;
-                font-size: 11px;
-                font-weight: var(--font-bold);
-                letter-spacing: 0;
-            }
-            .canvas-icon-img[data-failed] + .canvas-icon-fallback {
-                display: inline-flex;
             }
             .node-card-content {
                 display: flex;
@@ -879,8 +826,8 @@ export class FlowsFlowCanvas extends PlatformElement {
                 color: var(--tool-accent);
                 background: color-mix(in oklab, var(--tool-accent) 12%, var(--glass-solid-medium));
                 box-shadow:
-                    0 2px 8px rgba(0, 0, 0, 0.12),
-                    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+                    var(--glass-shadow-subtle),
+                    var(--glass-inner-glow-subtle);
                 transition:
                     border-color var(--motion-duration-micro) var(--motion-ease-standard),
                     box-shadow var(--motion-duration-micro) var(--motion-ease-standard),
@@ -891,7 +838,7 @@ export class FlowsFlowCanvas extends PlatformElement {
                 border-color: color-mix(in oklab, var(--tool-accent) 46%, var(--glass-border-strong));
                 box-shadow:
                     0 5px 14px color-mix(in srgb, var(--tool-accent) 24%, transparent),
-                    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+                    var(--glass-inner-glow-medium);
             }
             .node-tool-chip[data-cat="core"] { --tool-accent: var(--accent); }
             .node-tool-chip[data-cat="code"] { --tool-accent: var(--success); }
@@ -901,7 +848,7 @@ export class FlowsFlowCanvas extends PlatformElement {
             .node-tool-chip[data-language-icon] {
                 color: inherit;
             }
-            .node-tool-chip[data-language-icon] flows-code-language-icon {
+            .node-tool-chip[data-language-icon] platform-icon[colored] {
                 flex: 0 0 auto;
             }
             .node-tools-more {
@@ -1010,7 +957,7 @@ export class FlowsFlowCanvas extends PlatformElement {
                 font-size: 10px;
                 font-weight: var(--font-semibold);
                 line-height: 1.1;
-                box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
+                box-shadow: var(--glass-shadow-subtle);
             }
             .node-dataflow-chip[data-chip-kind="interface"] {
                 --flows-dataflow-ui-value: var(--info);
@@ -1138,7 +1085,7 @@ export class FlowsFlowCanvas extends PlatformElement {
                 fill: var(--accent-hover);
             }
             .badge-fanin-bg:hover {
-                filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.25));
+                filter: var(--glass-svg-shadow-subtle);
             }
             .badge-fanin-icon {
                 fill: var(--bg-primary);
@@ -1152,7 +1099,7 @@ export class FlowsFlowCanvas extends PlatformElement {
                 stroke-width: 2;
                 cursor: crosshair;
                 filter:
-                    drop-shadow(0 2px 6px rgba(0, 0, 0, 0.22))
+                    var(--glass-svg-shadow-subtle)
                     drop-shadow(0 0 8px color-mix(in srgb, var(--node-accent, var(--accent)) 26%, transparent));
                 transform-box: fill-box;
                 transform-origin: center;
@@ -1254,11 +1201,10 @@ export class FlowsFlowCanvas extends PlatformElement {
             /* Рёбра */
             .edge {
                 fill: none;
-                stroke: color-mix(in oklab, var(--text-tertiary) 78%, var(--accent) 22%);
-                stroke-width: 2;
+                stroke: var(--flows-canvas-edge);
+                stroke-width: 1.6;
                 stroke-linecap: round;
                 pointer-events: none;
-                filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.12));
                 transition:
                     stroke var(--motion-duration-micro) var(--motion-ease-standard),
                     stroke-width var(--motion-duration-micro) var(--motion-ease-standard),
@@ -1276,7 +1222,7 @@ export class FlowsFlowCanvas extends PlatformElement {
                 stroke: var(--accent);
                 stroke-width: 3;
                 filter:
-                    drop-shadow(0 3px 8px rgba(0, 0, 0, 0.18))
+                    var(--glass-svg-shadow-subtle)
                     drop-shadow(0 0 10px color-mix(in srgb, var(--accent) 24%, transparent));
             }
             .edge:hover, .edge[data-hover] {
@@ -1338,7 +1284,7 @@ export class FlowsFlowCanvas extends PlatformElement {
             }
             .terminal-marker--start .terminal-marker-disc {
                 fill: color-mix(in oklab, var(--accent) 88%, var(--glass-solid-strong));
-                stroke: color-mix(in oklab, var(--accent) 40%, white);
+                stroke: color-mix(in oklab, var(--accent) 40%, var(--glass-svg-highlight));
             }
             .terminal-marker--end .terminal-marker-disc {
                 fill: var(--text-secondary);
@@ -1375,7 +1321,7 @@ export class FlowsFlowCanvas extends PlatformElement {
                 fill: color-mix(in oklab, var(--glass-solid-strong) 88%, var(--accent) 12%);
                 stroke: color-mix(in oklab, var(--glass-border-subtle) 68%, var(--accent) 32%);
                 stroke-width: 1;
-                filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.16));
+                filter: var(--glass-svg-shadow-medium);
             }
             .edge-label .label-text {
                 font-family: var(--font-mono);
@@ -1391,7 +1337,7 @@ export class FlowsFlowCanvas extends PlatformElement {
             .edge-label:hover .label-bg {
                 stroke: var(--accent);
                 filter:
-                    drop-shadow(0 8px 16px rgba(0, 0, 0, 0.18))
+                    var(--glass-svg-shadow-medium)
                     drop-shadow(0 0 10px color-mix(in srgb, var(--accent) 22%, transparent));
             }
 
@@ -1449,12 +1395,10 @@ export class FlowsFlowCanvas extends PlatformElement {
         `,
     ];
     private _editor: ControllerFor<'flows/editor'>;
-    private _bulkDelete: OpController;
     private _stickyUpsert: OpController;
     private _dataTableCreate: OpController;
     private _codeAgentEnsure: OpController;
     private _codeAgentCopyTree: OpController;
-    private _codeAgentDelete: OpController;
     private _lineageSet: Set<unknown> | null;
     private _highlightWireKeys: Set<unknown> | null;
     private _highlightChipKeys: Set<unknown> | null;
@@ -1487,13 +1431,11 @@ export class FlowsFlowCanvas extends PlatformElement {
         this._highlightWireKeys = null;
         this._highlightChipKeys = null;
         this._editor = this.useOp('flows/editor');
-        this._bulkDelete = this.useOp('flows/editor_bulk_delete');
         this._stickyUpsert = this.useOp('flows/sticky_note_upsert');
         this._dataTableCreate = this.useOp('flows/data_table_create');
         this._dataTableCreateInFlight = new Set();
         this._codeAgentEnsure = this.useOp('flows/code_agent_ensure_source');
         this._codeAgentCopyTree = this.useOp('flows/code_agent_copy_tree');
-        this._codeAgentDelete = this.useOp('flows/code_agent_delete');
         this._codeAgentEnsureInFlight = new Set();
         this._onDocKeyDown = this._onDocKeyDown.bind(this);
         this._onDocKeyUp = this._onDocKeyUp.bind(this);
@@ -1550,48 +1492,12 @@ export class FlowsFlowCanvas extends PlatformElement {
         return canvasViewBox(this._state().viewBox);
     }
 
-    _iconAssetSrc(name: string) {
-        const file = resolveUiIconFile(name);
-        return `/static/core/assets/icons/${encodeURIComponent(file)}.svg`;
-    }
-
-    _iconFallbackLabel(name: string) {
-        if (name === 'python') return 'Py';
-        if (name === 'javascript') return 'JS';
-        if (name === 'typescript') return 'TS';
-        if (name === 'go') return 'Go';
-        if (name === 'csharp') return 'C#';
-        if (name === 'code') return '<>';
-        if (name === 'tool') return 'T';
-        return '';
-    }
-
-    _onCanvasIconError(event: Event) {
-        const target = event.currentTarget;
-        if (target instanceof HTMLImageElement) {
-            target.dataset.failed = 'true';
-        }
-    }
-
-    _renderCanvasIcon(name: string, size: number, fallbackLabel = '') {
-        const iconName = typeof name === 'string' && name.length > 0 ? name : 'tool';
-        const label = fallbackLabel.length > 0 ? fallbackLabel : this._iconFallbackLabel(iconName);
-        return html`
-            <span class="canvas-icon" data-icon=${iconName} style=${`--canvas-icon-size: ${size}px`}>
-                <img
-                    class="canvas-icon-img"
-                    src=${this._iconAssetSrc(iconName)}
-                    alt=""
-                    draggable="false"
-                    @error=${this._onCanvasIconError}
-                >
-                <span class="canvas-icon-fallback">${label}</span>
-            </span>
-        `;
+    _renderCanvasIcon(name: string, size: number) {
+        return html`<platform-icon name=${name} size=${size} aria-hidden="true"></platform-icon>`;
     }
 
     _renderCodeLanguageIcon(language: string, size: number) {
-        return html`<flows-code-language-icon language=${language} size=${size}></flows-code-language-icon>`;
+        return html`<platform-icon colored name=${flowCodeLanguageIconName(language)} size=${size} aria-hidden="true"></platform-icon>`;
     }
 
     _reflectionExitsForNode(node: Record<string, unknown>) {
@@ -1737,7 +1643,7 @@ export class FlowsFlowCanvas extends PlatformElement {
             const hasSelection = Boolean((this._state()).selectedNodeId) || canvasStringIds((this._state()).multiSelection).length > 0;
             if (!hasSelection) return;
             e.preventDefault();
-            void this._deleteSelection();
+            this._deleteSelection();
             return;
         }
         if (cmd && e.key.toLowerCase() === 'a') {
@@ -1797,46 +1703,16 @@ export class FlowsFlowCanvas extends PlatformElement {
     }
 
     /* ===== Hotkey actions ===== */
-    async _deleteSelection() {
+    _deleteSelection() {
         const targetIds = this._selectedNodeIds();
         if (targetIds.length === 0) return;
         if (!this.flowId) return;
         const inheritedIds = canvasStringIds((this._state()).inheritedNodeIds);
         const deletableIds = targetIds.filter((id) => !inheritedIds.includes(id));
-        if (deletableIds.length === 0) {
-            this.toast('flows:toast.cant_delete_inherited', { type: 'warning' });
-            return;
-        }
         if (deletableIds.length < targetIds.length) {
             this.toast('flows:toast.cant_delete_inherited', { type: 'warning' });
         }
-        const nodesSnapshot = asObject(this._branchData().nodes);
-        for (const id of deletableIds) {
-            const node = (nodesSnapshot)[id];
-            if (isPlainObject(node) && node.node_type === 'code_agent') {
-                const catalogId = typeof node.catalog_id === 'string' ? node.catalog_id : '';
-                await this._codeAgentDelete.run({
-                    flow_id: this.flowId,
-                    node_id: id,
-                    branch_id: this.branchId,
-                    catalog_id: catalogId,
-                });
-            }
-        }
-        await this._bulkDelete.run({ flow_id: this.flowId, node_ids: deletableIds });
-        const data = this._branchData();
-        const keptNodes = { ...asObject(data.nodes) };
-        for (const id of deletableIds) delete keptNodes[id];
-        const keptEdges = asArray(data.edges).filter((edge) => {
-            const { from_node, to_node } = getEdgeEndpoints(edge);
-            return !deletableIds.includes(from_node) && !deletableIds.includes(to_node);
-        });
-        const next = { ...data, nodes: keptNodes, edges: keptEdges };
-        (this._editor.updateBranchData({ data: next }));
-        (this._editor.pushHistory({ snapshot: next }));
-        (this._editor.setDirty({ dirty: true }));
-        (this._editor.setMultiSelection({ nodeIds: [] }));
-        (this._editor.closePanel({}));
+        if (deletableIds.length) this._editor.removeNodes({ nodeIds: deletableIds });
     }
 
     _selectAll() {
@@ -1880,8 +1756,6 @@ export class FlowsFlowCanvas extends PlatformElement {
         }
         const next = { ...data, nodes };
         (this._editor.updateBranchData({ data: next }));
-        (this._editor.pushHistory({ snapshot: next }));
-        (this._editor.setDirty({ dirty: true }));
         (this._editor.setMultiSelection({ nodeIds: copyIds }));
     }
 
@@ -1903,7 +1777,6 @@ export class FlowsFlowCanvas extends PlatformElement {
         }
         const next = { ...data, nodes };
         (this._editor.updateBranchData({ data: next }));
-        (this._editor.setDirty({ dirty: true }));
     }
 
     _addStickyNoteAtCenter() {
@@ -1917,12 +1790,16 @@ export class FlowsFlowCanvas extends PlatformElement {
             color_token: 'warning_bg',
         };
         (this._editor.addStickyNote({ note }));
-        this._persistStickyNotes(canvasRecords((this._state()).stickyNotes));
+        void this._persistStickyNotes(canvasRecords((this._state()).stickyNotes));
     }
 
-    _persistStickyNotes(notes: readonly unknown[]) {
+    async _persistStickyNotes(notes: readonly unknown[]) {
         if (!this.flowId) return;
-        void this._stickyUpsert.run({ flow_id: this.flowId, sticky_notes: notes });
+        const flowId = this.flowId;
+        await this._stickyUpsert.run({ flow_id: flowId, sticky_notes: notes });
+        if (this._stickyUpsert.error && this.flowId === flowId && this.isConnected) {
+            this.toast('flows:toast.sticky_save_error', { type: 'error' });
+        }
     }
 
     /* ===== Wheel zoom ===== */
@@ -2056,7 +1933,7 @@ export class FlowsFlowCanvas extends PlatformElement {
                 }
                 nodes[id] = { ...nodes[id], pos_x: posX, pos_y: posY };
             }
-            (this._editor.updateBranchData({ data: { ...data, nodes } }));
+            this._editor.updateBranchData({ data: { ...data, nodes }, preview: true });
             (this._editor.setSmartGuides({ guides }));
             return;
         }
@@ -2129,7 +2006,7 @@ export class FlowsFlowCanvas extends PlatformElement {
             this._drag = null;
             if (this._pointerMoved) {
                 const notes = Array.isArray((drag).lastNotes) ? (drag).lastNotes : canvasRecords((this._state()).stickyNotes);
-                this._persistStickyNotes(notes);
+                void this._persistStickyNotes(notes);
             }
             this._pointerDownAt = null;
             return;
@@ -2139,8 +2016,7 @@ export class FlowsFlowCanvas extends PlatformElement {
             this._drag = null;
             (this._editor.setSmartGuides({ guides: [] }));
             if (this._pointerMoved) {
-                (this._editor.pushHistory)({ snapshot: { ...this._branchData() } });
-                (this._editor.setDirty({ dirty: true }));
+                this._editor.updateBranchData({ data: this._branchData() });
             } else {
                 const nodeId = (drag).primaryId;
                 const currentMulti = canvasStringIds((this._state()).multiSelection);
@@ -2201,8 +2077,6 @@ export class FlowsFlowCanvas extends PlatformElement {
                     const edges = [...asArray(data.edges), createdEdge];
                     const next = { ...data, edges };
                     (this._editor.updateBranchData({ data: next }));
-                    (this._editor.pushHistory({ snapshot: next }));
-                    (this._editor.setDirty({ dirty: true }));
                 }
             }
             this._connection = null;
@@ -2251,7 +2125,7 @@ export class FlowsFlowCanvas extends PlatformElement {
             const notes = Array.isArray(this._stickyResize.lastNotes)
                 ? this._stickyResize.lastNotes
                 : canvasRecords((this._state()).stickyNotes);
-            this._persistStickyNotes(notes);
+            void this._persistStickyNotes(notes);
             this._stickyResize = null;
         }
         this._pointerDownAt = null;
@@ -2315,13 +2189,11 @@ export class FlowsFlowCanvas extends PlatformElement {
             if (kind === 'toggle_entry') {
                 const next = { ...data, entry: data.entry === targetId ? null : targetId };
                 (this._editor.updateBranchData({ data: next }));
-                (this._editor.setDirty({ dirty: true }));
-                (this._editor.pushHistory({ snapshot: next }));
                 return;
             }
             if (kind === 'toggle_breakpoint') { (this._editor.toggleBreakpoint({ nodeId: targetId })); return; }
             if (kind === 'duplicate') { (this._editor.setMultiSelection({ nodeIds: [targetId] })); void this._duplicateSelection(); return; }
-            if (kind === 'delete') { (this._editor.setMultiSelection({ nodeIds: [targetId] })); void this._deleteSelection(); return; }
+            if (kind === 'delete') { (this._editor.setMultiSelection({ nodeIds: [targetId] })); this._deleteSelection(); return; }
             if (kind === 'advanced_incoming_policy') { this.openModal('flows.incoming_policy', { nodeId: targetId }); return; }
         }
         if (target === 'edge') {
@@ -2331,8 +2203,6 @@ export class FlowsFlowCanvas extends PlatformElement {
                 const edges = asArray(data.edges).filter((_, i) => i !== edgeIndex);
                 const next = { ...data, edges };
                 (this._editor.updateBranchData({ data: next }));
-                (this._editor.pushHistory({ snapshot: next }));
-                (this._editor.setDirty({ dirty: true }));
                 return;
             }
         }
@@ -2570,6 +2440,24 @@ export class FlowsFlowCanvas extends PlatformElement {
         this._applyPaletteDrop({ local, nodeType, resourceType, connectorId, htmlTargetNodeId: null });
     }
 
+    insertFromPalette(item: Pick<PaletteDropContext, 'nodeType' | 'resourceType' | 'connectorId'>) {
+        const vb = this._viewBox();
+        const local = { x: vb.x + vb.w / 2, y: vb.y + vb.h / 2 };
+        const selected = this._state().selectedNodeId;
+        const targetId = item.resourceType && typeof selected === 'string' ? selected : null;
+        const occupied = Object.values(this._nodes()).filter(isPlainObject);
+        // Resolve overlaps before opening an editor. A resource must never attach to a
+        // node just because it happened to be under the centre of the viewport.
+        for (const other of occupied.sort((a, b) => asNumber(a.pos_x) - asNumber(b.pos_x))) {
+            const y = asNumber(other.pos_y);
+            if (local.y + NODE_H / 2 <= y || local.y - NODE_H / 2 >= y + getNodeCanvasHeight(other)) continue;
+            const x = asNumber(other.pos_x);
+            if (local.x + NODE_W / 2 <= x || local.x - NODE_W / 2 >= x + NODE_W) continue;
+            local.x = x + NODE_W * 1.5 + 24;
+        }
+        this._applyPaletteDrop({ ...item, local, htmlTargetNodeId: targetId });
+    }
+
     _applyPaletteDrop(ctx: PaletteDropContext) {
         const { local, nodeType, resourceType, connectorId, htmlTargetNodeId } = ctx;
         const data = this._branchData();
@@ -2610,14 +2498,12 @@ export class FlowsFlowCanvas extends PlatformElement {
                 const nodes = { ...asObject(data.nodes), [id]: createdNode };
                 const next = { ...data, nodes };
                 (this._editor.updateBranchData({ data: next }));
-                (this._editor.pushHistory({ snapshot: next }));
-                (this._editor.setDirty({ dirty: true }));
                 (this._editor.selectNode({ nodeId: id }));
                 return;
             }
             const id = genId('n');
             const base = {
-                type: nodeType,
+                node_type: nodeType,
                 name: nodeType,
                 pos_x: local.x - NODE_W / 2,
                 pos_y: local.y - NODE_H / 2,
@@ -2627,12 +2513,12 @@ export class FlowsFlowCanvas extends PlatformElement {
                     ? { ...base, ...getBlankExternalApiNodeConfig() }
                     : nodeType === 'hitl_node'
                         ? { ...base, ...getBlankHitlNodeConfig() }
-                        : { ...base, config: {} };
+                        : nodeType === 'map'
+                            ? { ...base, ...getBlankCodeNodeConfig('python', 'map') }
+                            : base;
             const nodes = { ...asObject(data.nodes), [id]: createdNode };
             const next = { ...data, nodes };
             (this._editor.updateBranchData({ data: next }));
-            (this._editor.pushHistory({ snapshot: next }));
-            (this._editor.setDirty({ dirty: true }));
             (this._editor.selectNode({ nodeId: id }));
             return;
         }
@@ -2666,8 +2552,6 @@ export class FlowsFlowCanvas extends PlatformElement {
                 const attached = attachMemoryToNode({ data, nodeId: attachId, nodeName: memoryNodeName });
                 const memoryNext = attached.data;
                 (this._editor.updateBranchData({ data: memoryNext }));
-                (this._editor.pushHistory({ snapshot: memoryNext }));
-                (this._editor.setDirty({ dirty: true }));
                 (this._editor.selectNode({ nodeId: attachId }));
                 this.toast('flows:canvas.resource_attached_to_node', { type: 'success', vars: { resource: resourceType, node: memoryNodeName } });
                 return;
@@ -2686,7 +2570,7 @@ export class FlowsFlowCanvas extends PlatformElement {
                 nextNodes = {
                     ...nextNodes,
                     [wrapperNodeId]: {
-                        type: 'resource',
+                        node_type: 'resource',
                         name: resourceName,
                         pos_x: local.x - NODE_W / 2,
                         pos_y: local.y - NODE_H / 2,
@@ -2702,8 +2586,6 @@ export class FlowsFlowCanvas extends PlatformElement {
                 }
             }
             (this._editor.updateBranchData({ data: next }));
-            (this._editor.pushHistory({ snapshot: next }));
-            (this._editor.setDirty({ dirty: true }));
             if (attachId) {
                 (this._editor.selectNode({ nodeId: attachId }));
                 const tnode = nextNodes[attachId];
@@ -2760,7 +2642,6 @@ export class FlowsFlowCanvas extends PlatformElement {
             }
             resources[resourceId] = { ...current, config: { ...currentCfg, file_id: created.file_id } };
             (this._editor.updateBranchData({ data: { ...latest, resources } }));
-            (this._editor.setDirty({ dirty: true }));
             this.toast('flows:data_table_resource_editor.toast_created', { type: 'success' });
         } finally {
             this._dataTableCreateInFlight.delete(resourceId);
@@ -2800,7 +2681,7 @@ export class FlowsFlowCanvas extends PlatformElement {
         const { nodeId, local, name, config } = p;
         const data = this._branchData();
         const createdNode = {
-            type: 'code',
+            node_type: 'code',
             name,
             pos_x: local.x - NODE_W / 2,
             pos_y: local.y - NODE_H / 2,
@@ -2809,8 +2690,6 @@ export class FlowsFlowCanvas extends PlatformElement {
         const nodes = { ...asObject(data.nodes), [nodeId]: createdNode };
         const next = { ...data, nodes };
         (this._editor.updateBranchData({ data: next }));
-        (this._editor.pushHistory({ snapshot: next }));
-        (this._editor.setDirty({ dirty: true }));
         (this._editor.selectNode({ nodeId }));
     }
 
@@ -2845,13 +2724,12 @@ export class FlowsFlowCanvas extends PlatformElement {
             name,
             pos_x: local.x - NODE_W / 2,
             pos_y: local.y - NODE_H / 2,
-            config: { flow_id: flowId, branch_id: 'default' },
+            flow_id: flowId,
+            branch_id: 'default',
         };
         const nodes = { ...asObject(data.nodes), [nodeId]: createdNode };
         const next = { ...data, nodes };
         (this._editor.updateBranchData({ data: next }));
-        (this._editor.pushHistory({ snapshot: next }));
-        (this._editor.setDirty({ dirty: true }));
         (this._editor.selectNode({ nodeId }));
     }
 
@@ -2917,8 +2795,6 @@ export class FlowsFlowCanvas extends PlatformElement {
         const nodes = { ...asObject(data.nodes), [nodeId]: createdNode };
         const next = { ...data, nodes };
         (this._editor.updateBranchData({ data: next }));
-        (this._editor.pushHistory({ snapshot: next }));
-        (this._editor.setDirty({ dirty: true }));
         (this._editor.selectNode({ nodeId }));
     }
 
@@ -2935,8 +2811,6 @@ export class FlowsFlowCanvas extends PlatformElement {
         const nodes = { ...asObject(data.nodes), [nodeId]: createdNode };
         const next = { ...data, nodes };
         (this._editor.updateBranchData({ data: next }));
-        (this._editor.pushHistory({ snapshot: next }));
-        (this._editor.setDirty({ dirty: true }));
         (this._editor.selectNode({ nodeId }));
     }
 
@@ -2953,8 +2827,6 @@ export class FlowsFlowCanvas extends PlatformElement {
         const nodes = { ...asObject(data.nodes), [nodeId]: createdNode };
         const next = { ...data, nodes };
         (this._editor.updateBranchData({ data: next }));
-        (this._editor.pushHistory({ snapshot: next }));
-        (this._editor.setDirty({ dirty: true }));
         (this._editor.selectNode({ nodeId }));
         void this._ensureCodeAgentSource(nodeId);
     }
@@ -2991,7 +2863,6 @@ export class FlowsFlowCanvas extends PlatformElement {
             }
             nodes[nodeId] = { ...current, catalog_id: ensured.catalog_id };
             (this._editor.updateBranchData({ data: { ...latest, nodes } }));
-            (this._editor.setDirty({ dirty: true }));
         } finally {
             this._codeAgentEnsureInFlight.delete(nodeId);
         }
@@ -3005,7 +2876,7 @@ export class FlowsFlowCanvas extends PlatformElement {
             note.id === detail.noteId ? { ...note, text: detail.text } : note
         ));
         (this._editor.updateStickyNote)({ note: notes.find((n) => n.id === detail.noteId) });
-        this._persistStickyNotes(notes);
+        void this._persistStickyNotes(notes);
     }
 
     _onStickyRemove(e: CustomEvent) {
@@ -3013,7 +2884,7 @@ export class FlowsFlowCanvas extends PlatformElement {
         if (!noteId) return;
         (this._editor.removeStickyNote({ id: noteId }));
         const notes = canvasRecords((this._state()).stickyNotes).filter((n) => n.id !== noteId);
-        this._persistStickyNotes(notes);
+        void this._persistStickyNotes(notes);
     }
 
     _onStickyResizeStart(e: CustomEvent, note: Record<string, unknown>) {
@@ -3063,7 +2934,7 @@ export class FlowsFlowCanvas extends PlatformElement {
             : n);
         const updated = notes.find((n) => n.id === detail.noteId);
         if (updated) (this._editor.updateStickyNote({ note: updated }));
-        this._persistStickyNotes(notes);
+        void this._persistStickyNotes(notes);
     }
 
     _onStickyLinkToggle(e: CustomEvent) {
@@ -3075,7 +2946,7 @@ export class FlowsFlowCanvas extends PlatformElement {
                 : n);
             const updated = notes.find((n) => n.id === detail.noteId);
             if (updated) (this._editor.updateStickyNote({ note: updated }));
-            this._persistStickyNotes(notes);
+            void this._persistStickyNotes(notes);
             this._stickyLinkMode = null;
             this.requestUpdate();
             return;
@@ -3096,7 +2967,7 @@ export class FlowsFlowCanvas extends PlatformElement {
             : n);
         const updated = notes.find((n) => n.id === noteId);
         if (updated) (this._editor.updateStickyNote({ note: updated }));
-        this._persistStickyNotes(notes);
+        void this._persistStickyNotes(notes);
         this._stickyLinkMode = null;
         this.requestUpdate();
     }
@@ -3712,8 +3583,8 @@ export class FlowsFlowCanvas extends PlatformElement {
                             const tm = getToolRefVisualMeta(ref);
                             const tid = ref.tool_id;
                             const label = getToolLabel(ref);
-                            const inferredLanguage = inferToolRefLanguage(ref);
-                            const isLanguageTool = typeof inferredLanguage === 'string' && inferredLanguage.length > 0;
+                            const inferredLanguage = toolRefLanguage(ref);
+                            const isLanguageTool = inferredLanguage.length > 0;
                             const chipStyle = `--tool-accent: ${getCategoryToken(tm.category)};`;
                             const chipIcon = isLanguageTool
                                 ? this._renderCodeLanguageIcon(typeof inferredLanguage === 'string' ? inferredLanguage : '', 24)
@@ -3771,7 +3642,6 @@ export class FlowsFlowCanvas extends PlatformElement {
                 ${runtimeState === 'running' || runtimeState === 'breakpoint-hit'
                     ? this._renderNodeRunOrbit(h, runtimeState)
                     : ''}
-                <rect class="node-sheen" x="10" y="1" width=${NODE_W - 20} height="1.5" rx="1" ry="1"></rect>
                 <foreignObject x="0" y="0" width=${NODE_W} height=${h}>${foBody}</foreignObject>
                 ${this._renderNodeDataflowEdgeChips(id, h)}
                 ${hasBp ? svg`<circle class="badge-bp-circle" cx=${NODE_W - 8} cy="8" r="5"></circle>` : ''}
@@ -4200,8 +4070,7 @@ export class FlowsFlowCanvas extends PlatformElement {
             >
                 <defs>
                     <pattern id="canvas-grid" width=${GRID_STEP} height=${GRID_STEP} patternUnits="userSpaceOnUse">
-                        <path d="M 1 0 L 1 1 L 0 1" class="grid-pattern" stroke-width="0"></path>
-                        <circle cx="0" cy="0" r="0.8" class="grid-pattern"></circle>
+                        <circle cx="1" cy="1" r="0.9" class="grid-pattern"></circle>
                     </pattern>
                     <filter id="flows-node-firefly-glow" x="-50%" y="-50%" width="200%" height="200%">
                         <feGaussianBlur in="SourceGraphic" stdDeviation="2.5" result="blur"></feGaussianBlur>

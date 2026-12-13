@@ -1,3 +1,4 @@
+import { isOptionKey, nextOption } from '../combobox-navigation.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
@@ -95,6 +96,7 @@ export class PlatformFieldEnum extends PlatformElement {
     _skipBlurSync: boolean;
     _deferOptionFilter: boolean;
     _listDomId: string;
+    private _cursor = -1;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -160,6 +162,7 @@ export class PlatformFieldEnum extends PlatformElement {
                 font-weight: var(--font-semibold);
             }
 
+            .enum-option[data-active],
             .enum-option--selected:hover {
                 background: var(--accent-subtle);
             }
@@ -300,11 +303,13 @@ export class PlatformFieldEnum extends PlatformElement {
         const list = this._filteredDisplayOptions;
         const listBody = list.length === 0
             ? html`<li class="enum-empty" role="option" aria-disabled="true">${this.t('platform_field.enum_no_matches') ?? 'platform_field.enum_no_matches'}</li>`
-            : list.map((opt) => {
+            : list.map((opt, index) => {
                   const selected = enumText(this.value) === opt.value;
                   return html`
                   <li
                       class=${`enum-option${selected ? ' enum-option--selected' : ''}`}
+                      id=${`${this._listDomId}-${index}`}
+                      ?data-active=${index === this._cursor}
                       role="option"
                       aria-selected=${selected ? 'true' : 'false'}
                       data-enum-value=${opt.value}
@@ -358,6 +363,7 @@ export class PlatformFieldEnum extends PlatformElement {
     _openList(selectText = false): void {
         if (this.disabled) return;
         this._ensureAnchor();
+        this._cursor = -1;
         this._listOpen = true;
         this._deferOptionFilter = true;
         if (selectText) {
@@ -445,40 +451,37 @@ export class PlatformFieldEnum extends PlatformElement {
         if (!(t instanceof HTMLInputElement)) return;
         if (this.disabled) return;
         this._deferOptionFilter = false;
+        this._cursor = -1;
+        this._skipBlurSync = false;
         this._filterQuery = t.value;
         this._listOpen = true;
     }
 
     _onFilterKeydown(e: KeyboardEvent): void {
         if (this.disabled) return;
-        if (e.key === 'Escape') {
+        if (e.isComposing) return;
+        if (e.key === 'Escape' && this._listOpen) {
+            e.preventDefault();
             e.stopPropagation();
-            this._filterQuery = this._displayTextSyncedToValue();
-            this._listOpen = false;
-            this._deferOptionFilter = false;
-            const t = e.target;
-            if (t instanceof HTMLElement) t.blur();
-            this.requestUpdate();
+            this._onPopoverDismiss();
             return;
         }
-        if (e.key === 'Enter') {
+        if (e.key === 'Enter' && this._listOpen) {
             e.preventDefault();
-            if (!this._listOpen) {
-                return;
-            }
+            e.stopPropagation();
             const visible = this._filteredDisplayOptions;
-            if (visible.length === 1) {
-                const only = visible[0];
-                if (only === undefined) {
-                    throw new Error('platform-field-enum: option missing');
-                }
-                this._pickOption(only);
-            }
+            const option = visible[this._cursor < 0 && visible.length === 1 ? 0 : this._cursor];
+            if (option) this._pickOption(option);
+            return;
         }
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            if (!this._listOpen) {
-                this._openList();
-            }
+        if (isOptionKey(e, this._listOpen)) {
+            e.preventDefault();
+            if (!this._listOpen) this._openList();
+            this._cursor = nextOption(e.key, this._cursor, this._filteredDisplayOptions.length);
+            this.requestUpdate();
+            void this.updateComplete.then(() => {
+                this.renderRoot.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' });
+            });
         }
     }
 
@@ -503,6 +506,9 @@ export class PlatformFieldEnum extends PlatformElement {
                     autocomplete="off"
                     data-canon="search-as-you-type"
                     role="combobox"
+                    aria-label=${this.ariaLabel ? this.ariaLabel : ariaList}
+                    aria-activedescendant=${this._listOpen && this._filteredDisplayOptions[this._cursor]
+                        ? `${this._listDomId}-${this._cursor}` : nothing}
                     aria-expanded=${this._listOpen && !this.disabled ? 'true' : 'false'}
                     aria-controls=${this._listDomId}
                     aria-autocomplete="list"

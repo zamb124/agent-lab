@@ -4,7 +4,7 @@
 
 import { getNodeTypeMeta } from './node-icons.js';
 import { isPlainObject } from './flows-resolvers.js';
-import { isFlowCodeLanguage, normalizeFlowCodeLanguage } from './flows-code-languages.js';
+import { isFlowCodeLanguage } from './flows-code-languages.js';
 
 /**
  * Число чипов в одном ряду карточки ноды: tool strip имеет левый отступ
@@ -21,21 +21,13 @@ export const MAX_CHIPS_SHOWN = CHIPS_PER_ROW * MAX_CHIP_ROWS;
 const MCP_CODE_MODE = 'mcp_tool';
 const CODE_NODE_META = getNodeTypeMeta('code');
 const DEFAULT_TOOL_META = Object.freeze({ icon: 'tool', category: 'core' });
-const LANGUAGE_PATTERNS = Object.freeze([
-    ['python', /(^|[_:\-\s])(python|py)(?=$|[_:\-\s])/],
-    ['javascript', /(^|[_:\-\s])(javascript|js)(?=$|[_:\-\s])/],
-    ['typescript', /(^|[_:\-\s])(typescript|ts)(?=$|[_:\-\s])/],
-    ['go', /(^|[_:\-\s])(golang|go)(?=$|[_:\-\s])/],
-    ['csharp', /(^|[_:\-\s])(csharp|c_sharp|c-sharp|cs)(?=$|[_:\-\s])/],
-]);
-
 /**
  * Читаемое имя тула из ToolReference (name > title > tool_id).
  *
  * @param {unknown} ref — сырой tool ref
  * @returns {string}
  */
-export function getToolLabel(ref: any) {
+export function getToolLabel(ref: unknown) {
     if (typeof ref === 'string' && ref.length > 0) {
         return ref;
     }
@@ -53,7 +45,7 @@ export function getToolLabel(ref: any) {
  * @param {unknown} raw
  * @returns {{ tool_id: string } & Record<string, unknown> | null}
  */
-export function normalizeToolRef(raw: any) {
+export function normalizeToolRef(raw: unknown) {
     if (typeof raw === 'string' && raw.length > 0) {
         return { tool_id: raw };
     }
@@ -67,7 +59,7 @@ export function normalizeToolRef(raw: any) {
  * @param {unknown} ref — нормализованный tool ref
  * @returns {{ icon: string, category: string }}
  */
-export function getToolRefVisualMeta(ref: any) {
+export function getToolRefVisualMeta(ref: unknown) {
     if (!isPlainObject(ref)) {
         return DEFAULT_TOOL_META;
     }
@@ -106,44 +98,14 @@ export function getToolRefVisualMeta(ref: any) {
     return DEFAULT_TOOL_META;
 }
 
-export function isCodeToolVisualMeta(meta: any) {
+export function isCodeToolVisualMeta(meta: unknown) {
     return isPlainObject(meta)
         && meta.icon === CODE_NODE_META.icon
         && meta.category === CODE_NODE_META.category;
 }
 
-export function inferToolRefLanguage(ref: any) {
-    if (!isPlainObject(ref)) return '';
-    if (typeof ref.language === 'string' && isFlowCodeLanguage(ref.language)) {
-        return normalizeFlowCodeLanguage(ref.language);
-    }
-    if (typeof ref.code === 'string' && ref.code.trim().length > 0) {
-        return 'python';
-    }
-    const pieces = [];
-    for (const key of ['tool_id', 'name', 'title']) {
-        const value = ref[key];
-        if (typeof value === 'string' && value.length > 0) {
-            pieces.push(value.toLowerCase());
-        }
-    }
-    if (Array.isArray(ref.tags)) {
-        for (const tag of ref.tags) {
-            if (typeof tag === 'string' && tag.length > 0) {
-                pieces.push(tag.toLowerCase());
-            }
-        }
-    }
-    const joined = pieces.join(' ');
-    for (const [language, pattern] of LANGUAGE_PATTERNS) {
-        if (!(pattern instanceof RegExp)) {
-            throw new Error('flows-tool-visual: language pattern must be a regexp');
-        }
-        if (pattern.test(joined)) {
-            return language;
-        }
-    }
-    return '';
+export function toolRefLanguage(ref: unknown): string {
+    return isPlainObject(ref) && isFlowCodeLanguage(ref.language) ? ref.language : '';
 }
 
 /**
@@ -152,7 +114,7 @@ export function inferToolRefLanguage(ref: any) {
  * @param {unknown} node
  * @returns {Array<Record<string, unknown>>}
  */
-export function normalizedLlmToolsForCanvas(node: any) {
+export function normalizedLlmToolsForCanvas(node: unknown) {
     if (!isPlainObject(node)) return [];
     if (node.node_type !== 'llm_node') return [];
     if (node.structured_output === true) return [];
@@ -173,7 +135,7 @@ export function normalizedLlmToolsForCanvas(node: any) {
  * @param {unknown} toolId
  * @returns {boolean}
  */
-export function isLocalToolId(toolId: any) {
+export function isLocalToolId(toolId: unknown) {
     return typeof toolId === 'string' && toolId.startsWith('local_');
 }
 
@@ -183,7 +145,7 @@ export function isLocalToolId(toolId: any) {
  * @param {unknown} ref
  * @returns {boolean}
  */
-export function isLocalToolRef(ref: any) {
+export function isLocalToolRef(ref: unknown) {
     if (typeof ref === 'string') return isLocalToolId(ref);
     if (!isPlainObject(ref)) return false;
     return isLocalToolId(ref.tool_id);

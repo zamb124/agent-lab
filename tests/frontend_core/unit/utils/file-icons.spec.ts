@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveUiIconFile, resolveFileIconBasename, resolveFileIconKey } from '@platform/lib/utils/file-icons.js';
+import { normalizeSvg, resolveUiIconFile, resolveFileIconBasename, resolveFileIconKey } from '@platform/lib/utils/file-icons.js';
 
 describe('resolveUiIconFile', () => {
     it('maps minus to minus.svg basename', () => {
@@ -42,4 +42,10 @@ describe('resolveFileIconKey', () => {
         expect(resolveFileIconKey('cache.db', '')).toBe('db');
         expect(resolveFileIconKey('grid.sqlite', '')).toBe('sqlite');
     });
+});
+
+it('scales the icon viewport without erasing the dimensions of nested shapes', () => {
+    const shape = '<mask width="50%" height="50%"><rect width="12" height="6" /></mask>';
+    expect(normalizeSvg(`<svg width='24' height="24" viewBox="0 0 24 24">${shape}</svg>`))
+        .to.equal(`<svg viewBox="0 0 24 24">${shape}</svg>`);
 });

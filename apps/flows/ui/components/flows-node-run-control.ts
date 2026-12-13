@@ -97,7 +97,6 @@ export class FlowsNodeRunControl extends PlatformElement {
     declare busy: boolean;
     declare requestClientId: string;
     declare _bubbleOpen: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -107,7 +106,7 @@ export class FlowsNodeRunControl extends PlatformElement {
         `,
     ];
     private _wasBusy: boolean;
-    private _portalEl: any;
+    private _portalEl: HTMLElement | null;
     private _globalUnsubs: Array<() => void> = [];
     private _bubbleZ: number;
 
@@ -249,7 +248,7 @@ export class FlowsNodeRunControl extends PlatformElement {
         }
     }
 
-    _fillPortalContent(root: any, vm: any) {
+    _fillPortalContent(root: HTMLElement, vm: Record<string, unknown>) {
         root.className = `flows-node-run-bubble ${vm.kind === 'ok' ? 'flows-node-run-bubble--ok' : 'flows-node-run-bubble--error'}`;
         root.setAttribute('role', 'status');
         root.textContent = '';

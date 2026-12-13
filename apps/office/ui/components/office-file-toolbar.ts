@@ -2,6 +2,7 @@
  * office-file-toolbar — single-row explorer toolbar.
  */
 
+import { menuItem } from '@platform/lib/styles/shared/action-menu.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
@@ -127,20 +128,7 @@ export class OfficeFileToolbar extends PlatformElement {
                 background: var(--glass-solid-strong);
                 box-shadow: var(--glass-shadow-medium);
             }
-            .overflow-item {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                width: 100%;
-                padding: var(--space-2) var(--space-3);
-                border: none;
-                border-radius: var(--radius-md);
-                background: transparent;
-                color: var(--text-primary);
-                font-size: var(--text-sm);
-                text-align: left;
-                cursor: pointer;
-            }
+            .overflow-item { ${menuItem} }
             .overflow-item:hover {
                 background: var(--glass-solid-medium);
             }

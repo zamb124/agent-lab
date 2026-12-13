@@ -12,6 +12,7 @@
  * Create на лету: пункт в dropdown combobox (`create` event).
  */
 
+import { createCard } from '../../styles/flows-shared.styles.js';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -75,7 +76,6 @@ export class FlowsHitlNodeEditor extends PlatformElement {
     declare _showCreate: boolean;
     declare _createName: string;
     declare _createSlug: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -95,16 +95,7 @@ export class FlowsHitlNodeEditor extends PlatformElement {
                 gap: var(--space-2);
                 margin-bottom: var(--space-3);
             }
-            .queue-create-card {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-3);
-                padding: var(--space-3);
-                border-radius: var(--radius-md);
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--glass-tint-subtle);
-                margin-bottom: var(--space-3);
-            }
+            .queue-create-card { ${createCard} }
             .queue-create-grid {
                 display: grid;
                 gap: var(--space-3);

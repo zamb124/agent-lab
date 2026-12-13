@@ -266,7 +266,7 @@ async def test_flows_code_examples_library_scenario(
             "aggregations, reports. The number next to a category shows how many "
             "examples it holds. Return to «All examples» to see the whole library again."
         ),
-        focus=modal.locator(".examples-card", has_text="HTTP POST с JSON-телом").first,
+        focus=data_card,
     )
     all_category = modal.locator(".examples-category", has_text="Все примеры").first
     await all_category.click()
@@ -301,7 +301,7 @@ async def test_flows_code_examples_library_scenario(
             "names, descriptions, tags and even the example code — no need to remember "
             "where a scenario lives. Clear the field to return to the showcase."
         ),
-        focus=modal.locator(".examples-card", has_text="Накопление в state").first,
+        focus=json_card,
     )
     await search_input.fill("")
     await expect(
@@ -374,7 +374,7 @@ async def test_flows_code_examples_library_scenario(
             "immediately, no restart needed. The «Validate» button in the toolbar "
             "checks the result on a live runner."
         ),
-        focus=modal,
+        focus=workbench.locator("flows-code-editor").first,
     )
 
     # WS4: автоподстановка работает во вставленном примере — LSP-сессия пережила

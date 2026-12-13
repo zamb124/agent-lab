@@ -6,6 +6,7 @@
  * сгенерированного плейсхолдера (alohe).
  */
 
+import { renderFileInput } from '@platform/lib/components/file-input.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
@@ -250,13 +251,6 @@ export class SyncChannelEditModal extends PlatformFormModal {
                 opacity: var(--opacity-disabled);
                 cursor: not-allowed;
             }
-            .avatar-file-input {
-                position: absolute;
-                width: 0;
-                height: 0;
-                opacity: 0;
-                pointer-events: none;
-            }
         `,
     ];
     private _channels: ControllerFor<'sync/channels'>;
@@ -463,7 +457,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
     }
 
     override renderHeader() {
-        return html`<h3>${this.t('channel_settings.header_edit')}</h3>`;
+        return this.t('channel_settings.header_edit');
     }
 
     override renderBody() {
@@ -484,13 +478,11 @@ export class SyncChannelEditModal extends PlatformFormModal {
                                           src=${this._avatarPreviewSrc(item)}
                                           alt=""
                                       />
-                                      <input
-                                          id="sync-channel-avatar-file"
-                                          class="avatar-file-input"
-                                          type="file"
-                                          accept="image/*"
-                                          @change=${this._onAvatarFileChange}
-                                      />
+                                      ${renderFileInput({
+                                          id: 'sync-channel-avatar-file',
+                                          accept: 'image/*',
+                                          onChange: this._onAvatarFileChange,
+                                      })}
                                       <div class="avatar-overlay-actions">
                                           <button
                                               type="button"
@@ -570,7 +562,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
                         <div class="toggle-label">
                             <span class="toggle-title">${this.t('channel_settings.mute_label')}</span>
                         </div>
-                        <platform-switch
+                        <platform-switch aria-label=${this.t('channel_settings.mute_label')}
                             .checked=${this._muted}
                             @change=${(e: CustomEvent<{ value?: unknown }>) => {
                                 this._muted = !!e.detail.value;
@@ -582,7 +574,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
                         <div class="toggle-label">
                             <span class="toggle-title">${this.t('channel_settings.transcribe_voice_label')}</span>
                         </div>
-                        <platform-switch
+                        <platform-switch aria-label=${this.t('channel_settings.transcribe_voice_label')}
                             .checked=${this._transcribe}
                             @change=${(e: CustomEvent<{ value?: unknown }>) => {
                                 this._transcribe = !!e.detail.value;
@@ -594,7 +586,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
                         <div class="toggle-label">
                             <span class="toggle-title">${this.t('channel_settings.speech_to_chat_label')}</span>
                         </div>
-                        <platform-switch
+                        <platform-switch aria-label=${this.t('channel_settings.speech_to_chat_label')}
                             .checked=${this._speechToChat}
                             @change=${(e: CustomEvent<{ value?: unknown }>) => {
                                 this._speechToChat = !!e.detail.value;
@@ -612,7 +604,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
                     <div class="toggle-label">
                         <span class="toggle-title">${this.t('channel_settings.invite_enable_label')}</span>
                     </div>
-                    <platform-switch
+                    <platform-switch aria-label=${this.t('channel_settings.invite_enable_label')}
                         .checked=${this._inviteEnabled}
                         ?disabled=${this._inviteBusy}
                         @change=${(e: CustomEvent<{ value?: unknown }>) => {

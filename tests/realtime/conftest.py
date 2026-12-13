@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from apps.realtime.services.bus_service import RealtimeBusService
+from apps.realtime.services.command_dispatcher import CommandDispatcher
 from core.config import get_settings
 
 
@@ -25,4 +26,5 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 def realtime_event_log(realtime_service: None) -> RealtimeBusService:
     """Строки лога пишет pytest в ту же БД, которую читает sweeper процесса granian."""
     _ = realtime_service
-    return RealtimeBusService(get_settings().realtime)
+    realtime = get_settings().realtime
+    return RealtimeBusService(realtime, CommandDispatcher(realtime))

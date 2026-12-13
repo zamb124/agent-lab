@@ -32,7 +32,7 @@ const ICON_PROP_RE = /\bicon:\s*'([a-z0-9_-]+)'/g;
 
 function collectSourceFiles(dir: string, acc: string[]): string[] {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (entry.name === 'node_modules' || entry.name === 'vendor') continue;
+        if (entry.name === 'node_modules' || entry.name === 'vendor' || entry.name === 'ui-dist') continue;
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) {
             collectSourceFiles(full, acc);

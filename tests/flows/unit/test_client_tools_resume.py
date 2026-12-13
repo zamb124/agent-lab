@@ -8,9 +8,9 @@ from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig
 from apps.flows.src.runtime.a2a_messages import build_tool_result_message, build_user_message
 from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
-from apps.flows.src.streaming.memory import InMemoryEmitter
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import ClientToolsInterrupt
+from apps.flows.src.streaming.memory import InMemoryEmitter
 from core.a2a.client_tools import (
     CLIENT_TOOL_CANCELLED_CONTENT,
     CLIENT_TOOL_REJECTED_CONTENT,
@@ -72,6 +72,17 @@ async def _resume(state: ExecutionState, body: ClientToolsInterrupt, user_conten
     await runner._handle_client_tools_resume(
         state, body, user_content, emitter=None, context_id="ctx-1", task_id="task-1"
     )
+
+
+async def test_same_text_in_two_turns_is_distinct_but_replay_is_idempotent() -> None:
+    state = _state()
+    runner = _bare_runner()
+    state.turn_input_message_id = "turn-1"
+    assert await runner._append_user_turn(state, "Да", "node-1")
+    assert not await runner._append_user_turn(state, "Да", "node-1")
+    state.turn_input_message_id = "turn-2"
+    assert await runner._append_user_turn(state, "Да", "node-1")
+    assert [message.message_id for message in state.messages] == ["turn-1", "turn-2"]
 
 
 class TestResumeWithResults:
@@ -156,8 +167,9 @@ class TestTextTakeover:
 
     async def test_takeover_not_duplicated_when_already_in_task(self) -> None:
         state = _state()
+        state.turn_input_message_id = "m-1"
         state.messages.append(
-            build_user_message("тот же текст", "node-1", context_id="ctx-1", task_id="task-1")
+            build_user_message("тот же текст", "node-1", context_id="ctx-1", task_id="task-1", message_id="m-1")
         )
         before = len(state.messages)
         body = ClientToolsInterrupt(question="q", calls=[_spec("c1")])

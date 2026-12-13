@@ -25,6 +25,9 @@ router = APIRouter(tags=["sandbox"])
 _DROP_HEADERS = frozenset({"host", "content-length", "transfer-encoding", "connection"})
 _EXEC_TIMEOUT_SECONDS = 180.0
 _CALL_TIMEOUT_SECONDS = 120.0
+# Validate — статический AST/compile за миллисекунды; 120s ждать зависший
+# workload нельзя: быстрый fail терминалом вместо съедания дедлайна команды.
+_VALIDATE_TIMEOUT_SECONDS = 10.0
 
 
 def _forward_headers(request: Request) -> dict[str, str]:
@@ -127,7 +130,7 @@ async def validate(payload: CodeValidationRequest, request: Request, di: Di) -> 
         request,
         url=_child_url(di, workload, validate_path(payload.language)),
         body=payload.model_dump_json().encode(),
-        timeout=_CALL_TIMEOUT_SECONDS,
+        timeout=_VALIDATE_TIMEOUT_SECONDS,
     )
 
 

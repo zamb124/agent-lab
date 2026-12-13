@@ -63,19 +63,6 @@ export class FrontendApiKeysPage extends PlatformPage {
             }
             .secret-banner .actions { display: flex; gap: var(--space-2); }
 
-            .btn {
-                padding: var(--space-2) var(--space-4);
-                background: var(--accent); color: white; border: none;
-                border-radius: var(--radius-md); cursor: pointer;
-                font-size: var(--text-sm); font-weight: var(--font-medium);
-            }
-            .btn:hover { filter: brightness(1.1); }
-            .btn-ghost {
-                background: transparent; color: var(--text-secondary);
-                border: 1px solid var(--glass-border-subtle);
-            }
-            .btn-ghost:hover { color: var(--text-primary); border-color: var(--accent); }
-            .btn-danger { color: var(--error); }
 
             table { width: 100%; border-collapse: collapse; margin-top: var(--space-4); }
             th, td { padding: var(--space-3); border-bottom: 1px solid var(--glass-border-subtle); text-align: left; }
@@ -163,7 +150,7 @@ export class FrontendApiKeysPage extends PlatformPage {
                     <code>${lastSecret.secret}</code>
                 </div>
                 <div class="actions">
-                    <button class="btn" @click=${() => this._copySecret(lastSecret.secret)}>
+                    <button class="btn btn-primary" @click=${() => this._copySecret(lastSecret.secret)}>
                         ${this.t('api_keys_page.copy_title')}
                     </button>
                 </div>
@@ -213,7 +200,7 @@ export class FrontendApiKeysPage extends PlatformPage {
                 title=${this.t('api_keys_page.title')}
                 subtitle=${this.t('api_keys_page.subtitle')}
             >
-                <button slot="actions" class="btn" @click=${this._create}>
+                <button slot="actions" class="btn btn-primary" @click=${this._create}>
                     ${this.t('api_keys_page.create')}
                 </button>
             </page-header>

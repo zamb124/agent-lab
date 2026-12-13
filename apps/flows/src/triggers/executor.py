@@ -66,7 +66,7 @@ class TriggerExecutor:
             final_metadata[key] = value
 
         channel_name = "telegram" if trigger_type == "telegram" else "a2a"
-        params = await self._flow_ingress_service.start_text(
+        task = await self._flow_ingress_service.start_text(
             flow_id=flow_id,
             context=inbound_context,
             content=content_raw,
@@ -77,11 +77,11 @@ class TriggerExecutor:
             channel_name=channel_name,
         )
 
-        logger.info("flows.trigger.started", task_id=params.task_id)
+        logger.info("flows.trigger.started", task_id=task.id)
         return {
-            "task_id": params.task_id,
-            "session_id": params.session_id,
-            "context_id": params.context_id,
+            "task_id": task.id,
+            "session_id": f"{flow_id}:{task.context_id}",
+            "context_id": task.context_id,
             "status": "started",
         }
 

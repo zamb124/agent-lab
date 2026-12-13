@@ -1,35 +1,8 @@
-/**
- * Дефолтный конфиг новой code-ноды: тот же контракт, что у inline tool —
- * sandbox runner вызывает экспорт/функцию run(args, state).
- */
+import { mapStarterCodeForLanguage, normalizeFlowCodeLanguage, starterCodeForLanguage } from './flows-code-languages.js';
 
-import { normalizeFlowCodeLanguage, starterCodeForLanguage } from './flows-code-languages.js';
-import { backendStarterForLanguage } from './flows-code-starters.js';
-
-/**
- * Код новой code-ноды: живой backend-стартер при прогретом кэше,
- * иначе legacy-заглушка — редактор ноды обновит её при первом открытии.
- * @returns {string}
- */
-export function getBlankCodeNodeCode(language = 'python') {
+/** New nodes have a deterministic body. Opening an editor never replaces a saved draft. */
+export function getBlankCodeNodeConfig(language = 'python', profile: 'code' | 'map' = 'code') {
     const normalized = normalizeFlowCodeLanguage(language);
-    const backend = backendStarterForLanguage(normalized);
-    return backend !== null ? backend.code : starterCodeForLanguage(normalized);
-}
-
-/** @returns {{ code: string, language: string, parameters_schema?: Record<string, unknown> }} */
-export function getBlankCodeNodeConfig(language: string = 'python') {
-    const normalized = normalizeFlowCodeLanguage(language);
-    const backend = backendStarterForLanguage(normalized);
-    if (backend !== null) {
-        return {
-            code: backend.code,
-            language: normalized,
-            parameters_schema: backend.parametersSchema,
-        };
-    }
-    return {
-        code: starterCodeForLanguage(normalized),
-        language: normalized,
-    };
+    const code = profile === 'map' ? mapStarterCodeForLanguage(normalized) : starterCodeForLanguage(normalized);
+    return { code, language: normalized };
 }

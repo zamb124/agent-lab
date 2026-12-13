@@ -1,13 +1,11 @@
+import { publicSearchStyles, renderPublicSearchForm } from '../public-search-form.js';
 /**
  * Hero лендинга — главная секция лендинга
  */
 import { html, css, nothing } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import { formatFileSize } from '@platform/lib/utils/format-file-size.js';
-import { resolveFileIconKey } from '@platform/lib/utils/file-icons.js';
 import {
-    fileListToPublicSearchFiles,
     setPendingPublicSearchFiles,
 } from '../../_helpers/public-search-files.js';
 import { markPublicSearchLandingTransition } from '../../_helpers/public-search-transition.js';
@@ -17,12 +15,6 @@ import { cosmicTypeStyles } from '@platform/lib/styles/shared/cosmic-marketing.s
 import '@platform/lib/components/platform-icon.js';
 import '../cosmic/scramble-text.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
-
-const SEARCH_MODES = Object.freeze([
-    { key: 'quick', icon: 'search', label: 'hero.search_mode_quick' },
-    { key: 'deep', icon: 'layers', label: 'hero.search_mode_deep' },
-    { key: 'research', icon: 'sparkle', label: 'hero.search_mode_research' },
-]);
 
 export class LandingHero extends PlatformElement {
     static i18nNamespace = 'landing';
@@ -35,11 +27,11 @@ export class LandingHero extends PlatformElement {
     declare _searchQuery: string;
     declare _searchMode: string;
     declare _selectedFiles: File[];
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         cosmicTypeStyles,
+        publicSearchStyles,
         css`
             :host {
                 display: block;
@@ -92,7 +84,7 @@ export class LandingHero extends PlatformElement {
                 display: none;
             }
 
-            .hero-search {
+            .search-shell {
                 position: absolute;
                 left: 50%;
                 top: clamp(480px, calc(var(--app-vh, 100vh) - 260px), 660px);
@@ -132,7 +124,7 @@ export class LandingHero extends PlatformElement {
                 background: var(--marketing-cosmic-line-strong);
             }
 
-            .hero-search-main {
+            .search-line {
                 min-height: 58px;
                 display: grid;
                 grid-template-columns: 44px minmax(0, 1fr) 44px;
@@ -140,32 +132,22 @@ export class LandingHero extends PlatformElement {
                 gap: 4px;
             }
 
-            .hero-search-icon {
+            .search-icon {
                 display: grid;
                 place-items: center;
                 color: var(--marketing-cosmic-label);
             }
 
             input[type='search'] {
-                min-width: 0;
-                height: 54px;
-                border: 0;
-                outline: none;
-                background: transparent;
                 color: var(--marketing-cosmic-text);
-                font-family: var(--font-sans);
-                font-weight: 500;
-                font-size: 20px;
-                line-height: 1.2;
-                letter-spacing: 0;
             }
 
             input[type='search']::placeholder {
                 color: var(--marketing-cosmic-label);
             }
 
-            .hero-search-submit,
-            .hero-tool-icon {
+            .send-button,
+            .icon-tool {
                 width: 44px;
                 height: 44px;
                 border: 0;
@@ -178,25 +160,25 @@ export class LandingHero extends PlatformElement {
                 transition: transform 180ms ease, background 180ms ease, opacity 180ms ease;
             }
 
-            .hero-search-submit:hover {
+            .send-button:hover {
                 background: var(--marketing-cosmic-text);
                 transform: translateY(-1px);
             }
 
-            .hero-tool-icon:hover {
+            .icon-tool:hover {
                 border-color: var(--marketing-cosmic-cyan);
                 color: var(--marketing-cosmic-text);
                 transform: translateY(-1px);
             }
 
-            .hero-search-submit:disabled,
-            .hero-tool-icon:disabled {
+            .send-button:disabled,
+            .icon-tool:disabled {
                 cursor: default;
                 opacity: 0.48;
                 transform: none;
             }
 
-            .hero-search-tools {
+            .tool-row {
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
@@ -204,15 +186,15 @@ export class LandingHero extends PlatformElement {
                 padding-top: 4px;
             }
 
-            .hero-mode-group,
-            .hero-aux-tools {
+            .mode-group,
+            .side-tools {
                 display: flex;
                 align-items: center;
                 gap: 8px;
                 min-width: 0;
             }
 
-            .hero-mode-chip {
+            .mode-chip {
                 height: 36px;
                 border: 1px solid var(--marketing-cosmic-panel-border);
                 border-radius: var(--radius-full);
@@ -233,19 +215,19 @@ export class LandingHero extends PlatformElement {
                 transition: transform 180ms ease, color 180ms ease, border-color 180ms ease;
             }
 
-            .hero-mode-chip:hover {
+            .mode-chip:hover {
                 color: var(--marketing-cosmic-text);
                 border-color: var(--marketing-cosmic-panel-border-strong);
                 transform: translateY(-1px);
             }
 
-            .hero-mode-chip[aria-pressed='true'] {
+            .mode-chip[aria-pressed='true'] {
                 color: var(--marketing-cosmic-cyan);
                 border-color: var(--marketing-cosmic-cyan);
                 background: var(--marketing-cosmic-glass);
             }
 
-            .hero-tool-icon {
+            .icon-tool {
                 width: 36px;
                 height: 36px;
                 background: var(--marketing-cosmic-glass);
@@ -253,18 +235,8 @@ export class LandingHero extends PlatformElement {
                 color: var(--marketing-cosmic-muted);
             }
 
-            .hero-file-input {
-                position: absolute;
-                width: 1px;
-                height: 1px;
-                opacity: 0;
-                overflow: hidden;
-                clip: rect(0 0 0 0);
-                clip-path: inset(50%);
-                pointer-events: none;
-            }
 
-            .hero-file-list {
+            .file-list {
                 display: flex;
                 flex: 1 1 auto;
                 flex-wrap: nowrap;
@@ -274,7 +246,7 @@ export class LandingHero extends PlatformElement {
                 padding: 0;
             }
 
-            .hero-file-chip {
+            .file-chip {
                 min-width: 0;
                 max-width: 100%;
                 height: 34px;
@@ -289,14 +261,14 @@ export class LandingHero extends PlatformElement {
                 box-sizing: border-box;
             }
 
-            .hero-file-label {
+            .file-label {
                 min-width: 0;
                 display: inline-flex;
                 align-items: baseline;
                 gap: 6px;
             }
 
-            .hero-file-name {
+            .file-name {
                 min-width: 0;
                 max-width: 210px;
                 overflow: hidden;
@@ -305,14 +277,14 @@ export class LandingHero extends PlatformElement {
                 font: 500 13px/1 var(--font-sans);
             }
 
-            .hero-file-size {
+            .file-size {
                 flex-shrink: 0;
                 color: var(--marketing-cosmic-label);
                 font-size: 12px;
                 line-height: 1;
             }
 
-            .hero-file-remove {
+            .file-remove {
                 width: 24px;
                 height: 24px;
                 border: 0;
@@ -325,7 +297,7 @@ export class LandingHero extends PlatformElement {
                 transition: color 160ms ease, background 160ms ease;
             }
 
-            .hero-file-remove:hover {
+            .file-remove:hover {
                 color: var(--marketing-cosmic-text);
                 background: var(--marketing-cosmic-glass-strong);
             }
@@ -433,7 +405,7 @@ export class LandingHero extends PlatformElement {
                     max-width: 350px;
                 }
 
-                .hero-search {
+                .search-shell {
                     position: static;
                     transform: none;
                     width: 100%;
@@ -444,7 +416,7 @@ export class LandingHero extends PlatformElement {
                     margin: 12px 0 0;
                 }
 
-                .hero-search-main {
+                .search-line {
                     grid-template-columns: 38px minmax(0, 1fr) 42px;
                     min-height: 50px;
                 }
@@ -454,21 +426,21 @@ export class LandingHero extends PlatformElement {
                     font-size: 17px;
                 }
 
-                .hero-search-tools {
+                .tool-row {
                     align-items: stretch;
                     flex-direction: column;
                 }
 
-                .hero-mode-group {
+                .mode-group {
                     overflow-x: auto;
                     padding-bottom: 2px;
                 }
 
-                .hero-aux-tools {
+                .side-tools {
                     justify-content: flex-start;
                 }
 
-                .hero-file-name {
+                .file-name {
                     max-width: 180px;
                 }
                 
@@ -539,7 +511,7 @@ export class LandingHero extends PlatformElement {
                     display: none;
                 }
 
-                :host-context(html[data-keyboard-visual='1']) .hero-search {
+                :host-context(html[data-keyboard-visual='1']) .search-shell {
                     position: sticky;
                     top: calc(var(--vv-offset-top, 0px) + 72px);
                     z-index: 20;
@@ -579,7 +551,7 @@ export class LandingHero extends PlatformElement {
                     max-width: 220px;
                 }
                 
-                .hero-search {
+                .search-shell {
                     top: clamp(500px, calc(var(--app-vh, 100vh) - 220px), 620px);
                     bottom: auto;
                 }
@@ -624,7 +596,7 @@ export class LandingHero extends PlatformElement {
                     max-width: 270px;
                 }
                 
-                .hero-search {
+                .search-shell {
                     top: clamp(520px, calc(var(--app-vh, 100vh) - 230px), 660px);
                     bottom: auto;
                 }
@@ -670,7 +642,7 @@ export class LandingHero extends PlatformElement {
         if (!root) {
             return;
         }
-        const input = root.querySelector('[data-role="hero-search-input"]');
+        const input = root.querySelector('[data-role="public-search-input"]');
         if (!(input instanceof HTMLInputElement)) {
             return;
         }
@@ -684,72 +656,12 @@ export class LandingHero extends PlatformElement {
         this.openModal('auth.login');
     };
 
-    _isMode(value: unknown) {
-        return value === 'quick' || value === 'deep' || value === 'research';
-    }
-
-    _setSearchMode(mode: string) {
-        if (!this._isMode(mode)) {
-            throw new Error(`Invalid search mode: ${mode}`);
-        }
-        this._searchMode = mode;
-    }
-
-    _handleSearchInput(event: Event) {
-        const target = event.target;
-        if (!(target instanceof HTMLInputElement)) {
-            throw new Error('landing-hero: search input required');
-        }
-        this._searchQuery = target.value;
-    }
-
-    _fileErrorMessage(error: any) {
-        if (error instanceof Error && typeof error.message === 'string' && error.message !== '') {
-            return error.message;
-        }
-        return String(error);
-    }
-
-    _openFilePicker() {
-        const input = this.renderRoot.querySelector('[data-role="hero-search-files"]');
-        if (!(input instanceof HTMLInputElement)) {
-            throw new Error('LandingHero: file input not found');
-        }
-        input.click();
-    }
-
-    _handleFilesSelected(event: Event) {
-        const target = event.target;
-        if (!(target instanceof HTMLInputElement)) {
-            throw new Error('LandingHero: file input event target required');
-        }
-        try {
-            const files = fileListToPublicSearchFiles(target.files);
-            if (files.length > 0) {
-                this._selectedFiles = [...this._selectedFiles, ...files];
-            }
-        } catch (error) {
-            this.toast('hero.file_upload_error', {
-                type: 'error',
-                vars: { message: this._fileErrorMessage(error) },
-            });
-        }
-        target.value = '';
-    }
-
-    _removeFile(index: number) {
-        if (!Number.isInteger(index) || index < 0 || index >= this._selectedFiles.length) {
-            throw new Error('LandingHero._removeFile: index out of range');
-        }
-        this._selectedFiles = this._selectedFiles.filter((_, itemIndex) => itemIndex !== index);
-    }
-
     _submitSearch(event: Event) {
         event.preventDefault();
         const query = this._searchQuery.trim();
         if (query === '') {
             if (this._selectedFiles.length > 0) {
-                this.toast('hero.file_query_required', { type: 'warning' });
+                this.toast('search_page.file_query_required', { type: 'warning' });
             }
             return;
         }
@@ -763,98 +675,19 @@ export class LandingHero extends PlatformElement {
         });
     }
 
-    _renderModeChip(mode: { key: string; icon: string; label: string }) {
-        const active = this._searchMode === mode.key;
-        return html`
-            <button
-                class="hero-mode-chip"
-                type="button"
-                aria-pressed=${active ? 'true' : 'false'}
-                @click=${() => this._setSearchMode(mode.key)}
-            >
-                <platform-icon name=${mode.icon} size="15"></platform-icon>
-                <span>${this.t(mode.label)}</span>
-            </button>
-        `;
-    }
-
-    _renderSelectedFile(file: File, index: number) {
-        return html`
-            <div class="hero-file-chip" role="listitem">
-                <platform-icon file-icon name=${resolveFileIconKey(typeof file.name === 'string' ? file.name : '', typeof file.type === 'string' ? file.type : '')} size="18"></platform-icon>
-                <span class="hero-file-label">
-                    <span class="hero-file-name" title=${file.name}>${file.name}</span>
-                    <span class="hero-file-size">${formatFileSize(file.size)}</span>
-                </span>
-                <button
-                    class="hero-file-remove"
-                    type="button"
-                    title=${this.t('hero.remove_file')}
-                    aria-label=${this.t('hero.remove_file')}
-                    @click=${() => this._removeFile(index)}
-                >
-                    <platform-icon name="close" size="14"></platform-icon>
-                </button>
-            </div>
-        `;
-    }
-
-    _renderSelectedFiles() {
-        if (this._selectedFiles.length === 0) {
-            return nothing;
-        }
-        return html`
-            <div class="hero-file-list" role="list" aria-label=${this.t('hero.selected_files')}>
-                ${this._selectedFiles.map((file, index) => this._renderSelectedFile(file, index))}
-            </div>
-        `;
-    }
-
     _renderSearch() {
-        return html`
-            <form class="hero-search" @submit=${this._submitSearch}>
-                <div class="hero-search-main">
-                    <span class="hero-search-icon"><platform-icon name="search" size="22"></platform-icon></span>
-                    <input
-                        type="search"
-                        data-role="hero-search-input"
-                        autocomplete="off"
-                        spellcheck="true"
-                        .value=${this._searchQuery}
-                        placeholder=${this.t('hero.search_placeholder')}
-                        aria-label=${this.t('hero.search_aria')}
-                        @input=${this._handleSearchInput}
-                    />
-                    <button class="hero-search-submit" type="submit" aria-label=${this.t('hero.search_submit')}>
-                        <platform-icon name="send" size="18"></platform-icon>
-                    </button>
-                </div>
-                <div class="hero-search-tools">
-                    <div class="hero-mode-group" role="group" aria-label=${this.t('hero.search_modes')}>
-                        ${SEARCH_MODES.map((mode) => this._renderModeChip(mode))}
-                    </div>
-                    ${this._renderSelectedFiles()}
-                    <div class="hero-aux-tools" aria-label=${this.t('hero.search_tools')}>
-                        <input
-                            class="hero-file-input"
-                            data-role="hero-search-files"
-                            type="file"
-                            multiple
-                            @change=${this._handleFilesSelected}
-                        />
-                        <button
-                            class="hero-tool-icon"
-                            type="button"
-                            title=${this.t('hero.files_tool')}
-                            aria-label=${this.t('hero.files_tool')}
-                            @click=${this._openFilePicker}
-                        >
-                            <platform-icon name="paperclip" size="17"></platform-icon>
-                        </button>
-                    </div>
-                </div>
-            </form>
-        `;
+        return renderPublicSearchForm({
+            query: this._searchQuery,
+            mode: this._searchMode,
+            placeholder: this.t('hero.search_placeholder'),
+            files: this._selectedFiles,
+            t: (key) => this.t(key),
+            onInput: (value) => { this._searchQuery = value; },
+            onMode: (mode) => { this._searchMode = mode; },
+            onFiles: (files) => { this._selectedFiles = files; },
+            onFileError: (message) => this.toast('search_page.file_upload_error', { type: 'error', vars: { message } }),
+            onSubmit: this._submitSearch,
+        });
     }
 
     override render(): TemplateResult {

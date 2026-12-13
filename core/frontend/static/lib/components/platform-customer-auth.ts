@@ -67,6 +67,7 @@ const T: Record<string, { ru: string; en: string }> = {
         ru: 'Чтобы оформить заказ, подтвердите номер — это займёт секунды',
         en: 'Confirm your number to place the order — it takes seconds',
     },
+    phone_label: { ru: 'Номер телефона', en: 'Phone number' },
     phone_placeholder: { ru: '+7 999 123-45-67', en: '+7 999 123-45-67' },
     continue: { ru: 'Продолжить', en: 'Continue' },
     choose_method: { ru: 'Как подтвердить номер?', en: 'How to confirm the number?' },
@@ -234,8 +235,8 @@ export class PlatformCustomerAuth extends PlatformElement {
             --pca-line: rgba(22, 22, 32, 0.1);
             --pca-fill: rgba(22, 22, 32, 0.045);
             --pca-fill-strong: rgba(22, 22, 32, 0.09);
-            --pca-accent: var(--accent, #4f6ef7);
-            --pca-on-accent: var(--on-accent, #ffffff);
+            --pca-accent: var(--accent, #505cc7);
+            --pca-on-accent: var(--on-accent, var(--text-on-accent, #ffffff));
             --pca-danger: #d64545;
             --pca-success: #1c9e57;
             color-scheme: light;
@@ -301,15 +302,15 @@ export class PlatformCustomerAuth extends PlatformElement {
             width: 100%; box-sizing: border-box;
             font-size: 16px; font-weight: 500; letter-spacing: 0.01em;
             padding: 15px 16px;
-            border: 1.5px solid var(--pca-line); border-radius: 16px;
+            border: 1px solid var(--control-border, var(--pca-muted)); border-radius: var(--control-radius, 10px);
             background: var(--pca-fill); color: var(--pca-text);
             outline: none; appearance: none; -webkit-appearance: none;
-            caret-color: var(--pca-accent);
+            caret-color: var(--pca-text);
             transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
         }
-        :host input::placeholder { color: var(--pca-muted); opacity: 0.7; font-weight: 400; }
+        :host input::placeholder { color: var(--pca-muted); opacity: 1; font-weight: 400; }
         :host input:focus {
-            border-color: var(--pca-accent); background: var(--pca-surface);
+            border-color: var(--pca-text); background: var(--pca-surface);
             box-shadow: 0 0 0 4px color-mix(in srgb, var(--pca-accent) 20%, transparent);
         }
         :host input.otp {
@@ -327,15 +328,15 @@ export class PlatformCustomerAuth extends PlatformElement {
         button.primary {
             width: 100%; margin-top: 14px; padding: 16px;
             font-size: 16px; font-weight: 650; letter-spacing: 0.01em;
-            border: 0; border-radius: 16px;
+            border: 0; border-radius: var(--control-radius, 10px);
             background: var(--pca-accent); color: var(--pca-on-accent);
             cursor: pointer;
-            box-shadow: 0 8px 22px color-mix(in srgb, var(--pca-accent) 30%, transparent);
+            box-shadow: var(--platform-btn-primary-shadow, none);
             transition: transform 0.12s, box-shadow 0.18s, filter 0.15s;
         }
         button.primary:hover:not(:disabled) {
             transform: translateY(-1px);
-            box-shadow: 0 10px 28px color-mix(in srgb, var(--pca-accent) 42%, transparent);
+            box-shadow: var(--platform-btn-primary-shadow-hover, none);
         }
         button.primary:active:not(:disabled) { transform: translateY(0) scale(0.985); }
         button.primary:disabled { opacity: var(--opacity-disabled); box-shadow: none; cursor: default; }
@@ -700,7 +701,7 @@ export class PlatformCustomerAuth extends PlatformElement {
                 if (e.target === e.currentTarget) this.close();
             }}>
                 <div class="sheet" data-theme=${this._resolvedTheme}
-                     role="dialog" aria-modal="true">
+                     role="dialog" aria-modal="true" aria-labelledby="auth-title">
                     <div class="grab"></div>
                     <button class="x" aria-label=${this._t('close')}
                             @click=${() => this.close()}>
@@ -709,17 +710,18 @@ export class PlatformCustomerAuth extends PlatformElement {
                                   stroke-width="1.8" stroke-linecap="round" />
                         </svg>
                     </button>
-                    <h2>${this._t('title')}</h2>
+                    <h2 id="auth-title">${this._t('title')}</h2>
                     <p class="sub">${this._t('subtitle')}</p>
                     ${this._step === 'phone' ? html`
                         <div class="step">
                             <input type="tel" inputmode="tel" autocomplete="tel"
+                                   aria-label=${this._t('phone_label')}
                                    .value=${this._phone}
                                    placeholder=${this._t('phone_placeholder')}
                                    @input=${(e: InputEvent) =>
                                        (this._phone = (e.target as HTMLInputElement).value)}
                                    @keydown=${(e: KeyboardEvent) =>
-                                       e.key === 'Enter' && this._start()} />
+                                       e.key === 'Enter' && !e.isComposing && !busy && this._start()} />
                             <button class="primary" ?disabled=${busy}
                                     @click=${this._start}>${this._t('continue')}</button>
                         </div>
@@ -754,12 +756,13 @@ export class PlatformCustomerAuth extends PlatformElement {
                             <p class="sub">${this._t('code_sent')}</p>
                             <input class="otp" type="text" inputmode="numeric"
                                    autocomplete="one-time-code"
+                                   aria-label=${this._t('code_placeholder')}
                                    .value=${this._code}
                                    placeholder=${this._t('code_placeholder')}
                                    @input=${(e: InputEvent) =>
                                        (this._code = (e.target as HTMLInputElement).value)}
                                    @keydown=${(e: KeyboardEvent) =>
-                                       e.key === 'Enter' && this._verify()} />
+                                       e.key === 'Enter' && !e.isComposing && !busy && this._code.trim() && this._verify()} />
                             <button class="primary" ?disabled=${busy || !this._code.trim()}
                                     @click=${this._verify}>${this._t('confirm')}</button>
                             ${this._resendIn > 0

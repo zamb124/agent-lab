@@ -6,6 +6,7 @@
  * List/disconnect: flows/integrations_list / flows/integrations_remove.
  */
 
+import { renderLoadError } from '@platform/lib/components/platform-empty-state.js';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
@@ -19,7 +20,7 @@ import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 import '@platform/lib/components/fields/platform-field.js';
 import { asString, isPlainObject } from '../_helpers/flows-resolvers.js';
-import type {CSSResultGroup, PropertyDeclarations} from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, PropertyValues } from 'lit';
 
 function companyStatus(value: unknown): Record<string, unknown> | null {
     return isPlainObject(value) ? value : null;
@@ -110,7 +111,6 @@ export class FlowsIntegrationsModal extends PlatformModal {
     declare _query: string;
     declare _saJsonDraft: string;
     declare _impersonateDraft: string;
-;
     private _listOp: OpController;
     private _removeOp: OpController;
     private _authorizeOp: OpController;
@@ -137,9 +137,9 @@ export class FlowsIntegrationsModal extends PlatformModal {
         }));
     }
 
-    override connectedCallback(): void {
-        super.connectedCallback();
-        void this._reload();
+    override updated(changed: PropertyValues<this>): void {
+        super.updated(changed);
+        if (changed.has('open') && this.open) void this._reload();
     }
 
     async _reload() {
@@ -147,6 +147,7 @@ export class FlowsIntegrationsModal extends PlatformModal {
             this._listOp.run({}),
             this._companyGetOp.run({}),
         ]);
+        if (this._companyGetOp.error || this._listOp.error) return;
         const email = impersonateEmail(companyStatus(this._companyGetOp.lastResult));
         if (email !== null) {
             this._impersonateDraft = email;
@@ -431,6 +432,8 @@ export class FlowsIntegrationsModal extends PlatformModal {
     }
 
     override renderBody() {
+        if (this._listOp.busy || this._companyGetOp.busy) return html`<platform-empty-state loading></platform-empty-state>`;
+        if (this._listOp.error || this._companyGetOp.error) return renderLoadError(this.t('integrations_modal.load_error'), this.t('flows_sidebar.retry'), this._reload);
         return html`
             ${this._renderWorkspaceUserSection()}
             ${this._renderCompanySection()}

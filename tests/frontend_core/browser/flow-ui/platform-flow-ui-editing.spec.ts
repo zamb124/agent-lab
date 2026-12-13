@@ -33,7 +33,7 @@ const DOCUMENT = {
     ],
 };
 
-async function mountEditing(sampleState: any = {}) {
+async function mountEditing(sampleState: Record<string, unknown> = {}) {
     const element = await fixture<TestEl>(html`<platform-flow-ui editing .initialDocument=${DOCUMENT} .sampleState=${sampleState}></platform-flow-ui>`);
     await waitUntil(() => pageRenderRoot(element) !== null && blockElement(element, 'title') !== null, 'page did not render');
     return element;
@@ -194,7 +194,7 @@ describe('platform-flow-ui editing canvas', () => {
     });
 
     it('vertically centers a block in a taller neighbour column', async () => {
-        const field = (blockId: any, name: any) => ({
+        const field = (blockId: string, name: string) => ({
             block_id: blockId, type: 'text_input', visible_when: null, field: name, label: name,
             required: false, error_message: '', action: null, placeholder: '', default: '', pattern: '',
             multiline: false, secret: false,

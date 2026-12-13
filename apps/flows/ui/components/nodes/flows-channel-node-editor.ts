@@ -23,7 +23,7 @@ import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-button.js';
-import '@platform/lib/components/platform-picker-card.js';
+import { pickerGridStyles } from '@platform/lib/components/platform-picker-card.js';
 import '@platform/lib/components/platform-segmented-control.js';
 import './flows-base-node-editor.js';
 import '@platform/lib/components/platform-variable-input.js';
@@ -163,11 +163,11 @@ export class FlowsChannelNodeEditor extends PlatformElement {
     declare previewExecutionState: Record<string, unknown> | null;
     declare dataflowNode: Record<string, unknown> | null;
     declare embedded: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         glassStyles,
+        pickerGridStyles,
         css`
             :host { display: block; height: 100%; min-height: 0; }
             .field { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-2); }
@@ -225,21 +225,6 @@ export class FlowsChannelNodeEditor extends PlatformElement {
             .message-body-editor platform-markdown-editor {
                 display: block;
                 min-height: 160px;
-            }
-            .sms-presets {
-                display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-                gap: var(--space-3);
-            }
-            .sms-presets platform-picker-card {
-                min-width: 0;
-                --platform-picker-card-padding: var(--space-3);
-            }
-            .sms-provider-icon {
-                width: 28px;
-                height: 28px;
-                object-fit: contain;
-                display: block;
             }
             .method-toggle {
                 display: flex;
@@ -1039,7 +1024,7 @@ export class FlowsChannelNodeEditor extends PlatformElement {
         return html`
             <div class="channel-stack">
                 <p class="section-title">${this.t('channel_node_editor.sms_presets')}</p>
-                <div class="sms-presets">
+                <div class="picker-grid picker-grid--compact">
                     ${listSmsPresets().map((preset) => html`
                         <platform-picker-card
                             .title=${this.t(preset.labelKey)}
@@ -1056,7 +1041,6 @@ export class FlowsChannelNodeEditor extends PlatformElement {
                         >
                             <img
                                 slot="icon"
-                                class="sms-provider-icon"
                                 src=${preset.iconSrc}
                                 alt=""
                                 aria-hidden="true"

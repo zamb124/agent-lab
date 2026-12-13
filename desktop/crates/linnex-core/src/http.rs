@@ -11,6 +11,8 @@ pub fn client() -> CoreResult<reqwest::Client> {
         return Ok(client.clone());
     }
     let built = reqwest::Client::builder()
+        // Прод-логи различают клиентов: pending/claim/refresh без UA были слепой зоной инцидента.
+        .user_agent(concat!("linnex-desktop/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|err| CoreError::HttpClientInit(err.to_string()))?;
     Ok(CLIENT.get_or_init(|| built).clone())

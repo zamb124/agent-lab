@@ -55,7 +55,7 @@ data:
       "rpc": {
         "proxy": {
           "endpoint": "http://{{ .Values.applications.realtime.serviceName }}:{{ .Values.applications.realtime.port }}/realtime/api/v1/internal/centrifugo/inbound",
-          "timeout": "60s",
+          "timeout": "10s",
           "include_connection_meta": true
         },
         "without_namespace": {

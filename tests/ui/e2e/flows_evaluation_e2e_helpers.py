@@ -121,7 +121,7 @@ async def flows_eval_set_baseline(page: Page) -> None:
     panel = page.locator("flows-evaluation-compare-panel").first
     await expect(panel).to_be_visible(timeout=60_000)
     baseline_btn = panel.locator("platform-button").filter(
-        has_text=re.compile(r"Baseline|Базов|Set baseline|Сделать базовым")
+        has_text=re.compile(r"baseline|базов", re.I)
     ).first
     await expect(baseline_btn).to_be_visible(timeout=30_000)
     await baseline_btn.locator("button").first.click()

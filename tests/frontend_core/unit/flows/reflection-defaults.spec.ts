@@ -77,7 +77,8 @@ describe('flows reflection defaults', () => {
                 operator: '==',
                 value: false,
             }),
-        ).toBe('blocked');
+        ).toBeNull();
+        expect(inferReflectionExitPortFromCondition(reflectionExitCondition('blocked'), ['retry', 'pass'])).toBeNull();
         const synced = syncReflectionEdgeFromPort(
             { from_node: 'r1', to_node: 'n2', from_port: 'approved' },
             reflectionExitCondition('blocked'),

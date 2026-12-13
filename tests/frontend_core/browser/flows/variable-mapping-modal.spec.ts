@@ -87,9 +87,9 @@ describe('flows-variable-mapping-modal', () => {
         el._confirm();
         await elementUpdated(el);
 
-        const branchData = getState().flowsEditor.branchData as { nodes: Record<string, any>; edges: Array<{ from_node: string; to_node: string }> };
-        expect(branchData.nodes.orphan.input_mapping.topic).to.equal('@state:topic');
-        expect(branchData.edges.some((e: any) => e.from_node === 'code_1' && e.to_node === 'orphan')).to.equal(true);
+        const branchData = getState().flowsEditor.branchData as { nodes: Record<string, unknown>; edges: Array<{ from_node: string; to_node: string }> };
+        expect(branchData.nodes.orphan).to.have.nested.property('input_mapping.topic', '@state:topic');
+        expect(branchData.edges.some((e) => e.from_node === 'code_1' && e.to_node === 'orphan')).to.equal(true);
         expect(getState().flowsEditor.isDirty).to.equal(true);
     });
 });

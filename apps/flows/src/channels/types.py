@@ -41,8 +41,9 @@ class FlowTaskResult(StrictBaseModel):
     breakpoint_state: JsonObject | None = None
 
 
+@dataclass(kw_only=True, slots=True)
 class PreparedTaskParams:
-    """Подготовленные параметры для process_task."""
+    """Проверенные входные данные канала. Пользователь и контекст имеют разные ID."""
 
     task_id: str
     context_id: str
@@ -53,58 +54,18 @@ class PreparedTaskParams:
     files_data: list[FileRef]
     message: Message | None
     metadata: JsonObject | None
-    ui_action: FlowUIActionMessage | None
-    client_tool_results: list[ClientToolResultItem] | None
-    share_grant: FlowUIShareGrant | None
     user_id: str
-    initiator_user_id: str | None
-    is_takeover_user_reply: bool
-    takeover_work_item_id: str | None
-    is_handoff_user_reply: bool
-    handoff_child_session_id: str | None
-    handoff_child_flow_id: str | None
-    handoff_child_branch_id: str | None
+    ui_action: FlowUIActionMessage | None = None
+    client_tool_results: list[ClientToolResultItem] | None = None
+    share_grant: FlowUIShareGrant | None = None
+    initiator_user_id: str | None = None
+    is_takeover_user_reply: bool = False
+    takeover_work_item_id: str | None = None
+    is_handoff_user_reply: bool = False
+    handoff_child_session_id: str | None = None
+    handoff_child_flow_id: str | None = None
+    handoff_child_branch_id: str | None = None
 
-    def __init__(
-        self,
-        task_id: str,
-        context_id: str,
-        session_id: str,
-        content: str,
-        branch_id: str,
-        is_resume: bool,
-        files_data: list[FileRef],
-        message: Message | None,
-        metadata: JsonObject | None,
-        ui_action: FlowUIActionMessage | None = None,
-        client_tool_results: list[ClientToolResultItem] | None = None,
-        share_grant: FlowUIShareGrant | None = None,
-        user_id: str | None = None,
-        initiator_user_id: str | None = None,
-        is_takeover_user_reply: bool = False,
-        takeover_work_item_id: str | None = None,
-        is_handoff_user_reply: bool = False,
-        handoff_child_session_id: str | None = None,
-        handoff_child_flow_id: str | None = None,
-        handoff_child_branch_id: str | None = None,
-    ) -> None:
-        self.task_id = task_id
-        self.context_id = context_id
-        self.session_id = session_id
-        self.content = content
-        self.branch_id = branch_id
-        self.is_resume = is_resume
-        self.files_data = files_data
-        self.message = message
-        self.metadata = metadata
-        self.ui_action = ui_action
-        self.client_tool_results = client_tool_results
-        self.share_grant = share_grant
-        self.user_id = user_id or context_id
-        self.initiator_user_id = initiator_user_id
-        self.is_takeover_user_reply = is_takeover_user_reply
-        self.takeover_work_item_id = takeover_work_item_id
-        self.is_handoff_user_reply = is_handoff_user_reply
-        self.handoff_child_session_id = handoff_child_session_id
-        self.handoff_child_flow_id = handoff_child_flow_id
-        self.handoff_child_branch_id = handoff_child_branch_id
+    def __post_init__(self) -> None:
+        if not self.user_id.strip():
+            raise ValueError("A flow requires a user_id")

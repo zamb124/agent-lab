@@ -15,13 +15,13 @@ const FLOWS_CHAT_ROUTES = [
     { key: 'flow_chat_branch', path: ':flowId/branch/:branchId', parent: 'list', titleKey: 'routes.flow_chat_branch' },
 ];
 
-function seedRouter(routeKey: any, params: any) {
+function seedRouter(routeKey: string, params: Record<string, string>) {
     const bus = getPlatformBus();
     bus.dispatch(CoreEvents.ROUTER_ROUTES_REGISTERED, { routes: FLOWS_CHAT_ROUTES });
     bus.dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, { routeKey, params, pathname: '/', search: '' });
 }
 
-function seedFlow(bus: any, flow: any) {
+function seedFlow(bus: ReturnType<typeof bootstrapTestBus>, flow: Record<string, unknown>) {
     bus.dispatch('flows/flows/list_loaded', { items: [flow] });
 }
 
@@ -31,7 +31,7 @@ function seedCompany() {
     });
 }
 
-function crumbLabels(chatPage: any) {
+function crumbLabels(chatPage: TestEl) {
     const crumbs = qs(shadow(chatPage), 'platform-breadcrumbs');
     return [...qsa(shadow(crumbs), '.breadcrumb-item')].map((node) =>
         node.textContent.trim(),
@@ -85,7 +85,7 @@ describe('flows-chat-page Flow UI mount', () => {
         expect(crumbLabels(el)).to.deep.equal([
             'routes.list',
             'Пример графового агента',
-            'Только заказы',
+            el.t('chat_page.branch', { name: 'Только заказы' }),
         ]);
     });
 });

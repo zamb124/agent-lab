@@ -93,7 +93,6 @@ export class FlowsHttpHeadersEditor extends PlatformElement {
     declare value: Record<string, string>;
     declare readOnly: boolean;
     declare _rows: HeaderRow[];
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,

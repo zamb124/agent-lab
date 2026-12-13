@@ -19,14 +19,14 @@ The component provides the shared platform interface for field shell. The implem
 
 ## Public contract
 
-- Public reactive properties: `label`, `floated`, `density`, `embed`, `editable`, `disabled`, `multiline`, `fill`, `error`, `hint`, `hintSummary`, `hintDetails`, `hintDocHref`, `hintDocLabel`.
+- Public reactive properties: `label`, `density`, `embed`, `editable`, `disabled`, `multiline`, `fill`, `error`, `hint`, `hintSummary`, `hintDetails`, `hintDocHref`, `hintDocLabel`.
 - The implementation emits no component-specific DOM events.
 - Significant rendered elements: `platform-help-hint`.
 
 ## Variants and states
 
 - `default` — `label` = `"Field label"`, `editable` = `true`; scenarios: `render`.
-- `floated` — `label` = `"Field label"`, `floated` = `true`, `editable` = `true`; scenarios: `render`.
+- `compact` — `label` = `"Field label"`, `density` = `"compact"`, `editable` = `true`; scenarios: `render`.
 - `error` — `label` = `"Field label"`, `error` = `"Validation error"`, `editable` = `true`; scenarios: `render`.
 
 Contract checks:
@@ -59,6 +59,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-field-shell/contract.spec.js
+npm run test:ui-components -- --files tests/ui/design-system/components/platform-field-shell/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-field-shell/playwright.spec.py -v
 ```

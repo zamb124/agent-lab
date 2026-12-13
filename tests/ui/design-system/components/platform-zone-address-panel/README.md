@@ -56,6 +56,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-zone-address-panel/contract.spec.js
+npm run test:ui-components -- --files tests/ui/design-system/components/platform-zone-address-panel/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-zone-address-panel/playwright.spec.py -v
 ```

@@ -974,8 +974,7 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
     import apps.flows.realtime.company_operations as flows_company_module
     import apps.flows.src.channels.a2a as flows_a2a_channel_module
     import apps.flows.src.channels.base as flows_base_channel_module
-    import apps.flows.src.services.handoff_orchestrator_service as flows_handoff_orchestrator_module
-    import apps.flows.src.services.hitl_work_item_service as flows_hitl_work_item_module
+    import apps.flows.src.tasks.dispatch as flows_dispatch_module
     import apps.idle.tasks.push_notification_tasks as push_notification_tasks
     import apps.rag.realtime.operations as rag_operations_module
     import apps.rag.tasks.indexing_tasks as rag_indexing_tasks
@@ -1098,15 +1097,6 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
             queue_token = _process_flow_deferred.set([])
         nesting_token = _process_flow_nesting.set(_process_flow_nesting.get() + 1)
         try:
-            if "context_data" not in kwargs:
-                mock_ctx = Context(
-                    user=User(user_id="test_user", name="Test User"),
-                    active_company=make_test_company(company_id="system", name="System"),
-                    session_id="test_session",
-                    channel="test",
-                    metadata={"user_id": "test_user", "email": "test@example.com", "grps": []},
-                )
-                kwargs["context_data"] = mock_ctx.model_dump()
             result = await flow_tasks.process_flow_task(**kwargs)
             outcome = SyncTaskResult(result)
         except Exception as exc:
@@ -1285,9 +1275,8 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
         task_kicker_module,
         mail_enqueue_module,
         flows_base_channel_module,
-        flows_handoff_orchestrator_module,
+        flows_dispatch_module,
         flows_a2a_channel_module,
-        flows_hitl_work_item_module,
         flows_company_module,
         crm_task_service_module,
         crm_entity_service_module,

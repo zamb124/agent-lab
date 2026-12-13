@@ -19,25 +19,23 @@ The component provides the shared platform interface for picker card. The implem
 
 ## Public contract
 
-- Public reactive properties: `selected`, `icon`, `title`, `subtitle`, `value`, `disabled`.
+- Public reactive properties: `selected`, `icon`, `iconBackground`, `title`, `subtitle`, `value`, `disabled`.
 - DOM events emitted by the implementation: `select`.
 - Significant rendered elements: `platform-icon`.
 
 ## Variants and states
 
-- `default` — the manifest passes no properties; scenarios: `render`.
-
-Contract checks:
-
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- `default` displays an icon, title and subtitle. The parent owns the selection.
+- `preview` replaces the icon with a thumbnail via `slot="preview"`. Set `inert` and `aria-hidden="true"` on the thumbnail so focus stays on the card.
+- `action` adds an independent button via `slot="action"`. Set `iconBackground` to a design token for a colored icon tile. Use `slot="icon"` only for custom content.
 
 ## Keyboard and accessibility
 
-The implementation explicitly matches `KeyboardEvent.key` against `Enter`, ` `; this is its keyboard contract. Template accessibility is expressed through `tabindex`, `role`, `aria-pressed`, `aria-disabled`, role `button`.
+Press Enter or Space to emit one `select` event with `detail.value`. Disabled cards skip focus and hide the secondary action. The action has its own keyboard stop and never toggles the card.
 
 ## Mobile
 
-The implementation has no `@media` branch. It uses the same DOM and property contract on narrow and wide screens; its CSS and container determine width and overflow.
+Import `pickerGridStyles` from the component module. Use `.picker-grid` for choices, add `.picker-grid--catalog` for larger lists or `.picker-grid--compact` for short options. Column count follows available space.
 
 ## Short example
 
@@ -55,6 +53,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-picker-card/contract.spec.js
+npm run test:ui-components -- --files tests/ui/design-system/components/platform-picker-card/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-picker-card/playwright.spec.py -v
 ```

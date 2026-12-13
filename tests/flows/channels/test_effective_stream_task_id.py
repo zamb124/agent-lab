@@ -1,5 +1,7 @@
 """Инвариант: prepare и process_task используют один и тот же stream task_id."""
 
+import pytest
+
 from apps.flows.src.channels.base import effective_stream_task_id_for_session
 from apps.flows.src.state.execution_state import ExecutionState
 from apps.flows.src.state.interrupt import (
@@ -50,7 +52,7 @@ def test_effective_ignores_empty_system_task_id() -> None:
     assert effective_stream_task_id_for_session("from-client", s) == "from-client"
 
 
-def test_effective_uses_saved_task_id_when_params_empty() -> None:
+def test_missing_id_cannot_reuse_a_previous_task() -> None:
     s = ExecutionState.create(
         task_id="saved-task",
         context_id="ctx1",
@@ -58,7 +60,8 @@ def test_effective_uses_saved_task_id_when_params_empty() -> None:
         session_id="myflow:ctx1",
         content="x",
     )
-    assert effective_stream_task_id_for_session("", s) == "saved-task"
+    with pytest.raises(ValueError, match="task_id"):
+        effective_stream_task_id_for_session("", s)
 
 
 def test_ui_action_shares_task_id_with_text_turns() -> None:

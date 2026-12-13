@@ -1,10 +1,4 @@
-"""W1.9 — semantic channel parity matrix: измеримое cross-path доказательство.
-
-Один flow ведёт себя одинаково независимо от входа: canonical A2A, REST-адаптер
-/tasks/submit, webhook trigger. Матрица измеряет terminal state, response semantics,
-resume после interrupt и client-tools roundtrip через реальный транспорт — без моков
-кроме MockLLM. Отчёты пишутся в artifacts/channel-parity/.
-"""
+"""Паритет SendMessage, SendStreamingMessage и webhook на одном flow."""
 
 from __future__ import annotations
 
@@ -19,10 +13,11 @@ import pytest
 from httpx2 import AsyncClient
 
 from apps.flows.src.models import FlowConfig, TriggerConfig, TriggerType
-from core.types import JsonObject, parse_json_object, require_json_object
-from tests.flows._a2a_v1 import A2A_HEADERS, SEND_MESSAGE, a2a_rpc
-from tests.flows._flow_ui_session import a2a_send, text_message
+from core.types import JsonObject, require_json_object
+from tests.flows._a2a_v1 import A2A_HEADERS
+from tests.flows._flow_ui_session import a2a_get_task, a2a_send, text_message
 from tests.flows.a2a_conformance.helpers.flows import delete_flow
+from tests.flows.a2a_conformance.helpers.rpc import send_streaming, stream_terminal_state
 from tests.flows.conftest import persist_owned_flow
 
 pytestmark = pytest.mark.asyncio
@@ -80,25 +75,6 @@ async def _create_webhook_echo_flow(di, flow_id: str, secret: str) -> None:
     await persist_owned_flow(di, agent)
 
 
-async def _a2a_send_with_metadata(
-    client: AsyncClient,
-    *,
-    flow_id: str,
-    message: JsonObject,
-    metadata: JsonObject,
-) -> JsonObject:
-    """SendMessage с произвольным request metadata (client_tools, device_name)."""
-    response = await client.post(
-        f"/flows/api/v1/{flow_id}",
-        headers=A2A_HEADERS,
-        json=a2a_rpc(SEND_MESSAGE, {"message": message, "metadata": metadata}),
-    )
-    assert response.status_code == 200, response.text
-    body = parse_json_object(response.content, "a2a response")
-    assert "error" not in body, body
-    return require_json_object(body["result"], "a2a result")
-
-
 async def _await_terminal_state(di, session_id: str, *, timeout_sec: float = 30.0) -> object:
     deadline = asyncio.get_running_loop().time() + timeout_sec
     last_state = None
@@ -122,10 +98,6 @@ def _task_response_text(task: JsonObject) -> str:
 
 
 async def test_initial_run_parity(client: AsyncClient, di, unique_id: str) -> None:
-    """Первый запуск одного echo-flow через A2A, /tasks/submit и webhook trigger:
-
-    все три пути завершаются completed, response несёт входной контент, execution ровно один.
-    """
     flow_id = f"parity_init_{unique_id}"
     secret = f"sec_{unique_id}"
     marker = f"PARITY_{unique_id}"
@@ -149,21 +121,13 @@ async def test_initial_run_parity(client: AsyncClient, di, unique_id: str) -> No
             "response_contains_input": True,
         }
 
-        # Путь 2: REST adapter /tasks/submit.
         started = time.monotonic()
-        session_submit = f"{flow_id}:ctx-submit-{unique_id}"
-        submit_response = await client.post(
-            "/flows/api/v1/tasks/submit",
-            json={"flow_id": flow_id, "content": marker, "session_id": session_submit},
-        )
-        submit_seconds = time.monotonic() - started
-        assert submit_response.status_code == 200, submit_response.text
-        submit_data = require_json_object(submit_response.json(), "submit response")
-        assert submit_data["status"]["state"] == "TASK_STATE_COMPLETED", submit_data
-        assert marker in _task_response_text(submit_data)
-        report["paths"]["tasks_submit"] = {
-            "state": submit_data["status"]["state"],
-            "seconds": round(submit_seconds, 3),
+        frames = await send_streaming(client, flow_id, marker, context_id=f"ctx-stream-{unique_id}")
+        assert stream_terminal_state(frames) == "TASK_STATE_COMPLETED", frames
+        assert marker in _task_response_text(frames[-1]["result"]["statusUpdate"])
+        report["paths"]["stream"] = {
+            "state": stream_terminal_state(frames),
+            "seconds": round(time.monotonic() - started, 3),
             "response_contains_input": True,
         }
 
@@ -202,12 +166,6 @@ async def test_initial_run_parity(client: AsyncClient, di, unique_id: str) -> No
 async def test_resume_after_interrupt_parity(
     client: AsyncClient, di, unique_id: str, mock_llm_with_queue, sync_tools
 ) -> None:
-    """HITL interrupt: запуск на одном входе, resume на другом — семантика одна.
-
-    Путь A: start через A2A, resume через /tasks/submit.
-    Путь B: start через /tasks/submit, resume через A2A.
-    Оба cross-path resume завершают flow completed на той же сессии без второго execution.
-    """
     _ = sync_tools
     report: JsonObject = {"scenario": "resume_after_interrupt_parity", "paths": {}}
 
@@ -247,14 +205,9 @@ async def test_resume_after_interrupt_parity(
                 assert started_task["status"]["state"] == "TASK_STATE_INPUT_REQUIRED", started_task
                 task_id = str(started_task["id"])
             else:
-                submit_start = await client.post(
-                    "/flows/api/v1/tasks/submit",
-                    json={"flow_id": flow_id, "content": "hi", "session_id": session_id},
-                )
-                assert submit_start.status_code == 200, submit_start.text
-                start_data = require_json_object(submit_start.json(), "submit start")
-                assert start_data["status"]["state"] == "TASK_STATE_INPUT_REQUIRED", start_data
-                task_id = str(start_data["id"])
+                frames = await send_streaming(client, flow_id, "hi", context_id=context_id)
+                assert stream_terminal_state(frames) == "TASK_STATE_INPUT_REQUIRED", frames
+                task_id = frames[0]["result"]["task"]["id"]
 
             state_interrupted = await di.workflow_runtime.get_state(session_id)
             assert state_interrupted is not None
@@ -262,15 +215,11 @@ async def test_resume_after_interrupt_parity(
 
             # Resume на другом входе: семантика одна — interrupt очищается, flow завершается.
             if start_via == "a2a":
-                # start был A2A → resume через /tasks/submit.
-                resume_response = await client.post(
-                    "/flows/api/v1/tasks/submit",
-                    json={"flow_id": flow_id, "content": "Ann", "session_id": session_id},
-                )
-                assert resume_response.status_code == 200, resume_response.text
-                resumed = require_json_object(resume_response.json(), "submit resume")
+                frames = await send_streaming(client, flow_id, "Ann", context_id=context_id, task_id=task_id)
+                assert frames[0]["result"]["task"]["id"] == task_id
+                assert stream_terminal_state(frames) == "TASK_STATE_COMPLETED", frames
+                resumed = await a2a_get_task(client, flow_id=flow_id, task_id=task_id)
             else:
-                # start был /tasks/submit → resume через canonical A2A.
                 resumed = await a2a_send(
                     client,
                     flow_id=flow_id,
@@ -292,8 +241,8 @@ async def test_resume_after_interrupt_parity(
             await delete_flow(client, flow_id)
 
     try:
-        report["paths"]["a2a_then_submit"] = await _run_cross_path(label="a", start_via="a2a")
-        report["paths"]["submit_then_a2a"] = await _run_cross_path(label="b", start_via="submit")
+        report["paths"]["a2a_then_stream"] = await _run_cross_path(label="a", start_via="a2a")
+        report["paths"]["stream_then_a2a"] = await _run_cross_path(label="b", start_via="stream")
         report["both_completed"] = all(
             path["resumed_state"] == "TASK_STATE_COMPLETED" for path in report["paths"].values()
         )
@@ -305,7 +254,7 @@ async def test_resume_after_interrupt_parity(
 
 
 async def test_ws_endpoint_removed(client: AsyncClient, unique_id: str) -> None:
-    """Duplicate WebSocket A2A ingress удалён: /flows/ws/{flow_id} не routed."""
+    """У чата нет отдельного WebSocket-маршрута."""
     flow_id = f"parity_ws_{unique_id}"
     response = await client.get(f"/flows/ws/{flow_id}")
     assert response.status_code in (404, 405), response.status_code
@@ -361,7 +310,7 @@ async def test_client_tool_roundtrip_e2e(
             "Selection read.",
         ])
         # Ход с заявленной editor-поверхностью: волна паркуется, а не падает с refusal.
-        interrupted = await _a2a_send_with_metadata(
+        interrupted = await a2a_send(
             client,
             flow_id=flow_id,
             message=text_message(context_id=context_id, text="what is selected?"),
@@ -402,7 +351,7 @@ async def test_client_tool_roundtrip_e2e(
                 }
             ],
         }
-        resumed = await _a2a_send_with_metadata(
+        resumed = await a2a_send(
             client,
             flow_id=flow_id,
             message=results_message,
@@ -484,11 +433,6 @@ FAIL_CODE = (
 
 
 async def test_terminal_error_envelope_parity(client: AsyncClient, di, unique_id: str) -> None:
-    """Terminal error на падающем flow: один envelope независимо от входа.
-
-    A2A и /tasks/submit обязаны вернуть failed terminal state с одной формой ошибки —
-    не вход-зависимой. Измеряем state и presence error detail в обоих ответах.
-    """
     flow_id = f"parity_err_{unique_id}"
     marker = f"ERRPARITY_{unique_id}"
     report: JsonObject = {"scenario": "terminal_error_envelope_parity", "paths": {}}
@@ -514,18 +458,10 @@ async def test_terminal_error_envelope_parity(client: AsyncClient, di, unique_id
         state_a2a = str(task_a2a["status"]["state"])
         report["paths"]["a2a"] = {"state": state_a2a}
 
-        session_submit = f"{flow_id}:ctx-err-submit-{unique_id}"
-        submit_response = await client.post(
-            "/flows/api/v1/tasks/submit",
-            json={"flow_id": flow_id, "content": marker, "session_id": session_submit},
-        )
-        assert submit_response.status_code == 200, submit_response.text
-        submit_data = require_json_object(submit_response.json(), "submit error response")
-        state_submit = str(submit_data["status"]["state"])
-        report["paths"]["tasks_submit"] = {"state": state_submit}
-
-        # Оба входа терминируются одинаково — failed; форму фиксируем в отчёте.
-        assert state_a2a == state_submit, {"a2a": state_a2a, "submit": state_submit}
+        frames = await send_streaming(client, flow_id, marker, context_id=f"ctx-err-stream-{unique_id}")
+        stream_state = stream_terminal_state(frames)
+        report["paths"]["stream"] = {"state": stream_state}
+        assert state_a2a == stream_state, frames
         assert state_a2a == "TASK_STATE_FAILED", task_a2a
         report["envelope_parity"] = True
         report["terminal_state"] = state_a2a

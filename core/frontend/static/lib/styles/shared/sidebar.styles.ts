@@ -326,9 +326,12 @@ export const sidebarNavItemStyles = css`
     .nav-item {
         display: flex;
         align-items: center;
-        gap: var(--space-3);
-        padding: var(--space-3) var(--space-4);
-        border-radius: var(--radius-xl);
+        gap: var(--space-2);
+        box-sizing: border-box;
+        min-height: var(--control-height-compact);
+        margin-bottom: var(--space-1);
+        padding: var(--space-2) var(--space-3);
+        border-radius: var(--control-radius);
         cursor: pointer;
         background: transparent;
         border: 1px solid transparent;
@@ -342,9 +345,7 @@ export const sidebarNavItemStyles = css`
     }
 
     .nav-item:hover {
-        background: var(--glass-solid-medium);
-        border-color: var(--glass-border-subtle);
-        box-shadow: var(--glass-shadow-subtle);
+        background: var(--glass-tint-medium);
         color: var(--text-primary);
     }
 
@@ -362,14 +363,16 @@ export const sidebarNavItemStyles = css`
         transform: none;
     }
 
-    .nav-item.active {
-        background: var(--accent-subtle);
-        border-color: var(--accent);
-        color: var(--accent);
+    .nav-item.active,
+    .nav-item[aria-current="page"] {
+        background: var(--glass-tint-strong);
+        color: var(--text-primary);
         font-weight: var(--font-semibold);
-        /* Soft inset glow — не выходит за padding .sidebar-nav и не клипается */
-        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent),
-            0 4px 14px color-mix(in srgb, var(--accent) 18%, transparent);
+    }
+
+    .nav-item:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
     }
 
     /* Ведущая иконка в одной вертикали: фиксированная полоса, SVG центрируем (разный viewBox у иконок). */

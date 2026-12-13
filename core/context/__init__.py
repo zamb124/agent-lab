@@ -12,13 +12,11 @@ from core.context.command import (
 from core.context.context import (
     clear_context,
     get_context,
-    get_current_channel,
     require_active_company,
     require_context,
     reset_context,
     resolve_namespace_or_raise,
     set_context,
-    set_current_channel,
 )
 
 __all__ = [
@@ -29,8 +27,6 @@ __all__ = [
     "resolve_namespace_or_raise",
     "clear_context",
     "reset_context",
-    "set_current_channel",
-    "get_current_channel",
     "current_command_event_id",
     "set_command_event_id",
     "reset_command_event_id",

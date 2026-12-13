@@ -18,6 +18,7 @@ from apps.flows.src.services.browser_preview import (
     install_browser_preview_sessions,
     reset_browser_preview_sessions,
 )
+from apps.flows.src.services.chat_workspace import ChatWorkspaceService
 from apps.flows.src.services.client_tool_dispatch import (
     ClientToolDispatchRedisClient,
     ClientToolDispatchService,
@@ -31,7 +32,6 @@ from apps.flows.src.services.flow_ingress_service import FlowIngressService
 from apps.flows.src.services.flow_ui_assist_service import FlowUIAssistService
 from apps.flows.src.services.flow_ui_share_service import FlowUIShareService
 from apps.flows.src.services.flow_write_service import FlowWriteService
-from apps.flows.src.services.handoff_orchestrator_service import HandoffOrchestratorService
 from apps.flows.src.services.hitl_conversation_service import HitlConversationService
 from apps.flows.src.services.hitl_work_item_service import HitlWorkItemService
 from apps.flows.src.services.lara_action_engine import LaraActionRedisClient
@@ -101,7 +101,7 @@ def tool_approval_redis(redis_client: RedisClient) -> ToolApprovalRedisClient:
 
 
 @recipe
-def client_tool_dispatch_redis(redis_client: RedisClient) -> ClientToolDispatchRedisClient:
+def client_tool_presence_redis(redis_client: RedisClient) -> ClientToolDispatchRedisClient:
     return redis_client
 
 
@@ -229,7 +229,7 @@ class FlowsDi(
         work_queue_access,
         lara_action_redis,
         tool_approval_redis,
-        client_tool_dispatch_redis,
+        client_tool_presence_redis,
         node_registry,
         channel_registry,
         tool_registry,
@@ -256,6 +256,7 @@ class FlowsDi(
     workflow_runtime: DurableWorkflowRuntime
     flow_factory: FlowFactory
     flow_ingress_service: FlowIngressService
+    chat_workspace_service: ChatWorkspaceService
     flow_access_service: FlowAccessService
     flow_write_service: FlowWriteService
     agent_memory_provisioner: AgentMemoryNamespaceProvisioner
@@ -263,8 +264,6 @@ class FlowsDi(
     flow_ui_share_service: FlowUIShareService
     variables_service: VariablesService
     work_item_service: WorkItemService
-    channel_registry: ChannelRegistryProtocol
-    handoff_orchestrator_service: HandoffOrchestratorService
     a2a_task_projection_service: A2ATaskProjectionService
     browser_preview_sessions: BrowserPreviewSessions
     hitl_conversation_service: HitlConversationService

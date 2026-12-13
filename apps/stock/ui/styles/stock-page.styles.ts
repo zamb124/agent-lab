@@ -32,9 +32,6 @@ export const stockPageStyles = css`
         max-width: 360px;
     }
     .toolbar platform-searchable-combobox {
-        --field-pill-compact-radius: var(--radius-full);
-        --field-pill-dense-padding-y: 2px;
-        --field-pill-dense-padding-x: 10px;
         min-width: 200px;
         max-width: 280px;
     }
@@ -127,10 +124,6 @@ export const stockPageStyles = css`
         align-items: center;
         gap: var(--space-3);
         flex-wrap: wrap;
-    }
-    .control-row platform-field,
-    .control-row platform-searchable-combobox {
-        --field-pill-compact-radius: var(--radius-full);
     }
     .control-row platform-field.grow { flex: 1 1 240px; max-width: 360px; }
     .control-row.wave-create-bar { margin-top: var(--space-3); }

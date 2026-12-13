@@ -2,24 +2,33 @@
  * Базовый класс для модальных окон с формой
  * Использует shared form стили (DRY)
  */
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformModal } from './glass-modal.js';
 import { formStyles } from '../styles/shared/form.styles.js';
-import { buttonStyles } from '../styles/shared/button.styles.js';
+import './platform-button.js';
 import { platformConfirm } from './platform-confirm-modal.js';
 
 export class PlatformFormModal extends PlatformModal {
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
         formStyles,
-        buttonStyles,
         css`
-            .form-actions {
+            .form-footer {
+                flex-wrap: wrap;
+                align-items: center;
                 display: flex;
                 gap: var(--space-3);
                 justify-content: flex-end;
                 width: 100%;
+            }
+            .form-footer > [role="alert"] {
+                flex-basis: 100%;
+                font-size: var(--text-sm);
+                color: var(--error);
+            }
+            @media (max-width: 480px) {
+                .form-footer { gap: var(--space-2); }
             }
         `
     ];
@@ -47,9 +56,12 @@ export class PlatformFormModal extends PlatformModal {
     }
 
     override async close(): Promise<void> {
-        if (this._unsavedCloseDialogActive) {
-            return;
-        }
+        await this.closeWithConfirmation();
+    }
+
+    /** Dependent actions such as navigation may continue only after discard is confirmed. */
+    protected async closeWithConfirmation(): Promise<boolean> {
+        if (this._unsavedCloseDialogActive) return false;
         if (this.isDirty) {
             this._unsavedCloseDialogActive = true;
             try {
@@ -60,14 +72,13 @@ export class PlatformFormModal extends PlatformModal {
                     variant: 'warning',
                     confirmVariant: 'danger',
                 });
-                if (!ok) {
-                    return;
-                }
+                if (!ok) return false;
             } finally {
                 this._unsavedCloseDialogActive = false;
             }
         }
         super.close();
+        return true;
     }
 
     /**
@@ -97,15 +108,16 @@ export class PlatformFormModal extends PlatformModal {
         return {};
     }
 
-    async handleSubmit(_data: Record<string, FormDataEntryValue>): Promise<void> {
-        throw new Error('handleSubmit must be implemented');
-    }
+    /** Forms with a single submit action opt in. Wizards provide their own step actions. */
+    handleSubmit?(data: Record<string, FormDataEntryValue>): Promise<void>;
 
     _saveHeaderTitle(): string {
-        return (this.t('modal.save') || 'modal.save');
+        return this.t('modal.save');
     }
 
     async _performSave(): Promise<void> {
+        if (this.loading) return;
+        if (!this.handleSubmit) throw new Error('PlatformFormModal: submit handler required');
         const errors = this.validateForm();
         if (Object.keys(errors).length > 0) {
             this.formErrors = errors;
@@ -114,11 +126,11 @@ export class PlatformFormModal extends PlatformModal {
 
         this.formErrors = {};
         this.loading = true;
-
-        const data = this.getFormData();
-        await this.handleSubmit(data);
-
-        this.loading = false;
+        try {
+            await this.handleSubmit(this.getFormData());
+        } finally {
+            this.loading = false;
+        }
     }
 
     async _onSubmit(e: SubmitEvent): Promise<void> {
@@ -127,11 +139,12 @@ export class PlatformFormModal extends PlatformModal {
     }
 
     override renderSaveHeaderButton(): TemplateResult {
+        if (!this.handleSubmit) return html``;
         return this._renderHeaderSaveIcon({
             onClick: () => void this._performSave(),
             disabled: this.loading,
             title: this.loading
-                ? (this.t('modal.saving') || 'modal.saving')
+                ? this.t('modal.saving')
                 : this._saveHeaderTitle(),
         });
     }
@@ -153,12 +166,37 @@ export class PlatformFormModal extends PlatformModal {
         return html`<div class="form-error">${error}</div>`;
     }
 
+    /** A single primary action for forms that submit from the footer. */
+    protected renderSubmitFooter(options: {
+        label: string;
+        cancelLabel: string;
+        busy: boolean;
+        disabled?: boolean;
+        error?: string;
+        extra?: TemplateResult;
+        submit: () => Promise<void>;
+    }): TemplateResult {
+        return html`
+            <div class="form-footer">
+                ${options.error ? html`<div role="alert">${options.error}</div>` : nothing}
+                ${options.extra}
+                <platform-button variant="ghost" ?disabled=${options.busy} @click=${this.close}>
+                    ${options.cancelLabel}
+                </platform-button>
+                <platform-button variant="primary" ?disabled=${options.busy || options.disabled}
+                    ?loading=${options.busy} @click=${options.submit}>
+                    ${options.label}
+                </platform-button>
+            </div>
+        `;
+    }
+
     override renderFooter(): TemplateResult {
         return html`
-            <div class="form-actions">
-                <button type="button" class="btn btn-secondary" @click=${this.close}>
-                    ${(this.t('form_modal.cancel') || 'form_modal.cancel')}
-                </button>
+            <div class="form-footer">
+                <platform-button variant="secondary" @click=${this.close}>
+                    ${this.t('form_modal.cancel')}
+                </platform-button>
             </div>
         `;
     }

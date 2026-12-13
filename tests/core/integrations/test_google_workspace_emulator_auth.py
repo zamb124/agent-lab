@@ -216,7 +216,9 @@ async def test_resolve_user_workspace_then_create(
 
 
 @pytest.mark.asyncio
-async def test_resolve_prior_docs_then_create(
+@pytest.mark.parametrize("service", ["docs", "sheets"])
+async def test_single_service_does_not_authorize_workspace(
+    service: str,
     google_api_emulator: GoogleApiEmulatorHandle,
     unique_id: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -234,7 +236,7 @@ async def test_resolve_prior_docs_then_create(
             company_id=company_id,
             user_id=user_id,
             provider=IntegrationProvider.GOOGLE,
-            service="docs",
+            service=service,
             access_token=google_api_emulator.oauth_token,
             refresh_token="refresh",
             expires_at=now + timedelta(hours=1),
@@ -247,11 +249,10 @@ async def test_resolve_prior_docs_then_create(
     )
     set_context(_admin_context(company_id, user_id))
     try:
-        material = await _google_workspace_client(runtime).resolve_auth(_make_state(user_id))
-        assert material.access_token == google_api_emulator.oauth_token
-        client = GoogleSheetsClient(access_token=material.access_token)
-        created = await client.create_spreadsheet(f"docs-prior-{unique_id}")
-        assert created.spreadsheet_id.startswith("ss_")
+        with pytest.raises(FlowInterrupt) as interrupted:
+            await _google_workspace_client(runtime).resolve_auth(_make_state(user_id))
+        assert isinstance(interrupted.value.body, OAuthInterrupt)
+        assert interrupted.value.body.service == "workspace"
     finally:
         clear_context()
         await _cleanup_google(company_id, user_id)

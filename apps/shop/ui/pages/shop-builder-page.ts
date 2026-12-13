@@ -211,7 +211,7 @@ export class ShopBuilderPage extends PlatformPage {
                 justify-content: center;
                 gap: var(--space-2);
             }
-            .mode.active { background: var(--bg-surface); color: var(--text-primary); box-shadow: 0 1px 4px rgba(0,0,0,0.18); }
+            .mode.active { background: var(--bg-surface); color: var(--text-primary); box-shadow: var(--glass-shadow-subtle); }
             .feature {
                 display: flex; align-items: center; gap: var(--space-3);
                 padding: var(--space-3);
@@ -264,7 +264,7 @@ export class ShopBuilderPage extends PlatformPage {
                 min-width: 34px; height: 30px; border-radius: var(--radius-sm);
                 font-size: var(--text-sm); font-weight: var(--font-semibold); cursor: pointer;
             }
-            .loyprog .lseg button.on { background: var(--accent); color: var(--on-accent, #fff); }
+            .loyprog .lseg button.on { background: var(--accent); color: var(--text-on-accent); }
             .actions { display: flex; gap: var(--space-2); }
             .preview {
                 position: relative;
@@ -279,9 +279,9 @@ export class ShopBuilderPage extends PlatformPage {
                 height: 100%;
                 border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-lg);
-                background: #0f1218;
+                background: var(--media-ink);
                 margin: var(--space-8) 0 var(--space-4);
-                box-shadow: 0 24px 60px rgba(0,0,0,.35);
+                box-shadow: var(--glass-shadow-ultra);
                 transition: width 0.2s ease;
             }
             .preview iframe.tablet { width: 834px; }
@@ -793,6 +793,9 @@ export class ShopBuilderPage extends PlatformPage {
                             ${ACCENTS.map((c) => html`
                                 <button
                                     class="swatch ${this._accent === c ? 'active' : ''}"
+                                    type="button"
+                                    aria-label=${`${this.t('builder.accent_label')} ${c}`}
+                                    aria-pressed=${String(this._accent === c)}
                                     style="background:${c}"
                                     @click=${() => { this._accent = c; }}
                                 ></button>
@@ -807,7 +810,7 @@ export class ShopBuilderPage extends PlatformPage {
                                     <div class="fname">${this.t(`builder.feature_${f}`)}</div>
                                     <div class="fdesc">${this.t(`builder.feature_${f}_desc`)}</div>
                                 </div>
-                                <platform-switch
+                                <platform-switch aria-label=${this.t(`builder.feature_${f}`)}
                                     ?checked=${this._featureValue(f)}
                                     @change=${(e: CustomEvent<{ value?: unknown }>) => {
                                         this._setFeature(f, Boolean(e.detail.value));

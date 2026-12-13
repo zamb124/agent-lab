@@ -1,51 +1,14 @@
-/**
- * Иконки MCP серверов: icon_url из API, static fallback, generic mcp icon.
- */
+import { html, type TemplateResult } from 'lit';
+import '@platform/lib/components/platform-icon.js';
 
-import { html } from 'lit';
-import type {TemplateResult} from 'lit';
-import { platformFileImageVariantUrl } from '@platform/lib/utils/platform-files-url.js';
-
-export const MCP_LOGO_BASE = '/static/core/assets/mcp_logos';
-
-const STATIC_MCP_LOGO_SLUGS = Object.freeze(['browser', 'search']);
-
-/**
- * @param {Record<string, unknown> | null | undefined} server
- * @returns {string | null}
- */
-export function resolveMcpServerIconUrl(server: any) {
-    if (server && typeof server === 'object') {
-        const iconUrl = server.icon_url;
-        if (typeof iconUrl === 'string' && iconUrl.length > 0) {
-            return iconUrl;
-        }
-        const serverId = server.server_id;
-        if (typeof serverId === 'string' && STATIC_MCP_LOGO_SLUGS.includes(serverId)) {
-            return `${MCP_LOGO_BASE}/${serverId}.svg`;
-        }
+export function renderMcpServerIcon(server: Record<string, unknown> | null | undefined, size = 24): TemplateResult {
+    const image = server?.icon_url;
+    if (typeof image === 'string' && image.length > 0) {
+        return html`<platform-icon .imageUrl=${image} .size=${size} aria-hidden="true"></platform-icon>`;
     }
-    return null;
-}
-
-/**
- * @param {Record<string, unknown> | null | undefined} server
- * @param {number} [size]
- * @returns {import('lit').TemplateResult}
- */
-export function renderMcpServerIcon(server: any, size = 24) {
-    const iconUrl = resolveMcpServerIconUrl(server);
-    if (iconUrl) {
-        return html`
-            <img
-                class="mcp-server-icon-img"
-                src=${platformFileImageVariantUrl(iconUrl, 'sm!sq')}
-                alt=""
-                width=${size}
-                height=${size}
-                loading="lazy"
-            />
-        `;
+    switch (server?.server_id) {
+        case 'browser': return html`<platform-icon colored name="mcp-browser" .size=${size} aria-hidden="true"></platform-icon>`;
+        case 'search': return html`<platform-icon colored name="mcp-search" .size=${size} aria-hidden="true"></platform-icon>`;
+        default: return html`<platform-icon name="mcp" .size=${size} aria-hidden="true"></platform-icon>`;
     }
-    return html`<platform-icon name="mcp" size=${String(size)}></platform-icon>`;
 }

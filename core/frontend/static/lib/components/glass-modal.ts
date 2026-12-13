@@ -1,11 +1,6 @@
 /**
- * GlassModal - Базовый компонент модального окна
- * Дизайн Apple Liquid Glass
- * Поддержка темной и светлой темы
- *
  * При открытии хост переносится в document.body: иначе предки с backdrop-filter
  * ломают position:fixed, модалка встаёт в поток и двигает вёрстку.
- * Общий modal.styles.js сюда не подмешиваем — там :host ломает разметку (flex + svg + оверлей).
  */
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
@@ -41,7 +36,7 @@ export class GlassModal extends PlatformElement {
         PlatformElement.styles,
         css`
             /*
-             * Вход через @keyframes + both (как modalShellStyles у thread-drawer): transition
+             * Вход через @keyframes + both: transition
              * с open + порталом в body часто не рисует «до», панель появляется мгновенно.
              */
             @keyframes glassModalBackdropIn {
@@ -152,7 +147,7 @@ export class GlassModal extends PlatformElement {
                 position: absolute;
                 inset: 0;
                 z-index: 0;
-                background: rgba(0, 0, 0, 0.45);
+                background: var(--modal-scrim);
             }
 
             /*
@@ -171,15 +166,15 @@ export class GlassModal extends PlatformElement {
                 flex-direction: column;
                 overflow: hidden;
                 min-height: 0;
-                border-radius: var(--radius-3xl);
+                border-radius: var(--radius-xl);
                 padding: 0;
                 box-sizing: border-box;
 
                 --modal-content-inset: var(--space-2);
                 --modal-content-radius: var(--radius-xl);
 
-                background: var(--glass-solid-strong);
-                border: 1px solid var(--glass-border-medium);
+                background: var(--bg-elevated);
+                border: 1px solid var(--border-default);
 
                 box-shadow: var(--glass-shadow-strong);
 
@@ -236,38 +231,6 @@ export class GlassModal extends PlatformElement {
                 user-select: none;
             }
 
-            .modal::before {
-                content: '';
-                position: absolute;
-                top: 0;
-                left: var(--space-4);
-                right: var(--space-4);
-                height: 1px;
-                background: linear-gradient(
-                    90deg,
-                    transparent 0%,
-                    rgba(255, 255, 255, 0.15) 20%,
-                    rgba(255, 255, 255, 0.15) 80%,
-                    transparent 100%
-                );
-                z-index: 1;
-            }
-
-            .modal::after {
-                content: '';
-                position: absolute;
-                inset: 0;
-                border-radius: var(--radius-3xl);
-                background: linear-gradient(
-                    135deg,
-                    rgba(255, 255, 255, 0.04) 0%,
-                    rgba(255, 255, 255, 0.01) 40%,
-                    transparent 100%
-                );
-                pointer-events: none;
-                z-index: 0;
-            }
-
             .modal.sm { max-width: var(--modal-width, min(400px, 100%)); }
             .modal.md { max-width: var(--modal-width, min(500px, 100%)); }
             .modal.lg { max-width: var(--modal-width, min(640px, 100%)); }
@@ -318,6 +281,37 @@ export class GlassModal extends PlatformElement {
                 text-overflow: ellipsis;
             }
 
+            .modal-title:has(> .modal-subtitle) {
+                white-space: normal;
+                overflow-wrap: anywhere;
+            }
+
+            .modal-title > .modal-subtitle {
+                display: block;
+                margin-block-start: var(--space-1);
+                font-size: var(--text-sm);
+                font-weight: var(--font-normal);
+                line-height: var(--leading-normal);
+                letter-spacing: normal;
+                color: var(--text-secondary);
+            }
+
+            @media (max-width: 640px) {
+                .modal-header:has(> .header-buttons > platform-modal-search-field[layout="header"]) {
+                    flex-wrap: wrap;
+                    gap: var(--space-2);
+                }
+                .header-buttons:has(> platform-modal-search-field[layout="header"]) {
+                    display: contents;
+                }
+                .header-buttons > platform-modal-search-field[layout="header"] {
+                    order: 1;
+                    flex: 1 0 100%;
+                    min-width: 0;
+                    max-width: 100%;
+                }
+            }
+
             .header-buttons {
                 display: flex;
                 align-items: center;
@@ -326,8 +320,8 @@ export class GlassModal extends PlatformElement {
             }
 
             .header-btn {
-                width: 28px;
-                height: 28px;
+                width: var(--control-height-dense);
+                height: var(--control-height-dense);
                 display: flex;
                 align-items: center;
                 justify-content: center;
@@ -344,7 +338,6 @@ export class GlassModal extends PlatformElement {
             .header-btn:hover {
                 background: var(--glass-tint-strong);
                 color: var(--text-primary);
-                transform: scale(1.08);
             }
 
             .header-btn platform-icon {
@@ -352,14 +345,13 @@ export class GlassModal extends PlatformElement {
             }
 
             .header-btn.header-save-btn--primary {
-                background: var(--accent);
+                background: var(--platform-btn-primary-bg);
                 color: var(--platform-btn-primary-text);
             }
 
             .header-btn.header-save-btn--primary:hover:not(:disabled) {
                 background: var(--platform-btn-primary-bg-hover);
                 color: var(--platform-btn-primary-text);
-                transform: scale(1.08);
             }
 
             .header-btn.header-save-btn--primary:disabled {
@@ -436,6 +428,13 @@ export class GlassModal extends PlatformElement {
                 margin-right: var(--modal-content-inset);
             }
 
+            .modal-actions > .form-actions {
+                width: 100%;
+                flex-wrap: wrap;
+                margin-top: 0;
+                padding-top: var(--space-4);
+            }
+
             .modal-actions:empty {
                 display: none;
             }
@@ -489,16 +488,6 @@ export class GlassModal extends PlatformElement {
                     padding: 0 max(var(--space-3), var(--platform-safe-right))
                         max(var(--space-3), var(--platform-safe-bottom))
                         max(var(--space-3), var(--platform-safe-left));
-                }
-
-                .modal::before {
-                    left: var(--space-3);
-                    right: var(--space-3);
-                }
-
-                .modal.fullscreen::before {
-                    left: max(var(--space-3), var(--platform-safe-left));
-                    right: max(var(--space-3), var(--platform-safe-right));
                 }
 
                 .modal-header {
@@ -562,110 +551,6 @@ export class GlassModal extends PlatformElement {
                 }
             }
 
-            :host-context([data-theme="light"]) .modal-scrim {
-                background: rgba(100, 100, 120, 0.4);
-            }
-
-            :host-context([data-theme="light"]) .modal {
-                background: linear-gradient(
-                    145deg,
-                    rgba(255, 255, 255, 0.95) 0%,
-                    rgba(248, 250, 252, 0.98) 100%
-                );
-                border: 1px solid rgba(0, 0, 0, 0.06);
-                box-shadow:
-                    0 25px 60px rgba(0, 0, 0, 0.15),
-                    0 10px 25px rgba(0, 0, 0, 0.08),
-                    inset 0 1px 0 rgba(255, 255, 255, 1),
-                    inset 0 -1px 0 rgba(0, 0, 0, 0.03);
-            }
-
-            :host-context([data-theme="light"]) .modal::before {
-                background: linear-gradient(
-                    90deg,
-                    transparent 0%,
-                    rgba(255, 255, 255, 1) 20%,
-                    rgba(255, 255, 255, 1) 80%,
-                    transparent 100%
-                );
-            }
-
-            :host-context([data-theme="light"]) .modal::after {
-                background: linear-gradient(
-                    135deg,
-                    rgba(255, 255, 255, 0.8) 0%,
-                    rgba(255, 255, 255, 0.2) 50%,
-                    transparent 100%
-                );
-            }
-
-            :host-context([data-theme="light"]) .header-btn {
-                background: rgba(15, 23, 42, 0.06);
-                color: rgba(15, 23, 42, 0.5);
-            }
-
-            :host-context([data-theme="light"]) .header-btn:hover {
-                background: rgba(15, 23, 42, 0.12);
-                color: rgba(15, 23, 42, 0.9);
-            }
-
-            /*
-             * Портал в body: при светлой теме документа :host-context(light) красит панель в белый.
-             * data-theme="dark" на хосте принудительно возвращает тёмный glass (лендинг и т.п.).
-             */
-            :host([data-theme="dark"]) .modal-scrim {
-                background: rgba(0, 0, 0, 0.45);
-            }
-
-            :host([data-theme="dark"]) .modal {
-                background: var(--glass-solid-strong);
-                border: 1px solid var(--glass-border-medium);
-                box-shadow: var(--glass-shadow-strong);
-            }
-
-            :host([data-theme="dark"]) .modal::before {
-                background: linear-gradient(
-                    90deg,
-                    transparent 0%,
-                    rgba(255, 255, 255, 0.15) 20%,
-                    rgba(255, 255, 255, 0.15) 80%,
-                    transparent 100%
-                );
-            }
-
-            :host([data-theme="dark"]) .modal::after {
-                background: linear-gradient(
-                    135deg,
-                    rgba(255, 255, 255, 0.04) 0%,
-                    rgba(255, 255, 255, 0.01) 40%,
-                    transparent 100%
-                );
-            }
-
-            :host([data-theme="dark"]) .header-btn {
-                background: var(--glass-tint-medium);
-                color: var(--text-secondary);
-            }
-
-            :host([data-theme="dark"]) .header-btn:hover {
-                background: var(--glass-tint-strong);
-                color: var(--text-primary);
-            }
-
-            :host([data-theme="dark"]) .modal-content {
-                color: var(--text-primary);
-            }
-
-            :host([data-theme="dark"]) .modal-content ::slotted(*) {
-                --text-primary: rgba(255, 255, 255, 0.95);
-                --text-secondary: rgba(255, 255, 255, 0.65);
-                --text-tertiary: rgba(255, 255, 255, 0.45);
-                --glass-solid-subtle: rgba(28, 28, 46, 0.75);
-                --glass-solid-medium: rgba(35, 35, 55, 0.85);
-                --border-default: rgba(255, 255, 255, 0.1);
-                --border-subtle: rgba(255, 255, 255, 0.06);
-            }
-
             @media (prefers-reduced-motion: reduce) {
                 :host([open]) .modal-overlay {
                     animation-duration: 1ms !important;
@@ -684,14 +569,6 @@ export class GlassModal extends PlatformElement {
                 }
             }
 
-            .modal-svg-hidden {
-                position: absolute;
-                width: 0;
-                height: 0;
-                overflow: hidden;
-                pointer-events: none;
-                visibility: hidden;
-            }
         `,
     ];
 
@@ -1152,29 +1029,6 @@ export class GlassModal extends PlatformElement {
 
         const tm = (key: string): string => (this.t(key) || key);
         return html`
-            <div class="modal-svg-hidden" aria-hidden="true">
-                <svg width="0" height="0">
-                    <defs>
-                        <filter id="liquidGlassFilter" x="-10%" y="-10%" width="120%" height="120%">
-                            <feTurbulence
-                                type="fractalNoise"
-                                baseFrequency="0.012 0.012"
-                                numOctaves="3"
-                                seed="15"
-                                result="noise"
-                            />
-                            <feDisplacementMap
-                                in="SourceGraphic"
-                                in2="noise"
-                                scale="6"
-                                xChannelSelector="R"
-                                yChannelSelector="G"
-                            />
-                        </filter>
-                    </defs>
-                </svg>
-            </div>
-
             <div class="modal-overlay" @click=${this._handleOverlayClick}>
                 <div class="modal-scrim" aria-hidden="true" @click=${() => this.close()}></div>
                 <div

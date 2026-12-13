@@ -16,6 +16,7 @@
  * Загрузка файла — `useOp('platform/file_create')` с FileCreateSpec.
  */
 
+import { renderFileInput } from '@platform/lib/components/file-input.js';
 import type { SyncChannelsSlice, SyncMessagesStoreSlice } from '../events/sync.types.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { PlatformEvent } from '@platform/lib/events/contract.js';
@@ -83,7 +84,7 @@ export class SyncMessageComposer extends PlatformElement {
     declare _emojiOpen: boolean;
     declare _mentionIndex: number;
 
-    static override styles: CSSResultGroup = css`
+    static override styles: CSSResultGroup = [PlatformElement.styles, css`
         :host {
             display: flex;
             flex-direction: column;
@@ -135,25 +136,25 @@ export class SyncMessageComposer extends PlatformElement {
             align-items: center;
             gap: var(--space-1);
             padding: 6px 8px;
-            background: var(--sync-composer-capsule-bg, var(--glass-tint-subtle));
-            border: 1px solid var(--sync-composer-capsule-border, var(--glass-border-subtle));
+            background: var(--bg-surface);
+            border: 1px solid var(--control-border);
             border-radius: 24px;
-            box-shadow: var(--sync-composer-capsule-shadow, none);
+            box-shadow: var(--glass-shadow-subtle);
             transition: border-color var(--motion-duration-micro), box-shadow var(--motion-duration-micro);
         }
         .pill:focus-within {
             border-color: var(--accent);
-            box-shadow: 0 0 0 4px var(--accent-subtle), var(--sync-composer-capsule-shadow, none);
+            box-shadow: 0 0 0 4px var(--accent-subtle), var(--glass-shadow-subtle);
         }
         /* Высота textarea подгоняется под одну строку (24px) и совпадает с
            высотой иконок 40px (height = 24 + 16 padding = 40). При вводе
            _autoResize() выставляет height по scrollHeight в пределах 3 строк
            (~88px). Дальше включается overflow-y. */
-        textarea {
+        :host textarea {
             flex: 1;
             min-width: 0;
-            height: 24px;
-            min-height: 24px;
+            height: 40px;
+            min-height: 40px;
             max-height: 88px;
             padding: 8px var(--space-2);
             margin: 0;
@@ -189,7 +190,7 @@ export class SyncMessageComposer extends PlatformElement {
             justify-content: center;
             padding: 12px;
             background: var(--accent);
-            color: var(--text-inverse);
+            color: var(--text-on-accent);
             border: none;
             border-radius: var(--radius-full);
             cursor: pointer;
@@ -346,7 +347,7 @@ export class SyncMessageComposer extends PlatformElement {
             padding: 0 var(--space-3);
             border-left: 3px solid transparent;
         }
-    `;
+    `];
     private _sendOp: OpController;
     private _editOp: OpController;
     private _upload: OpController;
@@ -901,8 +902,17 @@ export class SyncMessageComposer extends PlatformElement {
                         `)}
                     </div>
                 ` : ''}
-                <input type="file" accept="image/*,video/*" multiple style="display: none;" id="photopick" @change=${this._onPickFiles} />
-                <input type="file" multiple style="display: none;" id="filepick" @change=${this._onPickFiles} />
+                ${renderFileInput({
+                    id: 'photopick',
+                    accept: 'image/*,video/*',
+                    multiple: true,
+                    onChange: this._onPickFiles,
+                })}
+                ${renderFileInput({
+                    id: 'filepick',
+                    multiple: true,
+                    onChange: this._onPickFiles,
+                })}
                 <button class="icon" title=${this.t('composer.attach_photo_video')} @click=${() => this._clickPicker('photopick')}>
                     <platform-icon name="image" size="22"></platform-icon>
                 </button>
@@ -916,6 +926,7 @@ export class SyncMessageComposer extends PlatformElement {
                     @input=${this._onInput}
                     @keydown=${this._onKeyDown}
                     @paste=${this._onPaste}
+                    aria-label=${this.t('composer.placeholder')}
                     placeholder=${this.t('composer.placeholder')}
                 ></textarea>
                 <span class="emoji-anchor">

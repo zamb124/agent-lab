@@ -50,7 +50,6 @@ export class FlowsToolCreateModal extends PlatformFormModal {
     declare _schemaValid: boolean;
     declare _codeValidationStatus: string;
     declare _codeValidationMessage: string;
-;
 
     static override styles: CSSResultGroup = [
         ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),

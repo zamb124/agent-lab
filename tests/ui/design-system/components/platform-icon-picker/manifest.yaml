@@ -7,8 +7,8 @@ import: "@platform/lib/components/platform-icon-picker.js"
 variants:
   - id: default
     props:
-      value: "Пример значения"
-      placeholder: "Введите значение"
+      value: "inbox"
+      placeholder: "Выберите значок"
     scenarios: [render]
 playwright:
   min_steps: 2

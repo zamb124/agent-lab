@@ -1,3 +1,4 @@
+import { evaluationLayout } from '../../styles/flows-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { panelShellStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
@@ -151,20 +152,12 @@ export class FlowsEvaluationTranscript extends PlatformElement {
     declare caseRuns: unknown[];
     declare events: unknown[];
     declare selectedCaseRunId: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         panelShellStyles,
         css`
-            :host {
-                display: flex;
-                flex: 1;
-                width: 100%;
-                min-width: 0;
-                min-height: 0;
-                color: var(--text-primary);
-            }
+            :host { ${evaluationLayout} }
 
             .title {
                 display: flex;

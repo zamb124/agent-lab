@@ -56,9 +56,11 @@ runtime ↑    Message ROLE_USER: text Part (+ raw/url файлы) | один da
 2. `FlowUIClient` (`runtime/flow-ui-client.ts`) — SDK и единственный транспорт `<platform-flow-ui>` (`open`, `send`, `cancel`, события); Python-аналог — `core/clients/flow_ui_client.py::FlowUIClient` поверх `A2AClient`; `fetch`, store и transport Flow UI в `apps/**` запрещены.
 3. `FlowUIStore` — один store (документ, state по порядку Parts, локальные значения полей, `ui_slots`, страница, лента); ошибка протокола (patch до snapshot, чужой mediaType, неизвестный `kind`) — `throw`.
 4. Рендер блока — только `renderBlock` через `blockContext()`; `navigate` на неизвестную страницу — `throw`. Submit собирает `fields` страницы источника, `source = block_id`, `payload = action.payload`; локальные значения после отправки очищаются.
-5. Chrome-строки — `utils/text.ts::flowUIText` (runtime standalone, без i18n bus); тема — `--flow-ui-*` как алиасы platform tokens (`shell/tokens.css`).
+5. Chrome-строки — `utils/text.ts::flowUIText` (runtime standalone, без i18n bus); тема — `--flow-ui-*` как алиасы platform tokens (`shell/tokens.css`). Для автономной поставки `flowTheme` (`scripts/build/flow-theme.ts`) собирает зависимости обеих тем в Shadow DOM. `[без гейта]`
 6. Эффекты хоста фиксированы грамматикой (`blocks/actions.ts`, `blocks/platform.ts`): `link` — переход по `url` в новой вкладке, `browser_preview` — `openBrowserPreview`, `file_list` — ссылка на файл, `html` — только мост `window.flowUi`; произвольное имя действия из артефакта хост не исполняет — его интерпретирует flow.
 7. Предпросмотр и итог действия агента — блоки `action_preview`/`action_result` в `conversation` (артефакт `ui`).
+8. Личные диалоги Flows и Desktop — один `<flow-ui-workspace>` вокруг `<platform-flow-ui>`. SessionCatalog читает каталог через FlowUIClient.sessions. Хост открывает выбранные flow_id, branch_id и context_id. Embed и shared личную навигацию не монтируют. [без гейта]
+9. ChatWorkspaceService берёт владельца из контекста компании. Новый контекст проекта получает связь с проектом до первого сообщения. Поиск по всем доступным агентам и проектам выполняется по видимому тексту A2A до пагинации. LocalWorkspace передаёт только хост с выбором папки. [без гейта]
 
 ### Голос
 
@@ -71,7 +73,8 @@ runtime ↑    Message ROLE_USER: text Part (+ raw/url файлы) | один da
 
 1. Холст — тот же `<platform-flow-ui editing>`: production-рендер, скрытые `visible_when` блоки видны, неизвестные пути остаются `{path}`; геометрия выделения — `editor/selection.ts`; отдельного редакторского рендера нет.
 2. Состояние — slice `flows/interface_editor` (`interface-editor.resource.ts`: `history{present, past, future}`, страница, выбор, viewport); доменная логика — `interface-editor-domain.ts`; черновики — `platformStorageKey('flows','interface_drafts')`; snapshot-история внутри Lit-элемента запрещена.
-3. Publish: `documentProblems` (severity `error` блокирует) → документ сохраняется вместе с графом; ответ помощника — одна команда истории.
+3. Черновик привязан к компании, автору, flow и ветке. Отмена и повтор обновляют его. Ответ помощника — одна команда истории.
+4. Публикация графа и интерфейса едина. Ошибки `documentProblems` блокируют её. Только подтверждение версии для отправленной ветки снимает признак изменений и удаляет совпавший снимок. Новые изменения сохраняются и блокируют запуск предпросмотра.
 
 ### Embed, share, HITL
 

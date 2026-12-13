@@ -157,7 +157,6 @@ async def run_lara_chat_completion(
         metadata=struct_from_mapping(metadata),
     )
     task = await channel.on_message_send(params)
-    task = await channel.on_message_send(params)
     task_payload = require_json_object(MessageToDict(task), "lara.task.payload")
     status_value = task_payload.get("status")
     if isinstance(status_value, dict):

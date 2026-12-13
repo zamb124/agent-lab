@@ -133,14 +133,6 @@ function nestedRecord(source: unknown, field: string): Record<string, unknown> |
     return isPlainRecord(value) ? value : null;
 }
 
-function controlValue(event: Event): string {
-    const target = event.target;
-    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
-        return target.value;
-    }
-    throw new Error('billing-admin: text control required');
-}
-
 function displayText(value: unknown): string {
     if (value === undefined || value === null || value === false || value === 0 || value === '') return '';
     if (typeof value === 'number' && !Number.isFinite(value)) return '';
@@ -195,7 +187,6 @@ export class FrontendBillingAdminPage extends PlatformPage {
         _rulesDraftError: { state: true },
         _matchModeDraft: { state: true },
         _usageFilters: { state: true },
-        _usageFacetOpen: { state: true },
     }
     declare _tab: string;
     declare _companyId: string;
@@ -209,7 +200,6 @@ export class FrontendBillingAdminPage extends PlatformPage {
     declare _rulesDraftError: string;
     declare _matchModeDraft: Record<string, string>;
     declare _usageFilters: Record<string, string>;
-    declare _usageFacetOpen: string | null;
 ;
 
     static override styles: CSSResultGroup = [
@@ -267,7 +257,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 border: 1px solid var(--accent);
                 border-radius: var(--radius-full);
                 background: var(--accent);
-                color: white;
+                color: var(--text-on-accent);
                 cursor: pointer;
                 box-shadow: 0 8px 18px color-mix(in srgb, var(--accent) 24%, transparent);
                 transition:
@@ -370,25 +360,6 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 flex-wrap: wrap;
                 align-items: center;
             }
-            .btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                gap: var(--space-2);
-                min-height: 34px;
-                padding: var(--space-2) var(--space-3);
-                background: transparent;
-                color: var(--text-secondary);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-sm);
-                cursor: pointer;
-                font-size: var(--text-sm);
-                white-space: nowrap;
-            }
-            .btn:hover { border-color: var(--accent); color: var(--text-primary); }
-            .btn.primary { background: var(--accent); color: white; border-color: var(--accent); }
-            .btn.danger { background: var(--error); color: white; border-color: var(--error); }
-            .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
             .table-wrap {
                 width: 100%;
@@ -458,18 +429,6 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 text-transform: uppercase;
                 letter-spacing: 0.04em;
             }
-            .row-input {
-                background: var(--glass-solid-medium);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-sm);
-                padding: var(--space-2) var(--space-3);
-                color: var(--text-primary);
-                font-size: var(--text-sm);
-                width: 100%;
-                min-height: 38px;
-                box-sizing: border-box;
-            }
-
             .summary-row {
                 display: grid;
                 grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -592,10 +551,6 @@ export class FrontendBillingAdminPage extends PlatformPage {
             .match-value-input {
                 padding: 0 var(--space-2);
             }
-            .match-value-input:disabled {
-                color: var(--text-tertiary);
-                cursor: not-allowed;
-            }
             .rule-subsection {
                 margin-top: var(--space-2);
                 padding-top: var(--space-2);
@@ -683,7 +638,6 @@ export class FrontendBillingAdminPage extends PlatformPage {
         this._rulesDraftError = '';
         this._matchModeDraft = {};
         this._usageFilters = {};
-        this._usageFacetOpen = null;
         this._pendingRuleScrollId = null;
 
         this._companies = this.useOp('frontend/admin_billing_companies');
@@ -958,11 +912,11 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                             <td>${this._formatNumber(r.current_month_spent, 2)}</td>
                                             <td>
                                                 <div class="actions">
-                                                    <button class="btn" @click=${() => this.openModal(FrontendBalanceGrantModal, { company_id: companyId })}>
+                                                    <button class="btn btn-secondary" @click=${() => this.openModal(FrontendBalanceGrantModal, { company_id: companyId })}>
                                                         <platform-icon name="chart" size="16"></platform-icon>
                                                         ${this.t('platform_billing_page.balance_grant_button')}
                                                     </button>
-                                                    <button class="btn" @click=${() => this.openModal(FrontendSystemAccessModal, { company_id: companyId })}>
+                                                    <button class="btn btn-secondary" @click=${() => this.openModal(FrontendSystemAccessModal, { company_id: companyId })}>
                                                         <platform-icon name="login" size="16"></platform-icon>
                                                         ${this.t('platform_billing_page.system_access_enter')}
                                                     </button>
@@ -980,7 +934,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                         </div>
                     `}
                 <div class="actions">
-                    <button class="btn" ?disabled=${busy} @click=${() => this._companies.run({ limit: COMPANIES_PAGE_SIZE, offset: 0 })}>
+                    <button class="btn btn-secondary" ?disabled=${busy} @click=${() => this._companies.run({ limit: COMPANIES_PAGE_SIZE, offset: 0 })}>
                         <platform-icon name="refresh" size="16"></platform-icon>
                         ${this.t('platform_billing_page.reload')}
                     </button>
@@ -1234,7 +1188,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                         ></platform-field>
                                     </td>
                                     <td>
-                                        <button class="btn" @click=${() => { rows.splice(idx, 1); onChange([...rows]); }}>
+                                        <button class="btn btn-secondary" @click=${() => { rows.splice(idx, 1); onChange([...rows]); }}>
                                             <platform-icon name="trash" size="16"></platform-icon>
                                             ${this.t('platform_billing_page.price_remove_row')}
                                         </button>
@@ -1246,7 +1200,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 </div>
             `}
             <div class="actions">
-                <button class="btn" @click=${() => onChange([...rows, { category: '', resource_name: '', price: '0' }])}>
+                <button class="btn btn-secondary" @click=${() => onChange([...rows, { category: '', resource_name: '', price: '0' }])}>
                     <platform-icon name="plus" size="16"></platform-icon>
                     ${this.t('platform_billing_page.price_add_row')}
                 </button>
@@ -1354,7 +1308,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                             <platform-icon name="save" size="16"></platform-icon>
                             ${this.t('platform_billing_page.save_override')}
                         </button>
-                        <button class="btn" ?disabled=${this._pricesGlobal.busy}
+                        <button class="btn btn-secondary" ?disabled=${this._pricesGlobal.busy}
                             @click=${() => { this._pricesDraft = null; this._pricesGlobal.run(null); }}>
                             <platform-icon name="refresh" size="16"></platform-icon>
                             ${this.t('platform_billing_page.reload')}
@@ -1801,7 +1755,6 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 .label=${this.t(labelKey)}
                 .hint=${this._ruleHint(`match_${scope}`)}
                 density="dense"
-                floated
                 editable
             >
                 <div class="match-combo-control">
@@ -1819,17 +1772,17 @@ export class FrontendBillingAdminPage extends PlatformPage {
                             </button>
                         `)}
                     </div>
-                    <input
-                        class="field-pill-input match-value-input"
-                        type="text"
-                        data-canon="input"
+                    <platform-field
+                        class="match-value-input"
+                        type="string" mode="edit" pill-density="dense" pill-embed
+                        aria-label=${this.t(labelKey)}
                         .value=${this._matchValue(rule.match, scope)}
                         placeholder=${disabled
                             ? this.t('platform_billing_page.rules_match_disabled_placeholder')
                             : this.t('platform_billing_page.rules_match_value_placeholder')}
                         ?disabled=${disabled}
-                        @input=${(e: Event) => this._setMatchValueByMode(idx, scope, controlValue(e), mode)}
-                    />
+                        @change=${(e: CustomEvent<{ value: string }>) => this._setMatchValueByMode(idx, scope, e.detail.value, mode)}
+                    ></platform-field>
                 </div>
             </platform-field-shell>
         `;
@@ -1890,13 +1843,13 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                 );
                             }}
                         ></platform-field>
-                        <button class="btn" @click=${() => this._removeMapEntry(idx, mapName, entryIdx)}>
+                        <button class="btn btn-secondary" @click=${() => this._removeMapEntry(idx, mapName, entryIdx)}>
                             <platform-icon name="trash" size="16"></platform-icon>
                             ${this.t('platform_billing_page.price_remove_row')}
                         </button>
                     </div>
                 `)}
-                <button class="btn" @click=${() => this._addMapEntry(idx, mapName)}>
+                <button class="btn btn-secondary" @click=${() => this._addMapEntry(idx, mapName)}>
                     <platform-icon name="plus" size="16"></platform-icon>
                     ${this.t('platform_billing_page.rules_add_attribute_row')}
                 </button>
@@ -1935,13 +1888,13 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                 this._setPresentAttr(idx, entryIdx, e.detail.value);
                             }}
                         ></platform-field>
-                        <button class="btn" @click=${() => this._removePresentAttr(idx, entryIdx)}>
+                        <button class="btn btn-secondary" @click=${() => this._removePresentAttr(idx, entryIdx)}>
                             <platform-icon name="trash" size="16"></platform-icon>
                             ${this.t('platform_billing_page.price_remove_row')}
                         </button>
                     </div>
                 `)}
-                <button class="btn" @click=${() => this._addPresentAttr(idx)}>
+                <button class="btn btn-secondary" @click=${() => this._addPresentAttr(idx)}>
                     <platform-icon name="plus" size="16"></platform-icon>
                     ${this.t('platform_billing_page.rules_add_attribute_row')}
                 </button>
@@ -1968,7 +1921,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                         <span class="source">${idx + 1}</span>
                         <span class="mono">${rule.rule_id}</span>
                     </div>
-                    <button class="btn" @click=${() => this._updateRulesDoc((doc: BillingRulesDoc) => { doc.rules.splice(idx, 1); })}>
+                    <button class="btn btn-secondary" @click=${() => this._updateRulesDoc((doc: BillingRulesDoc) => { doc.rules.splice(idx, 1); })}>
                         <platform-icon name="trash" size="16"></platform-icon>
                         ${this.t('platform_billing_page.rules_remove_rule')}
                     </button>
@@ -2139,7 +2092,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 ></platform-field>
             </div>
             <div class="actions">
-                <button class="btn" @click=${() => this._addRuleAndScroll()}>
+                <button class="btn btn-secondary" @click=${() => this._addRuleAndScroll()}>
                     <platform-icon name="plus" size="16"></platform-icon>
                     ${this.t('platform_billing_page.rules_add_rule')}
                 </button>
@@ -2224,7 +2177,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                         <platform-icon name="save" size="16"></platform-icon>
                         ${this.t('platform_billing_page.save_rules')}
                     </button>
-                    <button class="btn" ?disabled=${this._rulesDefault.busy} @click=${() => this._loadRulesDefault()}>
+                    <button class="btn btn-secondary" ?disabled=${this._rulesDefault.busy} @click=${() => this._loadRulesDefault()}>
                         <platform-icon name="import" size="16"></platform-icon>
                         ${this.t('platform_billing_page.rules_load_platform_default')}
                     </button>
@@ -2246,46 +2199,19 @@ export class FrontendBillingAdminPage extends PlatformPage {
 
     _onUsageFilter(field: string, facet: string | null, value: string) {
         this._usageFilters = { ...this._usageFilters, [field]: value };
-        if (facet && value && value.length >= 2) {
-            this._usageFacetOpen = facet;
-            this._facets.search(facet, value);
-        } else {
-            this._usageFacetOpen = null;
-        }
-    }
-
-    _selectUsageFacet(field: string, item: Record<string, unknown>) {
-        if (typeof item.value !== 'string') return;
-        this._usageFilters = { ...this._usageFilters, [field]: item.value };
-        this._usageFacetOpen = null;
+        if (facet && value.length >= 2) this._facets.search(facet, value);
     }
 
     _renderUsageFacetField(field: string, facet: string, labelKey: string) {
         const value = displayText(this._usageFilters[field]);
-        const items = objectList(this._facets.items(facet), 'billing-admin: usage facets');
-        const isOpen = this._usageFacetOpen === facet && value && value.length >= 2;
+        const items = value.length >= 2 ? objectList(this._facets.items(facet), 'billing-admin: usage facets') : [];
         return html`
-            <div class="field">
-                <label>${this.t(labelKey)}</label>
-                <input class="row-input"
-                    type="text"
-                    data-canon="combobox"
-                    .value=${value}
-                    @input=${(e: Event) => this._onUsageFilter(field, facet, controlValue(e))}
-                    @blur=${() => setTimeout(() => { this._usageFacetOpen = null; }, 180)} />
-                ${isOpen ? html`
-                    <div class="suggest">
-                        ${items.length === 0
-                            ? html`<div class="suggest-item">${this.t('platform_billing_page.empty')}</div>`
-                            : items.map((it) => html`
-                                <div class="suggest-item"
-                                    @mousedown=${(e: Event) => { e.preventDefault(); this._selectUsageFacet(field, it); }}>
-                                    ${typeof it.label === 'string' && it.label.length > 0 ? it.label : it.value}
-                                </div>
-                            `)}
-                    </div>
-                ` : null}
-            </div>
+            <platform-field type="string" mode="edit"
+                .label=${this.t(labelKey)}
+                .value=${value}
+                .suggestions=${items}
+                @change=${(e: CustomEvent<{ value: string }>) => this._onUsageFilter(field, facet, e.detail.value)}
+            ></platform-field>
         `;
     }
 
@@ -2395,12 +2321,12 @@ export class FrontendBillingAdminPage extends PlatformPage {
                         ${this.t('platform_billing_page.apply')}
                     </button>
                     ${this._companyId ? html`
-                        <button class="btn" ?disabled=${this._usage.busy} @click=${() => this._applySelectedCompanyToUsage()}>
+                        <button class="btn btn-secondary" ?disabled=${this._usage.busy} @click=${() => this._applySelectedCompanyToUsage()}>
                             <platform-icon name="building" size="16"></platform-icon>
                             ${this.t('platform_billing_page.usage_filter_selected_company')}
                         </button>
                     ` : null}
-                    <button class="btn" ?disabled=${this._usage.busy} @click=${() => this._clearUsageFilters()}>
+                    <button class="btn btn-secondary" ?disabled=${this._usage.busy} @click=${() => this._clearUsageFilters()}>
                         <platform-icon name="close" size="16"></platform-icon>
                         ${this.t('platform_billing_page.usage_clear_filters')}
                     </button>
@@ -2448,7 +2374,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                 </table>
                             </div>
                             <div class="actions">
-                                <button class="btn" ?disabled=${offset === 0 || this._usage.busy}
+                                <button class="btn btn-secondary" ?disabled=${offset === 0 || this._usage.busy}
                                     @click=${() => this._usage.run(this._usagePayload(Math.max(0, offset - limit), limit))}>
                                     <platform-icon name="chevron-left" size="16"></platform-icon>
                                     ${this.t('platform_billing_page.usage_prev')}
@@ -2456,7 +2382,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                 <span class="hint">
                                     ${this.t('platform_billing_page.usage_page_info', { from: offset + 1, to: offset + items.length })}
                                 </span>
-                                <button class="btn" ?disabled=${items.length < limit || this._usage.busy}
+                                <button class="btn btn-secondary" ?disabled=${items.length < limit || this._usage.busy}
                                     @click=${() => this._usage.run(this._usagePayload(offset + limit, limit))}>
                                     ${this.t('platform_billing_page.usage_next')}
                                     <platform-icon name="chevron-right" size="16"></platform-icon>

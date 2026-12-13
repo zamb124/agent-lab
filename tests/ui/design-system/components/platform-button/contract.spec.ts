@@ -1,2 +1,2 @@
-/** L1 contract — reuses legacy WTR spec until inlined. */
+/** UI Kit contract for button states and accessible names. */
 import '../../../../frontend_core/browser/components/platform-button.spec.js';

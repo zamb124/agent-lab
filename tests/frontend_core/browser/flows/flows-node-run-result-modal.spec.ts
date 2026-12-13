@@ -57,12 +57,12 @@ describe('flows-node-run-result-modal', () => {
     });
 
     function captureBusEvents() {
-        const events: any[] = [];
-        getPlatformBus().subscribeAny((e: any) => events.push(e));
+        const events: { type: string; payload: unknown }[] = [];
+        getPlatformBus().subscribeAny((e) => events.push(e));
         return events;
     }
 
-    async function typeSearch(modal: any, text: any) {
+    async function typeSearch(modal: TestEl, text: string) {
         const search = qs(shadow(modal), 'platform-modal-search-field');
         expect(search).to.not.equal(null);
         const field = qs(shadow(search)!, 'platform-field');
@@ -153,8 +153,8 @@ describe('flows-node-run-result-modal', () => {
         await elementUpdated(modal);
         const copied = events.find((event) => event.type === CoreEvents.UI_CLIPBOARD_COPY_REQUESTED);
         expect(copied).to.not.equal(undefined);
-        expect(copied.payload.text).to.include('"nested"');
-        expect(copied.payload.success_i18n_key).to.equal('flows:node_run_result_modal.toast_copied');
+        expect(copied).to.have.nested.property('payload.text').that.includes('"nested"');
+        expect(copied).to.have.nested.property('payload.success_i18n_key', 'flows:node_run_result_modal.toast_copied');
     });
 
     it('shows every field of a long diff and filters by search', async () => {
@@ -279,7 +279,7 @@ describe('flows-node-run-result-modal', () => {
             () => {
                 throw new Error('flows-node-run-result-modal: expected throw for missing node');
             },
-            (error: any) => error,
+            (error: unknown) => error,
         );
         const error = await failure;
         modal.remove();

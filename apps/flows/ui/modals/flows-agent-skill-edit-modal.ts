@@ -44,13 +44,12 @@ export class FlowsAgentSkillEditModal extends PlatformModal {
         _activeSkillId: { state: true },
     }
     declare agentSkillId: string;
-    declare onSaved: any;
-    declare onDuplicated: any;
-    declare onDeleted: any;
-    declare _skill: any;
+    declare onSaved: ((detail: { agent_skill_id: string; item: ReturnType<typeof mapAgentSkillItem> }) => void) | null;
+    declare onDuplicated: ((detail: { fromId: string; toId: string; skill: ReturnType<typeof mapAgentSkillItem> | null }) => void) | null;
+    declare onDeleted: ((detail: { agent_skill_id: string }) => void) | null;
+    declare _skill: ReturnType<typeof mapAgentSkillItem> | null;
     declare _loadPhase: string;
     declare _activeSkillId: string;
-;
 
     static override styles: CSSResultGroup = [
         ...(PlatformModal.styles ? [PlatformModal.styles] : []),
@@ -108,7 +107,7 @@ export class FlowsAgentSkillEditModal extends PlatformModal {
         super.willUpdate?.(changed);
     }
 
-    async _loadSkill(agentSkillId: any) {
+    async _loadSkill(agentSkillId: string) {
         const id = asString(agentSkillId).trim();
         this._activeSkillId = id;
         this._skill = null;
@@ -119,7 +118,7 @@ export class FlowsAgentSkillEditModal extends PlatformModal {
         this._loadPhase = 'loading';
         const fromList = asArray(this._skills.items).find((item) => isPlainObject(item) && item.agent_skill_id === id);
         if (fromList) {
-            this._skill = fromList;
+            this._skill = mapAgentSkillItem(fromList);
         }
         try {
             const loaded = await this._skills.fetchItem(id);
@@ -150,9 +149,9 @@ export class FlowsAgentSkillEditModal extends PlatformModal {
         if (typeof skillId !== 'string') {
             return;
         }
-        this._skill = detail.item;
+        this._skill = mapAgentSkillItem(detail.item);
         if (typeof this.onSaved === 'function') {
-            this.onSaved({ agent_skill_id: skillId, item: detail.item });
+            this.onSaved({ agent_skill_id: skillId, item: this._skill });
         }
     }
 
@@ -172,7 +171,7 @@ export class FlowsAgentSkillEditModal extends PlatformModal {
         }
         const fromId = asString(detail.fromId);
         const toId = asString(detail.toId);
-        const skill = detail.skill && typeof detail.skill === 'object' ? detail.skill : null;
+        const skill = detail.skill == null ? null : mapAgentSkillItem(detail.skill);
         if (typeof this.onDuplicated === 'function') {
             this.onDuplicated({ fromId, toId, skill });
         }

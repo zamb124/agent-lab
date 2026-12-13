@@ -19,14 +19,14 @@
 
 ## Публичный контракт
 
-- Публичные реактивные свойства: `label`, `floated`, `density`, `embed`, `editable`, `disabled`, `multiline`, `fill`, `error`, `hint`, `hintSummary`, `hintDetails`, `hintDocHref`, `hintDocLabel`.
+- Публичные реактивные свойства: `label`, `density`, `embed`, `editable`, `disabled`, `multiline`, `fill`, `error`, `hint`, `hintSummary`, `hintDetails`, `hintDocHref`, `hintDocLabel`.
 - Реализация не отправляет собственных DOM-событий.
 - Значимые элементы шаблона: `platform-help-hint`.
 
 ## Варианты и состояния
 
 - `default` — `label` = `"Field label"`, `editable` = `true`; сценарии: `render`.
-- `floated` — `label` = `"Field label"`, `floated` = `true`, `editable` = `true`; сценарии: `render`.
+- `compact` — `label` = `"Field label"`, `density` = `"compact"`, `editable` = `true`; сценарии: `render`.
 - `error` — `label` = `"Field label"`, `error` = `"Validation error"`, `editable` = `true`; сценарии: `render`.
 
 Контрактные проверки:
@@ -59,6 +59,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-field-shell/contract.spec.js
+npm run test:ui-components -- --files tests/ui/design-system/components/platform-field-shell/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-field-shell/playwright.spec.py -v
 ```

@@ -260,7 +260,7 @@ pub async fn claim_own_wave(
     device_name: &str,
 ) -> Result<Option<ClientToolPendingRecord>, String> {
     let pending = api
-        .client_tools_pending()
+        .client_tools_pending(device_name)
         .await
         .map_err(|err| err.to_string())?;
     let Some(record) = pending

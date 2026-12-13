@@ -24,7 +24,6 @@ export class FlowsSpanDetailsModal extends PlatformModal {
         span: { type: Object },
     }
     declare span: Record<string, unknown> | null;
-;
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,

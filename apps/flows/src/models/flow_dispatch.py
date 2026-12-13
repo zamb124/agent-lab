@@ -1,0 +1,168 @@
+"""Транзакционная очередь запусков FLOWS. TaskIQ доставляет только ссылку."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import ClassVar, Self
+from uuid import uuid4
+
+from a2a.types import Message, Task
+from oxyde import Field as DbField
+from oxyde import Index, atomic
+from pydantic import Field
+
+from apps.flows.src.a2a.ingress_message import resolve_ingress_input_message, submitted_task
+from apps.flows.src.models.a2a_projection import A2ATaskProjection, fingerprint_proto, task_from_row
+from core.a2a import is_interrupted_a2a_task_state, message_from_json_dict
+from core.models import StrictBaseModel
+from core.models.platform_model import PlatformModel
+from core.secrets.crypto import decrypt_secret, encrypt_secret
+from core.types import JsonObject
+from core.utils.time import utcnow
+
+_DELIVERY_INTERVAL = timedelta(seconds=30)
+
+
+class FlowRun(StrictBaseModel):
+    """Команда исполнения хода или продолжения, сформированная на стороне отправителя."""
+
+    flow_id: str = Field(min_length=1)
+    session_id: str = Field(min_length=1)
+    task_id: str = Field(min_length=1)
+    context_id: str = Field(min_length=1)
+    user_id: str = Field(min_length=1)
+    content: str
+    context_data: JsonObject
+    background_kind: str
+    branch_id: str = "default"
+    channel: str = "a2a"
+    metadata: JsonObject | None = None
+    message: JsonObject | None = None
+    is_resume: bool = False
+    files: list[JsonObject] = Field(default_factory=list)
+    trace_context: JsonObject | None = None
+    initiator_user_id: str | None = None
+    schedule_task_id: str | None = None
+
+
+class FlowDispatch(PlatformModel):
+    """До приёма воркером хранит зашифрованную команду, после — квитанцию входа."""
+
+    __database_alias__: ClassVar[str | None] = "flows"
+    __global_model__: ClassVar[bool] = True
+
+    class Meta:
+        is_table: bool = True
+        table_name: str = "flow_dispatches"
+        indexes: list[Index] = [
+            Index(["deliver_at"]),
+            Index(["task_id", "message_id"], unique=True),
+        ]
+
+    dispatch_id: str = DbField(db_pk=True)
+    session_id: str = DbField()
+    task_id: str = DbField()
+    background_kind: str = DbField()
+    message_id: str | None = DbField(default=None)
+    message_hash: str | None = DbField(default=None)
+    command_encrypted: str | None = DbField(default=None, db_type="TEXT", repr=False)
+    deliver_at: datetime | None = DbField(default=None)
+
+    @classmethod
+    async def stage(cls, run: FlowRun, *, message: Message | None = None) -> Self:
+        return await cls.objects.create(
+            dispatch_id=str(uuid4()),
+            session_id=run.session_id,
+            task_id=run.task_id,
+            background_kind=run.background_kind,
+            message_id=message.message_id if message is not None else None,
+            message_hash=fingerprint_proto(message) if message is not None else None,
+            command_encrypted=encrypt_secret(run.model_dump_json()),
+            deliver_at=utcnow() + _DELIVERY_INTERVAL,
+        )
+
+    @classmethod
+    async def accept_turn(
+        cls, run: FlowRun, *, company_id: str,
+        execution_branch_id: str | None = None, flow_config_version: str | None = None,
+    ) -> tuple[Task, int | None, Self | None]:
+        """Одна транзакция для Task, истории, курсора ответа и поручения воркеру."""
+        if run.message is None:
+            raise ValueError("A2A ingress requires a message")
+        message = message_from_json_dict(run.message)
+        if not message.message_id.strip():
+            raise ValueError("A2A messageId is required")
+        owner = run.initiator_user_id if run.initiator_user_id is not None else run.user_id
+        incoming = resolve_ingress_input_message(message, run.content, run.task_id)
+        async with atomic(using="flows"):
+            row = await A2ATaskProjection.objects.filter(task_id=run.task_id).for_update().get_or_none()
+            if row is None:
+                snapshot = submitted_task(run.task_id, run.context_id, incoming)
+                created = await A2ATaskProjection.ensure_task(
+                    company_id=company_id, session_id=run.session_id, flow_id=run.flow_id,
+                    owner_user_id=owner, task=snapshot, execution_branch_id=execution_branch_id,
+                    flow_config_version=flow_config_version,
+                    input_message_id=incoming.message_id if incoming is not None else None,
+                )
+                row = await A2ATaskProjection.objects.filter(task_id=run.task_id).for_update().get()
+                if created:
+                    dispatch = await cls.stage(run, message=message)
+                    return task_from_row(row), row.latest_sequence, dispatch
+            row.validate_existing_scope(
+                company_id=company_id, session_id=run.session_id, flow_id=run.flow_id,
+                context_id=run.context_id, owner_user_id=owner,
+            )
+            current = task_from_row(row)
+            previous = await cls.objects.filter(
+                task_id=run.task_id, message_id=message.message_id,
+            ).get_or_none()
+            if previous is not None:
+                if previous.message_hash != fingerprint_proto(message):
+                    raise ValueError("A2A messageId already used with different content")
+                closed = row.is_terminal or is_interrupted_a2a_task_state(current.status.state)
+                return current, None if closed else row.latest_sequence, None
+            if row.is_terminal:
+                raise ValueError("A terminal A2A task cannot accept a new message")
+            if incoming is not None and row.input_message_id != incoming.message_id:
+                incoming.task_id = run.task_id
+                incoming.context_id = run.context_id
+                current = await A2ATaskProjection.append_ingress_user_message(
+                    company_id=company_id, task_id=run.task_id, message=incoming,
+                )
+            dispatch = await cls.stage(run, message=message)
+            return current, row.latest_sequence, dispatch
+
+    @classmethod
+    async def claim(cls, *, session_id: str, dispatch_id: str) -> FlowRun | None:
+        """Под блокировкой принимает доставку ровно один воркер с мьютексом сессии."""
+        async with atomic(using="flows"):
+            row = await cls.objects.filter(
+                dispatch_id=dispatch_id, session_id=session_id,
+            ).for_update().get_or_none()
+            if row is None or row.command_encrypted is None:
+                return None
+            run = FlowRun.model_validate_json(decrypt_secret(row.command_encrypted))
+            if run.session_id != session_id or run.task_id != row.task_id:
+                raise ValueError("Flow dispatch identity mismatch")
+            if row.message_id is None:
+                _ = await cls.objects.filter(dispatch_id=dispatch_id).delete()
+            else:
+                _ = await cls.objects.filter(dispatch_id=dispatch_id).update(
+                    returning=False, using="flows", command_encrypted=None, deliver_at=None,
+                )
+                if await A2ATaskProjection.objects.filter(task_id=row.task_id, is_terminal=True).exists():
+                    return None
+            return run
+
+    @classmethod
+    async def reserve_due_by_deliver_at_asc(cls, *, now: datetime, limit: int = 50) -> list[Self]:
+        """Короткая аренда повторной доставки. Сетевой вызов выполняется после commit."""
+        async with atomic(using="flows"):
+            rows = await cls.objects.filter(deliver_at__lte=now).order_by(
+                "deliver_at"
+            ).limit(limit).for_update().all()
+            if rows:
+                _ = await cls.objects.filter(dispatch_id__in=[row.dispatch_id for row in rows]).update(
+                    returning=False, using="flows", deliver_at=now + _DELIVERY_INTERVAL,
+                )
+            return list(rows)

@@ -11,6 +11,7 @@
  * smartGuidesEnabled, showDataWires, executionPanelOpen, viewBox, flowConfig.
  */
 
+import { floatingToolbarStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -54,29 +55,8 @@ function editorViewBox(value: unknown): EditorViewBox {
 export class FlowsBottomToolbar extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
-        css`
-            :host {
-                position: absolute;
-                bottom: var(--space-4);
-                left: 50%;
-                transform: translateX(-50%);
-                z-index: 6;
-                display: flex;
-                align-items: center;
-                gap: var(--space-1);
-                padding: var(--space-1) var(--space-2);
-                border-radius: var(--radius-full);
-                background: var(--glass-solid-strong);
-                border: 1px solid var(--glass-border-medium);
-                box-shadow: var(--glass-shadow-strong);
-            }
-            .divider {
-                width: 1px;
-                height: 22px;
-                background: var(--border-subtle);
-                margin: 0 var(--space-1);
-            }
-        `,
+        floatingToolbarStyles,
+        css`:host { z-index: 6; }`,
     ];
     private _editor: ControllerFor<'flows/editor'>;
 

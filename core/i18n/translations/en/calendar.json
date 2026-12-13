@@ -16,6 +16,8 @@
     "weekday_7": "Sun",
     "sheet_prev_month": "Previous month",
     "sheet_next_month": "Next month",
+    "period_previous": "Previous period",
+    "period_next": "Next period",
     "sheet_close": "Close",
     "sheet_prev_day": "Previous day",
     "sheet_next_day": "Next day",

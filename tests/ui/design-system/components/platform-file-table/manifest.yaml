@@ -7,9 +7,9 @@ import: "@platform/lib/components/platform-file-table.js"
 variants:
   - id: default
     props:
-      sort-key: "demo"
-      sort-dir: "Пример текста"
-      all-selected: true
+      sort-key: "name"
+      sort-dir: "asc"
+      all-selected: false
       aria-label: "Основные документы"
     scenarios: [render]
 playwright:

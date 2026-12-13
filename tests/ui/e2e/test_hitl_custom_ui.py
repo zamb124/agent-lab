@@ -64,7 +64,7 @@ async def test_hitl_custom_ui_host_composer_completes(
     editor = await worktracker_open_task_page(wt_page, worktracker_ui, work_item_id)
     await worktracker_claim_task(wt_page, editor)
     chat = await worktracker_hitl_embedded_chat(editor)
-    host_composer = chat.locator(".hitl-host-composer").first
+    host_composer = chat.locator("flow-ui-hitl-composer").first
     await expect(host_composer).to_be_visible(timeout=30_000)
     await host_composer.locator("textarea").fill(reply)
     send = host_composer.locator("button.hitl-host-send").first

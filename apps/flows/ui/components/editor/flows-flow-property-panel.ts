@@ -5,8 +5,11 @@
  * Не привязана к выбранной ноде.
  */
 
+import { inspectorPanelStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
+import { renderLoadError } from '@platform/lib/components/platform-empty-state.js';
+import '@platform/lib/components/platform-icon.js';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
-import { html, css, nothing } from 'lit';
+import { html, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-button.js';
@@ -95,68 +98,8 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
     }
     declare flowId: string;
     declare branchId: string;
-;
 
-    static override styles: CSSResultGroup = [
-        PlatformElement.styles,
-        css`
-            :host {
-                display: block;
-                flex-shrink: 0;
-                max-height: min(56vh, 520px);
-                min-height: 0;
-                background: var(--glass-solid-strong);
-                border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-xl);
-                box-shadow: var(--glass-shadow-strong);
-                overflow: hidden;
-            }
-            .card-inner {
-                padding: var(--space-3) var(--space-4);
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-2);
-                max-height: inherit;
-                overflow-y: auto;
-                box-sizing: border-box;
-            }
-            .card-title {
-                font-size: var(--text-base);
-                font-weight: var(--font-semibold);
-                color: var(--text-primary);
-                flex-shrink: 0;
-            }
-            .speech-field {
-                display: flex;
-                flex-direction: column;
-                gap: 2px;
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-            }
-            .speech-subtitle {
-                font-weight: var(--font-semibold);
-                font-size: var(--text-sm);
-                color: var(--text-secondary);
-                margin-top: var(--space-2);
-            }
-            .speech-actions {
-                margin-top: var(--space-2);
-                display: flex;
-                gap: var(--space-2);
-                flex-wrap: wrap;
-            }
-            .flow-settings-heading {
-                font-weight: var(--font-semibold);
-                margin-bottom: var(--space-1);
-            }
-            .speech-catalog-pending {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-                line-height: 1.4;
-                padding: var(--space-2) 0;
-            }
-        `,
-    ];
+    static override styles: CSSResultGroup = [PlatformElement.styles, inspectorPanelStyles];
     private _editor: ControllerFor<'flows/editor'>;
     private _voiceCatalog: OpController;
 
@@ -170,18 +113,15 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
 
     override connectedCallback(): void {
         super.connectedCallback();
-        void this._voiceCatalog
-            .run({})
-            .catch((err: unknown) => {
-                const detail = err instanceof Error ? err.message : String(err);
-                this.toast('flows:property_panel.speech_catalog_error', {
-                    type: 'error',
-                    vars: { detail },
-                });
-            })
-            .finally(() => {
-                this.requestUpdate();
-            });
+        void this._loadCatalog();
+    }
+
+    private async _loadCatalog() {
+        await this._voiceCatalog.run({});
+    }
+
+    private _close() {
+        this.emit('close', {});
     }
 
     /**
@@ -337,17 +277,15 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
             ...opts.map((id) => ({ value: id, label: id })),
         ];
         return html`
-            <div class="speech-field">
-                <platform-field
-                    mode="edit"
-                    type="enum"
-                    .label=${this.t('property_panel.speech_field_model')}
-                    .hint=${hintKey ? this.t(hintKey) : ''}
-                    .value=${cur}
-                    .config=${{ values }}
-                    @change=${onPick}
-                ></platform-field>
-            </div>
+            <platform-field
+                mode="edit"
+                type="enum"
+                .label=${this.t('property_panel.speech_field_model')}
+                .hint=${hintKey ? this.t(hintKey) : ''}
+                .value=${cur}
+                .config=${{ values }}
+                @change=${onPick}
+            ></platform-field>
         `;
     }
 
@@ -458,17 +396,15 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
         if (ids.length === 0) return '';
         const values = [{ value: '', label: this.t(emptyLabelKey) }, ...ids.map((id) => ({ value: id, label: id }))];
         return html`
-            <div class="speech-field">
-                <platform-field
-                    mode="edit"
-                    type="enum"
-                    .label=${this.t(labelKey)}
-                    .hint=${hintKey ? this.t(hintKey) : ''}
-                    .value=${cur}
-                    .config=${{ values }}
-                    @change=${onChange}
-                ></platform-field>
-            </div>
+            <platform-field
+                mode="edit"
+                type="enum"
+                .label=${this.t(labelKey)}
+                .hint=${hintKey ? this.t(hintKey) : ''}
+                .value=${cur}
+                .config=${{ values }}
+                @change=${onChange}
+            ></platform-field>
         `;
     }
 
@@ -489,17 +425,15 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
             ...ints.map((n) => ({ value: String(n), label: String(n) })),
         ];
         return html`
-            <div class="speech-field">
-                <platform-field
-                    mode="edit"
-                    type="enum"
-                    .label=${this.t(labelKey)}
-                    .hint=${hintKey ? this.t(hintKey) : ''}
-                    .value=${curStr}
-                    .config=${{ values }}
-                    @change=${onChange}
-                ></platform-field>
-            </div>
+            <platform-field
+                mode="edit"
+                type="enum"
+                .label=${this.t(labelKey)}
+                .hint=${hintKey ? this.t(hintKey) : ''}
+                .value=${curStr}
+                .config=${{ values }}
+                @change=${onChange}
+            ></platform-field>
         `;
     }
 
@@ -512,17 +446,15 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
             ...opts.map((v) => ({ value: v, label: v })),
         ];
         return html`
-            <div class="speech-field">
-                <platform-field
-                    mode="edit"
-                    type="enum"
-                    .label=${this.t('property_panel.speech_field_vad_threshold')}
-                    .hint=${hintKey ? this.t(hintKey) : ''}
-                    .value=${cur}
-                    .config=${{ values }}
-                    @change=${onChange}
-                ></platform-field>
-            </div>
+            <platform-field
+                mode="edit"
+                type="enum"
+                .label=${this.t('property_panel.speech_field_vad_threshold')}
+                .hint=${hintKey ? this.t(hintKey) : ''}
+                .value=${cur}
+                .config=${{ values }}
+                @change=${onChange}
+            ></platform-field>
         `;
     }
 
@@ -605,18 +537,12 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
         };
     }
 
-    _renderFlowSpeechSettingsInner(catalog: unknown, speech: unknown) {
-        const speechRecord = isPlainObject(speech) ? speech : {};
-        const stt = isPlainObject(speechRecord.stt) ? speechRecord.stt : {};
-        const tts = isPlainObject(speechRecord.tts) ? speechRecord.tts : {};
-        const vad = isPlainObject(speechRecord.vad) ? speechRecord.vad : {};
-        const catalogRecord = isPlainObject(catalog) ? catalog : null;
-        const provOpts = catalogRecord === null
-            ? []
-            : optionalStringIds(catalogRecord.stt_tts_provider_ids, 'stt_tts_provider_ids');
-        const rfOpts = catalogRecord === null
-            ? []
-            : optionalStringIds(catalogRecord.response_format_ids, 'response_format_ids');
+    _renderProfile(catalog: Record<string, unknown>, speech: Record<string, unknown>, branchKey?: string) {
+        const stt = isPlainObject(speech.stt) ? speech.stt : {};
+        const tts = isPlainObject(speech.tts) ? speech.tts : {};
+        const vad = isPlainObject(speech.vad) ? speech.vad : {};
+        const provOpts = optionalStringIds(catalog.stt_tts_provider_ids, 'stt_tts_provider_ids');
+        const rfOpts = optionalStringIds(catalog.response_format_ids, 'response_format_ids');
         const langOpts = this._speechLanguageIds(catalog);
         const sttProv = typeof stt.provider === 'string' ? stt.provider : '';
         const ttsProv = typeof tts.provider === 'string' ? tts.provider : '';
@@ -627,37 +553,27 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
         const ttsSrOpts = this._ttsSampleRateInts(ttsProv, catalog);
         const vadSrOpts = this._vadSampleRateInts(catalog);
         const vadProvOpts = this._vadProviderIds(catalog);
-        const h = this._speechHandlers('flow');
-        const sttProvValues = [
-            { value: '', label: this.t('property_panel.speech_option_inherit_empty') },
-            ...provOpts.map((id: string) => ({ value: id, label: id })),
+        const h = branchKey === undefined ? this._speechHandlers('flow') : this._speechHandlers('branch', branchKey);
+        const inherit = branchKey === undefined
+            ? 'property_panel.speech_option_inherit_empty'
+            : 'property_panel.speech_option_inherit_flow';
+        const options = (ids: string[]) => [
+            { value: '', label: this.t(inherit) },
+            ...ids.map(id => ({ value: id, label: id })),
         ];
-        const ttsProvValuesFlow = [
-            { value: '', label: this.t('property_panel.speech_option_inherit_empty') },
-            ...provOpts.map((id: string) => ({ value: id, label: id })),
-        ];
-        const rfValuesFlow = [
-            { value: '', label: this.t('property_panel.speech_option_inherit_empty') },
-            ...rfOpts.map((id: string) => ({ value: id, label: id })),
-        ];
-        const vadProvValuesFlow = [
-            { value: '', label: this.t('property_panel.speech_option_inherit_empty') },
-            ...vadProvOpts.map((id) => ({ value: id, label: id })),
-        ];
+        const providers = options(provOpts);
         const ttsRfStr = typeof tts.response_format === 'string' ? tts.response_format : '';
         return html`
-            <div class="speech-subtitle">${this.t('property_panel.speech_section_stt')}</div>
-            <div class="speech-field">
-                <platform-field
-                    mode="edit"
-                    type="enum"
-                    .label=${this.t('property_panel.speech_field_provider')}
-                    .hint=${this.t('property_panel.speech_stt_provider_hint')}
-                    .value=${sttProv}
-                    .config=${{ values: sttProvValues }}
-                    @change=${h.provider('stt')}
-                ></platform-field>
-            </div>
+            <h4>${this.t('property_panel.speech_section_stt')}</h4>
+            <platform-field
+                mode="edit"
+                type="enum"
+                .label=${this.t('property_panel.speech_field_provider')}
+                .hint=${this.t('property_panel.speech_stt_provider_hint')}
+                .value=${sttProv}
+                .config=${{ values: providers }}
+                @change=${h.provider('stt')}
+            ></platform-field>
             ${_needsSttTtsModel(sttProv)
                 ? this._renderModelSelect(
                       'stt',
@@ -665,7 +581,7 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
                       catalog,
                       sttModel,
                       h.modelSelect('stt'),
-                      'property_panel.speech_option_inherit_empty',
+                      inherit,
                       'property_panel.speech_stt_model_hint',
                   )
                 : nothing}
@@ -673,23 +589,21 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
                 'property_panel.speech_field_language',
                 langOpts,
                 typeof stt.language === 'string' ? stt.language : '',
-                'property_panel.speech_option_inherit_empty',
+                inherit,
                 h.enumSelect('stt', 'language'),
                 'property_panel.speech_stt_language_hint',
             )}
 
-            <div class="speech-subtitle">${this.t('property_panel.speech_section_tts')}</div>
-            <div class="speech-field">
-                <platform-field
-                    mode="edit"
-                    type="enum"
-                    .label=${this.t('property_panel.speech_field_provider')}
-                    .hint=${this.t('property_panel.speech_tts_provider_hint')}
-                    .value=${ttsProv}
-                    .config=${{ values: ttsProvValuesFlow }}
-                    @change=${h.provider('tts')}
-                ></platform-field>
-            </div>
+            <h4>${this.t('property_panel.speech_section_tts')}</h4>
+            <platform-field
+                mode="edit"
+                type="enum"
+                .label=${this.t('property_panel.speech_field_provider')}
+                .hint=${this.t('property_panel.speech_tts_provider_hint')}
+                .value=${ttsProv}
+                .config=${{ values: providers }}
+                @change=${h.provider('tts')}
+            ></platform-field>
             ${_needsSttTtsModel(ttsProv)
                 ? this._renderModelSelect(
                       'tts',
@@ -697,7 +611,7 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
                       catalog,
                       ttsModel,
                       h.modelSelect('tts'),
-                      'property_panel.speech_option_inherit_empty',
+                      inherit,
                       'property_panel.speech_tts_model_hint',
                   )
                 : nothing}
@@ -706,7 +620,7 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
                       'property_panel.speech_field_voice',
                       voiceOpts,
                       typeof tts.voice === 'string' ? tts.voice : '',
-                      'property_panel.speech_option_inherit_empty',
+                      inherit,
                       h.enumSelect('tts', 'voice'),
                       'property_panel.speech_tts_voice_hint',
                   )
@@ -715,235 +629,55 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
                 'property_panel.speech_field_language',
                 langOpts,
                 typeof tts.language === 'string' ? tts.language : '',
-                'property_panel.speech_option_inherit_empty',
+                inherit,
                 h.enumSelect('tts', 'language'),
                 'property_panel.speech_tts_language_hint',
             )}
-            <div class="speech-field">
-                <platform-field
-                    mode="edit"
-                    type="enum"
-                    .label=${this.t('property_panel.speech_field_response_format')}
-                    .hint=${this.t('property_panel.speech_response_format_hint')}
-                    .value=${ttsRfStr}
-                    .config=${{ values: rfValuesFlow }}
-                    @change=${h.responseFormat('tts')}
-                ></platform-field>
-            </div>
+            <platform-field
+                mode="edit"
+                type="enum"
+                .label=${this.t('property_panel.speech_field_response_format')}
+                .hint=${this.t('property_panel.speech_response_format_hint')}
+                .value=${ttsRfStr}
+                .config=${{ values: options(rfOpts) }}
+                @change=${h.responseFormat('tts')}
+            ></platform-field>
             ${this._renderSpeechIntSelect(
                 'property_panel.speech_field_sample_rate',
                 ttsSrOpts,
                 typeof tts.sample_rate === 'number' ? tts.sample_rate : NaN,
-                'property_panel.speech_option_inherit_empty',
+                inherit,
                 h.intSelect('tts', 'sample_rate'),
                 'property_panel.speech_tts_sample_rate_hint',
             )}
 
-            <div class="speech-subtitle">${this.t('property_panel.speech_section_vad')}</div>
-            <div class="speech-field">
-                <platform-field
-                    mode="edit"
-                    type="enum"
-                    .label=${this.t('property_panel.speech_field_provider')}
-                    .hint=${this.t('property_panel.speech_vad_provider_hint')}
-                    .value=${vadProv}
-                    .config=${{ values: vadProvValuesFlow }}
-                    @change=${h.vadProvider('vad')}
-                ></platform-field>
-            </div>
+            <h4>${this.t('property_panel.speech_section_vad')}</h4>
+            <platform-field
+                mode="edit"
+                type="enum"
+                .label=${this.t('property_panel.speech_field_provider')}
+                .hint=${this.t('property_panel.speech_vad_provider_hint')}
+                .value=${vadProv}
+                .config=${{ values: options(vadProvOpts) }}
+                @change=${h.vadProvider('vad')}
+            ></platform-field>
             ${this._renderSpeechIntSelect(
                 'property_panel.speech_field_sample_rate',
                 vadSrOpts,
                 typeof vad.sample_rate === 'number' ? vad.sample_rate : NaN,
-                'property_panel.speech_option_inherit_empty',
+                inherit,
                 h.intSelect('vad', 'sample_rate'),
                 'property_panel.speech_vad_sample_rate_hint',
             )}
             ${this._renderVadThresholdSelect(
-                'property_panel.speech_option_inherit_empty',
+                inherit,
                 typeof vad.threshold === 'number' ? vad.threshold : NaN,
                 h.vadThresholdSelect(),
                 'property_panel.speech_vad_threshold_hint',
             )}
-            <div class="speech-actions">
-                <platform-button variant="ghost" density="compact" @click=${() => this._clearFlowSpeech()}>
-                    ${this.t('property_panel.speech_clear_flow')}
-                </platform-button>
-            </div>
-        `;
-    }
-
-    _renderBranchSpeechSettingsInner(catalog: unknown, speech: unknown, branchKey: string) {
-        const speechRecord = isPlainObject(speech) ? speech : {};
-        const stt = isPlainObject(speechRecord.stt) ? speechRecord.stt : {};
-        const tts = isPlainObject(speechRecord.tts) ? speechRecord.tts : {};
-        const vad = isPlainObject(speechRecord.vad) ? speechRecord.vad : {};
-        const catalogRecord = isPlainObject(catalog) ? catalog : null;
-        const provOpts = catalogRecord === null
-            ? []
-            : optionalStringIds(catalogRecord.stt_tts_provider_ids, 'stt_tts_provider_ids');
-        const rfOpts = catalogRecord === null
-            ? []
-            : optionalStringIds(catalogRecord.response_format_ids, 'response_format_ids');
-        const langOpts = this._speechLanguageIds(catalog);
-        const sttProv = typeof stt.provider === 'string' ? stt.provider : '';
-        const ttsProv = typeof tts.provider === 'string' ? tts.provider : '';
-        const vadProv = typeof vad.provider === 'string' ? vad.provider : '';
-        const sttModel = typeof stt.model === 'string' ? stt.model : '';
-        const ttsModel = typeof tts.model === 'string' ? tts.model : '';
-        const voiceOpts = this._ttsVoiceIds(ttsProv, ttsModel, catalog);
-        const ttsSrOpts = this._ttsSampleRateInts(ttsProv, catalog);
-        const vadSrOpts = this._vadSampleRateInts(catalog);
-        const vadProvOpts = this._vadProviderIds(catalog);
-        const h = this._speechHandlers('branch', branchKey);
-        const sttProvValuesBranch = [
-            { value: '', label: this.t('property_panel.speech_option_inherit_flow') },
-            ...provOpts.map((id: string) => ({ value: id, label: id })),
-        ];
-        const ttsProvValuesBranch = [
-            { value: '', label: this.t('property_panel.speech_option_inherit_flow') },
-            ...provOpts.map((id: string) => ({ value: id, label: id })),
-        ];
-        const rfValuesBranch = [
-            { value: '', label: this.t('property_panel.speech_option_inherit_flow') },
-            ...rfOpts.map((id: string) => ({ value: id, label: id })),
-        ];
-        const vadProvValuesBranch = [
-            { value: '', label: this.t('property_panel.speech_option_inherit_flow') },
-            ...vadProvOpts.map((id) => ({ value: id, label: id })),
-        ];
-        const ttsRfStrBranch = typeof tts.response_format === 'string' ? tts.response_format : '';
-        return html`
-            <div style="font-weight: var(--font-semibold); margin-top: var(--space-3);">${this.t(
-                'property_panel.speech_branch_title',
-            )}</div>
-            <div style="font-size: var(--text-xs); color: var(--text-tertiary); line-height: 1.4;">
-                ${this.t('property_panel.speech_branch_hint')}
-            </div>
-            <div class="speech-subtitle">${this.t('property_panel.speech_section_stt')}</div>
-            <div class="speech-field">
-                <platform-field
-                    mode="edit"
-                    type="enum"
-                    .label=${this.t('property_panel.speech_field_provider')}
-                    .hint=${this.t('property_panel.speech_stt_provider_hint')}
-                    .value=${sttProv}
-                    .config=${{ values: sttProvValuesBranch }}
-                    @change=${h.provider('stt')}
-                ></platform-field>
-            </div>
-            ${_needsSttTtsModel(sttProv)
-                ? this._renderModelSelect(
-                      'stt',
-                      sttProv,
-                      catalog,
-                      sttModel,
-                      h.modelSelect('stt'),
-                      'property_panel.speech_option_inherit_flow',
-                      'property_panel.speech_stt_model_hint',
-                  )
-                : nothing}
-            ${this._renderSpeechStringSelect(
-                'property_panel.speech_field_language',
-                langOpts,
-                typeof stt.language === 'string' ? stt.language : '',
-                'property_panel.speech_option_inherit_flow',
-                h.enumSelect('stt', 'language'),
-                'property_panel.speech_stt_language_hint',
-            )}
-
-            <div class="speech-subtitle">${this.t('property_panel.speech_section_tts')}</div>
-            <div class="speech-field">
-                <platform-field
-                    mode="edit"
-                    type="enum"
-                    .label=${this.t('property_panel.speech_field_provider')}
-                    .hint=${this.t('property_panel.speech_tts_provider_hint')}
-                    .value=${ttsProv}
-                    .config=${{ values: ttsProvValuesBranch }}
-                    @change=${h.provider('tts')}
-                ></platform-field>
-            </div>
-            ${_needsSttTtsModel(ttsProv)
-                ? this._renderModelSelect(
-                      'tts',
-                      ttsProv,
-                      catalog,
-                      ttsModel,
-                      h.modelSelect('tts'),
-                      'property_panel.speech_option_inherit_flow',
-                      'property_panel.speech_tts_model_hint',
-                  )
-                : nothing}
-            ${voiceOpts.length > 0
-                ? this._renderSpeechStringSelect(
-                      'property_panel.speech_field_voice',
-                      voiceOpts,
-                      typeof tts.voice === 'string' ? tts.voice : '',
-                      'property_panel.speech_option_inherit_flow',
-                      h.enumSelect('tts', 'voice'),
-                      'property_panel.speech_tts_voice_hint',
-                  )
-                : nothing}
-            ${this._renderSpeechStringSelect(
-                'property_panel.speech_field_language',
-                langOpts,
-                typeof tts.language === 'string' ? tts.language : '',
-                'property_panel.speech_option_inherit_flow',
-                h.enumSelect('tts', 'language'),
-                'property_panel.speech_tts_language_hint',
-            )}
-            <div class="speech-field">
-                <platform-field
-                    mode="edit"
-                    type="enum"
-                    .label=${this.t('property_panel.speech_field_response_format')}
-                    .hint=${this.t('property_panel.speech_response_format_hint')}
-                    .value=${ttsRfStrBranch}
-                    .config=${{ values: rfValuesBranch }}
-                    @change=${h.responseFormat('tts')}
-                ></platform-field>
-            </div>
-            ${this._renderSpeechIntSelect(
-                'property_panel.speech_field_sample_rate',
-                ttsSrOpts,
-                typeof tts.sample_rate === 'number' ? tts.sample_rate : NaN,
-                'property_panel.speech_option_inherit_flow',
-                h.intSelect('tts', 'sample_rate'),
-                'property_panel.speech_tts_sample_rate_hint',
-            )}
-
-            <div class="speech-subtitle">${this.t('property_panel.speech_section_vad')}</div>
-            <div class="speech-field">
-                <platform-field
-                    mode="edit"
-                    type="enum"
-                    .label=${this.t('property_panel.speech_field_provider')}
-                    .hint=${this.t('property_panel.speech_vad_provider_hint')}
-                    .value=${vadProv}
-                    .config=${{ values: vadProvValuesBranch }}
-                    @change=${h.vadProvider('vad')}
-                ></platform-field>
-            </div>
-            ${this._renderSpeechIntSelect(
-                'property_panel.speech_field_sample_rate',
-                vadSrOpts,
-                typeof vad.sample_rate === 'number' ? vad.sample_rate : NaN,
-                'property_panel.speech_option_inherit_flow',
-                h.intSelect('vad', 'sample_rate'),
-                'property_panel.speech_vad_sample_rate_hint',
-            )}
-            ${this._renderVadThresholdSelect(
-                'property_panel.speech_option_inherit_flow',
-                typeof vad.threshold === 'number' ? vad.threshold : NaN,
-                h.vadThresholdSelect(),
-                'property_panel.speech_vad_threshold_hint',
-            )}
-            <div class="speech-actions">
-                <platform-button variant="ghost" density="compact" @click=${() => this._clearBranchSpeech(branchKey)}>
-                    ${this.t('property_panel.speech_clear_branch')}
-                </platform-button>
-            </div>
+            <platform-button variant="ghost" density="compact" @click=${() => branchKey === undefined ? this._clearFlowSpeech() : this._clearBranchSpeech(branchKey)}>
+                ${this.t(branchKey === undefined ? 'property_panel.speech_clear_flow' : 'property_panel.speech_clear_branch')}
+            </platform-button>
         `;
     }
 
@@ -957,24 +691,22 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
             const branch = fc.branches[branchKey];
             if (isPlainObject(branch) && isPlainObject(branch.speech)) branchSpeech = branch.speech;
         }
-        const catalogReady = catalog !== null && catalog !== undefined && typeof catalog === 'object';
         return html`
-            <div
-                style="margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--glass-border-subtle); display: flex; flex-direction: column; gap: var(--space-2);"
-            >
-                <div style="font-weight: var(--font-semibold);">${this.t('property_panel.speech_title')}</div>
-                <div style="font-size: var(--text-xs); color: var(--text-tertiary); line-height: 1.4;">
-                    ${this.t('property_panel.speech_hint')}
-                </div>
-                ${catalogReady
-                    ? this._renderFlowSpeechSettingsInner(catalog, flowSpeech)
-                    : html`<div class="speech-catalog-pending">${this.t(
-                          'property_panel.speech_catalog_pending',
-                      )}</div>`}
-                ${catalogReady && branchKey !== 'base'
-                    ? this._renderBranchSpeechSettingsInner(catalog, branchSpeech, branchKey)
-                    : nothing}
-            </div>
+            <section>
+                <h3>${this.t('property_panel.speech_title')}</h3>
+                <p>${this.t('property_panel.speech_hint')}</p>
+                ${this._voiceCatalog.error
+                    ? renderLoadError(this.t('property_panel.speech_catalog_error'), this.t('flows_sidebar.retry'), this._loadCatalog)
+                    : isPlainObject(catalog)
+                        ? this._renderProfile(catalog, flowSpeech)
+                        : html`<p role="status">${this.t('property_panel.speech_catalog_pending')}</p>`}
+            </section>
+            ${!this._voiceCatalog.error && isPlainObject(catalog) && branchKey !== 'base' ? html`
+                <section>
+                    <h3>${this.t('property_panel.speech_branch_title')}</h3>
+                    <p>${this.t('property_panel.speech_branch_hint')}</p>
+                    ${this._renderProfile(catalog, branchSpeech, branchKey)}
+                </section>` : nothing}
         `;
     }
 
@@ -1007,19 +739,29 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
                 ? fc.timeout
                 : null;
         return html`
-            <div class="card-inner">
-                <div class="card-title">${this.t('flow_property_panel.card_title')}</div>
-                <div class="flow-settings-heading">${this.t('property_panel.flow_settings_title')}</div>
-                <platform-field
-                    mode="edit"
-                    type="integer"
-                    .label=${this.t('property_panel.flow_timeout_seconds')}
-                    .hint=${this.t('property_panel.flow_timeout_hint')}
-                    .value=${timeoutVal}
-                    @change=${this._onFlowTimeout}
-                ></platform-field>
-                ${this._renderSpeechSettings()}
-            </div>
+            <aside class="content-panel" aria-labelledby="settings-title">
+                <header class="content-panel-head">
+                    <h2 id="settings-title">${this.t('flow_property_panel.card_title')}</h2>
+                    <platform-button variant="ghost" icon-only density="compact" data-action="close-settings"
+                        aria-label=${this.t('floating_panel.close')} @click=${this._close}>
+                        <platform-icon name="close" size="16"></platform-icon>
+                    </platform-button>
+                </header>
+                <div class="content-panel-body">
+                    <section>
+                        <h3>${this.t('property_panel.flow_settings_title')}</h3>
+                        <platform-field
+                            mode="edit"
+                            type="integer"
+                            .label=${this.t('property_panel.flow_timeout_seconds')}
+                            .hint=${this.t('property_panel.flow_timeout_hint')}
+                            .value=${timeoutVal}
+                            @change=${this._onFlowTimeout}
+                        ></platform-field>
+                    </section>
+                    ${this._renderSpeechSettings()}
+                </div>
+            </aside>
         `;
     }
 }

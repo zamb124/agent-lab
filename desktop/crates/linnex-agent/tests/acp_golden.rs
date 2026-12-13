@@ -1298,7 +1298,7 @@ fn booted_agent(port: u16, state_dir: &std::path::Path) -> CancelHarness {
     h
 }
 
-/// Mock-платформа каталога сессий: discovery Lara + A2A ListTasks/GetTask строго
+/// Mock-платформа каталога сессий: discovery Lara + A2A ListTasks строго
 /// в протоколе. Тела SendStreamingMessage записываются в sends — верификация
 /// continuity binding (contextId+taskId) на стороне теста.
 fn spawn_session_catalog_mock() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
@@ -1326,10 +1326,8 @@ fn spawn_session_catalog_mock() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<Str
                     let first_line = head.lines().next().unwrap_or("").to_string();
                     // Тело запроса — после пустой строки заголовков.
                     let body_raw = head.split("\r\n\r\n").nth(1).unwrap_or("").to_string();
-                    let method = serde_json::from_str::<serde_json::Value>(&body_raw)
-                        .ok()
-                        .and_then(|v| v["method"].as_str().map(|s| s.to_string()))
-                        .unwrap_or_default();
+                    let request = serde_json::from_str::<serde_json::Value>(&body_raw).unwrap_or_default();
+                    let method = request["method"].as_str().unwrap_or_default();
 
                     let (status, content_type, body) = if let Some(body) = mock_registry_body(&first_line) {
                         ("200 OK", "application/json", body)
@@ -1356,6 +1354,22 @@ fn spawn_session_catalog_mock() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<Str
                             {"file_id": "doc-1", "title": "Спецификация API"},
                             {"file_id": "doc-2", "title": "Руководство пользователя"}
                         ]}).to_string())
+                    } else if method == "ListTasks" && request["params"]["contextId"] == "ctx-1"
+                        && request["params"]["historyLength"].as_u64().unwrap_or(0) > 0 {
+                        // История контекста состоит из отдельных ходов. Продолжать нужно последний.
+                        ("200 OK", "application/json", serde_json::json!({
+                            "jsonrpc": "2.0", "id": request["id"],
+                            "result": { "tasks": [
+                                { "id": "task-0", "contextId": "ctx-1", "history": [
+                                    { "role": "ROLE_USER", "parts": [{ "text": "собери проект" }] },
+                                    { "role": "ROLE_AGENT", "parts": [{ "text": "собираю, подождите" }] }
+                                ] },
+                                { "id": "task-1", "contextId": "ctx-1", "history": [
+                                    { "role": "ROLE_USER", "parts": [{ "text": "и тесты тоже" }] },
+                                    { "role": "ROLE_AGENT", "parts": [{ "text": "тесты зелёные" }] }
+                                ] }
+                            ], "nextPageToken": "" }
+                        }).to_string())
                     } else if method == "ListTasks" {
                         // Два разговора пользователя: ctx-1 будет привязан на устройстве,
                         // ctx-2 — нет; честная фильтрация клиентом проверяется тестом.
@@ -1367,21 +1381,6 @@ fn spawn_session_catalog_mock() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<Str
                                 { "id": "task-2", "contextId": "ctx-2",
                                   "status": { "state": "completed", "timestamp": "2026-01-02T11:00:00Z" } }
                             ], "nextPageToken": "" }
-                        }).to_string())
-                    } else if method == "GetTask" {
-                        // История разговора ctx-1: user→agent→user→agent, parts протокола.
-                        ("200 OK", "application/json", serde_json::json!({
-                            "jsonrpc": "2.0", "id": "rpc-1",
-                            "result": {
-                                "id": "task-1", "contextId": "ctx-1",
-                                "status": { "state": "completed", "timestamp": "2026-01-02T10:00:00Z" },
-                                "history": [
-                                    { "role": "ROLE_USER", "parts": [{ "kind": "text", "text": "собери проект" }] },
-                                    { "role": "ROLE_AGENT", "parts": [{ "kind": "text", "text": "собираю, подождите" }] },
-                                    { "role": "ROLE_USER", "parts": [{ "kind": "text", "text": "и тесты тоже" }] },
-                                    { "role": "ROLE_AGENT", "parts": [{ "kind": "text", "text": "тесты зелёные" }] }
-                                ]
-                            }
                         }).to_string())
                     } else if method == "SendStreamingMessage" {
                         sends.lock().unwrap().push(body_raw.clone());

@@ -20,7 +20,7 @@ Rows and columns are paged from the server — the table stays fast even on mill
 ## Run tests locally
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-data-table-host/contract.spec.js
+npm run test:ui-components -- --files tests/ui/design-system/components/platform-data-table-host/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-data-table-host/playwright.spec.py -v
 make ui-doc
 ```

@@ -90,16 +90,14 @@ class Emitter(BaseEmitter):
         content: str | None = None,
     ) -> Self:
         """Ensure SUBMITTED Task projection, then build a durable Emitter."""
-        context = require_context()
-        if context.active_company is None:
-            raise ValueError("Durable A2A emitter requires active_company")
+        emitter = cls.open(projection_service, state)
         await ensure_submitted_a2a_task(
-            company_id=context.active_company.company_id,
+            company_id=emitter.company_id,
             state=state,
             input_message=input_message,
             content=content,
         )
-        return cls.open(projection_service, state)
+        return emitter
 
     @override
     async def emit_text(
@@ -181,17 +179,9 @@ class EmitterFactory:
         input_message: Message | None = None,
         content: str | None = None,
     ) -> Emitter:
-        context = require_context()
-        if context.active_company is None:
-            raise ValueError("Durable A2A emitter requires active_company")
-        company_id = context.active_company.company_id
-        await ensure_submitted_a2a_task(
-            company_id=company_id,
-            state=state,
-            input_message=input_message,
-            content=content,
+        return await Emitter.create_ensured(
+            self._projection_service, state, input_message=input_message, content=content
         )
-        return Emitter(self._projection_service, state, company_id=company_id)
 
 
 __all__ = ["Emitter", "EmitterFactory"]

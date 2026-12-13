@@ -24,10 +24,8 @@ In the ⋯ menu choose Sessions. A table of past dialogs opens with last activit
 
 ![Open the sessions list](find-past-sessions--03-sessions-modal-open.png)
 
-## Step 4. Find the recent dialog in the table
+## Step 4. Resume the saved conversation
 
-**Result demonstration.** The table has at least one row with recent activity — your test session was saved and you can reopen it.
+Click the chat icon next to the conversation. The previous reply is still in the thread, so you can pick up where you left off.
 
-**Summary.** You can now find past Green Garden dialogs and return to them from the editor.
-
-![Find the recent dialog in the table](find-past-sessions--04-session-row-visible.png)
+![Resume the saved conversation](find-past-sessions--04-session-reopened.png)

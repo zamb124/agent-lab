@@ -19,8 +19,8 @@ The component provides the shared platform interface for modal search field. The
 
 ## Public contract
 
-- Public reactive properties: `value`, `placeholder`, `layout`.
-- DOM events emitted by the implementation: `change`.
+- Public reactive properties: `value`, `placeholder`, `accessibleName`, `layout`.
+- DOM events emitted by the implementation: `change` → `event.detail.value`.
 - Significant rendered elements: `platform-field`, `platform-icon`.
 
 ## Variants and states
@@ -55,6 +55,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-modal-search-field/contract.spec.js
+npm run test:ui-components -- --files tests/ui/design-system/components/platform-modal-search-field/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-modal-search-field/playwright.spec.py -v
 ```

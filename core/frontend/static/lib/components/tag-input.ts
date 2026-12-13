@@ -1,6 +1,5 @@
 /**
  * TagInput — редактор тегов с поддержкой Enter, запятой и Backspace.
- * Pill-режим единственный (атрибут `flat` удалён в PHASE 1.5).
  */
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
@@ -190,6 +189,7 @@ export class TagInput extends PlatformElement {
                             <button
                                 type="button"
                                 class="tag-remove"
+                                aria-label=${`${this.t('platform_field.array_remove_value', {}, 'platform')} ${tag}`}
                                 @click=${(e: MouseEvent) => { e.stopPropagation(); this._removeTag(i); }}
                             >×</button>
                         ` : ''}
@@ -199,6 +199,7 @@ export class TagInput extends PlatformElement {
                     <input
                         type="text"
                         class="tag-input"
+                        aria-label=${this.ariaLabel || this.placeholder || this.t('platform_field.array_placeholder', {}, 'platform')}
                         data-canon="tag-input"
                         placeholder=${tags.length === 0 ? this.placeholder : ''}
                         @keydown=${this._onKeyDown}

@@ -62,12 +62,15 @@ _helpers/           чистые функции сервиса, резолвер
 
 ### Дизайн
 
+- Все сервисы используют один набор ролей поверхности, текста, действия и состояния. Навигация отделяется тоном, рабочая область остаётся нейтральной, цвет отмечает выбор, статус или категорию. В пределах задачи выделяется одно основное действие. `[без гейта]`
+- Обе темы сохраняют контраст текста от 4.5 к 1 и значимых границ и индикаторов от 3 к 1. Страница допускает увеличение, управление клавиатурой и сокращение движения. `[без гейта]`
+
 - В компонентах — только токены `core/frontend/static/assets/css/tokens.css` и core-компоненты; локальные hex, rgb и rgba, свои `box-shadow`, `backdrop-filter`, `border-radius` shared-примитивов запрещены; повтор визуального примитива — токен `--<svc>-<domain>-<role>` в `tokens.css` или core-компонент; тема — `[data-theme="dark|light"]`. `[без гейта]`
 - JS-контексты без CSS (canvas `fillStyle`/`strokeStyle`/`shadowColor`, Three.js материалы, ECharts, значения в backend-данных) не принимают строку `var(--x)` — цвет резолвится `cssVar('--token', '#literal')` из `core/frontend/static/lib/utils/css-var.ts`; persisted-палитры хранят конкретные hex (данные, не токены). `[без гейта]`
 - Анимация — motion-слой → `ui_components.mdc` § Motion; `transition: all` запрещён.
 - Шрифты — manifest `core/frontend/static/assets/fonts/platform-typography.json`, `platform-fonts.css` и `tokens.css`: в CSS только `var(--font-sans)` и `var(--font-mono)` без fallback-стека; свои `@font-face`, `<link>` на шрифты, литералы `font-family` и прочие font-токены запрещены.
-- Текст на solid primary/accent — `--platform-btn-primary-text`, `--platform-btn-accent-text`, `--text-on-accent` или `<platform-button>`; `--text-inverse` — контраст к фону поверхности. `[без гейта]`
-- Спиннер — `<platform-spinner>`, свой `@keyframes spin` запрещён; boot-экран `index.html` — `platform-boot-spinner.css` без текста.
+- Для фона `--accent` используй `--text-on-accent`. Гейт `accent_contrast` проверяет явные сочетания в блоке CSS. Для кнопок применяй `<platform-button>` или пару токенов фона и текста своего варианта. Контраст проверяй в обеих темах.
+- Спиннер — `<platform-spinner>`, свой `@keyframes spin` запрещён; boot-экран `index.html` — `platform-boot-spinner.css` без текста. У корневого тега SPA ставь `data-platform-app`, для DSD оставляй соседний `#platform-boot`. Локальные цвета в Lit CSS и стилях сервисов запрещены.
 - Публичные страницы (`/`, `/products/*`, legal) — та же DS: `--marketing-*`, `core/frontend/static/lib/styles/shared/marketing-section.styles.ts`, `<platform-button>`, `ProductLandingPage`; отдельный набор токенов (`--landing-*`) и локальные brand hex запрещены. `[без гейта]`
 - Бесплатный вход ведёт одним CTA в `auth.login`, не в lead-форму. Вход, базовые продукты и бесплатные AI-модели не имеют абонентской платы; премиум-модели, дополнительные возможности и внедрение называются рядом как платные. Минимальная публичная цена вида «от N ₽» запрещена. `[без гейта]`
 - Текст CTA называет фактическое действие: вход, открытие продукта, демо или обсуждение внедрения. Неподтверждённые проценты, окупаемость и отзывы под вымышленным именем запрещены. `[без гейта]`

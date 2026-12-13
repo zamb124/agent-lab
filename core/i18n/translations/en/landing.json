@@ -62,18 +62,6 @@
     "evolution": "The evolution of your<br>business is here",
     "image_alt": "{platformName} platform",
     "search_placeholder": "Ask {platformName}",
-    "search_aria": "Search query",
-    "search_submit": "Search",
-    "search_modes": "Search mode",
-    "search_tools": "Search tools",
-    "search_mode_quick": "Web",
-    "search_mode_deep": "Deep Search",
-    "search_mode_research": "Research",
-    "files_tool": "Attach file",
-    "selected_files": "Attached files",
-    "remove_file": "Remove file",
-    "file_upload_error": "Could not attach file: {message}",
-    "file_query_required": "Enter a question for the attached file",
     "download_agent": "Download {platformName} Desktop"
   },
   "search_page": {

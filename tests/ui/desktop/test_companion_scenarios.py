@@ -48,8 +48,8 @@ async def _sign_in(shell: Locator) -> None:
 async def _sign_in_with_workspace(bridge: DesktopBridge) -> Locator:
     shell = await open_companion(bridge.page, bridge)
     await _sign_in(shell)
-    await shell.locator(".bar .chip", has_text="Выбрать папку").click()
-    await expect(shell.locator(".bar .path")).to_have_text(str(bridge.workspace), timeout=10_000)
+    await shell.get_by_role("button", name="Выбрать папку").click()
+    await expect(shell.locator("flow-ui-workspace .folder")).to_have_text(bridge.workspace.name, timeout=10_000)
     return shell
 
 
@@ -170,7 +170,7 @@ async def test_desktop_companion_first_run(
     assert await chat.locator("flow-ui-conversation select").count() == 0, (
         "нативный select в композере запрещён — выбор модели только flow-ui-model-picker"
     )
-    await expect(shell.locator(".bar .path.muted")).to_be_visible()
+    await expect(shell.get_by_role("button", name="Выбрать папку")).to_be_visible()
     await scenario.step(
         "Чат открыт, папка не выбрана",
         page,
@@ -178,19 +178,19 @@ async def test_desktop_companion_first_run(
         label_en="Chat is open, no folder selected",
         details=(
             "После входа сразу открывается чат с ассистентом. Пока рабочая папка не выбрана, агент "
-            "не трогает файлы на компьютере — об этом напоминает строка в шапке. Модель ответа "
+            "не трогает файлы на компьютере — папку можно выбрать под полем ввода. Модель ответа "
             "выбирается в поле ввода: «Модель компании» — настройка вашей компании."
         ),
         details_en=(
             "Right after sign-in the assistant chat opens. Until a workspace folder is chosen the agent "
-            "does not touch files on your computer — the header line reminds you. The response model is "
+            "does not touch files on your computer — choose a folder below the composer. The response model is "
             "picked in the composer: “Company model” is your company’s setting."
         ),
-        focus=shell.locator(".bar"),
+        focus=shell.locator("flow-ui-workspace .folder"),
     )
 
-    await shell.locator(".bar .chip", has_text="Выбрать папку").click()
-    await expect(shell.locator(".bar .path")).to_have_text(str(desktop.workspace), timeout=10_000)
+    await shell.get_by_role("button", name="Выбрать папку").click()
+    await expect(shell.locator("flow-ui-workspace .folder")).to_have_text(desktop.workspace.name, timeout=10_000)
     stored = await desktop.driver.call({"op": "workspace"})
     assert isinstance(stored, dict) and stored["workspace_folder"] == str(desktop.workspace)
     await scenario.step(
@@ -199,14 +199,14 @@ async def test_desktop_companion_first_run(
         screenshot_name="03-workspace-selected",
         label_en="Workspace folder selected",
         details=(
-            "В шапке теперь виден путь выбранной папки. Приложение запоминает его: следующий запуск "
-            "продолжит работу с той же папкой, а агент по-прежнему не выходит за её пределы."
+            "Под полем ввода видно имя папки. Наведите указатель, чтобы увидеть полный путь. "
+            "Приложение запоминает эту папку для всех диалогов на компьютере."
         ),
         details_en=(
-            "The header now shows the chosen folder path. The app remembers it: the next launch keeps "
-            "the same folder, and the agent still cannot leave it."
+            "The folder name appears below the composer. Hover to see its full path. "
+            "The app remembers this folder for all chats on this computer."
         ),
-        focus=shell.locator(".bar .path"),
+        focus=shell.locator("flow-ui-workspace .folder"),
     )
     await open_agent_picker(shell)
     await scenario.step(
@@ -388,15 +388,15 @@ async def test_desktop_companion_local_execution(
         label_en="The agent reads your files",
         details=(
             "Чтение файлов внутри рабочей папки не требует подтверждения: агент открывает отчёт, "
-            "таблицу или код на месте, без загрузки в чат. Папка в шапке окна — граница: ничего за "
+            "таблицу или код на месте, без загрузки в чат. Папка под полем ввода — граница: ничего за "
             "её пределами агенту недоступно."
         ),
         details_en=(
             "Reading files inside the workspace folder needs no approval: the agent opens a report, "
-            "spreadsheet or code in place, without uploading it. The folder in the header is the "
+            "spreadsheet or code in place, without uploading it. The folder below the composer is the "
             "boundary: nothing outside it is reachable."
         ),
-        focus=shell.locator(".bar .path"),
+        focus=shell.locator("flow-ui-workspace .folder"),
     )
     edit = _call(
         "exec-edit-1",
@@ -458,17 +458,17 @@ async def test_desktop_companion_local_execution(
             "Правка применена к настоящему файлу, а агент получил точное описание изменения. "
             "Попытка выйти за пределы рабочей папки отклоняется ядром приложения и возвращается "
             "агенту ошибкой.\n\n"
-            "**Демонстрация результата.** Правка уже в файле на диске, а шапка по-прежнему показывает только рабочую папку.\n\n"
+            "**Демонстрация результата.** Правка уже в файле на диске, под полем ввода видна рабочая папка.\n\n"
             "**Итог.** Агент работает с файлами на месте и только внутри выбранной папки."
         ),
         details_en=(
             "The edit landed in the real file and the agent got an exact description of the change. "
             "An attempt to leave the workspace folder is rejected by the app core and returned to the "
             "agent as an error.\n\n"
-            "**Result demonstration.** The edit is already in the file on disk, and the header still shows only the workspace folder.\n\n"
+            "**Result demonstration.** The edit is already in the file on disk, and the workspace appears below the composer.\n\n"
             "**Summary.** The agent works with files in place and only inside the chosen folder."
         ),
-        focus=shell.locator(".bar"),
+        focus=shell.locator("flow-ui-workspace .folder"),
     )
 
 
@@ -524,7 +524,7 @@ async def test_desktop_companion_live_local_tool_roundtrip(
         await redis_client.close()
     shell = await _sign_in_with_workspace(desktop)
     await open_agent_picker(shell)
-    await shell.locator(".search").fill("workspace")
+    await shell.locator("platform-field.search").get_by_role("searchbox").fill("workspace")
     agent = shell.locator(".agent", has_text=_WORKSPACE_AGENT).first
     await expect(agent).to_be_visible(timeout=20_000)
     await scenario.step(
@@ -680,7 +680,7 @@ async def test_desktop_companion_device_routing(
             "Linnex Desktop is signed in to the company and keeps the workspace folder. While the window "
             "is open, local tasks from browser agents arrive here on their own."
         ),
-        focus=shell.locator(".bar .path"),
+        focus=shell.locator("flow-ui-workspace .folder"),
     )
     session = await desktop.driver.call({"op": "session"})
     assert isinstance(session, dict) and isinstance(session["account"], dict)

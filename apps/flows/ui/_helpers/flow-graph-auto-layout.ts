@@ -9,11 +9,13 @@ import { FLOW_NODE_W, getNodeCanvasHeight } from './flows-viewbox.js';
 export const H_GAP = 100;
 export const V_GAP = 48;
 
+type LayoutEdge = { from_node: string; to_node: string };
+
 /**
  * @param {unknown} branchData
  * @returns {boolean}
  */
-export function canvasNeedsAutoLayout(branchData: any) {
+export function canvasNeedsAutoLayout(branchData: unknown) {
     if (!isPlainObject(branchData)) return false;
     const nodes = branchData.nodes;
     if (!isPlainObject(nodes)) return false;
@@ -35,21 +37,22 @@ export function canvasNeedsAutoLayout(branchData: any) {
  * @param {string | null} entryId
  * @returns {{ reachable: string[], unreachable: string[] }}
  */
-function partitionReachable(nodeIds: any, directed: any, entryId: any) {
+function partitionReachable(nodeIds: Set<string>, directed: LayoutEdge[], entryId: string | null) {
     if (!entryId || !nodeIds.has(entryId)) {
         return { reachable: [...nodeIds].sort(), unreachable: [] };
     }
-    const next = new Map();
+    const next = new Map<string, string[]>();
     for (const e of directed) {
         if (!nodeIds.has(e.from_node) || !nodeIds.has(e.to_node)) continue;
-        if (!next.has(e.from_node)) next.set(e.from_node, []);
-        next.get(e.from_node).push(e.to_node);
+        const outgoing = next.get(e.from_node);
+        if (outgoing) outgoing.push(e.to_node);
+        else next.set(e.from_node, [e.to_node]);
     }
-    const seen = new Set();
+    const seen = new Set<string>();
     const stack = [entryId];
     while (stack.length > 0) {
         const u = stack.pop();
-        if (seen.has(u)) continue;
+        if (u === undefined || seen.has(u)) continue;
         seen.add(u);
         const outs = next.get(u);
         if (!outs) continue;
@@ -70,29 +73,23 @@ function partitionReachable(nodeIds: any, directed: any, entryId: any) {
  * @param {Array<{ from_node: string, to_node: string }>} directedR — только u->v в R
  * @returns {{ order: string[] } | { cycle: true }}
  */
-function topologicalOrderOrCycle(nodeIdsR: any, directedR: any) {
+function topologicalOrderOrCycle(nodeIdsR: string[], directedR: LayoutEdge[]) {
     const idSet = new Set(nodeIdsR);
-    const preds = new Map();
     const indeg = new Map();
     for (const id of nodeIdsR) {
         indeg.set(id, 0);
-        preds.set(id, []);
     }
     for (const e of directedR) {
         if (!idSet.has(e.from_node) || !idSet.has(e.to_node)) continue;
         const degree = indeg.get(e.to_node);
         indeg.set(e.to_node, (degree === undefined ? 0 : degree) + 1);
-        preds.get(e.to_node).push(e.from_node);
     }
     const q = [];
     for (const id of nodeIdsR) {
         if (indeg.get(id) === 0) q.push(id);
     }
     const order = [];
-    let qi = 0;
-    while (qi < q.length) {
-        const u = q[qi];
-        qi += 1;
+    for (const u of q) {
         order.push(u);
         for (const e of directedR) {
             if (e.from_node !== u) continue;
@@ -114,7 +111,7 @@ function topologicalOrderOrCycle(nodeIdsR: any, directedR: any) {
  * @param {Map<string, string[]>} preds
  * @returns {Map<string, number>}
  */
-function assignLayersFromTopo(topoOrder: any, preds: any) {
+function assignLayersFromTopo(topoOrder: string[], preds: Map<string, string[]>) {
     const layer = new Map();
     for (const v of topoOrder) {
         const storedPreds = preds.get(v);
@@ -135,7 +132,7 @@ function assignLayersFromTopo(topoOrder: any, preds: any) {
  * @param {Record<string, unknown>} nodes
  * @returns {number}
  */
-function nodeHeightOrThrow(id: string, nodes: any) {
+function nodeHeightOrThrow(id: string, nodes: Record<string, unknown>) {
     const n = nodes[id];
     if (!isPlainObject(n)) {
         throw new Error(`flow-graph-auto-layout: node ${id} missing`);
@@ -147,7 +144,10 @@ function nodeHeightOrThrow(id: string, nodes: any) {
  * @param {unknown} branchData
  * @returns {typeof branchData}
  */
-export function applyAutoLayoutToBranchData(branchData: any) {
+export function applyAutoLayoutToBranchData<T extends Record<string, unknown>>(branchData: T): T & {
+    nodes: { [K in keyof T['nodes']]: T['nodes'][K] & { pos_x?: number; pos_y?: number } };
+};
+export function applyAutoLayoutToBranchData(branchData: Record<string, unknown>) {
     if (!canvasNeedsAutoLayout(branchData)) {
         return branchData;
     }
@@ -204,11 +204,11 @@ export function applyAutoLayoutToBranchData(branchData: any) {
         byLayer.get(l).push(id);
     }
     for (const [, arr] of byLayer) {
-        arr.sort((a: any, b: any) => (a < b ? -1 : a > b ? 1 : 0));
+        arr.sort((a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0));
     }
 
     const colW = FLOW_NODE_W + H_GAP;
-    const positions = new Map();
+    const positions = new Map<string, { x: number; y: number }>();
     for (let l = 0; l <= maxLayer; l += 1) {
         const col = byLayer.get(l);
         if (!col || col.length === 0) continue;

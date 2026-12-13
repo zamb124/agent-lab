@@ -34,6 +34,9 @@ function interruptOf(calls: Array<{ name: string; arguments?: Record<string, unk
     return {
         kind: 'client_tools',
         question: 'q',
+        phase: 'executing',
+        device: null,
+        deadlineAt: null,
         calls: calls.map((call, index) => ({
             tool_call_id: `tc-${index}`,
             name: call.name,
@@ -88,15 +91,16 @@ describe('flows editor client tools — живой редактор', () => {
 
     it('focus_node двигает viewBox живым reducer и выбирает ноду', async () => {
         const { el, getState } = await mountHelper();
-        const before = (getState() as any).flowsEditor.viewBox;
+        const before = getState().flowsEditor.viewBox;
         const handler = el._clientToolsHandler();
         const results = await handler.execute(interruptOf([{ name: 'flows_editor_focus_node', arguments: { node_id: 'n2' } }]));
         expect(results[0]!.outcome).to.equal('ok');
-        const slice = (getState() as any).flowsEditor;
+        const slice = getState().flowsEditor;
         expect(slice.selectedNodeId).to.equal('n2');
         expect(slice.viewBox.x).to.not.equal(before.x);
         // Центрирование: pos_x + NODE_W/2 - w/2 с сохранением zoom.
         expect(slice.viewBox.w).to.equal(before.w);
+        if (typeof before.w !== 'number') throw new Error('Expected numeric canvas width');
         expect(slice.viewBox.x).to.equal(1400 + 100 - before.w / 2);
     });
 
@@ -105,7 +109,7 @@ describe('flows editor client tools — живой редактор', () => {
         const handler = el._clientToolsHandler();
         const results = await handler.execute(interruptOf([{ name: 'flows_editor_highlight_dataflow', arguments: { node_id: 'n1' } }]));
         expect(results[0]!.outcome).to.equal('ok');
-        const slice = (getState() as any).flowsEditor;
+        const slice = getState().flowsEditor;
         expect(slice.multiSelection).to.deep.equal(['n1', 'n3', 'n2']);
         const output = JSON.parse(String(results[0]!.output));
         expect(output.upstream).to.deep.equal(['n3']);
@@ -114,11 +118,11 @@ describe('flows editor client tools — живой редактор', () => {
 
     it('missing node — error result без throw, slice не тронут', async () => {
         const { el, getState } = await mountHelper();
-        const before = (getState() as any).flowsEditor.selectedNodeId;
+        const before = getState().flowsEditor.selectedNodeId;
         const handler = el._clientToolsHandler();
         const results = await handler.execute(interruptOf([{ name: 'flows_editor_focus_node', arguments: { node_id: 'ghost' } }]));
         expect(results[0]!.outcome).to.equal('error');
         expect(String(results[0]!.output)).to.contain('ghost');
-        expect((getState() as any).flowsEditor.selectedNodeId).to.equal(before);
+        expect(getState().flowsEditor.selectedNodeId).to.equal(before);
     });
 });

@@ -239,7 +239,6 @@ export class FlowsCodeEditor extends PlatformElement {
     declare lineWrapping: boolean;
     declare completionContext: Record<string, unknown> | null;
     declare completionVariableKeys: string[];
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,

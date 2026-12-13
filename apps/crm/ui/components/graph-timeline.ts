@@ -235,6 +235,7 @@ export class CRMGraphTimeline extends PlatformElement {
                 ></div>
                 <input
                     class="slider start"
+                    aria-label=${this.t('graph.timeline_start')}
                     type="range"
                     min="0"
                     max="100"
@@ -244,6 +245,7 @@ export class CRMGraphTimeline extends PlatformElement {
                 />
                 <input
                     class="slider end"
+                    aria-label=${this.t('graph.timeline_end')}
                     type="range"
                     min="0"
                     max="100"

@@ -11,6 +11,17 @@ variants:
       title: "Здесь пока ничего нет"
       hint: "Создайте первый документ, и он появится в этом списке"
     scenarios: [render]
+  - id: compact
+    props:
+      compact: true
+      icon: "search"
+      title: "Ничего не найдено"
+    scenarios: [render]
+  - id: loading
+    props:
+      loading: true
+      title: "Загружаем список"
+    scenarios: [render]
 playwright:
   min_steps: 2
   min_screenshots: 1

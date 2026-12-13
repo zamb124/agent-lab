@@ -59,7 +59,7 @@ const NODE_FACTORIES = [
     executionLimitsOp,
 ];
 
-function bootstrapFactories(factories: any) {
+function bootstrapFactories(factories: Parameters<typeof collectFactories>[0]) {
     for (const factory of factories) {
         registerFactory(factory);
     }
@@ -90,7 +90,7 @@ function seedTranslations() {
     );
 }
 
-function ragResource(config: any) {
+function ragResource(config: Record<string, unknown>) {
     return {
         resource_id: 'r1',
         resource_type: 'rag',
@@ -99,7 +99,7 @@ function ragResource(config: any) {
     };
 }
 
-async function settleDocuments(el: any, items: any) {
+async function settleDocuments(el: TestEl, items: unknown[]) {
     const bus = flowsEditorBus();
     bus.dispatch(documentsResource.events.SUCCEEDED, {
         result: { items, total: items.length, limit: 100, offset: 0 },
@@ -250,7 +250,7 @@ describe('flows-rag-resource-editor on canvas', () => {
             bubbles: true,
             composed: true,
         }));
-        expect((getPlatformBus().getState() as Record<string, any>).flowsRagNodeTest.queryByNodeId.rag_node).to.equal('return window');
+        expect(getPlatformBus().getState()).to.have.nested.property('flowsRagNodeTest.queryByNodeId.rag_node', 'return window');
 
         const bus = flowsEditorBus();
         bus.dispatch('flows/rag_node_test/search_bind', { nodeId: 'rag_node' });
@@ -337,7 +337,7 @@ describe('flows-rag-resource-editor on canvas', () => {
             .find((field) => field.label === flowsEn.rag_resource_editor.field_default_top_k);
         expect(topK).to.not.equal(undefined);
         expect((topK as TestEl).value).to.equal(5);
-        const patches: any[] = [];
+        const patches: unknown[] = [];
         el.addEventListener('change', (event) => {
             if ((event as CustomEvent).detail && (event as CustomEvent).detail.resourceId === 'r1') {
                 patches.push((event as CustomEvent).detail);
@@ -440,7 +440,7 @@ describe('flows-resource-node-editor RAG on canvas', () => {
         `);
         await elementUpdated(el);
         const base = qs(shadow(el), 'flows-base-node-editor');
-        const toasts: any[] = [];
+        const toasts: unknown[] = [];
         const stop = getPlatformBus().subscribeType(CoreEvents.UI_TOAST_SHOW, (event) => {
             toasts.push(event.payload);
         });
@@ -454,7 +454,7 @@ describe('flows-resource-node-editor RAG on canvas', () => {
                 duration: null,
             },
         ]);
-        expect((getPlatformBus().getState() as Record<string, any>).flowsRagNodeTest.lastNodeId).to.equal(null);
-        expect((getPlatformBus().getState() as Record<string, any>).ragSearch.busy).to.equal(false);
+        expect(getPlatformBus().getState()).to.have.nested.property('flowsRagNodeTest.lastNodeId', null);
+        expect(getPlatformBus().getState()).to.have.nested.property('ragSearch.busy', false);
     });
 });

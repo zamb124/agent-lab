@@ -46,7 +46,6 @@ export class FlowsResourceNodeEditor extends PlatformElement {
     declare previewExecutionState: Record<string, unknown> | null;
     declare dataflowNode: Record<string, unknown> | null;
     declare embedded: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -202,8 +201,6 @@ export class FlowsResourceNodeEditor extends PlatformElement {
         const resources = { ...branchDataResources(data), [resourceId]: nextRef };
         const snapshot = { ...data, resources };
         this._editor.updateBranchData({ data: snapshot });
-        this._editor.setDirty({ dirty: true });
-        this._editor.pushHistory({ snapshot });
     }
 
     _scheduleBranchSave(resourceId: string, patch: Record<string, unknown>) {

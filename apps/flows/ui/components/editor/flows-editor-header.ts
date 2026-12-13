@@ -185,7 +185,6 @@ export class FlowsEditorHeader extends PlatformElement {
     declare _isMobile: boolean;
     declare _overflowOpen: boolean;
     declare _problemsOpen: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -626,6 +625,11 @@ export class FlowsEditorHeader extends PlatformElement {
                 })
                 : nothing}
             ${this._renderMenuButton({
+                label: this.t('sessions_modal.modal_title'),
+                icon: 'chat',
+                onClick: this._openSessions,
+            })}
+            ${this._renderMenuButton({
                 label: this.t('editor_header.menu_share'),
                 icon: 'share',
                 onClick: this._openPreviewShare,
@@ -831,6 +835,11 @@ export class FlowsEditorHeader extends PlatformElement {
                 <span class="employee-chip-label">${label}</span>
             </article>
         `;
+    }
+
+    _openSessions() {
+        this._closeOverflow();
+        this.openModal('flows.sessions', { flowId: this.flowId });
     }
 
     _openPreviewShare() {
@@ -1206,7 +1215,7 @@ export class FlowsEditorHeader extends PlatformElement {
                             .label=${this.t('editor_header.editor_help_label')}
                             .summary=${this.t('editor_header.editor_help_summary')}
                             .details=${this.t('editor_header.editor_help_details')}
-                            .docHref=${'/documentation/scenarios/flows/edit-llm-flow/'}
+                            .docHref=${'/documentation/scenarios/flows/agent-focus-vs-canvas/'}
                             .docLabel=${this.t('help_hints.open_scenario')}
                         ></platform-help-hint>
                         ${this._renderProblemsButton(issues)}

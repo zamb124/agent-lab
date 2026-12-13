@@ -4,11 +4,11 @@
 
 ## Назначение
 
-Компонент предоставляет единый платформенный интерфейс для модального окна search поля. Реализация строит интерфейс на `platform-field` и связанных дочерних элементах.
+Компонент предоставляет единый платформенный интерфейс для быстрого поиска в панели или диалоге. Реализация строит интерфейс на `platform-field` и связанных дочерних элементах.
 
 ## Когда использовать
 
-- Используйте `platform-modal-search-field` для модального окна search поля; это каноническая реализация данного интерфейса во всех SPA.
+- Используйте `platform-modal-search-field` для быстрого поиска в панели или диалоге; это каноническая реализация данного интерфейса во всех SPA.
 - Подключайте модуль `@platform/lib/components/platform-modal-search-field.js` и выбирайте один из вариантов `manifest.yaml`.
 
 ## Когда не использовать
@@ -19,8 +19,8 @@
 
 ## Публичный контракт
 
-- Публичные реактивные свойства: `value`, `placeholder`, `layout`.
-- DOM-события из реализации: `change`.
+- Публичные реактивные свойства: `value`, `placeholder`, `accessibleName`, `layout`.
+- DOM-события из реализации: `change` → `event.detail.value`.
 - Значимые элементы шаблона: `platform-field`, `platform-icon`.
 
 ## Варианты и состояния
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-modal-search-field/contract.spec.js
+npm run test:ui-components -- --files tests/ui/design-system/components/platform-modal-search-field/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-modal-search-field/playwright.spec.py -v
 ```

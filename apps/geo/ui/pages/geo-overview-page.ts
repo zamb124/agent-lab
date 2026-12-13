@@ -45,8 +45,8 @@ export class GeoOverviewPage extends PlatformPage {
                 gap: var(--space-4);
                 flex-wrap: wrap;
                 padding: var(--space-2) var(--space-4);
-                background: var(--glass-solid-medium, rgba(35, 35, 55, 0.85));
-                border: 1px solid var(--glass-border-subtle, rgba(255, 255, 255, 0.08));
+                background: var(--glass-solid-medium);
+                border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-md, 10px);
                 backdrop-filter: blur(12px);
                 -webkit-backdrop-filter: blur(12px);

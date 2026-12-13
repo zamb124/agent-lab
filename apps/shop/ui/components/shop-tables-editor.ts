@@ -6,6 +6,7 @@
  * Данные живут в ops `shop/tables_*`, владелец перезагружает список сам.
  */
 
+import { optionRow } from '../styles/shop-shared.styles.js';
 import { html, css } from 'lit';
 import type { PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -43,14 +44,7 @@ export class ShopTablesEditor extends PlatformElement {
         css`
             :host { display: flex; flex-direction: column; gap: var(--space-3); }
             .tables { display: flex; flex-direction: column; }
-            .table-row {
-                display: flex;
-                align-items: center;
-                gap: var(--space-3);
-                padding: var(--space-2) 0;
-                font-size: var(--text-sm);
-                color: var(--text-primary);
-            }
+            .table-row { ${optionRow} }
             .table-row + .table-row {
                 border-top: 1px solid color-mix(in srgb, var(--text-primary) 6%, transparent);
             }
@@ -70,7 +64,7 @@ export class ShopTablesEditor extends PlatformElement {
                 text-decoration: none;
             }
             .icon-btn:hover { color: var(--accent); }
-            .icon-btn.danger:hover { color: var(--danger); }
+            .icon-btn.danger:hover { color: var(--error); }
             .add-row { display: flex; gap: var(--space-3); align-items: center; }
             .add-row > platform-field { flex: 1; min-width: 0; }
             .hint { font-size: var(--text-xs); color: var(--text-tertiary); line-height: 1.5; }

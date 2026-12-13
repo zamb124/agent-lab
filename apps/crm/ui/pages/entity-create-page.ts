@@ -7,6 +7,7 @@
  * которое карточка эмитит в updated().
  */
 
+import { toolbarAction } from '../styles/crm-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
@@ -86,19 +87,7 @@ export class CRMEntityCreatePage extends PlatformPage {
                 width: 100%;
                 min-height: 0;
             }
-            .toolbar-pill {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                gap: 6px;
-                min-height: 40px;
-                padding: 0 18px;
-                border: none;
-                border-radius: 20px;
-                font-size: var(--text-sm);
-                font-weight: 600;
-                cursor: pointer;
-            }
+            .toolbar-pill { ${toolbarAction} }
             .toolbar-pill:disabled {
                 opacity: 0.5;
                 cursor: not-allowed;

@@ -2,6 +2,7 @@
  * FrontendSidebar — навигация консоли через events.
  */
 
+import { navigationHeading } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { sidebarStyles, sidebarNavItemStyles } from '@platform/lib/styles/shared/sidebar.styles.js';
@@ -20,29 +21,6 @@ export class FrontendSidebar extends PlatformElement {
         sidebarNavItemStyles,
         css`
             :host { display: block; height: 100%; }
-            .nav-item {
-                display: flex; align-items: center; gap: var(--space-3);
-                padding: var(--space-3) var(--space-4);
-                border-radius: var(--radius-xl);
-                cursor: pointer; background: transparent;
-                border: 1px solid transparent;
-                color: var(--text-secondary);
-                font-size: var(--text-sm); font-weight: var(--font-medium);
-                transition: var(--motion-transition-interactive);
-                margin-bottom: var(--space-2); width: 100%; text-align: left;
-            }
-            .nav-item:hover {
-                background: var(--glass-solid-medium);
-                border-color: var(--glass-border-subtle);
-                box-shadow: var(--glass-shadow-subtle);
-                color: var(--text-primary); transform: translateX(4px);
-            }
-            .nav-item.active {
-                background: var(--accent-subtle);
-                border-color: var(--accent); color: var(--accent);
-                font-weight: var(--font-semibold);
-                box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 15%, transparent);
-            }
             .nav-icon {
                 width: 32px; height: 32px;
                 display: flex; align-items: center; justify-content: center;
@@ -58,11 +36,7 @@ export class FrontendSidebar extends PlatformElement {
                 border-top: 1px solid var(--glass-border-subtle);
                 margin-top: var(--space-4);
             }
-            .section-title {
-                font-size: var(--text-xs); font-weight: var(--font-semibold);
-                text-transform: uppercase; letter-spacing: var(--tracking-wide);
-                color: var(--text-tertiary); margin-bottom: var(--space-3); padding: 0 var(--space-3);
-            }
+            .section-title { ${navigationHeading} }
             .service-link {
                 display: flex; align-items: center; gap: var(--space-3);
                 padding: var(--space-3) var(--space-4);

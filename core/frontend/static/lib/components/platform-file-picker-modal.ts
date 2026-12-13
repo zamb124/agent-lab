@@ -622,6 +622,7 @@ export class PlatformFilePickerModal extends PlatformModal {
                     <div class="toolbar">
                         <platform-field
                             type="string"
+                            mode="edit"
                             input-type="search"
                             .label=${this.t('file_picker.search_label')}
                             .placeholder=${this.t('file_picker.search_placeholder')}

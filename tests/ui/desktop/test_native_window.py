@@ -8,14 +8,15 @@
 from __future__ import annotations
 
 import asyncio
+from io import BytesIO
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from tests.ui.desktop.native import start_native_app
 from tests.ui.desktop.webdriver import WebDriver, WebDriverElement
 from tests.ui.harness import AppUI
-
 
 
 async def _wait_element(driver: WebDriver, selector: str, timeout: float = 30.0) -> WebDriverElement:
@@ -43,16 +44,25 @@ async def test_native_window_opens_and_shows_login(frontend_ui: AppUI, tmp_path:
     try:
         shell = await _wait_element(app.driver, "companion-shell")
         assert await shell.visible(), "companion-shell не виден в настоящем окне"
-        # Первый запуск без сессии: кнопка входа присутствует внутри shell.
-        html = await app.driver.execute(
-            "return document.querySelector('companion-shell')?.shadowRoot?.textContent ?? ''"
-        )
-        assert isinstance(html, str)
-        shot = await app.driver.screenshot()
-        assert len(shot) > 10_000, f"скриншот окна подозрительно мал: {len(shot)} байт"
-        _ = (tmp_path / "native-first-run.png").write_bytes(shot)
+        # WKWebView может вернуть однотонный PNG уже после появления shell в DOM.
+        async with asyncio.timeout(30):
+            while True:
+                ready = await app.driver.execute("""
+                    const root = document.querySelector('companion-shell')?.shadowRoot;
+                    const login = root?.querySelector('.center h1 ~ button.cta:enabled');
+                    return !!(login?.innerText.trim() && login.offsetWidth && login.offsetHeight
+                        && root.querySelector('.center img')?.naturalWidth && document.fonts.status === 'loaded');
+                """)
+                if ready is True:
+                    shot = await app.driver.screenshot()
+                    with Image.open(BytesIO(shot)) as frame:
+                        if frame.convert("RGB").getcolors(maxcolors=1) is None:
+                            _ = (tmp_path / "native-first-run.png").write_bytes(shot)
+                            break
+                await asyncio.sleep(0.25)
     finally:
         await app.close()
+
 
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -72,7 +82,7 @@ async def test_native_close_hides_to_tray_and_second_instance_forwards(frontend_
 
     app = await start_native_app(frontend_ui.origin, tmp_path)
     try:
-        shell = await app.driver.find("companion-shell")
+        shell = await _wait_element(app.driver, "companion-shell")
         assert await shell.visible(), "companion-shell не виден до закрытия"
 
         # Close-запрос — production-путь: CloseRequested handler прячет окно в трей.

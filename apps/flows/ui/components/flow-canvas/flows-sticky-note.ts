@@ -24,7 +24,7 @@ import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/fields/platform-field.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 
-const COLOR_ACCENT_VAR = Object.freeze({
+const COLOR_ACCENT_VAR: Readonly<Record<string, string>> = Object.freeze({
     warning_bg: 'var(--warning)',
     info_bg: 'var(--info)',
     success_bg: 'var(--success)',
@@ -50,7 +50,6 @@ export class FlowsStickyNote extends PlatformElement {
     declare collapsed: boolean;
     declare attachedNodeId: string;
     declare linkPending: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -134,10 +133,6 @@ export class FlowsStickyNote extends PlatformElement {
                 display: block;
                 flex: 1;
                 min-height: 0;
-                --field-pill-textarea-min-height: var(--sticky-editor-min-height);
-                --field-pill-textarea-resize: none;
-                --field-pill-input-size: var(--text-base);
-                --field-pill-input-weight: var(--font-normal);
             }
 
             .resize-handle {
@@ -180,8 +175,9 @@ export class FlowsStickyNote extends PlatformElement {
     override updated(changed: PropertyValues<this>): void {
         super.updated?.(changed);
         if (changed.has('colorToken')) {
-            const cv = (COLOR_ACCENT_VAR as any)[this.colorToken];
-            this.style.setProperty('--sticky-accent', typeof cv === 'string' && cv.length > 0 ? cv : COLOR_ACCENT_VAR.warning_bg);
+            const cv = COLOR_ACCENT_VAR[this.colorToken];
+            if (!cv) throw new Error('flows-sticky-note: unknown color token');
+            this.style.setProperty('--sticky-accent', cv);
         }
     }
 

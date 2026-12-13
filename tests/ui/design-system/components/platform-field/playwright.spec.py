@@ -24,35 +24,30 @@ async def test_platform_field_default_gallery(
     await ui_kit_page.load("platform-field", "default")
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
+    control = root.locator("input")
+    await control.fill("Linnex")
+    assert await control.input_value() == "Linnex"
+    assert await root.get_by_text("Name", exact=True).is_visible()
     await component_doc.step(
-        "Откройте вариант default",
+        "Введите название",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="Enter a name",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
+        details="При вводе подпись остаётся видимой над значением. Рамка показывает фокус.",
+        details_en="The label stays visible above the typed value. The outline indicates focus.",
     )
+    await ui_kit_page.load("platform-field", "error")
     await ui_kit_page.wait_rendered()
+    root = ui_kit_page.root_locator
+    assert await root.get_by_role("alert").inner_text() == "Check the address"
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Проверьте подсказку об ошибке",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Read the validation message",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
+        details="Под полем отображается причина ошибки. Сообщение доступно программе экранного доступа.",
+        details_en="The reason appears below the field and is available to screen readers.",
     )

@@ -7,7 +7,8 @@ import: "@platform/lib/components/fields/platform-field-string.js"
 variants:
   - id: default
     props:
-      label: "Название компании"
+      mode: edit
+      aria-label: "Название компании"
       value: "ООО «Ромашка»"
     scenarios: [render]
 playwright:

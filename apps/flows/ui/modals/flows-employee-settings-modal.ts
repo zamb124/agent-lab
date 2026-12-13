@@ -55,7 +55,6 @@ export class FlowsEmployeeSettingsModal extends PlatformFormModal {
     declare _curatorUserIds: string[];
     declare _membersFilter: string;
     declare _hydrated: boolean;
-;
 
     static override styles: CSSResultGroup = [
         ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),
@@ -411,7 +410,7 @@ export class FlowsEmployeeSettingsModal extends PlatformFormModal {
                     <span class="toggle-title">${this.t('employee_settings_modal.enable')}</span>
                     <span class="toggle-hint">${this.t('employee_settings_modal.enable_hint')}</span>
                 </div>
-                <platform-switch
+                <platform-switch aria-label=${this.t('employee_settings_modal.enable')}
                     .checked=${this._enabled}
                     @change=${(e: CustomEvent) => {
                         if (!e.detail || typeof e.detail.value !== 'boolean') {

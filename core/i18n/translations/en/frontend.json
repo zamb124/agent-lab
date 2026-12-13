@@ -1290,6 +1290,7 @@
     "toast_deleted": "Widget deleted"
   },
   "embed_create_modal": {
+    "primary_color": "Primary color",
     "err_name": "Enter widget name",
     "err_flow": "Select a flow",
     "err_flow_invalid": "Select a valid flow",

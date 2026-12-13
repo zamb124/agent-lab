@@ -14,20 +14,18 @@ On the Flows home, the agent catalog is on the left. Here you can not only searc
 
 ## Step 2. Choose an agent template
 
-The creation wizard opens. Pick the plain agent template — it already contains an answer node, so the agent can reply to customers immediately.
+Select Chat assistant. In the editor you can specify how to answer customers and which tools the assistant can use.
 
 ![Choose an agent template](create-first-agent--02-create-wizard-templates.png)
 
 ## Step 3. Fill in name and description
 
-Enter an identifier, the name Green Garden Assistant, and a short description. The identifier is for the system, while the name and description are what colleagues see in the catalog.
+Name the agent Green Garden Assistant and describe what it does. An ID is generated automatically. Use Customize ID to change it.
 
 ![Fill in name and description](create-first-agent--03-create-wizard-fields.png)
 
 ## Step 4. Check the new agent in the editor
 
-**Result demonstration.** After creation you land in the editor: a single-LLM template usually opens Studio (prompt, model, Skills and tools on one screen). Switching to the canvas graph is covered in the two editor modes guide.
-
-**Summary.** You can create an agent from a template and recognize which editor opened.
+Check the agent name. In Studio, write the response instructions and select a model. If the graph opens, select the single response block. For a first test, ask the agent what the store sells.
 
 ![Check the new agent in the editor](create-first-agent--04-new-agent-in-editor.png)

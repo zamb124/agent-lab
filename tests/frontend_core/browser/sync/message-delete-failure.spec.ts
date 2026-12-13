@@ -142,7 +142,9 @@ describe('sync message delete failure', () => {
         const bubble = stage.querySelector('sync-message-bubble');
         if (bar === null || bubble === null) throw new Error('delete stage required');
         seedSyncTranslations();
-        const remove = q(shadow(bar), 'button.danger');
+        const action = q(shadow(bar), 'platform-button[variant="ghost-danger"]');
+        if (action === null) throw new Error('delete action required');
+        const remove = q(shadow(action), 'button');
         if (remove === null) throw new Error('delete button required');
         remove.click();
         const bubbleRoot = shadow(bubble);

@@ -7,6 +7,7 @@
  * ``block-action {blockId, action}``, ``image-upload {blockId, property, file}`` — файл иконки; хост грузит и пишет URL.
  */
 
+import { renderFileInput } from '@platform/lib/components/file-input.js';
 import { css, html, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -68,7 +69,6 @@ export class FlowsInterfacePropertiesPanel extends PlatformElement {
     declare statePaths: readonly StatePathEntry[];
     declare sampleState: Record<string, unknown>;
     declare problems: readonly DocumentProblem[];
-;
 
     static override styles: CSSResultGroup = [PlatformElement.styles, css`
         :host { display: block; min-height: 0; overflow: auto; padding: 12px; }
@@ -91,7 +91,6 @@ export class FlowsInterfacePropertiesPanel extends PlatformElement {
         }
         .actions platform-button {
             display: flex; width: 100%; min-width: 0; max-width: 100%; overflow: hidden;
-            --btn-padding: 6px 8px; --btn-font-size: 12px;
         }
         .empty { padding: 32px 8px; text-align: center; color: var(--text-tertiary); font-size: 12.5px; }
         .html-open {
@@ -128,7 +127,6 @@ export class FlowsInterfacePropertiesPanel extends PlatformElement {
         .image-preview:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
         .image-preview img { width: 100%; height: 100%; object-fit: contain; }
         .image-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-        .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; }
         .align-field { display: grid; gap: 6px; }
         .align-label { font-size: 12px; font-weight: 550; color: var(--text-secondary); }
         .align-picker {
@@ -445,7 +443,7 @@ export class FlowsInterfacePropertiesPanel extends PlatformElement {
                 const current = settings[name];
                 const set = (next: unknown) => this._change('settings', { ...settings, [name]: next });
                 const options = propertySchema.enum;
-                if (propertySchema.type === 'boolean') return html`<platform-field mode="edit" type="boolean" pill-embed .label=${label} .value=${current} @change=${(event: CustomEvent) => set(event.detail.value)}></platform-field>`;
+                if (propertySchema.type === 'boolean') return html`<platform-field mode="edit" type="boolean" data-setting=${name} pill-embed .label=${label} .value=${current} @change=${(event: CustomEvent) => set(event.detail.value)}></platform-field>`;
                 if (Array.isArray(options)) return html`<platform-field mode="edit" type="enum" pill-embed .label=${label} .value=${current} .config=${{ values: options.map((option) => ({ value: option, label: this.t(`interface_editor.enum_${String(option)}`) })) }} @change=${(event: CustomEvent) => set(event.detail.value)}></platform-field>`;
                 if (propertySchema.type === 'array') return html`<platform-field mode="edit" type="array" pill-embed .label=${label} .value=${current} .config=${{ preserve_case: true }} @change=${(event: CustomEvent) => set(event.detail.value)}></platform-field>`;
                 return html`<platform-variable-input syntax="brace" .label=${label} .value=${current} .statePreview=${this._statePreview()} .statePaths=${this._pathSuggestions()} @change=${(event: CustomEvent) => set(event.detail.value)}></platform-variable-input>`;
@@ -454,7 +452,7 @@ export class FlowsInterfacePropertiesPanel extends PlatformElement {
     }
 
     _pickImage() {
-        const input = this.renderRoot.querySelector('[data-image-input]');
+        const input = this.renderRoot.querySelector('[data-role="image-input"]');
         if (input instanceof HTMLInputElement) input.click();
     }
 
@@ -490,7 +488,11 @@ export class FlowsInterfacePropertiesPanel extends PlatformElement {
                     ${url !== '' ? html`<img src=${platformFileImageVariantUrl(url, 'sm!sq')} alt="">` : html`<platform-icon name="image" size="22"></platform-icon>`}
                 </article>
                 <div class="image-actions">
-                    <input type="file" accept="image/*" class="visually-hidden" data-image-input @change=${(event: KeyboardEvent) => this._onImageFile(name, event)}>
+                    ${renderFileInput({
+                        accept: 'image/*',
+                        dataRole: 'image-input',
+                        onChange: (event: Event) => this._onImageFile(name, event),
+                    })}
                     <platform-button secondary density="compact" @click=${() => this._pickImage()}>
                         <platform-icon name="image" size="13"></platform-icon>${this.t('interface_editor.image_upload')}
                     </platform-button>

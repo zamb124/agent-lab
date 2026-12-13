@@ -35,7 +35,6 @@ export class FlowsBaseResourceEditor extends PlatformElement {
     declare resource: Record<string, unknown> | null;
     declare resourceType: string;
     declare compactHeader: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -89,7 +88,7 @@ export class FlowsBaseResourceEditor extends PlatformElement {
         this.compactHeader = false;
     }
 
-    _emitPatch(patch: any) {
+    _emitPatch(patch: Record<string, unknown>) {
         this.emit('change', { resourceId: this.resourceId, patch });
     }
 

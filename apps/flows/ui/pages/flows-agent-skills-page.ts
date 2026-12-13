@@ -2,8 +2,11 @@
  * Skill Library — master-detail catalog for Agent Skills.
  */
 
+import { masterDetailStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
+import { renderLoadError } from '@platform/lib/components/platform-empty-state.js';
+import { mapAgentSkillItem } from '../_helpers/agent-skill-map.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-breadcrumbs.js';
@@ -32,14 +35,16 @@ export class FlowsAgentSkillsPage extends PlatformPage {
         _selectedId: { state: true },
         _query: { state: true },
         _selectedSkill: { state: true },
+        _itemError: { state: true },
     }
     declare _selectedId: string;
     declare _query: string;
-    declare _selectedSkill: any;
-;
+    declare _itemError: boolean;
+    declare _selectedSkill: ReturnType<typeof mapAgentSkillItem> | null;
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
+        masterDetailStyles,
         css`
             :host {
                 display: flex;
@@ -48,25 +53,6 @@ export class FlowsAgentSkillsPage extends PlatformPage {
                 height: 100%;
                 min-height: 0;
                 box-sizing: border-box;
-            }
-            .workspace {
-                display: grid;
-                grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
-                gap: var(--space-4);
-                flex: 1;
-                min-height: 0;
-            }
-            .rail,
-            .pane {
-                min-height: 0;
-                height: 100%;
-                overflow: hidden;
-                display: flex;
-                flex-direction: column;
-            }
-            .pane {
-                overflow: auto;
-                padding-right: 2px;
             }
             .pane-empty {
                 display: flex;
@@ -80,12 +66,6 @@ export class FlowsAgentSkillsPage extends PlatformPage {
                 flex-wrap: wrap;
                 gap: var(--space-2);
             }
-            @media (max-width: 900px) {
-                .workspace {
-                    grid-template-columns: 1fr;
-                    grid-template-rows: minmax(220px, 40%) minmax(0, 1fr);
-                }
-            }
             @media (max-width: 767px) {
                 .breadcrumbs-wrap {
                     padding: 0
@@ -93,7 +73,7 @@ export class FlowsAgentSkillsPage extends PlatformPage {
                         0
                         var(--platform-mobile-sticky-header-padding-left);
                 }
-                .pane {
+                .detail {
                     padding-bottom: var(--app-content-bottom-padding-mobile);
                 }
             }
@@ -106,6 +86,7 @@ export class FlowsAgentSkillsPage extends PlatformPage {
         super();
         this._selectedId = '';
         this._query = '';
+        this._itemError = false;
         this._selectedSkill = null;
         this._skills = this.useResource('flows/agent_skills', { autoload: false });
         this._ensureSeed = this.useOp('flows/agent_skills_ensure_seed');
@@ -114,14 +95,6 @@ export class FlowsAgentSkillsPage extends PlatformPage {
     override connectedCallback(): void {
         super.connectedCallback();
         void this._ensureCatalog();
-        this.useEvent('flows/agent_skills/created', (event: PlatformEvent) => {
-            const payload = eventPayload(event);
-            const item = payload !== null && isPlainObject(payload.item) ? payload.item : null;
-            const skillId = item === null ? undefined : item.agent_skill_id;
-            if (typeof skillId === 'string') {
-                this._selectSkill(skillId);
-            }
-        });
         this.useEvent('flows/agent_skills/removed', (event: PlatformEvent) => {
             const payload = eventPayload(event);
             const id = payload === null ? undefined : payload.agent_skill_id;
@@ -134,22 +107,26 @@ export class FlowsAgentSkillsPage extends PlatformPage {
 
     async _ensureCatalog() {
         await this._ensureSeed.run({});
-        await this._skills.load({ limit: 200, offset: 0 });
+        if (!this._ensureSeed.error) this._skills.load();
     }
 
-    async _selectSkill(agentSkillId: any) {
-        const id = asString(agentSkillId);
+    async _selectSkill(id: string) {
+        if (!id) throw new Error('skills: selection requires an id');
         this._selectedId = id;
-        if (id.length === 0) {
-            this._selectedSkill = null;
+        this._selectedSkill = null;
+        this._itemError = false;
+        const cached = this._skills.items.find(item => item.agent_skill_id === id);
+        if (cached) {
+            this._selectedSkill = mapAgentSkillItem(cached);
             return;
         }
-        const fromList = asArray(this._skills.items).find((item) => isPlainObject(item) && item.agent_skill_id === id);
-        if (fromList) {
-            this._selectedSkill = fromList;
+        try {
+            const loaded = await this._skills.fetchItem(id);
+            if (id === this._selectedId) this._selectedSkill = mapAgentSkillItem(loaded);
+        } catch (error) {
+            if (!(error instanceof Error)) throw error;
+            if (id === this._selectedId) this._itemError = true;
         }
-        const loaded = await this._skills.fetchItem(id);
-        this._selectedSkill = loaded;
     }
 
     _onListSelect(e: Event) {
@@ -168,9 +145,9 @@ export class FlowsAgentSkillsPage extends PlatformPage {
 
     _openCreate() {
         this.openModal('flows.agent_skill_create', {
-            onCreated: (item: any) => {
+            onCreated: (item: ReturnType<typeof mapAgentSkillItem>) => {
                 if (item && typeof item.agent_skill_id === 'string') {
-                    void this._selectSkill(item.agent_skill_id);
+                    this._onSavedItem(item);
                 }
             },
         });
@@ -178,10 +155,10 @@ export class FlowsAgentSkillsPage extends PlatformPage {
 
     _openImport() {
         this.openModal('flows.agent_skill_import', {
-            onImported: (item: any) => {
+            onImported: (item: ReturnType<typeof mapAgentSkillItem>) => {
                 if (item && typeof item.agent_skill_id === 'string') {
-                    void this._skills.load({ limit: 200, offset: 0 });
-                    void this._selectSkill(item.agent_skill_id);
+                    this._skills.load();
+                    this._onSavedItem(item);
                 }
             },
         });
@@ -203,17 +180,22 @@ export class FlowsAgentSkillsPage extends PlatformPage {
         }
     }
 
+    _onSavedItem(item: ReturnType<typeof mapAgentSkillItem>) {
+        this._selectedSkill = item;
+        this._selectedId = item.agent_skill_id;
+        this._itemError = false;
+    }
+
     _onSaved(e: Event) {
         const detail = eventDetail(e);
         const item = detail !== null && isPlainObject(detail.item) ? detail.item : null;
         const skillId = item === null ? undefined : item.agent_skill_id;
         if (typeof skillId === 'string') {
-            this._selectedSkill = item;
-            this._selectedId = skillId;
+            this._onSavedItem(mapAgentSkillItem(item));
         }
     }
 
-    _onDeleted() {
+    _clearSelection() {
         this._selectedId = '';
         this._selectedSkill = null;
     }
@@ -224,8 +206,8 @@ export class FlowsAgentSkillsPage extends PlatformPage {
         const skill = detail !== null && isPlainObject(detail.skill) ? detail.skill : null;
         if (typeof toId === 'string' && toId.length > 0) {
             if (skill && typeof skill === 'object') {
-                this._selectedSkill = skill;
-                this._selectedId = toId;
+                this._onSavedItem(mapAgentSkillItem(skill));
+                return;
             }
             void this._selectSkill(toId);
         }
@@ -248,29 +230,38 @@ export class FlowsAgentSkillsPage extends PlatformPage {
                     </platform-button>
                 </div>
             </page-header>
-            <div class="workspace">
-                <div class="rail">
-                    <flows-agent-skills-list
+            <div class="master-detail" data-selected=${String(hasSelection)}>
+                <div class="master">
+                    ${this._ensureSeed.error || (this._skills.error && !this._itemError) ? html`
+                        ${renderLoadError(this.t('agent_skills.load_error'), this.t('flows_sidebar.retry'), this._ensureCatalog)}` : nothing}
+                    ${(this._ensureSeed.error || this._skills.error) && !items.length ? nothing : html`<flows-agent-skills-list
                         .items=${items}
                         .selectedId=${this._selectedId}
                         .query=${this._query}
                         ?loading=${this._skills.loading || this._ensureSeed.busy}
                         @skills-select=${this._onListSelect}
                         @skills-query=${this._onQuery}
-                    ></flows-agent-skills-list>
+                    ></flows-agent-skills-list>`}
                 </div>
-                <div class="pane">
+                <div class="detail">
+                    <platform-button class="detail-back" variant="ghost" density="compact" @click=${this._clearSelection}>
+                        <platform-icon name="chevron-left" size="16"></platform-icon>${this.t('agent_skills.back_to_list')}
+                    </platform-button>
+                    ${hasSelection && !this._selectedSkill ? html`
+                        <platform-empty-state ?loading=${!this._itemError} title=${this._itemError ? this.t('agent_skills.item_error') : ''}>
+                            ${this._itemError ? html`<platform-button variant="secondary" @click=${() => this._selectSkill(this._selectedId)}>${this.t('flows_sidebar.retry')}</platform-button>` : nothing}
+                        </platform-empty-state>` : nothing}
                     ${hasSelection && this._selectedSkill
                         ? html`
                             <flows-agent-skill-editor
                                 .skill=${this._selectedSkill}
                                 .catalogItems=${items}
                                 @skills-saved=${this._onSaved}
-                                @skills-deleted=${this._onDeleted}
+                                @skills-deleted=${this._clearSelection}
                                 @skills-duplicated=${this._onDuplicated}
                             ></flows-agent-skill-editor>
                         `
-                        : html`
+                        : hasSelection ? nothing : html`
                             <div class="pane-empty">
                                 <flows-agent-skills-how-it-works
                                     show-actions

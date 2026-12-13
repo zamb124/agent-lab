@@ -26,7 +26,6 @@ export class FlowsCodeModal extends PlatformModal {
     declare code: string;
     declare language: string;
     declare readonly: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,

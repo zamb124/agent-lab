@@ -18,12 +18,12 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_e2e_ensure_platform_skills_seed,
     flows_e2e_expect_agent_plan_block,
     flows_e2e_open_studio_skills_tools,
-    flows_e2e_switch_editor_layout,
+    flows_expect_agent_editor,
+    flows_fill_identity,
     flows_llm_add_named_tool_from_library,
     flows_open_chat_page,
     flows_publish_editor,
     flows_seed_mock_llm,
-    flows_set_platform_field,
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -58,13 +58,12 @@ async def _create_agent_wizard_steps(
     preset = modal.locator("platform-picker-card[value='react']").first
     await expect(preset).to_be_visible(timeout=15_000)
     await preset.click()
-    fields = modal.locator("platform-field")
-    await expect(fields.first).to_be_visible(timeout=15_000)
-    await flows_set_platform_field(fields.nth(0), flow_id)
-    if await fields.count() > 1:
-        await flows_set_platform_field(fields.nth(1), GREEN_GARDEN_AGENT_NAME)
-    if await fields.count() > 2:
-        await flows_set_platform_field(fields.nth(2), "Помощник интернет-магазина садовых товаров")
+    await flows_fill_identity(
+        modal,
+        name=GREEN_GARDEN_AGENT_NAME,
+        description="Помощник интернет-магазина садовых товаров",
+        identifier=flow_id,
+    )
     await scenario.step(
         "Создайте агента из шаблона",
         page,
@@ -83,14 +82,7 @@ async def _create_agent_wizard_steps(
         focus=None,
     )
     await flows_click_platform_button(modal, "Создать", "Create", "Готово", "Done")
-    studio_sections = page.get_by_role("group", name=re.compile(r"Agent editor sections", re.I))
-    canvas = page.locator("flows-flow-canvas").first
-    try:
-        await expect(studio_sections.first).to_be_visible(timeout=15_000)
-    except AssertionError:
-        await expect(canvas.locator("svg.canvas-host")).to_be_visible(timeout=30_000)
-        await flows_e2e_switch_editor_layout(page, "agent")
-        await expect(studio_sections.first).to_be_visible(timeout=30_000)
+    await flows_expect_agent_editor(page, require_studio=True)
 
 
 @pytest.mark.scenario(

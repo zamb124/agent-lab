@@ -67,7 +67,7 @@ Flows (`apps/flows`, порт 8001, база `platform_agents`) — владел
 
 ### Триггеры
 
-1. Типы — `telegram`, `webhook`, `email`, `platform_event` (с handler) и `cron` (контракт без runtime, `apps/flows/docs/triggers_runtime_matrix.md`).
+1. Типы — `telegram`, `webhook`, `email`, `platform_event` и `cron` (`CronTriggerHandler` через platform scheduler, `apps/flows/docs/triggers_runtime_matrix.md`).
 2. `output_mapping`: слева только `content` и `context.*` (`variables.*` запрещены), справа — путь в payload; `branch_id` триггера — ключ `FlowConfig.branches`. Канал `output_actions` — только из `TRIGGER_OUTPUT_CHANNELS[type]` (`apps/flows/src/models/trigger_config.py`), иначе `ValueError`; UI-зеркало — `outputChannelTypesForTrigger` (`flows-trigger-editor-modal.ts`).
 3. Webhook — `/flows/api/v1/triggers/{telegram|webhook}/{flow_id}/{trigger_id}`, всегда async (HTTP 202 `{status, task_id, context_id, session_id}`); URL строит `resolve_flows_webhook_public_base_url_from_context` по `Host`; смена apex — `POST .../triggers/{trigger_id}/reregister`.
 4. `platform_event` — consumer group `flows` (`PlatformEventConsumerService` во `flows_worker`) → `dispatch_platform_event_triggers`; identity — `meta.actor_user_id` или владелец flow из OpenFGA; `task_id`/`context_id` = `uuid5(event_id + trigger_id)`; синтетический `user_id` с `:` запрещён → `events.mdc`.
@@ -94,7 +94,7 @@ Flows (`apps/flows`, порт 8001, база `platform_agents`) — владел
 ## Контракты
 
 - Команды — `FLOWS_OPERATIONS` (`apps/flows/realtime/`); транспорт → `architecture.mdc`. UI-фабрики flows — `transport: 'ws'`, HTTP — только пункты `COMMAND_WS_HTTP_ALLOWLIST` (OAuth redirect, snapshot DataTable, ui-only editor, A2A console, LSP bootstrap).
-- Своим протоколом остаются: A2A/SSE и `GET .../interface` (→ `a2a.mdc`, `flow_ui.mdc`), inbound Telegram/webhook, `POST /tasks/submit`, `POST /flow-ui/shares/exchange/{grant_id}`, LSP (→ `eval.mdc`).
+- Своим протоколом остаются: A2A/SSE и `GET .../interface` (→ `a2a.mdc`, `flow_ui.mdc`), inbound Telegram/webhook, `POST /flow-ui/shares/exchange/{grant_id}`, LSP (→ `eval.mdc`).
 - Push: `flows/flow/updated`, `flows/flow/deleted`, `flows/branch/created|updated|deleted`.
 - Публичный `POST /company/init` отклоняет `company_id=system`; `company_id` тела совпадает с активной компанией; internal-вызов bootstrap разрешает `system`.
 
@@ -102,9 +102,10 @@ Flows (`apps/flows`, порт 8001, база `platform_agents`) — владел
 
 1. Канон UI → `frontend.mdc`, `ui_factories.mdc`, `ui_components.mdc`; стили flows — токены `--flows-*` в `tokens.css`, hex/rgba и raw `<button>` запрещены.
 2. Run-визуализация графа читает только slice `flows/editor`; `<platform-flow-ui profile="editor_test">` в `flows-execution-panel.ts` — реле кадров A2A; полноэкранный `<platform-flow-ui>` вместо канвы запрещён.
-3. Lara в редакторе — `<platform-flow-ui>` для `flow_id=lara`; в `metadata.variables` передаются только id и скаляры (`flow_id`, `node_id`, `node_type`, `editor_dirty`, …), тела нод Lara читает tools (`flows_get_node`, `flows_read_context`); патч ноды — `flows_patch_node` confirm-first.
+3. На четырёх полноэкранных маршрутах `FLOW_CHAT_ROUTES` чат занимает весь экран. `FlowsApp.shouldRenderPlatformAssistant` скрывает плавающий drawer Lara, чтобы кнопки отправки и остановки оставались доступны. Lara в редакторе — `<platform-flow-ui>` для `flow_id=lara`; в `metadata.variables` передаются только id и скаляры (`flow_id`, `node_id`, `node_type`, `editor_dirty`, …), тела нод Lara читает tools (`flows_get_node`, `flows_read_context`); патч ноды — `flows_patch_node` confirm-first.
 4. HITL в редакторе — очереди из `worktracker/work_queues`; подстановка в полях — только `@state:`/`@var:`.
 5. Dataflow inspect (`POST /flows/dataflow/inspect`): chips канвы downstream-ноды — только `input_mapping` + `required_inputs` + `reads`; дамп всего `incoming_state` запрещён.
+6. Каталог `flows/flows` загружает один раз оболочка `flows-app` после выбора компании. Список, поиск и главная используют `visibleFlows` и `catalogStatus`. Пустой список подтверждает только успешный ответ. Сбой обновления сохраняет карточки и даёт повторить запрос.
 
 ## Исключения
 

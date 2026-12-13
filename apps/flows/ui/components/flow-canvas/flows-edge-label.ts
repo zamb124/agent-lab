@@ -10,6 +10,7 @@
  *   - `{type: 'code', language, code}`.
  */
 
+import { isPlainObject } from '../../_helpers/flows-resolvers.js';
 import { svg, nothing } from 'lit';
 import { flowCodeLanguageShortLabel } from '../../_helpers/flows-code-languages.js';
 
@@ -25,9 +26,9 @@ function quoteValue(value: unknown) {
     return `'${str}'`;
 }
 
-export function formatEdgeCondition(condition: any) {
+export function formatEdgeCondition(condition: unknown) {
     if (condition === null || condition === undefined) return '';
-    if (typeof condition !== 'object') return '';
+    if (!isPlainObject(condition)) return '';
     const type = condition.type;
     if (type === 'simple') {
         const variable = typeof condition.variable === 'string' ? condition.variable : '';
@@ -43,7 +44,7 @@ export function formatEdgeCondition(condition: any) {
     return '';
 }
 
-export function renderEdgeLabel({ edgeId, x, y, condition, onOpen }: any) {
+export function renderEdgeLabel({ edgeId, x, y, condition, onOpen }: { edgeId: number; x: number; y: number; condition: unknown; onOpen: () => void }) {
     const fromCond = formatEdgeCondition(condition);
     const isPlaceholder = fromCond.length === 0;
     const text = isPlaceholder ? '\u2014' : fromCond;

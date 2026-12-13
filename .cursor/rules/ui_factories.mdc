@@ -102,7 +102,7 @@ alwaysApply: false
 |---|---|
 | Reducer | первый `…/create_requested` → `createInFlight = true`, `createLockEventId = event.id`; дубль lock не меняет; `CREATED` и `create_failed` сбрасывают |
 | Effect | `createLockEventId` задан и ≠ `event.id` — выход без запроса |
-| Controller | `create()` при `createInFlight` возвращает `undefined` без dispatch |
+| Controller | `create()` при `createInFlight` возвращает `undefined` без dispatch. Если действие зависит от подтверждения, `createAndWait()` сопоставляет ответ по `causation_id` и возвращает id созданной записи либо `null` при отказе или повторном нажатии |
 
 - Кнопку «создать» блокирует `createInFlight`; `loading` — только list. Серверная идемпотентность — отдельный слой и UI-lock не заменяет.
 

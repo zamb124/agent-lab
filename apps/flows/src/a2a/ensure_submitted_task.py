@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from a2a.types import Message, Part, Role, Task, TaskState, TaskStatus
+from a2a.types import Message
 
+from apps.flows.src.a2a.ingress_message import resolve_ingress_input_message, submitted_task
 from apps.flows.src.models.a2a_projection import A2ATaskProjection
 from apps.flows.src.state import ExecutionState
-from core.a2a import set_task_status_state
 
 
 async def ensure_submitted_a2a_task(
@@ -21,6 +21,10 @@ async def ensure_submitted_a2a_task(
     Channel ingress and direct ``Flow.run`` / ``LlmNodeRunner`` paths both emit
     durable stream events. Append requires the Task row; prefer
     ``Emitter.create_ensured`` so ensure and emitter construction stay one contract.
+
+    ``Task.history`` — только сообщения этого Task: на момент создания это одно
+    ingress user-сообщение хода verbatim. Переписка контекста в новый Task не
+    копируется — это склейка Tasks по ``created_at ASC``.
     """
     owner_user_id = state.initiator_user_id or state.user_id
     if await A2ATaskProjection.any_task_id_matches_scope(
@@ -33,45 +37,10 @@ async def ensure_submitted_a2a_task(
     ):
         return
 
-    if input_message is None:
-        text = content if content is not None else state.content
-        resolved = Message(
-            message_id=f"input:{state.task_id}",
-            role=Role.ROLE_USER,
-            parts=[Part(text=text)],
-        )
-    else:
-        resolved = Message()
-        resolved.CopyFrom(input_message)
-        if resolved.message_id.strip() == "":
-            resolved.message_id = f"input:{state.task_id}"
-    resolved.task_id = state.task_id
-    resolved.context_id = state.context_id
-
-    history: list[Message] = []
-    history_ids: set[str] = set()
-    for message in state.messages:
-        if message.message_id in history_ids:
-            continue
-        history.append(message)
-        history_ids.add(message.message_id)
-    if resolved.message_id not in history_ids:
-        history.append(resolved)
-
-    submitted_status = TaskStatus(
-        message=Message(
-            message_id=f"status:{state.task_id}:submitted",
-            role=Role.ROLE_AGENT,
-            parts=[Part(text="Task submitted")],
-        )
-    )
-    set_task_status_state(submitted_status, TaskState.TASK_STATE_SUBMITTED)
-    task = Task(
-        id=state.task_id,
-        context_id=state.context_id,
-        status=submitted_status,
-        history=history,
-    )
+    raw_text = content if content is not None else state.content
+    text = raw_text if isinstance(raw_text, str) else ""
+    resolved = resolve_ingress_input_message(input_message, text, state.task_id)
+    task = submitted_task(state.task_id, state.context_id, resolved)
     _ = await A2ATaskProjection.ensure_task(
         company_id=company_id,
         session_id=state.session_id,
@@ -80,7 +49,7 @@ async def ensure_submitted_a2a_task(
         task=task,
         execution_branch_id=state.durable_execution_branch_id,
         flow_config_version=state.flow_config_version,
-        input_message_id=resolved.message_id,
+        input_message_id=resolved.message_id if resolved is not None else None,
     )
 
 

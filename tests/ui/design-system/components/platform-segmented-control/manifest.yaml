@@ -7,7 +7,7 @@ import: "@platform/lib/components/platform-segmented-control.js"
 variants:
   - id: default
     props:
-      value: "Пример значения"
+      value: "second"
       items:
       - id: "1"
         label: "Заявки"
@@ -24,9 +24,7 @@ variants:
         title: "Клиенты"
         value: "third"
         icon: "user"
-      density: "Пример текста"
-      orientation: "Пример текста"
-      aria-label: "Основные документы"
+      aria-label: "Раздел"
     scenarios: [render]
 playwright:
   min_steps: 2

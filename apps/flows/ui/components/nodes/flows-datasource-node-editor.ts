@@ -4,6 +4,7 @@
  * Play ноды — flows/code_execute. Здесь Test connection и схема таблиц.
  */
 
+import { createCard } from '../../styles/flows-shared.styles.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -180,7 +181,6 @@ export class FlowsDatasourceNodeEditor extends PlatformElement {
     declare _testError: string | null;
     declare _schemaTables: SchemaTable[] | null;
     declare _schemaError: string | null;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -193,16 +193,7 @@ export class FlowsDatasourceNodeEditor extends PlatformElement {
                 gap: var(--space-2);
                 margin-bottom: var(--space-3);
             }
-            .create-card {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-3);
-                padding: var(--space-3);
-                border-radius: var(--radius-md);
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--glass-tint-subtle);
-                margin-bottom: var(--space-3);
-            }
+            .create-card { ${createCard} }
             .create-grid {
                 display: grid;
                 gap: var(--space-3);

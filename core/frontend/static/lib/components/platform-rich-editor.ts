@@ -1377,6 +1377,7 @@ export class PlatformRichEditor extends PlatformElement {
                     ? html`
                         <div class="pm-link-editor" data-editor-link-form>
                             <platform-field
+                                mode="edit"
                                 input-type="url"
                                 label=${this.t('editor.link.href')}
                                 .value=${this._linkHref}

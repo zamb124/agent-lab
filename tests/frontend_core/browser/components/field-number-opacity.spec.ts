@@ -1,5 +1,5 @@
 /**
- * Числовое поле: выключенная пилюля на общей непрозрачности,
+ * Числовое поле: отключённое поле с отдельным цветом,
  * стрелки без второго слоя, шаг, пустое значение, ноль и ошибка.
  */
 
@@ -99,10 +99,10 @@ describe('field number disabled opacity', function () {
         fixtureCleanup();
     });
 
-    it('выключенная пилюля берёт общую непрозрачность один раз', async () => {
+    it('отключённое поле использует цвет текста без снижения непрозрачности', async () => {
         await fixture<TestEl>(html`
             <div style="padding:var(--space-6);">
-                <span id="muted" style="display:none;opacity:var(--opacity-disabled);"></span>
+                <span id="muted" style="display:none;color:var(--text-disabled);"></span>
                 <style>
                     platform-field { display: block; }
                 </style>
@@ -128,7 +128,10 @@ describe('field number disabled opacity', function () {
 
         const muted = document.querySelector('#muted');
         if (!(muted instanceof HTMLElement)) throw new Error('field opacity probe required');
-        const mutedOpacity = getComputedStyle(muted).opacity;
+        const expectDisabledTone = (box: HTMLElement) => {
+            expect(getComputedStyle(box).opacity).to.equal('1');
+            expect(getComputedStyle(box).color).to.equal(getComputedStyle(muted).color);
+        };
         const quantity = field('Количество');
         await elementUpdated(quantity);
         await waitUntil(
@@ -172,7 +175,7 @@ describe('field number disabled opacity', function () {
         const reserveDown = spin(reserve, 'down');
         const reserveInput = inputOf(reserve);
         expect(reservePill.classList.contains('field-pill--disabled')).to.equal(true);
-        expect(getComputedStyle(reservePill).opacity).to.equal(mutedOpacity);
+        expectDisabledTone(reservePill);
         expect(getComputedStyle(reserveUp).opacity).to.equal('1');
         expect(getComputedStyle(reserveDown).opacity).to.equal('1');
         expect(getComputedStyle(reserveInput).opacity).to.equal('1');
@@ -202,7 +205,7 @@ describe('field number disabled opacity', function () {
         const dense = field('Плотное');
         expect(pill(dense).classList.contains('field-pill--dense')).to.equal(true);
         expect(pill(dense).classList.contains('field-pill--compact')).to.equal(true);
-        expect(getComputedStyle(pill(dense)).opacity).to.equal(mutedOpacity);
+        expectDisabledTone(pill(dense));
         expect(getComputedStyle(spin(dense, 'up')).opacity).to.equal('1');
         expect(pill(field('Шаг')).classList.contains('field-pill--compact')).to.equal(true);
         expect(pill(field('Шаг')).classList.contains('field-pill--dense')).to.equal(false);
@@ -215,7 +218,7 @@ describe('field number disabled opacity', function () {
         expect(alert.getAttribute('role')).to.equal('alert');
         expect(alert.textContent).to.equal('Меньше нуля');
         expect(getComputedStyle(alert).opacity).to.equal('1');
-        expect(getComputedStyle(pill(broken)).opacity).to.equal(mutedOpacity);
+        expectDisabledTone(pill(broken));
 
         reserveUp.click();
         reserveDown.click();

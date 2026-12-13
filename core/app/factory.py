@@ -670,14 +670,6 @@ def assemble_service_app(
             customer_auth_router, prefix=customer_auth_prefix, tags=["customer-auth"]
         )
 
-        brand_prefix = "/frontend"
-        logger.info(
-            "service.router_attached",
-            router="platform_brand",
-            prefix=f"{brand_prefix}/api/platform",
-        )
-        app.include_router(platform_brand_router, prefix=brand_prefix, tags=["platform-brand"])
-
         # A2A push webhook — один внутренний endpoint на всех сервисах.
         app.include_router(a2a_push_router, prefix=api_prefix, tags=["a2a-push"])
         logger.info(
@@ -728,7 +720,16 @@ def assemble_service_app(
         register_platform_pwa_routes(app, project_root)
         logger.info("app.pwa.manifest.json.sw.js")
 
-    if include_platform_routers:
+    # Для самостоятельной SPA обязательны метаданные даже у сервисов без полного API платформы.
+    if include_platform_routers or services_spa_index is not None:
+        brand_prefix = "/frontend"
+        logger.info(
+            "service.router_attached",
+            router="platform_brand",
+            prefix=f"{brand_prefix}/api/platform",
+        )
+        app.include_router(platform_brand_router, prefix=brand_prefix, tags=["platform-brand"])
+
         register_platform_i18n_routes(app, project_root)
         logger.info("app.i18n.api.i18n.locale")
 

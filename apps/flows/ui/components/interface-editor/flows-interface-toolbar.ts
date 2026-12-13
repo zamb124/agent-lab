@@ -25,6 +25,8 @@ export class FlowsInterfaceToolbar extends PlatformElement {
         canRedo: { type: Boolean },
         viewport: { type: String },
         preview: { type: Boolean },
+        saving: { type: Boolean },
+        needsSave: { type: Boolean },
         hasSelection: { type: Boolean },
         assistBusy: { type: Boolean },
         _assistOpen: { state: true },
@@ -34,11 +36,12 @@ export class FlowsInterfaceToolbar extends PlatformElement {
     declare canRedo: boolean;
     declare viewport: string;
     declare preview: boolean;
+    declare saving: boolean;
+    declare needsSave: boolean;
     declare hasSelection: boolean;
     declare assistBusy: boolean;
     declare _assistOpen: boolean;
     declare _instruction: string;
-;
 
     static override styles: CSSResultGroup = [PlatformElement.styles, css`
         :host {
@@ -62,6 +65,8 @@ export class FlowsInterfaceToolbar extends PlatformElement {
         this.canRedo = false;
         this.viewport = 'desktop';
         this.preview = false;
+        this.needsSave = false;
+        this.saving = false;
         this.hasSelection = false;
         this.assistBusy = false;
         this._assistOpen = false;
@@ -76,8 +81,8 @@ export class FlowsInterfaceToolbar extends PlatformElement {
         ];
     }
 
-    _submitAssist(scope: any) {
-        const instruction = (this._instruction.trim() as any);
+    _submitAssist(scope: string) {
+        const instruction = this._instruction.trim();
         if (instruction === '') return;
         this.emit('editor-assist', { instruction, scope });
         this._assistOpen = false;
@@ -102,7 +107,9 @@ export class FlowsInterfaceToolbar extends PlatformElement {
     }
 
     override render(): TemplateResult {
-        const previewLabel = this.t(this.preview ? 'interface_editor.back_to_editing' : 'interface_editor.preview');
+        const previewLabel = this.preview
+            ? this.t('interface_editor.back_to_editing')
+            : this.needsSave ? this.t('interface_editor.save_preview') : this.t('interface_editor.preview');
         return html`
             <div class="group">
                 <platform-button variant="ghost" icon-only density="dense" aria-label=${this.t('interface_editor.undo')} title="⌘Z" ?disabled=${!this.canUndo} @click=${() => this.emit('editor-undo')}><platform-icon name="undo" size="16"></platform-icon></platform-button>
@@ -110,7 +117,7 @@ export class FlowsInterfaceToolbar extends PlatformElement {
             </div>
             <platform-segmented-control density="dense" icon-only .value=${this.viewport} .items=${this._viewportItems()} aria-label=${this.t('interface_editor.viewport')}
                 @change=${(event: CustomEvent) => this.emit('editor-viewport', { viewport: event.detail.value })}></platform-segmented-control>
-            <platform-button variant="ghost" density="dense" ?accent=${this.preview} aria-label=${previewLabel} title=${previewLabel} @click=${() => this.emit('editor-preview', { preview: !this.preview })}>
+            <platform-button variant="ghost" density="dense" ?disabled=${this.saving} ?accent=${this.preview} aria-label=${previewLabel} title=${previewLabel} @click=${() => this.emit('editor-preview', { preview: !this.preview })}>
                 <platform-icon name=${this.preview ? 'edit' : 'play'} size="14"></platform-icon>${previewLabel}
             </platform-button>
             <platform-button variant="ghost" icon-only density="dense" aria-label=${this.t('interface_editor.templates')} title=${this.t('interface_editor.templates')} @click=${() => this.emit('editor-templates')}>

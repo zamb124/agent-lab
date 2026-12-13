@@ -10,6 +10,7 @@ from apps.flows.src.state import ChildWorkflowLink
 from apps.flows.src.state.interrupt import HandoffInterrupt, InterruptKind
 from apps.flows.src.state.interrupt_manager import InterruptManager
 from apps.flows.src.tools.handoff_tools import handback_to_parent, handoff_to_flow
+from core.context import require_context
 from tests.flows.durable_runtime_harness import workflow_state
 
 pytestmark = [
@@ -29,7 +30,7 @@ def _prepared_params(parent_flow_id: str, context_id: str) -> PreparedTaskParams
         files_data=[],
         message=None,
         metadata=None,
-        user_id=f"user-{context_id}",
+        user_id=require_context().user.user_id,
     )
 
 
@@ -48,6 +49,7 @@ async def test_flow_tool_wrapper_emits_typed_handoff_without_llm_or_test_double(
     )
     tool = await di.tool_registry.materialize(ref)
     state = workflow_state(
+        user_id=require_context().user.user_id,
         flow_id=f"strict-parent-{unique_id}",
         unique_id=unique_id,
         content="Передай запрос",
@@ -82,6 +84,7 @@ async def test_handoff_kernel_creates_and_routes_real_child_state_without_test_d
         )
     )
     parent_state = workflow_state(
+        user_id=require_context().user.user_id,
         flow_id=parent_flow_id,
         unique_id=unique_id,
         content="Исходная реплика пользователя",
@@ -102,7 +105,7 @@ async def test_handoff_kernel_creates_and_routes_real_child_state_without_test_d
     body = raised.value.body
     assert isinstance(body, HandoffInterrupt)
 
-    orchestrator = di.handoff_orchestrator_service
+    orchestrator = di.node_constructor.handoff_orchestrator_service
     validated = await orchestrator.validate_handoff_target(body)
     assert validated.target_name == "Профильный консультант"
     child_depth = orchestrator.assert_handoff_depth_allowed(parent_state)

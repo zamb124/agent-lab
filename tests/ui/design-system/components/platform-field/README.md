@@ -8,7 +8,7 @@
 
 ## Когда использовать
 
-- Используйте `platform-field` для поля; это каноническая реализация данного интерфейса во всех SPA.
+- Используйте `platform-field` для редактирования и просмотра данных в формах, панелях и таблицах.
 - Подключайте модуль `@platform/lib/components/fields/platform-field.js` и выбирайте один из вариантов `manifest.yaml`.
 
 ## Когда не использовать
@@ -19,18 +19,19 @@
 
 ## Публичный контракт
 
-- Публичные реактивные свойства: `type`, `value`, `mode`, `label`, `disabled`, `config`, `placeholder`, `inputType`, `suggestions`, `hint`, `hintSummary`, `hintDetails`, `hintDocHref`, `hintDocLabel`, `pillDensity`, `pillEmbed`, `error`.
-- Внутренние состояния рендера: `_focused`.
+- Публичные реактивные свойства: `type`, `value`, `mode`, `label`, `disabled`, `config`, `placeholder`, `inputType`, `ariaLabel`, `suggestions`, `hint`, `hintSummary`, `hintDetails`, `hintDocHref`, `hintDocLabel`, `pillDensity`, `pillEmbed`, `error`.
 - DOM-события из реализации: `change`.
 - Значимые элементы шаблона: `platform-field-shell`, `platform-field-string`, `platform-field-text`, `platform-field-number`, `platform-field-boolean`, `platform-field-date`, `platform-field-enum`, `platform-field-array`, `platform-field-object`, `platform-field-external-refs`, `platform-help-hint`.
 
 ## Варианты и состояния
 
-- `default` — манифест не передаёт свойства; сценарии: `render`.
+- `default` — редактирование строки с постоянной подписью.
+- `compact` — выбор статуса из `config.values`.
+- `dense` — целое число, включая ноль.
+- `error` — адрес электронной почты с пояснением ошибки.
+- `disabled` — ввод заблокирован. `view` показывает сохранённое логическое значение.
 
-Контрактные проверки:
-
-- Контрактный тест проверяет регистрацию custom element; отдельное интерактивное поведение тестом не закреплено.
+В режиме `mode="edit"` слушайте `change` и читайте типизированное значение из `event.detail.value`. Для строки пароля задавайте `input-type="password"`. У соседней кнопки выберите ту же плотность. Браузерный тест сверяет высоты 44, 36 и 32 пикселя при ширине 320, 390 и 1440 в обеих темах.
 
 ## Клавиатура и доступность
 
@@ -44,6 +45,9 @@
 
 ```js
 const element = document.createElement('platform-field');
+element.mode = 'edit';
+element.label = 'Name';
+element.placeholder = 'Customer';
 container.append(element);
 ```
 
@@ -56,6 +60,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-field/contract.spec.js
+npm run test:ui-components -- --files tests/ui/design-system/components/platform-field/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-field/playwright.spec.py -v
 ```

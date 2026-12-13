@@ -1,6 +1,7 @@
 /**
  * Access Explorer — master-detail админка явных грантов для company admin.
  */
+import { rowTitle } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
@@ -237,13 +238,7 @@ export class FrontendAccessPage extends PlatformPage {
                 gap: var(--space-2);
                 min-width: 0;
             }
-            .grant-title {
-                color: var(--text-primary);
-                font-weight: var(--font-medium);
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
+            .grant-title { ${rowTitle} }
             .relation-chip {
                 flex-shrink: 0;
                 padding: 0 var(--space-2);

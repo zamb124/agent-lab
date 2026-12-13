@@ -12,6 +12,7 @@ from apps.flows.src.models.resource import (
     ResourceReferenceInput,
     ResourceType,
 )
+from apps.flows.src.resources.merge import branch_inherits_resources, node_resource_overrides
 from core.clients.crm_client import CrmClient
 from core.errors.boundary import PlatformConflictError
 from core.types import JsonObject, JsonValue, require_json_object
@@ -57,27 +58,30 @@ class AgentMemoryNamespaceProvisioner:
         branches: Mapping[str, BranchConfig] | None,
         nodes: Mapping[str, JsonObject] | None,
     ) -> None:
-        await self.ensure_resource_maps(resources)
-        if branches is not None:
-            for branch in branches.values():
-                await self.ensure_resource_maps(branch.resources)
-                if branch.nodes is not None:
-                    for node in branch.nodes.values():
-                        node_resources = node.get("resources")
-                        if isinstance(node_resources, dict):
-                            await self.ensure_resource_maps(
-                                _resource_map(require_json_object(node_resources, "branch.node.resources"))
-                            )
-                        elif node_resources is not None:
-                            raise ValueError("branch node resources must be an object")
-        if nodes is not None:
-            for node in nodes.values():
-                node_resources_raw = node.get("resources")
-                if isinstance(node_resources_raw, dict):
-                    node_resources = require_json_object(node_resources_raw, "node.resources")
-                    await self.ensure_resource_maps(_resource_map(node_resources))
-                elif node_resources_raw is not None:
-                    raise ValueError("node resources must be an object")
+        base: Mapping[str, ResourceReferenceInput] = resources if resources is not None else {}
+        await self.ensure_resource_maps(base)
+        await self._ensure_nodes(nodes, base)
+        if branches is None:
+            return
+        for branch in branches.values():
+            await self.ensure_resource_maps(branch.resources)
+            inherited = dict(base) if branch_inherits_resources(branch) else {}
+            inherited.update(branch.resources)
+            await self._ensure_nodes(branch.nodes, inherited)
+
+    async def _ensure_nodes(
+        self,
+        nodes: Mapping[str, JsonObject] | None,
+        inherited: Mapping[str, ResourceReferenceInput],
+    ) -> None:
+        if nodes is None:
+            return
+        for node in nodes.values():
+            raw = node.get("resources")
+            if raw is None:
+                continue
+            resources = _resource_map(require_json_object(raw, "node.resources"))
+            await self.ensure_resource_maps(node_resource_overrides(inherited, resources))
 
     async def _config_for_reference(self, ref: ResourceReference) -> JsonObject | None:
         if ref.is_inline:

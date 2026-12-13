@@ -11,6 +11,7 @@
  *      navigate('entity', { itemId }).
  */
 
+import { entityTitle } from '../styles/crm-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
@@ -55,13 +56,7 @@ export class CRMNoteGraphModal extends PlatformModal {
                 color: var(--text-tertiary);
                 font-size: var(--text-sm);
             }
-            .head .name {
-                font-weight: 600;
-                color: var(--text-primary);
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
+            .head .name { ${entityTitle} }
             .graph-wrap {
                 flex: 1;
                 min-height: 0;
@@ -76,17 +71,6 @@ export class CRMNoteGraphModal extends PlatformModal {
                 justify-content: flex-end;
                 width: 100%;
             }
-            .btn {
-                padding: var(--space-2) var(--space-4);
-                border-radius: var(--radius-md);
-                font-size: var(--text-sm);
-                font-weight: 500;
-                cursor: pointer;
-                border: 1px solid var(--crm-stroke);
-                background: var(--crm-surface);
-                color: var(--text-secondary);
-            }
-            .btn:not(.btn-primary):not(.btn-danger):hover { background: var(--crm-surface-muted); color: var(--text-primary); }
         `,
     ];
 
@@ -156,7 +140,7 @@ export class CRMNoteGraphModal extends PlatformModal {
     override renderFooter() {
         return html`
             <div class="footer-actions">
-                <button type="button" class="btn" @click=${() => this.close()}>
+                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
                     ${this.t('note_graph_modal.close')}
                 </button>
             </div>

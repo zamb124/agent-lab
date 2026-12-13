@@ -44,6 +44,7 @@ from apps.provider_litserve.stt.api import STTLitAPI
 from apps.provider_litserve.tts.api import TTSLitAPI
 from apps.provider_litserve.vad.api import VADLitAPI
 from apps.provider_litserve.worker_registry import resolved_enabled_workers
+from core.api.auth import bootstrap_router
 from core.app import create_service_app
 from core.app.health_payload import build_health_payload
 from core.app.server import serve
@@ -83,8 +84,12 @@ class ProviderLitserveArgNamespace(argparse.Namespace):
     port: int | None = None
 
 
-async def _ui_index_handler(di: Di) -> FileResponse:
+async def _require_ui_admin(di: Di) -> None:
     _ = await require_system_admin(di.authz_service)
+
+
+async def _ui_index_handler(di: Di) -> FileResponse:
+    await _require_ui_admin(di)
     return FileResponse(UI_INDEX_PATH)
 
 
@@ -149,6 +154,7 @@ def _register_ui_routes(app: FastAPI) -> None:
         raise RuntimeError(f"UI entrypoint not found: {UI_INDEX_PATH}")
 
     router = APIRouter(include_in_schema=False)
+    router.include_router(bootstrap_router, prefix=f"{UI_PREFIX}/api/auth", dependencies=[Depends(_require_ui_admin)])
     router.add_api_route(UI_PREFIX, _ui_index_handler, methods=["GET"])
     router.add_api_route(f"{UI_PREFIX}/", _ui_index_handler, methods=["GET"])
     router.add_api_route(f"{UI_PREFIX}/health", _ui_health_handler, methods=["GET"])

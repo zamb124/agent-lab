@@ -33,7 +33,6 @@ PROTOCOL_HANDLERS: frozenset[str] = frozenset(
         "apps/flows/src/api/a2a.py::get_flow_interface",
         "apps/flows/src/api/a2a.py::json_rpc_embed_handler",
         "apps/flows/src/api/a2a.py::json_rpc_handler",
-        "apps/flows/src/api/v1/tasks.py::submit_task",
         # байты и HTML наружу
         "apps/flows/src/api/v1/browser_preview.py::browser_preview_screenshot",
         "apps/flows/src/api/v1/browser_preview.py::browser_preview_viewer",

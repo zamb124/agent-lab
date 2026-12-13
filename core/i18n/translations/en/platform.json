@@ -95,6 +95,9 @@
         "toast_play_failed": "Playback failed: {detail}"
     },
     "audio_player": {
+        "play": "Play",
+        "pause": "Pause",
+        "seek": "Playback position",
         "no_speech": "No speech in this audio",
         "transcribe_aria": "Transcribe",
         "transcribe_failed": "Could not transcribe this audio",
@@ -857,6 +860,7 @@
     },
     "platform_field": {
         "array_placeholder": "Enter a value and press Enter",
+        "invalid_object": "Enter a JSON object in curly braces.",
         "array_remove_value": "Remove value",
         "boolean_false": "No",
         "boolean_true": "Yes",

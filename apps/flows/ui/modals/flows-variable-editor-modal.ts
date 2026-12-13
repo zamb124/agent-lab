@@ -51,7 +51,6 @@ export class FlowsVariableEditorModal extends PlatformFormModal {
     declare _title: string;
     declare _description: string;
     declare _order: string;
-;
 
     static override styles: CSSResultGroup = [
         ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),
@@ -102,7 +101,7 @@ export class FlowsVariableEditorModal extends PlatformFormModal {
     }
 
     override renderHeader() {
-        return html`<h3>${this.t(this.variableKey ? 'variable_editor_modal.title_edit' : 'variable_editor_modal.title_create')}</h3>`;
+        return this.t(this.variableKey ? 'variable_editor_modal.title_edit' : 'variable_editor_modal.title_create');
     }
 
     override renderBody() {
@@ -245,7 +244,6 @@ export class FlowsVariableEditorModal extends PlatformFormModal {
         };
         const nextVars: Record<string, unknown> = { ...prevVars, [key]: merged };
         this._editor.updateBranchData({ data: { ...skillsData, variables: nextVars } });
-        this._editor.setDirty({ dirty: true });
         this.toast('flows:toast.variable_applied', { type: 'success' });
     }
 }

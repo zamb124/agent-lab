@@ -1,15 +1,33 @@
 /**
  * platform-empty-state — единый примитив пустого состояния и загрузки списка.
  *
- * `loading` → вращающийся спиннер вместо иконки; `icon`/`title`/`hint` — empty;
+ * `loading` → каркас строк; `icon`/`title`/`hint` — empty;
  * default-слот — действия (кнопка создания). Появление — motion-токены,
  * уважает prefers-reduced-motion.
  */
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import './platform-icon.js';
-import './platform-spinner.js';
+import './platform-button.js';
+
+/** Repeat a failed read in place. Mutating actions need a separate confirmation. */
+export function renderLoadError(title: string, retryLabel: string, onRetry: () => void): TemplateResult {
+    return html`
+        <platform-empty-state compact icon="alert-circle" title=${title}>
+            <platform-button variant="secondary" @click=${onRetry}>${retryLabel}</platform-button>
+        </platform-empty-state>
+    `;
+}
+
+/** A denied read needs an explanation of how to regain access before retrying. */
+export function renderAccessDenied(title: string, hint: string, retryLabel: string, onRetry: () => void): TemplateResult {
+    return html`
+        <platform-empty-state compact icon="lock" title=${title} hint=${hint}>
+            <platform-button data-action="retry" variant="secondary" @click=${onRetry}>${retryLabel}</platform-button>
+        </platform-empty-state>
+    `;
+}
 
 export class PlatformEmptyState extends PlatformElement {
     static override styles: CSSResultGroup = [
@@ -22,6 +40,9 @@ export class PlatformEmptyState extends PlatformElement {
                 justify-content: center;
                 gap: var(--space-3);
                 padding: var(--space-8) var(--space-6);
+                min-width: 0;
+                box-sizing: border-box;
+                overflow-wrap: anywhere;
                 text-align: center;
                 animation: platform-empty-state-enter
                     var(--motion-duration-enter)
@@ -38,30 +59,63 @@ export class PlatformEmptyState extends PlatformElement {
                     transform: translateY(0);
                 }
             }
-            .icon {
-                color: var(--text-tertiary);
-                opacity: 0.8;
+            :host([compact]) {
+                padding: var(--space-4) var(--space-2);
+                gap: var(--space-2);
             }
+            :host([loading]) {
+                animation: none;
+            }
+            .rows {
+                display: grid;
+                gap: var(--space-3);
+                width: 100%;
+            }
+            .row {
+                display: grid;
+                grid-template-columns: var(--button-height) minmax(0, 1fr);
+                gap: var(--space-2) var(--space-3);
+                align-items: center;
+            }
+            .thumbnail {
+                grid-row: span 2;
+                aspect-ratio: 1;
+            }
+            .line {
+                height: var(--space-2);
+                width: 76%;
+            }
+            .line:last-child { width: 48%; }
+            .icon {
+                display: grid;
+                place-items: center;
+                padding: var(--space-3);
+                border-radius: var(--radius-lg);
+                color: var(--accent);
+                background: var(--glass-tint-medium);
+            }
+            :host([compact]) .icon { padding: var(--space-2); }
             .title {
                 font-size: var(--text-base);
-                font-weight: var(--font-medium);
-                color: var(--text-secondary);
+                font-weight: var(--font-semibold);
+                color: var(--text-primary);
+                line-height: var(--leading-tight);
             }
+            :host([compact]) .title { font-size: var(--text-sm); }
             .hint {
                 font-size: var(--text-sm);
-                color: var(--text-tertiary);
-                max-width: 320px;
+                line-height: var(--leading-relaxed);
+                color: var(--text-secondary);
+                max-width: 42ch;
             }
             .actions {
-                margin-top: var(--space-2);
                 display: flex;
-                gap: var(--space-3);
-                flex-wrap: wrap;
+                align-items: center;
                 justify-content: center;
+                flex-wrap: wrap;
+                gap: var(--space-2);
             }
-            .actions:empty {
-                display: none;
-            }
+            :host(:empty) .actions { display: none; }
             @media (prefers-reduced-motion: reduce) {
                 :host {
                     animation: none;
@@ -71,12 +125,14 @@ export class PlatformEmptyState extends PlatformElement {
     ];
 
     static override properties: PropertyDeclarations = {
+        compact: { type: Boolean, reflect: true },
         icon: { type: String },
         title: { type: String },
         hint: { type: String },
         loading: { type: Boolean, reflect: true },
     };
 
+    declare compact: boolean;
     declare icon: string;
     declare title: string;
     declare hint: string;
@@ -84,22 +140,33 @@ export class PlatformEmptyState extends PlatformElement {
 
     constructor() {
         super();
+        this.compact = false;
         this.icon = '';
         this.title = '';
         this.hint = '';
         this.loading = false;
     }
 
+    private _row() {
+        return html`
+            <div class="row">
+                <span class="thumbnail motion-skeleton"></span>
+                <span class="line motion-skeleton"></span>
+                <span class="line motion-skeleton"></span>
+            </div>
+        `;
+    }
+
     override render(): TemplateResult {
         return html`
             ${this.loading
-                ? html`<platform-spinner size="lg"></platform-spinner>`
+                ? html`<div class="rows" aria-hidden="true">${this._row()}${this._row()}${this._row()}</div>`
                 : this.icon
-                  ? html`<platform-icon class="icon" name=${this.icon} size="64"></platform-icon>`
-                  : null}
-            ${this.title ? html`<div class="title">${this.title}</div>` : ''}
-            ${this.hint ? html`<div class="hint">${this.hint}</div>` : ''}
-            <div class="actions"><slot></slot></div>
+                  ? html`<span class="icon" aria-hidden="true"><platform-icon name=${this.icon} size=${this.compact ? '18' : '28'}></platform-icon></span>`
+                  : nothing}
+            ${this.title ? html`<div class="title" role="status">${this.title}</div>` : nothing}
+            ${this.hint ? html`<div class="hint">${this.hint}</div>` : nothing}
+            ${this.loading ? nothing : html`<div class="actions"><slot></slot></div>`}
         `;
     }
 }

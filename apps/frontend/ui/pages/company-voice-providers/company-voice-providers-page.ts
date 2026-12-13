@@ -1086,6 +1086,7 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
                 <div class="toggles-row">
                     <div class="switch-row">
                         <platform-switch
+                            aria-label=${this.t('pronunciation_rules_page.field_word_boundary')}
                             ?checked=${d.word_boundary}
                             @change=${(e: CustomEvent) => this._setRuleDraft('word_boundary', e.detail.value)}
                         ></platform-switch>
@@ -1094,6 +1095,7 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
                     </div>
                     <div class="switch-row">
                         <platform-switch
+                            aria-label=${this.t('pronunciation_rules_page.field_case_sensitive')}
                             ?checked=${d.case_sensitive}
                             @change=${(e: CustomEvent) => this._setRuleDraft('case_sensitive', e.detail.value)}
                         ></platform-switch>
@@ -1101,6 +1103,7 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
                     </div>
                     <div class="switch-row">
                         <platform-switch
+                            aria-label=${this.t('pronunciation_rules_page.field_enabled')}
                             ?checked=${d.enabled}
                             @change=${(e: CustomEvent) => this._setRuleDraft('enabled', e.detail.value)}
                         ></platform-switch>

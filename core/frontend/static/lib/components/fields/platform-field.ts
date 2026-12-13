@@ -4,8 +4,7 @@
  *
  * Делегирует рендеринг типовому подкомпоненту (platform-field-string,
  * platform-field-number и т.д.) на основании свойства `type`.
- * Оболочка — <platform-field-shell>: floating label с notch в бордере,
- * фокус-ринг, error-сообщение.
+ * Рамка и подпись принадлежат platform-field-shell.
  */
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
@@ -50,8 +49,13 @@ export class PlatformField extends PlatformElement {
         disabled: { type: Boolean },
         config: { type: Object },
         placeholder: { type: String },
+        ariaLabel: { type: String, attribute: 'aria-label' },
         inputType: { type: String, attribute: 'input-type' },
         suggestions: { type: Array },
+        required: { type: Boolean },
+        pattern: { type: String },
+        minLength: { type: Number, attribute: 'minlength' },
+        maxLength: { type: Number, attribute: 'maxlength' },
         hint: { type: String },
         hintSummary: { type: String, attribute: 'hint-summary' },
         hintDetails: { type: String, attribute: 'hint-details' },
@@ -60,7 +64,6 @@ export class PlatformField extends PlatformElement {
         pillDensity: { type: String, attribute: 'pill-density' },
         pillEmbed: { type: Boolean, attribute: 'pill-embed' },
         error: { type: String },
-        _focused: { type: Boolean, state: true },
     };
 
     declare type: string;
@@ -71,6 +74,10 @@ export class PlatformField extends PlatformElement {
     declare config: Record<string, unknown>;
     declare placeholder: string;
     declare inputType: string;
+    declare required: boolean;
+    declare pattern?: string;
+    declare minLength?: number;
+    declare maxLength?: number;
     declare suggestions: unknown[];
     declare hint: string;
     declare hintSummary: string;
@@ -80,18 +87,26 @@ export class PlatformField extends PlatformElement {
     declare pillDensity: string;
     declare pillEmbed: boolean;
     declare error: string;
-    declare _focused: boolean;
-
-    private _focusOutTimer: ReturnType<typeof setTimeout> | undefined;
-    private _onFocusIn: () => void;
-    private _onFocusOut: () => void;
-
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         css`
             :host {
                 display: block;
                 min-width: 0;
+            }
+
+            :host([heading]) {
+                --field-pill-input-size: var(--text-2xl);
+                --field-pill-compact-input-size: var(--text-xl);
+                --field-pill-input-weight: var(--font-semibold);
+                --field-pill-compact-input-weight: var(--font-semibold);
+                --field-pill-input-line: 1.25;
+            }
+
+            :host([touch]) {
+                --control-min-height: var(--control-height-touch);
+                --field-pill-input-size: var(--text-2xl);
+                --field-pill-input-weight: var(--font-semibold);
             }
 
             /* Boolean edit — строка переключателя без pill-оболочки
@@ -102,8 +117,7 @@ export class PlatformField extends PlatformElement {
                 align-items: center;
                 gap: var(--space-3);
                 min-height: 40px;
-                padding: var(--space-1) var(--space-2);
-                margin: 0 calc(-1 * var(--space-2));
+                padding: var(--space-1) 0;
                 box-sizing: border-box;
                 cursor: pointer;
                 user-select: none;
@@ -150,6 +164,7 @@ export class PlatformField extends PlatformElement {
         this.config = {};
         this.placeholder = '';
         this.inputType = 'text';
+        this.required = false;
         this.suggestions = [];
         this.hint = '';
         this.hintSummary = '';
@@ -159,36 +174,16 @@ export class PlatformField extends PlatformElement {
         this.pillDensity = 'default';
         this.pillEmbed = false;
         this.error = '';
-        this._focused = false;
-        this._focusOutTimer = undefined;
-        this._onFocusIn = () => {
-            if (!this._focused) {
-                this._focused = true;
-            }
-        };
-        this._onFocusOut = () => {
-            clearTimeout(this._focusOutTimer);
-            this._focusOutTimer = setTimeout(() => {
-                this._focused = this.matches(':focus-within');
-            }, 0);
-        };
-    }
-
-    override connectedCallback(): void {
-        super.connectedCallback();
-        this.addEventListener('focusin', this._onFocusIn);
-        this.addEventListener('focusout', this._onFocusOut);
-    }
-
-    override disconnectedCallback(): void {
-        super.disconnectedCallback();
-        this.removeEventListener('focusin', this._onFocusIn);
-        this.removeEventListener('focusout', this._onFocusOut);
-        clearTimeout(this._focusOutTimer);
     }
 
     override willUpdate(changedProps: PropertyValues<this>): void {
         super.willUpdate(changedProps);
+        if (!Object.hasOwn(FIELD_TYPE_MAP, this.type)) {
+            throw new TypeError(`platform-field: unknown type "${this.type}"`);
+        }
+        if (this.mode !== 'view' && this.mode !== 'edit') {
+            throw new TypeError(`platform-field: invalid mode "${this.mode}"`);
+        }
         if (changedProps.has('pillDensity')) {
             const v = this.pillDensity;
             if (v !== 'default' && v !== 'compact' && v !== 'dense') {
@@ -211,72 +206,23 @@ export class PlatformField extends PlatformElement {
         }));
     }
 
-    _hasValue(): boolean {
-        const v = this.value;
-        switch (this.type) {
-            case 'number':
-            case 'integer':
-            case 'boolean':
-            case 'object':
-            case 'external_refs':
-                return v != null;
-            case 'array':
-                return Array.isArray(v) && v.length > 0;
-            case 'enum':
-                // enum-контрол всегда показывает label выбранной опции: '' —
-                // тоже опция (явная {value:'',label} или синтетическая «—»),
-                // resting label только перекрыл бы текст поля.
-                return true;
-            default:
-                return typeof v === 'string' ? v !== '' : v != null;
-        }
-    }
-
-    /** label «улетел» на бордер: значение, view-режим или фокус внутри. */
-    get _floated(): boolean {
-        return this.mode === 'view' || this._hasValue() || this._focused;
-    }
-
-    get _hasLabel(): boolean {
-        return typeof this.label === 'string' && this.label !== '';
-    }
-
-    /**
-     * Placeholder виден, только когда label улетел (Material-поведение):
-     * resting label сам занимает место placeholder. Полю без label — как есть.
-     */
-    get _effectivePlaceholder(): string {
-        if (this._hasLabel && !this._floated) {
-            return '';
-        }
-        return this.placeholder;
-    }
-
     _renderField(): TemplateResult {
-        const ph = this._effectivePlaceholder;
-        const tagName = FIELD_TYPE_MAP[this.type];
-        if (!tagName) {
-            return html`<platform-field-string
-                .value=${this.value != null ? String(this.value) : ''}
-                .mode=${this.mode}
-                .placeholder=${ph}
-                .ariaLabel=${this.label}
-                .inputType=${this.inputType}
-                .suggestions=${this.suggestions}
-                ?disabled=${this.disabled}
-                @change=${this._onChange}
-            ></platform-field-string>`;
-        }
-
+        const ph = this.placeholder;
+        const name = this.label !== '' ? this.label : (this.ariaLabel ? this.ariaLabel : ph);
         switch (this.type) {
             case 'string':
                 return html`<platform-field-string
                     .value=${presentValue(this.value)}
                     .mode=${this.mode}
+                    .ariaLabel=${name}
                     .placeholder=${ph}
-                    .ariaLabel=${this.label}
                     .inputType=${this.inputType}
                     .suggestions=${this.suggestions}
+                    ?required=${this.required}
+                    .pattern=${this.pattern}
+                    .minLength=${this.minLength}
+                    .maxLength=${this.maxLength}
+                    ?invalid=${Boolean(this.error)}
                     ?disabled=${this.disabled}
                     @change=${this._onChange}
                 ></platform-field-string>`;
@@ -285,8 +231,8 @@ export class PlatformField extends PlatformElement {
                 return html`<platform-field-text
                     .value=${presentValue(this.value)}
                     .mode=${this.mode}
+                    .ariaLabel=${name}
                     .placeholder=${ph}
-                    .ariaLabel=${this.label}
                     ?disabled=${this.disabled}
                     @change=${this._onChange}
                 ></platform-field-text>`;
@@ -295,6 +241,7 @@ export class PlatformField extends PlatformElement {
                 return html`<platform-field-number
                     .value=${this.value}
                     .mode=${this.mode}
+                    .ariaLabel=${name}
                     .placeholder=${ph}
                     ?disabled=${this.disabled}
                     @change=${this._onChange}
@@ -304,6 +251,7 @@ export class PlatformField extends PlatformElement {
                 return html`<platform-field-number
                     .value=${this.value}
                     .mode=${this.mode}
+                    .ariaLabel=${name}
                     .placeholder=${ph}
                     ?disabled=${this.disabled}
                     ?integer=${true}
@@ -312,6 +260,7 @@ export class PlatformField extends PlatformElement {
 
             case 'boolean':
                 return html`<platform-field-boolean
+                    .ariaLabel=${name}
                     .value=${this.value}
                     .mode=${this.mode}
                     ?disabled=${this.disabled}
@@ -322,6 +271,7 @@ export class PlatformField extends PlatformElement {
                 return html`<platform-field-date
                     .value=${this.value}
                     .mode=${this.mode}
+                    .ariaLabel=${name}
                     .placeholder=${ph}
                     ?disabled=${this.disabled}
                     @change=${this._onChange}
@@ -331,6 +281,7 @@ export class PlatformField extends PlatformElement {
                 return html`<platform-field-date
                     .value=${this.value}
                     .mode=${this.mode}
+                    .ariaLabel=${name}
                     .placeholder=${ph}
                     ?disabled=${this.disabled}
                     ?datetime=${true}
@@ -342,6 +293,7 @@ export class PlatformField extends PlatformElement {
                     .value=${presentValue(this.value)}
                     .mode=${this.mode}
                     .config=${this.config}
+                    .ariaLabel=${name}
                     .placeholder=${ph}
                     ?disabled=${this.disabled}
                     @change=${this._onChange}
@@ -352,6 +304,7 @@ export class PlatformField extends PlatformElement {
                     .value=${this.value}
                     .mode=${this.mode}
                     .config=${this.config}
+                    .ariaLabel=${name}
                     .placeholder=${ph}
                     ?disabled=${this.disabled}
                     @change=${this._onChange}
@@ -359,6 +312,7 @@ export class PlatformField extends PlatformElement {
 
             case 'object':
                 return html`<platform-field-object
+                    .ariaLabel=${name}
                     .value=${this.value}
                     .mode=${this.mode}
                     ?disabled=${this.disabled}
@@ -373,16 +327,7 @@ export class PlatformField extends PlatformElement {
                 ></platform-field-external-refs>`;
 
             default:
-                return html`<platform-field-string
-                    .value=${this.value != null ? String(this.value) : ''}
-                    .mode=${this.mode}
-                    .placeholder=${ph}
-                    .ariaLabel=${this.label}
-                    .inputType=${this.inputType}
-                    .suggestions=${this.suggestions}
-                    ?disabled=${this.disabled}
-                    @change=${this._onChange}
-                ></platform-field-string>`;
+                throw new TypeError(`platform-field: unknown type "${this.type}"`);
         }
     }
 
@@ -439,7 +384,6 @@ export class PlatformField extends PlatformElement {
         return html`
             <platform-field-shell
                 .label=${this.label}
-                ?floated=${this._floated}
                 density=${this.pillDensity}
                 ?embed=${this.pillEmbed}
                 ?editable=${this.mode === 'edit'}

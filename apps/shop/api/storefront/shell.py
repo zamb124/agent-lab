@@ -44,8 +44,9 @@ _PAGE = """<!DOCTYPE html>
 {seo_head}
 {pwa_head}
 {custom_head}
+<link rel="stylesheet" href="/static/core/assets/css/tokens.css">
 <style>
-:root{{--accent:{accent};--on-accent:{on_accent};--afg:{afg_dark};--bg:#131110;--card:#1e1a17;--card2:#2a241f;--text:#f7f3ec;--muted:#a39a8d;--line:#2e2823;--radius:18px;--overlay:rgba(10,9,8,.62);--on-hero:#fff;--success:#4ade80;--warn:#f0b45c;--shadow-sm:0 1px 2px rgba(0,0,0,.4);--shadow-lg:0 14px 44px rgba(0,0,0,.55);color-scheme:dark}}
+:root{{--accent:{accent};--on-accent:{on_accent};--afg:{afg_dark};--bg:#131110;--card:#1e1a17;--card2:#2a241f;--text:#f7f3ec;--muted:#a39a8d;--line:#2e2823;--radius:var(--radius-lg);--overlay:rgba(10,9,8,.62);--on-hero:#fff;--success:#4ade80;--warn:#f0b45c;--shadow-sm:0 1px 2px rgba(0,0,0,.4);--shadow-lg:0 14px 44px rgba(0,0,0,.55);color-scheme:dark}}
 body.light{{--bg:#f5f4f2;--card:#ffffff;--card2:#eeebe7;--text:#1d1a16;--muted:#6e665a;--line:#e5e1da;--overlay:rgba(24,20,15,.45);--success:#15803d;--warn:#b45309;--afg:{afg_light};--shadow-sm:0 1px 2px rgba(24,20,15,.07),0 2px 8px rgba(24,20,15,.05);--shadow-lg:0 16px 44px rgba(24,20,15,.16);color-scheme:light}}
 {blocks_css}
 {custom_css}

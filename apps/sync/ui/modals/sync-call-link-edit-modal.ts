@@ -180,7 +180,7 @@ export class SyncCallLinkEditModal extends PlatformFormModal {
         }
     }
 
-    override renderHeader() { return html`<h3>${this.t('call_link.title_edit')}</h3>`; }
+    override renderHeader() { return this.t('call_link.title_edit'); }
 
     override renderBody() {
         return html`

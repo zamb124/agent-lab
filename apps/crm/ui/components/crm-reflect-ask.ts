@@ -90,14 +90,14 @@ export class CRMReflectAsk extends PlatformElement {
         }
         .ask-input:focus {
             outline: none;
-            border-color: var(--accent, #2563eb);
+            border-color: var(--accent);
         }
         .ask-submit {
             flex-shrink: 0;
             border: none;
             border-radius: var(--radius-md, 8px);
-            background: var(--accent, #2563eb);
-            color: var(--on-accent, #fff);
+            background: var(--accent);
+            color: var(--text-on-accent);
             padding: var(--space-2) var(--space-3);
             font-size: var(--text-sm);
             font-weight: 600;
@@ -147,7 +147,7 @@ export class CRMReflectAsk extends PlatformElement {
             align-items: center;
             gap: var(--space-1);
             font-size: var(--text-xs);
-            color: var(--warning, #b45309);
+            color: var(--warning);
             font-weight: 600;
         }
         .ask-citations {
@@ -177,7 +177,7 @@ export class CRMReflectAsk extends PlatformElement {
             flex-shrink: 0;
             font-size: var(--text-sm);
             font-weight: 600;
-            color: var(--accent, #2563eb);
+            color: var(--accent);
             max-width: 40%;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -193,7 +193,7 @@ export class CRMReflectAsk extends PlatformElement {
             white-space: nowrap;
         }
         .ask-error {
-            color: var(--danger, #dc2626);
+            color: var(--error);
             font-size: var(--text-sm);
         }
     `;

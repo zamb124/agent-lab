@@ -46,6 +46,7 @@
     "title": "Line problem"
   },
   "home": {
+    "camera_open": "Scan with camera",
     "camera_error": "Could not open camera",
     "change_warehouse": "Change warehouse",
     "chip_resource": "Equipment",
@@ -62,6 +63,7 @@
     "kind_product": "Product",
     "kind_resource": "Equipment",
     "kind_unknown": "Unknown",
+    "manual_submit": "Submit code",
     "manual_open": "Enter code manually",
     "manual_placeholder": "Enter code manually",
     "no_warehouses": "No warehouses",

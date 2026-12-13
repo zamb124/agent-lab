@@ -9,7 +9,7 @@
         })();
     </script>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <script src="/static/core/lib/assets/brand-sync-bootstrap.js"></script>
     <script>
         (function () {
@@ -94,9 +94,9 @@
     <link rel="manifest" href="/manifest.json">
     
     <!-- Цвет темы -->
-    <meta name="theme-color" content="#16213e">
-    <meta name="theme-color" content="#16213e" media="(prefers-color-scheme: dark)">
-    <meta name="theme-color" content="#1a1a2e" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#141519">
+    <meta name="theme-color" content="#141519" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#141519" media="(prefers-color-scheme: light)">
     
     <!-- Поддержка iOS PWA -->
     <meta name="mobile-web-app-capable" content="yes">
@@ -108,7 +108,7 @@
     <link rel="apple-touch-icon" sizes="192x192" href="/static/core/pwa/icons/icon-192x192.png">
     
     <!-- Microsoft Tiles -->
-    <meta name="msapplication-TileColor" content="#1a1a2e">
+    <meta name="msapplication-TileColor" content="#141519">
     <meta name="msapplication-TileImage" content="/static/core/pwa/icons/icon-144x144.png">
     <script type="application/ld+json" id="platform-ld-json">
     {
@@ -131,58 +131,14 @@
     <link rel="stylesheet" href="/static/core/assets/css/tokens.css">
     <link rel="stylesheet" href="/static/core/assets/css/reset.css">
     <link rel="stylesheet" href="/static/core/assets/css/platform-boot-spinner.css">
-    <link rel="stylesheet" href="/static/frontend/styles/landing.css">
-<style>
-        body {
-            margin: 0;
-            padding: 0;
-            background: var(--landing-bg, var(--bg-gradient, linear-gradient(135deg, #1a1a2e 0%, #16213e 25%, #0f3460 50%, #1a1a2e 75%, #16213e 100%)));
-            min-height: 100vh;
-        }
-        
-        platform-app,
-        frontend-app {
-            display: block;
-            width: 100%;
-            min-height: 100vh;
-        }
-
-        /* Кроет DSD-снапшот: getHTML сериализует разметку без adoptedStyleSheets —
-           до re-render контент нестилизован. Гаснет чистым CSS по :defined
-           (псевдокласс не сериализуется в снапшот), JS-снятие не нужно —
-           иначе элемент не попадёт в снапшот и не закроет SSR на проде. */
-        #platform-boot {
-            position: fixed;
-            inset: 0;
-            z-index: 2147483647;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            background: var(--landing-bg, var(--bg-gradient, linear-gradient(135deg, #1a1a2e 0%, #16213e 25%, #0f3460 50%, #1a1a2e 75%, #16213e 100%)));
-        }
-        #platform-boot::after {
-            content: '';
-            width: 192px;
-            height: 192px;
-            flex-shrink: 0;
-            background: url('/static/core/assets/service_logos/linnex_spinner_logo.png') center / contain no-repeat;
-            animation: platform-boot-spin 1.2s linear infinite;
-            will-change: transform;
-        }
-        frontend-app:defined + #platform-boot {
-            display: none;
-        }
-        @keyframes platform-boot-spin {
-            to { transform: rotate(360deg); }
-        }
-        @media (prefers-reduced-motion: reduce) {
-            #platform-boot::after { animation: none; }
-        }
-</style>
+    <style>
+        body { background: var(--marketing-page-bg); }
+        frontend-app { display: block; width: 100%; min-height: 100vh; }
+    </style>
 </head>
 <body>
-    <frontend-app></frontend-app>
-    <div id="platform-boot"></div>
+    <frontend-app data-platform-app></frontend-app>
+    <div id="platform-boot" aria-hidden="true"></div>
     
     <script type="module" src="/static/frontend/index.js"></script>
 </body>

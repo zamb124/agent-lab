@@ -7,8 +7,8 @@ import: "@platform/lib/components/platform-shell-page.js"
 variants:
   - id: default
     props:
-      kind: "Пример текста"
-      home-href: "Пример текста"
+      kind: "not-found"
+      home-href: "/"
     scenarios: [render]
 playwright:
   min_steps: 2

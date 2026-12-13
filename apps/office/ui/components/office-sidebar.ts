@@ -103,24 +103,6 @@ export class OfficeSidebar extends PlatformElement {
                 padding-top: var(--space-2);
                 border-top: 1px solid var(--glass-border-subtle);
             }
-            .nav-item {
-                display: flex;
-                align-items: center;
-                gap: var(--space-3);
-                padding: var(--space-3);
-                margin-bottom: var(--space-1);
-                background: transparent;
-                border: none;
-                border-radius: var(--radius-lg);
-                color: var(--text-primary);
-                font-size: var(--text-base);
-                font-weight: 500;
-                cursor: pointer;
-                transition: var(--motion-transition-interactive);
-                width: 100%;
-                text-align: left;
-            }
-            .nav-item:hover { background: var(--glass-solid-subtle); }
             .nav-label {
                 flex: 1;
                 font-size: var(--text-base);

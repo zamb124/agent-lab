@@ -348,7 +348,7 @@ export class PlatformCommandPalette extends PlatformElement {
         }
         return html`
             <div class="scrim" @click=${this._onScrimClick}></div>
-            <div class="panel" role="dialog" aria-modal="true">
+            <div class="panel" role="dialog" aria-modal="true" aria-label=${this.t('command_palette.placeholder')}>
                 <div class="search">
                     <platform-icon name="search" size="16"></platform-icon>
                     <input
@@ -357,6 +357,7 @@ export class PlatformCommandPalette extends PlatformElement {
                         spellcheck="false"
                         autocomplete="off"
                         role="combobox"
+                        aria-label=${this.placeholder || this.t('command_palette.placeholder')}
                         aria-expanded="true"
                         aria-controls="palette-results"
                         placeholder=${this.placeholder || this.t('command_palette.placeholder')}

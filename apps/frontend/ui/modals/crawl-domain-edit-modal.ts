@@ -160,12 +160,12 @@ export class FrontendCrawlDomainEditModal extends PlatformFormModal {
                     ></platform-field>
                 </div>
                 <div class="form-group">
-                    <platform-field
+                    <platform-field mode="edit"
                         type="enum"
                         label=${this.t('crawl_report_page.field_status')}
                         .value=${this._status}
-                        .enumConfig=${{ values: this._statusOptions() }}
-                        @value-changed=${(e: CustomEvent) => { this._status = e.detail.value; this.isDirty = true; }}
+                        .config=${{ values: this._statusOptions() }}
+                        @change=${(e: CustomEvent) => { this._status = e.detail.value; this.isDirty = true; }}
                     ></platform-field>
                 </div>
                 <div class="form-group">

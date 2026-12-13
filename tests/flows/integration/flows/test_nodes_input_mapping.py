@@ -58,7 +58,7 @@ def flow_node(di: FlowsDi, *, node_id: str, config: JsonObject) -> FlowNode:
         redis_client=di.node_constructor.redis_client,
         flow_factory=di.flow_factory,
         tool_registry=di.tool_registry,
-        handoff_orchestrator_service=di.handoff_orchestrator_service,
+        handoff_orchestrator_service=di.node_constructor.handoff_orchestrator_service,
     )
 
 
@@ -1066,7 +1066,7 @@ class TestMessagesFilter:
             build_user_message,
         )
 
-        u = build_user_message("hi", "n1", "ctx", "tid")
+        u = build_user_message("hi", "n1", "ctx", "tid", message_id="m-1")
         assert u.metadata["node_id"] == "n1"
         a = build_assistant_message("a", "n1", [{"name": "t", "id": "1"}], "ctx", "tid")
         assert a.metadata["node_id"] == "n1"

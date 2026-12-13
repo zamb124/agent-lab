@@ -2,6 +2,7 @@
  * SearchPage — семантический поиск по выбранному namespace.
  */
 
+import { resultCard } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
@@ -87,11 +88,7 @@ export class SearchPage extends PlatformPage {
                 border-radius: var(--radius-lg);
             }
             .results { flex: 1; display: flex; flex-direction: column; gap: var(--space-4); }
-            .result-card {
-                padding: var(--space-4); background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle); border-radius: var(--radius-lg);
-                transition: var(--motion-transition-interactive);
-            }
+            .result-card { ${resultCard} }
             .result-card:hover { background: var(--glass-solid-medium); border-color: var(--glass-border-medium); }
             .result-header { display: flex; justify-content: space-between; align-items: start; margin-bottom: var(--space-3); }
             .result-title { font-size: var(--text-base); font-weight: var(--font-semibold); color: var(--text-primary); margin-bottom: var(--space-1); }

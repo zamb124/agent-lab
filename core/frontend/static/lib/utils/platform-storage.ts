@@ -61,3 +61,17 @@ export function storageGetJson(key: string): unknown {
 export function storageSetJson(key: string, value: unknown): void {
     storageSet(key, JSON.stringify(value));
 }
+
+/** Tab-scoped documents survive a reload without sharing their contents with other sessions. */
+export function readTabDocument(key: string, documentId: string): unknown {
+    _assertKey(key);
+    const raw = globalThis.sessionStorage.getItem(`${key}:${documentId}`);
+    return raw === null ? null : JSON.parse(raw);
+}
+
+export function writeTabDocument(key: string, documentId: string, document: object | null): void {
+    _assertKey(key);
+    const storageKey = `${key}:${documentId}`;
+    if (document === null) globalThis.sessionStorage.removeItem(storageKey);
+    else globalThis.sessionStorage.setItem(storageKey, JSON.stringify(document));
+}

@@ -13,12 +13,24 @@ describe('platform-icon', () => {
     beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });
 
     it('диспатчит UI_LOAD_REQUESTED при появлении name', async () => {
-        const events: any[] = [];
-        getPlatformBus().subscribeAny((e: any) => events.push(e));
+        const events: { type: string; payload: unknown }[] = [];
+        getPlatformBus().subscribeAny((e) => events.push(e));
         await fixture<TestEl>(html`<platform-icon name="plus"></platform-icon>`);
-        const req = events.find((e) => e.type === ICON_EVENTS.UI_LOAD_REQUESTED);
-        expect(req).to.exist;
-        expect(req.payload.name).to.equal('plus');
+        const requests = events.filter(e => e.type === ICON_EVENTS.UI_LOAD_REQUESTED);
+        expect(requests).to.have.length(1);
+        expect(requests[0]).to.have.nested.property('payload.name', 'plus');
+    });
+
+    it('renders an uploaded logo at the requested size without an icon request', async () => {
+        const requests: string[] = [];
+        getPlatformBus().subscribeAny(event => requests.push(event.type));
+        const el = await fixture<TestEl>(html`<platform-icon image-url="/frontend/api/v1/files/download/logo" size="32"></platform-icon>`);
+        const img = shadow(el).querySelector('img');
+        if (!img) throw new Error('Missing logo');
+        expect(new URL(img.src).searchParams.get('v')).to.equal('sm!sq');
+        expect(img.alt).to.equal('');
+        expect(img.getBoundingClientRect().width).to.equal(32);
+        expect(requests).not.to.include(ICON_EVENTS.UI_LOAD_REQUESTED);
     });
 
     it('после UI_LOADED отображает svg', async () => {

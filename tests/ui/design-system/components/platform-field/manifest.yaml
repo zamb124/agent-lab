@@ -6,7 +6,22 @@ title_en: Field
 import: "@platform/lib/components/fields/platform-field.js"
 variants:
   - id: default
-    props: {}
+    props: {type: string, mode: edit, label: Name, placeholder: "Customer"}
+    scenarios: [render]
+  - id: compact
+    props: {type: enum, mode: edit, label: Status, pillDensity: compact, value: draft, config: {values: [draft, published]}}
+    scenarios: [render]
+  - id: dense
+    props: {type: integer, mode: edit, label: Quantity, pillDensity: dense, value: 0}
+    scenarios: [render]
+  - id: error
+    props: {type: string, mode: edit, label: Email, inputType: email, error: "Check the address"}
+    scenarios: [render]
+  - id: disabled
+    props: {type: string, mode: edit, label: Workspace, value: Team, disabled: true}
+    scenarios: [render]
+  - id: view
+    props: {type: boolean, mode: view, label: Published, value: false}
     scenarios: [render]
 playwright:
   min_steps: 2

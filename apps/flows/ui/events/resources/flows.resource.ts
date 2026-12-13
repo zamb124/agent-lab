@@ -7,7 +7,6 @@
 
 import { createResourceCollection, createAsyncOp } from '@platform/lib/events/index.js';
 import { isPlatformEventType } from '@platform/lib/events/payload.js';
-import type { FlowResponse } from '@platform/lib/events/wire/flows.gen.js';
 
 export const flowsResource = createResourceCollection({
     name: 'flows/flows',
@@ -16,6 +15,9 @@ export const flowsResource = createResourceCollection({
     operations: ['list', 'get', 'create', 'remove'],
     transport: 'ws',
     wsTimeoutMs: 15_000,
+    listPreserveItemsOnRefresh: true,
+    listFetchAllPages: true,
+    reloadAfterMutation: false,
     toastKeys: {
         create: 'flows:toast.flow_created',
         create_error: 'flows:toast.flow_create_error',
@@ -38,23 +40,6 @@ export const flowsResource = createResourceCollection({
             delete byId[flowId];
             return { ...state, items, byId };
         }
-        if (isPlatformEventType(event, 'flows/flow/updated')) {
-            const payload = event.payload;
-            const existing = state.byId[payload.flow_id];
-            if (existing === undefined) {
-                return state;
-            }
-            const patched: FlowResponse = { ...existing, version: payload.version ?? existing.version };
-            const idx = state.items.findIndex((x) => x.flow_id === payload.flow_id);
-            const items = idx === -1
-                ? state.items
-                : state.items.map((x, i) => (i === idx ? patched : x));
-            return {
-                ...state,
-                items,
-                byId: { ...state.byId, [payload.flow_id]: patched },
-            };
-        }
         return state;
     },
     extraEffect: async (event, ctx, events) => {
@@ -69,18 +54,6 @@ export const flowsResource = createResourceCollection({
             ctx.dispatch(
                 itemRequested,
                 { flow_id: event.payload.flow_id },
-                { causation_id: event.id, source: 'ws' },
-            );
-            return true;
-        }
-        if (isPlatformEventType(event, 'flows/flow/deleted')) {
-            const listRequested = events.LIST_REQUESTED;
-            if (listRequested === undefined) {
-                throw new Error('flows resource: LIST_REQUESTED event missing');
-            }
-            ctx.dispatch(
-                listRequested,
-                {},
                 { causation_id: event.id, source: 'ws' },
             );
             return true;

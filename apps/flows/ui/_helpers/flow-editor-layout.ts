@@ -19,7 +19,7 @@ const LAYOUT_VALUES = new Set([EDITOR_LAYOUT_AGENT, EDITOR_LAYOUT_CANVAS]);
  * @param {unknown} branchData
  * @returns {boolean}
  */
-export function isAgentFocusEligible(branchData: any) {
+export function isAgentFocusEligible(branchData: unknown): branchData is { nodes: Record<string, unknown> } {
     if (!isPlainObject(branchData)) {
         return false;
     }
@@ -43,12 +43,13 @@ export function isAgentFocusEligible(branchData: any) {
  * @param {unknown} branchData
  * @returns {string}
  */
-export function getSoleNodeId(branchData: any) {
+export function getSoleNodeId(branchData: unknown) {
     if (!isAgentFocusEligible(branchData)) {
         throw new Error('getSoleNodeId: branchData is not agent-focus eligible');
     }
-    const nodes = /** @type {{ nodes: Record<string, unknown> }} */ (branchData).nodes;
-    return Object.keys(nodes)[0];
+    const [id] = Object.keys(branchData.nodes);
+    if (!id) throw new Error('getSoleNodeId: node id required');
+    return id;
 }
 
 /**
@@ -101,7 +102,7 @@ export function readEditorLayoutPreference(flowId: string) {
  * @param {string} flowId
  * @param {'agent' | 'canvas'} layout
  */
-export function writeEditorLayoutPreference(flowId: string, layout: any) {
+export function writeEditorLayoutPreference(flowId: string, layout: 'agent' | 'canvas') {
     if (!LAYOUT_VALUES.has(layout)) {
         throw new Error(`flow-editor-layout: layout must be agent|canvas, got "${layout}"`);
     }
@@ -119,7 +120,7 @@ export function writeEditorLayoutPreference(flowId: string, layout: any) {
  * @param {'agent' | 'canvas' | null | undefined} preferred
  * @returns {'agent' | 'canvas'}
  */
-export function resolveEditorLayout(branchData: any, flowId: string, preferred: any) {
+export function resolveEditorLayout(branchData: unknown, flowId: string, preferred: unknown) {
     if (!isAgentFocusEligible(branchData)) {
         return EDITOR_LAYOUT_CANVAS;
     }
@@ -138,7 +139,7 @@ export function resolveEditorLayout(branchData: any, flowId: string, preferred: 
  * @param {unknown} branchData
  * @returns {object}
  */
-export function applyEditorLayoutToState(state: any, layout: any, branchData: any) {
+export function applyEditorLayoutToState<T extends Record<string, unknown>>(state: T, layout: 'agent' | 'canvas', branchData: unknown) {
     if (layout === EDITOR_LAYOUT_AGENT && isAgentFocusEligible(branchData)) {
         const soleId = getSoleNodeId(branchData);
         return {

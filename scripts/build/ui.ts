@@ -29,6 +29,7 @@
  */
 /// <reference types="node" />
 import * as esbuild from 'esbuild';
+import { flowTheme } from './flow-theme.ts';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -88,6 +89,10 @@ const DESIGN_SYSTEM_IMPORT_PREFIX = '@platform/lib/';
 const urlExternalPlugin: esbuild.Plugin = {
     name: 'platform-url-external',
     setup(build) {
+        build.onLoad({ filter: /flow-ui\/shell\/tokens\.css$/ }, () => {
+            const { css, watchFiles } = flowTheme(ROOT);
+            return { contents: css, loader: 'text', watchFiles };
+        });
         build.onResolve({ filter: /^\// }, (args) =>
             args.kind === 'entry-point' ? undefined : { path: args.path, external: true },
         );
@@ -324,6 +329,11 @@ function desktopApp(): UiApp {
 function copyDesktopAssets() {
     mkdirSync(DESKTOP_DIST, { recursive: true });
     copyFileSync(path.join(COMPANION_UI_DIR, 'companion.html'), path.join(DESKTOP_DIST, 'companion.html'));
+    // assets/css/tokens.css imports the common Flow UI tokens relative to /static/core.
+    const flowTokens = 'flow-ui/shell/tokens.css';
+    const target = path.join(DESKTOP_DIST, 'static', 'core', 'lib', flowTokens);
+    mkdirSync(path.dirname(target), { recursive: true });
+    copyFileSync(path.join(LIB_DIR, flowTokens), target);
     for (const dir of DESKTOP_CORE_ASSET_DIRS) {
         cpSync(path.join(CORE_STATIC, 'assets', dir), path.join(DESKTOP_DIST, 'static', 'core', 'assets', dir), { recursive: true });
     }

@@ -240,10 +240,10 @@ function txt(row: PlainRow, key: string): string {
     return typeof v === 'string' && v !== '' ? v : '—';
 }
 
-function toggleCell(row: PlainRow, idField: string, op: OpController | null, field: string): TemplateResult {
+function toggleCell(page: StockSettingsPageBase, row: PlainRow, idField: string, op: OpController | null, field: string): TemplateResult {
     const on = row[field] !== false;
     return html`
-        <input type="checkbox" ?checked=${on} ?disabled=${op === null || op.busy}
+        <input type="checkbox" aria-label=${page.t(`settings.${field}`)} ?checked=${on} ?disabled=${op === null || op.busy}
             @click=${(e: Event) => e.stopPropagation()}
             @change=${(e: Event) => {
                 e.stopPropagation();
@@ -504,7 +504,7 @@ export class StockPutawayRulesPage extends StockSettingsPageBase {
             { key: 'sequence', labelKey: 'settings.sequence', num: true },
             {
                 key: 'is_active', labelKey: 'settings.is_active',
-                render: (r) => toggleCell(r, 'rule_id', this._updateOp, 'is_active'),
+                render: (r) => toggleCell(this, r, 'rule_id', this._updateOp, 'is_active'),
             },
             {
                 key: 'x', labelKey: '',
@@ -590,7 +590,7 @@ export class StockReorderRulesPage extends StockSettingsPageBase {
             { key: 'route_id', labelKey: 'settings.route', render: (r) => txt(r, 'route_id') },
             {
                 key: 'is_active', labelKey: 'settings.is_active',
-                render: (r) => toggleCell(r, 'rule_id', this._updateOp, 'is_active'),
+                render: (r) => toggleCell(this, r, 'rule_id', this._updateOp, 'is_active'),
             },
         ],
         formFields: [
@@ -698,7 +698,7 @@ export class StockOperationTypesPage extends StockSettingsPageBase {
             { key: 'putaway_mode', labelKey: 'settings.putaway_mode' },
             {
                 key: 'auto_validate', labelKey: 'settings.auto_validate',
-                render: (row) => toggleCell(row, 'operation_type_id', this._updateOp, 'auto_validate'),
+                render: (row) => toggleCell(this, row, 'operation_type_id', this._updateOp, 'auto_validate'),
             },
             {
                 key: 'scan_flow', labelKey: 'settings.scan_flow',
@@ -1019,7 +1019,7 @@ export class StockWavesPage extends StockSettingsPageBase {
                                 const id = row.move_line_id as string;
                                 return html`
                                 <tr>
-                                    <td><input type="checkbox" data-line=${id}
+                                    <td><input type="checkbox" aria-label=${txt(row, 'product_name') !== '—' ? txt(row, 'product_name') : txt(row, 'product_id')} data-line=${id}
                                         .checked=${this._selected.has(id)}
                                         @change=${(e: Event) => this._toggleLine(id, (e.target as HTMLInputElement).checked)} /></td>
                                     <td>${txt(row, 'product_name') !== '—' ? txt(row, 'product_name') : txt(row, 'product_id')}</td>

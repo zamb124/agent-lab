@@ -8,7 +8,7 @@
 
 ## Step 1. Enable Skill activation chips
 
-In agent settings open chat options and enable Skill activation chips. Customers will see chips for loaded procedures.
+In Interface select the conversation block and enable Skill activation chips. Customers will see chips for loaded procedures.
 
 ![Enable Skill activation chips](chat-settings-for-customers--01-skill-loads-enabled.png)
 

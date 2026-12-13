@@ -6,7 +6,8 @@ import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/platform-spinner.js';
+import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/platform-picker-card.js';
 import '@platform/lib/components/platform-empty-state.js';
 import { AGENT_SKILL_ICON } from '../../_helpers/agent-skill-map.js';
 import { isPlainObject } from '../../_helpers/flows-resolvers.js';
@@ -25,7 +26,6 @@ export class FlowsAgentSkillsList extends PlatformElement {
     declare selectedId: string;
     declare loading: boolean;
     declare query: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -46,57 +46,6 @@ export class FlowsAgentSkillsList extends PlatformElement {
                 min-height: 0;
                 padding-right: 2px;
             }
-            .card {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-1);
-                padding: var(--space-3);
-                border-radius: var(--radius-md);
-                border: 1px solid var(--border-subtle);
-                background: var(--bg-elevated);
-                cursor: pointer;
-                text-align: left;
-                color: inherit;
-                font: inherit;
-            }
-            .card:hover {
-                border-color: var(--border-strong);
-            }
-            .card[data-selected='true'] {
-                border-color: var(--accent);
-                box-shadow: inset 0 0 0 1px var(--accent);
-            }
-            .card-name {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                font-size: var(--text-sm);
-                font-weight: 600;
-                color: var(--text-primary);
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                min-width: 0;
-            }
-            .card-name platform-icon {
-                flex-shrink: 0;
-                color: var(--accent);
-            }
-            .card-name-text {
-                min-width: 0;
-                overflow: hidden;
-                text-overflow: ellipsis;
-            }
-            .card-desc {
-                margin: 0;
-                font-size: var(--text-xs);
-                color: var(--text-secondary);
-                line-height: 1.35;
-                display: -webkit-box;
-                -webkit-line-clamp: 2;
-                -webkit-box-orient: vertical;
-                overflow: hidden;
-            }
             .badges {
                 display: flex;
                 flex-wrap: wrap;
@@ -112,12 +61,6 @@ export class FlowsAgentSkillsList extends PlatformElement {
                 background: var(--bg-surface);
                 color: var(--text-tertiary);
                 font-size: 11px;
-            }
-            .empty {
-                padding: var(--space-4);
-                color: var(--text-tertiary);
-                font-size: var(--text-sm);
-                text-align: center;
             }
         `,
     ];
@@ -175,30 +118,23 @@ export class FlowsAgentSkillsList extends PlatformElement {
                 : html`
                     <div class="list">
                         ${filtered.length === 0
-                            ? html`<platform-empty-state icon="agent" title=${this.t('agent_skills.list_empty')}></platform-empty-state>`
+                            ? html`<platform-empty-state compact icon="agent"
+                                    title=${this.query.trim() ? this.t('agent_skills.list_empty') : this.t('agent_skills.list_start')}>
+                                    ${this.query.trim() ? html`<platform-button variant="secondary" density="compact"
+                                        @click=${() => this.emit('skills-query', { query: '' })}>${this.t('agent_skills.clear')}</platform-button>` : nothing}
+                                </platform-empty-state>`
                             : filtered.map((item) => {
                                 const id = skillId(item);
                                 const toolsCount = skillListLength(item, 'tool_refs');
                                 const depsCount = skillListLength(item, 'depends_on');
                                 return html`
-                                    <article
-                                        class="card"
-                                        role="button"
-                                        tabindex="0"
-                                        data-selected=${id === this.selectedId ? 'true' : 'false'}
-                                        @click=${() => this._select(id)}
-                                        @keydown=${(e: KeyboardEvent) => {
-                                            if (e.key === 'Enter' || e.key === ' ') {
-                                                e.preventDefault();
-                                                this._select(id);
-                                            }
-                                        }}
-                                    >
-                                        <span class="card-name">
-                                            <platform-icon name=${AGENT_SKILL_ICON} size="16"></platform-icon>
-                                            <span class="card-name-text">${skillString(item, 'name')}</span>
-                                        </span>
-                                        <p class="card-desc">${skillString(item, 'description')}</p>
+                                    <platform-picker-card
+                                        .title=${skillString(item, 'name')}
+                                        .subtitle=${skillString(item, 'description')}
+                                        .value=${id}
+                                        .icon=${AGENT_SKILL_ICON}
+                                        ?selected=${id === this.selectedId}
+                                        @select=${() => this._select(id)}>
                                         <div class="badges">
                                             ${toolsCount > 0
                                                 ? html`<span class="badge"><platform-icon name="wrench" size="12"></platform-icon>${this.t('agent_skills.badge_tools', { n: toolsCount })}</span>`
@@ -207,7 +143,7 @@ export class FlowsAgentSkillsList extends PlatformElement {
                                                 ? html`<span class="badge"><platform-icon name="link" size="12"></platform-icon>${this.t('agent_skills.badge_depends', { n: depsCount })}</span>`
                                                 : nothing}
                                         </div>
-                                    </article>
+                                    </platform-picker-card>
                                 `;
                             })}
                     </div>

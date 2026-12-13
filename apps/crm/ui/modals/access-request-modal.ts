@@ -18,6 +18,8 @@
  *   4. На CREATED — close(); на CREATE_FAILED — показать ошибку в футере.
  */
 
+import { accessRow, entityIcon, entityTitle } from '../styles/crm-shared.styles.js';
+import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
@@ -67,33 +69,10 @@ export class CRMAccessRequestModal extends PlatformModal {
                 gap: var(--space-4);
                 padding: var(--space-2) 0;
             }
-            .entity-head {
-                display: flex;
-                align-items: center;
-                gap: var(--space-3);
-                padding: var(--space-3);
-                background: var(--crm-surface-muted);
-                border: 1px solid var(--crm-stroke);
-                border-radius: var(--radius-md);
-            }
-            .entity-head .icon {
-                width: 36px;
-                height: 36px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                background: var(--crm-selected-bg);
-                color: var(--accent);
-                border-radius: var(--radius-md);
-            }
+            .entity-head { ${accessRow} }
+            .entity-head .icon { ${entityIcon} }
             .entity-head .meta { display: grid; gap: 2px; min-width: 0; }
-            .entity-head .name {
-                font-weight: 600;
-                color: var(--text-primary);
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
+            .entity-head .name { ${entityTitle} }
             .entity-head .sub {
                 font-size: var(--text-xs);
                 color: var(--text-tertiary);
@@ -115,13 +94,7 @@ export class CRMAccessRequestModal extends PlatformModal {
                 align-items: center;
                 gap: var(--space-1);
             }
-            .field-label {
-                font-size: var(--text-xs);
-                font-weight: 600;
-                color: var(--text-secondary);
-                text-transform: uppercase;
-                letter-spacing: 0.04em;
-            }
+            .field-label { ${sectionCaption} }
             .text-area {
                 width: 100%;
                 min-height: 96px;
@@ -143,12 +116,6 @@ export class CRMAccessRequestModal extends PlatformModal {
                 background: var(--crm-surface-muted);
                 border: 1px solid var(--crm-stroke);
                 border-radius: var(--radius-md);
-            }
-            .checkbox-row input[type="checkbox"] {
-                margin-top: 2px;
-                width: 18px;
-                height: 18px;
-                cursor: pointer;
             }
             .checkbox-row .check-content {
                 display: grid;
@@ -185,10 +152,6 @@ export class CRMAccessRequestModal extends PlatformModal {
                 font-weight: 600;
                 color: var(--accent);
             }
-            .depth-control input[type="range"] {
-                width: 100%;
-                cursor: pointer;
-            }
             .char-count {
                 font-size: var(--text-xs);
                 color: var(--text-tertiary);
@@ -205,35 +168,6 @@ export class CRMAccessRequestModal extends PlatformModal {
                 color: var(--error);
                 font-size: var(--text-sm);
                 align-self: center;
-            }
-            .btn {
-                padding: var(--space-2) var(--space-4);
-                border-radius: var(--radius-md);
-                font-size: var(--text-sm);
-                font-weight: 500;
-                cursor: pointer;
-                border: 1px solid transparent;
-            }
-            .btn-secondary {
-                background: var(--crm-surface);
-                border-color: var(--crm-stroke);
-                color: var(--text-secondary);
-            }
-            .btn-secondary:hover {
-                background: var(--crm-surface-muted);
-                color: var(--text-primary);
-            }
-            .btn-primary {
-                background: var(--accent);
-                border-color: var(--accent);
-                color: white;
-            }
-            .btn-primary:hover:not(:disabled) {
-                filter: brightness(1.05);
-            }
-            .btn-primary:disabled {
-                opacity: 0.5;
-                cursor: not-allowed;
             }
         `,
     ];
@@ -420,6 +354,7 @@ export class CRMAccessRequestModal extends PlatformModal {
                 </div>
                 <input
                     type="range"
+                    aria-label=${this.t('access_request_modal.depth_label')}
                     min=${DEPTH_MIN}
                     max=${DEPTH_MAX}
                     step="1"

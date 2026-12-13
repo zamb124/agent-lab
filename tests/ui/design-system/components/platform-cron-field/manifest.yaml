@@ -7,11 +7,10 @@ import: "@platform/lib/components/platform-cron-field.js"
 variants:
   - id: default
     props:
-      value: "Пример значения"
-      label: "Основные документы"
-      name: "Анна Смирнова"
-      error: "Пример текста"
-      placeholder: "Введите значение"
+      value: "0 9 * * 1-5"
+      label: "Расписание"
+      name: "schedule"
+      placeholder: "0 9 * * 1-5"
     scenarios: [render]
 playwright:
   min_steps: 2

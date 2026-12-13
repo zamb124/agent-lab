@@ -49,7 +49,7 @@ const NODE_TYPE_ITEMS = [
 ];
 
 describe('flows-node-types-sidebar datasource brand icons', () => {
-    let originalWsRequest: any;
+    let originalWsRequest: typeof platformWs.request;
 
     beforeEach(() => {
         resetPlatformState();
@@ -81,6 +81,18 @@ describe('flows-node-types-sidebar datasource brand icons', () => {
     afterEach(() => {
         platformWs.request = originalWsRequest;
         fixtureCleanup();
+    });
+
+    it('inserts the selected connector without requiring a drag', async () => {
+        const el = await fixture<TestEl>(html`<flows-node-types-sidebar></flows-node-types-sidebar>`);
+        const root = shadow(el);
+        await waitUntil(() => !!q(root, '.node-item[aria-label="MySQL"]'), 'MySQL unavailable');
+        const selections: unknown[] = [];
+        el.addEventListener('palette-insert', (e: Event) => {
+            if (e instanceof CustomEvent) selections.push(e.detail);
+        });
+        qs(shadow(qs(root, '.node-item[aria-label="MySQL"]')), 'button').click();
+        expect(selections).to.deep.equal([{ nodeType: 'datasource', resourceType: '', connectorId: 'mysql' }]);
     });
 
     it('карточка PostgreSQL — platform-icon postgres colored', async () => {

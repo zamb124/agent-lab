@@ -74,7 +74,6 @@ export class FlowsAgentSkillCreateModal extends PlatformFormModal {
     declare _agentSkillId: string;
     declare _name: string;
     declare _description: string;
-;
 
     static override styles: CSSResultGroup = [
         ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),

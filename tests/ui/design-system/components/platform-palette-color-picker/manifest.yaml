@@ -7,7 +7,7 @@ import: "@platform/lib/components/platform-palette-color-picker.js"
 variants:
   - id: default
     props:
-      value: "Пример значения"
+      value: "#5555c9"
     scenarios: [render]
 playwright:
   min_steps: 2

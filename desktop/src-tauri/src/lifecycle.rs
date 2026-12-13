@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use linnex_core::platform_client::{PlatformApi, PlatformConnection};
-use linnex_core::{auth_store, brand, device, prefs, routing};
+use linnex_core::{auth_store, brand, device, routing};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
     AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
@@ -188,16 +188,7 @@ async fn route_browser_waves(app: AppHandle) {
                 continue;
             }
         };
-        // Исчезнувшая папка — не зависание: jail деградирует в None, волна получает ошибки и закрывается.
-        let workspace = match prefs::workspace() {
-            Ok(workspace) => workspace,
-            Err(err) => {
-                tracing::error!(%err, "workspace unavailable for browser waves");
-                continue;
-            }
-        };
-        let jail = workspace.as_ref().and_then(|(_, jail)| jail.as_ref());
-        match routing::dispatch_pending(&api, &host, jail, &device_name, &mut tracker).await {
+        match routing::dispatch_pending(&api, &host, &device_name, &mut tracker).await {
             Ok(_) => session_dead = false,
             Err(err) => {
                 tracing::warn!(%err, "browser waves dispatch failed");

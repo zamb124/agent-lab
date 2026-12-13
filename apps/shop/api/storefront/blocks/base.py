@@ -10,7 +10,7 @@ CSS: str = """*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-c
 img{background:var(--card2);transition:opacity .35s ease}
 img:not(.ld){opacity:0}
 body.lock{overflow:hidden}
-body{font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;overscroll-behavior:none;touch-action:pan-x pan-y;overflow-x:hidden;overflow-x:clip;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased}
+body{font-family:var(--font-sans);background:var(--bg);color:var(--text);min-height:100vh;overscroll-behavior:none;touch-action:pan-x pan-y;overflow-x:hidden;overflow-x:clip;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased}
 .wrap{max-width:720px;margin:0 auto;padding:0 16px calc(150px + env(safe-area-inset-bottom))}"""
 
 JS: str = """const S=JSON.parse(document.getElementById('snapshot').textContent);

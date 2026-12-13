@@ -17,6 +17,7 @@ import httpx2
 
 from core.authz.bootstrap import bootstrap_openfga
 from core.authz.errors import AuthzUnavailable
+from core.authz.http_admin import delete_store
 
 _ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DEV_API_URL = "http://127.0.0.1:9090"
@@ -119,13 +120,18 @@ async def run(
     timeout_sec: float,
     env_path: Path,
     api_token: str | None,
+    reset_store: bool = False,
 ) -> tuple[str, str]:
     await wait_healthy(api_url, timeout_sec=timeout_sec)
     reuse_store_id: str | None = None
     if env_path.is_file():
         existing = load_env_file(env_path)
         candidate = existing.get("OPENFGA__STORE_ID", "").strip()
-        if candidate:
+        if candidate and reset_store:
+            # Тест-контур: tuples накапливаются миллионами за инвентари и
+            # деградируют store до 30s-таимаутов; dev-up/test-up начинает с чистого.
+            _ = await delete_store(api_url=api_url, store_id=candidate, api_token=api_token)
+        elif candidate:
             reuse_store_id = candidate
     return await bootstrap_openfga(
         api_url=api_url,
@@ -142,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     _ = parser.add_argument("--timeout-sec", type=float, default=60.0)
     _ = parser.add_argument("--env-path", type=Path, default=DEV_ENV_PATH)
+    _ = parser.add_argument("--reset-store", action="store_true")
     _ = parser.add_argument(
         "--api-token",
         default=os.environ.get("OPENFGA__API_TOKEN") or os.environ.get("OPENFGA_API_TOKEN"),
@@ -160,6 +167,7 @@ def main(argv: list[str] | None = None) -> int:
             timeout_sec=timeout_sec,
             env_path=env_path,
             api_token=api_token,
+            reset_store=bool(args.reset_store),
         )
     )
     write_env_file(

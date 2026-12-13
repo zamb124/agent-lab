@@ -22,7 +22,7 @@ export const FLOW_TERMINAL_EXTENT = FLOW_TERMINAL_GAP + 2 * FLOW_TERMINAL_OUTER_
  * @param {{ x: number, y: number }} portXY — координаты in-порта entry-ноды
  * @returns {{ cx: number, cy: number }}
  */
-export function terminalStartCenter(portXY: any) {
+export function terminalStartCenter(portXY: unknown) {
     if (!isPlainObject(portXY)) {
         throw new Error('terminalStartCenter: portXY object required');
     }
@@ -42,7 +42,7 @@ export function terminalStartCenter(portXY: any) {
  * @param {{ x: number, y: number }} portXY — координаты out-порта
  * @returns {{ cx: number, cy: number }}
  */
-export function terminalEndCenter(portXY: any) {
+export function terminalEndCenter(portXY: unknown) {
     if (!isPlainObject(portXY)) {
         throw new Error('terminalEndCenter: portXY object required');
     }
@@ -67,7 +67,7 @@ export function terminalEndCenter(portXY: any) {
  * @param {Record<string, unknown>|null|undefined} nodes
  * @returns {boolean}
  */
-function isRenderableOutgoingEdge(edge: any, nodeId: string, nodes: any) {
+function isRenderableOutgoingEdge(edge: unknown, nodeId: string, nodes: Record<string, unknown> | null | undefined) {
     const { from_node, to_node } = getEdgeEndpoints(edge);
     if (from_node !== nodeId || !to_node) {
         return false;
@@ -89,7 +89,7 @@ function isRenderableOutgoingEdge(edge: any, nodeId: string, nodes: any) {
  * @param {Record<string, unknown>|null|undefined} [nodes] — карта нод ветки; без неё to_node не проверяется
  * @returns {(string|null)[]}
  */
-export function listTerminalEndPorts(nodeId: string, node: any, edges: any, nodes: any = null) {
+export function listTerminalEndPorts(nodeId: string, node: unknown, edges: unknown[], nodes: Record<string, unknown> | null | undefined = null) {
     if (typeof nodeId !== 'string' || nodeId.length === 0) {
         throw new Error('listTerminalEndPorts: nodeId required');
     }
@@ -101,7 +101,7 @@ export function listTerminalEndPorts(nodeId: string, node: any, edges: any, node
     if (node.node_type === 'reflection') {
         const policy = isPlainObject(node.critic_policy) ? node.critic_policy : null;
         const exits = listReflectionExits(policy);
-        const exitIds = exits.map((item: any) => item.id);
+        const exitIds = exits.map((item) => item.id);
         const covered = new Set();
         for (const edge of outgoing) {
             if (!isPlainObject(edge)) {
@@ -129,7 +129,7 @@ export function listTerminalEndPorts(nodeId: string, node: any, edges: any, node
                 }
             }
         }
-        return exits.filter((item: any) => !covered.has(item.id)).map((item: any) => item.id);
+        return exits.filter((item) => !covered.has(item.id)).map((item) => item.id);
     }
 
     return outgoing.length === 0 ? [null] : [];

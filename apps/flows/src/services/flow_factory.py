@@ -2,7 +2,6 @@
 FlowFactory - создание flow из БД.
 """
 
-import copy
 from collections.abc import Mapping
 from typing import overload
 
@@ -15,7 +14,7 @@ from apps.flows.src.contracts import (
 from apps.flows.src.models import BranchConfig, FlowConfig, ResourceMapInput, ResourceReference
 from apps.flows.src.models.enums import MergeMode
 from apps.flows.src.models.flow_config import Edge
-from apps.flows.src.resources.json_merge import deep_merge
+from apps.flows.src.resources.merge import branch_inherits_resources, branch_nodes
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import NodeConstructor
 from apps.flows.src.services.flow_access_service import FlowAccessService
@@ -115,20 +114,10 @@ class FlowFactory:
                 )
             return {}, None
 
-        flow_resources = self._resource_map_to_plain(config.resources)
-        skill_resources: ResourceMapInput | None = None
-        if (
-            branch_id
-            and branch_id != "default"
-            and config.branches
-            and branch_id in config.branches
-        ):
-            sk = config.branches[branch_id]
-            raw_skill_res = sk.resources or {}
-            if raw_skill_res:
-                skill_resources = self._resource_map_to_plain(raw_skill_res)
-
-        return flow_resources, skill_resources
+        branch = config.branches.get(branch_id)
+        base = self._resource_map_to_plain(config.resources) if branch_inherits_resources(branch) else {}
+        overrides = self._resource_map_to_plain(branch.resources) if branch and branch.resources else None
+        return base, overrides
 
     async def get_effective_nodes_map(
         self,
@@ -268,7 +257,7 @@ class FlowFactory:
 
         result: EffectiveFlowConfig = {
             "entry": config.entry,
-            "nodes": copy.deepcopy(config.nodes or {}),
+            "nodes": branch_nodes(config.nodes, config.branches.get(branch_id)),
             "edges": list(config.edges),
             "variables": variables_dict,
         }
@@ -285,13 +274,6 @@ class FlowFactory:
         # Точка входа (всегда replace)
         if branch.entry:
             result["entry"] = branch.entry
-
-        # Ноды
-        if branch.nodes is not None:
-            if branch.nodes_mode == MergeMode.MERGE:
-                self._merge_nodes(result["nodes"], branch.nodes)
-            else:
-                result["nodes"] = copy.deepcopy(branch.nodes)
 
         # Рёбра
         if branch.edges is not None:
@@ -312,22 +294,6 @@ class FlowFactory:
                 result["variables"] = branch_vars
 
         return result
-
-    def _merge_nodes(
-        self,
-        base_nodes: dict[str, FlowNodeRuntimeConfig],
-        skill_nodes: dict[str, FlowNodeRuntimeConfig],
-    ) -> None:
-        """
-        Мержит skill nodes в base nodes.
-        Для существующих нод - deep merge конфига.
-        Для новых нод - добавление.
-        """
-        for node_id, skill_node_config in skill_nodes.items():
-            if node_id in base_nodes:
-                base_nodes[node_id] = deep_merge(base_nodes[node_id], skill_node_config)
-            else:
-                base_nodes[node_id] = copy.deepcopy(skill_node_config)
 
     def _merge_edges(self, base_edges: list[Edge], skill_edges: list[Edge]) -> None:
         """

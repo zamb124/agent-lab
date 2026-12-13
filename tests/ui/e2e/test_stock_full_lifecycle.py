@@ -190,8 +190,10 @@ async def test_stock_full_lifecycle(
     loc_receiving = next(
         loc for loc in locations["items"] if loc["name"] == "Receiving"
     )
-    await stock_e2e_pick_warehouse(wh_page, wh_name)
-    op_section = wh_page.locator("tbody tr").filter(has_text="incoming")
+    await stock_e2e_nav(page, "stock_op_types", page_selector="stock-op-types-page")
+    op_page = page.locator("stock-op-types-page")
+    await stock_e2e_pick_warehouse(op_page, wh_name)
+    op_section = op_page.locator("tbody tr").filter(has_text="incoming")
     await expect(op_section.first).to_be_visible(timeout=15_000)
 
     # --- 2. Тип хранения: стеллаж для ячеек ---

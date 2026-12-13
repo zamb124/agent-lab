@@ -97,7 +97,6 @@ export class FlowsFloatingPanel extends PlatformElement {
     declare layout: Record<string, unknown> | null;
     declare _laraGlow: boolean;
     declare _collapsed: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -403,7 +402,6 @@ export class FlowsFloatingPanel extends PlatformElement {
                 opacity: 0.65;
                 cursor: nwse-resize;
                 touch-action: none;
-                --platform-button-icon-size: var(--flows-micro-control-size);
             }
 
             .resize-handle::before,
@@ -1198,6 +1196,7 @@ export class FlowsFloatingPanel extends PlatformElement {
                             variant="ghost"
                             icon-only
                             density="dense"
+                            data-action="close-panel"
                             aria-label=${this.t('floating_panel.close')}
                             @click=${this._close}
                         >

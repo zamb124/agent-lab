@@ -1290,6 +1290,7 @@
     "toast_deleted": "Виджет удалён"
   },
   "embed_create_modal": {
+    "primary_color": "Основной цвет",
     "err_name": "Введите название виджета",
     "err_flow": "Выберите flow",
     "err_flow_invalid": "Выберите корректный flow",

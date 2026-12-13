@@ -1409,6 +1409,7 @@ export class PlatformDataTableHost extends PlatformElement {
                                             type="search"
                                             data-canon="search-as-you-type"
                                             class="col-filter"
+                                            aria-label=${[column.name, this._text('data_table_column_filter_placeholder')].join(' · ')}
                                             placeholder=${this._text('data_table_column_filter_placeholder')}
                                             .value=${this._filterValue(column.name)}
                                             @input=${(e: Event) => this._onColumnFilterInput(column.name, inputValue(e))}
@@ -1433,6 +1434,7 @@ export class PlatformDataTableHost extends PlatformElement {
                                         return html`<td class="cell-editing">
                                             <input
                                                 data-canon="inline-edit"
+                                                aria-label=${[column.name, row.row_id].join(' · ')}
                                                 .value=${this._editDraft}
                                                 @input=${this._onEditInput}
                                                 @keydown=${this._onEditKeydown}

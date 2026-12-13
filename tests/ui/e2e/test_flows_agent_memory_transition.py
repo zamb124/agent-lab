@@ -388,7 +388,7 @@ async def test_flows_agent_memory_transition(
     # Целимся в факт по имени — лента отсортирована по новизне, первый item не обязан быть фактом.
     fact_head = memory_editor.locator(".memory-item", has_text="Срок отчёта для Ивана").locator(".memory-item-head").first
     await fact_head.click()
-    edit_name = memory_editor.locator(".memory-edit-name").first
+    edit_name = memory_editor.locator(".memory-edit-name input").first
     await expect(edit_name).to_be_visible(timeout=5_000)
     await edit_name.fill("Срок отчёта для Ивана — уточнено")
     await memory_editor.locator(".memory-save").first.click()
@@ -425,7 +425,7 @@ async def test_flows_agent_memory_transition(
     )
 
     # Recall-отладчик: проверяем, что агент вспомнит, — до всякого запуска.
-    probe_input = memory_editor.locator(".probe-input").first
+    probe_input = memory_editor.locator(".probe-input input").first
     await expect(probe_input).to_be_visible(timeout=10_000)
     await probe_input.fill("когда Ивану нужен отчёт?")
     probe_button = memory_editor.locator(".probe-button").first

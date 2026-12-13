@@ -72,3 +72,14 @@ export function installFetchMock() {
         uninstall(): void { window.fetch = prev; },
     };
 }
+
+/** Keep the real theme and SVG assets in browser fixtures while stubbing data. */
+export function mockApiFetch(reply: () => Promise<Response>): () => void {
+    const previous = window.fetch;
+    window.fetch = (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+        if (url.pathname.startsWith('/static/core/')) return previous(url.pathname + url.search, init);
+        return reply();
+    };
+    return () => { window.fetch = previous; };
+}

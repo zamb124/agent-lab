@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from playwright.async_api import expect
 
 from tests.ui.design_system_doc import ComponentDocRecorder
 
@@ -24,6 +25,7 @@ async def test_platform_document_viewer_host_default_gallery(
     await ui_kit_page.load("platform-document-viewer-host", "default")
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
+    await expect(root.locator("platform-code-editor")).to_contain_text("Договор поставки")
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,

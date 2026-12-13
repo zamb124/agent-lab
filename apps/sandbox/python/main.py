@@ -8,7 +8,7 @@ from apps.sandbox.python.config import (
     SandboxPythonSettings,
     get_sandbox_python_settings,
 )
-from apps.sandbox.python.di import SandboxPythonDi
+from apps.sandbox.python.di import SandboxPythonDi, loop_lag
 from core.app import create_service_app
 
 app = create_service_app(
@@ -16,6 +16,7 @@ app = create_service_app(
     SandboxPythonSettings,
     SandboxPythonDi,
     database=None,
+    lifecycle=(loop_lag,),
     routers=[execute_router, validate_router, analyze_router, lsp_router],
     cors_origins=["*"],
     title="Platform Python Code Runner",

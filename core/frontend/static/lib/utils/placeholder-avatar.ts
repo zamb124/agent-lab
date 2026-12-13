@@ -1,57 +1,10 @@
-/**
- * Детерминированные placeholder-аватары (PNG с CDN alohe/avatars через jsDelivr).
- *
- * Юридические условия репозитория ассетов нужно проверить отдельно перед продакшеном.
- */
-
+/* Детерминированный локальный SVG. В URL нет имени или идентификатора пользователя. */
 import { indexFromSeed } from './hash-string.js';
 import { platformFileImageVariantUrl } from './platform-files-url.js';
 
-/** Базовый URL каталога `png/` в репозитории alohe/avatars. */
-export const PLACEHOLDER_AVATAR_CDN_BASE = 'https://cdn.jsdelivr.net/gh/alohe/avatars/png/';
-
-function buildPngNames(prefix: string, count: number): string[] {
-    return Array.from({ length: count }, (_, i) => `${prefix}_${i + 1}.png`);
-}
-
-/** Имена файлов по коллекциям (репозиторий alohe/avatars, каталог `png/`). */
-export const PLACEHOLDER_AVATAR_COLLECTIONS = Object.freeze({
-    memo: Object.freeze(buildPngNames('memo', 35)),
-    notion: Object.freeze(buildPngNames('notion', 15)),
-    vibrent: Object.freeze(buildPngNames('vibrent', 27)),
-    /** Условные «персонажи» / не фото-люди (мульт, упрощённый стиль). */
-    toon: Object.freeze(buildPngNames('toon', 10)),
-    /** Абстрактные / 3D-объекты, мало файлов. */
-    '3d': Object.freeze(buildPngNames('3d', 5)),
-    bluey: Object.freeze(buildPngNames('bluey', 10)),
-    teams: Object.freeze(buildPngNames('teams', 9)),
-    upstream: Object.freeze(buildPngNames('upstream', 22)),
-});
-
 export const DEFAULT_PLACEHOLDER_AVATAR_COLLECTION = 'memo';
 
-function collectionFiles(collection: string): readonly string[] {
-    switch (collection) {
-        case 'memo':
-            return PLACEHOLDER_AVATAR_COLLECTIONS.memo;
-        case 'notion':
-            return PLACEHOLDER_AVATAR_COLLECTIONS.notion;
-        case 'vibrent':
-            return PLACEHOLDER_AVATAR_COLLECTIONS.vibrent;
-        case 'toon':
-            return PLACEHOLDER_AVATAR_COLLECTIONS.toon;
-        case '3d':
-            return PLACEHOLDER_AVATAR_COLLECTIONS['3d'];
-        case 'bluey':
-            return PLACEHOLDER_AVATAR_COLLECTIONS.bluey;
-        case 'teams':
-            return PLACEHOLDER_AVATAR_COLLECTIONS.teams;
-        case 'upstream':
-            return PLACEHOLDER_AVATAR_COLLECTIONS.upstream;
-        default:
-            throw new Error(`getPlaceholderAvatarUrl: unknown collection "${collection}"`);
-    }
-}
+const collections = new Set(['memo', 'notion', 'vibrent', 'toon', '3d', 'bluey', 'teams', 'upstream']);
 
 /**
  * Плейсхолдер для сущностей вне «личного профиля» (каналы, группы и т.д.):
@@ -72,21 +25,22 @@ export function placeholderAvatarIndexFromSeed(seed: string, modulo: number): nu
     return indexFromSeed(seed, modulo);
 }
 
-/**
- * @param {string} seed — непустая строка (user_id, channel id и т.д.)
- * @param {{ collection?: string }} [options]
- * @returns {string} полный URL PNG
- */
 export function getPlaceholderAvatarUrl(seed: string, options: { collection?: string } = {}): string {
-    if (typeof seed !== 'string' || seed === '') {
-        throw new Error('getPlaceholderAvatarUrl: seed must be a non-empty string');
-    }
-    const collection = options.collection !== undefined && options.collection !== ''
-        ? options.collection
-        : DEFAULT_PLACEHOLDER_AVATAR_COLLECTION;
-    const files = collectionFiles(collection);
-    const index = placeholderAvatarIndexFromSeed(seed, files.length);
-    return `${PLACEHOLDER_AVATAR_CDN_BASE}${files[index]}`;
+    if (typeof seed !== 'string' || !seed) throw new Error('getPlaceholderAvatarUrl: seed required');
+    const { collection = DEFAULT_PLACEHOLDER_AVATAR_COLLECTION } = options;
+    if (!collections.has(collection)) throw new Error('getPlaceholderAvatarUrl: unknown collection');
+    const key = `${collection}:${seed}`;
+    const hue = indexFromSeed(key, 360);
+    const angle = indexFromSeed(key, 25) - 12;
+    const isGroup = collection === PLACEHOLDER_NON_PERSON_COLLECTION || collection === 'teams';
+    const isObject = collection === PLACEHOLDER_MEETING_COLLECTION || collection === '3d';
+    const glyph = isObject
+        ? '<path d="M32 7Q33 26 56 32Q33 35 32 57Q29 36 8 32Q29 28 32 7Z"/>'
+        : isGroup
+            ? '<circle cx="20" cy="26" r="10"/><circle cx="44" cy="26" r="10"/><path d="M2 56Q2 30 24 40L35 58H2Z M62 56Q62 30 40 40L29 58H62Z"/>'
+            : `<g transform="rotate(${angle} 32 32)"><circle cx="32" cy="26" r="16"/><path d="M5 69Q7 45 32 45Q57 45 59 69Z"/><path d="M26 29Q32 36 38 29M26 21v2M38 21v2" fill="none" stroke="hsl(${hue},55%,30%)" stroke-width="2.8" stroke-linecap="round"/></g>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><defs><linearGradient id="g" x2="0.75" y2="1"><stop stop-color="hsl(${hue},78%,68%)"/><stop offset="1" stop-color="hsl(${(hue + 38) % 360},64%,38%)"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#g)"/><g fill="white">${glyph}</g></svg>`;
+    return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
 /**

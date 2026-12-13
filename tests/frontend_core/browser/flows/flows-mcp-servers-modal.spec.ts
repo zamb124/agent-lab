@@ -16,8 +16,10 @@ import {
     mcpCatalogInstallOp,
     mcpCatalogUninstallOp,
 } from '../../../../apps/flows/ui/events/resources/mcp.resource.js';
+import { isPlainRecord } from '@platform/lib/events/payload.js';
 import '../../../../apps/flows/ui/modals/flows-mcp-servers-modal.js';
-import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import type { FlowsMcpServersModal } from '../../../../apps/flows/ui/modals/flows-mcp-servers-modal.js';
+import {q, qs, qsa, shadow} from '../helpers/dom.js';
 
 const FACTORIES = [
     mcpServersResource,
@@ -42,19 +44,28 @@ function bootstrap() {
     bootstrapTestBus({ slices: collected.slices, effects: collected.effects });
 }
 
-function createMcpWsStub(handlers: any) {
-    const calls: any[] = [];
+type RequestPayload = Record<string, unknown>;
+type StubCall = { type: string; payload: RequestPayload | undefined };
+function selectedTab(modal: FlowsMcpServersModal) {
+    const tabs = qs(modalRoot(modal), 'platform-segmented-control.mcp-list-tabs');
+    return tabs.value;
+}
+
+function createMcpWsStub(handlers: Record<string, object | ((payload: RequestPayload) => unknown)>) {
+    const calls: StubCall[] = [];
     const original = platformWs.request;
     platformWs.request = async (opts) => {
         if (!opts || typeof opts.type !== 'string') {
             throw new Error('mcp ws stub: opts.type required');
         }
-        calls.push({ type: opts.type, payload: opts.payload });
+        const payload = opts.payload;
+        if (!isPlainRecord(payload)) throw new Error('Expected MCP request payload');
+        calls.push({ type: opts.type, payload });
         const handler = handlers[opts.type];
         if (handler === undefined) {
             throw new Error(`unexpected ws: ${opts.type}`);
         }
-        return typeof handler === 'function' ? handler(opts.payload) : handler;
+        return typeof handler === 'function' ? handler(payload) : handler;
     };
     return {
         calls,
@@ -64,34 +75,34 @@ function createMcpWsStub(handlers: any) {
     };
 }
 
-function offsetPage(items: any, total: any, limit: any, offset: any) {
+function offsetPage(items: unknown[], total: number, limit: number, offset: number) {
     return { items, total, limit, offset };
 }
 
-function modalRoot(modal: any) {
+function modalRoot(modal: FlowsMcpServersModal) {
     return shadow(modal);
 }
 
-function segmentedSegments(control: any) {
+function segmentedSegments(control: Element) {
     return [...qsa(shadow(control), '.segment')];
 }
 
-function clickPlatformButton(buttonEl: any) {
+function clickPlatformButton(buttonEl: Element) {
     const inner = qs(shadow(buttonEl), 'button');
-    (inner as TestEl).click();
+    inner.click();
 }
 
-async function clickListTab(modal: any, tab: any) {
+async function clickListTab(modal: FlowsMcpServersModal, tab: 'catalog' | 'installed') {
     const tabs = qs(modalRoot(modal), 'platform-segmented-control.mcp-list-tabs');
     expect(tabs).to.exist;
     const segments = segmentedSegments(tabs);
     const targetIndex = tab === 'catalog' ? 1 : 0;
     segments[targetIndex]!.click();
     await modal.updateComplete;
-    await waitUntil(() => modal._listTab === tab, `list tab ${tab}`);
+    await waitUntil(() => selectedTab(modal) === tab, `list tab ${tab}`);
 }
 
-async function dispatchSearch(modal: any, value: any) {
+async function dispatchSearch(modal: FlowsMcpServersModal, value: string) {
     const search = qs(modalRoot(modal), 'platform-modal-search-field');
     expect(search).to.exist;
     search.dispatchEvent(new CustomEvent('change', {
@@ -103,7 +114,7 @@ async function dispatchSearch(modal: any, value: any) {
     await modal.updateComplete;
 }
 
-async function clickLoadMore(modal: any) {
+async function clickLoadMore(modal: FlowsMcpServersModal) {
     const loadMore = qs(modalRoot(modal), '.mcp-load-more platform-button');
     expect(loadMore).to.exist;
     clickPlatformButton(loadMore);
@@ -114,7 +125,7 @@ function switchToSystemCompany() {
     getPlatformBus().dispatch(CoreEvents.AUTH_COMPANY_SWITCHED, { company_id: 'system' });
 }
 
-async function openBrandingView(modal: any) {
+async function openBrandingView(modal: FlowsMcpServersModal) {
     switchToSystemCompany();
     await modal.requestUpdate();
     await modal.updateComplete;
@@ -128,7 +139,7 @@ async function openBrandingView(modal: any) {
     await waitUntil(() => modal._view === 'branding', 'branding view');
 }
 
-function installedServerStub(serverId: any, overrides: any = {}) {
+function installedServerStub(serverId: string, overrides: Record<string, unknown> = {}) {
     return {
         server_id: serverId,
         name: `Server ${serverId}`,
@@ -144,7 +155,7 @@ function installedServerStub(serverId: any, overrides: any = {}) {
     };
 }
 
-function catalogItemStub(catalogId: any, overrides: any = {}) {
+function catalogItemStub(catalogId: string, overrides: Record<string, unknown> = {}) {
     return {
         catalog_id: catalogId,
         registry_name: `demo/${catalogId}`,
@@ -162,7 +173,7 @@ function catalogItemStub(catalogId: any, overrides: any = {}) {
 
 describe('flows mcp servers modal', () => {
     /** @type {ReturnType<typeof createMcpWsStub> | null} */
-    let wsStub: any;
+    let wsStub: ReturnType<typeof createMcpWsStub> | null = null;
 
     beforeEach(() => {
         resetPlatformState();
@@ -191,7 +202,7 @@ describe('flows mcp servers modal', () => {
             ),
         });
 
-        const modal = await fixture<TestEl>(html`
+        const modal = await fixture<FlowsMcpServersModal>(html`
             <flows-mcp-servers-modal ?open=${true}></flows-mcp-servers-modal>
         `);
         await modal.updateComplete;
@@ -224,7 +235,7 @@ describe('flows mcp servers modal', () => {
                 50,
                 0,
             ),
-            'flows/mcp_catalog/install_requested': (payload: any) => {
+            'flows/mcp_catalog/install_requested': (payload: RequestPayload) => {
                 if (!payload || payload.catalog_id !== 'store_demo') {
                     throw new Error('mcp ws stub: catalog_id store_demo required');
                 }
@@ -245,7 +256,7 @@ describe('flows mcp servers modal', () => {
             },
         });
 
-        const modal = await fixture<TestEl>(html`
+        const modal = await fixture<FlowsMcpServersModal>(html`
             <flows-mcp-servers-modal ?open=${true}></flows-mcp-servers-modal>
         `);
         await modal.updateComplete;
@@ -264,7 +275,7 @@ describe('flows mcp servers modal', () => {
         wsStub = createMcpWsStub({
             'flows/mcp_servers/list_requested': offsetPage([], 0, 50, 0),
             'flows/mcp_branding/slug_suggest_requested': { slugs: ['context7_catalog'] },
-            'flows/mcp_branding/list_requested': (payload: any) => {
+            'flows/mcp_branding/list_requested': (payload: RequestPayload) => {
                 if (payload && payload.search === 'context7') {
                     return offsetPage(
                         [{
@@ -284,7 +295,7 @@ describe('flows mcp servers modal', () => {
         });
 
         switchToSystemCompany();
-        const modal = await fixture<TestEl>(html`
+        const modal = await fixture<FlowsMcpServersModal>(html`
             <flows-mcp-servers-modal ?open=${true}></flows-mcp-servers-modal>
         `);
         await modal.updateComplete;
@@ -292,7 +303,7 @@ describe('flows mcp servers modal', () => {
         await dispatchSearch(modal, 'context7');
 
         expect(
-            wsStub.calls.some((call: any) => (
+            wsStub.calls.some((call: StubCall) => (
                 call.type === 'flows/mcp_branding/list_requested'
                 && call.payload
                 && call.payload.search === 'context7'
@@ -312,7 +323,7 @@ describe('flows mcp servers modal', () => {
             ),
         });
 
-        const modal = await fixture<TestEl>(html`
+        const modal = await fixture<FlowsMcpServersModal>(html`
             <flows-mcp-servers-modal ?open=${true}></flows-mcp-servers-modal>
         `);
         await modal.updateComplete;
@@ -320,7 +331,7 @@ describe('flows mcp servers modal', () => {
         await dispatchSearch(modal, 'store_demo');
 
         expect(
-            wsStub.calls.some((call: any) => (
+            wsStub.calls.some((call: StubCall) => (
                 call.type === 'flows/mcp_catalog/list_requested'
                 && call.payload
                 && call.payload.search === 'store_demo'
@@ -336,7 +347,7 @@ describe('flows mcp servers modal', () => {
         ];
         const secondPage = [installedServerStub('srv_48')];
         wsStub = createMcpWsStub({
-            'flows/mcp_servers/list_requested': (payload: any) => {
+            'flows/mcp_servers/list_requested': (payload: RequestPayload) => {
                 const offset = payload && typeof payload.offset === 'number' ? payload.offset : 0;
                 if (offset === 50) {
                     return offsetPage(secondPage, 51, 50, 50);
@@ -345,7 +356,7 @@ describe('flows mcp servers modal', () => {
             },
         });
 
-        const modal = await fixture<TestEl>(html`
+        const modal = await fixture<FlowsMcpServersModal>(html`
             <flows-mcp-servers-modal ?open=${true}></flows-mcp-servers-modal>
         `);
         await modal.updateComplete;
@@ -355,7 +366,7 @@ describe('flows mcp servers modal', () => {
         await waitUntil(() => modal._installedItems.length === 51, 'second page');
 
         expect(
-            wsStub.calls.some((call: any) => (
+            wsStub.calls.some((call: StubCall) => (
                 call.type === 'flows/mcp_servers/list_requested'
                 && call.payload
                 && call.payload.offset === 50
@@ -374,7 +385,7 @@ describe('flows mcp servers modal', () => {
             ),
         });
 
-        const modal = await fixture<TestEl>(html`
+        const modal = await fixture<FlowsMcpServersModal>(html`
             <flows-mcp-servers-modal ?open=${true}></flows-mcp-servers-modal>
         `);
         await modal.updateComplete;
@@ -393,7 +404,7 @@ describe('flows mcp servers modal', () => {
         });
 
         switchToSystemCompany();
-        const modal = await fixture<TestEl>(html`
+        const modal = await fixture<FlowsMcpServersModal>(html`
             <flows-mcp-servers-modal ?open=${true}></flows-mcp-servers-modal>
         `);
         await modal.updateComplete;
@@ -413,7 +424,7 @@ describe('flows mcp servers modal', () => {
         await modal.updateComplete;
 
         expect(
-            wsStub.calls.some((call: any) => (
+            wsStub.calls.some((call: StubCall) => (
                 call.type === 'flows/mcp_branding/slug_suggest_requested'
                 && call.payload
                 && call.payload.search === 'context7'
@@ -441,7 +452,7 @@ describe('flows mcp servers modal', () => {
         });
 
         switchToSystemCompany();
-        const modal = await fixture<TestEl>(html`
+        const modal = await fixture<FlowsMcpServersModal>(html`
             <flows-mcp-servers-modal ?open=${true}></flows-mcp-servers-modal>
         `);
         await modal.updateComplete;
@@ -450,7 +461,8 @@ describe('flows mcp servers modal', () => {
 
         const card = qs(modalRoot(modal), '.mcp-branding-card');
         expect(card).to.exist;
-        (card as TestEl).click();
+        if (!(card instanceof HTMLElement)) throw new Error('Expected MCP catalog card');
+        card.click();
         await modal.updateComplete;
 
         expect(card.getAttribute('aria-selected')).to.equal('true');
@@ -472,13 +484,13 @@ describe('flows mcp servers modal', () => {
             ),
         });
 
-        const modal = await fixture<TestEl>(html`
+        const modal = await fixture<FlowsMcpServersModal>(html`
             <flows-mcp-servers-modal ?open=${true}></flows-mcp-servers-modal>
         `);
         await modal.updateComplete;
         await waitUntil(() => modal._installedItems.length === 2, 'installed load');
 
-        expect(modal._listTab).to.equal('installed');
+        expect(selectedTab(modal)).to.equal('installed');
         expect(qsa(modalRoot(modal), '.mcp-card-shell')).to.have.length(2);
     });
 
@@ -505,7 +517,7 @@ describe('flows mcp servers modal', () => {
             ),
         });
 
-        const modal = await fixture<TestEl>(html`
+        const modal = await fixture<FlowsMcpServersModal>(html`
             <flows-mcp-servers-modal ?open=${true}></flows-mcp-servers-modal>
         `);
         await modal.updateComplete;
@@ -514,10 +526,10 @@ describe('flows mcp servers modal', () => {
 
         await clickListTab(modal, 'catalog');
         await waitUntil(() => modal._catalogItems.length === 1, 'catalog load');
-        expect(modal._listTab).to.equal('catalog');
+        expect(selectedTab(modal)).to.equal('catalog');
 
         await clickListTab(modal, 'installed');
-        await waitUntil(() => modal._listTab === 'installed', 'back to installed');
+        await waitUntil(() => selectedTab(modal) === 'installed', 'back to installed');
         await waitUntil(() => installedCalls > callsAfterOpen, 'installed reload');
         await waitUntil(() => modal._installedItems.length === 2, 'installed after roundtrip');
 

@@ -70,7 +70,6 @@ export class FlowsNodeTypesSidebar extends PlatformElement {
     declare flowId: string;
     declare flowSettingsActive: boolean;
     declare _query: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -227,26 +226,6 @@ export class FlowsNodeTypesSidebar extends PlatformElement {
             }
 
             /* Карточка типа ноды */
-            .node-item {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                min-height: var(--flows-sidebar-row-min-height);
-                padding: 6px 8px;
-                border-radius: var(--radius-sm);
-                border: 1px solid transparent;
-                background: transparent;
-                box-sizing: border-box;
-                cursor: grab;
-                transition: var(--motion-transition-interactive);
-            }
-            .node-item:hover {
-                background: color-mix(in oklab, var(--glass-solid-medium) 86%, var(--accent) 8%);
-                border-color: var(--border-subtle);
-                box-shadow: var(--glass-shadow-medium);
-                transform: translateY(-1px);
-            }
-            .node-item:active { cursor: grabbing; }
             .node-icon {
                 width: 30px;
                 height: 30px;
@@ -434,7 +413,7 @@ export class FlowsNodeTypesSidebar extends PlatformElement {
                                 .label=${this.t('node_types_sidebar.flow_settings_help_label')}
                                 .summary=${this.t('node_types_sidebar.flow_settings_help_summary')}
                                 .details=${this.t('node_types_sidebar.flow_settings_help_details')}
-                                .docHref=${'/documentation/scenarios/flows/operate-published-flow/'}
+                                .docHref=${'/documentation/scenarios/flows/publish-and-operate/'}
                                 .docLabel=${this.t('help_hints.open_scenario')}
                             ></platform-help-hint>
                         </span>
@@ -466,7 +445,7 @@ export class FlowsNodeTypesSidebar extends PlatformElement {
                             .label=${this.t('node_types_sidebar.triggers_help_label')}
                             .summary=${this.t('node_types_sidebar.triggers_help_summary')}
                             .details=${this.t('node_types_sidebar.triggers_help_details')}
-                            .docHref=${'/documentation/scenarios/flows/operate-published-flow/'}
+                            .docHref=${'/documentation/scenarios/flows/publish-and-operate/'}
                             .docLabel=${this.t('help_hints.open_scenario')}
                         ></platform-help-hint>
                     </span>
@@ -555,7 +534,7 @@ export class FlowsNodeTypesSidebar extends PlatformElement {
                         .label=${this.t('node_types_sidebar.palette_help_label')}
                         .summary=${this.t('node_types_sidebar.palette_help_summary')}
                         .details=${this.t('node_types_sidebar.palette_help_details')}
-                        .docHref=${'/documentation/scenarios/flows/add-llm-node/'}
+                        .docHref=${'/documentation/scenarios/flows/configure-agent-answers/'}
                         .docLabel=${this.t('help_hints.open_scenario')}
                     ></platform-help-hint>
                 </div>
@@ -581,8 +560,8 @@ export class FlowsNodeTypesSidebar extends PlatformElement {
                         .summary=${this.t(titleKey)}
                         .details=${this.t(`node_types_sidebar.category_${categoryKey}_help`)}
                         .docHref=${categoryKey === 'resources'
-                            ? '/documentation/scenarios/flows/edit-llm-flow/'
-                            : '/documentation/scenarios/flows/add-llm-node/'}
+                            ? '/documentation/scenarios/flows/reuse-with-resources/'
+                            : '/documentation/scenarios/flows/configure-agent-answers/'}
                         .docLabel=${this.t('help_hints.open_scenario')}
                     ></platform-help-hint>
                 </div>
@@ -612,20 +591,25 @@ export class FlowsNodeTypesSidebar extends PlatformElement {
                         const paletteName = this._paletteName(it, kindKey);
                         const description = typeof it.description === 'string' ? it.description : '';
                         return html`
-                            <div
+                            <platform-button block variant="ghost" density="compact"
                                 class="node-item"
                                 data-node-type=${kind}
                                 data-node-category=${categoryKey}
                                 draggable="true"
                                 title=${description.length > 0 ? description : paletteName}
                                 aria-label=${paletteName}
+                                @click=${() => this.emit('palette-insert', {
+                                    nodeType: kindKey === 'node_type' ? kind : '',
+                                    resourceType: kindKey === 'resource_type' ? kind : '',
+                                    connectorId: kind === 'datasource' ? asString(it.connector_id) : '',
+                                })}
                                 @dragstart=${(e: Event) => dragHandler.call(this, e, it)}
                             >
                                 <div class="node-icon" style=${style}>
                                     <platform-icon name=${iconName} size="16" ?colored=${brandIcon}></platform-icon>
                                 </div>
-                                <div class="node-name">${paletteName}</div>
-                            </div>
+                                <span class="node-name">${paletteName}</span>
+                            </platform-button>
                         `;
                     })}
                 </div>

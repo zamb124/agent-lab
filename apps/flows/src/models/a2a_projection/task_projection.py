@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import ClassVar
 from uuid import uuid4
 
 from a2a.types import Message, Task, TaskArtifactUpdateEvent, TaskState, TaskStatusUpdateEvent
+from a2a.types.a2a_pb2 import ROLE_USER
 from oxyde import Field as DbField
 from oxyde import Index, atomic
 from oxyde.exceptions import IntegrityError
@@ -25,6 +26,7 @@ from apps.flows.src.models.a2a_projection.contracts import (
 )
 from apps.flows.src.models.a2a_projection.task_event import A2ATaskEvent, event_from_row
 from apps.flows.src.models.a2a_projection.task_message import A2ATaskMessage
+from apps.flows.src.state.cancellation import FlowCancelled
 from core.a2a import (
     TaskProjectionAccumulator,
     artifact_payload_hash,
@@ -61,6 +63,7 @@ class A2ATaskProjection(PlatformModel):
             Index(["company_id", "session_id"]),
             Index(["company_id", "owner_user_id", "updated_at"]),
             Index(["company_id", "task_state"]),
+            Index(["company_id", "flow_id", "status_timestamp"]),
         ]
 
     task_id: str = DbField(db_pk=True)
@@ -70,6 +73,7 @@ class A2ATaskProjection(PlatformModel):
     flow_id: str = DbField()
     owner_user_id: str = DbField()
     task_state: str = DbField()
+    status_timestamp: datetime | None = DbField(default=None)
     task_json: JsonObject = DbField(db_type="JSONB")
     created_at: datetime = DbField()
     updated_at: datetime = DbField()
@@ -128,9 +132,14 @@ class A2ATaskProjection(PlatformModel):
         if task.context_id.strip() == "":
             raise A2ATaskRepositoryError("task.context_id is required")
 
-        task_json = task_to_json_dict(task)
-        task_metadata = mapping_from_struct(task.metadata) if task.HasField("metadata") else {}
+        # Время фиксируется при первой записи. Оно не входит в отпечаток повтора.
         now = utcnow()
+        snapshot_task = Task()
+        snapshot_task.CopyFrom(task)
+        if not snapshot_task.status.HasField("timestamp"):
+            snapshot_task.status.timestamp.FromDatetime(now)
+        task_json = task_to_json_dict(snapshot_task)
+        task_metadata = mapping_from_struct(task.metadata) if task.HasField("metadata") else {}
         terminal = is_terminal_a2a_task_state(task.status.state)
         projection = cls(
             task_id=task.id,
@@ -141,6 +150,7 @@ class A2ATaskProjection(PlatformModel):
             owner_user_id=owner_user_id,
             execution_branch_id=execution_branch_id,
             task_state=task_state_name(task),
+            status_timestamp=snapshot_task.status.timestamp.ToDatetime(tzinfo=UTC),
             task_json=task_json,
             task_metadata=task_metadata,
             input_message_id=input_message_id,
@@ -237,7 +247,50 @@ class A2ATaskProjection(PlatformModel):
         task_id: str,
         message: Message,
     ) -> None:
-        """Дописывает одно сообщение в history Task и a2a_task_messages. Повтор message_id — no-op."""
+        """Дописывает одно сообщение в history Task и a2a_task_messages. Повтор message_id — no-op.
+
+        ``ROLE_USER`` запрещён fail-closed: user-сообщения входят в публичную историю
+        Task только через ingress канала (`append_ingress_user_message`), verbatim и
+        до постановки задачи. Runtime-копии и synthesized user-реплики сюда не проходят.
+        """
+        if message.role == ROLE_USER:
+            raise A2ATaskRepositoryError(
+                "user messages enter Task history only through channel ingress"
+            )
+        _ = await cls._append_message_row(
+            company_id=company_id,
+            task_id=task_id,
+            message=message,
+        )
+
+    @classmethod
+    async def append_ingress_user_message(
+        cls,
+        *,
+        company_id: str,
+        task_id: str,
+        message: Message,
+    ) -> Task:
+        """Ingress-запись user-сообщения хода: единственный канонический путь ROLE_USER в историю.
+
+        Повтор по message_id возвращает существующую историю.
+        """
+        if message.role != ROLE_USER:
+            raise A2ATaskRepositoryError("ingress message must be ROLE_USER")
+        return await cls._append_message_row(
+            company_id=company_id,
+            task_id=task_id,
+            message=message,
+        )
+
+    @classmethod
+    async def _append_message_row(
+        cls,
+        *,
+        company_id: str,
+        task_id: str,
+        message: Message,
+    ) -> Task:
         if message.message_id.strip() == "":
             raise A2ATaskRepositoryError("Task history Message.message_id is required")
         async with atomic(using="flows"):
@@ -250,7 +303,7 @@ class A2ATaskProjection(PlatformModel):
                 raise A2ATaskRepositoryError("A2A Task belongs to another company")
             current_task = task_from_row(task_row)
             if any(existing.message_id == message.message_id for existing in current_task.history):
-                return
+                return current_task
             current_task.history.append(message)
             task_row.task_json = task_to_json_dict(current_task)
             task_row.updated_at = utcnow()
@@ -266,6 +319,7 @@ class A2ATaskProjection(PlatformModel):
                     created_at=task_row.updated_at,
                 )
             )
+            return current_task
 
     @classmethod
     async def append_event(
@@ -306,12 +360,18 @@ class A2ATaskProjection(PlatformModel):
                     was_created=False,
                 )
 
+            if task_row.task_state == TaskState.Name(TaskState.TASK_STATE_CANCELED):
+                raise FlowCancelled(event.task_id)
             sequence = task_row.latest_sequence + 1
             stored_event = _enrich_event(
                 event,
                 event_identity=event_identity,
                 sequence=sequence,
             )
+            if isinstance(stored_event, TaskStatusUpdateEvent):
+                if not stored_event.status.HasField("timestamp"):
+                    stored_event.status.timestamp.FromDatetime(utcnow())
+                task_row.status_timestamp = stored_event.status.timestamp.ToDatetime(tzinfo=UTC)
             current_task = task_from_row(task_row)
             artifact_rows = await A2AArtifactProjection.list_for_task_by_ordinal_asc(event.task_id)
             next_task = _apply_event_to_task(
@@ -523,42 +583,26 @@ class A2ATaskProjection(PlatformModel):
         return True
 
     @classmethod
-    async def latest_task_for_context_by_updated_at_desc(
-        cls,
-        *,
-        company_id: str,
-        owner_user_id: str,
-        flow_id: str,
-        context_id: str,
-    ) -> Task | None:
-        """Последняя задача контекста, ORDER BY updated_at DESC. Несколько с одним updated_at — какая именно, не задано. Нет строки — None."""
-        task_row = await (
-            A2ATaskProjection.objects.filter(
-                company_id=company_id,
-                owner_user_id=owner_user_id,
-                flow_id=flow_id,
-                context_id=context_id,
-            )
-            .order_by("-updated_at")
-            .first()
-        )
-        if task_row is None:
-            return None
-        return task_from_row(task_row)
+    async def require_session_id(cls, *, company_id: str, task_id: str) -> str:
+        """Точная сессия исполнения, в том числе для дочернего handoff."""
+        row = await cls.objects.filter(company_id=company_id, task_id=task_id).get_or_none()
+        if row is None:
+            raise A2ATaskRepositoryError(f"A2A Task {task_id!r} not found")
+        return row.session_id
 
     @classmethod
-    async def tasks_and_total_by_updated_at_desc(
+    async def tasks_for_owner_and_total_by_updated_at_desc(
         cls,
         *,
         company_id: str,
         owner_user_id: str,
         flow_id: str,
-        context_id: str | None,
         task_state: int | None,
+        status_timestamp_after: datetime | None = None,
         limit: int,
         offset: int,
     ) -> OffsetPage[A2ATaskProjection]:
-        """Окно задач владельца, ORDER BY updated_at DESC. total — число задач фильтра. context_id is None и task_state is None не фильтруют. limit < 1 и offset < 0 — ValueError."""
+        """Окно задач владельца без привязки к контексту (список разговоров), ORDER BY updated_at DESC, task_id DESC. total — число задач фильтра. task_state is None не фильтрует. limit < 1 и offset < 0 — ValueError."""
         if limit < 1:
             raise ValueError("limit must be >= 1")
         if offset < 0:
@@ -568,12 +612,12 @@ class A2ATaskProjection(PlatformModel):
             owner_user_id=owner_user_id,
             flow_id=flow_id,
         )
-        if context_id is not None:
-            query = query.filter(context_id=context_id)
         if task_state is not None:
             query = query.filter(task_state=TaskState.Name(task_state))
+        if status_timestamp_after is not None:
+            query = query.filter(status_timestamp__gte=status_timestamp_after)
         total = await query.count()
-        rows = await query.order_by("-updated_at").limit(limit).offset(offset).all()
+        rows = await query.order_by("-updated_at", "-task_id").limit(limit).offset(offset).all()
         return OffsetPage[A2ATaskProjection](
             items=[A2ATaskProjection.model_validate(row) for row in rows],
             total=total,
@@ -582,17 +626,64 @@ class A2ATaskProjection(PlatformModel):
         )
 
     @classmethod
-    async def tasks_for_context_and_total_by_updated_at_desc(
+    async def tasks_for_owner_context_and_total_by_created_at_asc(
+        cls,
+        *,
+        company_id: str,
+        owner_user_id: str,
+        flow_id: str,
+        context_id: str,
+        task_state: int | None,
+        status_timestamp_after: datetime | None = None,
+        limit: int,
+        offset: int,
+    ) -> OffsetPage[A2ATaskProjection]:
+        """Окно задач владельца одного контекста в хронологии ходов, ORDER BY created_at ASC, task_id ASC. total — число задач фильтра. task_state is None не фильтрует. limit < 1 и offset < 0 — ValueError.
+
+        Порядок — контракт ListTasks(contextId): лента диалога читается в порядке
+        создания ходов, updated_at на него не влияет (resume/update старого Task
+        не переставляет его в ленте), равные created_at различаются task_id.
+        """
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
+        if offset < 0:
+            raise ValueError("offset must be >= 0")
+        query = A2ATaskProjection.objects.filter(
+            company_id=company_id,
+            owner_user_id=owner_user_id,
+            flow_id=flow_id,
+            context_id=context_id,
+        )
+        if task_state is not None:
+            query = query.filter(task_state=TaskState.Name(task_state))
+        if status_timestamp_after is not None:
+            query = query.filter(status_timestamp__gte=status_timestamp_after)
+        total = await query.count()
+        rows = await query.order_by("created_at", "task_id").limit(limit).offset(offset).all()
+        return OffsetPage[A2ATaskProjection](
+            items=[A2ATaskProjection.model_validate(row) for row in rows],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
+
+    @classmethod
+    async def tasks_for_context_and_total_by_created_at_asc(
         cls,
         *,
         company_id: str,
         flow_id: str,
         context_id: str,
         task_state: int | None,
+        status_timestamp_after: datetime | None = None,
         limit: int,
         offset: int,
     ) -> OffsetPage[A2ATaskProjection]:
-        """Окно одного уже разрешённого контекста, ORDER BY updated_at DESC. total — число задач фильтра. task_state is None не фильтрует. limit < 1 и offset < 0 — ValueError."""
+        """Окно одного уже разрешённого контекста в хронологии ходов, ORDER BY created_at ASC, task_id ASC. total — число задач фильтра. task_state is None не фильтрует. limit < 1 и offset < 0 — ValueError.
+
+        Порядок — контракт ListTasks(contextId) для share- и operator-доступа,
+        тот же что у owner-варианта метода.
+        """
         if limit < 1:
             raise ValueError("limit must be >= 1")
         if offset < 0:
@@ -604,8 +695,10 @@ class A2ATaskProjection(PlatformModel):
         )
         if task_state is not None:
             query = query.filter(task_state=TaskState.Name(task_state))
+        if status_timestamp_after is not None:
+            query = query.filter(status_timestamp__gte=status_timestamp_after)
         total = await query.count()
-        rows = await query.order_by("-updated_at").limit(limit).offset(offset).all()
+        rows = await query.order_by("created_at", "task_id").limit(limit).offset(offset).all()
         return OffsetPage[A2ATaskProjection](
             items=[A2ATaskProjection.model_validate(row) for row in rows],
             total=total,

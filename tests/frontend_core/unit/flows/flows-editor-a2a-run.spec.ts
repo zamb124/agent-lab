@@ -73,9 +73,9 @@ describe('mapEditorA2aFrame', () => {
             { type: 'flows/run/node_started', payload: { node_id: 'main' } },
         ]);
         expect(mapped.traceEntries).toHaveLength(1);
-        expect(mapped.traceEntries[0].kind).toBe('node_start');
-        expect(mapped.traceEntries[0].node_id).toBe('main');
-        expect(mapped.traceEntries[0].id).toContain('node_start');
+        expect(mapped.traceEntries[0]?.kind).toBe('node_start');
+        expect(mapped.traceEntries[0]?.node_id).toBe('main');
+        expect(mapped.traceEntries[0]?.id).toContain('node_start');
     });
 
     it('maps node_error artifactUpdate to flows/run/node_failed', () => {
@@ -92,7 +92,7 @@ describe('mapEditorA2aFrame', () => {
         expect(prop(failedPayload, 'error')).toBe(
             "LLM node 'main' returned empty final response after 1 iteration(s)",
         );
-        expect(mapped.traceEntries[0].kind).toBe('node_error');
+        expect(mapped.traceEntries[0]?.kind).toBe('node_error');
     });
 
     it('marks TASK_STATE_FAILED statusUpdate as terminal', () => {

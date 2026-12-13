@@ -133,7 +133,7 @@ async def test_crm_memory_recall(
     )
 
     # Шаг 2. Точный вопрос — память находится по словам
-    search_input = notes_page.locator(".search-input").first
+    search_input = notes_page.locator("platform-modal-search-field input").first
     await expect(search_input).to_be_visible(timeout=15_000)
     await search_input.click()
     await search_input.fill("короткие отчёты")

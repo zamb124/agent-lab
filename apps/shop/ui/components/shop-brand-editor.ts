@@ -5,6 +5,7 @@
  * мгновенно (file_create + shop_update), наружу — событие `updated`.
  */
 
+import { renderFileInput } from '@platform/lib/components/file-input.js';
 import { html, css } from 'lit';
 import type { PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -196,8 +197,16 @@ export class ShopBrandEditor extends PlatformElement {
     override render(): TemplateResult {
         const aiDisabled = this.shopName.trim() === '' || this._uploadOp.busy;
         return html`
-            <input id="brand-logo-input" type="file" accept="image/*" hidden @change=${(e: Event) => this._upload('logo', e)}>
-            <input id="brand-cover-input" type="file" accept="image/*" hidden @change=${(e: Event) => this._upload('cover', e)}>
+            ${renderFileInput({
+                id: 'brand-logo-input',
+                accept: 'image/*',
+                onChange: (e: Event) => this._upload('logo', e),
+            })}
+            ${renderFileInput({
+                id: 'brand-cover-input',
+                accept: 'image/*',
+                onChange: (e: Event) => this._upload('cover', e),
+            })}
             <div class="brand">
                 <button class="cover" ?disabled=${this._uploadOp.busy} title=${this.t('settings.cover')} @click=${() => this._pickFile('cover')}>
                     ${this.coverFileId === ''

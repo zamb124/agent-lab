@@ -7,6 +7,7 @@
  * списком `items` — sort внутри siblings назначает сервер.
  */
 
+import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -90,10 +91,7 @@ export class ShopCategoryTree extends PlatformElement {
                 display: flex; align-items: center; justify-content: space-between;
                 padding: var(--space-1) var(--space-2) var(--space-1);
             }
-            .head-title {
-                font-size: var(--text-xs); font-weight: var(--font-semibold);
-                color: var(--text-tertiary); text-transform: uppercase; letter-spacing: var(--tracking-wide);
-            }
+            .head-title { ${sectionCaption} }
 
             .list { display: flex; flex-direction: column; gap: 1px; padding: 0 var(--space-1) var(--space-1); }
 
@@ -211,7 +209,6 @@ export class ShopCategoryTree extends PlatformElement {
                 border: 1px solid var(--glass-border-subtle); border-radius: var(--radius-md);
                 background: var(--bg-surface); overflow: hidden;
             }
-            .movebar platform-button { --platform-button-padding: 4px 7px; border-radius: 0; }
             .movebar platform-button + platform-button { margin-left: 1px; }
 
             .edit-row {
@@ -384,9 +381,9 @@ export class ShopCategoryTree extends PlatformElement {
             position: 'fixed', top: '-1000px', left: '-1000px',
             display: 'inline-flex', alignItems: 'center', gap: '6px',
             padding: '5px 12px', borderRadius: '8px',
-            background: 'rgba(24, 24, 28, 0.92)', color: '#fff',
-            border: `1px solid ${accent !== '' ? accent : '#7c6cf8'}`,
-            boxShadow: '0 8px 24px rgba(0,0,0,0.35)',
+            background: 'var(--bg-surface)', color: 'var(--text-primary)',
+            border: `1px solid ${accent !== '' ? accent : 'var(--accent)'}`,
+            boxShadow: 'var(--glass-shadow-strong)',
             font: '500 13px/1.2 system-ui, sans-serif',
             pointerEvents: 'none', zIndex: '2147483647',
         });
@@ -619,21 +616,26 @@ export class ShopCategoryTree extends PlatformElement {
         input?.select();
     }
 
+    private _renderCategoryInput(label: string): TemplateResult {
+        return html`<input class="edit-input" data-canon="inline-edit"
+            type="text"
+            aria-label=${label} placeholder=${label}
+            .value=${this._editValue}
+            @input=${(e: Event) => { this._editValue = (e.target as HTMLInputElement).value; }}
+            @keydown=${(e: KeyboardEvent) => {
+                if (e.isComposing) return;
+                if (e.key === 'Enter') { e.preventDefault(); this._commitEdit(); }
+                if (e.key === 'Escape') { e.preventDefault(); this._cancelEdit(); }
+            }}
+            @blur=${() => this._commitEdit()}
+        >`;
+    }
+
     private _renderEditRow(depth: number): TemplateResult {
         return html`
             <div class="edit-row" style="padding-left: ${depth * 14}px">
                 <span class="toggle-space"></span>
-                <input class="edit-input" data-canon="inline-edit"
-                    type="text"
-                    placeholder=${this.t('menu.new_category')}
-                    .value=${this._editValue}
-                    @input=${(e: Event) => { this._editValue = (e.target as HTMLInputElement).value; }}
-                    @keydown=${(e: KeyboardEvent) => {
-                        if (e.key === 'Enter') { e.preventDefault(); this._commitEdit(); }
-                        if (e.key === 'Escape') { e.preventDefault(); this._cancelEdit(); }
-                    }}
-                    @blur=${() => this._commitEdit()}
-                >
+                ${this._renderCategoryInput(this.t('menu.new_category'))}
             </div>`;
     }
 
@@ -654,18 +656,7 @@ export class ShopCategoryTree extends PlatformElement {
                     @click=${(e: Event) => { e.stopPropagation(); this.emit('tree-toggle', { id: cat.shop_category_id, expanded: !expanded }); }}
                 ><platform-icon name="chevron-right" size="13"></platform-icon></button>
                 ${this._editingId === cat.shop_category_id
-                    ? html`
-                        <input class="edit-input" data-canon="inline-edit"
-                            type="text"
-                            placeholder=${this.t('menu.new_category')}
-                            .value=${this._editValue}
-                            @input=${(e: Event) => { this._editValue = (e.target as HTMLInputElement).value; }}
-                            @keydown=${(e: KeyboardEvent) => {
-                                if (e.key === 'Enter') { e.preventDefault(); this._commitEdit(); }
-                                if (e.key === 'Escape') { e.preventDefault(); this._cancelEdit(); }
-                            }}
-                            @blur=${() => this._commitEdit()}
-                        >`
+                    ? this._renderCategoryInput(this.t('menu.cat_rename'))
                     : html`
                 <div class="treeitem ${active ? 'active' : ''} ${cat.is_active ? '' : 'off'} ${this._draggingId === cat.shop_category_id ? 'dragging' : ''} ${hint !== '' ? `drop-${hint}` : ''}"
                     role="treeitem"

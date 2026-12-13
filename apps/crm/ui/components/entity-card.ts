@@ -16,6 +16,9 @@
  *   - prefillEntityType / prefillNamespace — для create
  */
 
+import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { emptyHint, scoreBar } from '../styles/crm-shared.styles.js';
+import { attachmentAction, attachmentMenu, attachmentMeta, attachmentName, attachmentRow } from '../styles/attachments.styles.js';
 import { html, css, nothing } from 'lit';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
@@ -626,14 +629,7 @@ export class CRMEntityCard extends PlatformElement {
                 overflow: hidden;
                 max-width: 220px;
             }
-            .search-score .score-bar {
-                position: absolute;
-                left: 0;
-                top: 0;
-                height: 100%;
-                background: linear-gradient(90deg, var(--info), var(--accent-tertiary));
-                opacity: 0.25;
-            }
+            .search-score .score-bar { ${scoreBar} }
             .search-score .score-label {
                 position: relative;
                 z-index: 1;
@@ -746,13 +742,7 @@ export class CRMEntityCard extends PlatformElement {
                 font-size: var(--text-xs);
             }
 
-            .empty-hint {
-                padding: var(--space-3);
-                text-align: center;
-                color: var(--text-tertiary);
-                border: 1px dashed var(--crm-stroke);
-                border-radius: var(--radius-md);
-            }
+            .empty-hint { ${emptyHint} }
 
 
 
@@ -821,29 +811,6 @@ export class CRMEntityCard extends PlatformElement {
                 gap: var(--space-2);
                 flex-wrap: wrap;
             }
-            .btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                gap: 6px;
-                min-height: 36px;
-                padding: 0 var(--space-3);
-                border-radius: var(--radius-full);
-                border: 1px solid var(--crm-stroke);
-                background: var(--crm-surface-muted);
-                color: var(--text-secondary);
-                font-size: var(--text-xs);
-                font-weight: 500;
-                cursor: pointer;
-            }
-            .btn:not(.btn-primary):not(.btn-danger):hover { background: var(--crm-surface); color: var(--text-primary); }
-            .btn-primary {
-                background: var(--accent);
-                color: var(--platform-btn-primary-text);
-                border-color: transparent;
-            }
-            .btn-primary:hover { filter: brightness(1.05); color: var(--platform-btn-primary-text); }
-            .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
             .actions-bar-lead {
                 margin-right: auto;
@@ -858,7 +825,7 @@ export class CRMEntityCard extends PlatformElement {
                 height: 18px;
                 border-radius: 999px;
                 background: var(--accent);
-                color: var(--text-primary);
+                color: var(--text-on-accent);
                 font-size: 11px;
                 line-height: 18px;
                 text-align: center;
@@ -867,75 +834,22 @@ export class CRMEntityCard extends PlatformElement {
                 border: 1px solid var(--crm-surface-elevated);
                 font-weight: 600;
             }
-            .attachments-popover {
-                position: absolute;
-                top: calc(100% + 8px);
-                right: 0;
-                width: min(420px, 80vw);
-                max-height: 360px;
-                overflow: auto;
-                z-index: 40;
-                background: var(--crm-surface-elevated);
-                border: 1px solid var(--crm-stroke);
-                border-radius: var(--radius-lg);
-                box-shadow: var(--glass-shadow-medium);
-                padding: var(--space-2);
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-1);
-            }
-            .attachments-popover-row {
-                display: grid;
-                grid-template-columns: auto minmax(0, 1fr) auto;
-                align-items: center;
-                gap: var(--space-2);
-                padding: 8px;
-                border-radius: var(--radius-md);
-                background: transparent;
-                cursor: pointer;
-            }
+            .attachments-popover { ${attachmentMenu} }
+            .attachments-popover-row { ${attachmentRow} }
             .attachments-popover-row:hover { background: var(--crm-note-action-bg); }
             .attachments-popover-row:focus-visible {
                 outline: 2px solid var(--accent);
                 outline-offset: 2px;
             }
             .attachments-popover-info { min-width: 0; }
-            .attachments-popover-name {
-                margin: 0;
-                font-size: 14px;
-                line-height: 18px;
-                color: var(--text-primary);
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
-            }
-            .attachments-popover-meta {
-                margin: 0;
-                font-size: 12px;
-                line-height: 16px;
-                color: var(--crm-note-text-muted);
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
-            }
+            .attachments-popover-name { ${attachmentName} }
+            .attachments-popover-meta { ${attachmentMeta} }
             .attachments-popover-actions {
                 display: inline-flex;
                 align-items: center;
                 gap: 4px;
             }
-            .attachment-action-btn {
-                width: 28px;
-                height: 28px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                border: none;
-                border-radius: var(--radius-full);
-                background: transparent;
-                color: var(--crm-note-text-muted);
-                cursor: pointer;
-                text-decoration: none;
-            }
+            .attachment-action-btn { ${attachmentAction} }
             .attachment-action-btn:hover {
                 background: var(--crm-note-action-bg-hover);
                 color: var(--text-primary);
@@ -945,18 +859,6 @@ export class CRMEntityCard extends PlatformElement {
                 color: var(--crm-note-text-muted);
                 font-size: 13px;
                 line-height: 16px;
-            }
-            .visually-hidden-file-input {
-                position: absolute;
-                width: 1px;
-                height: 1px;
-                padding: 0;
-                margin: -1px;
-                overflow: hidden;
-                clip: rect(0, 0, 0, 0);
-                border: 0;
-                opacity: 0;
-                pointer-events: none;
             }
             .round-btn,
             label.round-btn {
@@ -1002,7 +904,7 @@ export class CRMEntityCard extends PlatformElement {
             }
             .rel-add .row {
                 display: grid;
-                grid-template-columns: 140px 1fr 1fr;
+                grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
                 gap: var(--space-2);
             }
             @media (max-width: 640px) {
@@ -1082,6 +984,8 @@ export class CRMEntityCard extends PlatformElement {
     private _attachmentsListOp: OpController;
     private _attachmentUploadOp: OpController;
     private _attachmentDeleteOp: OpController;
+    private _addRelError: string | null = null;
+    private _searchVersion = 0;
     private _entitySearchOp: OpController;
     private _grantsOp: OpController;
     private _relatedOp: OpController;
@@ -1197,7 +1101,6 @@ export class CRMEntityCard extends PlatformElement {
             this.useEvent(this._cardOp.op.events.FAILED, (event) => this._onCardFailed(event));
             this.useEvent(this._updateOp.op.events.SUCCEEDED, () => this._onUpdateSucceeded());
             this.useEvent(this._attachmentsListOp.op.events.SUCCEEDED, (event) => this._onAttachmentsLoaded(event));
-            this.useEvent(this._entitySearchOp.op.events.SUCCEEDED, (event) => this._onSearchResults(event));
             this._relationshipTypes.load(null);
             this._applyCardBundleOrLoad();
             return;
@@ -1213,6 +1116,7 @@ export class CRMEntityCard extends PlatformElement {
     }
 
     override disconnectedCallback(): void {
+        this._searchVersion++;
         if (this._searchTimer !== null) {
             clearTimeout(this._searchTimer);
             this._searchTimer = null;
@@ -1574,15 +1478,6 @@ export class CRMEntityCard extends PlatformElement {
             throw new Error('CRMEntityCard._onAttachmentsLoaded: result.items must be array');
         }
         this._attachmentsData = result.items;
-    }
-
-    _onSearchResults(event: PlatformEvent) {
-        const payload = isPlainRecord(event.payload) ? event.payload : null;
-        const result = payload !== null && isPlainRecord(payload.result) ? payload.result : null;
-        const items = result && Array.isArray(result.items) ? result.items : [];
-        this._addRelSearching = false;
-        const myId = this._effectiveEntityId();
-        this._addRelSearchResults = items.filter((item: Record<string, unknown>) => item.entity_id !== myId);
     }
 
     _selectedType() {
@@ -2126,6 +2021,7 @@ export class CRMEntityCard extends PlatformElement {
                         ?readonly=${readonly}
                         autocomplete="off"
                         spellcheck="false"
+                        aria-label=${this.t('entity_modal.name_placeholder')}
                         placeholder=${this.t('entity_modal.name_placeholder')}
                         .value=${nameValue}
                         @input=${readonly ? undefined : this._onNameInput}
@@ -2287,6 +2183,8 @@ export class CRMEntityCard extends PlatformElement {
         this._addRelOpen = !this._addRelOpen;
         if (!this._addRelOpen) {
             this._addRelType = '';
+            this._searchVersion++;
+            this._addRelError = null;
             this._addRelDirection = 'outgoing';
             this._addRelTargetQuery = '';
             this._addRelTarget = null;
@@ -2334,8 +2232,11 @@ export class CRMEntityCard extends PlatformElement {
         return { values };
     }
 
-    _onAddRelTargetQueryInput(event: Event): void {
-        const value = textControlValue(event);
+    _onAddRelTargetQueryInput(event: CustomEvent<{ value: string }>): void {
+        const value = event.detail.value;
+        const version = ++this._searchVersion;
+        this._addRelError = null;
+        this._addRelSearchResults = [];
         this._addRelTargetQuery = value;
         this._addRelTarget = null;
         if (this._searchTimer !== null) clearTimeout(this._searchTimer);
@@ -2345,13 +2246,27 @@ export class CRMEntityCard extends PlatformElement {
             return;
         }
         this._addRelSearching = true;
-        this._searchTimer = setTimeout(() => {
+        this._searchTimer = setTimeout(async () => {
+            if (version !== this._searchVersion) return;
             this._searchTimer = null;
             const nsEntity = this._entityData;
             const namespace = nsEntity ? nsEntity.namespace : null;
             const payload: Record<string, unknown> = { query: value.trim(), limit: 20 };
             if (typeof namespace === 'string' && namespace.length > 0) payload.namespace = namespace;
-            this._entitySearchOp.run(payload);
+            const result = await this._entitySearchOp.run(payload);
+            if (version !== this._searchVersion || !this.isConnected) return;
+            this._addRelSearching = false;
+            if (result === null) {
+                this._addRelError = this._entitySearchOp.error;
+                return;
+            }
+            if (!isPlainRecord(result) || !Array.isArray(result.items)) {
+                throw new Error('CRMEntityCard: relationship search requires items');
+            }
+            const myId = this._effectiveEntityId();
+            this._addRelSearchResults = result.items.filter(
+                (item: Record<string, unknown>) => item.entity_id !== myId,
+            );
         }, 250);
     }
 
@@ -2405,6 +2320,7 @@ export class CRMEntityCard extends PlatformElement {
                     <platform-field
                         type="enum"
                         mode="edit"
+                        .label=${this.t('entity_modal.direction_label')}
                         .value=${this._addRelDirection}
                         .config=${this._addRelationshipDirectionEnumConfig()}
                         @change=${this._onAddRelDirectionChange}
@@ -2412,17 +2328,19 @@ export class CRMEntityCard extends PlatformElement {
                     <platform-field
                         type="enum"
                         mode="edit"
+                        .label=${this.t('entity_modal.rel_type_label')}
                         .value=${this._addRelType}
                         .config=${this._addRelationshipTypeEnumConfig(types)}
                         @change=${this._onAddRelTypeChange}
                     ></platform-field>
-                    <input
-                        type="text"
-                        data-canon="search-as-you-type"
+                    <platform-field
+                        type="string" input-type="search" mode="edit"
+                        .label=${this.t('entity_modal.target_label')}
+                        .error=${this._addRelError === null ? '' : this._addRelError}
                         .value=${this._addRelTargetQuery}
-                        placeholder=${this.t('entity_modal.target_search_placeholder')}
-                        @input=${this._onAddRelTargetQueryInput}
-                    />
+                        .placeholder=${this.t('entity_modal.target_search_placeholder')}
+                        @change=${this._onAddRelTargetQueryInput}
+                    ></platform-field>
                 </div>
                 ${this._addRelSearching
                     ? html`<platform-empty-state loading></platform-empty-state>`
@@ -2699,14 +2617,12 @@ export class CRMEntityCard extends PlatformElement {
         const btnClass = compact ? 'round-btn round-btn--compact' : 'round-btn';
         const clipSize = compact ? '16' : '20';
         return html`
-            <input
-                type="file"
-                multiple
-                class="visually-hidden-file-input"
-                data-role="entity-card-attachment-input"
-                id=${this._entityAttachmentInputId}
-                @change=${this._onAttachmentInput}
-            />
+            ${renderFileInput({
+                id: this._entityAttachmentInputId,
+                dataRole: 'entity-card-attachment-input',
+                multiple: true,
+                onChange: this._onAttachmentInput,
+            })}
             <div
                 class="attachments-menu"
                 @mouseenter=${() => this._openEntityAttachmentsPopover(mode)}
@@ -2944,11 +2860,11 @@ export class CRMEntityCard extends PlatformElement {
                         <platform-icon name="edit" size="14"></platform-icon>
                         ${this.t('edit', {}, 'common')}
                     </button>
-                    <button class="btn" type="button" @click=${() => this._onShare(entity)}>
+                    <button class="btn btn-secondary" type="button" @click=${() => this._onShare(entity)}>
                         <platform-icon name="share" size="14"></platform-icon>
                         ${this.t('grants.share_user')}
                     </button>
-                    <button class="btn" type="button" @click=${() => this._onAccessRequest(entity)}>
+                    <button class="btn btn-secondary" type="button" @click=${() => this._onAccessRequest(entity)}>
                         <platform-icon name="lock" size="14"></platform-icon>
                         ${this.t('entity_card.request_access_tooltip')}
                     </button>
@@ -2982,7 +2898,7 @@ export class CRMEntityCard extends PlatformElement {
                 <div class="scroll">${this._renderTypeStep()}</div>
                 ${this.hostToolbar ? nothing : html`
                     <div class="footer-actions">
-                        <button type="button" class="btn" @click=${() => this.emit('create-cancelled', {})}>
+                        <button type="button" class="btn btn-secondary" @click=${() => this.emit('create-cancelled', {})}>
                             ${this.t('entity_modal.action_cancel')}
                         </button>
                     </div>
@@ -3270,7 +3186,7 @@ export class CRMEntityCard extends PlatformElement {
         if (this.panelMode === MODE_CREATE && this._step === 'type') {
             return html`
                 <div class="footer-actions">
-                    <button type="button" class="btn" @click=${() => this.emit('create-cancelled', {})}>
+                    <button type="button" class="btn btn-secondary" @click=${() => this.emit('create-cancelled', {})}>
                         ${this.t('entity_modal.action_cancel')}
                     </button>
                 </div>
@@ -3283,7 +3199,7 @@ export class CRMEntityCard extends PlatformElement {
         const submitting = form.submitting;
         return html`
             <div class="footer-actions">
-                <button type="button" class="btn" @click=${() => this._onFooterCancel()}>
+                <button type="button" class="btn btn-secondary" @click=${() => this._onFooterCancel()}>
                     ${this.t('entity_modal.action_cancel')}
                 </button>
                 <button

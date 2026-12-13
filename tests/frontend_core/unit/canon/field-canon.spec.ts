@@ -1,15 +1,4 @@
 /// <reference types="node" />
-// Канон-тест Field canon (PHASE 1.5).
-//
-// Дублирует логику детекторов:
-//   - scripts/gates/frontend/field_canon.sh    (raw input/textarea/select без pill-обёртки)
-//   - scripts/gates/frontend/ui_canon.sh п.17   (локальные .form-x / .field-pill-x CSS в apps)
-//   - scripts/gates/frontend/ui_canon.sh п.18   (импорт удалённых glass-input/glass-textarea)
-//
-// Цель — быстрая регрессия в watch-режиме vitest и подтверждение, что после
-// PHASE 1.5 ни одно нарушение пп.17/18 не попало в репозиторий, а проверка
-// самих regex-правил работает корректно (положительные + отрицательные кейсы).
-
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +23,7 @@ function _walk(dir: string, predicate?: (file: string) => boolean): string[] {
         }
         if (st.isDirectory()) {
             out.push(..._walk(full, predicate));
-        } else if (name.endsWith('.js')) {
+        } else if (/\.[cm]?[jt]s$/.test(name)) {
             if (!predicate || predicate(full)) {
                 out.push(full);
             }
@@ -53,23 +42,8 @@ const GLASS_IMPORT_RE = new RegExp(
     String.raw`['"]@platform/lib/components/glass-(input|textarea)\.js['"]`,
 );
 
-const RAW_INPUT_RE = new RegExp(
-    String.raw`<input\b(?![^>]*\btype=["'](?:file|hidden|range|color|checkbox|radio|search)["'])(?![^>]*\bclass=["'][^"']*\b(?:form-input|field-pill-input)\b)(?![^>]*\bdata-canon=)[^>]*>`,
-    's',
-);
-
-const RAW_TEXTAREA_RE = new RegExp(
-    String.raw`<textarea\b(?![^>]*\bclass=["'][^"']*\b(?:form-textarea|field-pill-textarea)\b)(?![^>]*\bdata-canon=)[^>]*>`,
-    's',
-);
-
-const RAW_SELECT_RE = new RegExp(
-    String.raw`<select\b(?![^>]*\bclass=["'][^"']*\b(?:form-select|field-pill-select)\b)(?![^>]*\bdata-canon=)[^>]*>`,
-    's',
-);
-
 describe('check_ui_canon p.17 — локальные .form-*/.field-pill* CSS в apps/**', () => {
-    it('ноль нарушений после PHASE 1.5', () => {
+    it('ноль нарушений в сервисах', () => {
         const offenders: string[] = [];
         for (const f of APPS_UI_FILES) {
             const src = readFileSync(f, 'utf8');
@@ -116,50 +90,8 @@ describe('check_ui_canon p.18 — импорт удалённых glass-input/gl
     });
 });
 
-describe('check_field_canon p.16 — regex для raw <input>/<textarea>/<select>', () => {
-    it('ловит сырой <input> без класса', () => {
-        expect(RAW_INPUT_RE.test('<input type="text" .value=${x} />')).toBe(true);
-    });
-
-    it('пропускает <input class="form-input">', () => {
-        expect(RAW_INPUT_RE.test('<input class="form-input" .value=${x} />')).toBe(false);
-    });
-
-    it('пропускает <input class="field-pill-input">', () => {
-        expect(RAW_INPUT_RE.test('<input class="field-pill-input" />')).toBe(false);
-    });
-
-    it('пропускает <input type="file"> и другие whitelisted type', () => {
-        for (const t of ['file', 'hidden', 'range', 'color', 'checkbox', 'radio', 'search']) {
-            expect(RAW_INPUT_RE.test(`<input type="${t}" />`)).toBe(false);
-        }
-    });
-
-    it('пропускает <input data-canon="composer">', () => {
-        expect(RAW_INPUT_RE.test('<input type="text" data-canon="composer" />')).toBe(false);
-    });
-
-    it('ловит сырой <textarea>', () => {
-        expect(RAW_TEXTAREA_RE.test('<textarea .value=${x}></textarea>')).toBe(true);
-    });
-
-    it('пропускает <textarea class="form-textarea">', () => {
-        expect(RAW_TEXTAREA_RE.test('<textarea class="form-textarea"></textarea>')).toBe(false);
-    });
-
-    it('пропускает <textarea data-canon="composer">', () => {
-        expect(RAW_TEXTAREA_RE.test('<textarea data-canon="composer"></textarea>')).toBe(false);
-    });
-
-    it('ловит сырой <select>', () => {
-        expect(RAW_SELECT_RE.test('<select .value=${x}></select>')).toBe(true);
-    });
-
-    it('пропускает <select class="form-select">', () => {
-        expect(RAW_SELECT_RE.test('<select class="form-select"></select>')).toBe(false);
-    });
-
-    it('пропускает <select data-canon="combobox">', () => {
-        expect(RAW_SELECT_RE.test('<select data-canon="combobox"></select>')).toBe(false);
+describe('UI Kit coverage', () => {
+    it('includes service TypeScript and the application shell', () => {
+        expect(APPS_UI_FILES.some((file) => file.endsWith('/ui/app/crm-app.ts'))).toBe(true);
     });
 });

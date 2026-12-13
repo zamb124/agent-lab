@@ -1,3 +1,4 @@
+import { inlineHeading } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-animated-number.js';
@@ -30,14 +31,7 @@ export class CrawlReportRunningBanner extends PlatformElement {
                 border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
                 background: color-mix(in srgb, var(--accent) 8%, var(--glass-solid-subtle));
             }
-            .running-banner-title {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                font-size: var(--text-sm);
-                font-weight: var(--font-semibold);
-                color: var(--text-primary);
-            }
+            .running-banner-title { ${inlineHeading} }
             .running-banner-stats {
                 display: flex;
                 flex-wrap: wrap;

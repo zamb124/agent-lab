@@ -11,27 +11,9 @@ import type { OpController, ControllerFor } from '@platform/lib/base/use-resourc
 import { html, css } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
-import '@platform/lib/components/platform-picker-card.js';
+import { pickerGridStyles } from '@platform/lib/components/platform-picker-card.js';
 import { asObject, isPlainObject } from '../_helpers/flows-resolvers.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
-
-const ICON_ANY = html`
-    <svg viewBox="0 0 24 24" width="48" height="48" aria-hidden="true">
-        <path d="m4 13h16a1 1 0 0 0 0-2h-16a1 1 0 0 0 0 2z" fill="currentColor"/>
-        <path d="m20 5h-16a1 1 0 0 0 0 2h16a1 1 0 0 0 0-2z" fill="currentColor"/>
-        <path d="m4 19h16a1 1 0 0 0 0-2h-16a1 1 0 0 0 0 2z" fill="currentColor"/>
-    </svg>
-`;
-
-const ICON_ALL = html`
-    <svg viewBox="0 0 24 24" width="48" height="48" aria-hidden="true">
-        <path d="m20 14.3c1.2 0 2.3-1 2.3-2.3s-1-2.3-2.3-2.3-2.3 1-2.3 2.3 1.1 2.3 2.3 2.3z" fill="currentColor"/>
-        <path d="m20 6.3c1.2 0 2.3-1 2.3-2.3s-1-2.3-2.3-2.3-2.3 1-2.3 2.3 1.1 2.3 2.3 2.3z" fill="currentColor"/>
-        <path d="m20 22.3c1.2 0 2.3-1 2.3-2.3s-1-2.3-2.3-2.3-2.3 1-2.3 2.3 1.1 2.3 2.3 2.3z" fill="currentColor"/>
-        <path d="m4 14.3c1.2 0 2.3-1 2.3-2.3s-1.1-2.2-2.3-2.2-2.3 1-2.3 2.3 1.1 2.2 2.3 2.2z" fill="currentColor"/>
-        <path d="m19 12.8c.4 0 .8-.3.8-.8s-.3-.8-.8-.8h-7.3v-4.2c0-1.6.7-2.3 2.3-2.3h5c.4 0 .8-.3.8-.8s-.4-.6-.8-.6h-5c-2.4 0-3.8 1.3-3.8 3.8v4.3h-5.2c-.4 0-.8.3-.8.8s.3.8.8.8h5.3v4c0 2.4 1.3 3.8 3.8 3.8h5c.4 0 .8-.3.8-.8s-.3-.8-.8-.8h-5c-1.6 0-2.3-.7-2.3-2.3v-4.3h7.2z" fill="currentColor"/>
-    </svg>
-`;
 
 export class FlowsIncomingPolicyModal extends PlatformModal {
     static modalKind = 'flows.incoming_policy';
@@ -46,10 +28,10 @@ export class FlowsIncomingPolicyModal extends PlatformModal {
     declare nodeId: string;
     declare _policy: string;
     declare _hydrated: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
+        pickerGridStyles,
         css`
             .subtitle {
                 margin: 0 0 var(--space-4);
@@ -63,21 +45,6 @@ export class FlowsIncomingPolicyModal extends PlatformModal {
                 color: var(--text-tertiary);
                 display: block;
                 margin-top: var(--space-1);
-            }
-            .cards {
-                display: grid;
-                grid-template-columns: repeat(2, minmax(0, 1fr));
-                gap: var(--space-3);
-                align-items: stretch;
-                min-width: 0;
-            }
-            @media (max-width: 520px) {
-                .cards {
-                    grid-template-columns: 1fr;
-                }
-            }
-            platform-picker-card {
-                min-width: 0;
             }
         `,
     ];
@@ -143,24 +110,22 @@ export class FlowsIncomingPolicyModal extends PlatformModal {
                         : null}
                 </p>
             </div>
-            <div class="cards">
+            <div class="picker-grid">
                 <platform-picker-card
-                    value="any"
+                    value="any" icon="list"
                     .selected=${this._policy === 'any'}
                     .title=${this.t('incoming_policy_modal.option_any_title')}
                     .subtitle=${this.t('incoming_policy_modal.option_any_desc')}
                     @select=${() => this._pick('any')}
                 >
-                    <span slot="icon">${ICON_ANY}</span>
                 </platform-picker-card>
                 <platform-picker-card
-                    value="all"
+                    value="all" icon="git-branch"
                     .selected=${this._policy === 'all'}
                     .title=${this.t('incoming_policy_modal.option_all_title')}
                     .subtitle=${this.t('incoming_policy_modal.option_all_desc')}
                     @select=${() => this._pick('all')}
                 >
-                    <span slot="icon">${ICON_ALL}</span>
                 </platform-picker-card>
             </div>
         `;
@@ -170,7 +135,7 @@ export class FlowsIncomingPolicyModal extends PlatformModal {
         return html``;
     }
 
-    _pick(policy: any) {
+    _pick(policy: string) {
         const data = this._editor.state.branchData;
         if (!isPlainObject(data) || this.nodeId.length === 0) {
             this.close();
@@ -184,9 +149,7 @@ export class FlowsIncomingPolicyModal extends PlatformModal {
         }
         nodes[this.nodeId] = { ...node, incoming_policy: policy };
         const next = { ...data, nodes };
-        (this._editor.updateBranchData({ data: next }) as any);
-        (this._editor.pushHistory({ snapshot: next }) as any);
-        (this._editor.setDirty({ dirty: true }) as any);
+        this._editor.updateBranchData({ data: next });
         this.close();
     }
 }

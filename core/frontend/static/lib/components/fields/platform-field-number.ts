@@ -70,6 +70,7 @@ export class PlatformFieldNumber extends PlatformElement {
             throw new Error('platform-field-number: input target must be an input');
         }
         const raw = target.value;
+        if (target.validity.badInput) return;
         if (raw === '') {
             this.dispatchEvent(new CustomEvent('change', {
                 detail: { value: null },
@@ -79,8 +80,8 @@ export class PlatformFieldNumber extends PlatformElement {
             return;
         }
 
-        const parsed = this.integer ? parseInt(raw, 10) : parseFloat(raw);
-        if (Number.isNaN(parsed)) return;
+        const parsed = target.valueAsNumber;
+        if (!Number.isFinite(parsed) || (this.integer && !Number.isSafeInteger(parsed))) return;
 
         this.dispatchEvent(new CustomEvent('change', {
             detail: { value: parsed },
@@ -92,7 +93,7 @@ export class PlatformFieldNumber extends PlatformElement {
     _formatDisplay(val: number | string | null): string | null {
         if (val == null) return null;
         if (typeof val === 'number') {
-            return this.integer ? String(Math.round(val)) : String(val);
+            return String(val);
         }
         return String(val);
     }
@@ -120,12 +121,14 @@ export class PlatformFieldNumber extends PlatformElement {
         if (raw === '') {
             current = 0;
         } else {
-            current = this.integer ? parseInt(raw, 10) : parseFloat(raw);
-            if (Number.isNaN(current)) {
+            current = input.valueAsNumber;
+            if (!Number.isFinite(current) || (this.integer && !Number.isSafeInteger(current))) {
                 return;
             }
         }
+        if (input.validity.badInput) return;
         const nextRaw = current + direction * step;
+        if (this.integer && !Number.isSafeInteger(nextRaw)) return;
         const next = this.integer
             ? nextRaw
             : parseFloat(nextRaw.toFixed(fractionDigitsFromPositiveStep(step)));
@@ -165,6 +168,7 @@ export class PlatformFieldNumber extends PlatformElement {
             <div class="field-pill-number">
                 <input
                     type="number"
+                    aria-label=${this.ariaLabel}
                     class="field-pill-input field-pill-number-input"
                     step=${this.integer ? '1' : 'any'}
                     .value=${this.value != null ? String(this.value) : ''}

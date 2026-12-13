@@ -6,6 +6,7 @@
  * пространствами затрагивает ещё и права с индексом поиска.
  */
 
+import { inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
@@ -51,17 +52,7 @@ export class WikiMovePageModal extends PlatformModal {
                 gap: var(--space-4);
             }
 
-            .move-error {
-                display: flex;
-                align-items: flex-start;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-                background: color-mix(in srgb, var(--error) 14%, transparent);
-                color: var(--error);
-                font-size: var(--text-sm);
-                line-height: 1.35;
-            }
+            .move-error { ${inlineAlert} }
         `,
     ];
 

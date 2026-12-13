@@ -7,6 +7,7 @@
  * Каждая заявка содержит: lead_request_id, contact_name, email, phone,
  * organization_name, comment, created_at.
  */
+import { pageMessage } from '../styles/frontend-shared.styles.js';
 import { html, css } from 'lit';
 
 function textOrDash(value: unknown): string {
@@ -33,14 +34,6 @@ export class FrontendLeadsRequestsPage extends PlatformPage {
                 display: flex; gap: var(--space-2); justify-content: flex-end;
                 margin-bottom: var(--space-3);
             }
-            .btn {
-                padding: var(--space-2) var(--space-4);
-                background: transparent; color: var(--text-secondary);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md); cursor: pointer;
-                font-size: var(--text-sm);
-            }
-            .btn:hover { border-color: var(--accent); color: var(--text-primary); }
 
             table { width: 100%; border-collapse: collapse; }
             th, td {
@@ -62,13 +55,7 @@ export class FrontendLeadsRequestsPage extends PlatformPage {
             td.source .source-main { color: var(--text-primary); font-size: var(--text-sm); }
             td.source .source-sub { color: var(--text-tertiary); word-break: break-word; }
 
-            .state {
-                padding: var(--space-8) var(--space-6);
-                text-align: center;
-                background: var(--glass-solid-subtle);
-                border: 1px dashed var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-            }
+            .state { ${pageMessage} }
             .state .state-title {
                 color: var(--text-primary);
                 font-weight: var(--font-semibold);
@@ -183,7 +170,7 @@ export class FrontendLeadsRequestsPage extends PlatformPage {
             </table>
             ${this._list.hasMore ? html`
                 <div class="load-more">
-                    <button class="btn"
+                    <button class="btn btn-secondary"
                         ?disabled=${this._list.loadingMore}
                         @click=${() => this._list.loadMore()}
                     >
@@ -220,7 +207,7 @@ export class FrontendLeadsRequestsPage extends PlatformPage {
             ></page-header>
             <div class="page-body">
             <div class="toolbar">
-                <button class="btn"
+                <button class="btn btn-secondary"
                     ?disabled=${loading}
                     @click=${() => this._list.load()}
                 >

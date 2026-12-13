@@ -1,8 +1,9 @@
+import { isPlainObject } from './flows-resolvers.js';
 /**
  * Сводка ответа POST /flows/api/v1/code/execute для пузыря «Запустить ноду».
  */
 
-function _stringifyValue(val: any) {
+function _stringifyValue(val: unknown) {
     if (val === null) {
         return 'null';
     }
@@ -15,14 +16,14 @@ function _stringifyValue(val: any) {
     return JSON.stringify(val);
 }
 
-function _opErrorToMessage(err: any) {
+function _opErrorToMessage(err: unknown) {
     if (err === null || err === undefined) {
         return 'Unknown error';
     }
     if (typeof err === 'string') {
         return err;
     }
-    if (typeof err.message === 'string' && err.message.length > 0) {
+    if (isPlainObject(err) && typeof err.message === 'string' && err.message.length > 0) {
         return err.message;
     }
     return String(err);
@@ -38,7 +39,7 @@ function _opErrorToMessage(err: any) {
  *   canOpenFull: boolean,
  * } | null}
  */
-export function formatExecuteViewModel({ opError, lastResult }: any) {
+export function formatExecuteViewModel({ opError, lastResult }: { opError: unknown; lastResult: unknown }) {
     if (opError !== null && opError !== undefined) {
         return {
             kind: 'error',
@@ -51,7 +52,7 @@ export function formatExecuteViewModel({ opError, lastResult }: any) {
     if (lastResult === null || lastResult === undefined) {
         return null;
     }
-    if (typeof lastResult !== 'object' || lastResult === null || Array.isArray(lastResult)) {
+    if (!isPlainObject(lastResult)) {
         throw new Error('formatExecuteViewModel: lastResult must be a plain object');
     }
 

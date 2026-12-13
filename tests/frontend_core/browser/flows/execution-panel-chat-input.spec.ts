@@ -19,11 +19,11 @@ import {q, qs, shadow, type TestEl} from '../helpers/dom.js';
 const CONTEXT_ID = 'context:65b4c118-763f-4080-bf46-ee4dc5b01cd6';
 const TASK_ID = 'c44ce807-e69c-5d1d-bbcf-b557e00f1c39';
 
-function rpcFrame(result: any) {
+function rpcFrame(result: unknown) {
     return { jsonrpc: '2.0', id: 'rpc:test', result };
 }
 
-function nodeStartFrame(nodeId: any, nodeType: any) {
+function nodeStartFrame(nodeId: string, nodeType: string) {
     return rpcFrame({
         artifactUpdate: {
             taskId: TASK_ID,
@@ -115,13 +115,13 @@ const FAILED_STATUS_FRAME = rpcFrame({
     },
 });
 
-function dispatchHostFrame(host: any, frame: any) {
+function dispatchHostFrame(host: TestEl, frame: Record<string, unknown>) {
     host.dispatchEvent(new CustomEvent('flow-ui-a2a-frame', {
         detail: { frame, contextId: CONTEXT_ID, taskId: TASK_ID },
     }));
 }
 
-async function mountRunWorkspace(flow: any) {
+async function mountRunWorkspace(flow: Record<string, unknown>) {
     const bus = flowsEditorBus();
     bus.dispatch('flows/editor/flow_loaded', {
         branchId: 'base',
@@ -138,7 +138,7 @@ async function mountRunWorkspace(flow: any) {
     panel._editor.setExecutionPanelOpen({ open: true });
     await elementUpdated(panel);
     await elementUpdated(canvas);
-    const host = q(panel.renderRoot, 'platform-flow-ui');
+    const host = qs(panel.renderRoot, 'platform-flow-ui');
     expect(host).to.not.equal(null);
     expect(host!.getAttribute('company-id')).to.equal('cmp-chat');
     return { wrap, panel, canvas, host, bus };

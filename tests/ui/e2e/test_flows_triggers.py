@@ -16,11 +16,12 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_get_flow,
     flows_click_platform_button,
     flows_doc_flow_id,
+    flows_expect_agent_editor,
+    flows_fill_identity,
     flows_llm_payload,
     flows_open_editor,
     flows_open_triggers_modal,
     flows_seed_ui_mail_mailbox,
-    flows_set_platform_field,
     flows_trigger_editor_apply_email_filter_preset,
     flows_trigger_editor_click_email_mailbox,
     flows_trigger_editor_click_mapping_example,
@@ -90,7 +91,7 @@ async def test_flows_agent_triggers_overview(
             "On the Flows home the catalog is on the left. Triggers belong to a specific "
             "agent, so create or open the store assistant first."
         ),
-        focus=page.locator("flows-home-page"),
+        focus=page.locator("flows-home-page .catalog-actions"),
     )
 
     create_button = page.locator("flows-catalog-list [data-action='create-flow']").first
@@ -101,40 +102,29 @@ async def test_flows_agent_triggers_overview(
     preset = modal.locator("platform-picker-card[value='react']").first
     await expect(preset).to_be_visible(timeout=15_000)
     await preset.click()
-    fields = modal.locator("platform-field")
-    await expect(fields.first).to_be_visible(timeout=15_000)
-    flow_id = flows_doc_flow_id("trig_ov", unique_id)
-    await flows_set_platform_field(fields.nth(0), flow_id)
-    if await fields.count() > 1:
-        await flows_set_platform_field(fields.nth(1), GREEN_GARDEN_AGENT_NAME)
-    if await fields.count() > 2:
-        await flows_set_platform_field(
-            fields.nth(2),
-            "Агент магазина для автозапусков по почте, Telegram и webhook",
-        )
+    await flows_fill_identity(
+        modal,
+        name=GREEN_GARDEN_AGENT_NAME,
+        description="Агент магазина для автозапусков по почте, Telegram и webhook",
+        identifier=flows_doc_flow_id("trig_ov", unique_id),
+    )
     await scenario.step(
         "Создайте агента из шаблона",
         page,
         screenshot_name="agent-created-for-triggers",
         label_en="Create an agent from a template",
         details=(
-            "Выберите шаблон обычного агента, укажите идентификатор и название "
-            "«Помощник Зелёного сада». После создания откроется редактор с готовой "
-            "нодой ответа."
+            "Назовите агента «Помощник Зелёного сада» и нажмите «Создать». "
+            "В редакторе можно настроить автоматические запуски."
         ),
         details_en=(
-            "Pick the plain agent template, set an identifier and the name Green Garden "
-            "Assistant. The editor opens with a ready answer node."
+            "Name the agent Green Garden Assistant and click Create. "
+            "You can now configure automatic runs in the editor."
         ),
-        focus=fields.first,
+        focus=modal.locator('[data-field="name"]'),
     )
     await flows_click_platform_button(modal, "Создать", "Create", "Готово", "Done")
-    studio_sections = page.get_by_role("group", name=re.compile(r"Agent editor sections", re.I))
-    canvas = page.locator("flows-flow-canvas").first
-    try:
-        await expect(studio_sections.first).to_be_visible(timeout=15_000)
-    except AssertionError:
-        await expect(canvas.locator("svg.canvas-host")).to_be_visible(timeout=30_000)
+    await flows_expect_agent_editor(page)
 
     await flows_open_triggers_modal(page)
     await expect(page.locator("flows-triggers-modal")).to_be_visible(timeout=15_000)
@@ -159,26 +149,31 @@ async def test_flows_agent_triggers_overview(
     await flows_triggers_click_create(page)
     editor = page.locator("flows-trigger-editor-modal").first
     await expect(editor).to_be_visible(timeout=15_000)
-    await expect(editor.locator(".trigger-type-option")).to_have_count(5, timeout=10_000)
+    picker = editor.locator('[data-field="type"]')
+    await expect(picker.get_by_role("button")).to_have_count(5, timeout=10_000)
     await scenario.step(
         "Посмотрите пять типов триггера",
         page,
         screenshot_name="five-trigger-types",
         label_en="Look at the five trigger types",
         details=(
-            "Нажмите «+». Карточки типов: Cron — по времени; Telegram — сообщения бота; "
-            "Webhook — HTTP от внешней системы; Почта — входящие письма ящика; "
-            "Событие платформы — действия в CRM, задачах и других сервисах."
+            "Выберите, что запустит агента. Для ежедневного отчёта подойдёт «По расписанию», "
+            "для ответа покупателю — Telegram или «Почта». Для действия внутри Linnex выберите "
+            "«Событие платформы», для запроса из другой системы — Webhook."
         ),
         details_en=(
-            "Click +. Type cards: Cron — on a schedule; Telegram — bot messages; "
-            "Webhook — HTTP from an external system; Email — inbound mailbox mail; "
-            "Platform event — actions in CRM, tasks, and other services."
+            "Choose what starts the agent. Use Schedule for a daily report, Telegram or Email "
+            "for customer replies, Platform event for an action in Linnex, or Webhook for "
+            "a request from another system."
         ),
-        focus=editor.locator(".trigger-type-option"),
+        focus=picker,
     )
 
-    await flows_trigger_editor_select_type(page, "cron")
+    for kind in ("telegram", "webhook", "email", "platform_event", "cron"):
+        button = picker.locator(f'[value="{kind}"]').get_by_role("button")
+        await button.press("Enter")
+        await expect(button).to_have_attribute("aria-pressed", "true")
+        await expect(picker.get_by_role("button", pressed=True)).to_have_count(1)
     await flows_trigger_editor_fill_identity(
         page,
         trigger_id=f"overview_{unique_id[:8]}",

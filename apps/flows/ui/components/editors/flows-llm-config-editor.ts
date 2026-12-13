@@ -58,7 +58,6 @@ export class FlowsLlmConfigEditor extends PlatformElement {
     declare allowFallbacks: boolean;
     declare _showAdvanced: boolean;
     declare _draggedFallbackIndex: number | null;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,

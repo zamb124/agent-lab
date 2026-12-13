@@ -32,12 +32,13 @@ from apps.flows.src.api.v1 import api_v1_router  # noqa: E402
 from apps.flows.src.api.v1.llm_proxy import router as llm_proxy_router  # noqa: E402
 from apps.flows.src.llm_proxy import proxy as llm_proxy  # noqa: E402
 from apps.flows.src.middleware.embed_dynamic_cors import EmbedDynamicCorsMiddleware  # noqa: E402
+from apps.flows.src.models.flow_dispatch import FlowRun  # noqa: E402
 from apps.flows.src.services.flow_access_service import FlowAccessService  # noqa: E402
 from apps.flows.src.services.flow_factory import FlowFactory  # noqa: E402
 from apps.flows.src.services.landing_bundle_dev_sync import (  # noqa: E402
     sync_landing_public_demo_flows_from_bundles,
 )
-from apps.flows.src.tasks.task_names import TASK_PROCESS_FLOW  # noqa: E402
+from apps.flows.src.tasks.dispatch import enqueue_continuation  # noqa: E402
 from apps.flows.src.tools.authz_gate import bound_tool_authz_gate  # noqa: E402
 from apps.flows.src.triggers.dev_polling import start_dev_polling, stop_dev_polling  # noqa: E402
 from core.a2a.client_tools import LINNEX_AGENT_WEBVIEW_ORIGINS  # noqa: E402
@@ -50,7 +51,6 @@ from core.di import recipe  # noqa: E402
 from core.files.service import FilesService  # noqa: E402
 from core.logging import get_logger  # noqa: E402
 from core.office.ai_settings import ONLYOFFICE_AI_BROWSER_CORS_ORIGINS  # noqa: E402
-from core.tasks import enqueue  # noqa: E402
 from core.websocket import WsCommandError  # noqa: E402
 
 # side-effect: register platform event catalog types
@@ -90,8 +90,7 @@ async def boot_flows(
         context_data: JsonObject,
         trace_context: JsonObject | None,
     ) -> None:
-        _ = await enqueue(
-            TASK_PROCESS_FLOW,
+        _ = await enqueue_continuation(FlowRun(
             flow_id=flow_id,
             session_id=session_id,
             user_id=user_id,
@@ -106,7 +105,7 @@ async def boot_flows(
             context_data=context_data,
             trace_context=trace_context,
             background_kind="flow_resume",
-        )
+        ))
 
     set_flow_resume_handler(_flow_resume_via_taskiq)
 

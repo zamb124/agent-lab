@@ -5,7 +5,10 @@
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
-import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
+import type { MemoryRecallRequest, MemoryRecallResponse, EntitySearchQueryRequest } from '@platform/lib/events/wire/crm.gen.js';
+import { memoryCounts } from '../../_helpers/flows-memory-attach.js';
+import '@platform/lib/components/platform-empty-state.js';
+import type { ControllerFor, OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-button.js';
@@ -13,7 +16,8 @@ import '@platform/lib/components/platform-icon.js';
 import { LAST_NAMESPACE_STORAGE_KEY } from '@platform/lib/utils/platform-namespace.js';
 import { storageGetJson, storageSetJson } from '@platform/lib/utils/platform-storage.js';
 import './flows-base-resource-editor.js';
-import '../../../../crm/ui/components/crm-mini-graph.js';
+import { CRMMiniGraph } from '../../../../crm/ui/components/crm-mini-graph.js';
+import { asObject, isPlainObject } from '../../_helpers/flows-resolvers.js';
 
 export class FlowsAgentMemoryResourceEditor extends PlatformElement {
     static i18nNamespace = 'flows';
@@ -25,6 +29,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         _probeResult: { type: Object, state: true },
         _probeError: { type: Boolean, state: true },
         _pulse: { type: Object, state: true },
+        _loadFailed: { state: true },
         _feedItems: { type: Array, state: true },
         _editingId: { type: String, state: true },
         _confirmDeleteId: { type: String, state: true },
@@ -86,18 +91,19 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
 
     private _companyId: SelectController<string | null>;
     private _namespaceEnsure: OpController;
-    private _recallOp: OpController;
+    private _recallOp: ControllerFor<'crm/recall_memory'>;
     private _namespaces: ResourceController;
     private _namespacesLoaded: boolean;
     private declare _probeQuery: string;
-    private declare _probeResult: Record<string, unknown> | null;
+    private declare _probeResult: MemoryRecallResponse | null;
     private declare _probeError: boolean;
+    private declare _loadFailed: boolean;
     private declare _pulse: Record<string, number> | null;
     private declare _feedItems: Array<Record<string, unknown>>;
     private declare _editingId: string | null;
     private declare _confirmDeleteId: string | null;
-    private _aggregateOp: OpController;
-    private _searchOp: OpController;
+    private _aggregateOp: ControllerFor<'crm/entity_aggregate'>;
+    private _searchOp: ControllerFor<'crm/entity_search'>;
     private _updateOp: OpController;
     private _entitiesRemove: ResourceController;
     private _loadedFor: string;
@@ -126,6 +132,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         this._editingId = null;
         this._confirmDeleteId = null;
         this._loadedFor = '';
+        this._loadFailed = false;
         this._editName = '';
         this._editDescription = '';
     }
@@ -147,16 +154,10 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         }
         const names: string[] = [];
         for (const item of items) {
-            if (item === null || typeof item !== 'object') {
-                continue;
-            }
-            const record = item as Record<string, unknown>;
-            const settings = record.crm_settings;
-            const isBank =
-                settings !== null &&
-                typeof settings === 'object' &&
-                (settings as Record<string, unknown>).agent_memory_bank === true;
-            const name = typeof record.name === 'string' ? record.name : '';
+            if (!isPlainObject(item)) continue;
+            const settings = item.crm_settings;
+            const isBank = isPlainObject(settings) && settings.agent_memory_bank === true;
+            const name = typeof item.name === 'string' ? item.name : '';
             if (isBank && name.length > 0 && !names.includes(name)) {
                 names.push(name);
             }
@@ -178,10 +179,12 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
             return;
         }
         const existing = storageGetJson(LAST_NAMESPACE_STORAGE_KEY);
-        const map =
-            existing && typeof existing === 'object' && !Array.isArray(existing)
-                ? { ...(existing as Record<string, string>) }
-                : {};
+        const map: Record<string, string> = {};
+        if (isPlainObject(existing)) {
+            for (const [id, value] of Object.entries(existing)) {
+                if (typeof value === 'string') map[id] = value;
+            }
+        }
         map[companyId.trim()] = namespace;
         storageSetJson(LAST_NAMESPACE_STORAGE_KEY, map);
     }
@@ -195,13 +198,10 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         if (namespace.length === 0 || query.length === 0) {
             return;
         }
-        const request: Record<string, unknown> = {
-            namespace,
-            query,
-            budget: typeof config.recall_budget === 'string' ? config.recall_budget : 'standard',
-            max_tokens: typeof config.max_tokens === 'number' ? config.max_tokens : 2048,
-            include_source: config.include_sources !== false,
-        };
+        const request: MemoryRecallRequest = { namespace, query, include_source: config.include_sources !== false };
+        const budget = config.recall_budget;
+        if (budget === 'narrow' || budget === 'standard' || budget === 'wide') request.budget = budget;
+        if (typeof config.max_tokens === 'number') request.max_tokens = config.max_tokens;
         if (typeof config.freshness_days === 'number' && config.freshness_days >= 1) {
             const now = new Date();
             const start = new Date(now.getTime() - config.freshness_days * 86400000);
@@ -210,15 +210,10 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         }
         this._probeError = false;
         this._probeResult = null;
-        try {
-            const response = await this._recallOp.run(request);
-            this._probeResult = response && typeof response === 'object'
-                ? response as Record<string, unknown>
-                : { items: [] };
-        } catch (err) {
-            this._probeError = true;
-            this._probeResult = null;
-        }
+        const response = await this._recallOp.run(request);
+        if (namespace !== this._loadedFor || !this.isConnected) return;
+        this._probeError = response === null;
+        this._probeResult = response;
     }
 
     /** Пульс и лента памяти — обычные сущности NetWorkle через обычные ops:
@@ -227,41 +222,35 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         if (namespace.length === 0) {
             return;
         }
-        const memoryTypesFilter = {
+        this._loadFailed = false;
+        const memoryTypesFilter: EntitySearchQueryRequest['filters'] = {
             $or: [
                 { field: 'entity_type', op: '$eq', value: 'fact' },
                 { field: 'entity_type', op: '$eq', value: 'observation' },
                 { field: 'entity_type', op: '$eq', value: 'mental_model' },
             ],
         };
-        try {
-            const aggregate = await this._aggregateOp.run({ namespace });
-            const byType = aggregate !== null && typeof aggregate === 'object' && typeof (aggregate as Record<string, unknown>).by_type === 'object'
-                ? (aggregate as Record<string, unknown>).by_type as Record<string, number>
-                : {};
-            this._pulse = byType;
-        } catch (err) {
-            this._pulse = {};
+        const [aggregate, page] = await Promise.all([
+            this._aggregateOp.run({ namespace }),
+            this._searchOp.run({ namespace, limit: 30, filters: memoryTypesFilter }),
+        ]);
+        if (!this.isConnected || this._loadedFor !== namespace) return;
+        const counts = memoryCounts(aggregate);
+        if (counts === null || page === null) {
+            this._loadFailed = true;
+            return;
         }
-        try {
-            // Один запрос на ленту и граф: лента показывает первые 8, граф — структуру связей до 30
-            const page = await this._searchOp.run({ namespace, limit: 30, filters: memoryTypesFilter });
-            const items = page !== null && typeof page === 'object' && Array.isArray((page as Record<string, unknown>).items)
-                ? (page as Record<string, unknown>).items as Array<Record<string, unknown>>
-                : [];
-            this._feedItems = items.slice(0, 8);
-        } catch (err) {
-            this._feedItems = [];
-        }
+        this._pulse = counts;
+        this._feedItems = page.items.slice(0, 8);
     }
 
     override willUpdate(changed: Map<string, unknown>): void {
         super.willUpdate(changed);
-        const config = this.resource && typeof this.resource.config === 'object' && this.resource.config !== null
-            ? this.resource.config as Record<string, unknown>
-            : {};
+        const config = asObject(this.resource?.config);
         const namespace = typeof config.namespace === 'string' ? config.namespace.trim() : '';
-        if (namespace.length > 0 && namespace !== this._loadedFor) {
+        if (namespace !== this._loadedFor) {
+            this._probeResult = null;
+            this._probeError = false;
             this._loadedFor = namespace;
             this._pulse = null;
             this._feedItems = [];
@@ -353,6 +342,13 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
     private _renderMemorySection(namespace: string): TemplateResult | string {
         if (namespace.length === 0) {
             return '';
+        }
+        if (this._loadFailed) {
+            return html`<platform-empty-state compact icon="alert-triangle" title=${this.t('agent_memory_resource_editor.pulse_failed')}>
+                <platform-button density="compact" variant="secondary" @click=${() => this._loadMemoryState(namespace)}>
+                    ${this.t('flows_sidebar.retry')}
+                </platform-button>
+            </platform-empty-state>`;
         }
         const pulse = this._pulse;
         const counts: Array<[string, number]> = [];
@@ -493,8 +489,8 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                     height="240px"
                     @view-mode-request=${(e: CustomEvent) => {
                         const mode = e.detail?.viewMode;
-                        const graph = e.target as HTMLElement & { viewMode: string };
-                        if (typeof mode === 'string') {
+                        const graph = e.currentTarget;
+                        if (graph instanceof CRMMiniGraph && typeof mode === 'string') {
                             graph.viewMode = mode;
                         }
                     }}
@@ -507,9 +503,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         if (namespace.length === 0) {
             return '';
         }
-        const items = this._probeResult !== null && Array.isArray(this._probeResult.items)
-            ? this._probeResult.items as Array<Record<string, unknown>>
-            : [];
+        const items = this._probeResult?.items;
         const mission = this._probeResult !== null && typeof this._probeResult.recall_mission === 'string'
             ? this._probeResult.recall_mission
             : '';
@@ -549,16 +543,16 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                         ${mission.length > 0
                             ? html`<div class="probe-mission">${mission}</div>`
                             : ''}
-                        ${items.length === 0
+                        ${!items || items.length === 0
                             ? html`<div class="probe-empty">${this.t('agent_memory_resource_editor.probe_empty')}</div>`
                             : items.map((item) => html`
                                 <div class="probe-item">
                                     <div class="probe-item-head">
                                         <span class="probe-item-type">${this._memoryTypeLabel(item.entity_type)}</span>
-                                        <span class="probe-item-name">${String(item.name ?? '')}</span>
+                                        <span class="probe-item-name">${item.name}</span>
                                         <span class="probe-item-score">${typeof item.score === 'number' ? item.score.toFixed(2) : ''}</span>
                                     </div>
-                                    <div class="probe-item-content">${String(item.content ?? '')}</div>
+                                    <div class="probe-item-content">${item.content}</div>
                                     <div class="probe-item-channels">
                                         ${Array.isArray(item.match_types)
                                             ? item.match_types.map((mt) => html`<span class="probe-channel">${this._matchTypeLabel(mt)}</span>`)
@@ -573,9 +567,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
     }
 
     override render(): TemplateResult {
-        const config = this.resource && typeof this.resource.config === 'object' && this.resource.config !== null
-            ? this.resource.config as Record<string, unknown>
-            : {};
+        const config = asObject(this.resource?.config);
         const namespace = typeof config.namespace === 'string' ? config.namespace : '';
         return html`
             <flows-base-resource-editor

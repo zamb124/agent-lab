@@ -111,3 +111,6 @@ core/frontend/embed-dist/
 /.data/
 tests/ui/shots/out/
 /reports/desktop/
+
+# Generated Lighthouse reports
+.lighthouseci/

@@ -23,7 +23,7 @@ from core.logging.attributes import (
 from core.observability.error_payload import try_merge_platform_error_into_dict
 from core.realtime.models import RealtimeCommandAccepted
 from core.types import JsonObject, JsonValue
-from core.websocket.command_router import dispatch_ws_command
+from core.websocket.command_router import derive_failed_type, dispatch_ws_command
 
 logger = get_logger(__name__)
 
@@ -62,12 +62,31 @@ async def execute_realtime_command(
     logger.info(EVENT_WS_COMMAND, **{LOG_WS_COMMAND: event.type})
     command_token = set_command_event_id(event.event_id)
     try:
-        reply_type, reply_payload = await dispatch_ws_command(
-            event.type,
-            event.payload,
-            context.user,
-            di,
-        )
+        # Непредвиденное исключение op_* обязано стать терминалом *_failed:
+        # иначе команда висит до deadline_exceeded при живом владельце.
+        # WsCommandError и boundary-ошибки dispatch_ws_command мапит сам;
+        # здесь — только unexpected.
+        reply_payload: JsonObject | None
+        try:
+            reply_type, reply_payload = await dispatch_ws_command(
+                event.type,
+                event.payload,
+                context.user,
+                di,
+            )
+        except Exception as exc:
+            logger.exception(
+                "realtime.command.op_crashed",
+                event_id=event.event_id,
+                event_type=event.type,
+            )
+            reply_type = derive_failed_type(event.type)
+            detail = f"{type(exc).__name__}: {exc}"
+            reply_payload = {
+                "error_code": "internal",
+                "error_detail": detail[:500],
+                "detail": detail[:500],
+            }
     finally:
         reset_command_event_id(command_token)
     command_status = "error" if reply_type.endswith("_failed") else "ok"

@@ -1,13 +1,11 @@
+import { publicSearchStyles, renderPublicSearchForm, type PublicSearchMode } from '../components/public-search-form.js';
 import { html, css, nothing } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { markdownToHtml } from '@platform/lib/utils/markdown.js';
 import { applyInlineCitations } from '@platform/lib/flow-ui/utils/citations.js';
-import { formatFileSize } from '@platform/lib/utils/format-file-size.js';
-import { resolveFileIconKey } from '@platform/lib/utils/file-icons.js';
 import {
-    fileListToPublicSearchFiles,
     setPendingPublicSearchRunFiles,
     takePendingPublicSearchFiles,
 } from '../_helpers/public-search-files.js';
@@ -25,18 +23,12 @@ import type { ControllerFor, OpController } from '@platform/lib/base/use-resourc
 import type { RouterState } from '@platform/lib/events/reducers/router.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 
-const SEARCH_MODES = Object.freeze([
-    { key: 'quick', icon: 'search', label: 'search_page.mode_quick' },
-    { key: 'deep', icon: 'layers', label: 'search_page.mode_deep' },
-    { key: 'research', icon: 'sparkle', label: 'search_page.mode_research' },
-]);
 const SEARCH_CHROME_HIDE_DELTA_PX = 50;
 const SEARCH_CHROME_SHOW_DELTA_PX = 14;
 const SEARCH_CHROME_TOP_VISIBLE_PX = 24;
 const MOBILE_SERP_MQ = '(max-width: 640px)';
 const ANSWER_COLLAPSE_THRESHOLD_PX = 340;
 
-type PublicSearchMode = 'quick' | 'deep' | 'research';
 
 interface PublicSearchResult {
     title: string;
@@ -290,6 +282,7 @@ export class PublicSearchPage extends PlatformPage {
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
         marketingPageHostStyles,
+        publicSearchStyles,
         css`
             :host {
                 display: block;
@@ -549,14 +542,7 @@ export class PublicSearchPage extends PlatformPage {
             }
 
             input[type='search'] {
-                min-width: 0;
-                height: 54px;
-                border: 0;
-                outline: none;
-                background: transparent;
                 color: var(--text-primary);
-                font: 500 20px/1.25 var(--font-sans);
-                letter-spacing: 0;
             }
 
             .search-head.is-active input[type='search'] {
@@ -679,16 +665,6 @@ export class PublicSearchPage extends PlatformPage {
                 transform: none;
             }
 
-            .file-input {
-                position: absolute;
-                width: 1px;
-                height: 1px;
-                opacity: 0;
-                overflow: hidden;
-                clip: rect(0 0 0 0);
-                clip-path: inset(50%);
-                pointer-events: none;
-            }
 
             .file-list {
                 display: flex;
@@ -2532,21 +2508,6 @@ export class PublicSearchPage extends PlatformPage {
         return stream.phase !== 'idle' || this._search.busy || stream.results.length > 0;
     }
 
-    _handleInput(event: Event) {
-        const target = event.target;
-        if (!(target instanceof HTMLInputElement) && !(target instanceof HTMLTextAreaElement)) {
-            throw new Error('search-page: search field required');
-        }
-        this._query = target.value;
-    }
-
-    _setMode(mode: string) {
-        if (!this._isMode(mode)) {
-            throw new Error(`Invalid search mode: ${mode}`);
-        }
-        this._mode = mode;
-    }
-
     _submit(event: Event) {
         event.preventDefault();
         if (this._preparingFiles) {
@@ -2601,40 +2562,6 @@ export class PublicSearchPage extends PlatformPage {
             return error.message;
         }
         return String(error);
-    }
-
-    _openFilePicker() {
-        const input = this.renderRoot.querySelector('[data-role="public-search-files"]');
-        if (!(input instanceof HTMLInputElement)) {
-            throw new Error('PublicSearchPage: file input not found');
-        }
-        input.click();
-    }
-
-    _handleFilesSelected(event: Event) {
-        const target = event.target;
-        if (!(target instanceof HTMLInputElement)) {
-            throw new Error('PublicSearchPage: file input event target required');
-        }
-        try {
-            const files = fileListToPublicSearchFiles(target.files);
-            if (files.length > 0) {
-                this._selectedFiles = [...this._selectedFiles, ...files];
-            }
-        } catch (error) {
-            this.toast('search_page.file_upload_error', {
-                type: 'error',
-                vars: { message: this._fileErrorMessage(error) },
-            });
-        }
-        target.value = '';
-    }
-
-    _removeFile(index: number) {
-        if (!Number.isInteger(index) || index < 0 || index >= this._selectedFiles.length) {
-            throw new Error('PublicSearchPage._removeFile: index out of range');
-        }
-        this._selectedFiles = this._selectedFiles.filter((_, itemIndex) => itemIndex !== index);
     }
 
     _displayUrl(result: PublicSearchResult) {
@@ -2734,100 +2661,20 @@ export class PublicSearchPage extends PlatformPage {
         });
     }
 
-    _renderModeChip(mode: { key: string; icon: string; label: string }) {
-        const active = this._mode === mode.key;
-        return html`
-            <button
-                class="mode-chip"
-                type="button"
-                aria-pressed=${active ? 'true' : 'false'}
-                @click=${() => this._setMode(mode.key)}
-            >
-                <platform-icon name=${mode.icon} size="15"></platform-icon>
-                <span>${this.t(mode.label)}</span>
-            </button>
-        `;
-    }
-
-    _renderSelectedFile(file: File, index: number) {
-        return html`
-            <div class="file-chip" role="listitem">
-                <platform-icon file-icon name=${resolveFileIconKey(file.name, file.type)} size="18"></platform-icon>
-                <span class="file-label">
-                    <span class="file-name" title=${file.name}>${file.name}</span>
-                    <span class="file-size">${formatFileSize(file.size)}</span>
-                </span>
-                <button
-                    class="file-remove"
-                    type="button"
-                    title=${this.t('search_page.remove_file')}
-                    aria-label=${this.t('search_page.remove_file')}
-                    @click=${() => this._removeFile(index)}
-                >
-                    <platform-icon name="close" size="14"></platform-icon>
-                </button>
-            </div>
-        `;
-    }
-
-    _renderSelectedFiles() {
-        if (this._selectedFiles.length === 0) {
-            return nothing;
-        }
-        return html`
-            <div class="file-list" role="list" aria-label=${this.t('search_page.selected_files')}>
-                ${this._selectedFiles.map((file, index) => this._renderSelectedFile(file, index))}
-            </div>
-        `;
-    }
-
     _renderComposer() {
-        const preparing = this._preparingFiles;
-        return html`
-            <form class="search-shell" @submit=${this._submit}>
-                <div class="search-line">
-                    <span class="search-icon"><platform-icon name="search" size="22"></platform-icon></span>
-                    <input
-                        type="search"
-                        data-role="public-search-input"
-                        autocomplete="off"
-                        spellcheck="true"
-                        .value=${this._query}
-                        placeholder=${this.t('search_page.placeholder')}
-                        aria-label=${this.t('search_page.input_aria')}
-                        @input=${this._handleInput}
-                    />
-                    <button class="send-button" type="submit" ?disabled=${preparing} aria-label=${this.t('search_page.submit')}>
-                        <platform-icon name="send" size="18"></platform-icon>
-                    </button>
-                </div>
-                <div class="tool-row">
-                    <div class="mode-group" role="group" aria-label=${this.t('search_page.mode_group')}>
-                        ${SEARCH_MODES.map((mode) => this._renderModeChip(mode))}
-                    </div>
-                    <div class="side-tools" aria-label=${this.t('search_page.tools_group')}>
-                        <input
-                            class="file-input"
-                            data-role="public-search-files"
-                            type="file"
-                            multiple
-                            @change=${this._handleFilesSelected}
-                        />
-                        <button
-                            class="icon-tool"
-                            type="button"
-                            title=${this.t('search_page.files_tool')}
-                            aria-label=${this.t('search_page.files_tool')}
-                            ?disabled=${preparing}
-                            @click=${this._openFilePicker}
-                        >
-                            <platform-icon name="paperclip" size="17"></platform-icon>
-                        </button>
-                    </div>
-                </div>
-                ${this._renderSelectedFiles()}
-            </form>
-        `;
+        return renderPublicSearchForm({
+            query: this._query,
+            mode: this._mode,
+            placeholder: this.t('search_page.placeholder'),
+            files: this._selectedFiles,
+            preparing: this._preparingFiles,
+            t: (key) => this.t(key),
+            onInput: (value) => { this._query = value; },
+            onMode: (mode) => { this._mode = mode; },
+            onFiles: (files) => { this._selectedFiles = files; },
+            onFileError: (message) => this.toast('search_page.file_upload_error', { type: 'error', vars: { message } }),
+            onSubmit: this._submit,
+        });
     }
 
     _normalizeSearchErrorKind(kind: string) {

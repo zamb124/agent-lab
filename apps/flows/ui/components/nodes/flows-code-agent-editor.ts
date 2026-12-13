@@ -4,6 +4,8 @@
  * Детект — предложение с evidence; в конфиг значения пишутся явно по кнопке «Применить».
  */
 
+import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { editorSummary } from '../../styles/flows-shared.styles.js';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
@@ -121,7 +123,7 @@ function countTreeFiles(nodes: readonly CodeAgentTreeNode[]): number {
 }
 
 function isArchiveUrl(text: string): boolean {
-    const lowered = text.trim().toLowerCase().split('?')[0] ?? '';
+    const lowered = text.trim().toLowerCase().replace(/[?#].*$/, '');
     return lowered.endsWith('.zip') || lowered.endsWith('.tar.gz') || lowered.endsWith('.tgz');
 }
 
@@ -166,7 +168,6 @@ export class FlowsCodeAgentEditor extends PlatformElement {
     declare _draftEgressText: string | null;
     declare _treeLoading: boolean;
     declare _buildLogLines: string[];
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -191,15 +192,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                 text-transform: uppercase;
                 color: var(--text-tertiary);
             }
-            .hero-card {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-2);
-                padding: var(--space-3);
-                border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-md);
-                background: var(--glass-solid-medium);
-            }
+            .hero-card { ${editorSummary} }
             .hero-row {
                 display: grid;
                 grid-template-columns: minmax(0, 1fr) auto;
@@ -353,15 +346,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                 font-size: var(--text-sm);
                 align-self: flex-start;
             }
-            .status-card {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-2);
-                padding: var(--space-3);
-                border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-md);
-                background: var(--glass-solid-medium);
-            }
+            .status-card { ${editorSummary} }
             .status-row {
                 display: flex;
                 align-items: center;
@@ -1131,10 +1116,10 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         await this._ingestFiles(e.dataTransfer === null ? null : e.dataTransfer.files);
     }
 
-    _clickHiddenInput(testid: string) {
-        const input = this.renderRoot.querySelector(`[data-testid="${testid}"]`);
+    _clickHiddenInput(role: string) {
+        const input = this.renderRoot.querySelector(`[data-role="${role}"]`);
         if (!(input instanceof HTMLInputElement)) {
-            throw new Error(`flows-code-agent-editor: ${testid} input required`);
+            throw new Error(`flows-code-agent-editor: ${role} input required`);
         }
         input.click();
     }
@@ -1397,8 +1382,16 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                                         ${this.t('code_agent_editor.dropzone_folder')}
                                     </platform-button>
                                 </div>
-                                <input hidden data-testid="code-agent-file" type="file" multiple @change=${(e: Event) => this._onPickFiles(e)} @click=${(e: Event) => e.stopPropagation()} />
-                                <input hidden data-testid="code-agent-folder" type="file" webkitdirectory directory multiple @change=${(e: Event) => this._onPickFiles(e)} @click=${(e: Event) => e.stopPropagation()} />
+                                ${renderFileInput({
+                                    dataRole: 'code-agent-file',
+                                    multiple: true,
+                                    onChange: this._onPickFiles,
+                                })}
+                                ${renderFileInput({
+                                    dataRole: 'code-agent-folder',
+                                    directory: true,
+                                    onChange: this._onPickFiles,
+                                })}
                             </div>
                             ${catalogId.length > 0 ? html`
                                 <a class="open-docs" href=${this._documentsHref()} target="_blank" rel="noopener">

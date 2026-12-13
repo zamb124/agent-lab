@@ -21,7 +21,7 @@ description: "Добавить сервис в Платформу: apps/<svc> la
 - `events.py` — push-типы `<svc>/<entity>/<verb>`; импорт side-effect в `main.py`.
 - `worker.py` + `tasks/task_names.py` + `tasks/*_tasks.py`, если есть фон и очередь: `wire_worker("<queue>")` + `build_worker(..., di_class=<Svc>Di, database="<svc>_url")`.
 - `authz/` — если новый FGA-тип: tuple-helpers `sync_<resource>_created|deleted`, backfill.
-- `ui/` — SPA `index.html` + `<svc>-app.ts`, фабрики `transport: 'ws'` + `restMirror`.
+- `ui/` — SPA `index.html` + `<svc>-app.ts`, фабрики `transport: 'ws'` + `restMirror`. Пометь корневой элемент `data-platform-app` и подключи `platform-boot-spinner.css`. Каркас бери из `PlatformApp`, визуальные контракты проверь по `frontend-engineer` → «Сквозная проверка UI Kit». Запусти `make check-field-canon` и проверь масштабирование страницы.
 
 ## 2. Порт и конфиг
 

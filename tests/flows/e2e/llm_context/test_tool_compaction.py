@@ -65,6 +65,7 @@ async def test_context_layer_compacts_huge_tool_result_in_prompt(
                     "agent",
                     context_id=context_id,
                     task_id=task_id,
+                    message_id=f"input:{task_id}",
                 ),
                 build_assistant_message(
                     "",

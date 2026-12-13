@@ -22,6 +22,8 @@ def prepare_python_lsp_workspace(root: Path, workspace: LspWorkspace) -> None:
         config_path.read_text(encoding="utf-8"),
         "pyrightconfig",
     )
-    config["pythonPath"] = str(interpreter)
+    environment = interpreter.parent.parent
+    config["venvPath"] = str(environment.parent)
+    config["venv"] = environment.name
     config["extraPaths"] = [str(sandbox_site)]
     _ = config_path.write_text(json.dumps(config, indent=2), encoding="utf-8")

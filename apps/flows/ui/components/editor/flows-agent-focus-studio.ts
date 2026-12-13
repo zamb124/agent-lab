@@ -33,7 +33,6 @@ export class FlowsAgentFocusStudio extends PlatformElement {
     declare flowId: string;
     declare branchId: string;
     declare _focusSection: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -131,7 +130,7 @@ export class FlowsAgentFocusStudio extends PlatformElement {
                 display: inline-flex;
                 align-items: center;
                 gap: var(--space-2);
-                min-height: var(--platform-button-icon-size, 36px);
+                min-height: var(--control-height-compact);
             }
 
             .studio-run-host:empty {
@@ -206,7 +205,7 @@ export class FlowsAgentFocusStudio extends PlatformElement {
 
     _flowName() {
         const state = asObject(this._editor.state);
-        const flowConfig = isPlainObject((state as any).flowConfig) ? (state as any).flowConfig : null;
+        const flowConfig = isPlainObject(state.flowConfig) ? state.flowConfig : null;
         if (flowConfig !== null) {
             const name = asString(flowConfig.name);
             if (name.length > 0) {
@@ -232,7 +231,7 @@ export class FlowsAgentFocusStudio extends PlatformElement {
 
     _soleNodeId() {
         const state = asObject(this._editor.state);
-        const branchData = isPlainObject((state as any).branchData) ? (state as any).branchData : null;
+        const branchData = isPlainObject(state.branchData) ? state.branchData : null;
         if (branchData === null) {
             throw new Error('flows-agent-focus-studio: branchData is required');
         }
@@ -253,12 +252,12 @@ export class FlowsAgentFocusStudio extends PlatformElement {
             throw new Error('flows-agent-focus-studio: flowId is required to switch layout');
         }
         writeEditorLayoutPreference(flowId, EDITOR_LAYOUT_CANVAS);
-        (this._editor.setEditorLayout({ layout: EDITOR_LAYOUT_CANVAS }) as any);
+        this._editor.setEditorLayout({ layout: EDITOR_LAYOUT_CANVAS });
     }
 
     _toggleExecutionPanel() {
         const state = asObject(this._editor.state);
-        (this._editor.setExecutionPanelOpen as any)({ open: !Boolean((state as any).executionPanelOpen) });
+        this._editor.setExecutionPanelOpen({ open: !Boolean(state.executionPanelOpen) });
     }
 
     override render(): TemplateResult {
@@ -266,7 +265,7 @@ export class FlowsAgentFocusStudio extends PlatformElement {
         const section = FOCUS_SECTIONS.includes(this._focusSection)
             ? this._focusSection
             : 'prompt';
-        const executionOpen = Boolean((asObject(this._editor.state) as any).executionPanelOpen);
+        const executionOpen = Boolean(asObject(this._editor.state).executionPanelOpen);
         return html`
             <div class="studio-atmosphere" aria-hidden="true"></div>
             <div class="studio-chrome">

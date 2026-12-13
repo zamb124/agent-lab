@@ -102,7 +102,7 @@ async def test_flows_manage_agent_skills(
 
     create_btn = (
         page.locator("flows-agent-skills-page page-header platform-button")
-        .filter(has_text=re.compile(r"Создать skill|Create skill", re.I))
+        .filter(has_text=re.compile(r"Создать навык|Create skill", re.I))
         .first
     )
     await expect(create_btn).to_be_visible(timeout=30_000)
@@ -348,7 +348,7 @@ async def test_flows_attach_skills_to_agent(
             "In Structured mode the Skills section is hidden: the agent returns JSON, "
             "not loaded procedures. The attach stays in the config."
         ),
-        focus=skills_heading,
+        focus=page.locator("flows-llm-node-editor platform-schema-editor:visible").first,
     )
 
     await flows_e2e_set_llm_output_mode(page, "tools")

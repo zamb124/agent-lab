@@ -7,6 +7,8 @@
  * опа `shop/promos_list`: `shop/catalog/changed` перезапускает его.
  */
 
+import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
+import { filterChip, shopBadge } from '../styles/shop-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import type { PropertyDeclarations, PropertyValues } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -133,13 +135,9 @@ export class ShopPromosPage extends PlatformPage {
             }
             .row { display: flex; gap: var(--space-2); align-items: end; flex-wrap: wrap; }
             .row platform-field { flex: 1; min-width: 130px; }
-            .sec-title { font-size: var(--text-xs); font-weight: var(--font-semibold); color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.04em; }
+            .sec-title { ${sectionCaption} }
             .chips { display: flex; gap: var(--space-1); flex-wrap: wrap; }
-            .chip {
-                border: 1px solid var(--glass-border-subtle); border-radius: 999px;
-                padding: 4px 12px; font-size: var(--text-xs); cursor: pointer;
-                background: transparent; color: var(--text-secondary); font: inherit;
-            }
+            .chip { ${filterChip} }
             .chip.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
             .bundle-row { display: flex; gap: var(--space-2); align-items: end; }
             .bundle-row platform-field:first-child { flex: 3; }
@@ -149,11 +147,7 @@ export class ShopPromosPage extends PlatformPage {
             .promo .name { font-weight: var(--font-semibold); color: var(--text-primary); }
             .promo .desc { font-size: var(--text-xs); color: var(--text-tertiary); }
             .badges { display: flex; gap: var(--space-1); }
-            .badge {
-                font-size: var(--text-xs); padding: 2px 8px; border-radius: 999px;
-                background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-                color: var(--text-secondary); white-space: nowrap;
-            }
+            .badge { ${shopBadge} }
             .badge.off { background: color-mix(in srgb, var(--text-primary) 5%, transparent); color: var(--text-tertiary); }
             .badge.excl { background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--warning); }
             .actions { display: flex; gap: var(--space-2); justify-content: flex-end; }
@@ -524,7 +518,7 @@ export class ShopPromosPage extends PlatformPage {
                     ${p.stacking === 'exclusive' ? html`<span class="badge excl">${this.t('promos.stacking_exclusive')}</span>` : nothing}
                     ${scheduled ? html`<span class="badge">${this.t('promos.scheduled')}</span>` : nothing}
                 </div>
-                <platform-switch size="sm" ?checked=${p.is_active} ?disabled=${this._updateOp.busy}
+                <platform-switch aria-label=${p.name + ' · ' + this.t('promos.active')} size="sm" ?checked=${p.is_active} ?disabled=${this._updateOp.busy}
                     @change=${(e: CustomEvent<{ value?: unknown }>) => void this._toggle(p, Boolean(e.detail.value))}></platform-switch>
                 <platform-button density="compact" variant="secondary"
                     @click=${() => { this._draft = this._draftFrom(p); }}>${this.t('promos.edit')}</platform-button>

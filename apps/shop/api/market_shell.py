@@ -20,20 +20,23 @@ _PAGE = """<!DOCTYPE html>
 <title>{title}</title>
 <meta name="description" content="{description}">
 {seo_head}
+<link rel="stylesheet" href="/static/core/assets/css/tokens.css">
 <style>
-:root{{--accent:{accent};--bg:#100e0c;--card:#1b1815;--card2:#241f1a;--text:#f6f1e8;--muted:#a89e90;--line:#2b251e;--radius:18px}}
+:root{{--accent:{accent};--bg:var(--bg-primary);--card:var(--bg-surface);--card2:var(--bg-elevated);--text:var(--text-primary);--muted:var(--text-secondary);--line:var(--glass-border-subtle);--radius:var(--radius-lg)}}
 *{{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}}
-body{{font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);min-height:100vh}}
+body{{font-family:var(--font-sans);background:var(--bg);color:var(--text);min-height:100vh}}
 .serif{{font-family:ui-serif,Georgia,'Times New Roman',serif}}
 .wrap{{max-width:960px;margin:0 auto;padding:0 16px 120px}}
 .hero{{position:relative;margin:0 -16px;padding:96px 24px 72px;text-align:center;background:radial-gradient(120% 140% at 50% 0%,color-mix(in srgb,var(--accent) 26%,transparent) 0%,var(--bg) 68%);overflow:hidden}}
 .hero h1{{font-size:clamp(30px,6vw,46px);font-weight:700;letter-spacing:-.02em}}
 .hero .sub{{margin-top:12px;color:var(--muted);font-size:15.5px;max-width:520px;margin-left:auto;margin-right:auto;line-height:1.55}}
-.search{{position:sticky;top:10px;z-index:5;max-width:560px;margin:26px auto 0;display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:99px;padding:8px 8px 8px 20px;box-shadow:0 12px 40px rgba(0,0,0,.4)}}
+.search{{position:sticky;top:10px;z-index:5;max-width:560px;margin:26px auto 0;display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--control-border);border-radius:var(--control-radius);padding:8px 8px 8px 20px;box-shadow:var(--glass-shadow-medium)}}
 .search svg{{flex-shrink:0;opacity:.55}}
 .search input{{flex:1;min-width:0;font:inherit;font-size:16px;background:transparent;border:0;color:var(--text);outline:none}}
+:focus-visible{{outline:2px solid var(--border-focus);outline-offset:2px}}
+.search:focus-within,.addrbar:focus-within{{box-shadow:var(--focus-ring)}}
 .search input::placeholder{{color:var(--muted)}}
-.search .go{{font:inherit;font-size:14.5px;font-weight:650;padding:10px 20px;border-radius:99px;border:0;background:var(--accent);color:#fff;cursor:pointer}}
+.search .go{{font:inherit;font-size:14.5px;font-weight:650;padding:10px 20px;border-radius:var(--control-radius-compact);min-height:var(--control-height-compact);border:0;background:var(--platform-btn-primary-bg);color:var(--platform-btn-primary-text);cursor:pointer}}
 .sec{{margin-top:40px}}
 .sec h2{{font-size:21px;letter-spacing:-.01em;margin-bottom:14px}}
 .filters{{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}}
@@ -62,10 +65,10 @@ body{{font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;ba
 .pcard .from{{margin-top:6px;font-size:12px;color:var(--muted);display:inline-block;background:var(--card2);border-radius:99px;padding:3px 10px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 .empty{{text-align:center;color:var(--muted);padding:56px 20px;font-size:15px}}
 .addrwrap{{position:relative;max-width:560px;margin:12px auto 0}}
-.addrbar{{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:99px;padding:6px 6px 6px 18px}}
+.addrbar{{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.06);border:1px solid var(--control-border);border-radius:var(--control-radius);padding:6px 6px 6px 18px}}
 .addrbar input{{flex:1;min-width:0;font:inherit;font-size:14px;background:transparent;border:0;color:var(--text);outline:none}}
 .addrbar input::placeholder{{color:var(--muted)}}
-.addrbar button{{font:inherit;font-size:13px;font-weight:650;padding:8px 16px;border-radius:99px;border:0;background:var(--card);color:var(--text);cursor:pointer}}
+.addrbar button{{font:inherit;font-size:13px;font-weight:650;padding:8px 16px;border-radius:var(--control-radius-compact);min-height:var(--control-height-compact);border:0;background:var(--card);color:var(--text);cursor:pointer}}
 .asug{{position:absolute;top:calc(100% + 6px);left:0;right:0;background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden;display:none;box-shadow:0 14px 44px rgba(0,0,0,.5);z-index:8;text-align:left}}
 .asug.open{{display:block}}
 .asugrow{{padding:11px 16px;font-size:14px;font-weight:550;cursor:pointer;border-bottom:1px solid var(--line);line-height:1.35}}
@@ -87,12 +90,12 @@ body{{font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;ba
     <div class="sub">{subline}</div>
     <form class="search" onsubmit="return runSearch()">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="q" type="search" placeholder="{search_placeholder}" autocomplete="off" oninput="debounced()">
+      <input id="q" aria-label="{search_placeholder}" type="search" placeholder="{search_placeholder}" autocomplete="off" oninput="debounced()">
       <button class="go" type="submit">Найти</button>
     </form>
     <div class="addrwrap">
       <div class="addrbar">
-        <input id="addr" type="text" placeholder="Ваш адрес — покажем, кто доставит" autocomplete="off" oninput="onAddrIn()" onkeydown="if(event.key==='Enter'){{event.preventDefault();applyAddress();}}">
+        <input id="addr" aria-label="Адрес доставки" type="text" placeholder="Ваш адрес — покажем, кто доставит" autocomplete="off" oninput="onAddrIn()" onkeydown="if(event.key==='Enter'){{event.preventDefault();applyAddress();}}">
         <button type="button" onclick="applyAddress()">Показать</button>
       </div>
       <div class="asug" id="addrSug"></div>

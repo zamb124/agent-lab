@@ -1,3 +1,4 @@
+import { isPlainRecord } from '@platform/lib/events/payload.js';
 /**
  * Smoke-набор для всех 9 node-editors (llm/code/channel/hitl/external_api/
  * mcp/flow/remote_flow/base) + базовых полей идентификации (rename/delete).
@@ -6,6 +7,7 @@
  * патчей по верному backend-контракту.
  */
 
+import { getBlankCodeNodeConfig } from '../../../../apps/flows/ui/_helpers/code-node-defaults.js';
 import { fixture, fixtureSync, fixtureCleanup, html, expect, elementUpdated, aTimeout, waitUntil, oneEvent } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { installFetchMock } from '../helpers/fake-fetch.js';
@@ -13,7 +15,7 @@ import { registerFactory, collectFactories, getPlatformBus, CoreEvents } from '@
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
 import flowsEn from '../../../../core/i18n/translations/en/flows.json' with { type: 'json' };
 
-import { editorResource, editorBulkDeleteOp } from '../../../../apps/flows/ui/events/resources/editor.resource.js';
+import { editorResource } from '../../../../apps/flows/ui/events/resources/editor.resource.js';
 import { resourcesBundleResource } from '../../../../apps/flows/ui/events/resources/resources-bundle.resource.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 import { flowValidateOp, flowsResource } from '../../../../apps/flows/ui/events/resources/flows.resource.js';
@@ -53,10 +55,10 @@ import '../../../../apps/flows/ui/components/nodes/flows-external-api-editor.js'
 import '../../../../apps/flows/ui/components/nodes/flows-mcp-node-editor.js';
 import '../../../../apps/flows/ui/components/nodes/flows-flow-node-editor.js';
 import '../../../../apps/flows/ui/components/nodes/flows-remote-flow-editor.js';
-import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import { ensureTokensLoaded, q, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
 const FACTORIES = [
-    editorResource, editorBulkDeleteOp,
+    editorResource,
     resourcesBundleResource,
     platformFileCreateOp,
     flowValidateOp, flowsResource,
@@ -103,15 +105,16 @@ function bootstrap() {
     return bus;
 }
 
-function segmentedSegments(control: any) {
+function segmentedSegments(control: Element | undefined) {
+    if (!control) throw new Error('Expected segmented control');
     return [...qsa(shadow(control), '.segment')];
 }
 
-function settingsSegmentedControl(baseEditor: any, selector = 'platform-segmented-control') {
+function settingsSegmentedControl(baseEditor: Element, selector = 'platform-segmented-control') {
     return settingsQuery(baseEditor, selector);
 }
 
-function settingsQuery(baseEditor: any, selector: any) {
+function settingsQuery(baseEditor: Element, selector: string) {
     const settingsSlot = qs(shadow(baseEditor), 'slot[name="settings"]');
     const assigned = settingsSlot.assignedElements({ flatten: true });
     for (const root of assigned) {
@@ -126,23 +129,24 @@ function settingsQuery(baseEditor: any, selector: any) {
     return null;
 }
 
-function codeEditorToolbarControls(workbench: any) {
+function codeEditorToolbarControls(workbench: Element) {
     const codeEditor = qs(shadow(workbench), 'flows-code-editor');
     return codeEditor ? [...qsa(codeEditor!, 'platform-segmented-control')] : [];
 }
 
-function clickPlatformButton(buttonEl: any) {
+function clickPlatformButton(buttonEl: Element | undefined) {
+    if (!buttonEl) throw new Error('Expected platform button');
     const inner = qs(shadow(buttonEl), 'button');
     if (inner === null) {
         throw new Error('platform-button inner button required');
     }
-    (inner as TestEl).click();
+    inner.click();
 }
 
 describe('node editors — top-level NodeConfig contract', () => {
-    let fetchMock: any;
-    let originalWsRequest: any;
-    const wsCalls: any[] = [];
+    let fetchMock: ReturnType<typeof installFetchMock>;
+    let originalWsRequest: typeof platformWs.request;
+    const wsCalls: Parameters<typeof platformWs.request>[0][] = [];
     const datasourceListPage = {
         items: [
             {
@@ -375,7 +379,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         `);
         await elementUpdated(el);
 
-        let last: any = null;
+        let last: { patch: Record<string, unknown> } | null = null;
         el.addEventListener('change', (e) => { last = (e as CustomEvent).detail; });
         const base = q(shadow(el), 'flows-base-node-editor');
         base!._onRemoveResource('ctx');
@@ -417,7 +421,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         const workbench = qs(shadow(el), 'flows-code-workbench');
         await elementUpdated(workbench);
 
-        const patches: any[] = [];
+        const patches: { patch: Record<string, unknown> }[] = [];
         el.addEventListener('change', (e) => { patches.push((e as CustomEvent).detail); });
 
         const [mainTabs] = codeEditorToolbarControls(workbench);
@@ -462,9 +466,9 @@ describe('node editors — top-level NodeConfig contract', () => {
         const buttons = segmentedSegments(langControl);
         expect(buttons.length).to.equal(5);
         const tsButton = buttons.find((button) => button.getAttribute('aria-label') === 'TypeScript');
-        expect(tsButton).to.not.be.undefined;
-        expect(qs(tsButton!, 'img.segment-icon-img')).to.not.be.null;
-        setTimeout(() => (tsButton as TestEl).click());
+        if (!tsButton) throw new Error('TypeScript segment missing');
+        expect(qs(tsButton, 'platform-icon[colored]').getAttribute('name')).to.equal('typescript');
+        setTimeout(() => tsButton.click());
         const changeEv = await oneEvent(el, 'change');
         expect(changeEv.detail.patch).to.have.property('language', 'typescript');
         expect(changeEv.detail.patch.code).to.include('async function run');
@@ -496,7 +500,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         expect(child).to.not.be.null;
         expect((child as TestEl).flowNodeType).to.equal('map');
 
-        const patches: any[] = [];
+        const patches: unknown[] = [];
         el.addEventListener('change', (event) => { patches.push((event as CustomEvent).detail.patch); });
         fields[0]!.dispatchEvent(new CustomEvent('change', {
             detail: { value: 6 }, bubbles: true, composed: true,
@@ -522,25 +526,25 @@ describe('node editors — top-level NodeConfig contract', () => {
         expect((el as TestEl)._maxConcurrencyError).to.include('1');
     });
 
-    it('flows-map-node-editor — пустой processor получает map starter, а не generic HTTP starter', async () => {
-        const node = { node_id: 'a', node_type: 'map', name: 'A', code: '' };
+    it('flows-map-node-editor — новый процессор получает пример Map, открытие не переписывает черновик', async () => {
+        const node = { node_id: 'a', node_type: 'map', name: 'A', ...getBlankCodeNodeConfig('python', 'map') };
         const el = fixtureSync<TestEl>(html`
             <flows-map-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
                 .nodeConfig=${node} .flowNodeType=${'map'}>
             </flows-map-node-editor>
         `);
-        const patches: any[] = [];
-        el.addEventListener('change', (event) => { patches.push((event as CustomEvent).detail.patch); });
+        let changes = 0;
+        el.addEventListener('change', () => { changes++; });
         await elementUpdated(el);
-        await waitUntil(() => patches.some((patch) => (
-            patch !== null
-            && typeof patch === 'object'
-            && typeof patch.code === 'string'
-            && patch.code.includes('args["item"]')
-        )));
-        const starterPatch = patches.find((patch) => typeof patch.code === 'string');
-        expect(starterPatch.code).to.include('args["index"]');
-        expect(starterPatch.code).to.not.include('http.get');
+        const workbench = el.shadowRoot?.querySelector('flows-code-node-editor')?.shadowRoot?.querySelector('flows-code-workbench');
+        if (!(workbench instanceof HTMLElement) || !('code' in workbench)) throw new Error('Map workbench required');
+        expect(workbench.code).to.include('args["item"]');
+        expect(workbench.code).to.include('args["index"]');
+        expect(workbench.code).to.not.include('http.get');
+        el.nodeConfig = { ...node, code: '' };
+        await elementUpdated(el);
+        await waitUntil(() => workbench.code === '');
+        expect(changes).to.equal(0);
     });
 
     it('flows-llm-node-editor — выбранный code tool сохраняет language для иконки на ноде', async () => {
@@ -551,10 +555,11 @@ describe('node editors — top-level NodeConfig contract', () => {
             </flows-llm-node-editor>
         `);
         await elementUpdated(el);
-        let last: any = null;
+        let last: { patch: Record<string, unknown> } | null = null;
         el.addEventListener('change', (e) => { last = (e as CustomEvent).detail; });
-        el.openModal = (kind: any, props: any) => {
+        el.openModal = (kind: string, props: Record<string, unknown>) => {
             expect(kind).to.equal('flows.tool_picker');
+            if (typeof props.onPick !== 'function') throw new Error('Picker callback required');
             props.onPick({
                 kind: 'tool',
                 tool_id: 'ts_tool',
@@ -579,10 +584,11 @@ describe('node editors — top-level NodeConfig contract', () => {
             </flows-llm-node-editor>
         `);
         await elementUpdated(el);
-        let last: any = null;
+        let last: { patch: Record<string, unknown> } | null = null;
         el.addEventListener('change', (e) => { last = (e as CustomEvent).detail; });
-        el.openModal = (kind: any, props: any) => {
+        el.openModal = (kind: string, props: Record<string, unknown>) => {
             expect(kind).to.equal('flows.tool_picker');
+            if (typeof props.onPick !== 'function') throw new Error('Picker callback required');
             props.onPick({
                 kind: 'flow',
                 tool_id: 'fitness_coach',
@@ -621,6 +627,7 @@ describe('node editors — top-level NodeConfig contract', () => {
     });
 
     it('flows-llm-node-editor — Call/Handoff меняется только на выбранном flow chip', async () => {
+        await ensureTokensLoaded();
         const flowTool = {
             tool_id: 'fitness_coach',
             node_type: 'flow',
@@ -656,7 +663,12 @@ describe('node editors — top-level NodeConfig contract', () => {
         const codeChipHeight = chips[1]!.getBoundingClientRect().height;
         const innerModeButton = qs(shadow(modeButton), 'button');
         expect(Math.abs(flowChipHeight - codeChipHeight)).to.be.at.most(2);
-        expect(innerModeButton.getBoundingClientRect().height).to.be.at.most(22);
+        const bounds = innerModeButton.getBoundingClientRect();
+        const chip = chips[0]!.getBoundingClientRect();
+        expect(bounds.height).to.equal(32);
+        expect(bounds.top).to.be.at.least(chip.top);
+        expect(bounds.bottom).to.be.at.most(chip.bottom);
+        expect(bounds.right).to.be.at.most(chip.right);
 
         setTimeout(() => (modeButton as TestEl).click());
         const changeEv = await oneEvent(el, 'change');
@@ -682,7 +694,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         `);
         await elementUpdated(el);
         let opened = null;
-        el.openModal = (kind: any, props: any) => {
+        el.openModal = (kind: string, props: Record<string, unknown>) => {
             opened = { kind, props };
         };
         const base = qs(shadow(el), 'flows-base-node-editor');
@@ -696,7 +708,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         expect(opened!.props.agentSkillId).to.equal('networkle');
         expect(typeof opened!.props.onDuplicated).to.equal('function');
 
-        let last: any = null;
+        let last: { patch: Record<string, unknown> } | null = null;
         el.addEventListener('change', (e) => { last = (e as CustomEvent).detail; });
         opened!.props.onDuplicated({ fromId: 'networkle', toId: 'networkle-copy' });
         expect(last!.patch.agent_skills).to.deep.equal(['networkle-copy']);
@@ -710,10 +722,11 @@ describe('node editors — top-level NodeConfig contract', () => {
             </flows-llm-node-editor>
         `);
         await elementUpdated(el);
-        let last: any = null;
+        let last: { patch: Record<string, unknown> } | null = null;
         el.addEventListener('change', (e) => { last = (e as CustomEvent).detail; });
-        el.openModal = (kind: any, props: any) => {
+        el.openModal = (kind: string, props: Record<string, unknown>) => {
             expect(kind).to.equal('flows.tool_picker');
+            if (typeof props.onPick !== 'function') throw new Error('Picker callback required');
             props.onPick({
                 kind: 'tool',
                 tool_id: 'mcp:browser:browser_create_session',
@@ -800,7 +813,8 @@ describe('node editors — top-level NodeConfig contract', () => {
             'code validation request',
         );
         const call = wsCalls.find((item) => item.type === 'flows/code/validate_requested');
-        const body = call.payload;
+        const body = call?.payload;
+        if (!isPlainRecord(body)) throw new Error('Request body missing');
         expect(body).to.deep.include({
             language: 'typescript',
             kind: 'tool',
@@ -820,7 +834,7 @@ describe('node editors — top-level NodeConfig contract', () => {
             </flows-channel-node-editor>
         `);
         await elementUpdated(el);
-        let last: any = null;
+        let last: { patch: Record<string, unknown> } | null = null;
         el.addEventListener('change', (e) => {
             if ((e as CustomEvent).detail && Object.prototype.hasOwnProperty.call((e as CustomEvent).detail, 'patch')) {
                 last = (e as CustomEvent).detail;
@@ -879,7 +893,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         el.requestUpdate();
         await elementUpdated(el);
 
-        let last: any = null;
+        let last: { patch: Record<string, unknown> } | null = null;
         el.addEventListener('change', (e) => {
             if ((e as CustomEvent).detail && Object.prototype.hasOwnProperty.call((e as CustomEvent).detail, 'patch')) {
                 last = (e as CustomEvent).detail;
@@ -946,7 +960,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         `);
         await elementUpdated(el);
 
-        let last: any = null;
+        let last: { patch: Record<string, unknown> } | null = null;
         el.addEventListener('change', (e) => {
             if ((e as CustomEvent).detail && Object.prototype.hasOwnProperty.call((e as CustomEvent).detail, 'patch')) {
                 last = (e as CustomEvent).detail;
@@ -961,7 +975,7 @@ describe('node editors — top-level NodeConfig contract', () => {
             bubbles: true,
             composed: true,
         }));
-        expect(last!.patch.input_mapping.recipient).to.equal('@state:variables.chat_id');
+        expect(last!.patch.input_mapping).to.have.property('recipient', '@state:variables.chat_id');
 
         last = null;
         const bodyEditor = qs(base!, 'platform-markdown-editor[data-field="text"]');
@@ -1007,7 +1021,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         el.requestUpdate();
         await elementUpdated(el);
 
-        let last: any = null;
+        let last: { patch: Record<string, unknown> } | null = null;
         el.addEventListener('change', (e) => {
             if ((e as CustomEvent).detail && Object.prototype.hasOwnProperty.call((e as CustomEvent).detail, 'patch')) {
                 last = (e as CustomEvent).detail;
@@ -1061,7 +1075,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         `);
         await elementUpdated(el);
         await waitUntil(() => Array.isArray(el._queues.items) && el._queues.items.length > 0);
-        let last: any = null;
+        let last: { patch: Record<string, unknown> } | null = null;
         el.addEventListener('change', (e) => {
             if ((e as CustomEvent).detail && Object.prototype.hasOwnProperty.call((e as CustomEvent).detail, 'patch')) {
                 last = (e as CustomEvent).detail;
@@ -1116,7 +1130,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         `);
         await elementUpdated(el);
         await waitUntil(() => Array.isArray(el._datasources.items) && el._datasources.items.length > 0);
-        let last: any = null;
+        let last: { patch: Record<string, unknown> } | null = null;
         el.addEventListener('change', (e) => {
             if ((e as CustomEvent).detail && Object.prototype.hasOwnProperty.call((e as CustomEvent).detail, 'patch')) {
                 last = (e as CustomEvent).detail;
@@ -1212,8 +1226,8 @@ describe('node editors — top-level NodeConfig contract', () => {
         const schemaCall = wsCalls.find((call) => call.type === 'flows/datasources/introspect_requested');
         expect(testCall, 'WS test').to.exist;
         expect(schemaCall, 'WS introspect').to.exist;
-        expect(testCall.payload.datasource_id).to.equal('ds_orders');
-        expect(schemaCall.payload.datasource_id).to.equal('ds_orders');
+        expect(testCall).to.have.nested.property('payload.datasource_id', 'ds_orders');
+        expect(schemaCall).to.have.nested.property('payload.datasource_id', 'ds_orders');
     });
 
     it('flows-datasource-node-editor — submit create патчит datasource_id', async () => {
@@ -1240,7 +1254,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         el._createPassword = 'secret';
         el._createSslMode = 'disable';
         await elementUpdated(el);
-        let last: any = null;
+        let last: { patch: Record<string, unknown> } | null = null;
         el.addEventListener('change', (e) => {
             if ((e as CustomEvent).detail && Object.prototype.hasOwnProperty.call((e as CustomEvent).detail, 'patch')) {
                 last = (e as CustomEvent).detail;
@@ -1255,7 +1269,8 @@ describe('node editors — top-level NodeConfig contract', () => {
         expect(el._showCreate).to.equal(false);
         const createCall = wsCalls.find((call) => call.type === 'flows/datasources/create_requested');
         expect(createCall, 'WS create').to.exist;
-        const body = createCall.payload;
+        const body = createCall?.payload;
+        if (!isPlainRecord(body)) throw new Error('Request body missing');
         expect(body.connector_id).to.equal('postgres');
         expect(body.name).to.equal('Warehouse');
         expect(body.host).to.equal('db.example');
@@ -1317,7 +1332,8 @@ describe('node editors — top-level NodeConfig contract', () => {
         await waitUntil(() => wsCalls.some((call) => call.type === 'flows/datasources/update_requested'), 'WS update');
         const patchCall = wsCalls.find((call) => call.type === 'flows/datasources/update_requested');
         expect(patchCall, 'WS update').to.exist;
-        const body = patchCall.payload;
+        const body = patchCall?.payload;
+        if (!isPlainRecord(body)) throw new Error('Request body missing');
         expect(body.datasource_id).to.equal('ds_orders');
         expect(body.host).to.equal('db.internal');
         expect(body.statement_timeout_ms).to.equal(20000);
@@ -1369,7 +1385,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         `);
         await elementUpdated(el);
         await waitUntil(() => Array.isArray(el._datasources.items) && el._datasources.items.length > 0);
-        let last: any = null;
+        let last: { patch: Record<string, unknown> } | null = null;
         el.addEventListener('change', (e) => {
             if ((e as CustomEvent).detail && Object.prototype.hasOwnProperty.call((e as CustomEvent).detail, 'patch')) {
                 last = (e as CustomEvent).detail;
@@ -1402,7 +1418,7 @@ describe('node editors — top-level NodeConfig contract', () => {
             </flows-datasource-node-editor>
         `);
         await elementUpdated(el);
-        let last: any = null;
+        let last: { patch: Record<string, unknown> } | null = null;
         el.addEventListener('change', (e) => {
             if ((e as CustomEvent).detail && Object.prototype.hasOwnProperty.call((e as CustomEvent).detail, 'patch')) {
                 last = (e as CustomEvent).detail;
@@ -1447,7 +1463,7 @@ describe('node editors — top-level NodeConfig contract', () => {
             </flows-external-api-editor>
         `);
         await elementUpdated(el);
-        let last: any = null;
+        let last: { patch: Record<string, unknown> } | null = null;
         el.addEventListener('change', (e) => {
             if ((e as CustomEvent).detail && Object.prototype.hasOwnProperty.call((e as CustomEvent).detail, 'patch')) {
                 last = (e as CustomEvent).detail;
@@ -1512,7 +1528,7 @@ describe('node editors — top-level NodeConfig contract', () => {
             </flows-external-api-editor>
         `);
         await elementUpdated(el);
-        let last: any = null;
+        let last: { patch: Record<string, unknown> } | null = null;
         el.addEventListener('change', (e) => {
             if ((e as CustomEvent).detail && Object.prototype.hasOwnProperty.call((e as CustomEvent).detail, 'patch')) {
                 last = (e as CustomEvent).detail;
@@ -1558,7 +1574,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         const pickBtn = qs(base!, '.mcp-actions platform-button');
         expect(pickBtn, 'pick tool button').to.exist;
         let opened = null;
-        el.openModal = (kind: any, props: any) => {
+        el.openModal = (kind: string, props: Record<string, unknown>) => {
             opened = { kind, props };
         };
         (pickBtn as TestEl).click();
@@ -1622,7 +1638,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         const modeField = qs(row!, '.call-type-field platform-segmented-control');
         expect(modeField).to.not.be.null;
         expect((modeField as TestEl).value).to.equal('call');
-        expect(modeField.items.map((item: any) => (item as TestEl).value)).to.deep.equal(['call', 'handoff']);
+        expect(modeField.items.map((item: { value: string }) => item.value)).to.deep.equal(['call', 'handoff']);
         expect(segmentedSegments(modeField).length).to.equal(2);
 
         setTimeout(() => modeField.dispatchEvent(new CustomEvent('change', {

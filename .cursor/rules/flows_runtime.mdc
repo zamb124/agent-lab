@@ -4,7 +4,6 @@ globs:
   - "apps/flows/src/runtime/**"
   - "apps/flows/src/durable_execution/**"
   - "apps/flows/src/state/**"
-  - "apps/flows/src/state/**"
 alwaysApply: false
 ---
 

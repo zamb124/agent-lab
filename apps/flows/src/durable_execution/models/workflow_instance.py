@@ -7,9 +7,9 @@ from typing import ClassVar
 from uuid import uuid4
 
 from oxyde import Field as DbField
-from oxyde import Index, Q, atomic
+from oxyde import Index, atomic
 
-from apps.flows.src.durable_execution.hashing import hash_state_json
+from apps.flows.src.durable_execution.hashing import hash_state_json, projection_json
 from apps.flows.src.durable_execution.models.contracts import (
     BranchTransitionPayload,
     ExecutionBranchReason,
@@ -34,6 +34,7 @@ from apps.flows.src.durable_execution.models.contracts import (
 from apps.flows.src.durable_execution.models.execution_branch import ExecutionBranch
 from apps.flows.src.durable_execution.models.workflow_event import WorkflowEvent
 from apps.flows.src.durable_execution.models.workflow_snapshot import WorkflowSnapshot
+from apps.flows.src.state.cancellation import FlowCancelled
 from apps.flows.src.state.execution_state import ExecutionState
 from core.models.platform_model import PlatformModel
 from core.pagination import OffsetPage
@@ -284,6 +285,40 @@ class WorkflowInstance(PlatformModel):
             for row in rows
         ]
 
+    def _validate_append(
+        self,
+        state_json: JsonObject,
+        expected_execution_branch_id: str | None,
+        expected_head_sequence: int | None,
+    ) -> None:
+        """Проверяется под блокировкой строки до записи одиночного события или пакета."""
+        if (
+            self.status == WorkflowStatus.canceled
+            and self.task_id is not None
+            and self.task_id == state_json.get("task_id")
+        ):
+            raise FlowCancelled(self.task_id)
+        session_id = self.session_id
+        execution_branch_id = self.active_execution_branch_id
+        if (
+            expected_execution_branch_id is not None
+            and execution_branch_id != expected_execution_branch_id
+        ):
+            raise WorkflowConcurrencyError(
+                "Workflow active branch changed during append: "
+                + f"session_id={session_id!r}, "
+                + f"expected={expected_execution_branch_id!r}, got={execution_branch_id!r}"
+            )
+        if (
+            expected_head_sequence is not None
+            and self.head_sequence != expected_head_sequence
+        ):
+            raise WorkflowConcurrencyError(
+                "Workflow head sequence changed during append: "
+                + f"session_id={session_id!r}, "
+                + f"expected={expected_head_sequence}, got={self.head_sequence}"
+            )
+
     @classmethod
     async def append_state_transition(
         cls,
@@ -321,25 +356,10 @@ class WorkflowInstance(PlatformModel):
                     now=now,
                 )
 
+            instance._validate_append(
+                state_json, expected_execution_branch_id, expected_head_sequence
+            )
             execution_branch_id = instance.active_execution_branch_id
-            if (
-                expected_execution_branch_id is not None
-                and execution_branch_id != expected_execution_branch_id
-            ):
-                raise WorkflowConcurrencyError(
-                    "Workflow active branch changed during append: "
-                    + f"session_id={session_id!r}, "
-                    + f"expected={expected_execution_branch_id!r}, got={execution_branch_id!r}"
-                )
-            if (
-                expected_head_sequence is not None
-                and instance.head_sequence != expected_head_sequence
-            ):
-                raise WorkflowConcurrencyError(
-                    "Workflow head sequence changed during append: "
-                    + f"session_id={session_id!r}, "
-                    + f"expected={expected_head_sequence}, got={instance.head_sequence}"
-                )
             prev_hash = instance.head_state_hash
             sequence = instance.head_sequence + 1
             _ = await WorkflowEvent.objects.create(
@@ -427,25 +447,10 @@ class WorkflowInstance(PlatformModel):
                     now=now,
                 )
 
+            instance._validate_append(
+                transitions[0].state_json, expected_execution_branch_id, expected_head_sequence
+            )
             execution_branch_id = instance.active_execution_branch_id
-            if (
-                expected_execution_branch_id is not None
-                and execution_branch_id != expected_execution_branch_id
-            ):
-                raise WorkflowConcurrencyError(
-                    "Workflow active branch changed during append: "
-                    + f"session_id={session_id!r}, "
-                    + f"expected={expected_execution_branch_id!r}, got={execution_branch_id!r}"
-                )
-            if (
-                expected_head_sequence is not None
-                and instance.head_sequence != expected_head_sequence
-            ):
-                raise WorkflowConcurrencyError(
-                    "Workflow head sequence changed during append: "
-                    + f"session_id={session_id!r}, "
-                    + f"expected={expected_head_sequence}, got={instance.head_sequence}"
-                )
 
             prev_hash = instance.head_state_hash
             start_sequence = instance.head_sequence
@@ -558,10 +563,10 @@ class WorkflowInstance(PlatformModel):
                 + f"session_id={session_id!r}, branch={resolved_source_branch_id!r}, "
                 + f"sequence={source_sequence}"
             )
-        base_state_json = cls._state_json(base_state)
+        base_state_json = projection_json(base_state)
         base_state_hash = hash_state_json(base_state_json)
         next_state = target_state or base_state
-        next_state_json = cls._state_json(next_state)
+        next_state_json = projection_json(next_state)
         next_state_hash = hash_state_json(next_state_json)
         delta = build_state_delta(base_state, next_state)
 
@@ -690,26 +695,6 @@ class WorkflowInstance(PlatformModel):
         )
 
     @classmethod
-    async def load_state_at_head(
-        cls,
-        *,
-        company_id: str,
-        session_id: str,
-    ) -> tuple[ExecutionState, WorkflowInstance] | None:
-        instance = await cls.any_by_company_and_session(company_id=company_id, session_id=session_id)
-        if instance is None:
-            return None
-        state = await cls.load_state_at(
-            company_id=company_id,
-            session_id=session_id,
-            execution_branch_id=instance.active_execution_branch_id,
-            sequence=instance.head_sequence,
-        )
-        if state is None:
-            return None
-        return state, instance
-
-    @classmethod
     async def load_state_at(
         cls,
         *,
@@ -741,7 +726,7 @@ class WorkflowInstance(PlatformModel):
             delta = ExecutionStateDelta.model_validate(event.state_delta)
             state = apply_state_delta(state, delta)
             state_hash = hash_state_json(
-                cls._state_json(state)
+                projection_json(state)
             )
             if state_hash != event.next_state_hash:
                 raise WorkflowProjectionMismatchError(
@@ -750,39 +735,6 @@ class WorkflowInstance(PlatformModel):
                     computed_hash=state_hash,
                 )
         return state
-
-    @classmethod
-    async def latest_session_id_by_flow_identifier_and_updated_at_desc(
-        cls,
-        *,
-        company_id: str,
-        flow_id: str,
-        lookup_id: str,
-    ) -> str | None:
-        """session_id, не строка таблицы. Сначала прямая пара flow_id:lookup_id. Иначе последняя по updated_at DESC среди task_id или context_id. Нет строки — None."""
-        direct_session_id = f"{flow_id}:{lookup_id}"
-        direct = await cls.any_by_company_and_session(company_id=company_id, session_id=direct_session_id)
-        if direct is not None:
-            return direct_session_id
-
-        resolved = await (
-            WorkflowInstance.objects.filter(company_id=company_id, flow_id=flow_id)
-            .filter(Q(task_id=lookup_id) | Q(context_id=lookup_id))
-            .order_by("-updated_at")
-            .first()
-        )
-        if resolved is None:
-            return None
-        return resolved.session_id
-
-    @staticmethod
-    def _state_json(state: ExecutionState) -> JsonObject:
-        data = require_json_object(
-            state.model_dump(mode="json", exclude_none=False),
-            "ExecutionState",
-        )
-        _ = data.pop("flow_config", None)
-        return data
 
     @staticmethod
     def _string_or_none(value: JsonValue) -> str | None:

@@ -312,7 +312,7 @@ async def _attach_embed_page_diagnostics(
         # Chromium не кладёт URL в текст; реальные 404 ловим в response ниже.
         if "Failed to load resource: the server responded with a status of 404" in text:
             return
-        errors.append(f"console.{msg.type}: {text}")
+        errors.append(f"console.{msg.type}: {text} at {urlparse(msg.location['url']).path}")
 
     def _record_embed_request(req) -> None:
         if "/static/core/assets/" in req.url:

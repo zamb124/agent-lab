@@ -405,19 +405,19 @@ function renderFbForm(c,code,fb){
  c.innerHTML='<div class="fbt">'+(fb?'Изменить оценку':'Как вам заказ?')+'</div>'
   +'<div class="fbstars" data-role="stars"></div>'
   +'<div class="fbchips" data-role="chips" hidden></div>'
-  +'<textarea class="fbtext" data-role="text" maxlength="1000" rows="3" placeholder="Расскажите, что понравилось или что можно улучшить" hidden>'+esc(fb?fb.comment:'')+'</textarea>'
+  +'<textarea class="fbtext" data-role="text" aria-label="Комментарий к оценке" maxlength="1000" rows="3" placeholder="Расскажите, что понравилось или что можно улучшить" hidden>'+esc(fb?fb.comment:'')+'</textarea>'
   +'<button class="abtn" type="button" data-role="send" hidden>'+(fb?'Сохранить':'Отправить отзыв')+'</button>';
  const stars=c.querySelector('[data-role=stars]'),chips=c.querySelector('[data-role=chips]'),
   text=c.querySelector('[data-role=text]'),send=c.querySelector('[data-role=send]');
  const paint=()=>{
-  stars.innerHTML=[1,2,3,4,5].map(i=>'<button class="fstar'+(i<=rating?' on':'')+'" type="button" data-r="'+i+'">'+ic('star')+'</button>').join('');
+  stars.innerHTML=[1,2,3,4,5].map(i=>'<button class="fstar'+(i<=rating?' on':'')+'" type="button" aria-label="Оценка '+i+' из 5" aria-pressed="'+(rating===i)+'" data-r="'+i+'">'+ic('star')+'</button>').join('');
   const labels=rating?(rating>=4?FBCHIP.pos:FBCHIP.neg):null;
-  chips.innerHTML=labels?Object.keys(labels).map(k=>'<button class="fchip'+(chosen.has(k)?' on':'')+'" type="button" data-c="'+k+'">'+esc(labels[k])+'</button>').join(''):'';
+  chips.innerHTML=labels?Object.keys(labels).map(k=>'<button class="fchip'+(chosen.has(k)?' on':'')+'" type="button" aria-pressed="'+chosen.has(k)+'" data-c="'+k+'">'+esc(labels[k])+'</button>').join(''):'';
   chips.hidden=!rating;text.hidden=!rating;send.hidden=!rating;
  };
- stars.onclick=ev=>{const b=ev.target.closest('.fstar');if(!b)return;rating=+b.dataset.r;paint();};
+ stars.onclick=ev=>{const b=ev.target.closest('.fstar');if(!b)return;rating=+b.dataset.r;paint();stars.children[rating-1].focus({preventScroll:true});};
  chips.onclick=ev=>{const b=ev.target.closest('.fchip');if(!b)return;const k=b.dataset.c;
-  if(chosen.has(k))chosen.delete(k);else chosen.add(k);b.classList.toggle('on');};
+  if(chosen.has(k))chosen.delete(k);else chosen.add(k);b.classList.toggle('on',chosen.has(k));b.setAttribute('aria-pressed',String(chosen.has(k)));};
  send.onclick=async()=>{
   send.disabled=true;
   try{

@@ -7,6 +7,8 @@
  * источников — чипы-выбор позиций; для категорийной — раздел.
  */
 
+import { filterChip } from '../styles/shop-shared.styles.js';
+import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import type { PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
@@ -100,13 +102,9 @@ export class ShopShelfModal extends PlatformModal {
             .body { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); }
             .grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
             .chips { display: flex; gap: var(--space-1); flex-wrap: wrap; max-height: 200px; overflow-y: auto; }
-            .chip {
-                border: 1px solid var(--glass-border-subtle); border-radius: 999px;
-                padding: 4px 12px; font-size: var(--text-xs); cursor: pointer;
-                background: transparent; color: var(--text-secondary); font: inherit;
-            }
+            .chip { ${filterChip} }
             .chip.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
-            .sec-title { font-size: var(--text-xs); font-weight: var(--font-semibold); color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.04em; }
+            .sec-title { ${sectionCaption} }
             .actions { display: flex; gap: var(--space-2); justify-content: flex-end; }
             .hint { font-size: var(--text-xs); color: var(--text-tertiary); line-height: 1.5; }
         `,

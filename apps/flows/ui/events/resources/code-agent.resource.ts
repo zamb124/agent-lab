@@ -5,7 +5,7 @@
 
 import { createAsyncOp } from '@platform/lib/events/index.js';
 
-function _requireId(payload: any, field: string, opName: any) {
+function _requireId(payload: Record<string, unknown>, field: string, opName: string) {
     if (!payload || typeof payload !== 'object') {
         throw new Error(`${opName}: payload required`);
     }
@@ -105,18 +105,6 @@ export const flowsCodeAgentLogsOp = createAsyncOp({
     },
 });
 
-export const flowsCodeAgentDeleteOp = createAsyncOp({
-    name: 'flows/code_agent_delete',
-    silent: true,
-    transport: 'ws',
-    wsTimeoutMs: 15_000,
-    commandType: 'flows/code_agent/delete_requested',
-    restMirror: {
-        method: 'DELETE',
-        path: '/flows/api/v1/flows/{flow_id}/nodes/{node_id}/code-agent',
-    },
-});
-
 declare module '@platform/lib/events/factory-registry.js' {
     interface PlatformFactoryRegistry {
         'flows/code_agent_ensure_source': typeof flowsCodeAgentEnsureSourceOp;
@@ -126,6 +114,5 @@ declare module '@platform/lib/events/factory-registry.js' {
         'flows/code_agent_rebuild': typeof flowsCodeAgentRebuildOp;
         'flows/code_agent_status': typeof flowsCodeAgentStatusOp;
         'flows/code_agent_logs': typeof flowsCodeAgentLogsOp;
-        'flows/code_agent_delete': typeof flowsCodeAgentDeleteOp;
     }
 }

@@ -137,6 +137,7 @@ async def test_share_viewer_reads_task_without_redacted_state_paths(
         message=text_message(context_id=context_id, text="hello from viewer"),
         auth_headers=_share_headers(token),
     )
+    assert viewer_send["code"] == -32050
     assert "read-only" in json.dumps(viewer_send)
 
 
@@ -181,6 +182,7 @@ async def test_share_editor_cannot_write_redacted_paths(
         ),
         auth_headers=_share_headers(token),
     )
+    assert leak["code"] == -32050
     assert "redacted path" in json.dumps(leak)
 
     allowed = await a2a_send(

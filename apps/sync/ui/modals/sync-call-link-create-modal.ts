@@ -101,7 +101,7 @@ export class SyncCallLinkCreateModal extends PlatformFormModal {
         return pick(() => true);
     }
 
-    override renderHeader() { return html`<h3>${this.t('call_link.title_create')}</h3>`; }
+    override renderHeader() { return this.t('call_link.title_create'); }
 
     override renderBody() {
         return html`

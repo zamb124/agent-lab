@@ -167,10 +167,6 @@ export class OfficeCatalogRagModal extends PlatformFormModal {
         return this.t('catalog_rag_modal.header');
     }
 
-    override renderSaveHeaderButton() {
-        return html``;
-    }
-
     private _statusPayload(): Record<string, unknown> | null {
         const result = this._status.lastResult;
         if (!isJsonObject(result)) {
@@ -296,7 +292,7 @@ export class OfficeCatalogRagModal extends PlatformFormModal {
                         <div class="switch-label">${this.t('catalog_rag_modal.enabled_label')}</div>
                         <div class="hint">${this.t('catalog_rag_modal.enabled_hint')}</div>
                     </div>
-                    <platform-switch
+                    <platform-switch aria-label=${this.t('catalog_rag_modal.enabled_label')}
                         ?checked=${enabled}
                         ?disabled=${busy}
                         @change=${this._onToggleEnabled}
@@ -308,7 +304,7 @@ export class OfficeCatalogRagModal extends PlatformFormModal {
                             <div class="switch-label">${this.t('catalog_rag_modal.include_subcatalogs_label')}</div>
                             <div class="hint">${this.t('catalog_rag_modal.include_subcatalogs_hint')}</div>
                         </div>
-                        <platform-switch
+                        <platform-switch aria-label=${this.t('catalog_rag_modal.include_subcatalogs_label')}
                             ?checked=${includeSubcatalogs}
                             ?disabled=${busy}
                             @change=${this._onToggleIncludeSubcatalogs}

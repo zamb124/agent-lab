@@ -4,6 +4,7 @@
  * Колонки: name, embed_id, flow, branch, status, usage. Действия: get_code,
  * edit, delete. Edit открывает create-embed-modal с переданным embedConfig.
  */
+import { statusChip } from '../styles/frontend-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { frontendIslandPageBodyStyles } from '../styles/frontend-island-page-body.styles.js';
@@ -22,19 +23,6 @@ export class FrontendEmbedConfigsPage extends PlatformPage {
         css`
             :host { display: block; }
 
-            .btn {
-                padding: var(--space-2) var(--space-4);
-                background: var(--accent); color: white; border: none;
-                border-radius: var(--radius-md); cursor: pointer;
-                font-size: var(--text-sm); font-weight: var(--font-medium);
-            }
-            .btn:hover { filter: brightness(1.1); }
-            .btn-ghost {
-                background: transparent; color: var(--text-secondary);
-                border: 1px solid var(--glass-border-subtle);
-            }
-            .btn-ghost:hover { color: var(--text-primary); border-color: var(--accent); }
-            .btn-danger { color: var(--error); }
 
             table { width: 100%; border-collapse: collapse; }
             th, td {
@@ -52,12 +40,7 @@ export class FrontendEmbedConfigsPage extends PlatformPage {
             td.actions button + button { margin-left: var(--space-2); }
             td.embed-id { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-tertiary); }
 
-            .status-tag {
-                padding: 2px 8px;
-                border-radius: var(--radius-full);
-                font-size: var(--text-xs);
-                background: var(--glass-solid-medium); color: var(--text-secondary);
-            }
+            .status-tag { ${statusChip} }
             .status-tag.active { background: var(--success); color: white; }
             .status-tag.disabled { background: var(--warning); color: white; }
             platform-empty-state { margin-top: var(--space-4); }
@@ -142,7 +125,7 @@ export class FrontendEmbedConfigsPage extends PlatformPage {
                 title=${this.t('embed_page.title')}
                 subtitle=${this.t('embed_page.subtitle')}
             >
-                <button slot="actions" class="btn" @click=${this._create}>
+                <button slot="actions" class="btn btn-primary" @click=${this._create}>
                     ${this.t('embed_page.create')}
                 </button>
             </page-header>

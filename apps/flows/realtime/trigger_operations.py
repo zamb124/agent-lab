@@ -332,7 +332,7 @@ async def op_flows_triggers_reregister(
         tstr = exc.trigger_type.value
         raise_conflict(
             ValueError(
-                f"external hook reregistration for type {tstr} is not implemented. only Telegram (setWebhook) is supported"
+                f"no trigger handler registered for {tstr}"
             )
         )
 

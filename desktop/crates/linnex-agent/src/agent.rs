@@ -739,16 +739,16 @@ impl acp::Agent for LinnexAcpAgent {
 
         let history = platform_api(connection)?
             .a2a(flow_id)
-            .get_task_history(context_id)
+            .context_history(context_id)
             .await
             .map_err(|err| err.to_string())
-            .and_then(|(task_id, _, messages)| {
+            .and_then(|(task_id, messages)| {
                 replay_updates(messages).map(|updates| (task_id, updates))
             });
         match history {
             Ok((task_id, updates)) => {
                 if let Some(session) = self.state.borrow_mut().sessions.get_mut(&session_key) {
-                    session.task_id = Some(task_id);
+                    session.task_id = task_id;
                 }
                 for update in updates {
                     self.notifier.queue(&args.session_id, update)?;

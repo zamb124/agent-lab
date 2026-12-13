@@ -2,6 +2,8 @@
  * Построение URL входа в сервисный UI (тот же контракт, что и в platform-user).
  */
 
+import { PLATFORM_SERVICES } from './platform-services-catalog.js';
+
 const SERVICE_DEV_PORTS = Object.freeze({
     flows: '8001',
     frontend: '8002',
@@ -64,6 +66,8 @@ export function buildServiceEntryUrl(serviceId: string): string {
     if (typeof serviceId !== 'string' || serviceId.length === 0) {
         throw new Error('buildServiceEntryUrl: serviceId required');
     }
+    const entryPath = PLATFORM_SERVICES.find((entry) => entry.id === serviceId)?.entryPath;
+    if (entryPath) return buildFrontendPublicPath(entryPath);
     if (serviceId === 'grafana') {
         const hostname = window.location.hostname;
         if (isLocalHost(hostname)) {

@@ -8,6 +8,9 @@
  * скан-сессии (`count` без документа, `scan/open` по документу).
  */
 
+import { scannerRow } from '../../styles/stock-shared.styles.js';
+import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
+import { scannerHeading } from '../../styles/scanner.styles.js';
 import { html, css } from 'lit';
 import type { PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformBottomSheet } from '@platform/lib/components/layout/platform-bottom-sheet.js';
@@ -114,13 +117,7 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
                 gap: var(--space-1);
                 min-width: 0;
             }
-            .kind {
-                font-size: var(--text-xs);
-                font-weight: var(--font-semibold);
-                text-transform: uppercase;
-                letter-spacing: var(--tracking-wide);
-                color: var(--text-tertiary);
-            }
+            .kind { ${sectionCaption} }
             .name {
                 font-size: var(--text-xl);
                 font-weight: var(--font-bold);
@@ -132,13 +129,7 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
                 color: var(--text-secondary);
                 font-variant-numeric: tabular-nums;
             }
-            .section-title {
-                font-size: var(--text-sm);
-                font-weight: var(--font-semibold);
-                color: var(--text-secondary);
-                text-transform: uppercase;
-                letter-spacing: var(--tracking-wide);
-            }
+            .section-title { ${scannerHeading} }
             .quant-list {
                 display: flex;
                 flex-direction: column;
@@ -167,16 +158,8 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
                 font-weight: var(--font-semibold);
                 color: var(--text-primary);
             }
-            .lot-expired { color: var(--danger, #f87171); }
-            .quant-row {
-                display: flex;
-                align-items: center;
-                gap: var(--space-3);
-                padding: var(--space-3) var(--space-4);
-                border: 1px solid var(--border-default);
-                border-radius: var(--radius-xl);
-                background: var(--bg-surface);
-            }
+            .lot-expired { color: var(--error); }
+            .quant-row { ${scannerRow} }
             .quant-loc {
                 flex: 1;
                 min-width: 0;
@@ -230,7 +213,7 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
                 border: none;
                 border-radius: var(--radius-2xl);
                 background: var(--accent);
-                color: var(--text-inverse);
+                color: var(--text-on-accent);
                 font-size: var(--tsd-text-body);
                 font-weight: var(--font-bold);
                 cursor: pointer;

@@ -2,51 +2,31 @@
  * FlowsHomePage — рабочая главная страница сервиса flows.
  */
 
-import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
+import { rowMeta, rowTitle } from '@platform/lib/styles/shared/records.styles.js';
+import type { FlowResponse } from '@platform/lib/events/wire/flows.gen.js';
+import { resolveFlowCoverGradient } from '../_helpers/flow-cover-gradients.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
-import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
+import type { ControllerFor, OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
+import { catalogCardStyles } from '@platform/lib/styles/shared/glass.styles.js';
+import { buildScenarioDocumentationUrl } from '@platform/lib/utils/documentation-url.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { buildServiceEntryUrl } from '@platform/lib/utils/build-service-entry-url.js';
-import { platformFileImageVariantUrl } from '@platform/lib/utils/platform-files-url.js';
+import { catalogCoverStyles, renderCatalogCover } from '@platform/lib/components/catalog-cover.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-help-hint.js';
-import '@platform/lib/components/platform-empty-state.js';
+import { renderAccessDenied } from '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-metric-card.js';
-import { marketingHeroStyles } from '@platform/lib/styles/shared/marketing-section.styles.js';
+import { visibleFlows, catalogStatus, type CatalogStatus } from '../_helpers/flow-catalog.js';
 import '../components/flows-catalog-list.js';
 import { asArray, asString, isPlainObject } from '../_helpers/flows-resolvers.js';
 import { AGENT_SKILL_ICON } from '../_helpers/agent-skill-map.js';
 import { flowSessionRoute } from '../_helpers/flow-session-route.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
-
-const QUICK_ACTIONS = Object.freeze([
-    Object.freeze({
-        id: 'store',
-        icon: 'box',
-        tone: 'success',
-        titleKey: 'flows_home.quick_store_title',
-        descKey: 'flows_home.quick_store_desc',
-    }),
-    Object.freeze({
-        id: 'sessions',
-        icon: 'chat',
-        tone: 'info',
-        titleKey: 'flows_home.quick_sessions_title',
-        descKey: 'flows_home.quick_sessions_desc',
-    }),
-    Object.freeze({
-        id: 'operator',
-        icon: 'inbox',
-        tone: 'warning',
-        titleKey: 'flows_home.quick_operator_title',
-        descKey: 'flows_home.quick_operator_desc',
-    }),
-]);
 
 const CONNECT_ACTIONS = Object.freeze([
     Object.freeze({
@@ -77,58 +57,42 @@ const CONNECT_ACTIONS = Object.freeze([
         titleKey: 'flows_home.connect_integrations_title',
         descKey: 'flows_home.connect_integrations_desc',
     }),
-    Object.freeze({
-        id: 'resources',
-        icon: 'database',
-        tone: 'accent',
-        titleKey: 'flows_home.connect_resources_title',
-        descKey: 'flows_home.connect_resources_desc',
-    }),
 ]);
 
-const CAPABILITY_GROUPS = Object.freeze([
+const GUIDES = Object.freeze([
     Object.freeze({
-        id: 'build',
         icon: 'workflow',
         titleKey: 'flows_home.cap_build_title',
         textKey: 'flows_home.cap_build_text',
-        chips: Object.freeze(['llm_node', 'code', 'flow', 'resource']),
+        slug: 'create-first-agent',
     }),
     Object.freeze({
-        id: 'connect',
         icon: 'globe',
         titleKey: 'flows_home.cap_connect_title',
         textKey: 'flows_home.cap_connect_text',
-        chips: Object.freeze(['external_api', 'mcp', 'remote_flow', 'channel']),
+        slug: 'connect-oauth-integrations',
     }),
     Object.freeze({
-        id: 'operate',
         icon: 'users',
         titleKey: 'flows_home.cap_operate_title',
         textKey: 'flows_home.cap_operate_text',
-        chips: Object.freeze(['hitl_node', 'sessions', 'traces', 'logs']),
+        slug: 'find-past-sessions',
     }),
     Object.freeze({
-        id: 'publish',
         icon: 'send',
         titleKey: 'flows_home.cap_publish_title',
         textKey: 'flows_home.cap_publish_text',
-        chips: Object.freeze(['a2a', 'preview', 'voice', 'triggers']),
+        slug: 'publish-and-operate',
     }),
 ]);
 
 interface FlowHomeStats {
-    flows: readonly unknown[];
+    flows: readonly FlowResponse[];
     flowCount: number;
     branchCount: number;
     nodeCount: number;
     activeSessionCount: number;
     bundleUpdateCount: number;
-}
-
-interface FlowsHomeAuth {
-    user: AuthUser | null;
-    companyId: string;
 }
 
 function resultItems(result: unknown): unknown[] {
@@ -141,62 +105,12 @@ function resultItems(result: unknown): unknown[] {
     return [];
 }
 
-function countBranches(flows: readonly unknown[]) {
-    let total = 0;
-    for (const flow of flows) {
-        total += 1;
-        if (isPlainObject(flow) && isPlainObject(flow.branches)) {
-            total += Object.keys(flow.branches).length;
-        }
-    }
-    return total;
+function countBranches(flows: readonly FlowResponse[]) {
+    return flows.reduce((total, flow) => total + 1 + (flow.branches ? Object.keys(flow.branches).length : 0), 0);
 }
 
-function countFlowNodes(flows: readonly unknown[]) {
-    let total = 0;
-    for (const flow of flows) {
-        if (!isPlainObject(flow)) {
-            continue;
-        }
-        if (!isPlainObject(flow.nodes)) {
-            continue;
-        }
-        total += Object.keys(flow.nodes).length;
-    }
-    return total;
-}
-
-function flowRecord(flow: unknown): Record<string, unknown> {
-    if (!isPlainObject(flow)) {
-        throw new Error('flows-home-page: flow required');
-    }
-    return flow;
-}
-
-function flowTitle(flow: unknown) {
-    const record = flowRecord(flow);
-    if (typeof record.name === 'string' && record.name.length > 0) {
-        return record.name;
-    }
-    if (typeof record.flow_id === 'string' && record.flow_id.length > 0) {
-        return record.flow_id;
-    }
-    throw new Error('flows-home-page: flow name required');
-}
-
-function flowDescription(flow: unknown) {
-    const record = flowRecord(flow);
-    return typeof record.description === 'string' ? record.description : '';
-}
-
-function resourceTypeCount(items: readonly unknown[], type: string) {
-    let total = 0;
-    for (const item of items) {
-        if (isPlainObject(item) && item.resource_type === type) {
-            total += 1;
-        }
-    }
-    return total;
+function countFlowNodes(flows: readonly FlowResponse[]) {
+    return flows.reduce((total, flow) => total + (flow.nodes ? Object.keys(flow.nodes).length : 0), 0);
 }
 
 function activeSessionCount(items: readonly unknown[]) {
@@ -221,16 +135,14 @@ export class FlowsHomePage extends PlatformPage {
     static override properties: PropertyDeclarations = {
         mobileCatalogOpen: { type: Boolean, reflect: true, attribute: 'mobile-catalog-open' },
         _isMobile: { state: true },
-        _toolsCount: { state: true },
-    }
+    };
     declare mobileCatalogOpen: boolean;
     declare _isMobile: boolean;
-    declare _toolsCount: number;
-;
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
-        marketingHeroStyles,
+        catalogCardStyles,
+        catalogCoverStyles,
         css`
             :host {
                 display: block;
@@ -271,126 +183,19 @@ export class FlowsHomePage extends PlatformPage {
                 align-items: center;
                 gap: var(--space-2);
             }
-            .hero-band {
-                display: grid;
-                grid-template-columns: minmax(0, 1.12fr) minmax(320px, 0.88fr);
-                gap: var(--space-6);
-                align-items: stretch;
-                padding: var(--space-6);
-                border-radius: var(--radius-md);
-                background:
-                    linear-gradient(135deg, color-mix(in oklab, var(--accent) 14%, transparent), transparent 48%),
-                    var(--glass-solid-subtle);
-                border: 1px solid var(--border-subtle);
-                overflow: hidden;
-            }
-            .hero-copy {
-                display: flex;
-                flex-direction: column;
-                justify-content: center;
-                gap: var(--space-4);
-                min-width: 0;
-            }
-            .hero-eyebrow {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                width: fit-content;
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                font-weight: var(--font-semibold);
-                text-transform: uppercase;
-                letter-spacing: 0.08em;
-            }
-            .hero-logo {
-                width: 24px;
-                height: 24px;
-            }
-            h1 {
-                margin: 0;
-                font-size: var(--text-4xl);
-                line-height: var(--leading-tight);
-                font-weight: var(--font-bold);
-                letter-spacing: 0;
-            }
-            .hero-subtitle {
-                max-width: 680px;
-                margin: 0;
-                color: var(--text-secondary);
-                font-size: var(--text-lg);
-                line-height: var(--leading-relaxed);
-            }
-            .hero-actions {
+            .catalog-actions {
+                justify-content: flex-start;
+                margin-bottom: var(--space-3);
                 display: flex;
                 align-items: center;
                 gap: var(--space-2);
                 flex-wrap: wrap;
             }
-            .hero-map {
-                position: relative;
-                min-height: 260px;
-                display: grid;
-                grid-template-columns: repeat(3, minmax(0, 1fr));
-                grid-template-rows: repeat(3, minmax(0, 1fr));
-                gap: var(--space-3);
-            }
-            .map-line {
-                position: absolute;
-                inset: 14%;
-                border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-md);
-                transform: rotate(-6deg);
-            }
-            .map-node {
-                position: relative;
-                z-index: 1;
-                display: flex;
-                flex-direction: column;
-                justify-content: space-between;
-                gap: var(--space-2);
-                padding: var(--space-3);
-                min-height: 82px;
-                border-radius: var(--radius-md);
-                background: var(--glass-solid-medium);
-                border: 1px solid var(--border-subtle);
-                box-sizing: border-box;
-            }
-            .map-node:nth-child(2) { grid-column: 1; grid-row: 1; }
-            .map-node:nth-child(3) { grid-column: 2; grid-row: 2; }
-            .map-node:nth-child(4) { grid-column: 3; grid-row: 1; }
-            .map-node:nth-child(5) { grid-column: 3; grid-row: 3; }
-            .map-node:nth-child(6) { grid-column: 1; grid-row: 3; }
-            .map-node-head {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-2);
-            }
-            .map-node-title {
-                font-size: var(--text-sm);
-                font-weight: var(--font-semibold);
-                color: var(--text-primary);
-            }
-            .map-node-kind {
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-            }
-            .metric-grid,
-            .action-grid,
-            .connect-grid,
-            .capability-grid {
-                display: grid;
-                gap: var(--space-3);
-            }
+            platform-empty-state .catalog-actions { justify-content: center; margin: 0; }
             .metric-grid {
-                grid-template-columns: repeat(5, minmax(0, 1fr));
-            }
-            .action-grid {
-                grid-template-columns: repeat(4, minmax(0, 1fr));
-            }
-            .connect-grid,
-            .capability-grid {
-                grid-template-columns: repeat(4, minmax(0, 1fr));
+                display: grid;
+                gap: var(--space-3);
+                grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
             }
             .metric-shell {
                 min-height: 112px;
@@ -404,17 +209,8 @@ export class FlowsHomePage extends PlatformPage {
                 line-height: var(--leading-normal);
                 padding: 0 var(--space-1);
             }
-            .glass-card,
-            .action-card,
-            .connect-card,
-            .capability-card,
-            .flow-card {
-                border-radius: var(--radius-md);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--border-subtle);
-                box-sizing: border-box;
-            }
             .section-head {
+                margin-bottom: var(--space-3);
                 display: flex;
                 align-items: flex-end;
                 justify-content: space-between;
@@ -437,130 +233,6 @@ export class FlowsHomePage extends PlatformPage {
                 color: var(--text-secondary);
                 font-size: var(--text-sm);
             }
-            .flow-grid {
-                display: grid;
-                grid-template-columns: repeat(3, minmax(0, 1fr));
-                gap: var(--space-3);
-            }
-            .flow-card {
-                overflow: hidden;
-                display: flex;
-                flex-direction: column;
-            }
-            .flow-media {
-                aspect-ratio: 16 / 9;
-                flex-shrink: 0;
-                width: 100%;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                background: var(--glass-solid-medium);
-                color: var(--accent);
-                border-bottom: 1px solid var(--border-subtle);
-                overflow: hidden;
-            }
-            .flow-media img {
-                width: 100%;
-                height: 100%;
-                object-fit: cover;
-                display: block;
-            }
-            .flow-body {
-                flex: 1;
-                min-height: 0;
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-2);
-                padding: var(--space-3);
-            }
-            .flow-title {
-                font-weight: var(--font-semibold);
-                color: var(--text-primary);
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
-            .flow-desc {
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-                line-height: var(--leading-normal);
-                display: -webkit-box;
-                -webkit-line-clamp: 2;
-                -webkit-box-orient: vertical;
-                overflow: hidden;
-                min-height: calc(var(--text-sm) * 2.8);
-            }
-            .flow-meta {
-                margin-top: auto;
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-2);
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-            }
-            .flow-meta > span:first-child {
-                min-width: 0;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
-            .flow-actions {
-                display: flex;
-                align-items: center;
-                gap: var(--space-1);
-            }
-            .action-card,
-            .connect-card,
-            .capability-card {
-                min-height: 156px;
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-3);
-                padding: var(--space-4);
-                text-align: left;
-            }
-            .card-head {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-2);
-            }
-            .card-head-end {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-1);
-                margin-left: auto;
-            }
-            .tone-icon {
-                width: 36px;
-                height: 36px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-md);
-                color: var(--platform-btn-primary-text);
-            }
-            .tone-accent { background: var(--accent); }
-            .tone-success { background: var(--success); }
-            .tone-info { background: var(--info); }
-            .tone-warning { background: var(--warning); }
-            .card-title {
-                font-weight: var(--font-semibold);
-                color: var(--text-primary);
-                line-height: var(--leading-tight);
-            }
-            .card-desc {
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-                line-height: var(--leading-normal);
-            }
-            .capability-chips {
-                display: flex;
-                flex-wrap: wrap;
-                gap: var(--space-1);
-                margin-top: auto;
-            }
             .chip {
                 display: inline-flex;
                 align-items: center;
@@ -573,9 +245,10 @@ export class FlowsHomePage extends PlatformPage {
             }
             .activity-layout {
                 display: grid;
-                grid-template-columns: minmax(0, 1fr) minmax(280px, 0.42fr);
+                grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
                 gap: var(--space-3);
             }
+            .session-list { justify-content: center; }
             .session-list,
             .readiness-list {
                 display: flex;
@@ -611,68 +284,29 @@ export class FlowsHomePage extends PlatformPage {
             .row-copy {
                 min-width: 0;
             }
-            .row-title {
-                color: var(--text-primary);
-                font-weight: var(--font-medium);
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
-            .row-subtitle {
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
+            .row-title { ${rowTitle} }
+            .row-subtitle { ${rowMeta} }
             platform-empty-state { min-height: 120px; }
-            @media (max-width: 1200px) {
-                .metric-grid,
-                .action-grid,
-                .connect-grid,
-                .capability-grid {
-                    grid-template-columns: repeat(2, minmax(0, 1fr));
-                }
-                .flow-grid {
-                    grid-template-columns: repeat(2, minmax(0, 1fr));
-                }
-                .hero-band,
-                .activity-layout {
-                    grid-template-columns: 1fr;
-                }
-            }
             @media (max-width: 767px) {
                 :host([mobile-catalog-open]) {
                     overflow: hidden;
+                }
+                .catalog-actions {
+                    display: grid;
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                }
+                .catalog-actions platform-button { justify-self: center; }
+                .catalog-actions platform-button:first-child {
+                    grid-column: 1 / -1;
                 }
                 .home-scroll {
                     padding: var(--space-3);
                     padding-bottom: max(var(--space-6), env(safe-area-inset-bottom, 0px));
                 }
-                .hero-band {
-                    padding: var(--space-4);
-                    gap: var(--space-4);
-                }
-                h1 {
-                    font-size: var(--text-3xl);
-                }
-                .hero-subtitle {
-                    font-size: var(--text-base);
-                }
-                .hero-map {
-                    min-height: 220px;
-                }
-                .metric-grid,
-                .action-grid,
-                .connect-grid,
-                .capability-grid,
-                .flow-grid {
-                    grid-template-columns: 1fr;
-                }
             }
         `,
     ];
-    private _flows: ResourceController;
+    private _flows: ControllerFor<'flows/flows'>;
     private _sessions: ResourceController;
     private _resources: ResourceController;
     private _mcpServers: ResourceController;
@@ -682,43 +316,28 @@ export class FlowsHomePage extends PlatformPage {
     private _bundles: OpController;
     private _integrations: OpController;
     private _workItemCounts: OpController;
-    private _authSel: SelectController<FlowsHomeAuth>;
     private _localeSel: SelectController<string>;
-    private _flowsHomeMql: MediaQueryList | null;
-    private _onFlowsHomeMql: (() => void) | null;
 
     constructor() {
         super();
         this.mobileCatalogOpen = false;
         this._isMobile = false;
-        this._flowsHomeMql = null;
-        this._onFlowsHomeMql = null;
-        this._flows = this.useResource('flows/flows', { autoload: true });
+        this._flows = this.useResource('flows/flows');
         this._sessions = this.useResource('flows/sessions');
         this._resources = this.useResource('flows/resources');
         this._mcpServers = this.useResource('flows/mcp_servers');
         this._agentSkills = this.useResource('flows/agent_skills');
         this._variables = this.useResource('secrets/variables');
         this._tools = this.useResource('flows/tools', { autoload: false });
-        this._toolsCount = 0;
         this._bundles = this.useOp('flows/flow_store_bundles');
         this._integrations = this.useOp('flows/integrations_list');
         this._workItemCounts = this.useOp('worktracker/work_item_counts');
-        this._authSel = this.select((state): FlowsHomeAuth => ({
-            user: state.auth.user,
-            companyId: state.auth.activeCompanyId === null ? '' : state.auth.activeCompanyId,
-        }));
         this._localeSel = this.select((state) => {
             if (state.i18n.locale.length === 0) {
                 throw new Error('flows-home-page: i18n.locale is required');
             }
             return state.i18n.locale;
         });
-        if (typeof window !== 'undefined') {
-            if (typeof window.matchMedia === 'function') {
-                this._isMobile = window.matchMedia('(max-width: 767px)').matches;
-            }
-        }
     }
 
     override connectedCallback(): void {
@@ -728,86 +347,17 @@ export class FlowsHomePage extends PlatformPage {
         void this._mcpServers.load();
         void this._agentSkills.load({ limit: 200, offset: 0 });
         void this._variables.load({ limit: 200, offset: 0 });
-        void this._loadToolsCount();
+        this._tools.load({ limit: 1, offset: 0 });
         void this._bundles.run({});
         void this._integrations.run({});
         void this._workItemCounts.run({});
-        this._installMobileModeListener();
-    }
-
-    override disconnectedCallback(): void {
-        if (this._flowsHomeMql !== null) {
-            if (this._onFlowsHomeMql !== null) {
-                this._flowsHomeMql.removeEventListener('change', this._onFlowsHomeMql);
-            }
-        }
-        this._flowsHomeMql = null;
-        this._onFlowsHomeMql = null;
-        super.disconnectedCallback();
-    }
-
-    async _loadToolsCount() {
-        const ctl = this._tools;
-        const okType = ctl.resource.events.LIST_LOADED;
-        const failType = ctl.resource.events.LIST_FAILED;
-        await new Promise<void>((resolve) => {
-            let unsubOk: (() => void) | null = null;
-            let unsubFail: (() => void) | null = null;
-            const cleanup = () => {
-                if (typeof unsubOk === 'function') {
-                    unsubOk();
-                }
-                if (typeof unsubFail === 'function') {
-                    unsubFail();
-                }
-            };
-            unsubOk = this.bus.subscribeType(okType, (event) => {
-                cleanup();
-                if (!isPlainObject(event.payload) || typeof event.payload.total !== 'number' || event.payload.total < 0) {
-                    throw new Error('flows-home-page: tools total required');
-                }
-                this._toolsCount = event.payload.total;
-                resolve();
-            });
-            unsubFail = this.bus.subscribeType(failType, () => {
-                cleanup();
-                this._toolsCount = 0;
-                resolve();
-            });
-            ctl.load({ limit: 1, offset: 0 });
-        });
-    }
-
-    _installMobileModeListener() {
-        if (this._flowsHomeMql !== null) {
-            return;
-        }
-        if (typeof window === 'undefined') {
-            return;
-        }
-        if (typeof window.matchMedia !== 'function') {
-            return;
-        }
-        this._flowsHomeMql = window.matchMedia('(max-width: 767px)');
-        this._onFlowsHomeMql = () => this._syncMobileMode();
-        this._flowsHomeMql.addEventListener('change', this._onFlowsHomeMql);
-        this._syncMobileMode();
-    }
-
-    _syncMobileMode() {
-        if (this._flowsHomeMql === null) {
-            return;
-        }
-        const next = this._flowsHomeMql.matches;
-        if (next !== this._isMobile) {
-            this._isMobile = next;
-        }
-        if (next) {
-            return;
-        }
-        if (this.mobileCatalogOpen) {
-            this.mobileCatalogOpen = false;
-        }
+        const media = window.matchMedia('(max-width: 767px)');
+        const sync = () => {
+            this._isMobile = media.matches;
+            if (!media.matches) this.mobileCatalogOpen = false;
+        };
+        this.useDomEvent(media, 'change', sync);
+        sync();
     }
 
     _openMobileCatalog() {
@@ -819,22 +369,6 @@ export class FlowsHomePage extends PlatformPage {
 
     _closeMobileCatalog() {
         this.mobileCatalogOpen = false;
-    }
-
-    _openQuickAction(id: string) {
-        if (id === 'store') {
-            this.openModal('flows.flow_create', {});
-            return;
-        }
-        if (id === 'sessions') {
-            this.openModal('flows.sessions', {});
-            return;
-        }
-        if (id === 'operator') {
-            this._openOperatorInbox();
-            return;
-        }
-        throw new Error(`flows-home-page: unknown quick action "${id}"`);
     }
 
     _worktrackerInboxHref() {
@@ -862,9 +396,6 @@ export class FlowsHomePage extends PlatformPage {
             this.openModal('flows.integrations', {});
             return;
         }
-        if (id === 'resources') {
-            return;
-        }
         throw new Error(`flows-home-page: unknown connect action "${id}"`);
     }
 
@@ -888,24 +419,6 @@ export class FlowsHomePage extends PlatformPage {
         this.navigate('flow_editor', { flowId });
     }
 
-    _openSession(session: unknown) {
-        if (!isPlainObject(session)) {
-            return;
-        }
-        const route = flowSessionRoute(session);
-        if (route === null) {
-            return;
-        }
-        const params: Record<string, string> = {};
-        for (const [key, value] of Object.entries(route.params)) {
-            if (typeof value !== 'string') {
-                throw new Error('flows-home-page: session route param must be a string');
-            }
-            params[key] = value;
-        }
-        this.navigate(route.routeKey, params);
-    }
-
     _formatDateTime(value: unknown) {
         if (typeof value !== 'string') {
             return this.t('flows_home.value_empty');
@@ -921,7 +434,7 @@ export class FlowsHomePage extends PlatformPage {
     }
 
     _flowStats(): FlowHomeStats {
-        const flows: unknown[] = asArray(this._flows.items).filter((flow) => isPlainObject(flow) && flow.hidden !== true);
+        const flows = visibleFlows(this._flows);
         const sessions: unknown[] = asArray(this._sessions.items);
         return {
             flows,
@@ -929,7 +442,7 @@ export class FlowsHomePage extends PlatformPage {
             branchCount: countBranches(flows),
             nodeCount: countFlowNodes(flows),
             activeSessionCount: activeSessionCount(sessions),
-            bundleUpdateCount: flows.filter((flow) => isPlainObject(flow) && flow.has_bundle_update === true).length,
+            bundleUpdateCount: flows.filter(flow => flow.has_bundle_update === true).length,
         };
     }
 
@@ -949,29 +462,11 @@ export class FlowsHomePage extends PlatformPage {
                         </platform-button>
                     `
                     : ''}
-                <platform-button
-                    variant="ghost"
-                    icon-only
-                    density="dense"
-                    aria-label=${this.t('flows_home.header_sessions')}
-                    @click=${() => this.openModal('flows.sessions', {})}
-                >
-                    <platform-icon name="chat" size="16"></platform-icon>
-                </platform-button>
-                <platform-button
-                    variant="ghost"
-                    icon-only
-                    density="dense"
-                    aria-label=${this.t('flows_home.header_operator')}
-                    @click=${() => this._openOperatorInbox()}
-                >
-                    <platform-icon name="inbox" size="16"></platform-icon>
-                </platform-button>
                 <platform-help-hint
                     .label=${this.t('flows_home.header_help_label')}
                     .summary=${this.t('flows_home.header_help_summary')}
                     .details=${this.t('flows_home.header_help_details')}
-                    .docHref=${'/documentation/scenarios/flows/flows-home-overview/'}
+                    .docHref=${'/documentation/scenarios/flows/flows-home-tour/'}
                     .docLabel=${this.t('help_hints.open_scenario')}
                 ></platform-help-hint>
             </div>
@@ -1002,73 +497,31 @@ export class FlowsHomePage extends PlatformPage {
         `;
     }
 
-    _renderHero() {
+    _renderCatalogActions() {
         return html`
-            <section class="hero-band">
-                <div class="hero-copy">
-                    <div class="hero-eyebrow">
-                        <img class="hero-logo" src="/static/core/assets/service_logos/agents_logo.svg" alt="" aria-hidden="true" />
-                        <span>${this.t('flows_home.eyebrow')}</span>
-                        <platform-help-hint
-                            .label=${this.t('flows_home.hero_help_label')}
-                            .summary=${this.t('flows_home.hero_help_summary')}
-                            .details=${this.t('flows_home.hero_help_details')}
-                            .docHref=${'/documentation/scenarios/flows/flows-home-overview/'}
-                            .docLabel=${this.t('help_hints.open_scenario')}
-                        ></platform-help-hint>
-                    </div>
-                    <h1>${this.t('flows_home.title')}</h1>
-                    <p class="hero-subtitle">${this.t('flows_home.subtitle')}</p>
-                    <div class="hero-actions">
-                        <platform-button variant="primary" density="compact" @click=${() => this.openModal('flows.flow_create', {})}>
-                            <platform-icon name="plus" size="16"></platform-icon>
-                            <span>${this.t('flows_home.hero_create')}</span>
-                        </platform-button>
-                        <platform-button variant="ghost" density="compact" @click=${() => this.openModal('flows.sessions', {})}>
-                            <platform-icon name="chat" size="16"></platform-icon>
-                            <span>${this.t('flows_home.hero_sessions')}</span>
-                        </platform-button>
-                        <platform-button variant="ghost" density="compact" @click=${() => this._openOperatorInbox()}>
-                            <platform-icon name="inbox" size="16"></platform-icon>
-                            <span>${this.t('flows_home.hero_operator')}</span>
-                        </platform-button>
-                        <platform-button variant="ghost" density="compact" @click=${() => this.openModal('flows.mcp_servers', {})}>
-                            <platform-icon name="mcp" size="16"></platform-icon>
-                            <span>${this.t('flows_home.hero_mcp')}</span>
-                        </platform-button>
-                    </div>
-                </div>
-                <div class="hero-map" aria-hidden="true">
-                    <div class="map-line"></div>
-                    ${this._renderMapNode('llm_node', 'LLM', 'ReAct')}
-                    ${this._renderMapNode('code', 'Code', 'Python')}
-                    ${this._renderMapNode('mcp', 'MCP', 'Tools')}
-                    ${this._renderMapNode('send', 'Channel', 'Webhook')}
-                    ${this._renderMapNode('users', 'HITL', 'Operator')}
-                </div>
-            </section>
-        `;
-    }
-
-    _renderMapNode(icon: string, title: string, kind: string) {
-        return html`
-            <div class="map-node">
-                <div class="map-node-head">
-                    <platform-icon name=${icon} size="20"></platform-icon>
-                    <span class="map-node-kind">${kind}</span>
-                </div>
-                <div class="map-node-title">${title}</div>
+            <div class="catalog-actions">
+                <platform-button variant="primary" density="compact" @click=${() => this.openModal('flows.flow_create', {})}>
+                    <platform-icon name="plus" size="16"></platform-icon>
+                    <span>${this.t('flows_home.action_create')}</span>
+                </platform-button>
+                <platform-button variant="ghost" density="compact" @click=${() => this.openModal('flows.sessions', {})}>
+                    <platform-icon name="chat" size="16"></platform-icon>
+                    <span>${this.t('flows_home.action_sessions')}</span>
+                </platform-button>
+                <platform-button variant="ghost" data-action="operator" density="compact" @click=${() => this._openOperatorInbox()}>
+                    <platform-icon name="inbox" size="16"></platform-icon>
+                    <span>${this.t('flows_home.action_operator')}</span>
+                </platform-button>
             </div>
         `;
     }
 
-    _renderMetric(icon: string, labelKey: string, value: unknown, captionKey: string) {
-        const numericValue = Number(value);
+    _renderMetric(labelKey: string, value: number, captionKey: string) {
         return html`
             <div class="metric-shell">
                 <platform-metric-card
                     .label=${this.t(labelKey)}
-                    .value=${Number.isFinite(numericValue) ? numericValue : 0}
+                    .value=${value}
                 ></platform-metric-card>
                 <div class="metric-caption">${this.t(captionKey)}</div>
             </div>
@@ -1078,176 +531,114 @@ export class FlowsHomePage extends PlatformPage {
     _renderMetrics(stats: FlowHomeStats) {
         return html`
             <section class="metric-grid" aria-label=${this.t('flows_home.metrics_aria')}>
-                ${this._renderMetric('workflow', 'flows_home.metric_flows', String(stats.flowCount), 'flows_home.metric_flows_caption')}
-                ${this._renderMetric('git-branch', 'flows_home.metric_scenarios', String(stats.branchCount), 'flows_home.metric_scenarios_caption')}
-                ${this._renderMetric('box', 'flows_home.metric_nodes', String(stats.nodeCount), 'flows_home.metric_nodes_caption')}
-                ${this._renderMetric('chat', 'flows_home.metric_sessions', String(stats.activeSessionCount), 'flows_home.metric_sessions_caption')}
-                ${this._renderMetric('refresh', 'flows_home.metric_updates', String(stats.bundleUpdateCount), 'flows_home.metric_updates_caption')}
+                ${this._renderMetric('flows_home.metric_flows', stats.flowCount, 'flows_home.metric_flows_caption')}
+                ${this._renderMetric('flows_home.metric_scenarios', stats.branchCount, 'flows_home.metric_scenarios_caption')}
+                ${this._renderMetric('flows_home.metric_nodes', stats.nodeCount, 'flows_home.metric_nodes_caption')}
+                ${this._renderMetric('flows_home.metric_sessions', stats.activeSessionCount, 'flows_home.metric_sessions_caption')}
+                ${this._renderMetric('flows_home.metric_updates', stats.bundleUpdateCount, 'flows_home.metric_updates_caption')}
             </section>
         `;
     }
 
-    _visibleQuickActions() {
-        return [...QUICK_ACTIONS];
-    }
-
-    _renderActionCard(action: (typeof QUICK_ACTIONS)[number]) {
-        const title = this.t(action.titleKey);
-        return html`
-            <glass-card compact>
-                <div class="card-head">
-                    <span class="tone-icon tone-${action.tone}">
-                        <platform-icon name=${action.icon} size="18"></platform-icon>
-                    </span>
-                    <platform-button
-                        variant="ghost"
-                        density="compact"
-                        icon-only
-                        aria-label=${title}
-                        @click=${() => this._openQuickAction(action.id)}
-                    >
-                        <platform-icon name="chevron-right" size="16"></platform-icon>
-                    </platform-button>
-                </div>
-                <div class="card-title">${title}</div>
-                <div class="card-desc">${this.t(action.descKey)}</div>
-            </glass-card>
-        `;
-    }
-
-    _renderQuickActions() {
-        const actions = this._visibleQuickActions();
-        return html`
-            <section>
-                ${this._renderSectionHead('flows_home.quick_title', 'flows_home.quick_subtitle', '', 'flows_home.quick_help')}
-                <div class="action-grid">
-                    ${repeat(actions, (action) => action.id, (action) => this._renderActionCard(action))}
-                </div>
-            </section>
-        `;
-    }
-
-    _renderSectionHead(titleKey: string, subtitleKey: string, actionTemplate = '', hintKey = '') {
+    _renderSectionHead(titleKey: string, subtitleKey: string, hintKey: string) {
         return html`
             <div class="section-head">
                 <div>
                     <div class="section-title-wrap">
                         <h2 class="section-title">${this.t(titleKey)}</h2>
-                        ${hintKey
-                            ? html`
-                                <platform-help-hint
-                                    .label=${this.t('help_hints.open_help')}
-                                    .summary=${this.t(titleKey)}
-                                    .details=${this.t(hintKey)}
-                                    .docHref=${'/documentation/scenarios/flows/flows-home-overview/'}
-                                    .docLabel=${this.t('help_hints.open_scenario')}
-                                ></platform-help-hint>
-                            `
-                            : ''}
+                        <platform-help-hint
+                            .label=${this.t('help_hints.open_help')}
+                            .summary=${this.t(titleKey)}
+                            .details=${this.t(hintKey)}
+                            .docHref=${'/documentation/scenarios/flows/flows-home-tour/'}
+                            .docLabel=${this.t('help_hints.open_scenario')}
+                        ></platform-help-hint>
                     </div>
                     <p class="section-subtitle">${this.t(subtitleKey)}</p>
                 </div>
-                ${actionTemplate}
             </div>
         `;
     }
 
-    _renderFlowMedia(flow: unknown) {
-        const record = flowRecord(flow);
-        const imageUrl = typeof record.store_card_image_url === 'string' ? record.store_card_image_url : '';
-        if (imageUrl.length > 0) {
-            return html`<img src=${platformFileImageVariantUrl(imageUrl, 'md!sq')} alt=${flowTitle(flow)} />`;
-        }
-        return html`<platform-icon name="workflow" size="34"></platform-icon>`;
-    }
-
-    _renderFlowCard(flow: unknown) {
-        const record = flowRecord(flow);
-        const flowId = typeof record.flow_id === 'string' ? record.flow_id : '';
-        const branches = isPlainObject(flow) && isPlainObject(flow.branches) ? Object.keys(flow.branches).length : 0;
-        const description = flowDescription(flow);
+    _renderFlowCard(flow: FlowResponse) {
+        const id = flow.flow_id;
+        const imageUrl = flow.store_card_image_url ?? null;
         return html`
-            <article class="flow-card">
-                <div class="flow-media">${this._renderFlowMedia(flow)}</div>
-                <div class="flow-body">
-                    <div class="flow-title" title=${flowTitle(flow)}>${flowTitle(flow)}</div>
-                    <div class="flow-desc">
-                        ${description.length > 0 ? description : this.t('flows_home.flow_desc_empty')}
+            <article class="flow-card catalog-card">
+                <div class="card-heading">
+                    ${renderCatalogCover({ name: flow.name, background: resolveFlowCoverGradient(id), imageUrl })}
+                    <div class="card-info">
+                        <div class="card-title card-summary" title=${flow.name}>${flow.name}</div>
+                        <div class="card-meta" title=${id}>${id}</div>
                     </div>
-                    <div class="flow-meta">
-                        <span>${this.t('flows_home.flow_meta', { id: flowId, branches })}</span>
-                        <span class="flow-actions">
-                            <platform-button
-                                variant="ghost"
-                                icon-only
-                                density="dense"
-                                title=${this.t('flows_home.flow_chat')}
-                                aria-label=${this.t('flows_home.flow_chat')}
-                                @click=${() => this._openFlowChat(flowId)}
-                            >
-                                <platform-icon name="chat" size="14"></platform-icon>
-                            </platform-button>
-                            <platform-button
-                                variant="ghost"
-                                icon-only
-                                density="dense"
-                                title=${this.t('flows_home.flow_edit')}
-                                aria-label=${this.t('flows_home.flow_edit')}
-                                @click=${() => this._openFlowEditor(flowId)}
-                            >
-                                <platform-icon name="edit" size="14"></platform-icon>
-                            </platform-button>
-                        </span>
-                    </div>
+                </div>
+                ${flow.description ? html`<div class="card-desc card-summary">${flow.description}</div>` : nothing}
+                <div class="card-actions">
+                    <platform-button variant="secondary" density="compact" data-action="open-chat"
+                        aria-label=${this.t('flows_home.chat_with', { name: flow.name })}
+                        @click=${() => this._openFlowChat(id)}>
+                        <platform-icon name="chat" size="16"></platform-icon>
+                        ${this.t('flows_home.flow_chat')}
+                    </platform-button>
+                    <platform-button variant="ghost" density="compact" data-action="edit-flow"
+                        aria-label=${this.t('flows_home.edit_agent', { name: flow.name })}
+                        @click=${() => this._openFlowEditor(id)}>
+                        <platform-icon name="edit" size="16"></platform-icon>
+                        ${this.t('flows_home.flow_edit')}
+                    </platform-button>
                 </div>
             </article>
         `;
     }
 
-    _renderFlowsSection(flows: readonly unknown[]) {
-        const visibleFlows = flows;
+    _renderFlowsSection(flows: readonly FlowResponse[], status: CatalogStatus) {
+        if (status === 'denied') {
+            return renderAccessDenied(this.t('flows_sidebar.denied'), this.t('flows_sidebar.denied_hint'),
+                this.t('flows_sidebar.retry'), () => this._flows.load());
+        }
+        if (status === 'loading') {
+            return html`<platform-empty-state loading title=${this.t('flows_sidebar.loading')}></platform-empty-state>`;
+        }
+        if (status === 'empty') {
+            return html`
+                <platform-empty-state icon="workflow" title=${this.t('flows_sidebar.empty')}
+                    hint=${this.t('flows_home.flows_empty')}>
+                    ${this._renderCatalogActions()}
+                </platform-empty-state>
+            `;
+        }
+        const failed = status === 'failed' || status === 'stale';
         return html`
             <section>
-                ${this._renderSectionHead('flows_home.flows_title', 'flows_home.flows_subtitle', '', 'flows_home.flows_help')}
-                ${this._flows.loading && visibleFlows.length === 0
-                    ? html`<platform-empty-state loading></platform-empty-state>`
-                    : visibleFlows.length === 0
-                        ? html`<platform-empty-state icon="workflow" title=${this.t('flows_home.flows_empty')}></platform-empty-state>`
-                        : html`
-                            <div class="flow-grid">
-                                ${repeat(visibleFlows, (flow) => {
-                                    const record = flowRecord(flow);
-                                    if (typeof record.flow_id !== 'string' || record.flow_id.length === 0) {
-                                        throw new Error('flows-home-page: flow_id required');
-                                    }
-                                    return record.flow_id;
-                                }, (flow) => this._renderFlowCard(flow))}
-                            </div>
-                        `}
+                ${status === 'failed' ? this._renderCatalogActions() : nothing}
+                ${failed ? html`
+                    <platform-empty-state icon="alert-triangle" ?compact=${status === 'stale'}
+                        title=${status === 'failed' ? this.t('flows_sidebar.failed') : this.t('flows_sidebar.stale')}
+                        hint=${this.t('flows_home.retry_hint')}>
+                        <platform-button variant="primary" data-action="retry" @click=${() => this._flows.load()}>
+                            <platform-icon name="refresh" size="16"></platform-icon>
+                            ${this.t('flows_sidebar.retry')}
+                        </platform-button>
+                    </platform-empty-state>
+                ` : nothing}
+                ${flows.length > 0 ? html`
+                    ${this._renderSectionHead('flows_home.flows_title', 'flows_home.flows_subtitle', 'flows_home.flows_help')}
+                    ${this._renderCatalogActions()}
+                    ${status === 'refreshing' ? html`<div role="status">${this.t('flows_sidebar.refreshing')}</div>` : nothing}
+                    <div class="flow-grid catalog-grid">
+                        ${repeat(flows, flow => flow.flow_id, flow => this._renderFlowCard(flow))}
+                    </div>
+                ` : nothing}
             </section>
         `;
     }
 
     _renderConnectCard(action: (typeof CONNECT_ACTIONS)[number], value: unknown) {
         const title = this.t(action.titleKey);
-        if (action.id === 'resources') {
-            return html`
-                <article class="connect-card glass-card">
-                    <div class="card-head">
-                        <span class="tone-icon tone-${action.tone}">
-                            <platform-icon name=${action.icon} size="18"></platform-icon>
-                        </span>
-                        <span class="metric-value">${value}</span>
-                    </div>
-                    <div class="card-title">${title}</div>
-                    <div class="card-desc">${this.t(action.descKey)}</div>
-                </article>
-            `;
-        }
         return html`
-            <article class="connect-card glass-card">
+            <article class="connect-card catalog-card">
                 <div class="card-head">
-                    <span class="tone-icon tone-${action.tone}">
+                    <span class="catalog-icon tone-${action.tone}">
                         <platform-icon name=${action.icon} size="18"></platform-icon>
                     </span>
                     <div class="card-head-end">
@@ -1270,45 +661,43 @@ export class FlowsHomePage extends PlatformPage {
     }
 
     _renderConnectSection() {
-        const resources = asArray(this._resources.items);
-        const mcpCount = asArray(this._mcpServers.items).length;
-        const variablesCount = asArray(this._variables.items).length;
-        const integrationsCount = resultItems(this._integrations.lastResult).length;
+        const unavailable = this.t('flows_home.value_empty');
+        const count = (resource: ResourceController) => resource.error === null && resource.listTotal !== null
+            ? String(resource.listTotal) : unavailable;
         const values = {
-            skills: String(asArray(this._agentSkills.items).length),
-            mcp: String(mcpCount),
-            variables: String(variablesCount),
-            integrations: String(integrationsCount),
-            resources: `${resourceTypeCount(resources, 'llm')}/${resourceTypeCount(resources, 'files')}/${resourceTypeCount(resources, 'code')}`,
+            skills: count(this._agentSkills),
+            mcp: count(this._mcpServers),
+            variables: count(this._variables),
+            integrations: this._integrations.error === null && this._integrations.lastResult !== null
+                ? String(resultItems(this._integrations.lastResult).length) : unavailable,
         };
         return html`
             <section>
-                ${this._renderSectionHead('flows_home.connect_title', 'flows_home.connect_subtitle', '', 'flows_home.connect_help')}
-                <div class="connect-grid">
+                ${this._renderSectionHead('flows_home.connect_title', 'flows_home.connect_subtitle', 'flows_home.connect_help')}
+                <div class="connect-grid catalog-grid catalog-grid--compact">
                     ${repeat(CONNECT_ACTIONS, (action) => action.id, (action) => this._renderConnectCard(action, values[action.id]))}
                 </div>
             </section>
         `;
     }
 
-    _renderCapabilities() {
+    _renderGuides() {
         return html`
             <section>
-                ${this._renderSectionHead('flows_home.capabilities_title', 'flows_home.capabilities_subtitle', '', 'flows_home.capabilities_help')}
-                <div class="capability-grid">
-                    ${repeat(CAPABILITY_GROUPS, (group) => group.id, (group) => html`
-                        <article class="capability-card">
+                ${this._renderSectionHead('flows_home.capabilities_title', 'flows_home.capabilities_subtitle', 'flows_home.capabilities_help')}
+                <div class="catalog-grid catalog-grid--compact">
+                    ${repeat(GUIDES, guide => guide.slug, guide => html`
+                        <a class="catalog-card" target="_blank" rel="noopener"
+                            href=${buildScenarioDocumentationUrl({ service: 'flows', slug: guide.slug, locale: this._localeSel.value })}>
                             <div class="card-head">
-                                <span class="tone-icon tone-accent">
-                                    <platform-icon name=${group.icon} size="18"></platform-icon>
+                                <span class="catalog-icon tone-accent">
+                                    <platform-icon name=${guide.icon} size="18"></platform-icon>
                                 </span>
+                                <platform-icon name="external-link" size="16"></platform-icon>
                             </div>
-                            <div class="card-title">${this.t(group.titleKey)}</div>
-                            <div class="card-desc">${this.t(group.textKey)}</div>
-                            <div class="capability-chips">
-                                ${group.chips.map((chip) => html`<span class="chip">${chip}</span>`)}
-                            </div>
-                        </article>
+                            <div class="card-title">${this.t(guide.titleKey)}</div>
+                            <div class="card-desc">${this.t(guide.textKey)}</div>
+                        </a>
                     `)}
                 </div>
             </section>
@@ -1320,16 +709,17 @@ export class FlowsHomePage extends PlatformPage {
             throw new Error('flows-home-page: session required');
         }
         const flowId = typeof session.flow_id === 'string' ? session.flow_id : '';
+        const route = flowSessionRoute(session);
         const status = typeof session.status === 'string' ? session.status : '';
         return html`
             <article class="session-row">
                 <span class="row-main">
-                    <span class="tone-icon tone-info">
+                    <span class="catalog-icon tone-info">
                         <platform-icon name="chat" size="16"></platform-icon>
                     </span>
                     <span class="row-copy">
                         <span class="row-title">${flowId}</span>
-                        <span class="row-subtitle">${this._formatDateTime(session.last_activity)}</span>
+                        <span class="row-subtitle">${route ? this._formatDateTime(session.last_activity) : this.t('sessions_modal.incomplete')}</span>
                     </span>
                 </span>
                 <span class="chip">${status}</span>
@@ -1338,7 +728,9 @@ export class FlowsHomePage extends PlatformPage {
                     icon-only
                     density="dense"
                     aria-label=${this.t('flows_home.flow_chat')}
-                    @click=${() => this._openSession(session)}
+                    ?disabled=${!route}
+                    title=${this.t(route ? 'flows_home.flow_chat' : 'sessions_modal.incomplete')}
+                    @click=${() => { if (route) this.navigate(route.routeKey, route.params); }}
                 >
                     <platform-icon name="chevron-right" size="16"></platform-icon>
                 </platform-button>
@@ -1350,7 +742,7 @@ export class FlowsHomePage extends PlatformPage {
         return html`
             <div class="readiness-row">
                 <span class="row-main">
-                    <span class="tone-icon tone-success">
+                    <span class="catalog-icon tone-success">
                         <platform-icon name=${icon} size="16"></platform-icon>
                     </span>
                     <span class="row-title">${this.t(titleKey)}</span>
@@ -1362,7 +754,8 @@ export class FlowsHomePage extends PlatformPage {
 
     _renderOperatorTasksRow() {
         const counts = this._workItemCounts.state;
-        const totalOpen = typeof counts.total_open_count === 'number' ? counts.total_open_count : 0;
+        const totalOpen = this._workItemCounts.error === null && this._workItemCounts.lastResult !== null
+            ? counts.total_open_count : this.t('flows_home.value_empty');
         return html`
             <article
                 class="readiness-row readiness-row-link"
@@ -1373,7 +766,7 @@ export class FlowsHomePage extends PlatformPage {
                 @keydown=${(e: KeyboardEvent) => this._onOperatorTasksKeydown(e)}
             >
                 <span class="row-main">
-                    <span class="tone-icon tone-warning">
+                    <span class="catalog-icon tone-warning">
                         <platform-icon name="inbox" size="16"></platform-icon>
                     </span>
                     <span class="row-title">${this.t('flows_home.ready_operator_tasks')}</span>
@@ -1394,13 +787,19 @@ export class FlowsHomePage extends PlatformPage {
         const sessions = asArray(this._sessions.items).slice(0, 5);
         const bundles = resultItems(this._bundles.lastResult);
         const installedBundles = bundles.filter((item) => isPlainObject(item) && item.installed === true).length;
-        const toolsCount = this._toolsCount;
+        const toolsCount = this._tools.error === null ? this._tools.listTotal : null;
         return html`
             <section>
-                ${this._renderSectionHead('flows_home.activity_title', 'flows_home.activity_subtitle', '', 'flows_home.activity_help')}
+                ${this._renderSectionHead('flows_home.activity_title', 'flows_home.activity_subtitle', 'flows_home.activity_help')}
                 <div class="activity-layout">
                     <div class="session-list">
-                        ${this._sessions.loading && sessions.length === 0
+                        ${this._sessions.error !== null
+                            ? html`<platform-empty-state compact icon="alert-triangle" title=${this.t('flows_home.sessions_failed')}>
+                                <platform-button variant="secondary" density="compact" @click=${() => this._sessions.load({ limit: 8, offset: 0 })}>
+                                    ${this.t('flows_sidebar.retry')}
+                                </platform-button>
+                            </platform-empty-state>`
+                            : this._sessions.loading && sessions.length === 0
                             ? html`<platform-empty-state loading></platform-empty-state>`
                             : sessions.length === 0
                                 ? html`<platform-empty-state icon="chat" title=${this.t('flows_home.sessions_empty')}></platform-empty-state>`
@@ -1412,8 +811,12 @@ export class FlowsHomePage extends PlatformPage {
                                 }, (session) => this._renderSessionRow(session))}
                     </div>
                     <div class="readiness-list">
-                        ${this._renderReadinessRow('box', 'flows_home.ready_bundles', `${installedBundles}/${bundles.length}`)}
-                        ${this._renderReadinessRow('code', 'flows_home.ready_tools', String(toolsCount))}
+                        ${this._renderReadinessRow('database', 'flows_home.connect_resources_title',
+                            this._resources.error === null && this._resources.listTotal !== null
+                                ? String(this._resources.listTotal) : this.t('flows_home.value_empty'))}
+                        ${this._renderReadinessRow('box', 'flows_home.ready_bundles', this._bundles.error === null && this._bundles.lastResult !== null
+                            ? String(installedBundles) : this.t('flows_home.value_empty'))}
+                        ${this._renderReadinessRow('code', 'flows_home.ready_tools', toolsCount === null ? this.t('flows_home.value_empty') : String(toolsCount))}
                         ${this._renderOperatorTasksRow()}
                     </div>
                 </div>
@@ -1426,18 +829,18 @@ export class FlowsHomePage extends PlatformPage {
             return this._renderMobileCatalog();
         }
         const stats = this._flowStats();
+        const status = catalogStatus(this._flows, stats.flowCount);
         return html`
             <page-header title=${this.t('flows_home.page_title')}>
                 ${this._renderHeaderActions()}
             </page-header>
             <div class="home-scroll">
-                ${this._renderHero()}
-                ${this._renderMetrics(stats)}
-                ${this._renderQuickActions()}
-                ${this._renderFlowsSection(stats.flows)}
-                ${this._renderConnectSection()}
-                ${this._renderCapabilities()}
+                ${this._renderFlowsSection(stats.flows, status)}
                 ${this._renderActivitySection()}
+                ${this._renderConnectSection()}
+                ${status === 'ready' && this._sessions.error === null && this._sessions.listTotal !== null
+                    ? this._renderMetrics(stats) : nothing}
+                ${this._renderGuides()}
             </div>
         `;
     }

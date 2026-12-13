@@ -32,6 +32,8 @@
  *      suggested entities/relationships.
  */
 
+import { emptyActions } from '@platform/lib/styles/shared/records.styles.js';
+import { grantIcon } from '../styles/crm-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
@@ -442,15 +444,7 @@ export class CRMAiAnalysisModal extends PlatformModal {
                 white-space: pre-wrap;
             }
 
-            .empty-state {
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                gap: var(--space-3);
-                padding: var(--space-6);
-                text-align: center;
-                color: var(--text-tertiary);
-            }
+            .empty-state { ${emptyActions} }
             .empty-state .hint { font-size: var(--text-sm); }
 
 
@@ -494,16 +488,7 @@ export class CRMAiAnalysisModal extends PlatformModal {
                 opacity: 0.45;
                 text-decoration: line-through;
             }
-            .item-row .icon {
-                width: 28px;
-                height: 28px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                background: var(--crm-selected-bg);
-                color: var(--accent);
-                border-radius: var(--radius-sm);
-            }
+            .item-row .icon { ${grantIcon} }
             .item-row .meta {
                 display: grid;
                 grid-template-columns: minmax(0, 1fr);
@@ -603,29 +588,6 @@ export class CRMAiAnalysisModal extends PlatformModal {
                 line-height: 1.35;
             }
 
-            .btn {
-                padding: var(--space-2) var(--space-4);
-                border-radius: var(--radius-md);
-                font-size: var(--text-sm);
-                font-weight: 500;
-                cursor: pointer;
-                border: 1px solid transparent;
-                background: var(--crm-surface);
-                border-color: var(--crm-stroke);
-                color: var(--text-secondary);
-            }
-            .btn:hover:not(:disabled) {
-                background: var(--crm-surface-muted);
-                color: var(--text-primary);
-            }
-            .btn-primary {
-                background: var(--crm-main-gradient);
-                border-color: transparent;
-                color: white;
-                font-weight: 600;
-            }
-            .btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
-            .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
             .draft-composer {
                 margin-top: var(--space-3);
@@ -671,13 +633,6 @@ export class CRMAiAnalysisModal extends PlatformModal {
             }
             .task-quick-row.removed {
                 opacity: 0.45;
-            }
-            .task-done-checkbox {
-                width: 18px;
-                height: 18px;
-                flex-shrink: 0;
-                accent-color: var(--accent);
-                cursor: pointer;
             }
             .task-title-input {
                 width: 100%;
@@ -2109,7 +2064,7 @@ export class CRMAiAnalysisModal extends PlatformModal {
         if (applied) {
             return html`
                 <platform-empty-state icon="check" title=${this.t('ai_analysis_modal.empty_applied')}>
-                    <button class="btn" type="button" @click=${() => this._onAnalyze()}>
+                    <button class="btn btn-secondary" type="button" @click=${() => this._onAnalyze()}>
                         ${this.t('ai_analysis_modal.action_re_analyze')}
                     </button>
                 </platform-empty-state>
@@ -2223,6 +2178,7 @@ export class CRMAiAnalysisModal extends PlatformModal {
                     data-canon="inline-edit"
                     class="tasks-quick-add-input"
                     .value=${this._composerTaskTitle}
+                    aria-label=${this.t('ai_analysis_modal.tasks_quick_add_placeholder')}
                     placeholder=${this.t('ai_analysis_modal.tasks_quick_add_placeholder')}
                     ?disabled=${busy}
                     @input=${(e: Event) => {
@@ -2255,6 +2211,7 @@ export class CRMAiAnalysisModal extends PlatformModal {
                     class="task-done-checkbox"
                     .checked=${done}
                     ?disabled=${busy || removed}
+                    aria-label=${this.t('ai_analysis_modal.task_done_checkbox')}
                     title=${this.t('ai_analysis_modal.task_done_checkbox')}
                     @change=${() => this._toggleDraftTaskCompleted(draftId, draft)}
                 />
@@ -2262,6 +2219,7 @@ export class CRMAiAnalysisModal extends PlatformModal {
                     <input
                         type="text"
                         data-canon="inline-edit"
+                        aria-label=${this.t('ai_analysis_modal.task_title')}
                         class="task-title-input"
                         .value=${titleVal}
                         ?disabled=${busy || removed}
@@ -2452,7 +2410,7 @@ export class CRMAiAnalysisModal extends PlatformModal {
                                 <platform-field
                                     type="enum"
                                     mode="edit"
-                                    label=${this.t('ai_analysis_modal.rel_type_label')}
+                                    label=${this.t('entity_modal.rel_type_label')}
                                     .value=${this._composerRelType}
                                     .config=${relTypeCfg}
                                     pill-density="compact"
@@ -2892,14 +2850,14 @@ export class CRMAiAnalysisModal extends PlatformModal {
                         : nothing}
                 </div>
                 <div class="right">
-                    <button type="button" class="btn" @click=${() => this.close()}>
+                    <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
                         ${this.t('ai_analysis_modal.action_close')}
                     </button>
                     ${hasDraft
                         ? html`
                             <button
                                 type="button"
-                                class="btn"
+                                class="btn btn-secondary"
                                 ?disabled=${footerBusy}
                                 @click=${() => this._onAnalyze()}
                             >
@@ -2911,7 +2869,7 @@ export class CRMAiAnalysisModal extends PlatformModal {
                                 ? html`
                                     <button
                                         type="button"
-                                        class="btn"
+                                        class="btn btn-secondary"
                                         aria-busy=${savingPending ? 'true' : 'false'}
                                         ?disabled=${footerBusy}
                                         @click=${() => this._onSavePending()}

@@ -205,7 +205,9 @@ describe('node test-run registry', () => {
     });
 
     it('rejects a handler without required fields', () => {
-        expect(() => registerNodeTestRunHandler({ id: 'broken' })).toThrow(/match required/);
+        const broken = { ...codeExecuteTestRunHandler, id: 'broken' };
+        Reflect.deleteProperty(broken, 'match');
+        expect(() => registerNodeTestRunHandler(broken)).toThrow(/match required/);
     });
 });
 
@@ -284,12 +286,16 @@ describe('ragSearchTestRunHandler view model and run', () => {
             toast(key: string, opts: unknown) {
                 toasts.push({ key, opts });
             },
-            _ragNodeTest: { value: { queryByNodeId: { n1: '   ' } } },
+            nodeConfig: null,
+            _ragNodeTest: {
+                value: { queryByNodeId: { n1: '   ' } },
+                bindSearch() { throw new Error('empty query must not bind'); },
+            },
         };
         await ragSearchTestRunHandler.run({
             host,
             requestClientId: 'tr_1',
-            matchCtx: {},
+            matchCtx: { editorState: {}, catalogItems: [] },
             op: {
                 run() {
                     throw new Error('rag/search must not run on empty query');
@@ -431,6 +437,7 @@ describe('codeExecuteTestRunHandler', () => {
         const payloads: Record<string, unknown>[] = [];
         const host = {
             nodeType: 1,
+            t: (key: string) => key,
             flowId: 'flow_1',
             branchId: 'base',
             nodeId: 'compute',
@@ -463,6 +470,15 @@ describe('codeExecuteTestRunHandler', () => {
     it('throws when matchCtx.nodeType is missing', async () => {
         const host = {
             nodeType: 1,
+            branchId: 'base',
+            nodeId: 'compute',
+            flowId: 'flow_1',
+            toast() { throw new Error('unexpected toast'); },
+            t: (key: string) => key,
+            _flowEditor: {
+                setPreviewExecutionState() { throw new Error('unexpected preview'); },
+                recordDataflowObservation() { throw new Error('unexpected observation'); },
+            },
             _stateValue: () => '{}',
             _nodeConfigForPayload: () => ({}),
         };
@@ -471,7 +487,7 @@ describe('codeExecuteTestRunHandler', () => {
                 host,
                 op: { run: async () => ({ success: false }) },
                 requestClientId: 'client_1',
-                matchCtx: { nodeType: 1, resourceType: null },
+                matchCtx: { nodeType: '', resourceType: null },
             }),
         ).rejects.toThrow(/matchCtx\.nodeType required/);
     });

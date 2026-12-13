@@ -8,9 +8,6 @@ from unittest.mock import patch
 from apps.flows.config import FlowSettings
 from core.config.loader import merge_configs, remove_env_overridden_values
 
-# Алиас для совместимости с тестами
-BaseSettings = FlowSettings
-
 
 class TestMergeConfigs:
     """Тесты слияния конфигураций"""
@@ -62,30 +59,30 @@ class TestEnvOverride:
         assert result["llm"]["openai"]["base_url"] == "url"
 
 
-class TestBaseSettings:
-    """Тесты BaseSettings с env переменными"""
+class TestFlowSettings:
+    """Тесты FlowSettings с env переменными"""
 
     def test_env_override_database_url(self):
         env_url = "postgresql://test:test@testhost:5555/testdb"
         with patch.dict(os.environ, {"DATABASE__SHARED_URL": env_url}, clear=False):
-            settings = BaseSettings()
+            settings = FlowSettings()
         assert settings.database.shared_url == env_url
 
     def test_env_override_server_port(self):
         with patch.dict(os.environ, {"SERVER__PORT": "9999"}, clear=False):
-            settings = BaseSettings()
+            settings = FlowSettings()
         assert settings.server.port == 9999
 
     def test_env_override_llm_provider(self):
         with patch.dict(os.environ, {"LLM__PROVIDER": "bothub"}, clear=False):
-            settings = BaseSettings()
+            settings = FlowSettings()
         assert settings.llm.provider == "bothub"
 
     def test_env_override_nested_llm_openai_api_key(self):
         test_key = "sk-test-env-key-12345"
         env_vars = {"LLM__OPENAI__API_KEY": test_key}
         with patch.dict(os.environ, env_vars, clear=False):
-            settings = BaseSettings()
+            settings = FlowSettings()
         assert settings.llm.openai is not None
         assert settings.llm.openai.api_key == test_key
 
@@ -97,7 +94,7 @@ class TestBaseSettings:
             "LLM__TEMPERATURE": "0.5",
         }
         with patch.dict(os.environ, env_vars, clear=False):
-            settings = BaseSettings()
+            settings = FlowSettings()
         assert settings.database.shared_url == "postgresql://env:env@envhost:1234/envdb"
         assert settings.server.port == 7777
         assert settings.server.debug is True
@@ -111,6 +108,6 @@ class TestConfigPriority:
         """env переменные имеют высший приоритет"""
         env_port = "1111"
         with patch.dict(os.environ, {"SERVER__PORT": env_port}, clear=False):
-            settings = BaseSettings()
+            settings = FlowSettings()
         assert settings.server.port == int(env_port)
 

@@ -5,6 +5,7 @@
  * useResource('flows/mcp_servers'); sync/test — useOp.
  */
 
+import { serverChip, serverMeta } from '../styles/flows-shared.styles.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
@@ -22,7 +23,7 @@ import '@platform/lib/components/platform-modal-search-field.js';
 import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-file-attachments.js';
-import '@platform/lib/components/platform-picker-card.js';
+import { pickerGridStyles } from '@platform/lib/components/platform-picker-card.js';
 import { asArray, asString, isPlainObject } from '../_helpers/flows-resolvers.js';
 import { renderMcpServerIcon } from '../_helpers/mcp-server-icon.js';
 import { panelShellStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
@@ -246,12 +247,12 @@ export class FlowsMcpServersModal extends PlatformModal {
     declare _brandingSearch: string;
     declare _brandingSlugSuggestions: string[];
     declare _brandingEditingSlug: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
         panelShellStyles,
         glassStyles,
+        pickerGridStyles,
         css`
             .flows-header-action-create {
                 display: none;
@@ -359,11 +360,6 @@ export class FlowsMcpServersModal extends PlatformModal {
                 border-radius: var(--radius-md);
                 overflow: hidden;
             }
-            .mcp-card-icon .mcp-server-icon-img {
-                width: 28px;
-                height: 28px;
-                object-fit: contain;
-            }
             .mcp-card-titles h3 {
                 margin: 0;
                 font-size: var(--text-sm);
@@ -387,23 +383,8 @@ export class FlowsMcpServersModal extends PlatformModal {
                 color: var(--text-secondary);
                 word-break: break-all;
             }
-            .mcp-card-meta {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: var(--space-2);
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-            }
-            .mcp-chip {
-                display: inline-block;
-                padding: 2px var(--space-2);
-                border-radius: var(--radius-full);
-                background: var(--info-bg);
-                color: var(--info);
-                font-size: var(--text-xs);
-                font-weight: var(--font-medium);
-            }
+            .mcp-card-meta { ${serverMeta} }
+            .mcp-chip { ${serverChip} }
             .mcp-chip-warn {
                 background: var(--warning-bg);
                 color: var(--warning);
@@ -446,14 +427,6 @@ export class FlowsMcpServersModal extends PlatformModal {
                 font: inherit;
             }
             .mcp-field textarea { min-height: 120px; font-family: var(--font-mono); font-size: var(--text-sm); }
-            .mcp-header-presets {
-                display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-                gap: var(--space-2);
-            }
-            .mcp-header-presets platform-picker-card {
-                min-width: 0;
-            }
             .mcp-form-err { font-size: var(--text-sm); color: var(--error); }
             .mcp-test-feedback {
                 font-size: var(--text-sm);
@@ -512,11 +485,6 @@ export class FlowsMcpServersModal extends PlatformModal {
                 background: var(--glass-solid-medium);
                 flex-shrink: 0;
             }
-            .mcp-branding-preview-icon .mcp-server-icon-img {
-                width: 48px;
-                height: 48px;
-                object-fit: contain;
-            }
             .mcp-branding-preview-text {
                 min-width: 0;
                 color: var(--text-secondary);
@@ -556,11 +524,6 @@ export class FlowsMcpServersModal extends PlatformModal {
                 border-radius: var(--radius-lg);
                 background: var(--glass-solid-medium);
             }
-            .mcp-branding-card-icon .mcp-server-icon-img {
-                width: 40px;
-                height: 40px;
-                object-fit: contain;
-            }
             .mcp-branding-card-title {
                 max-width: 100%;
                 overflow: hidden;
@@ -594,11 +557,6 @@ export class FlowsMcpServersModal extends PlatformModal {
                 border-radius: var(--radius-md);
                 background: var(--glass-solid-medium);
                 flex-shrink: 0;
-            }
-            .mcp-branding-row-icon .mcp-server-icon-img {
-                width: 32px;
-                height: 32px;
-                object-fit: contain;
             }
             .mcp-branding-row-meta {
                 flex: 1;
@@ -1499,7 +1457,7 @@ export class FlowsMcpServersModal extends PlatformModal {
                         </div>
                     </div>
                     <div class="mcp-card-actions">
-                        <platform-switch
+                        <platform-switch aria-label=${s.name || s.server_id}
                             size="sm"
                             ?checked=${s.is_active === true}
                             @change=${(e: CustomEvent) => { e.stopPropagation(); this._onToggleActive(s, e); }}
@@ -1953,12 +1911,12 @@ export class FlowsMcpServersModal extends PlatformModal {
                 <div class="mcp-field">
                     <label>${this.t('mcp_servers_modal.label_headers')}</label>
                     <span class="hint">${this.t('mcp_servers_modal.hint_headers')}</span>
-                    <div class="mcp-header-presets">
+                    <div class="picker-grid picker-grid--compact">
                         ${repeat(
                             HEADER_PRESET_OPTIONS,
                             (preset) => preset.id,
                             (preset) => html`
-                                <platform-picker-card
+                                <platform-picker-card icon=${preset.icon}
                                     title=${this.t(preset.titleKey)}
                                     value=${preset.id}
                                     @select=${(e: CustomEvent) => {
@@ -1969,9 +1927,6 @@ export class FlowsMcpServersModal extends PlatformModal {
                                         this._applyPreset(presetId);
                                     }}
                                 >
-                                    <div slot="icon">
-                                        <platform-icon name=${preset.icon} size="22"></platform-icon>
-                                    </div>
                                 </platform-picker-card>
                             `,
                         )}

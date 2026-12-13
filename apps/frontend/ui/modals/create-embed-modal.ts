@@ -77,7 +77,6 @@ export class FrontendCreateEmbedModal extends PlatformFormModal {
                 display: flex; align-items: center; gap: var(--space-2);
             }
             .radio-row label.checked { background: var(--glass-solid-medium); border-color: var(--accent); }
-            input[type=color] { width: 60px; height: 36px; padding: 0; border-radius: var(--radius-md); border: 1px solid var(--glass-border-subtle); }
         `,
     ];
 
@@ -469,13 +468,13 @@ export class FrontendCreateEmbedModal extends PlatformFormModal {
         this.closeAfterSave();
     }
 
-    _renderRadioRow(items: readonly { value: string; key: string }[], current: string, onPick: (v: string) => void, namespace = 'embed_create_modal') {
+    _renderRadioRow(name: string, items: readonly { value: string; key: string }[], current: string, onPick: (v: string) => void, namespace = 'embed_create_modal') {
         return html`
-            <div class="radio-row">
+            <div class="radio-row" role="radiogroup" aria-label=${this.t(`${namespace}.${name}_label`)}>
                 ${items.map((item: { value: string; key: string }) => html`
                     <label class=${current === item.value ? 'checked' : ''}>
                         <input
-                            type="radio"
+                            type="radio" name=${name} value=${item.value}
                             .checked=${current === item.value}
                             @change=${() => { onPick(item.value); this.isDirty = true; }}
                         />
@@ -622,7 +621,7 @@ export class FrontendCreateEmbedModal extends PlatformFormModal {
 
                     <div class="form-group full">
                         <label class="form-label">${this.t('embed_create_modal.presentation_label')}</label>
-                        ${this._renderRadioRow(PRESENTATIONS, this._presentation, (v: string) => {
+                        ${this._renderRadioRow('presentation', PRESENTATIONS, this._presentation, (v: string) => {
                             this._presentation = v;
                             if (v === 'page') this._showLauncher = false;
                         })}
@@ -632,7 +631,7 @@ export class FrontendCreateEmbedModal extends PlatformFormModal {
                     ${this._presentation === 'drawer' ? html`
                     <div class="form-group full">
                         <label class="form-label">${this.t('embed_create_modal.position_label')}</label>
-                        ${this._renderRadioRow(POSITIONS, this._launcherPosition, (v: string) => { this._launcherPosition = v; })}
+                        ${this._renderRadioRow('position', POSITIONS, this._launcherPosition, (v: string) => { this._launcherPosition = v; })}
                     </div>
                     ` : nothing}
 
@@ -640,7 +639,7 @@ export class FrontendCreateEmbedModal extends PlatformFormModal {
                         <label class="form-label" aria-label=${this.t('embed_create_modal.theme_group_aria')}>
                             ${this.t('embed_create_modal.theme_label')}
                         </label>
-                        ${this._renderRadioRow(THEMES, this._theme, (v: string) => { this._theme = v; })}
+                        ${this._renderRadioRow('theme', THEMES, this._theme, (v: string) => { this._theme = v; })}
                     </div>
 
                     <platform-field
@@ -749,9 +748,9 @@ export class FrontendCreateEmbedModal extends PlatformFormModal {
                     </div>
 
                     <div class="form-group">
-                        <label class="form-label">primary_color</label>
+                        <label for="embed-color" class="form-label">${this.t('embed_create_modal.primary_color')}</label>
                         <input
-                            type="color"
+                            id="embed-color" type="color"
                             .value=${this._primaryColor}
                             @input=${(e: Event) => { this._primaryColor = inputValue(e); this.isDirty = true; }}
                         />

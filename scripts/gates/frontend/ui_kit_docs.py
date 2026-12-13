@@ -19,8 +19,7 @@ CATALOG_PATH = DS_ROOT / "catalog.yaml"
 MANIFEST_SCHEMA_PATH = DS_ROOT / "manifest.schema.json"
 LIB_COMPONENTS = ROOT / "core" / "frontend" / "static" / "lib" / "components"
 
-REQUIRED_FILES = ("README.md", "README.en.md", "manifest.yaml", "playwright.spec.py")
-CONTRACT_SPEC_NAMES = ("contract.spec.ts", "contract.spec.js")
+REQUIRED_FILES = ("README.md", "README.en.md", "manifest.yaml", "playwright.spec.py", "contract.spec.ts")
 FORBIDDEN_README_BOILERPLATE = (
     "задачи, закреплённой его именем",
     "когда нужен единый платформенный компонент этой задачи",
@@ -152,8 +151,6 @@ def main() -> int:
             for phrase in FORBIDDEN_README_BOILERPLATE:
                 if phrase in readme_text:
                     fail(f"#31 {component}: {filename} contains boilerplate phrase {phrase!r}")
-        if not any((folder / name).is_file() for name in CONTRACT_SPEC_NAMES):
-            fail(f"#31 {component}: missing contract.spec.ts/.js")
         manifest_path = folder / "manifest.yaml"
         if manifest_path.is_file():
             manifest_raw = _YAML_LOAD(manifest_path.read_text(encoding="utf-8"))

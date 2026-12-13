@@ -422,10 +422,6 @@ export class OfficeAccessModal extends PlatformFormModal {
         return this.t('access.modalTitle', { title: this.resourceTitle });
     }
 
-    override renderSaveHeaderButton() {
-        return html``;
-    }
-
     override renderBody() {
         if (this._loading) {
             return html`<div><platform-spinner></platform-spinner></div>`;
@@ -442,7 +438,7 @@ export class OfficeAccessModal extends PlatformFormModal {
                         <div class="section-title">${this.t('access.companySection')}</div>
                         <div class="switch-row">
                             <span class="switch-label">${this.t('access.companyVisible')}</span>
-                            <platform-switch
+                            <platform-switch aria-label=${this.t('access.companyVisible')}
                                 ?checked=${this._companyVisible}
                                 @change=${this._onCompanyVisibleChange}
                             ></platform-switch>
@@ -483,7 +479,7 @@ export class OfficeAccessModal extends PlatformFormModal {
                     <div class="section-title">${this.t('access.publicLinkSection')}</div>
                     <div class="switch-row">
                         <span class="switch-label">${this.t('access.linkEnabled')}</span>
-                        <platform-switch
+                        <platform-switch aria-label=${this.t('access.linkEnabled')}
                             ?checked=${this._linkEnabled}
                             @change=${this._onLinkEnabledChange}
                         ></platform-switch>

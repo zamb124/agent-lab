@@ -26,6 +26,9 @@
  *     (delivery=None), не UI push: список обновляется после локальных мутаций.
  */
 
+import '@platform/lib/components/platform-modal-search-field.js';
+import '@platform/lib/components/platform-button.js';
+import { mobileHeaderAction, scoreBadge, scoreBar } from '../styles/crm-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { CRMNamespacePage } from './crm-namespace-page.js';
 import { crmNamespaceForOptionalQuery } from '../_helpers/crm-namespace-select.js';
@@ -239,43 +242,8 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 font-weight: 400;
             }
 
-            .search-box {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: 0 var(--space-3);
-                border-radius: var(--radius-full);
-                border: 1px solid transparent;
-                background: var(--crm-surface-muted);
-                min-height: 40px;
-                flex: 1;
-                min-width: 0;
-            }
-
-            .search-input {
-                width: 100%;
-                border: none;
-                background: transparent;
-                color: var(--text-primary);
-                font-size: var(--text-sm);
-                outline: none;
-            }
-
-            .cta-btn {
-                min-height: 40px;
-                border: none;
-                border-radius: var(--radius-full);
-                background: var(--crm-daily-notes-cta-bg);
-                color: var(--platform-btn-primary-text);
-                font-size: var(--text-base);
-                font-weight: 500;
-                padding: 0 var(--space-5);
-                cursor: pointer;
-                transition: background var(--motion-duration-micro);
-                white-space: nowrap;
-                flex-shrink: 0;
-            }
-            .cta-btn:hover { background: var(--crm-daily-notes-cta-hover); }
+            .search-box { flex: 1; min-width: 0; }
+            .cta-btn { flex-shrink: 0; }
 
             .filters-row {
                 display: flex;
@@ -527,8 +495,6 @@ export class CRMEntitiesPage extends CRMNamespacePage {
             .tag-chip-remove:hover { opacity: 1; }
 
             .date-filter-picker {
-                --platform-date-picker-label-size: 11px;
-                --platform-date-picker-value-size: 12px;
                 max-width: 220px;
             }
 
@@ -547,7 +513,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 padding: 0 6px;
                 border-radius: var(--radius-full);
                 background: var(--accent);
-                color: var(--text-primary);
+                color: var(--text-on-accent);
                 font-size: 11px;
                 font-weight: 700;
             }
@@ -574,7 +540,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
             }
             .bulk-action-btn--status {
                 background: var(--accent);
-                color: var(--text-primary);
+                color: var(--text-on-accent);
             }
             .bulk-action-btn--delete {
                 background: var(--error);
@@ -839,14 +805,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 width: 100%;
                 max-width: 100%;
             }
-            .card-score .score-bar {
-                position: absolute;
-                left: 0;
-                top: 0;
-                height: 100%;
-                background: linear-gradient(90deg, var(--info), var(--accent-tertiary));
-                opacity: 0.25;
-            }
+            .card-score .score-bar { ${scoreBar} }
             .card-score .score-label {
                 position: relative;
                 z-index: 1;
@@ -854,15 +813,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 font-weight: 600;
                 padding-left: 6px;
             }
-            .card-score .match-type-badge {
-                position: relative;
-                z-index: 1;
-                font-size: 9px;
-                text-transform: uppercase;
-                color: var(--text-tertiary);
-                margin-left: auto;
-                padding-right: 6px;
-            }
+            .card-score .match-type-badge { ${scoreBadge} }
 
             .entity-card-item {
                 border: 1px solid transparent;
@@ -1073,23 +1024,6 @@ export class CRMEntitiesPage extends CRMNamespacePage {
             }
 
             platform-empty-state { min-height: 200px; }
-            .import-wizard-btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                gap: var(--space-2);
-                min-height: 40px;
-                border: none;
-                border-radius: var(--radius-full);
-                background: var(--crm-daily-notes-cta-bg);
-                color: var(--platform-btn-primary-text);
-                font-size: var(--text-sm);
-                font-weight: 500;
-                padding: 0 var(--space-5);
-                cursor: pointer;
-            }
-            .import-wizard-btn:hover { background: var(--crm-daily-notes-cta-hover); }
-
             .detail-panel {
                 display: flex;
                 flex-direction: column;
@@ -1131,21 +1065,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 display: none;
             }
 
-            .mobile-header-icon-btn {
-                width: 32px;
-                height: 32px;
-                flex-shrink: 0;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-md);
-                border: 1px solid var(--glass-border-medium);
-                background: var(--glass-solid-strong);
-                color: var(--text-primary);
-                cursor: pointer;
-                box-shadow: var(--glass-shadow-subtle);
-                padding: 0;
-            }
+            .mobile-header-icon-btn { ${mobileHeaderAction} }
             .mobile-header-icon-btn:hover {
                 background: var(--glass-solid-medium);
             }
@@ -1160,17 +1080,6 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 gap: var(--space-2);
                 width: 100%;
                 min-width: 0;
-            }
-
-            .mobile-header-search-box {
-                flex: 1;
-                min-width: 0;
-                min-height: 40px;
-            }
-
-            .mobile-header-search-box .search-input {
-                min-width: 0;
-                flex: 1;
             }
 
             .mobile-tabs { display: none; }
@@ -1515,12 +1424,8 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         }, 300);
     }
 
-    _onSearchInput(event: Event) {
-        const target = event.target;
-        if (!(target instanceof HTMLInputElement)) {
-            throw new Error('entities-page: search input required');
-        }
-        this._query = target.value;
+    _onSearchInput(event: CustomEvent<{ value: string }>) {
+        this._query = event.detail.value;
         this._reloadListDebounced();
     }
 
@@ -1930,21 +1835,10 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                         >
                             <platform-icon name="close" size="16"></platform-icon>
                         </button>
-                        <label
-                            class="search-box mobile-header-search-box"
-                            style="display:flex;align-items:center;gap:var(--space-2);flex:1;min-width:0;width:100%;box-sizing:border-box"
-                        >
-                            <platform-icon name="search" size="14"></platform-icon>
-                            <input
-                                class="search-input"
-                                type="text"
-                                data-canon="search-as-you-type"
-                                style="flex:1;min-width:0;width:100%;box-sizing:border-box"
-                                placeholder=${this.t('entities.search_placeholder')}
-                                .value=${this._query}
-                                @input=${this._onSearchInput}
-                            />
-                        </label>
+                        <platform-modal-search-field class="mobile-header-search-box" layout="fill"
+                        .placeholder=${this.t('entities.search_placeholder')} .value=${this._query}
+                        @change=${this._onSearchInput}
+                    ></platform-modal-search-field>
                     </div>
                     <div slot="actions">
                         <button
@@ -2031,17 +1925,10 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                         ${this.t('entities.title')}
                         <span class="entities-count">(${items.length})</span>
                     </h1>
-                    <label class="search-box">
-                        <platform-icon name="search" size="14"></platform-icon>
-                        <input
-                            class="search-input"
-                            type="text"
-                            data-canon="search-as-you-type"
-                            placeholder=${this.t('entities.search_placeholder')}
-                            .value=${this._query}
-                            @input=${this._onSearchInput}
-                        />
-                    </label>
+                    <platform-modal-search-field class="search-box" layout="fill"
+                        .placeholder=${this.t('entities.search_placeholder')} .value=${this._query}
+                        @change=${this._onSearchInput}
+                    ></platform-modal-search-field>
                     <button
                         class="btn-icon ${this._showFiltersPanel || this._hasExpandedFilters() ? 'active' : ''}"
                         type="button"
@@ -2070,9 +1957,9 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                             <platform-icon name="list" size="16"></platform-icon>
                         </button>
                     </div>
-                    <button class="cta-btn" type="button" @click=${this._onCreateEntity}>
+                    <platform-button class="cta-btn" density="compact" @click=${this._onCreateEntity}>
                         ${this.t('create', {}, 'common')}
-                    </button>
+                    </platform-button>
                 </div>
                 <div class="filters-row">
                     ${chipGroups.map((group) => html`
@@ -2194,12 +2081,13 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                                 type="text"
                                 class="tag-filter-input"
                                 data-canon="inline-edit"
+                                aria-label=${this.t('entity_filters.tags_label')}
                                 placeholder=${this.t('entity_filters.tags_placeholder')}
                                 .value=${this._tagInput}
                                 @input=${this._onTagInputChange}
                                 @keydown=${this._onTagInputKeydown}
                             />
-                            <button type="button" class="tag-add-btn" @click=${() => this._addTag()}>+</button>
+                            <button type="button" class="tag-add-btn" aria-label=${this.t('entity_filters.add_tag')} @click=${() => this._addTag()}>+</button>
                         </div>
                         ${this._filterTags.length > 0
                             ? html`
@@ -2470,10 +2358,10 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         }
         return html`
             <platform-empty-state icon="import" hint=${this.t('import_wizard_cta.empty_entities_hint')}>
-                <button class="import-wizard-btn" type="button" @click=${() => this._goToImportWizard()}>
+                <platform-button class="import-wizard-btn" density="compact" @click=${() => this._goToImportWizard()}>
                     <platform-icon name="import" size="18"></platform-icon>
                     ${this.t('import_wizard_cta.open_wizard')}
-                </button>
+                </platform-button>
             </platform-empty-state>
         `;
     }

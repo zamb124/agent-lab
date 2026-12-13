@@ -220,32 +220,6 @@ export class PlatformWorkItemDetail extends PlatformElement {
                 min-width: 0;
                 width: 100%;
             }
-            .title-field {
-                width: 100%;
-                --field-pill-bg: transparent;
-                --field-pill-border: 1px solid transparent;
-                --field-pill-padding-y: var(--space-1);
-                --field-pill-padding-x: var(--space-2);
-                --field-pill-input-size: var(--worktracker-detail-title-size);
-                --field-pill-input-weight: var(--font-semibold);
-                --field-pill-input-line: 1.2;
-                border-radius: var(--radius-md);
-            }
-            .title-field:hover {
-                --field-pill-bg: var(--glass-tint-subtle);
-                --field-pill-border: 1px solid var(--glass-border-subtle);
-            }
-            .title-field:focus-within {
-                --field-pill-border: 1px solid var(--accent);
-                --field-pill-bg: var(--glass-tint-subtle);
-                box-shadow: var(--focus-ring);
-            }
-            :host([layout='page']) .title-field {
-                --field-pill-input-size: var(--text-3xl);
-                --field-pill-input-weight: var(--font-bold);
-                --field-pill-padding-y: var(--space-2);
-                --field-pill-padding-x: var(--space-3);
-            }
             .desc-editor {
                 width: 100%;
                 min-width: 0;
@@ -301,19 +275,6 @@ export class PlatformWorkItemDetail extends PlatformElement {
             .inspector-control platform-spinner {
                 width: 16px;
                 height: 16px;
-            }
-            .inspector platform-field {
-                width: 100%;
-                --field-pill-bg: transparent;
-                --field-pill-border: transparent;
-                --field-pill-padding-x: 0;
-                --field-pill-input-size: var(--text-sm);
-                --field-pill-number-spin-height: 32px;
-            }
-            .inspector platform-field:focus-within {
-                --field-pill-bg: var(--glass-tint-subtle);
-                --field-pill-border: 1px solid var(--glass-border-subtle);
-                --field-pill-padding-x: var(--space-2);
             }
             .section-label {
                 font-size: var(--text-sm);
@@ -740,7 +701,8 @@ export class PlatformWorkItemDetail extends PlatformElement {
             <div class="body">
                 <div class="title-block">
                     <platform-field
-                        class="title-field"
+                        heading
+                        aria-label=${this.t('work_item.detail_title')}
                         type="string"
                         mode="edit"
                         pill-embed

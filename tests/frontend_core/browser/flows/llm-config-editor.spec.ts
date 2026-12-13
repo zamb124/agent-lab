@@ -14,7 +14,7 @@ import { qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
 describe('flows-llm-config-editor', () => {
     /** @type {typeof platformWs.request | undefined} */
-    let originalWsRequest: any;
+    let originalWsRequest: typeof platformWs.request;
 
     beforeEach(() => {
         resetPlatformState();

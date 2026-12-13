@@ -8,13 +8,10 @@ variants:
   - id: default
     props:
       text: "Письмо отправлено клиенту"
-      summary: "Пример текста"
-      details: "Пример текста"
-      doc-href: "Пример текста"
+      summary: "Статус доставки"
+      details: "Дата и время отправки отображаются в истории письма."
       doc-label: "Основные документы"
-      label: "Основные документы"
-      strategy: "Пример текста"
-      placement: "Пример текста"
+      label: "Как проверить доставку"
       size: "md"
     scenarios: [render]
 playwright:

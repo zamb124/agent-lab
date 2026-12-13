@@ -48,6 +48,6 @@
     "display": "'Unbounded', var(--font-sans)"
   },
   "features": {
-    "sans": "'cv02' 1, 'cv03' 1, 'cv04' 1, 'cv11' 1"
+    "sans": "'cv02' 1, 'cv03' 1, 'cv04' 1, 'cv05' 1, 'cv08' 1"
   }
 }

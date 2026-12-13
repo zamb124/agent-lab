@@ -10,6 +10,12 @@ variants:
       variant: "primary"
     content: "<span>Сохранить изменения</span>"
     scenarios: [render]
+  - id: disclosure
+    props:
+      variant: "ghost"
+      expandedState: "false"
+    content: "<span>Ветки</span>"
+    scenarios: [render]
 playwright:
   min_steps: 2
   min_screenshots: 1

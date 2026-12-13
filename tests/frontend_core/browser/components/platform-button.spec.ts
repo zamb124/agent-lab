@@ -14,6 +14,20 @@ import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
 describe('platform-button', () => {
     beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });
 
+    it('forwards expanded state only for disclosure controls', async () => {
+        const el = await fixture<TestEl>(html`<platform-button>Branches</platform-button>`);
+        const button = qs(shadow(el), 'button');
+        expect(button.hasAttribute('aria-expanded')).to.equal(false);
+        for (const value of ['false', 'true']) {
+            el.setAttribute('aria-expanded', value);
+            await el.updateComplete;
+            expect(button.getAttribute('aria-expanded')).to.equal(value);
+        }
+        el.removeAttribute('aria-expanded');
+        await el.updateComplete;
+        expect(button.hasAttribute('aria-expanded')).to.equal(false);
+    });
+
     it('default variant=primary', async () => {
         const el = await fixture<TestEl>(html`<platform-button>x</platform-button>`);
         expect(qs(shadow(el), 'button.primary')).to.exist;
@@ -74,14 +88,16 @@ describe('platform-button', () => {
         const el = await fixture<TestEl>(html`<platform-button density="compact">x</platform-button>`);
         const cs = getComputedStyle(qs(shadow(el), 'button'));
         expect(cs.paddingTop).to.equal('6px');
-        expect(cs.paddingRight).to.equal('16px');
+        expect(cs.paddingRight).to.equal('12px');
+        expect(cs.paddingLeft).to.equal(cs.paddingRight);
     });
 
     it('density="dense" applies dense padding to the inner button', async () => {
         const el = await fixture<TestEl>(html`<platform-button density="dense">x</platform-button>`);
         const cs = getComputedStyle(qs(shadow(el), 'button'));
         expect(cs.paddingTop).to.equal('4px');
-        expect(cs.paddingRight).to.equal('12px');
+        expect(cs.paddingRight).to.equal('10px');
+        expect(cs.paddingLeft).to.equal(cs.paddingRight);
     });
 
     it('size attribute is rejected — use density instead', async () => {

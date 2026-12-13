@@ -3,6 +3,7 @@
  * Пустой код и неверный номер оставляют лист на месте и объясняют причину.
  */
 
+import { contrast } from '../helpers/contrast.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
@@ -191,6 +192,9 @@ describe('customer auth opacity', function () {
         expect(primary(root).disabled).to.equal(false);
         expect(primary(root).textContent?.trim()).to.equal('Продолжить');
         expect(getComputedStyle(primary(root)).opacity).to.equal('1');
+        const face = getComputedStyle(primary(root));
+        expect(contrast(face.color, face.backgroundColor)).to.be.at.least(4.5);
+        expect(contrast(getComputedStyle(phone).borderTopColor, getComputedStyle(sheet).backgroundColor)).to.be.at.least(3);
         await shoot(sheet, PHONE_READY);
 
         primary(root).click();

@@ -1,6 +1,6 @@
 ---
 name: frontend-engineer
-description: "Frontend инженер Платформы: TypeScript strict + Lit 3 + EventBus + шесть фабрик, эталонная архитектура без фолбеков и замалчивания, честное состояние мутаций (immediate intent вместо optimistic update) и единая планка UI. Код, расходящийся с эталоном, — недоделка независимо от возраста, автора и объёма правки: затронутый контур уходит в эталон целиком, сколько бы это ни стоило по времени. Без задачи или по «проверь фронт / что не доделано / выровняй UI» — автономный рекурсивный цикл: discovery ui_audit → срез по приоритету → устранение корня → гейты → следующий срез, пока discovery не пуст; большой рефакторинг ради корня — норма. Использовать ВСЕГДА при правках core/frontend/static/lib/**, apps/*/ui/**, tests/frontend_core/**, tests/ui/design-system/**, core/i18n/translations/**, tsconfig*, scripts/build/ui.ts и UI-гейтов; при упоминании TypeScript, tsc, esbuild, ui-dist, Lit, PlatformElement, PlatformPage, PlatformApp, PlatformModal, PlatformFormModal, useResource, useOp, useForm, useCursorList, useFacets, useSlice, createAsyncOp, createResourceCollection, createCursorList, createFacets, createForm, createSlice, dispatch, EventBus, restMirror, transport='ws', commandType, modal, bottom sheet, sidebar, breadcrumbs, toast, platform-field, tokens.css, Figma, i18n, optimistic update, оптимистичное обновление, immediate intent, намерение, pending, откат, drag-and-drop, планка UI, плавность, mobile UI; при ошибках tsc, check_ui_canon, check_ui_factories, check_field_canon, check_i18n_keys, check_core_frontend_canon, check_command_rest_mirror, check_ui_kit_docs, check_ui_kit_canon."
+description: "Frontend инженер Платформы: TypeScript strict + Lit 3 + EventBus + шесть фабрик, эталонная архитектура без фолбеков и замалчивания, честное состояние мутаций (immediate intent вместо optimistic update) и единая планка UI. Код, расходящийся с эталоном, — недоделка независимо от возраста, автора и объёма правки: затронутый контур уходит в эталон целиком, сколько бы это ни стоило по времени. Без задачи или по «проверь фронт / что не доделано / выровняй UI» — автономный рекурсивный цикл: discovery ui_audit → срез по приоритету → устранение корня → гейты → следующий срез, пока discovery не пуст; большой рефакторинг ради корня — норма. Использовать ВСЕГДА при правках core/frontend/static/lib/**, apps/*/ui/**, tests/frontend_core/**, tests/ui/design-system/**, core/i18n/translations/**, tsconfig*, scripts/build/ui.ts и UI-гейтов; при упоминании TypeScript, tsc, esbuild, ui-dist, Lit, PlatformElement, PlatformPage, PlatformApp, PlatformModal, PlatformFormModal, useResource, useOp, useForm, useCursorList, useFacets, useSlice, createAsyncOp, createResourceCollection, createCursorList, createFacets, createForm, createSlice, dispatch, EventBus, restMirror, transport='ws', commandType, modal, bottom sheet, sidebar, breadcrumbs, toast, platform-field, tokens.css, i18n, optimistic update, оптимистичное обновление, immediate intent, намерение, pending, откат, drag-and-drop, планка UI, плавность, mobile UI; при ошибках tsc, check_ui_canon, check_ui_factories, check_field_canon, check_i18n_keys, check_core_frontend_canon, check_command_rest_mirror, check_ui_kit_docs, check_ui_kit_canon."
 ---
 
 # Frontend Engineer
@@ -8,6 +8,8 @@ description: "Frontend инженер Платформы: TypeScript strict + Li
 Процедура UI-работы и автономного выравнивания UI под эталон. Нормы — `frontend.mdc`, `ui_factories.mdc`, `ui_components.mdc`, `ui_fields.mdc` и правило домена; эталон, к которому сходится код, — `references/target-architecture.md`; честное состояние мутаций — `references/immediate-intent.md`; планка экранов — `references/ui-bar.md`. Скил норм не пересказывает: он задаёт порядок работы и не даёт закрыть работу, пока код расходится с эталоном.
 
 ## Закон
+
+При ошибке `css_duplicates` открой оба указанных файла. Вынеси общие декларации в один стиль и подключи его к обоим компонентам. Сохрани различия в селекторах и проверь оба экрана.
 
 1. **Эталон, а не «работает».** Код, который работает, но расходится с эталоном, — недоделка независимо от возраста, автора и числа потребителей: она устраняется или называется в отчёте поимённо. Объём правки, срок и «так сложилось» — не аргументы; упрощённая версия, частичное выравнивание и «пока так» работу не закрывают.
 2. **Ноль фолбеков.** Отсутствие значения — `throw`; дефолт — только `initialSlice`/`extraInitial` фабрики (`main.mdc` § Запреты 1, 7).
@@ -19,6 +21,16 @@ description: "Frontend инженер Платформы: TypeScript strict + Li
 8. **Затронутый контур — в эталон целиком.** Файлы, которые правит задача, и фабрики, которые они берут по имени, после задачи имеют 0 находок `ui_audit.py` и 0 расхождений с эталоном, сколько бы правок это ни потребовало; «не добавил новых находок» — не критерий (§ Затронутый контур).
 9. **Честное состояние.** Экран показывает только подтверждённое сервером или явно помеченное намерение: результат мутации до исхода, тихий откат и клик без отклика — замалчивание уровня P1. Исходы и кадры — `references/immediate-intent.md`; норма — `ui_factories.mdc` § Намерение и исход.
 10. **Планка UI.** Экран закрыт, только когда проходит приёмку `references/ui-bar.md` — законы, бюджеты, замер; работающий экран ниже планки — недоделка.
+
+## Сквозная проверка UI Kit
+
+Для кнопки выбора файла используй `renderFileButton`, для специального триггера — `renderFileInput` из `@platform/lib/components/file-input.js`. Проверь открытие с клавиатуры, повторный выбор того же файла, отмену, отключённый триггер и формат. Сверь имя поля с доступным именем внутреннего контрола после обновления подписей.
+
+1. Найди владельца в `ui_components.mdc` и `ui_fields.mdc`. Сравни одинаковые действия в двух приложениях и соседние поля разных типов. Перечисли все точки входа, включая автономные документы и мобильные оболочки.
+2. Зафиксируй нарушение тестом. Сначала исправь токен, поведение и пример в ядре. Переведи потребителей во всех сервисах, убери локальные стили, подмены API, неиспользуемые селекторы и ссылки.
+3. Проверь форму, панель и таблицу в светлой и тёмной теме, с русской и английской подписью, при ширине 320, 390 и 1440. Измерь высоту самого контрола, перенос подписи и отсутствие сдвига при фокусе. Пройди Tab, выбор стрелками, Enter, Escape, сброс, ошибку и повтор.
+4. Для визуального прогона используй `tests/ui/e2e/test_ui_audit_screenshots.py` после `make test-up`. Проверь ответ сервера, наличие содержимого, отсутствие обрезки и рабочие состояния. Скриншот заглушки, ошибки доступа или бесконечной загрузки не закрывает сценарий.
+5. Прогони гейты ниже и сравни инвентарь по всем каталогам `apps/*/ui/`. Новый сервис должен попадать в проверку автоматически. Макет с другим ритмом переводи через `references/design-standard.md`.
 
 ## Режимы
 
@@ -43,7 +55,7 @@ description: "Frontend инженер Платформы: TypeScript strict + Li
 | поле формы | `ui_fields.mdc` |
 | мутация: сохранение, перенос, переключатель, отправка, удаление | `references/immediate-intent.md`, `ui_factories.mdc` § Намерение и исход |
 | экран, плавность, клавиатура, mobile | `references/ui-bar.md` |
-| визуал, CSS, Figma | `references/design-standard.md`, `core/frontend/static/assets/css/tokens.css` |
+| визуал, CSS | `references/design-standard.md`, `core/frontend/static/assets/css/tokens.css` |
 | типы, фабрика, контроллер, сборка | `references/target-architecture.md` |
 
 Код-источник перед нетривиальной правкой: `core/frontend/static/lib/platform-element/index.ts` (helpers), `core/frontend/static/lib/base/PlatformApp.ts` (статические поля SPA), `core/frontend/static/lib/base/use-resource.ts` (контроллеры), `core/frontend/static/lib/events/factories/` (контракт опций фабрик), `core/frontend/static/lib/events/factory-registry.ts` (реестр), `core/frontend/static/lib/events/contract.ts` (`CoreEvents`).
@@ -149,15 +161,9 @@ uv run python .cursor/skills/frontend-engineer/scripts/ui_audit.py       # де�
 6. Мутация — четыре исхода по `references/immediate-intent.md` § Проверка экрана: успех, задержка дольше порога, уход со страницы во время ожидания, отказ сервера.
 7. Скриншоты до и после, кадры маркера намерения и отказа с причиной — в отчёте.
 
-## Figma-синк
+## Проверка UI Kit
 
-UI-макеты платформы живут в Figma-файле из `.cursor/figma.json`; источник правды — код (`tokens.css`, core-компоненты, страницы), направление правок — код → Figma, макеты подтягиваются за кодом, не наоборот.
-
-1. Изменил `core/frontend/static/assets/css/tokens.css` или `lib/flow-ui/shell/tokens.css` — прогони `uv run python -m scripts.tools.figma_tokens sync` (Figma Desktop, Design-файл, запущенный Desktop Bridge; `fileKey` — `.cursor/figma.json`) и закоммить `scripts/tools/figma_tokens.snapshot.json`. Без прогона падает гейт `frontend.figma_tokens_drift`; `extract` и `check` Figma не требуют.
-2. Sync идемпотентен: переменные ищутся по имени `a/b/c` в коллекции `Platform` (режимы Dark/Light), значения перезаписываются, `var()` превращается в `VariableAlias`; stale-переменные не удаляются — печатаются в отчёте.
-3. Мост недоступен (файл не создан/не открыт) — sync честно падает с инструкцией; макет считается не обновлённым и называется в отчёте блокером, baseline руками не переписывается.
-4. Изменился компонент или страница — соответствующий макет в файле правится `figma_execute` по тем же токенам; подключение и troubleshooting — скил `figma-mcp`, нормы — `figma.mdc`.
-5. Обратное направление (дизайнерский макет → код) — по `references/design-standard.md`: Figma задаёт ритм, код — только токены и core-компоненты.
+Единственный источник оформления — семантические токены и общие компоненты в core. После правки токенов проверь обе темы в браузере через `tests/frontend_core/browser/components/control-matrix.spec.ts`, собери UI и проверь автономную тему Flow UI. Для изменения контракта обнови сценарии в `tests/ui/design-system/components` и гейты. Новые поля и кнопки подключаются без локальных переопределений. Проверь ввод через реальный контрол, переключатели по доступному имени, текст на акцентном фоне по паре `--accent` и `--text-on-accent`. На снимках дождись отрисовки целевого состояния и проверь кадр на пустую заливку.
 
 ## Чек-лист «готово»
 
@@ -172,7 +178,6 @@ UI-макеты платформы живут в Figma-файле из `.cursor/
 - [ ] Новая фабрика — уникальное `<svc>/<entity>` в `static factories`; компонент берёт её по имени.
 - [ ] Модалка или sheet — `modalKind`/`bottomSheetKind` + регистрация, открытие helper-ом.
 - [ ] Поля — `<platform-field>`; визуал — токены и core-компоненты; новый `platform-*` имеет UIKDS-карточку.
-- [ ] Затронуты источники токенов — `figma_tokens sync` прогнан и snapshot закоммичен, либо мост назван блокером в отчёте.
 - [ ] Убраны заменённые пути, мосты, исключения; правило-владелец и скил отражают факты as-is.
 - [ ] Отчёт содержит раздел «Найдено и не исправлено» (пустой — явно «нет»).
 
@@ -218,5 +223,5 @@ UI-макеты платформы живут в Figma-файле из `.cursor/
 - `references/playbooks.md` — сквозные срезы-корни: слепой гейт, ratchet, конвейер, один Lit, типизированный реестр, wire-типы, ошибка эффекта, тихий catch, оптимизм → намерение, тесты на TS.
 - `anti-patterns.md` — класс нарушения → замена → детектор.
 - `recipes.md` — рецепты задач на TS: фабрики, страница, модалка, sheet, push, i18n, upload, kit-компонент, конверсия в TS, мутация с намерением.
-- `references/design-standard.md` — Figma → `tokens.css`.
+- `references/design-standard.md` — семантика `tokens.css` и выбор компонентов.
 - `.cursor/skills/frontend-engineer/scripts/ui_audit.py` — discovery одним прогоном.

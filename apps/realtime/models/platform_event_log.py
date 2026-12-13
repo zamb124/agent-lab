@@ -13,6 +13,7 @@ from core.events.contract import EventDelivery, PlatformEvent, PlatformEventMeta
 from core.models.platform_model import PlatformModel
 from core.realtime.models import BusProcessingState
 from core.types import JsonObject, JsonValue
+from core.utils.time import utcnow
 
 
 class PlatformEventLog(PlatformModel):
@@ -32,6 +33,7 @@ class PlatformEventLog(PlatformModel):
     delivery: JsonObject | None = DbField(default=None, db_type="JSONB")
     owner_service: str | None = DbField(default=None, max_length=64)
     causation_id: str | None = DbField(default=None, max_length=64)
+    terminal_of_event_id: str | None = DbField(default=None, max_length=64)
     deadline_at: datetime | None = DbField(default=None)
 
     @classmethod
@@ -54,6 +56,67 @@ class PlatformEventLog(PlatformModel):
             .order_by("deadline_at")
             .limit(limit)
             .all()
+        )
+
+    @classmethod
+    async def list_stranded_received(cls, *, created_before: datetime, limit: int) -> list[Self]:
+        """Команды в received старше created_before — fast path dispatch не случился (крэш), ORDER BY created_at ASC."""
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
+        return await (
+            cls.objects.filter(
+                processing_state=BusProcessingState.RECEIVED.value,
+                owner_service__isnull=False,
+                created_at__lt=created_before,
+            )
+            .order_by("created_at")
+            .limit(limit)
+            .all()
+        )
+
+    @classmethod
+    async def claim_received_for_dispatch(cls, event_id: str) -> bool:
+        """Атомарный переход received → dispatched: True только у единственного победителя (rowcount=1)."""
+        affected = await cls.objects.filter(
+            event_id=event_id,
+            processing_state=BusProcessingState.RECEIVED.value,
+        ).update(
+            processing_state=BusProcessingState.DISPATCHED.value,
+            updated_at=utcnow(),
+        )
+        return affected == 1
+
+    @classmethod
+    async def set_processing_state(cls, event_id: str, processing_state: BusProcessingState) -> None:
+        """Проставить processing_state строки; отсутствие строки — ошибка вызывающего кода."""
+        affected = await cls.objects.filter(event_id=event_id).update(
+            processing_state=processing_state.value,
+            updated_at=utcnow(),
+        )
+        if affected == 0:
+            raise ValueError(f"platform_event_log row {event_id} not found")
+
+    @classmethod
+    async def mark_command_terminal_reached(cls, causation_id: str) -> None:
+        """Терминал causation_id дошёл до bus: команда покидает received/dispatched в published."""
+        _ = await cls.objects.filter(
+            event_id=causation_id,
+            processing_state__in=[
+                BusProcessingState.RECEIVED.value,
+                BusProcessingState.DISPATCHED.value,
+            ],
+        ).update(
+            processing_state=BusProcessingState.PUBLISHED.value,
+            updated_at=utcnow(),
+        )
+
+    @classmethod
+    async def first_terminal_of(cls, causation_id: str) -> Self | None:
+        """Верифицированный первый терминал команды causation_id, ORDER BY created_at ASC."""
+        return await (
+            cls.objects.filter(terminal_of_event_id=causation_id)
+            .order_by("created_at")
+            .first()
         )
 
     @classmethod

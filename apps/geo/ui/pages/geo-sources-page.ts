@@ -6,6 +6,7 @@
  * в очередь geo — тяжёлая работа только в воркере.
  */
 
+import { mapBadge } from '../styles/geo-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpControllerOf, ResourceControllerOf } from '@platform/lib/base/use-resource.js';
@@ -72,18 +73,11 @@ export class GeoSourcesPage extends PlatformPage {
             td { color: var(--text-primary); border-top: 1px solid var(--glass-border-subtle); }
             .muted { color: var(--text-tertiary); }
             .num { font-variant-numeric: tabular-nums; }
-            .err { color: var(--danger, #ef4444); font-size: var(--text-xs); }
-            .pill {
-                display: inline-block;
-                padding: 1px var(--space-2);
-                border-radius: var(--radius-full, 999px);
-                font-size: var(--text-xs);
-                background: var(--accent-subtle);
-                color: var(--accent);
-            }
+            .err { color: var(--error); font-size: var(--text-xs); }
+            .pill { ${mapBadge} }
             .pill.off { background: var(--glass-solid-medium); color: var(--text-tertiary); }
-            .pill.warn { background: var(--warning-subtle, rgba(245, 158, 11, 0.15)); color: var(--warning, #f59e0b); }
-            .pill.err { background: var(--danger-subtle, rgba(239, 68, 68, 0.15)); color: var(--danger, #ef4444); }
+            .pill.warn { background: var(--warning-bg); color: var(--warning); }
+            .pill.err { background: var(--error-bg); color: var(--error); }
             .row-actions { display: flex; gap: var(--space-1); }
             .icon-btn {
                 display: inline-flex;
@@ -99,7 +93,7 @@ export class GeoSourcesPage extends PlatformPage {
                 transition: background 0.15s ease, color 0.15s ease;
             }
             .icon-btn:hover { background: var(--glass-solid-medium); color: var(--text-primary); }
-            .icon-btn.danger:hover { color: var(--danger, #ef4444); }
+            .icon-btn.danger:hover { color: var(--error); }
             .empty { padding: var(--space-4); text-align: center; color: var(--text-tertiary); font-size: var(--text-sm); }
             .stats-grid { display: grid; gap: var(--space-2); }
             .stats-row { display: flex; align-items: baseline; gap: var(--space-3); padding: var(--space-1) 0; border-top: 1px solid var(--glass-border-subtle); }

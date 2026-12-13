@@ -49,7 +49,7 @@ export class SyncJoinChannelPage extends PlatformPage {
             gap: var(--space-4);
         }
         h2.title { margin: 0; }
-        .muted { color: var(--text-secondary, #888); font-size: var(--font-size-sm, 13px); }
+        .muted { color: var(--text-secondary); font-size: var(--font-size-sm, 13px); }
         `,
     ];
 

@@ -13,6 +13,7 @@ import pytest
 
 from apps.flows.src.models.flow_config import FlowConfig
 from core.context import require_context
+from tests.flows.a2a_conformance.helpers.rpc import send_streaming, stream_terminal_state
 from tests.flows.api.test_a2a import _msg, _parse_sse, _validate_jsonrpc_response
 
 pytestmark = [pytest.mark.timeout(120, func_only=True)]
@@ -137,8 +138,9 @@ class TestHandoffA2A:
         assert child_state is not None
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("streaming", [False, True])
     async def test_k2_user_reply_routes_to_child(
-        self, client, di, mock_llm_with_queue, sync_tools, unique_id
+        self, client, di, mock_llm_with_queue, sync_tools, unique_id, streaming
     ):
         parent_cfg, child_cfg = _handoff_parent_child_configs(unique_id)
         await _save_flow(di, parent_cfg)
@@ -167,15 +169,23 @@ class TestHandoffA2A:
         child_before = await di.workflow_runtime.get_state(child_session)
         assert child_before is not None
 
-        second = await _send_message(
-            client,
-            parent_fid,
-            context_id,
-            "user follow-up",
-            task_id=first_data["result"]["id"],
-        )
-        second_data = second.json()
-        _validate_jsonrpc_response(second_data)
+        parent_task_id = first_data["result"]["id"]
+        if streaming:
+            frames = await send_streaming(
+                client, parent_fid, "user follow-up", context_id=context_id, task_id=parent_task_id,
+            )
+            assert stream_terminal_state(frames) == "TASK_STATE_INPUT_REQUIRED"
+            child_task = frames[0]["result"]["task"]
+        else:
+            second = await _send_message(
+                client, parent_fid, context_id, "user follow-up", task_id=parent_task_id,
+            )
+            second_data = second.json()
+            _validate_jsonrpc_response(second_data)
+            child_task = second_data["result"]
+            assert child_task["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
+        assert child_task["id"] != parent_task_id
+        assert child_task["contextId"] == child_before.context_id
 
         parent_session = f"{parent_fid}:{context_id}"
         parent_state = await di.workflow_runtime.get_state(parent_session)
@@ -398,7 +408,7 @@ class TestHandoffA2A:
     @pytest.mark.asyncio
     async def test_k6_handoff_max_depth_exceeded(self, di, unique_id):
         """Превышение handoff_max_depth — контракт orchestrator (без monkeypatch)."""
-        orchestrator = di.handoff_orchestrator_service
+        orchestrator = di.node_constructor.handoff_orchestrator_service
         from apps.flows.config import get_settings
         from tests.flows.durable_runtime_harness import workflow_state
 
@@ -440,7 +450,7 @@ class TestHandoffA2A:
                 "jsonrpc": "2.0",
                 "id": "cancel",
                 "method": "CancelTask",
-                "params": {"id": context_id},
+                "params": {"id": first.json()["result"]["id"]},
             },
         )
         cancel_data = cancel_resp.json()
@@ -491,7 +501,7 @@ class TestHandoffA2A:
         assert data["result"]["status"]["state"] == "TASK_STATE_FAILED"
 
     @pytest.mark.asyncio
-    async def test_k9_stream_keeps_open_on_handoff(
+    async def test_k9_stream_reports_handoff_activity(
         self, client, di, mock_llm_with_queue, sync_tools, unique_id
     ):
         parent_cfg, child_cfg = _handoff_parent_child_configs(unique_id)

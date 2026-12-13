@@ -9,28 +9,39 @@ fail-closed валидация на границе канала отвергае
 from __future__ import annotations
 
 from apps.flows.di import Di
+from apps.flows.src.models.a2a_projection import A2ATaskProjection
 from apps.flows.src.models.client_tool_dispatch import (
     ClientToolClaimPayload,
     ClientToolClaimResponse,
+    ClientToolHeartbeatPayload,
+    ClientToolHeartbeatResponse,
     ClientToolPendingItem,
+    ClientToolPendingPayload,
     ClientToolRefreshResponse,
     ClientToolReleasePayload,
     ClientToolReleaseResponse,
 )
+from apps.flows.src.services.client_tool_wave_events import build_wave_phase_event
 from core.models.identity_models import User
 from core.pagination import ListResponse
 from core.request_scope import require_company_viewer
-from core.websocket import EmptyPayload
 
 
 async def op_flows_client_tools_pending(
-    payload: EmptyPayload,
+    payload: ClientToolPendingPayload,
     *,
     user: User,
     di: Di,
 ) -> ListResponse[ClientToolPendingItem]:
-    _ = payload, user
+    _ = user
     scope = await require_company_viewer(di.authz_service)
+    # Просмотр очереди из интерфейса не регистрирует исполнителя.
+    if payload.device_name is not None:
+        await di.client_tool_dispatch_service.presence.heartbeat(
+            company_id=scope.company_id,
+            user_id=scope.user_id,
+            device_name=payload.device_name,
+        )
     return await di.client_tool_dispatch_service.list_pending(
         company_id=scope.company_id,
         user_id=scope.user_id,
@@ -45,12 +56,29 @@ async def op_flows_client_tools_claim(
 ) -> ClientToolClaimResponse:
     _ = user
     scope = await require_company_viewer(di.authz_service)
-    return await di.client_tool_dispatch_service.claim(
+    response = await di.client_tool_dispatch_service.claim(
         company_id=scope.company_id,
         user_id=scope.user_id,
         task_id=payload.task_id,
         device_name=payload.device_name,
     )
+    if response.granted:
+        # Live-статус волны (I7): устройство подхватило исполнение — durable outbox-событие,
+        # браузер видит смену фазы в tail SubscribeToTask и перерисовывает баннер.
+        task, _sequence = await A2ATaskProjection.require_any_task_with_sequence(
+            company_id=scope.company_id,
+            task_id=payload.task_id,
+        )
+        _ = await di.a2a_task_projection_service.publish(
+            company_id=scope.company_id,
+            event=build_wave_phase_event(
+                task,
+                phase="executing",
+                device_name=payload.device_name,
+                event_identity=f"client_tools:{payload.task_id}:executing:{payload.device_name}",
+            ),
+        )
+    return response
 
 
 async def op_flows_client_tools_release(
@@ -83,3 +111,20 @@ async def op_flows_client_tools_refresh(
         task_id=payload.task_id,
         device_name=payload.device_name,
     )
+
+
+async def op_flows_client_tools_heartbeat(
+    payload: ClientToolHeartbeatPayload,
+    *,
+    user: User,
+    di: Di,
+) -> ClientToolHeartbeatResponse:
+    """Presence-heartbeat устройства: fail-fast парковки и observability читают live-список."""
+    _ = user
+    scope = await require_company_viewer(di.authz_service)
+    await di.client_tool_dispatch_service.presence.heartbeat(
+        company_id=scope.company_id,
+        user_id=scope.user_id,
+        device_name=payload.device_name,
+    )
+    return ClientToolHeartbeatResponse(ok=True)

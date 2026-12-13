@@ -1,6 +1,6 @@
 # Агентам: вход в репозиторий
 
-Канон — `.cursor/rules/`: конституция `main.mdc`, взаимодействие `architecture.mdc`, канон самих правил `rules.mdc`, домены — `<домен>.mdc`. Процедуры — `.cursor/skills/`: выравнивание кода под канон — `refactor-engineer`, backend — `backend-engineer`, UI — `frontend-engineer`, развитие worktracker — `worktracker-evolution`, прод и релизы — `devops-engineer`, десктоп Linnex Agent (сборка, релиз, подпись) — `desktop-engineer`, новый сервис — `new-service`, tools — `design-flow-tools`, UI-документация — `documentator`, Figma — `figma-mcp`, маркетинг Linnex в рунете — `marketer`.
+Канон — `.cursor/rules/`: конституция `main.mdc`, взаимодействие `architecture.mdc`, канон самих правил `rules.mdc`, домены — `<домен>.mdc`. Процедуры — `.cursor/skills/`: выравнивание кода под канон — `refactor-engineer`, backend — `backend-engineer`, UI — `frontend-engineer`, развитие worktracker — `worktracker-evolution`, прод и релизы — `devops-engineer`, десктоп Linnex Agent (сборка, релиз, подпись) — `desktop-engineer`, новый сервис — `new-service`, tools — `design-flow-tools`, UI-документация — `documentator`, маркетинг Linnex в рунете — `marketer`.
 
 ## Поиск по коду
 

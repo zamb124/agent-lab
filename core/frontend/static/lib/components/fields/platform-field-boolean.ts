@@ -7,6 +7,7 @@ export class PlatformFieldBoolean extends PlatformElement {
     static i18nNamespace = 'platform';
 
     static override properties: PropertyDeclarations = {
+        ariaLabel: { type: String, attribute: 'aria-label' },
         value: { type: Boolean },
         mode: { type: String },
         disabled: { type: Boolean },
@@ -67,6 +68,7 @@ export class PlatformFieldBoolean extends PlatformElement {
 
         return html`
             <platform-switch
+                .ariaLabel=${this.ariaLabel}
                 ?checked=${!!this.value}
                 ?disabled=${this.disabled}
                 @change=${this._onChange}

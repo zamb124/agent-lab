@@ -126,6 +126,18 @@ async def ensure_platform_assistant_flow(di: FlowsDi) -> FlowConfig:
     return await ensure_flow_bundle(di, "platform_assistant")
 
 
+async def prepare_lara_runtime(di: FlowsDi, company_id: str) -> FlowConfig:
+    """Полная конфигурация исполнения Lara после инициализации компании CRM."""
+    from apps.flows.src.services.platform_assistant_skills import seed_platform_assistant_skills
+
+    flow = await ensure_lara_flow(di)
+    _ = await seed_platform_assistant_skills(di.files_service, company_id)
+    await di.agent_memory_provisioner.ensure_flow_shape(
+        resources=flow.resources, branches=flow.branches, nodes=flow.nodes
+    )
+    return flow
+
+
 async def ensure_lara_flow(di: FlowsDi) -> FlowConfig:
     return await ensure_flow_bundle(di, "lara")
 

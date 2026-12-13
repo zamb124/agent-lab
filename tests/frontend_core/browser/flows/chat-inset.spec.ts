@@ -126,7 +126,8 @@ describe('flow chat inset', function () {
             return headerTitle()?.textContent === TITLE
                 && crumbs instanceof HTMLElement
                 && crumbs.getAttribute('current-label') === TITLE
-                && (bar?.querySelectorAll('platform-button').length ?? 0) >= 3;
+                && bar?.querySelectorAll('platform-button').length === 2
+                && bar.closest('flow-ui-workspace')?.shadowRoot?.querySelector('aside platform-button[data-action="reset-context"]') instanceof HTMLElement;
         }, 'chat bar ready', { timeout: 4000 });
         const title = headerTitle();
         const bar = topbar();
@@ -139,7 +140,9 @@ describe('flow chat inset', function () {
         if (!(refContent instanceof HTMLElement)) throw new Error('island content required');
         expect(getComputedStyle(bar).paddingLeft).to.equal(getComputedStyle(refContent).paddingLeft);
         const titleInset = Math.round(title.getBoundingClientRect().left - ref.getBoundingClientRect().left);
-        const barInset = Math.round(bar.getBoundingClientRect().left + parseFloat(getComputedStyle(bar).paddingLeft) - chat.getBoundingClientRect().left);
+        const pane = bar.closest('flow-ui-workspace')?.shadowRoot?.querySelector('section');
+        if (!(pane instanceof HTMLElement)) throw new Error('conversation pane required');
+        const barInset = Math.round(bar.getBoundingClientRect().left + parseFloat(getComputedStyle(bar).paddingLeft) - pane.getBoundingClientRect().left);
         expect(barInset).to.equal(titleInset);
 
         const box = stage.getBoundingClientRect();

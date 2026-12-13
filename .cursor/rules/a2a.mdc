@@ -3,6 +3,8 @@ description: "A2A 1.0 и доставка: JSON-RPC + SSE, Parts, Artifacts, Age
 globs:
   - "core/a2a/**"
   - "apps/flows/src/api/a2a.py"
+  - "apps/flows/src/services/flow_ingress_service.py"
+  - "apps/flows/src/tasks/flow_tasks.py"
   - "apps/flows/src/streaming/**"
   - "apps/flows/src/channels/**"
   - "apps/flows/src/a2a/**"
@@ -18,7 +20,7 @@ alwaysApply: false
 ## Инварианты
 
 1. Источник правды спеки — pin `tests/flows/a2a_conformance/fixtures/official/` (`a2a.proto`, `a2a.json`, `VERSION`, tag `v1.0.0`); при drift чинится платформа или pin осознанно поднимается (`scripts/generate/a2a_fixtures.py`).
-2. Методы — только PascalCase: `SendMessage`, `SendStreamingMessage`, `GetTask`, `ListTasks`, `CancelTask`, `SubscribeToTask`, `Create|Get|List|DeleteTaskPushNotificationConfig`, `GetExtendedAgentCard`; имена 0.3 — `-32601`. Header `A2A-Version: 1.0`, иное — `-32009`; ошибки — `core.a2a.errors.A2AErrorCode`.
+2. Методы — только PascalCase: `SendMessage`, `SendStreamingMessage`, `GetTask`, `ListTasks`, `CancelTask`, `SubscribeToTask`, `Create|Get|List|DeleteTaskPushNotificationConfig`, `GetExtendedAgentCard`; неизвестные методы — `-32601`. Header `A2A-Version: 1.0`, иное — `-32009`; ошибки — `core.a2a.errors.A2AErrorCode`.
 3. Part — oneof `text`/`raw`/`url`/`data` (+ `filename`, `mediaType`); SSE `result` — `StreamResponse` (`task`/`message`/`statusUpdate`/`artifactUpdate`) в camelCase ProtoJSON; enums `ROLE_*`, `TASK_STATE_*`. Внутри платформы — kebab `task_state` (`core.a2a.task_states`).
 4. Agent Card: `supportedInterfaces[]` (`JSONRPC`, `"1.0"`), capabilities `streaming=true`, `pushNotifications=true`, `extendedAgentCard=false`; `skills` обязательны (ветки flow); extensions платформы `branches`, `variables` их не заменяют.
 5. `SendMessageConfiguration.returnImmediately`: `false` — блокирует до terminal (`COMPLETED`/`FAILED`/`CANCELED`/`REJECTED`) или interrupted (`INPUT_REQUIRED`/`AUTH_REQUIRED`); `true` — сразу `Task` `TASK_STATE_SUBMITTED`, дальше `GetTask`/`SubscribeToTask`/push.
@@ -26,17 +28,30 @@ alwaysApply: false
 7. Текст задачи — производное (`extract_text_from_task_json`): `status.message` текущего хода, затем history `ROLE_AGENT` с конца, затем artifacts; пересборка Artifact из текста запрещена.
 8. Flow UI — обычные артефакты `state` и `ui` и `data` Part `ui-action` в `Message`, без extension и negotiation → `flow_ui.mdc`.
 
+### Вход и история
+
+- Каналы собирает `FlowIngressService.channel`. Пользовательский ход проходит через `A2AChannel.on_message_send` или `on_message_stream`. У событий платформы свой инициатор и уже привязанные файлы. `start_text` формирует `SendMessageRequest`, `submit_event` передаёт его тому же `_start_message`.
+- Только `process_flow_task` вызывает `BaseChannel.process_task`. Воркер получает обязательные `task_id` и `context_id` от канала и сохраняет их при исполнении. Воркер расписания с блокировкой сессии ставит сообщение с `returnImmediately`. Результат расписания фиксирует воркер исполнения. Идентификатор расписания задаёт планировщик отдельно от metadata сообщения.
+- Во всех хранилищах и на транспорте читается ProtoJSON 1.0. `historyLength` ограничивает только ответ. Ноль исключает историю, положительное число оставляет последние N сообщений. История в проекции сохраняется.
+- `ListTasks.statusTimestampAfter` сравнивается включительно с временем последнего статуса до подсчёта total и пагинации. Обновление артефакта или истории не меняет это время.
+- Штатный отказ по правам агента, ветки или общего чата возвращает `PermissionDeniedA2AError` с кодом платформы `-32050`. Код `-32008` принадлежит `ExtensionSupportRequiredError`. В RPC можно вернуть только подготовленное сообщение доменной ошибки.
+
+- `FlowDispatch.accept_turn` фиксирует Task, историю и поручение на исполнение в одной транзакции. Первый кадр и курсор берутся из неё же. Повтор той же пары `taskId` и `messageId` возвращает снимок без второго запуска. Изменение сообщения с тем же ID — ошибка. Пара разных задач может иметь общий `contextId`.
+
 ### Доставка
 
 1. LLM в flows вызывается только через `.stream()`; путь: TaskIQ worker → `LlmNodeRunner` → `Emitter` → Redis Pub/Sub `stream:{task_id}` → `EventSubscriber` → SSE.
-2. Pub/Sub — хвост доставки, не источник истины: A2A update публикуется после append в ledger и атомарного обновления task/artifact projection → `flows_runtime.mdc`; reconnect получает projected Task, затем tail по sequence. Проекция — `A2ATaskProjection`, pending-опубликование — `A2ATaskEvent` (`apps/flows/src/models/a2a_projection/`); чтения задач идут через методы `A2ATaskProjection`, включая `latest_task_for_context_by_updated_at_desc`.
-3. `Emitter` (`apps/flows/src/streaming/emitter.py`) публикует `StreamResponse` через `MessageToDict` с `json.dumps(..., ensure_ascii=False)`; к событию добавляются `task_id`, `context_id`, `trace_id`, `span_id`. Stable `artifact_id` выделяет `BaseEmitter` на поток (`response`, `reasoning`, `operator_reply`); UUID на чанк запрещён.
+2. Pub/Sub — хвост доставки, не источник истины: A2A update публикуется после append в ledger и атомарного обновления task/artifact projection → `flows_runtime.mdc`; reconnect получает projected Task, затем tail по sequence. Проекция — `A2ATaskProjection`, pending-опубликование — `A2ATaskEvent` (`apps/flows/src/models/a2a_projection/`); чтения задач идут через методы `A2ATaskProjection`, включая `tasks_for_owner_context_and_total_by_created_at_asc` для списка задач владельца в заданном контексте.
+3. `A2ATaskProjectionService.publish` сохраняет обновление от `Emitter` и публикует `StreamResponse`; к событию добавляются `task_id`, `context_id`, `trace_id`, `span_id`. Stable `artifact_id` выделяет `BaseEmitter` на поток (`response`, `reasoning`, `operator_reply`); UUID на чанк запрещён.
 4. Конец задачи — только `emit_complete`/`emit_interrupt`/`emit_error`/`emit_cancelled`; конец одного LLM-вызова — `TASK_STATE_WORKING` (сначала с `metadata.tool_calls`, затем текст + `metadata.usage`). `LlmNodeRunner` обновляет `tool_calls` только при непустом `metadata.tool_calls`.
-5. `EventSubscriber.is_final_event` закрывает подписку на terminal и interrupted state; interrupted не закрывает поток при `platform_oauth_continue` и `platform_handoff_continue` (без `body.kind` `handoff`/`operator_task`).
+5. `streaming.subscriber.is_final_event` закрывает подписку на terminal и interrupted state; OAuth с `platform_oauth_continue` оставляет поток открытым. Handoff и ожидание оператора завершают ход. Следующая реплика для дочернего агента получает новую Task.
 6. `SubscribeToTask` — snapshot `Task` + live подписка до terminal; HITL-чаты после паузы переподписываются сюда. `RedisClient.subscribe` — idle-таймаут 300 с (сбрасывается сообщением) + max 3600 с.
-7. `CancelTask` (`cancel:{task_id}`): воркер сохраняет state; частичный текст LLM пишется в `state.messages` с `metadata.interrupted=true`; `session_id` для `CancelTask`/`GetTask` резолвится по `task_id` или `context_id`.
+7. `CancelTask` (`cancel:{task_id}`): воркер сохраняет state; частичный текст LLM пишется в `state.messages` с `metadata.interrupted=true`; `GetTask`, `SubscribeToTask` и `CancelTask` принимают только ID задачи. Для истории диалога используется `ListTasks(contextId)`. Отмена читает точный `session_id` из проекции задачи и сверяет `task_id` с текущим ходом.
+   После `canceled` проекция A2A отклоняет новые события этой задачи. Отмена снимает ожидание ввода. При одиночной и пакетной записи журнал проверяет отмену под блокировкой строки исполнения. Следующий ход в той же сессии получает новый `task_id`.
 8. Граф в data Part: `node_start`/`node_complete`/`node_error` с `node_id`; `edge_executed` и `edge_error` с `edge_index` (порядок рёбер исполняемого flow), `from_node`, `to_node`.
 9. Flow UI публикует runtime: `emit_state(interface)` (snapshot `application/json`, далее `application/json-patch+json`, пустой diff не публикуется), `emit_ui_event` (артефакт `ui`), `flush_ui(interface)` после шага; tools только ставят события в очередь state; артефакты `state`/`ui` не закрываются `lastChunk`.
+
+10. `EventSubscriber.updates` открывает Redis до чтения журнала, пропускает повторы `platformSequence` и дочитывает журнал при пропуске номера или конце подписки. При парковке клиентских инструментов поток хода закрывается, `SubscribeToTask` ждёт продолжения. Ошибка в открытом SSE передаётся кадром JSON-RPC с исходным id.
 
 ### Файлы
 
@@ -62,11 +77,11 @@ alwaysApply: false
 
 ## Исключения
 
-- Исключение: `core.a2a.codec.message_from_json_dict` при чтении нормализует Message формы 0.3 из `workflow_events.state_delta` и Redis projection в ProtoJSON 1.0; запись — только 1.0. `[без гейта]`
 - Исключение: platform `statusUpdate.metadata.final` в теле push webhook — extension для подписчиков, не поле proto. `[без гейта]`
 
 ## Гейты
 
+- `scripts/gates/backend/strict_agent_architecture.py` проверяет место вызова `process_task` и повторные одинаковые await в flows.
 - `scripts/gates/backend/model_files.py` (`make lint`) — одна таблица проекции A2A на файл `apps/flows/src/models/a2a_projection/`.
 - `make check-a2a-fixtures` (в `make test`) — `VERSION` + sha256 pin на диске, без сети; `make check-a2a-fixtures-remote` — сверка с official, HTTP-ошибка = FAIL.
 - `tests/flows/a2a_conformance/` — conformance на реальном стеке (`make test-up`) без моков; builders — `tests/flows/_a2a_v1.py`.

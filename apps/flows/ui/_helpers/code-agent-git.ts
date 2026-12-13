@@ -9,7 +9,7 @@ const COMMIT_SHA_RE = /\/commits?\/([0-9a-fA-F]{40})(?=[/?#]|$)/;
  * @param {string} gitUrl
  * @returns {string}
  */
-export function commitShaFromGitUrl(gitUrl: any) {
+export function commitShaFromGitUrl(gitUrl: string) {
     if (typeof gitUrl !== 'string') {
         throw new Error('commitShaFromGitUrl: gitUrl string required');
     }

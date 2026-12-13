@@ -20,7 +20,6 @@ from tests.ui.desktop.assertions import assert_turn_completes
 from tests.ui.desktop.harness import DesktopBridge, open_companion, open_signed_in_chat
 from tests.ui.e2e_worker import ui_e2e_test_scope
 
-
 SKILL_LOAD: MockLLMQueuedResponse = {
     "type": "tool_call",
     "tool": "load_agent_skill",
@@ -173,8 +172,8 @@ async def test_desktop_local_tool_without_workspace_closes_turn(desktop: Desktop
     shell = await open_companion(page, desktop)
     await shell.locator("button.cta").click()
     await expect(shell.locator(".bar")).to_be_visible(timeout=60_000)
-    # Папка не выбрана: шапка показывает напоминание — это часть контракта.
-    await expect(shell.locator(".bar .path.muted")).to_be_visible(timeout=15_000)
+    # Папка не выбрана: под полем ввода доступен выбор папки — это часть контракта.
+    await expect(shell.get_by_role("button", name="Выбрать папку")).to_be_visible(timeout=15_000)
     chat = shell.locator("platform-flow-ui").first
     composer = chat.locator('textarea[data-canon="composer"]').first
     await expect(composer).to_be_visible(timeout=45_000)
@@ -330,3 +329,30 @@ async def test_desktop_reload_during_wave_keeps_state(desktop: DesktopBridge, un
     chat = shell.locator("platform-flow-ui").first
     await expect(chat).to_be_visible(timeout=45_000)
     await assert_turn_completes(desktop.page, chat, final_answer, timeout_seconds=90)
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(180)
+async def test_desktop_selects_previous_chat(desktop: DesktopBridge, unique_id: str) -> None:
+    """Новый чат отделён от старого. Выбор из каталога переживает перезапуск окна."""
+    question = f"Первый диалог {unique_id}"
+    answer = f"Ответ {unique_id}"
+    await _queue([{"type": "text", "content": answer}])
+    shell, chat, composer = await open_signed_in_chat(desktop)
+    await composer.fill(question)
+    await composer.press("Enter")
+    await assert_turn_completes(desktop.page, chat, answer, timeout_seconds=60)
+    panel = shell.locator("flow-ui-workspace")
+    first = panel.locator("button.session", has_text=question)
+    await expect(first).to_have_attribute("aria-current", "page", timeout=15_000)
+    await panel.locator('platform-button[data-action="reset-context"]').click()
+    await expect(chat.locator(".bubble.assistant")).to_have_count(0)
+    await expect(first).not_to_have_attribute("aria-current", "page")
+    await panel.get_by_role("searchbox").fill(unique_id)
+    await first.click()
+    await expect(chat.locator(".bubble.assistant", has_text=answer)).to_be_visible(timeout=15_000)
+    await expect(first).to_have_attribute("aria-current", "page")
+    _ = await desktop.page.reload(wait_until="domcontentloaded")
+    await expect(chat.locator(".bubble.assistant", has_text=answer)).to_be_visible(timeout=30_000)
+    await expect(first).to_have_attribute("aria-current", "page")

@@ -15,7 +15,7 @@ function asString(value: unknown) {
     return typeof value === 'string' ? value : value == null ? '' : String(value);
 }
 
-function withThemeParam(rawUrl: any, theme: any) {
+function withThemeParam(rawUrl: string, theme: string) {
     const value = theme === 'light' ? 'light' : 'dark';
     const url = new URL(rawUrl, window.location.href);
     url.searchParams.set('theme', value);
@@ -37,7 +37,6 @@ export class FlowsBrowserPreviewModal extends PlatformModal {
     declare sessionId: string;
     declare currentUrl: string;
     declare status: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
@@ -94,7 +93,7 @@ export class FlowsBrowserPreviewModal extends PlatformModal {
         `,
     ];
     private _themeSel: SelectController<'light' | 'dark'>;
-    private _onPreviewMessage: any;
+    private _onPreviewMessage: (event: MessageEvent) => void;
 
     constructor() {
         super();

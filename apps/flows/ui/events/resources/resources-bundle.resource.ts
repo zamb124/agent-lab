@@ -29,7 +29,7 @@ export const resourcesBundleResource = createResourceCollection({
         remove_error: 'flows:toast.resource_remove_error',
     },
     listQuery: (payload) => {
-        const query: any = { limit: 200, offset: 0 };
+        const query: Record<string, string | number> = { limit: 200, offset: 0 };
         if (payload && typeof payload === 'object' && typeof payload.resource_type === 'string') {
             query.resource_type = payload.resource_type;
         }

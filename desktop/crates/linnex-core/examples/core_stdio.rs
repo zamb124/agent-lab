@@ -67,12 +67,16 @@ enum Request {
         timeout_secs: u64,
     },
     Logout,
-    Workspace,
+    Workspace {
+        project_id: Option<String>,
+    },
     SetWorkspace {
+        project_id: Option<String>,
         path: PathBuf,
     },
     ListAgents,
     Wave {
+        project_id: Option<String>,
         flow_id: String,
         context_id: String,
         permission_mode: PermissionMode,
@@ -160,8 +164,12 @@ async fn handle(request: Request, stdin: &Stdin, tracker: &mut PumpTracker) -> C
             auth_store::clear()?;
             Ok(Value::Null)
         }
-        Request::Workspace => Ok(json!(prefs::workspace()?.map(|(info, _)| info))),
-        Request::SetWorkspace { path } => Ok(json!(prefs::set_workspace(&path)?)),
+        Request::Workspace { project_id } => Ok(json!(
+            prefs::workspace(project_id.as_deref())?.map(|(info, _)| info)
+        )),
+        Request::SetWorkspace { path, project_id } => {
+            Ok(json!(prefs::set_workspace(&path, project_id.as_deref())?))
+        }
         Request::ListAgents => {
             let agents = PlatformApi::new(PlatformConnection::stored()?)?
                 .list_flows()
@@ -169,6 +177,7 @@ async fn handle(request: Request, stdin: &Stdin, tracker: &mut PumpTracker) -> C
             Ok(json!(agents))
         }
         Request::Wave {
+            project_id,
             flow_id,
             context_id,
             permission_mode,
@@ -177,11 +186,11 @@ async fn handle(request: Request, stdin: &Stdin, tracker: &mut PumpTracker) -> C
             let session_id = format!("{flow_id}:{context_id}");
             let transfer =
                 FileTransferClient::new(PlatformConnection::stored()?, flow_id, session_id)?;
-            let workspace = prefs::workspace()?;
             let host = StdioHost {
                 mode: Cell::new(permission_mode),
                 stdin,
             };
+            let workspace = prefs::workspace(project_id.as_deref())?;
             let results = execute_wave(
                 &host,
                 workspace.as_ref().and_then(|(_, jail)| jail.as_ref()),
@@ -196,19 +205,11 @@ async fn handle(request: Request, stdin: &Stdin, tracker: &mut PumpTracker) -> C
             permission_mode,
         } => {
             let api = PlatformApi::new(PlatformConnection::stored()?)?;
-            let workspace = prefs::workspace()?;
             let host = StdioHost {
                 mode: Cell::new(permission_mode),
                 stdin,
             };
-            let dispatched = routing::dispatch_pending(
-                &api,
-                &host,
-                workspace.as_ref().and_then(|(_, jail)| jail.as_ref()),
-                &device_name,
-                tracker,
-            )
-            .await?;
+            let dispatched = routing::dispatch_pending(&api, &host, &device_name, tracker).await?;
             Ok(json!({ "dispatched": dispatched, "permission_mode": host.mode.get() }))
         }
     }

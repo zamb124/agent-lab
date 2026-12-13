@@ -14,9 +14,10 @@ activity уже completed → ``record_activity_completed`` возвращает
 from __future__ import annotations
 
 from apps.flows.di import Di
+from apps.flows.src.models.flow_dispatch import FlowRun
+from apps.flows.src.tasks.dispatch import enqueue_continuation
 from apps.flows.src.tasks.task_names import (
     TASK_FLOWS_REMOTE_TASK_FINISHED,
-    TASK_PROCESS_FLOW,
 )
 from core.a2a.submit import a2a_fetch_terminal_result, a2a_task_outcome
 from core.a2a.task_states import A2A_OPEN_TASK_STATES
@@ -24,7 +25,7 @@ from core.clients.a2a_client import A2AClient, A2AClientError
 from core.context import set_context
 from core.logging import get_logger
 from core.models.context_models import Context
-from core.tasks import enqueue, platform_task
+from core.tasks import platform_task
 from core.types import JsonObject, require_json_object
 
 logger = get_logger(__name__)
@@ -143,8 +144,7 @@ async def flows_remote_task_finished(
         )
         return {"resumed": False, "reason": "activity_already_completed"}
 
-    _ = await enqueue(
-        TASK_PROCESS_FLOW,
+    _ = await enqueue_continuation(FlowRun(
         flow_id=flow_id,
         session_id=session_id,
         user_id=user_id,
@@ -159,7 +159,7 @@ async def flows_remote_task_finished(
         context_data=context_data,
         trace_context=None,
         background_kind="a2a_remote_resume",
-    )
+    ))
     logger.info(
         "flows.remote_task_finished.resumed",
         a2a_task_id=a2a_task_id,

@@ -1,5 +1,5 @@
 /**
- * Компактный поиск для header/toolbar/sidebar модалок: dense pill, radius-full, glass-фон.
+ * Компактный поиск для header/toolbar/sidebar модалок: единая геометрия поля.
  */
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
@@ -11,11 +11,13 @@ export class PlatformModalSearchField extends PlatformElement {
     static override properties: PropertyDeclarations = {
         value: { type: String },
         placeholder: { type: String },
+        accessibleName: { type: String, attribute: 'accessible-name' },
         layout: { type: String, reflect: true },
     };
 
     declare value: string;
     declare placeholder: string;
+    declare accessibleName: string;
     declare layout: string;
 
     static override styles: CSSResultGroup = [
@@ -26,16 +28,6 @@ export class PlatformModalSearchField extends PlatformElement {
                 box-sizing: border-box;
                 font-size: var(--text-sm);
                 line-height: 1;
-                --field-pill-bg: var(--glass-tint-medium);
-                --field-pill-border: var(--glass-border-subtle);
-                --field-pill-compact-radius: var(--radius-full);
-                --field-pill-compact-padding-y: 4px;
-                --field-pill-compact-padding-x: 10px;
-                --field-pill-dense-padding-y: 2px;
-                --field-pill-dense-padding-x: 10px;
-                --field-pill-compact-input-size: var(--text-sm);
-                --field-pill-compact-input-weight: var(--font-normal);
-                --field-pill-compact-gap: 2px;
             }
 
             :host([layout='header']) {
@@ -75,10 +67,12 @@ export class PlatformModalSearchField extends PlatformElement {
         super();
         this.value = '';
         this.placeholder = '';
+        this.accessibleName = '';
         this.layout = 'header';
     }
 
     _onChange(e: CustomEvent<{ value?: unknown }>): void {
+        e.stopPropagation();
         const rawValue = e.detail?.value;
         if (typeof rawValue !== 'string') {
             throw new TypeError('platform-modal-search-field: change expects string detail.value');
@@ -91,13 +85,14 @@ export class PlatformModalSearchField extends PlatformElement {
             <platform-field
                 type="string"
                 mode="edit"
-                pill-density="dense"
+                pill-density="compact"
                 input-type="search"
                 .value=${this.value}
+                aria-label=${this.accessibleName || this.placeholder}
                 .placeholder=${this.placeholder}
                 @change=${this._onChange}
             >
-                <platform-icon slot="prefix" name="search" size="12"></platform-icon>
+                <platform-icon slot="prefix" name="search" size="16"></platform-icon>
                 <slot name="suffix" slot="suffix"></slot>
             </platform-field>
         `;

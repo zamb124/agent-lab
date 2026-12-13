@@ -15,7 +15,6 @@ from a2a.types import (
     StreamResponse,
     Task,
     TaskArtifactUpdateEvent,
-    TaskStatus,
     TaskStatusUpdateEvent,
 )
 from google.protobuf.json_format import MessageToDict, Parse, ParseDict
@@ -28,112 +27,16 @@ _STREAM_RESPONSE_WIRE_KEYS = ("task", "message", "statusUpdate", "artifactUpdate
 
 _PART_CONTENT_ONEOF = "content"
 
-# Wire-дискриминаторы A2A JSON Schema / 0.3 — не поля protobuf Message/Part.
-_WIRE_KIND_KEY = "kind"
-_MESSAGE_WIRE_KIND = "message"
-
-_ROLE_ALIASES: dict[str, str] = {
-    "user": "ROLE_USER",
-    "USER": "ROLE_USER",
-    "ROLE_USER": "ROLE_USER",
-    "agent": "ROLE_AGENT",
-    "AGENT": "ROLE_AGENT",
-    "assistant": "ROLE_AGENT",
-    "ROLE_AGENT": "ROLE_AGENT",
-    "system": "ROLE_UNSPECIFIED",
-    "SYSTEM": "ROLE_UNSPECIFIED",
-    "ROLE_UNSPECIFIED": "ROLE_UNSPECIFIED",
-}
-
-
 def message_to_json_dict(message: Message) -> JsonObject:
     """Сериализует protobuf `Message` в ProtoJSON dict (camelCase)."""
     raw = require_json_object(MessageToDict(message), "Message")
     return require_json_object(_restore_json_integers(raw), "Message")
 
 
-def _normalize_part_json(part: JsonObject) -> JsonObject:
-    """Убирает wire `kind` у Part и null-поля; оставляет ProtoJSON oneof content."""
-    normalized: JsonObject = {}
-    for key, value in part.items():
-        if key == _WIRE_KIND_KEY:
-            continue
-        if value is None:
-            continue
-        normalized[key] = value
-    return normalized
-
-
-def _normalize_message_role(raw_role: JsonValue) -> str:
-    if not isinstance(raw_role, str) or raw_role.strip() == "":
-        raise ValueError("Message.role required")
-    mapped = _ROLE_ALIASES.get(raw_role.strip())
-    if mapped is None:
-        raise ValueError(f"Unsupported Message.role: {raw_role!r}")
-    return mapped
-
-
-def normalize_message_json_for_proto(payload: Mapping[str, JsonValue]) -> JsonObject:
-    """Нормализует ProtoJSON / historical A2A JSON Message к форме для ParseDict.
-
-    Исторические ledger/Redis projection могут содержать 0.3-дискриминаторы
-    (`kind: message`, `parts[].kind`, `role: user`). Protobuf Message их не имеет.
-    """
-    normalized: JsonObject = {}
-    for key, value in payload.items():
-        if key == _WIRE_KIND_KEY:
-            if value is not None and value != _MESSAGE_WIRE_KIND:
-                raise ValueError(f"Unsupported Message.kind: {value!r}")
-            continue
-        if value is None:
-            continue
-        if key == "role":
-            normalized[key] = _normalize_message_role(value)
-            continue
-        if key == "parts":
-            if not isinstance(value, list):
-                raise ValueError("Message.parts must be a list")
-            parts: list[JsonValue] = []
-            for index, entry in enumerate(value):
-                if not isinstance(entry, dict):
-                    raise ValueError(f"Message.parts[{index}] must be an object")
-                part_obj = require_json_object(entry, f"Message.parts[{index}]")
-                parts.append(_normalize_part_json(part_obj))
-            normalized[key] = parts
-            continue
-        normalized[key] = value
-    return normalized
-
-
 def message_from_json_dict(payload: Mapping[str, JsonValue]) -> Message:
-    """Десериализует ProtoJSON (и historical 0.3-shaped) dict в protobuf `Message`."""
     message = Message()
-    _ = ParseDict(normalize_message_json_for_proto(payload), message)
+    _ = ParseDict(dict(payload), message)
     return message
-
-
-def normalize_artifact_json_for_proto(payload: Mapping[str, JsonValue]) -> JsonObject:
-    """Normalize an Artifact payload while retaining every standard field."""
-    normalized: JsonObject = {}
-    for key, value in payload.items():
-        if value is None:
-            continue
-        if key == "parts":
-            if not isinstance(value, list):
-                raise ValueError("Artifact.parts must be a list")
-            parts: list[JsonValue] = []
-            for index, entry in enumerate(value):
-                if not isinstance(entry, dict):
-                    raise ValueError(f"Artifact.parts[{index}] must be an object")
-                parts.append(
-                    _normalize_part_json(
-                        require_json_object(entry, f"Artifact.parts[{index}]")
-                    )
-                )
-            normalized[key] = parts
-            continue
-        normalized[key] = value
-    return normalized
 
 
 def artifact_to_json_dict(artifact: Artifact) -> JsonObject:
@@ -142,24 +45,8 @@ def artifact_to_json_dict(artifact: Artifact) -> JsonObject:
 
 def artifact_from_json_dict(payload: Mapping[str, JsonValue]) -> Artifact:
     artifact = Artifact()
-    _ = ParseDict(normalize_artifact_json_for_proto(payload), artifact)
+    _ = ParseDict(dict(payload), artifact)
     return artifact
-
-
-def task_status_to_json_dict(status: TaskStatus) -> JsonObject:
-    return require_json_object(MessageToDict(status), "TaskStatus")
-
-
-def task_status_from_json_dict(payload: Mapping[str, JsonValue]) -> TaskStatus:
-    normalized: JsonObject = dict(payload)
-    message_value = normalized.get("message")
-    if isinstance(message_value, dict):
-        normalized["message"] = normalize_message_json_for_proto(
-            require_json_object(message_value, "TaskStatus.message")
-        )
-    status = TaskStatus()
-    _ = ParseDict(normalized, status)
-    return status
 
 
 def task_to_json_dict(task: Task) -> JsonObject:
@@ -167,40 +54,8 @@ def task_to_json_dict(task: Task) -> JsonObject:
 
 
 def task_from_json_dict(payload: Mapping[str, JsonValue]) -> Task:
-    normalized: JsonObject = dict(payload)
-    status_value = normalized.get("status")
-    if isinstance(status_value, dict):
-        normalized["status"] = task_status_to_json_dict(
-            task_status_from_json_dict(
-                require_json_object(status_value, "Task.status")
-            )
-        )
-    artifacts_value = normalized.get("artifacts")
-    if isinstance(artifacts_value, list):
-        normalized_artifacts: list[JsonValue] = []
-        for index, artifact_value in enumerate(artifacts_value):
-            if not isinstance(artifact_value, dict):
-                raise ValueError(f"Task.artifacts[{index}] must be an object")
-            normalized_artifacts.append(
-                normalize_artifact_json_for_proto(
-                    require_json_object(artifact_value, f"Task.artifacts[{index}]")
-                )
-            )
-        normalized["artifacts"] = normalized_artifacts
-    history_value = normalized.get("history")
-    if isinstance(history_value, list):
-        normalized_history: list[JsonValue] = []
-        for index, message_value in enumerate(history_value):
-            if not isinstance(message_value, dict):
-                raise ValueError(f"Task.history[{index}] must be an object")
-            normalized_history.append(
-                normalize_message_json_for_proto(
-                    require_json_object(message_value, f"Task.history[{index}]")
-                )
-            )
-        normalized["history"] = normalized_history
     task = Task()
-    _ = ParseDict(normalized, task)
+    _ = ParseDict(dict(payload), task)
     return task
 
 
@@ -211,14 +66,8 @@ def artifact_update_to_json_dict(event: TaskArtifactUpdateEvent) -> JsonObject:
 def artifact_update_from_json_dict(
     payload: Mapping[str, JsonValue],
 ) -> TaskArtifactUpdateEvent:
-    normalized: JsonObject = dict(payload)
-    artifact_value = normalized.get("artifact")
-    if isinstance(artifact_value, dict):
-        normalized["artifact"] = normalize_artifact_json_for_proto(
-            require_json_object(artifact_value, "TaskArtifactUpdateEvent.artifact")
-        )
     event = TaskArtifactUpdateEvent()
-    _ = ParseDict(normalized, event)
+    _ = ParseDict(dict(payload), event)
     return event
 
 
@@ -229,16 +78,8 @@ def status_update_to_json_dict(event: TaskStatusUpdateEvent) -> JsonObject:
 def status_update_from_json_dict(
     payload: Mapping[str, JsonValue],
 ) -> TaskStatusUpdateEvent:
-    normalized: JsonObject = dict(payload)
-    status_value = normalized.get("status")
-    if isinstance(status_value, dict):
-        normalized["status"] = task_status_to_json_dict(
-            task_status_from_json_dict(
-                require_json_object(status_value, "TaskStatusUpdateEvent.status")
-            )
-        )
     event = TaskStatusUpdateEvent()
-    _ = ParseDict(normalized, event)
+    _ = ParseDict(dict(payload), event)
     return event
 
 
@@ -404,6 +245,9 @@ def rpc_result_to_json_dict(message: ProtoMessage) -> JsonObject:
         repeated = "tasks" if isinstance(message, ListTasksResponse) else "configs"
         _ = payload.setdefault(repeated, [])
         _ = payload.setdefault("nextPageToken", "")
+        if isinstance(message, ListTasksResponse):
+            _ = payload.setdefault("pageSize", message.page_size)
+            _ = payload.setdefault("totalSize", message.total_size)
     return payload
 
 
@@ -414,8 +258,6 @@ __all__ = [
     "artifact_update_to_json_dict",
     "message_to_json_dict",
     "message_from_json_dict",
-    "normalize_message_json_for_proto",
-    "normalize_artifact_json_for_proto",
     "struct_from_mapping",
     "mapping_from_struct",
     "value_from_json",
@@ -437,7 +279,5 @@ __all__ = [
     "stream_response_from_json_dict",
     "stream_response_to_json_dict",
     "task_from_json_dict",
-    "task_status_from_json_dict",
-    "task_status_to_json_dict",
     "task_to_json_dict",
 ]

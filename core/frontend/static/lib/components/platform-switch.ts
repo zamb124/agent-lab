@@ -7,6 +7,7 @@ export class PlatformSwitch extends PlatformElement {
         checked: { type: Boolean, reflect: true },
         disabled: { type: Boolean, reflect: true },
         label: { type: String },
+        ariaLabel: { type: String, attribute: 'aria-label' },
         size: { type: String, reflect: true },
     };
 
@@ -31,7 +32,7 @@ export class PlatformSwitch extends PlatformElement {
                 border: none;
                 border-radius: var(--radius-full);
                 padding: 0;
-                background: var(--glass-tint-strong);
+                background: var(--control-border);
                 cursor: pointer;
                 transition: background var(--motion-duration-micro) ease;
                 flex-shrink: 0;
@@ -45,16 +46,17 @@ export class PlatformSwitch extends PlatformElement {
                 width: 20px;
                 height: 20px;
                 border-radius: 50%;
-                background: #fff;
-                box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+                background: var(--switch-thumb);
+                box-shadow: var(--glass-shadow-subtle);
                 transition: transform var(--motion-duration-micro) ease;
             }
 
             :host([checked]) .switch {
-                background: var(--accent-gradient);
+                background: var(--accent);
             }
 
             :host([checked]) .switch::after {
+                background: var(--text-on-accent);
                 transform: translateX(18px);
             }
 
@@ -140,6 +142,7 @@ export class PlatformSwitch extends PlatformElement {
                 type="button"
                 class="switch"
                 role="switch"
+                aria-label=${this.ariaLabel ? this.ariaLabel : this.label}
                 aria-checked=${this.checked ? 'true' : 'false'}
                 ?disabled=${this.disabled}
                 @click=${this._toggle}

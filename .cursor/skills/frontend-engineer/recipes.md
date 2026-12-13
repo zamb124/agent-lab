@@ -123,7 +123,7 @@ export const tracingSpansList = createCursorList({
 ## 5. Typeahead (`createFacets`)
 
 1. Фабрика: `facets: { companies: 'companies', users: 'users' }`, `debounceMs: 200`, `minQueryLength: 2`; URL — `${baseUrl}/${facets[key]}`, транспорт HTTP.
-2. Компонент: `private readonly _facets = this.useFacets('frontend/tracing_facets')`; ввод — `<platform-field type="string" input-type="search" @change=${(event: PlatformFieldChangeEvent<string>) => this._facets.search('companies', event.detail.value)}>`; результат — `this._facets.items('companies')`, загрузка — `this._facets.loading('companies')`.
+2. Компонент: `private readonly _facets = this.useFacets('frontend/tracing_facets')`; ввод — `<platform-field mode="edit" type="string" input-type="search" @change=${(event: PlatformFieldChangeEvent<string>) => this._facets.search('companies', event.detail.value)}>`; результат — `this._facets.items('companies')`, загрузка — `this._facets.loading('companies')`.
 
 ## 6. Форма (`createForm`)
 
@@ -137,7 +137,22 @@ export const widgetCreateForm = createForm<WidgetCreateDraft>({
 ```
 
 1. Регистрация — рядом с коллекцией в `static factories` и в `PlatformFactoryRegistry`.
-2. Модалка: `private readonly _form = this.useForm('<svc>/widget_create_form')`; `openForm(initial)` в `connectedCallback`; поле — `<platform-field .value=${this._form.draft.name} @change=${(event: PlatformFieldChangeEvent<string>) => this._form.setField('name', event.detail.value)}>`; ошибки — `this._form.errors`; отправка — `this._form.submit()`; дизейбл — `this._form.submitting`.
+2. Модалка: `private readonly _form = this.useForm('<svc>/widget_create_form')`; `openForm(initial)` в `connectedCallback`; поле — `<platform-field mode="edit" .value=${this._form.draft.name} @change=${(event: PlatformFieldChangeEvent<string>) => this._form.setField('name', event.detail.value)}>`; ошибки — `this._form.errors`; отправка — `this._form.submit()`; дизейбл — `this._form.submitting`.
+
+### Единые поля и действия
+
+```ts
+html`
+    <platform-field type="enum" mode="edit" .label=${this.t('status')}
+        .config=${{ values: this._statuses }} .value=${this._form.draft.status}
+        @change=${(e: PlatformFieldChangeEvent<string>) => this._form.setField('status', e.detail.value)}
+    ></platform-field>
+    <platform-button variant="primary" ?loading=${this._form.submitting}
+        @click=${() => this._form.submit()}>${this.t('save')}</platform-button>
+`
+```
+
+Для пароля выбери `type="string" input-type="password"`. Для фильтра панели используй `platform-modal-search-field layout="fill"` с `@change`. Плотность всей строки одинакова, у поля это `pill-density`, у кнопки `density`. Смотри `tests/frontend_core/browser/components/control-matrix.spec.ts`. При недостающем варианте сначала меняй общий компонент и его проверку.
 
 ## 7. UI-only slice (`createSlice`)
 

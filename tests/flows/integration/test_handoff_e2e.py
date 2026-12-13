@@ -11,6 +11,7 @@ import pytest
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.state.interrupt import HandoffInterrupt, InterruptKind
 from core.clients.llm import setup_mock_responses
+from core.context import require_context
 from core.types import JsonObject
 from tests.flows.durable_runtime_harness import run_flow, workflow_state
 
@@ -20,7 +21,10 @@ pytestmark = [pytest.mark.timeout(120, func_only=True)]
 async def _run(di, flow_id, unique_id, content, mock_responses, **extra):
     """Создаёт state, настраивает MockLLM, получает flow из flow_factory и запускает."""
     setup_mock_responses(response_queue=mock_responses)
-    state = workflow_state(flow_id=flow_id, unique_id=unique_id, content=content, **extra)
+    state = workflow_state(
+        flow_id=flow_id, unique_id=unique_id, content=content,
+        user_id=require_context().user.user_id, **extra,
+    )
     flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
     return await run_flow(di=di, flow=flow, state=state)
 
@@ -748,7 +752,7 @@ class TestHandoffMultiCycleInProcess:
         parent_fid = f"ht-l6p-{unique_id}"
         child_fid = f"ht-l6c-{unique_id}"
         run_id = f"ctx-l6-{unique_id}"
-        orchestrator = di.handoff_orchestrator_service
+        orchestrator = di.node_constructor.handoff_orchestrator_service
 
         await _save_flow(di, {
             "flow_id": parent_fid, "name": "Parent", "entry": "main",

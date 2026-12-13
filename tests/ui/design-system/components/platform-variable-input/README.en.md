@@ -20,7 +20,6 @@ The component provides the shared platform interface for variable input. The imp
 ## Public contract
 
 - Public reactive properties: `value`, `label`, `placeholder`, `previewValues`, `statePreview`, `variableCatalog`, `statePaths`, `syntax`.
-- Internal render state: `_focused`.
 - DOM events emitted by the implementation: `change`.
 - Significant rendered elements: `platform-field-shell`.
 
@@ -56,6 +55,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-variable-input/contract.spec.js
+npm run test:ui-components -- --files tests/ui/design-system/components/platform-variable-input/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-variable-input/playwright.spec.py -v
 ```

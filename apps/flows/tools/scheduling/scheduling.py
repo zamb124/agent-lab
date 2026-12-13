@@ -2,7 +2,7 @@
 Tools для управления scheduled tasks.
 
 Позволяют агентам создавать и управлять отложенными задачами.
-Тонкие обёртки над FlowScheduleClient.
+Работают через ScheduleService.
 """
 
 from datetime import datetime
@@ -11,15 +11,10 @@ from typing import ClassVar, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.flows.src.models.scheduled_task import ContentType, ScheduledTaskInfo
-from apps.flows.src.services.flow_schedule_client import FlowScheduleClient
+from apps.flows.src.services.schedule_service import ScheduleService
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.decorator import tool
-from apps.flows.tools.scheduling.scheduling_ids import extract_ids_from_state
 from core.types import JsonObject, require_json_object
-
-
-def _extract_ids_from_state(state: ExecutionState) -> tuple[str, str, str]:
-    return extract_ids_from_state(state)
 
 
 def _task_json(task: ScheduledTaskInfo) -> JsonObject:
@@ -106,16 +101,14 @@ async def schedule_cron_task(
     description: str | None = None,
     *,
     state: ExecutionState,
-    schedule_client: FlowScheduleClient,
+    schedule_service: ScheduleService,
 ) -> JsonObject:
-    client = schedule_client
     ct = ContentType(content_type)
-    flow_id, session_id, user_id = _extract_ids_from_state(state)
 
-    task = await client.schedule_cron_task(
-        flow_id=flow_id,
-        session_id=session_id,
-        user_id=user_id,
+    task = await schedule_service.schedule_cron_task(
+        flow_id=state.session_flow_id,
+        session_id=state.session_id,
+        user_id=state.user_id,
         cron=cron,
         content_type=ct,
         content=content,
@@ -144,16 +137,14 @@ async def schedule_interval_task(
     description: str | None = None,
     *,
     state: ExecutionState,
-    schedule_client: FlowScheduleClient,
+    schedule_service: ScheduleService,
 ) -> JsonObject:
-    client = schedule_client
     ct = ContentType(content_type)
-    flow_id, session_id, user_id = _extract_ids_from_state(state)
 
-    task = await client.schedule_interval_task(
-        flow_id=flow_id,
-        session_id=session_id,
-        user_id=user_id,
+    task = await schedule_service.schedule_interval_task(
+        flow_id=state.session_flow_id,
+        session_id=state.session_id,
+        user_id=state.user_id,
         interval_minutes=interval_minutes,
         content_type=ct,
         content=content,
@@ -182,17 +173,15 @@ async def schedule_one_time_task(
     description: str | None = None,
     *,
     state: ExecutionState,
-    schedule_client: FlowScheduleClient,
+    schedule_service: ScheduleService,
 ) -> JsonObject:
-    client = schedule_client
     ct = ContentType(content_type)
     run_at_dt = datetime.fromisoformat(run_at)
-    flow_id, session_id, user_id = _extract_ids_from_state(state)
 
-    task = await client.schedule_one_time_task(
-        flow_id=flow_id,
-        session_id=session_id,
-        user_id=user_id,
+    task = await schedule_service.schedule_one_time_task(
+        flow_id=state.session_flow_id,
+        session_id=state.session_id,
+        user_id=state.user_id,
         run_at=run_at_dt,
         content_type=ct,
         content=content,
@@ -215,11 +204,9 @@ async def schedule_one_time_task(
 async def list_scheduled_tasks(
     *,
     state: ExecutionState,
-    schedule_client: FlowScheduleClient,
+    schedule_service: ScheduleService,
 ) -> JsonObject:
-    client = schedule_client
-    _, session_id, _ = _extract_ids_from_state(state)
-    tasks = await client.list_tasks(session_id=session_id)
+    tasks = await schedule_service.list_tasks(session_id=state.session_id)
     return {
         "items": [_task_json(task) for task in tasks],
     }
@@ -237,10 +224,9 @@ async def cancel_scheduled_task(
     schedule_task_id: str,
     *,
     state: ExecutionState,
-    schedule_client: FlowScheduleClient,
+    schedule_service: ScheduleService,
 ) -> JsonObject:
-    client = schedule_client
-    success = await client.cancel_task(schedule_task_id)
+    success = await schedule_service.cancel_task(schedule_task_id)
     if not success:
         raise ValueError(
             f"Failed to cancel task {schedule_task_id}. "

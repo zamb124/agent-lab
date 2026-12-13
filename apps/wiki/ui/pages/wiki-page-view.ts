@@ -13,6 +13,8 @@
  * состояние и выбранная вкладка запоминаются, как ширина дерева.
  */
 
+import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { toolbarAction } from '../styles/wiki-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
@@ -258,19 +260,7 @@ export class WikiPageView extends PlatformPage {
                 line-height: 1.35;
             }
 
-            .ghost-btn {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                padding: 3px var(--space-2);
-                border: none;
-                border-radius: var(--radius-sm);
-                background: transparent;
-                color: var(--text-tertiary);
-                font-family: inherit;
-                font-size: var(--text-xs);
-                cursor: pointer;
-            }
+            .ghost-btn { ${toolbarAction} }
 
             .ghost-btn:hover {
                 background: var(--wiki-surface-muted);
@@ -1003,7 +993,7 @@ export class WikiPageView extends PlatformPage {
     // --- markdown ---
 
     private _openMarkdownPicker() {
-        const input = this.renderRoot.querySelector('[data-wiki-markdown-input]');
+        const input = this.renderRoot.querySelector('[data-role="wiki-markdown-input"]');
         if (!(input instanceof HTMLInputElement)) {
             throw new Error('wiki-page-view: markdown file input missing');
         }
@@ -1179,13 +1169,11 @@ export class WikiPageView extends PlatformPage {
                             @markdown-file-drop=${(event: CustomEvent<{ file?: File }>) => this._onMarkdownFileDrop(event)}
                             @file-pick-requested=${(event: CustomEvent<{ kind?: string }>) => this._onEditorFilePickRequested(event)}
                         ></platform-rich-editor>
-                        <input
-                            type="file"
-                            hidden
-                            data-wiki-markdown-input
-                            accept=".md,.markdown,text/markdown"
-                            @change=${(event: Event) => this._onMarkdownFileSelected(event)}
-                        />
+                        ${renderFileInput({
+                            accept: '.md,.markdown,text/markdown',
+                            dataRole: 'wiki-markdown-input',
+                            onChange: this._onMarkdownFileSelected,
+                        })}
                     </div>
                 </div>
                 ${this._panelOpen

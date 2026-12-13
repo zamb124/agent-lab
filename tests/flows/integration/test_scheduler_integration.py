@@ -1,30 +1,23 @@
-"""
-Интеграционные тесты Scheduler.
+"""Интеграционные тесты расписаний с Redis, PostgreSQL и воркерами TaskIQ."""
 
-Проверяют что:
-1. Scheduled tasks создаются и сохраняются в Redis + PostgreSQL
-2. Scheduler корректно отправляет tasks worker-у в нужное время
-3. Все 5 scheduling tools работают корректно
-4. Агент secretary использует scheduling tools
-
-ВАЖНО: Используется реальный Redis и PostgreSQL.
-Фикстуры taskiq_worker и taskiq_scheduler запускают процессы.
-Только LLM мокается.
-
-Маркер real_taskiq отключает sync_tools fixture.
-"""
-
+import asyncio
 import datetime
 
 import pytest
+from a2a.types.a2a_pb2 import TASK_STATE_COMPLETED
 
 from apps.flows.src.models import FlowConfig
+from apps.flows.src.models.a2a_projection import A2ATaskProjection
 from apps.flows.src.models.scheduled_task_payload import FlowScheduledTaskPayload
 from apps.flows.src.services.schedule_service import ScheduleService
+from apps.flows.src.tasks.task_names import TASK_EXECUTE_SCHEDULED
+from core.a2a import extract_text_from_task_json, task_to_json_dict
 from core.clients.scheduler_client import SchedulerClient
 from core.clients.service_client import ServiceClient
-from core.models.identity_models import User
 from core.scheduler.models import PlatformScheduledTask
+from core.tasks import enqueue
+from tests.fixtures.taskiq_timeouts import TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS
+from tests.flows.conftest import persist_owned_flow
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_taskiq]
 
@@ -185,7 +178,7 @@ class TestSchedulingTools:
     """Тесты scheduling tools через di.tool_registry."""
 
     @pytest.fixture
-    def make_state(self):
+    def make_state(self, system_user_id):
         """Фабрика для создания ExecutionState."""
         from apps.flows.src.state import ExecutionState
 
@@ -196,9 +189,8 @@ class TestSchedulingTools:
             return ExecutionState(
                 task_id=f"test-task-{unique_id}",
                 context_id=context_id,
-                flow_id=flow_id,
                 session_id=session_id,
-                user_id=f"test-user-{unique_id}",
+                user_id=system_user_id,
             )
 
         return _make
@@ -259,9 +251,7 @@ class TestSchedulingTools:
     @pytest.mark.asyncio
     async def test_list_scheduled_tasks_tool(self, app, di, unique_id, make_state):
         """Tool list_scheduled_tasks показывает задачи."""
-        schedule_tool = await di.tool_registry.create_tool(
-            {"tool_id": "schedule_one_time_task"}
-        )
+        schedule_tool = await di.tool_registry.create_tool({"tool_id": "schedule_one_time_task"})
         list_tool = await di.tool_registry.create_tool({"tool_id": "list_scheduled_tasks"})
         state = make_state(unique_id, "list")
         run_at = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=3)).isoformat()
@@ -279,12 +269,8 @@ class TestSchedulingTools:
     @pytest.mark.asyncio
     async def test_cancel_scheduled_task_tool(self, app, di, unique_id, make_state):
         """Tool cancel_scheduled_task отменяет задачу."""
-        schedule_tool = await di.tool_registry.create_tool(
-            {"tool_id": "schedule_one_time_task"}
-        )
-        cancel_tool = await di.tool_registry.create_tool(
-            {"tool_id": "cancel_scheduled_task"}
-        )
+        schedule_tool = await di.tool_registry.create_tool({"tool_id": "schedule_one_time_task"})
+        cancel_tool = await di.tool_registry.create_tool({"tool_id": "cancel_scheduled_task"})
         state = make_state(unique_id, "cancel")
         run_at = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=4)).isoformat()
         await schedule_tool.run(
@@ -326,12 +312,11 @@ class TestScheduledTaskExecution:
     """Тесты выполнения scheduled tasks через worker."""
 
     @pytest.mark.asyncio
-    async def test_one_time_task_executes_at_scheduled_time(
-        self, app, di, unique_id, mock_llm_redis
+    async def test_one_time_task_executes_through_a2a(
+        self, app, di, unique_id, schedule_service, system_user_id
     ):
-        """Одноразовая задача выполняется когда время пришло."""
+        """Воркер расписания отправляет сообщение, завершение фиксирует воркер flow."""
         from apps.flows.src.models.scheduled_task import ContentType
-        from apps.flows.src.tasks.scheduled_tasks import execute_scheduled_task
         from core.scheduler.models import ScheduledTaskStatus
 
         flow_id = f"scheduler_test_agent_{unique_id}"
@@ -347,27 +332,21 @@ class TestScheduledTaskExecution:
             },
             edges=[{"from_node": "main", "to_node": None}],
         )
-        await FlowConfig.create_version(flow_config)
+        await persist_owned_flow(di, flow_config)
         service = schedule_service
-        session_id = f"{flow_id}:{unique_id}"
-        user_id = f"test-user-{unique_id}"
-        await User.set(
-            User(
-                user_id=user_id,
-                name="Scheduler Test User",
-                companies={"system": ["member"]},
-                active_company_id="system",
-            )
-        )
+        context_id = f"scheduled:{unique_id}"
+        session_id = f"{flow_id}:{context_id}"
+        user_id = system_user_id
         task = await service.schedule_one_time_task(
             flow_id=flow_id,
             session_id=session_id,
             user_id=user_id,
-            run_at=datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=1),
+            run_at=datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=1),
             content_type=ContentType.MESSAGE,
             content="Scheduled message test",
         )
-        result = await execute_scheduled_task(
+        handle = await enqueue(
+            TASK_EXECUTE_SCHEDULED,
             schedule_task_id=task.schedule_task_id,
             flow_id=flow_id,
             session_id=session_id,
@@ -375,19 +354,43 @@ class TestScheduledTaskExecution:
             content_type=ContentType.MESSAGE.value,
             content="Scheduled message test",
             company_id="system",
-            di=di,
+            background_kind="background",
         )
-        assert result["task_state"] == "completed"
-        assert "Scheduled message test" in result["response"]
-        updated_task = await PlatformScheduledTask.get(task.schedule_task_id)
-        assert updated_task is not None
-        assert updated_task.status == ScheduledTaskStatus.EXECUTED
+        delivery = await handle.wait_result(timeout=TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS)
+        assert not delivery.is_err, delivery.error
+        result = delivery.return_value
+        assert result["status"]["state"] == "TASK_STATE_SUBMITTED"
+        assert result["contextId"] == context_id
+        async with asyncio.timeout(TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS):
+            while True:
+                updated = await PlatformScheduledTask.by_schedule_task_id(
+                    company_id="system",
+                    schedule_task_id=task.schedule_task_id,
+                )
+                assert updated is not None
+                if updated.status in (ScheduledTaskStatus.EXECUTED, ScheduledTaskStatus.FAILED):
+                    break
+                await asyncio.sleep(0.1)
+        assert updated.status == ScheduledTaskStatus.EXECUTED, updated.error_message
+        completed = await A2ATaskProjection.any_task_for_owner(
+            company_id="system",
+            owner_user_id=user_id,
+            task_id=result["id"],
+        )
+        assert completed is not None
+        assert completed.context_id == context_id
+        assert completed.status.state == TASK_STATE_COMPLETED
+        assert (
+            extract_text_from_task_json(task_to_json_dict(completed))
+            == "Received: Scheduled message test"
+        )
 
     @pytest.mark.asyncio
-    async def test_tool_call_task_executes_tool(self, app, di, unique_id):
+    async def test_tool_call_task_executes_tool(
+        self, app, di, unique_id, schedule_service, system_user_id
+    ):
         """Tool call задача вызывает указанный tool."""
         from apps.flows.src.models.scheduled_task import ContentType
-        from apps.flows.src.tasks.scheduled_tasks import execute_scheduled_task
 
         flow_id = f"test_agent_{unique_id}"
         flow_config = FlowConfig(
@@ -402,28 +405,21 @@ class TestScheduledTaskExecution:
             },
             edges=[{"from_node": "main", "to_node": None}],
         )
-        await FlowConfig.create_version(flow_config)
+        await persist_owned_flow(di, flow_config)
         service = schedule_service
         session_id = f"{flow_id}:{unique_id}"
-        user_id = f"test-user-{unique_id}"
-        await User.set(
-            User(
-                user_id=user_id,
-                name="Scheduler Tool User",
-                companies={"system": ["member"]},
-                active_company_id="system",
-            )
-        )
+        user_id = system_user_id
         task = await service.schedule_one_time_task(
             flow_id=flow_id,
             session_id=session_id,
             user_id=user_id,
-            run_at=datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=1),
+            run_at=datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=1),
             content_type=ContentType.TOOL_CALL,
             content="calculator",
             tool_args={"expression": "10+5"},
         )
-        result = await execute_scheduled_task(
+        handle = await enqueue(
+            TASK_EXECUTE_SCHEDULED,
             schedule_task_id=task.schedule_task_id,
             flow_id=flow_id,
             session_id=session_id,
@@ -432,7 +428,10 @@ class TestScheduledTaskExecution:
             content="calculator",
             tool_args={"expression": "10+5"},
             company_id="system",
-            di=di,
+            background_kind="background",
         )
+        delivery = await handle.wait_result(timeout=TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS)
+        assert not delivery.is_err, delivery.error
+        result = delivery.return_value
         assert result["tool"] == "calculator"
         assert "15" in str(result["result"])

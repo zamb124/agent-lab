@@ -1,3 +1,4 @@
+import { mockApiFetch } from '../helpers/fake-fetch.js';
 /**
  * Вход: скелет и выключенные кнопки на общей непрозрачности,
  * демо без пароля, отказ провайдера и пустое имя провайдера.
@@ -124,11 +125,7 @@ describe('auth modal disabled opacity', function () {
         setDefaultI18nNamespace('auth');
         bootstrapTestBus();
         seedAuthCopy();
-        const realFetch = window.fetch.bind(window);
-        window.fetch = () => new Promise<Response>(() => {});
-        restoreFetch = () => {
-            window.fetch = realFetch;
-        };
+        restoreFetch = mockApiFetch(() => new Promise(() => {}));
         await ensureTokensLoaded();
         await setViewport({ width: 1100, height: 1200 });
         document.body.style.margin = '0';

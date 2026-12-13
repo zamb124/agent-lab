@@ -337,33 +337,6 @@ export class CRMEntityTypePresetPickerModal extends PlatformModal {
                 gap: var(--space-2);
                 width: 100%;
             }
-            .btn {
-                padding: var(--space-2) var(--space-4);
-                border-radius: var(--radius-md);
-                font-size: var(--text-sm);
-                font-weight: 500;
-                cursor: pointer;
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--glass-solid-subtle);
-                color: var(--text-secondary);
-            }
-            .btn:hover {
-                background: var(--crm-surface-muted);
-                color: var(--text-primary);
-            }
-            .btn-primary {
-                border-color: var(--accent);
-                background: var(--accent);
-                color: white;
-            }
-            .btn-primary:hover:not(:disabled) {
-                filter: brightness(1.05);
-                color: white;
-            }
-            .btn-primary:disabled {
-                opacity: 0.5;
-                cursor: not-allowed;
-            }
         `,
     ];
 
@@ -712,7 +685,7 @@ export class CRMEntityTypePresetPickerModal extends PlatformModal {
         const hasSelection = typeof this._selectedKey === 'string' && this._selectedKey.length > 0;
         return html`
             <div class="footer-actions">
-                <button type="button" class="btn" @click=${() => this.close()}>
+                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
                     ${this.t('entity_type_preset_picker_modal.cancel')}
                 </button>
                 <button type="button" class="btn btn-primary" ?disabled=${!hasSelection} @click=${() => this._done()}>

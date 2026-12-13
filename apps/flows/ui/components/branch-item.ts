@@ -14,7 +14,6 @@ export class BranchItem extends PlatformElement {
     }
     declare branch: Record<string, unknown> | null;
     declare flowId: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -57,14 +56,13 @@ export class BranchItem extends PlatformElement {
 
             .branch-actions {
                 display: flex;
-                gap: 2px;
-                opacity: 0;
-                transition: opacity var(--motion-duration-micro);
+                gap: var(--space-1);
                 align-items: center;
             }
 
-            .branch-item:hover .branch-actions {
-                opacity: 1;
+            .branch-name { overflow-wrap: anywhere; }
+            @media (hover: none) {
+                .branch-item { flex-direction: column; }
             }
         `,
     ];
@@ -75,7 +73,7 @@ export class BranchItem extends PlatformElement {
         this.flowId = '';
     }
 
-    _emitAction(action: any, e: Event) {
+    _emitAction(action: string, e: Event) {
         e?.stopPropagation();
         const branch = this.branch;
         if (branch === null) {
@@ -98,7 +96,7 @@ export class BranchItem extends PlatformElement {
         return html`
             <div class="branch-item">
                 <div class="branch-info">
-                    <div class="branch-name">${this.branch.name || this.branch.id}</div>
+                    <div class="branch-name">${this.branch.name}</div>
                     ${this.branch.description ? html`
                         <div class="branch-description">${this.branch.description}</div>
                     ` : ''}

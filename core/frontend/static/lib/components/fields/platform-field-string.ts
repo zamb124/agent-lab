@@ -1,6 +1,7 @@
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { live } from 'lit/directives/live.js';
+import { isPlainRecord } from '../../events/payload.js';
 import { PlatformElement } from '../../platform-element/index.js';
 
 const ALLOWED_INPUT_TYPES = Object.freeze(['text', 'email', 'password', 'url', 'tel', 'search']) as readonly string[];
@@ -16,6 +17,11 @@ export class PlatformFieldString extends PlatformElement {
         ariaLabel: { type: String, attribute: 'aria-label' },
         inputType: { type: String, attribute: 'input-type' },
         suggestions: { type: Array },
+        required: { type: Boolean },
+        invalid: { type: Boolean },
+        pattern: { type: String },
+        minLength: { type: Number, attribute: 'minlength' },
+        maxLength: { type: Number, attribute: 'maxlength' },
     };
 
     declare value: string | null;
@@ -24,7 +30,12 @@ export class PlatformFieldString extends PlatformElement {
     declare placeholder: string;
     declare ariaLabel: string;
     declare inputType: string;
-    declare suggestions: string[];
+    declare required: boolean;
+    declare invalid: boolean;
+    declare pattern?: string;
+    declare minLength?: number;
+    declare maxLength?: number;
+    declare suggestions: unknown[];
     _listId: string;
 
     static override styles: CSSResultGroup = [
@@ -58,6 +69,8 @@ export class PlatformFieldString extends PlatformElement {
         this.placeholder = '';
         this.ariaLabel = '';
         this.inputType = 'text';
+        this.required = false;
+        this.invalid = false;
         this.suggestions = [];
         this._listId = `platform-field-string-${Math.random().toString(36).slice(2, 10)}`;
     }
@@ -102,10 +115,20 @@ export class PlatformFieldString extends PlatformElement {
         return this.inputType;
     }
 
-    _normalizedSuggestions(): string[] {
-        return Array.isArray(this.suggestions)
-            ? this.suggestions.filter((item) => typeof item === 'string' && item.length > 0).slice(0, 120)
-            : [];
+    _normalizedSuggestions(): { value: string; label?: string }[] {
+        const options: { value: string; label?: string }[] = [];
+        if (!Array.isArray(this.suggestions)) return options;
+        for (const item of this.suggestions) {
+            if (typeof item === 'string' && item !== '') {
+                options.push({ value: item });
+            } else if (isPlainRecord(item) && typeof item.value === 'string' && item.value !== '') {
+                options.push(typeof item.label === 'string' && item.label !== ''
+                    ? { value: item.value, label: item.label }
+                    : { value: item.value });
+            }
+            if (options.length === 120) break;
+        }
+        return options;
     }
 
     override render(): TemplateResult {
@@ -128,6 +151,11 @@ export class PlatformFieldString extends PlatformElement {
                 .value=${live(this.value === null || this.value === undefined ? '' : this.value)}
                 placeholder=${this.placeholder}
                 aria-label=${this.ariaLabel}
+                ?required=${this.required}
+                pattern=${this.pattern ?? nothing}
+                minlength=${this.minLength ?? nothing}
+                maxlength=${this.maxLength ?? nothing}
+                aria-invalid=${this.invalid ? 'true' : nothing}
                 list=${suggestions.length > 0 ? this._listId : nothing}
                 ?disabled=${this.disabled}
                 @input=${this._onInput}
@@ -137,7 +165,7 @@ export class PlatformFieldString extends PlatformElement {
             ${suggestions.length > 0
                 ? html`
                     <datalist id=${this._listId}>
-                        ${suggestions.map((value) => html`<option value=${value}></option>`)}
+                        ${suggestions.map(({ value, label }) => html`<option value=${value} label=${label ?? nothing}></option>`)}
                     </datalist>
                 `
                 : nothing}

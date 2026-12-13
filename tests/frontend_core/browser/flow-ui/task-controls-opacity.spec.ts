@@ -16,6 +16,7 @@ const FLOW_TOKENS_HREF = '/core/frontend/static/lib/flow-ui/shell/tokens.css';
 
 type TaskControls = HTMLElement & {
     active: boolean;
+    waiting: boolean;
     canCancel: boolean;
     locale: string;
     updateComplete: Promise<boolean>;
@@ -155,6 +156,17 @@ describe('task controls opacity', function () {
         expect(taskButton(root).getAttribute('aria-label')).to.equal('Agent is responding…');
         expect(taskButton(root).disabled).to.equal(true);
         expect(getComputedStyle(taskButton(root)).opacity).to.equal(mutedOpacity);
+
+        root.waiting = true;
+        await elementUpdated(root);
+        expect(shadow(root).querySelector('button')).to.equal(null);
+        root.canCancel = true;
+        await elementUpdated(root);
+        expect(taskButton(root).getAttribute('aria-label')).to.equal('Cancel task');
+        expect(taskButton(root).hasAttribute('aria-busy')).to.equal(false);
+        expect(shadow(root).querySelector('.ring')).to.equal(null);
+        taskButton(root).click();
+        expect(cancels).to.equal(2);
 
         root.active = false;
         await elementUpdated(root);

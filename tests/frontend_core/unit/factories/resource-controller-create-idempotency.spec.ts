@@ -79,6 +79,27 @@ afterEach(() => {
 });
 
 describe('ResourceController.create: идемпотентность до async effect', () => {
+    it('createAndWait ignores unrelated completions and returns only the confirmed id', async () => {
+        const r = createResourceCollection(baseResOpts());
+        const { bus, events } = _buildPlatformBus({ [r.sliceKey]: r.slice });
+        setPlatformBus(bus);
+        const host = _makeHost(bus);
+        const ctl = new ResourceController(host, r);
+        _connectAll(host);
+        const pending = ctl.createAndWait({ name: 'first' });
+        expect(await ctl.createAndWait({ name: 'again' })).toBeNull();
+        const request = events().find(e => e.type === r.events.CREATE_REQUESTED);
+        if (!request) throw new Error('missing create request');
+        bus.dispatch(r.events.CREATED, { item: { id: 'other' } }, { causation_id: 'elsewhere' });
+        bus.dispatch(r.events.CREATED, { item: { id: 'mine' } }, { causation_id: request.id });
+        expect(await pending).toBe('mine');
+        const failed = ctl.createAndWait({ name: 'new' });
+        const retry = events().filter(e => e.type === r.events.CREATE_REQUESTED).at(-1);
+        if (!retry) throw new Error('missing retry');
+        bus.dispatch(r.events.CREATE_FAILED, { message: 'conflict' }, { causation_id: retry.id });
+        expect(await failed).toBeNull();
+    });
+
     it('второй create() возвращает undefined и не добавляет событие CREATE_REQUESTED', () => {
         const r = createResourceCollection(baseResOpts());
         const { bus, events } = _buildPlatformBus({ [r.sliceKey]: r.slice });

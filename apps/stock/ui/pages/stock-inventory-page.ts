@@ -5,6 +5,7 @@
  * `stock/quant_inventory_apply`.
  */
 
+import { selectableRow } from '../styles/stock-shared.styles.js';
 import { html, css } from 'lit';
 import type { PropertyValues } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -40,7 +41,7 @@ export class StockInventoryPage extends PlatformPage {
         css`
             :host { display: block; height: 100%; overflow: hidden; }
             .side { display: flex; flex-direction: column; height: 100%; padding: var(--space-3); gap: var(--space-2); overflow-y: auto; }
-            .due { padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); cursor: pointer; font-size: var(--text-sm); color: var(--text-primary); display: flex; align-items: center; gap: var(--space-2); }
+            .due { ${selectableRow} }
             .due:hover { background: var(--bg-secondary); }
             .due.active { background: var(--accent-subtle); font-weight: var(--font-medium); }
             .due-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -48,7 +49,7 @@ export class StockInventoryPage extends PlatformPage {
             .main { height: 100%; overflow-y: auto; padding: var(--space-6); }
             .hint { color: var(--text-tertiary); margin-top: var(--space-6); text-align: center; }
             .section { color: var(--text-tertiary); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: var(--tracking-wide); margin: var(--space-2) 0; }
-            platform-field { min-width: 110px; --field-pill-compact-radius: var(--radius-full); }
+            platform-field { min-width: 110px; }
         `,
     ];
 
@@ -209,6 +210,7 @@ export class StockInventoryPage extends PlatformPage {
                             <platform-field
                                 type="number" mode="edit" pill-density="dense"
                                 .value=${this._counts.get(q.quant_id) ?? (q.inventory_quantity !== null && q.inventory_quantity !== undefined ? String(q.inventory_quantity) : '')}
+                                aria-label=${[this.t('inventory.fact'), this._productName(q.product_id), q.lot_id].filter(Boolean).join(' · ')}
                                 data-count-input
                                 @change=${(e: CustomEvent) => {
                                     const next = new Map(this._counts);

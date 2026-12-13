@@ -20,6 +20,8 @@ from typing import Any, Dict
 import pytest
 import pytest_asyncio
 
+from tests.flows._flow_ui_session import a2a_send, text_message
+
 
 def get_task_state(data: Dict[str, Any]) -> str:
     """Извлекает state из A2A Task ответа."""
@@ -161,16 +163,11 @@ class TestE2EFlowCreationViaAPI:
         )
         create_data = create_response.json()
         assert create_data["flow_id"] == "e2e_simple_flow"
-        exec_response = await client.post(
-            "/flows/api/v1/tasks/submit",
-            json={
-                "flow_id": "e2e_simple_flow",
-                "session_id": f"e2e_simple_flow:e2e-session-{unique_id}",
-                "content": "Hello",
-            },
+        exec_data = await a2a_send(
+            client,
+            flow_id='e2e_simple_flow',
+            message=text_message(context_id=f'e2e-session-{unique_id}', text='Hello'),
         )
-        assert exec_response.status_code == 200
-        exec_data = exec_response.json()
         assert get_task_state(exec_data) == "TASK_STATE_COMPLETED"
         assert "E2E Test Company" in get_task_response(exec_data)
 
@@ -194,16 +191,11 @@ class TestE2EFlowWithConditions:
             "/flows/api/v1/flows/", json=_e2e_router_flow_create_payload(flow_id)
         )
         assert created.status_code == 200, created.text
-        response = await client.post(
-            "/flows/api/v1/tasks/submit",
-            json={
-                "flow_id": flow_id,
-                "session_id": f"{flow_id}:e2e-router-urgent-{unique_id}",
-                "content": "This is URGENT!",
-            },
+        data = await a2a_send(
+            client,
+            flow_id=flow_id,
+            message=text_message(context_id=f'e2e-router-urgent-{unique_id}', text='This is URGENT!'),
         )
-        assert response.status_code == 200
-        data = response.json()
         assert "URGENT" in get_task_response(data)
 
     @pytest.mark.asyncio
@@ -214,16 +206,11 @@ class TestE2EFlowWithConditions:
             "/flows/api/v1/flows/", json=_e2e_router_flow_create_payload(flow_id)
         )
         assert created.status_code == 200, created.text
-        response = await client.post(
-            "/flows/api/v1/tasks/submit",
-            json={
-                "flow_id": flow_id,
-                "session_id": f"{flow_id}:e2e-router-normal-{unique_id}",
-                "content": "Regular request",
-            },
+        data = await a2a_send(
+            client,
+            flow_id=flow_id,
+            message=text_message(context_id=f'e2e-router-normal-{unique_id}', text='Regular request'),
         )
-        assert response.status_code == 200
-        data = response.json()
         assert "Normal" in get_task_response(data)
 
 
@@ -285,16 +272,11 @@ class TestE2EInterruptInCodeNode:
             headers=auth_headers_system,
         )
         assert create.status_code == 200, create.text
-        response = await client.post(
-            "/flows/api/v1/tasks/submit",
-            json={
-                "flow_id": "e2e_interrupt_function_flow",
-                "session_id": f"e2e_interrupt_function_flow:e2e-interrupt-func-{unique_id}",
-                "content": "Начать",
-            },
+        data = await a2a_send(
+            client,
+            flow_id='e2e_interrupt_function_flow',
+            message=text_message(context_id=f'e2e-interrupt-func-{unique_id}', text='Начать'),
         )
-        assert response.status_code == 200
-        data = response.json()
         assert get_task_state(data) == "TASK_STATE_INPUT_REQUIRED"
         assert "Как вас зовут" in get_task_response(data)
 
@@ -311,8 +293,7 @@ class TestE2EInterruptInCodeNodeV2:
         import uuid
 
         flow_id = f"e2e_interrupt_v2_{uuid.uuid4().hex[:8]}"
-        context_id = uuid.uuid4().hex[:8]
-        session_id = f"{flow_id}:session_{context_id}"
+        context_id = f"session_{uuid.uuid4().hex[:8]}"
         create_response = await client.post(
             "/flows/api/v1/flows/",
             json={
@@ -337,20 +318,18 @@ class TestE2EInterruptInCodeNodeV2:
             },
         )
         assert create_response.status_code == 200
-        r1 = await client.post(
-            "/flows/api/v1/tasks/submit",
-            json={"flow_id": flow_id, "session_id": session_id, "content": "Start"},
+        d1 = await a2a_send(
+            client,
+            flow_id=flow_id,
+            message=text_message(context_id=context_id, text='Start'),
         )
-        assert r1.status_code == 200
-        d1 = r1.json()
         assert get_task_state(d1) == "TASK_STATE_INPUT_REQUIRED", f"Expected input-required, got: {d1}"
         assert "Как вас зовут" in get_task_response(d1)
-        r2 = await client.post(
-            "/flows/api/v1/tasks/submit",
-            json={"flow_id": flow_id, "session_id": session_id, "content": "Иван"},
+        d2 = await a2a_send(
+            client,
+            flow_id=flow_id,
+            message=text_message(context_id=context_id, text='Иван'),
         )
-        assert r2.status_code == 200
-        d2 = r2.json()
         assert get_task_state(d2) == "TASK_STATE_COMPLETED", f"Expected completed, got: {d2}"
         assert "Привет, Иван" in get_task_response(d2)
 
@@ -551,74 +530,49 @@ class TestE2EMultipleInterruptScenarios:
     @pytest.mark.asyncio
     async def test_order_path_with_interrupt(self, client, unique_id):
         """Order путь с interrupt."""
-        session_id = f"e2e_complex_interrupt_flow:e2e-complex-order-{unique_id}"
-        r1 = await client.post(
-            "/flows/api/v1/tasks/submit",
-            json={
-                "flow_id": "e2e_complex_interrupt_flow",
-                "session_id": session_id,
-                "content": "Check my order",
-            },
+        context_id = f"e2e-complex-order-{unique_id}"
+        d1 = await a2a_send(
+            client,
+            flow_id='e2e_complex_interrupt_flow',
+            message=text_message(context_id=context_id, text='Check my order'),
         )
-        assert r1.status_code == 200
-        d1 = r1.json()
         assert get_task_state(d1) == "TASK_STATE_INPUT_REQUIRED"
         assert "номер заказа" in get_task_response(d1)
-        r2 = await client.post(
-            "/flows/api/v1/tasks/submit",
-            json={
-                "flow_id": "e2e_complex_interrupt_flow",
-                "session_id": session_id,
-                "content": "ORD-12345",
-            },
+        d2 = await a2a_send(
+            client,
+            flow_id='e2e_complex_interrupt_flow',
+            message=text_message(context_id=context_id, text='ORD-12345'),
         )
-        assert r2.status_code == 200
-        d2 = r2.json()
         assert get_task_state(d2) == "TASK_STATE_COMPLETED"
         assert "ORD-12345" in get_task_response(d2)
 
     @pytest.mark.asyncio
     async def test_support_path_with_interrupt(self, client, unique_id):
         """Support путь с interrupt."""
-        session_id = f"e2e_complex_interrupt_flow:e2e-complex-support-{unique_id}"
-        r1 = await client.post(
-            "/flows/api/v1/tasks/submit",
-            json={
-                "flow_id": "e2e_complex_interrupt_flow",
-                "session_id": session_id,
-                "content": "I need support",
-            },
+        context_id = f"e2e-complex-support-{unique_id}"
+        d1 = await a2a_send(
+            client,
+            flow_id='e2e_complex_interrupt_flow',
+            message=text_message(context_id=context_id, text='I need support'),
         )
-        assert r1.status_code == 200
-        d1 = r1.json()
         assert get_task_state(d1) == "TASK_STATE_INPUT_REQUIRED"
         assert "проблему" in get_task_response(d1)
-        r2 = await client.post(
-            "/flows/api/v1/tasks/submit",
-            json={
-                "flow_id": "e2e_complex_interrupt_flow",
-                "session_id": session_id,
-                "content": "Не работает кнопка",
-            },
+        d2 = await a2a_send(
+            client,
+            flow_id='e2e_complex_interrupt_flow',
+            message=text_message(context_id=context_id, text='Не работает кнопка'),
         )
-        assert r2.status_code == 200
-        d2 = r2.json()
         assert get_task_state(d2) == "TASK_STATE_COMPLETED"
         assert "Не работает кнопка" in get_task_response(d2)
 
     @pytest.mark.asyncio
     async def test_general_path_no_interrupt(self, client, unique_id):
         """General путь без interrupt."""
-        response = await client.post(
-            "/flows/api/v1/tasks/submit",
-            json={
-                "flow_id": "e2e_complex_interrupt_flow",
-                "session_id": f"e2e_complex_interrupt_flow:e2e-complex-general-{unique_id}",
-                "content": "Hello",
-            },
+        data = await a2a_send(
+            client,
+            flow_id='e2e_complex_interrupt_flow',
+            message=text_message(context_id=f'e2e-complex-general-{unique_id}', text='Hello'),
         )
-        assert response.status_code == 200
-        data = response.json()
         assert get_task_state(data) == "TASK_STATE_COMPLETED"
         assert "Добро пожаловать" in get_task_response(data)
 
@@ -725,25 +679,19 @@ class TestE2EFullScenario:
             headers=auth_headers_system,
         )
         assert create_resp.status_code == 200, f"Failed to create agent: {create_resp.text}"
-        session_id = f"e2e_full_scenario_flow:e2e-full-{unique_id}"
-        r1 = await client.post(
-            "/flows/api/v1/tasks/submit",
-            json={
-                "flow_id": "e2e_full_scenario_flow",
-                "session_id": session_id,
-                "content": "Start",
-            },
+        context_id = f"e2e-full-{unique_id}"
+        d1 = await a2a_send(
+            client,
+            flow_id='e2e_full_scenario_flow',
+            message=text_message(context_id=context_id, text='Start'),
         )
-        assert r1.status_code == 200
-        d1 = r1.json()
         assert get_task_state(d1) == "TASK_STATE_INPUT_REQUIRED"
         assert "E2E тест" in get_task_response(d1)
         assert "Что вы хотите" in get_task_response(d1)
-        r2 = await client.post(
-            "/flows/api/v1/tasks/submit",
-            json={"flow_id": "e2e_full_scenario_flow", "session_id": session_id, "content": "calc"},
+        d2 = await a2a_send(
+            client,
+            flow_id='e2e_full_scenario_flow',
+            message=text_message(context_id=context_id, text='calc'),
         )
-        assert r2.status_code == 200
-        d2 = r2.json()
         assert get_task_state(d2) == "TASK_STATE_COMPLETED"
         assert "2+2=4" in get_task_response(d2)

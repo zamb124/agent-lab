@@ -8,21 +8,21 @@
  */
 
 import type { SelectController } from '@platform/lib/events/select-controller.js';
-import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
-import { html, css } from 'lit';
+import type { ControllerFor } from '@platform/lib/base/use-resource.js';
+import { html, css, nothing } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { sidebarStyles, sidebarNavItemStyles, sidebarSectionStyles } from '@platform/lib/styles/shared/sidebar.styles.js';
 import { toolbarShellStyles } from '@platform/lib/styles/shared/toolbar-shell.styles.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
-import '@platform/lib/components/platform-spinner.js';
+import { visibleFlows, catalogStatus, type CatalogStatus } from '../_helpers/flow-catalog.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-help-hint.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 import '@platform/lib/components/platform-button.js';
-import '@platform/lib/components/platform-empty-state.js';
+import { renderAccessDenied } from '@platform/lib/components/platform-empty-state.js';
 import './flow-card.js';
-import { asArray, isPlainObject } from '../_helpers/flows-resolvers.js';
+import { isPlainObject } from '../_helpers/flows-resolvers.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 
 function _fieldIncludesSubstring(normalizedQuery: string, value: unknown) {
@@ -63,7 +63,6 @@ export class FlowsCatalogList extends PlatformElement {
     declare collapsedSidebar: boolean;
     declare _expanded: Record<string, boolean>;
     declare _flowSearchQuery: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -109,12 +108,6 @@ export class FlowsCatalogList extends PlatformElement {
                 flex: 1;
                 min-width: 0;
             }
-            .flows-search-empty {
-                font-size: var(--text-sm);
-                color: var(--text-tertiary);
-                text-align: center;
-                padding: var(--space-4) var(--space-2);
-            }
             :host([mode='page']) .section-header.catalog-toolbar-host {
                 position: sticky;
                 top: 0;
@@ -133,8 +126,8 @@ export class FlowsCatalogList extends PlatformElement {
             }
         `,
     ];
-    private _flows: ResourceController;
-    private _branchRemove: OpController;
+    private _flows: ControllerFor<'flows/flows'>;
+    private _branchRemove: ControllerFor<'flows/branch_remove'>;
     private _currentFlowSel: SelectController<string | null>;
 
     constructor() {
@@ -143,7 +136,7 @@ export class FlowsCatalogList extends PlatformElement {
         this.collapsedSidebar = false;
         this._expanded = {};
         this._flowSearchQuery = '';
-        this._flows = this.useResource('flows/flows', { autoload: true });
+        this._flows = this.useResource('flows/flows');
         this._branchRemove = this.useOp('flows/branch_remove');
         this._currentFlowSel = this.select((s) => {
             const flowId = s.router.params.flowId;
@@ -192,7 +185,6 @@ export class FlowsCatalogList extends PlatformElement {
         );
         if (!ok) return;
         await this._branchRemove.run({ flow_id: flowId, branch_id: branchId });
-        await this._flows.get(flowId);
     }
 
     _onFlowAction(e: CustomEvent) {
@@ -253,10 +245,54 @@ export class FlowsCatalogList extends PlatformElement {
         this._flowSearchQuery = detail.value;
     }
 
+    _renderStatus(status: CatalogStatus, noMatches: boolean, collapsed: boolean) {
+        if (collapsed) return nothing;
+        if (status === 'denied') {
+            return renderAccessDenied(this.t('flows_sidebar.denied'), this.t('flows_sidebar.denied_hint'),
+                this.t('flows_sidebar.retry'), () => this._flows.load());
+        }
+        if (status === 'loading') {
+            return html`<platform-empty-state compact loading title=${this.t('flows_sidebar.loading')}></platform-empty-state>`;
+        }
+        if (status === 'failed' || status === 'stale') {
+            return html`
+                <platform-empty-state compact icon="alert-triangle"
+                    title=${status === 'failed' ? this.t('flows_sidebar.failed') : this.t('flows_sidebar.stale')}>
+                    <platform-button variant="secondary" density="compact" data-action="retry"
+                        @click=${() => this._flows.load()}>
+                        <platform-icon name="refresh" size="16"></platform-icon>
+                        ${this.t('flows_sidebar.retry')}
+                    </platform-button>
+                </platform-empty-state>
+            `;
+        }
+        if (status === 'refreshing') return html`<div role="status">${this.t('flows_sidebar.refreshing')}</div>`;
+        if (status === 'empty') {
+            return html`<platform-empty-state compact icon="workflow"
+                title=${this.t('flows_sidebar.empty')} hint=${this.t('flows_sidebar.empty_hint')}>
+                <platform-button variant="secondary" density="compact" data-action="refresh" @click=${() => this._flows.load()}>
+                    <platform-icon name="refresh" size="16"></platform-icon>
+                    ${this.t('flows_sidebar.refresh')}
+                </platform-button>
+            </platform-empty-state>`;
+        }
+        if (noMatches) {
+            return html`
+                <platform-empty-state compact icon="search" title=${this.t('flows_sidebar.search_empty')}>
+                    <platform-button variant="secondary" density="compact" data-action="clear"
+                        @click=${() => { this._flowSearchQuery = ''; }}>
+                        ${this.t('flows_sidebar.clear')}
+                    </platform-button>
+                </platform-empty-state>
+            `;
+        }
+        return nothing;
+    }
+
     override render(): TemplateResult {
-        const items = asArray(this._flows.items);
-        const qTrimmed = typeof this._flowSearchQuery === 'string' ? this._flowSearchQuery.trim() : '';
-        const qNorm = qTrimmed.toLowerCase();
+        const items = visibleFlows(this._flows);
+        const status = catalogStatus(this._flows, items.length);
+        const qNorm = this._flowSearchQuery.trim().toLowerCase();
         const filteredItems = items.filter((f) => flowMatchesSidebarSearch(f, qNorm));
         const currentFlowId = this._currentFlowSel.value;
         const cardCollapsed = this.mode === 'sidebar' && this.collapsedSidebar;
@@ -280,7 +316,7 @@ export class FlowsCatalogList extends PlatformElement {
                                 .label=${this.t('flows_sidebar.catalog_help_label')}
                                 .summary=${this.t('flows_sidebar.catalog_help_summary')}
                                 .details=${this.t('flows_sidebar.catalog_help_details')}
-                                .docHref=${'/documentation/scenarios/flows/flows-home-overview/'}
+                                .docHref=${'/documentation/scenarios/flows/flows-home-tour/'}
                                 .docLabel=${this.t('help_hints.open_scenario')}
                             ></platform-help-hint>
                         </platform-modal-search-field>
@@ -298,33 +334,16 @@ export class FlowsCatalogList extends PlatformElement {
                     </div>
                 </div>
                 <div class="section-content catalog-scroll catalog-inner-cards">
-                    ${this._flows.loading && items.length === 0
-                        ? html`<platform-spinner></platform-spinner>`
-                        : qTrimmed !== '' && items.length > 0 && filteredItems.length === 0
-                            ? html`<platform-empty-state icon="search" title=${this.t('flows_sidebar.search_empty')}></platform-empty-state>`
-                            : repeat(
-                                filteredItems,
-                                (item) => {
-                                    if (!isPlainObject(item) || typeof item.flow_id !== 'string' || item.flow_id.length === 0) {
-                                        throw new Error('flows-catalog-list: flow_id required');
-                                    }
-                                    return item.flow_id;
-                                },
-                                (flowItem) => {
-                                    if (!isPlainObject(flowItem) || typeof flowItem.flow_id !== 'string') {
-                                        throw new Error('flows-catalog-list: flow_id required');
-                                    }
-                                    return html`
-                                    <flow-card
-                                        .flow=${flowItem}
-                                        ?active=${flowItem.flow_id === currentFlowId}
-                                        ?expanded=${this._expanded[flowItem.flow_id] === true}
-                                        ?collapsed=${cardCollapsed}
-                                        @flow-action=${this._onFlowAction}
-                                    ></flow-card>
-                                `;
-                                },
-                            )}
+                    ${this._renderStatus(status, filteredItems.length === 0, cardCollapsed)}
+                    ${repeat(filteredItems, flow => flow.flow_id, flow => html`
+                        <flow-card
+                            .flow=${flow}
+                            ?active=${flow.flow_id === currentFlowId}
+                            ?expanded=${this._expanded[flow.flow_id] === true}
+                            ?collapsed=${cardCollapsed}
+                            @flow-action=${this._onFlowAction}
+                        ></flow-card>
+                    `)}
                 </div>
             </div>
         `;

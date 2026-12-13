@@ -10,6 +10,7 @@
  * в стороннем хранилище.
  */
 
+import { searchControl } from '../helpers/dom.js';
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { seedCompanyNamespaceSelection } from '../helpers/namespace-selection.js';
@@ -267,11 +268,11 @@ describe('crm entities list — agent memory namespace', function () {
         // Список памяти отрендерился — recall начинается с обычного списка
         await waitUntil(() => {
             seedCrm();
-            return page.shadowRoot!.querySelector('.search-input') instanceof HTMLInputElement;
+            return searchControl(page.shadowRoot?.querySelector('platform-modal-search-field.search-box')) instanceof HTMLInputElement;
         }, 'search input rendered', { timeout: 8000 });
 
         // Пользователь спрашивает память своими словами: «что я знаю про цели Ивана?»
-        const searchInput = page.shadowRoot!.querySelector('.search-input');
+        const searchInput = searchControl(page.shadowRoot?.querySelector('platform-modal-search-field.search-box'));
         if (!(searchInput instanceof HTMLInputElement)) throw new Error('search input required');
         searchInput.value = 'quarterly target';
         searchInput.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
@@ -346,13 +347,13 @@ describe('crm entities list — agent memory namespace', function () {
         const page = document.querySelector('crm-entities-page');
         if (!(page instanceof HTMLElement) || !page.shadowRoot) throw new Error('entities page required');
         await waitUntil(() => {
-            const input = page.shadowRoot!.querySelector('input.search-input');
+            const input = searchControl(page.shadowRoot?.querySelector('platform-modal-search-field.search-box'));
             return input instanceof HTMLInputElement;
         }, 'search input rendered', { timeout: 6000 });
 
         // Пользователь спрашивает то, чего память не знает — про маркетинговый
         // бюджет в банке ни одного факта
-        const input = page.shadowRoot!.querySelector('input.search-input');
+        const input = searchControl(page.shadowRoot?.querySelector('platform-modal-search-field.search-box'));
         if (!(input instanceof HTMLInputElement)) throw new Error('search input required');
         input.value = 'marketing budget';
         input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));

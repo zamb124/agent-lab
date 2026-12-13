@@ -201,11 +201,6 @@ export class SyncMessageBubble extends PlatformElement {
             display: inline-flex;
             align-items: center;
         }
-        .check input {
-            width: 16px;
-            height: 16px;
-            cursor: pointer;
-        }
         .bubble {
             background: var(--glass-solid-subtle);
             border: 1px solid var(--glass-border-subtle);
@@ -228,7 +223,7 @@ export class SyncMessageBubble extends PlatformElement {
         }
         :host([data-own]) .bubble {
             background: var(--accent);
-            color: var(--text-inverse);
+            color: var(--text-on-accent);
             border-color: transparent;
             box-shadow: 0 2px 8px var(--accent-subtle);
         }
@@ -269,7 +264,7 @@ export class SyncMessageBubble extends PlatformElement {
             border-left: 3px solid var(--accent);
             padding: 6px var(--space-3);
             margin-bottom: var(--space-2);
-            background: color-mix(in srgb, var(--glass-solid-subtle) 82%, var(--sync-reply-quote-bg-mix));
+            background: color-mix(in srgb, var(--glass-solid-subtle) 82%, var(--glass-tint-medium));
             border-radius: var(--radius-sm);
             font-size: var(--text-xs);
             color: var(--text-secondary);
@@ -669,7 +664,7 @@ export class SyncMessageBubble extends PlatformElement {
         .call-join-btn {
             padding: 2px 10px;
             background: var(--accent);
-            color: white;
+            color: var(--text-on-accent);
             border: none;
             border-radius: 999px;
             cursor: pointer;
@@ -1587,7 +1582,7 @@ export class SyncMessageBubble extends PlatformElement {
                  @pointercancel=${this._onPointerUp}
                  @click=${this._onBubbleClick}
             >
-                ${selectionMode ? html`<span class="check"><input type="checkbox" .checked=${!!selected} /></span>` : ''}
+                ${selectionMode ? html`<span class="check"><input type="checkbox" aria-label=${this.t('context_menu.select')} .checked=${!!selected} /></span>` : ''}
                 ${!isOwn ? html`<div class="avatar-slot">${this._renderAvatar()}</div>` : ''}
                 <div class="bubble-stack">
                     <div class="bubble">

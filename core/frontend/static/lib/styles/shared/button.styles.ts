@@ -1,12 +1,10 @@
-/**
- * Общие стили кнопок
- * Linnex UI Kit — фиолетовый primary, оранжевый accent, форма pill
- * Поддержка темной и светлой темы
- */
+/** Единые состояния действий в кнопке, ссылке и нативной форме. */
 import { css } from 'lit';
 
 export const buttonStyles = css`
     .btn {
+        box-sizing: border-box;
+        min-height: var(--button-height);
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -28,10 +26,8 @@ export const buttonStyles = css`
     .btn:disabled {
         opacity: var(--opacity-disabled);
         cursor: not-allowed;
-        pointer-events: none;
     }
     
-    /* Основная кнопка — фиолетовая */
     .btn-primary,
     .btn.primary,
     a.btn-primary:any-link,
@@ -53,10 +49,10 @@ export const buttonStyles = css`
 
     .btn-primary:active:not(:disabled),
     .btn.primary:active:not(:disabled) {
-        transform: translateY(0);
+        background: var(--platform-btn-primary-bg-pressed);
     }
 
-    /* Акцентная кнопка — оранжевая */
+    /* Акцентное действие */
     .btn-accent,
     .btn.accent {
         color: var(--platform-btn-accent-text);
@@ -75,7 +71,6 @@ export const buttonStyles = css`
         transform: translateY(0);
     }
     
-    /* Вторичная кнопка — фиолетовый текст, прозрачный фон */
     .btn-secondary,
     .btn.secondary {
         color: var(--platform-btn-secondary-text);
@@ -103,36 +98,44 @@ export const buttonStyles = css`
         box-shadow: var(--platform-btn-accent-secondary-shadow-hover);
     }
     
-    /* Опасная кнопка */
-    .btn-danger,
-    .btn.danger {
-        color: white;
-        background: var(--error);
-        box-shadow: 0 4px 12px rgba(244, 63, 94, 0.25);
+    .btn-danger, .btn.danger {
+        color: var(--platform-btn-danger-text);
+        background: var(--platform-btn-danger-bg);
     }
-    
-    .btn-danger:hover:not(:disabled),
-    .btn.danger:hover:not(:disabled) {
-        background: #e11d48;
-        box-shadow: 0 0 10px rgba(244, 63, 94, 0.4);
+
+    .btn-danger:hover:not(:disabled), .btn.danger:hover:not(:disabled) {
+        background: var(--platform-btn-danger-bg-hover);
     }
-    
-    /* Прозрачная кнопка */
-    .btn-ghost,
-    .btn.ghost {
+
+    .btn-ghost, .btn.ghost {
         color: var(--text-secondary);
         background: transparent;
-        padding: var(--space-3) var(--space-4);
     }
-    
-    .btn-ghost:hover:not(:disabled),
-    .btn.ghost:hover:not(:disabled) {
+
+    .btn-ghost:hover:not(:disabled), .btn.ghost:hover:not(:disabled) {
         color: var(--text-primary);
-        background: var(--glass-tint-subtle);
+        background: var(--glass-tint-medium);
     }
-    
+
+    .btn.ghost-danger, .btn.btn-ghost.btn-danger {
+        color: var(--error);
+        background: transparent;
+    }
+
+    .btn.ghost-danger:hover:not(:disabled), .btn.btn-ghost.btn-danger:hover:not(:disabled) {
+        color: var(--error);
+        background: var(--error-bg);
+    }
+
+    .btn:focus-visible, .btn-icon:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+    }
+
     /* Sizes */
     .btn.sm {
+        --button-height: var(--control-height-compact);
+        --btn-radius: var(--control-radius-compact);
         padding: 6px 16px;
         font-size: var(--text-sm);
     }
@@ -152,38 +155,6 @@ export const buttonStyles = css`
         aspect-ratio: 1;
     }
     
-    /* Состояние загрузки */
-    .btn.loading {
-        position: relative;
-        color: transparent;
-        pointer-events: none;
-    }
-    
-    .btn.loading::after {
-        content: '';
-        position: absolute;
-        width: 18px;
-        height: 18px;
-        border: 2px solid currentColor;
-        border-right-color: transparent;
-        border-radius: var(--radius-full);
-        animation: spin 0.6s linear infinite;
-    }
-
-    .btn-primary.loading::after,
-    .btn.primary.loading::after,
-    .btn-accent.loading::after,
-    .btn.accent.loading::after,
-    .btn-danger.loading::after,
-    .btn.danger.loading::after {
-        border-color: white;
-        border-right-color: transparent;
-    }
-    
-    @keyframes spin {
-        to { transform: rotate(360deg); }
-    }
-    
     .btn-group {
         display: flex;
         gap: var(--space-3);
@@ -193,40 +164,11 @@ export const buttonStyles = css`
         flex-direction: column;
     }
     
-    /* Responsive - Mobile */
-    @media (max-width: 480px) {
-        .btn {
-            padding: 6px 16px;
-            font-size: var(--text-sm);
+    @media (pointer: coarse) {
+        .btn, .btn-icon {
+            min-height: var(--control-height);
+            min-width: var(--control-height);
         }
-        
-        .btn.lg {
-            padding: var(--btn-padding);
-            font-size: var(--btn-font-size);
-        }
-    }
-
-    /* Light Theme */
-    :host-context([data-theme="light"]) .btn-secondary,
-    :host-context([data-theme="light"]) .btn.secondary {
-        color: var(--platform-btn-secondary-text);
-        background: var(--platform-btn-secondary-bg);
-    }
-
-    :host-context([data-theme="light"]) .btn-secondary:hover:not(:disabled),
-    :host-context([data-theme="light"]) .btn.secondary:hover:not(:disabled) {
-        background: var(--platform-btn-secondary-bg-hover);
-    }
-
-    :host-context([data-theme="light"]) .btn-ghost,
-    :host-context([data-theme="light"]) .btn.ghost {
-        color: rgba(15, 23, 42, 0.6);
-    }
-
-    :host-context([data-theme="light"]) .btn-ghost:hover:not(:disabled),
-    :host-context([data-theme="light"]) .btn.ghost:hover:not(:disabled) {
-        color: rgba(15, 23, 42, 0.9);
-        background: rgba(15, 23, 42, 0.05);
     }
 `;
 
@@ -297,21 +239,9 @@ export const iconButtonStyles = css`
     }
     
     .btn-icon.danger:hover:not(:disabled) {
-        color: #e11d48;
+        color: var(--error);
         background: rgba(244, 63, 94, 0.1);
         border-color: rgba(244, 63, 94, 0.3);
     }
 
-    /* Light Theme */
-    :host-context([data-theme="light"]) .btn-icon {
-        color: rgba(15, 23, 42, 0.6);
-        background: rgba(255, 255, 255, 0.6);
-        border-color: rgba(15, 23, 42, 0.1);
-    }
-
-    :host-context([data-theme="light"]) .btn-icon:hover:not(:disabled) {
-        color: rgba(15, 23, 42, 0.9);
-        background: rgba(255, 255, 255, 0.9);
-        border-color: rgba(15, 23, 42, 0.15);
-    }
 `;

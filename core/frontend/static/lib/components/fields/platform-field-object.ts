@@ -78,7 +78,10 @@ export class PlatformFieldObject extends PlatformElement {
         }
 
         try {
-            const parsed = JSON.parse(raw);
+            const parsed: unknown = JSON.parse(raw);
+            if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                throw new SyntaxError('Expected an object');
+            }
             this._jsonError = '';
             this.requestUpdate();
             this.dispatchEvent(new CustomEvent('change', {
@@ -88,7 +91,7 @@ export class PlatformFieldObject extends PlatformElement {
             }));
         } catch (err) {
             if (!(err instanceof SyntaxError)) throw err;
-            this._jsonError = 'Invalid JSON';
+            this._jsonError = this.t('platform_field.invalid_object');
             this.requestUpdate();
         }
     }
@@ -108,13 +111,15 @@ export class PlatformFieldObject extends PlatformElement {
 
         return html`
             <textarea
+                aria-label=${this.ariaLabel}
+                aria-invalid=${this._jsonError !== ''}
                 class="field-pill-textarea"
                 .value=${this._serialize(this.value)}
                 placeholder=${(this.t('platform_field.object_placeholder') || 'platform_field.object_placeholder')}
                 ?disabled=${this.disabled}
                 @input=${this._onInput}
             ></textarea>
-            ${this._jsonError ? html`<div class="json-error">${this._jsonError}</div>` : ''}
+            ${this._jsonError ? html`<div class="json-error" role="alert">${this._jsonError}</div>` : ''}
         `;
     }
 }

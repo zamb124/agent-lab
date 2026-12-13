@@ -119,13 +119,18 @@ export class GeoMapLabPage extends PlatformPage {
     static override styles = [
         PlatformPage.styles,
         css`
-            :host { display: flex; flex-direction: column; height: 100%; }
+            :host { display: flex; flex-direction: column; height: 100%; container-type: inline-size; }
             .layout { flex: 1; min-height: 0; display: flex; gap: var(--space-4); }
             .map-col { flex: 1; min-width: 0; display: flex; }
             platform-map { flex: 1; min-height: 0; }
             .preview-col { width: 240px; flex-shrink: 0; display: flex; flex-direction: column; gap: var(--space-3); }
             .preview { height: 180px; border-radius: var(--radius-lg, 14px); overflow: hidden; }
             .preview platform-map { display: block; height: 100%; }
+            @container (max-width: 760px) {
+                .layout { flex-direction: column; overflow-y: auto; }
+                .map-col { flex: 1 0 max(420px, 62dvh); }
+                .preview-col { width: 100%; padding-bottom: var(--app-content-bottom-padding-mobile); }
+            }
             .preview-title { font-size: var(--text-sm); color: var(--text-tertiary); }
         `,
     ];

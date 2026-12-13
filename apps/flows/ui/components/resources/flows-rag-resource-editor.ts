@@ -5,6 +5,8 @@
  * field-pill (suffix +), без отдельной громоздкой формы.
  */
 
+import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { editorSummary } from '../../styles/flows-shared.styles.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController, SliceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
@@ -64,7 +66,6 @@ export class FlowsRagResourceEditor extends PlatformElement {
     declare _createName: string;
     declare _createDescription: string;
     declare _dragOver: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -87,15 +88,7 @@ export class FlowsRagResourceEditor extends PlatformElement {
                 font-weight: var(--font-semibold);
                 color: var(--text-secondary);
             }
-            .ns-card {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-2);
-                padding: var(--space-3);
-                border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-md);
-                background: var(--glass-solid-medium);
-            }
+            .ns-card { ${editorSummary} }
             .enum-suffix-actions {
                 display: inline-flex;
                 align-items: center;
@@ -172,9 +165,6 @@ export class FlowsRagResourceEditor extends PlatformElement {
             .drop-zone[aria-disabled='true'] {
                 opacity: 0.5;
                 cursor: not-allowed;
-            }
-            .hidden-file {
-                display: none;
             }
             .result-card {
                 padding: var(--space-3);
@@ -717,12 +707,10 @@ export class FlowsRagResourceEditor extends PlatformElement {
                             : html`<platform-icon name="paperclip" size="16"></platform-icon>`}
                     </platform-button>
                 </div>
-                <input
-                    class="hidden-file"
-                    type="file"
-                    @change=${this._onFileInputChange}
-                    ?disabled=${!enabled || uploading}
-                />
+                ${renderFileInput({
+                    disabled: !enabled || uploading,
+                    onChange: this._onFileInputChange,
+                })}
                 ${!enabled
                     ? html`<p class="hint">${this.t('rag_resource_editor.documents_disabled')}</p>`
                     : loading

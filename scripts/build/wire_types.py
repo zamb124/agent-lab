@@ -48,6 +48,10 @@ CLIENT_CONTRACT_MODELS: tuple[tuple[str, str], ...] = (
     ("apps.flows.src.models.client_tool_dispatch", "ClientToolClaimResponse"),
     ("apps.flows.src.models.client_tool_dispatch", "ClientToolReleasePayload"),
     ("apps.flows.src.models.client_tool_dispatch", "ClientToolReleaseResponse"),
+    ("apps.flows.src.models.client_tool_dispatch", "ClientToolRefreshResponse"),
+    ("apps.flows.src.models.client_tool_dispatch", "ClientToolPendingPayload"),
+    ("apps.flows.src.models.client_tool_dispatch", "ClientToolHeartbeatPayload"),
+    ("apps.flows.src.models.client_tool_dispatch", "ClientToolHeartbeatResponse"),
     ("apps.frontend.realtime.desktop_auth_operations", "DesktopAuthExchanged"),
 )
 # Ответ pending-списка — `ListResponse[ClientToolPendingItem]`.

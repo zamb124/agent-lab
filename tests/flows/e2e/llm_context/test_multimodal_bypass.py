@@ -86,6 +86,7 @@ async def test_multimodal_history_is_not_trimmed_by_context_layer(
                     "agent",
                     context_id=context_id,
                     task_id=task_id,
+                    message_id=f"input:{task_id}",
                 ),
                 build_assistant_message(
                     f"{stale_marker}_ASSISTANT " + ("obsolete " * 80),

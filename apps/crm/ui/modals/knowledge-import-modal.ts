@@ -21,6 +21,7 @@
  *     при смене пространства и при открытии модалки.
  */
 
+import { renderFileInput } from '@platform/lib/components/file-input.js';
 import { html, css } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { CoreEvents } from '@platform/lib/events/index.js';
@@ -182,6 +183,7 @@ export class CRMKnowledgeImportModal extends PlatformModal {
             .ki-type-name { font-size: var(--text-sm); }
 
             .ki-dropzone {
+                width: 100%; font: inherit;
                 display: flex; flex-direction: column; align-items: center; gap: 6px;
                 padding: var(--space-6);
                 border-radius: var(--radius-lg);
@@ -191,8 +193,8 @@ export class CRMKnowledgeImportModal extends PlatformModal {
                 cursor: pointer; position: relative;
             }
             .ki-dropzone.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+            .ki-dropzone:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
             .ki-dropzone:hover { border-color: var(--accent); }
-            .ki-file-input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
             .ki-dropzone-label { font-weight: 600; color: var(--text-primary); }
             .ki-dropzone-hint { font-size: var(--text-xs); color: var(--text-tertiary); }
 
@@ -292,7 +294,7 @@ export class CRMKnowledgeImportModal extends PlatformModal {
             .ki-btn--ghost:hover:not(:disabled) { color: var(--text-primary); }
             .ki-btn--primary {
                 background: var(--accent);
-                color: var(--platform-btn-primary-text);
+                color: var(--text-on-accent);
                 border: 1px solid var(--accent);
             }
             .ki-btn--primary:hover:not(:disabled) { filter: brightness(1.05); }
@@ -472,7 +474,7 @@ export class CRMKnowledgeImportModal extends PlatformModal {
     }
 
     _openFilePicker() {
-        const input = this.shadowRoot?.querySelector('input.ki-file-input');
+        const input = this.shadowRoot?.querySelector('input[type="file"]');
         if (input instanceof HTMLInputElement) {
             input.click();
         }
@@ -629,7 +631,7 @@ export class CRMKnowledgeImportModal extends PlatformModal {
         return html`
             <div class="ki-step-body">
                 <p class="ki-step-desc">${this.t('knowledge_import_modal.step_source_desc')}</p>
-                <div
+                <button type="button"
                     class="ki-dropzone ${this._dropzoneActive ? 'active' : ''}"
                     @click=${() => this._openFilePicker()}
                     @dragenter=${this._onDragEnter}
@@ -637,16 +639,14 @@ export class CRMKnowledgeImportModal extends PlatformModal {
                     @dragleave=${this._onDragLeave}
                     @drop=${this._onDrop}
                 >
-                    <input
-                        type="file"
-                        class="ki-file-input"
-                        multiple
-                        @change=${this._onFileInputChange}
-                    />
-                    <platform-icon name="cloud" size="28"></platform-icon>
-                    <div class="ki-dropzone-label">${this.t('knowledge_import_modal.dropzone_label')}</div>
-                    <div class="ki-dropzone-hint">${this.t('knowledge_import_modal.dropzone_hint')}</div>
-                </div>
+                <platform-icon name="cloud" size="28"></platform-icon>
+                    <span class="ki-dropzone-label">${this.t('knowledge_import_modal.dropzone_label')}</span>
+                    <span class="ki-dropzone-hint">${this.t('knowledge_import_modal.dropzone_hint')}</span>
+                </button>
+                ${renderFileInput({
+                    multiple: true,
+                    onChange: this._onFileInputChange,
+                })}
 
                 ${this._uploading
                     ? html`<div class="ki-uploading"><platform-spinner size="sm"></platform-spinner>${this.t('knowledge_import_modal.uploading')}</div>`
@@ -704,7 +704,7 @@ export class CRMKnowledgeImportModal extends PlatformModal {
                         <div class="ki-row-title">${this.t('knowledge_import_modal.split_title')}</div>
                         <div class="ki-row-desc">${this.t('knowledge_import_modal.split_desc')}</div>
                     </div>
-                    <platform-switch
+                    <platform-switch aria-label=${this.t('knowledge_import_modal.split_title')}
                         .checked=${this._splitByHeadings}
                         @change=${(e: Event) => {
                             if (!(e instanceof CustomEvent) || !isPlainRecord(e.detail) || typeof e.detail.value !== 'boolean') {

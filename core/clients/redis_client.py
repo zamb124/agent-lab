@@ -4,7 +4,7 @@ Redis клиент для кэширования, сессий и Pub/Sub stream
 
 import asyncio
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Protocol, TypedDict
 from typing import cast as type_cast
@@ -764,7 +764,7 @@ class RedisClient:
         timeout: float = 300.0,
         max_timeout: float = 3600.0,
         ready_event: asyncio.Event | None = None,
-    ) -> AsyncIterator[str]:
+    ) -> AsyncGenerator[str, None]:
         """
         Подписывается на канал и отдаёт сообщения через yield с auto-reconnect.
 

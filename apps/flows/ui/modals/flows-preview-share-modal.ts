@@ -2,6 +2,7 @@
  * flows-preview-share-modal — одноразовая гостевая ссылка на embed-тест текущего flow/ветки.
  */
 
+import { formSectionStyles } from '@platform/lib/styles/shared/form.styles.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
@@ -27,11 +28,11 @@ export class FlowsPreviewShareModal extends PlatformModal {
     }
     declare flowId: string;
     declare branchId: string;
-    declare _guestCap: any;
-    declare _localShareUrl: any;
-;
+    declare _guestCap: number | null;
+    declare _localShareUrl: string | null;
 
     static override styles: CSSResultGroup = [
+        formSectionStyles,
         PlatformModal.styles,
         css`
             .body-wrap {
@@ -88,7 +89,7 @@ export class FlowsPreviewShareModal extends PlatformModal {
             typeof this.branchId === 'string' && this.branchId.trim() !== ''
                 ? this.branchId.trim()
                 : 'default';
-        const payload: any = { flow_id: this.flowId, branch_id: bid };
+        const payload: Record<string, unknown> = { flow_id: this.flowId, branch_id: bid };
         if (this._guestCap != null) {
             const n = Math.trunc(this._guestCap);
             if (n < 1 || n > 500) {
@@ -138,7 +139,7 @@ export class FlowsPreviewShareModal extends PlatformModal {
                             ${this.t('preview_share.copy')}
                         </platform-button>
                     </div>
-                    <p style="font-size: var(--text-xs); color: var(--text-secondary);">
+                    <p class="form-note">
                         ${this.t('preview_share.hint_author')}
                     </p>
                 </div>
@@ -171,7 +172,7 @@ export class FlowsPreviewShareModal extends PlatformModal {
                     .value=${this._guestCap}
                     @change=${this._onGuestCapChange}
                 ></platform-field>
-                <p style="font-size: var(--text-xs); color: var(--text-secondary);">
+                <p class="form-note">
                     ${this.t('preview_share.form_hint')}
                 </p>
             </div>

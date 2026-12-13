@@ -43,7 +43,11 @@ function editorNodes(state: unknown): Record<string, Record<string, unknown>> {
     const branchData = asObject(asObject(state).branchData);
     const nodes = branchData.nodes;
     if (!isPlainObject(nodes)) return {};
-    return nodes as Record<string, Record<string, unknown>>;
+    const entries = Object.entries(nodes);
+    return Object.fromEntries(entries.map(([key, node]) => {
+        if (!isPlainObject(node)) throw new Error(`Invalid editor node ${key}`);
+        return [key, node];
+    }));
 }
 
 function editorEdges(state: unknown): Array<{ from_node: string; to_node: string }> {

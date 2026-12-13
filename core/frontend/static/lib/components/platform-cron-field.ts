@@ -155,13 +155,13 @@ export class PlatformCronField extends PlatformElement {
             <platform-field-shell
                 .label=${this.label}
                 .error=${this.error}
-                floated
                 ?editable=${!this.disabled}
                 ?disabled=${this.disabled}
             >
                 <div class="stack">
                     <select
                         class="form-select"
+                        aria-label=${this.label || 'Cron'}
                         .value=${this._selectId}
                         name=${!showCustom && this.name ? this.name : nothing}
                         ?disabled=${this.disabled}
@@ -181,6 +181,8 @@ export class PlatformCronField extends PlatformElement {
                               <input
                                   type="text"
                                   class="form-input custom"
+                                  aria-label=${this.t('cron_field.preset_custom')}
+                                  aria-describedby="cron-help"
                                   name=${this.name || nothing}
                                   spellcheck="false"
                                   autocomplete="off"
@@ -190,7 +192,7 @@ export class PlatformCronField extends PlatformElement {
                                   @input=${this._onCustomInput}
                                   @change=${this._onCustomChange}
                               />
-                              <p class="form-hint">${this.t('cron_field.custom_help')}</p>
+                              <p id="cron-help" class="form-hint">${this.t('cron_field.custom_help')}</p>
                           `
                         : nothing}
                 </div>

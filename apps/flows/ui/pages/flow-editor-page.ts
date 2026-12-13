@@ -7,6 +7,9 @@
  * Глобальные Publish и статус — только в шапке, на все ракурсы.
  */
 
+import { workspacePaletteStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
+import { clearGraphDraft, readGraphDraft, writeGraphDraft } from '../_helpers/flow-graph-draft.js';
+import { inlineAlert, inlineNotice } from '@platform/lib/styles/shared/records.styles.js';
 import type { OpController, ResourceController, SliceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -21,7 +24,7 @@ import '../components/editor/flows-bottom-toolbar.js';
 import '../components/editor/flows-execution-panel.js';
 import '../components/editor/flows-floating-panel.js';
 import '../components/editor/flows-node-ai-helper.js';
-import '../components/flow-canvas/flows-flow-canvas.js';
+import { FlowsFlowCanvas } from '../components/flow-canvas/flows-flow-canvas.js';
 import '../modals/flows-edge-condition-modal.js';
 import '../modals/flows-incoming-policy-modal.js';
 import '../modals/flows-variable-mapping-modal.js';
@@ -48,7 +51,7 @@ import {
 import '../components/editor/flows-agent-focus-studio.js';
 import { FlowsInterfaceEditor } from '../components/interface-editor/flows-interface-editor.js';
 import '../components/interface-editor/flows-interface-toolbar.js';
-import { clearStoredInterfaceDraft, stableStringify } from '../components/interface-editor/interface-editor-drafts.js';
+import { acknowledgeDraft, interfaceDocumentKey, stableStringify } from '../components/interface-editor/interface-editor-drafts.js';
 import { hasBlockingProblems } from '../_helpers/interface-editor-domain.js';
 import type { InterfaceEditorUiSlice } from '../events/editor.types.js';
 import '../modals/flows-interface-template-modal.js';
@@ -107,17 +110,24 @@ export class FlowEditorPage extends PlatformPage {
         flowId: { type: String, attribute: 'flow-id' },
         branchId: { type: String, attribute: 'branch-id' },
         _flowSettingsOpen: { state: true, type: Boolean },
+        _paletteOpen: { state: true, type: Boolean },
         _nodeAiHelperOpen: { state: true, type: Boolean },
+        _publishFailure: { state: true },
+        _draftNotice: { state: true },
     }
     declare flowId: string;
     declare branchId: string;
     declare _flowSettingsOpen: boolean;
+    declare _paletteOpen: boolean;
     declare _nodeAiHelperOpen: boolean;
-;
+    declare _publishFailure: string | null;
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
+        workspacePaletteStyles,
         css`
+            .publish-error { ${inlineAlert} }
+            .draft-notice { ${inlineNotice} }
             :host {
                 flex: 1; min-width: 0; min-height: 0;
                 display: flex; flex-direction: column;
@@ -155,7 +165,7 @@ export class FlowEditorPage extends PlatformPage {
                 top: var(--space-3);
                 right: var(--space-3);
                 bottom: var(--space-3);
-                width: 420px;
+                width: min(26.25rem, calc(100% - 2 * var(--space-3)));
                 z-index: 5;
                 display: flex;
                 flex-direction: column;
@@ -206,7 +216,8 @@ export class FlowEditorPage extends PlatformPage {
         `,
     ];
     private _editor: ControllerFor<'flows/editor'>;
-    private _flowUpdate: OpController;
+    private readonly _auth = this.select(state => state.auth);
+    private _flowUpdate: ControllerFor<'flows/flow_update'>;
     private _flows: ResourceController;
     private _editorStateOp: OpController;
     private _dataflowInspectOp: OpController;
@@ -216,11 +227,18 @@ export class FlowEditorPage extends PlatformPage {
     private _lastDataflowKey: string;
     private _pendingDataflowKey: string;
     private _dataflowSeq: number;
+    private _previewGeneration = 0;
+    private _graphScope: string | null = null;
+    private _lastGraph: Record<string, unknown> | null = null;
+    declare _draftNotice: 'restored' | 'secret' | 'conflict' | 'unavailable' | null;
 
     constructor() {
         super();
+        this._publishFailure = null;
+        this._draftNotice = null;
         this.flowId = '';
         this.branchId = 'base';
+        this._paletteOpen = false;
         this._flowSettingsOpen = false;
         this._nodeAiHelperOpen = false;
         this._editor = this.useOp('flows/editor');
@@ -246,28 +264,79 @@ export class FlowEditorPage extends PlatformPage {
 
     override connectedCallback(): void {
         super.connectedCallback();
+        this.useDomEvent(window, 'pagehide', this._cacheGraph);
         this.classList.toggle('flow-settings-panel-open', Boolean(this._flowSettingsOpen));
         this._loadFlowIfNeeded();
     }
 
     override disconnectedCallback(): void {
+        this._cacheGraph();
         if (this._dataflowTimer) {
             clearTimeout(this._dataflowTimer);
             this._dataflowTimer = null;
         }
-        super.disconnectedCallback?.();
+        super.disconnectedCallback();
     }
 
     override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
+        super.updated(changed);
+        this._cacheGraph();
         if (changed.has('flowId')) {
+            this._paletteOpen = false;
             this._flowSettingsOpen = false;
         }
         if (changed.has('_flowSettingsOpen') || changed.has('flowId')) {
             this.classList.toggle('flow-settings-panel-open', Boolean(this._flowSettingsOpen));
         }
         if (changed.has('flowId') || changed.has('branchId')) {
+            this._publishFailure = null;
             this._loadFlowIfNeeded();
+        }
+    }
+
+    private _graphKey() {
+        return interfaceDocumentKey(this._auth.value, this.flowId, this.branchId);
+    }
+
+    private readonly _cacheGraph = () => {
+        const state = this._editor.state;
+        if (!this._graphScope || state.flowId !== this.flowId || state.currentBranchId !== this.branchId
+            || !state.isDirty || !state.branchData || state.branchData === this._lastGraph
+            || !this._auth.value.activeCompanyId || !this._auth.value.user || this._graphScope !== this._graphKey()) return;
+        const version = state.flowConfig?.version;
+        if (typeof version !== 'string' || !version) return;
+        try {
+            writeGraphDraft(this._graphScope, version, state.branchData);
+            this._lastGraph = state.branchData;
+            this._draftNotice = null;
+        } catch (error) {
+            if (!(error instanceof DOMException)) throw error;
+            this._draftNotice = 'unavailable';
+        }
+    };
+
+    private _restoreGraph() {
+        const state = this._editor.state;
+        const version = state.flowConfig?.version;
+        if (typeof version !== 'string' || !version || !state.branchData || !this._auth.value.activeCompanyId || !this._auth.value.user) return;
+        const key = this._graphKey();
+        if (this._graphScope === key) return;
+        this._graphScope = key;
+        this._lastGraph = state.branchData;
+        this._draftNotice = null;
+        try {
+            const saved = readGraphDraft(key, version, state.branchData);
+            if (saved.status === 'missing') return;
+            if (saved.status === 'conflict') {
+                this._draftNotice = 'conflict';
+                return;
+            }
+            this._editor.updateBranchData({ data: saved.data });
+            this._lastGraph = this._editor.state.branchData;
+            this._draftNotice = saved.excludedSecrets ? 'secret' : 'restored';
+        } catch (error) {
+            if (!(error instanceof Error)) throw error;
+            this._draftNotice = 'unavailable';
         }
     }
 
@@ -278,7 +347,17 @@ export class FlowEditorPage extends PlatformPage {
     _loadFlowIfNeeded() {
         if (!this.flowId) return;
         const editorState = this._editor.state;
-        if (editorState && editorState.flowId === this.flowId && editorState.currentBranchId === this.branchId) return;
+        if (editorState.flowId === this.flowId && editorState.currentBranchId === this.branchId) {
+            if (editorState.isDirty) {
+                if (!this._graphScope && this._auth.value.activeCompanyId && this._auth.value.user) {
+                    this._graphScope = this._graphKey();
+                    this._cacheGraph();
+                }
+            } else {
+                this._restoreGraph();
+            }
+            return;
+        }
         const cached = this._flows.byId && this._flows.byId[this.flowId];
         if (cached) {
             this._applyFlow(cached);
@@ -288,16 +367,21 @@ export class FlowEditorPage extends PlatformPage {
     }
 
     async _applyFlow(flow: unknown) {
-        (this._editor.setFlow)({
+        const flowId = this.flowId;
+        const branchId = this.branchId;
+        const generation = ++this._previewGeneration;
+        this._editor.setFlow({
             flow,
             branchId: this.branchId,
             previewExecutionState: null,
         });
+        this._restoreGraph();
         const apiBranch = (typeof this.branchId !== 'string' || this.branchId.length === 0 || this.branchId === 'base') ? 'default' : this.branchId;
         const previewExecutionState = await this._editorStateOp.run({
             flow_id: this.flowId,
             branch_id: apiBranch,
         });
+        if (!this.isConnected || generation !== this._previewGeneration || flowId !== this.flowId || branchId !== this.branchId) return;
         if (previewExecutionState !== null) {
             (this._editor.setPreviewExecutionState({ snapshot: previewExecutionState }));
         }
@@ -394,7 +478,16 @@ export class FlowEditorPage extends PlatformPage {
         return null;
     }
 
+    _onPaletteInsert(event: CustomEvent<Parameters<FlowsFlowCanvas['insertFromPalette']>[0]>) {
+        const canvas = this.renderRoot.querySelector('flows-flow-canvas');
+        if (!(canvas instanceof FlowsFlowCanvas)) throw new Error('Editor canvas required for palette insert');
+        this._paletteOpen = false;
+        this._flowSettingsOpen = false;
+        canvas.insertFromPalette(event.detail);
+    }
+
     _onToggleFlowSettings() {
+        this._paletteOpen = false;
         this._flowSettingsOpen = !this._flowSettingsOpen;
     }
 
@@ -517,7 +610,7 @@ export class FlowEditorPage extends PlatformPage {
         if (!this.flowId || !this._flowSettingsOpen) return '';
         return html`
             <div class="editor-right-rail">
-                <flows-flow-property-panel .flowId=${this.flowId} .branchId=${this.branchId}></flows-flow-property-panel>
+                <flows-flow-property-panel @close=${this._onDismissFlowSettingsBackdrop} .flowId=${this.flowId} .branchId=${this.branchId}></flows-flow-property-panel>
             </div>
         `;
     }
@@ -592,7 +685,7 @@ export class FlowEditorPage extends PlatformPage {
 
     _interfaceDocumentKey() {
         const branch = !this.branchId || this.branchId === 'base' ? 'default' : this.branchId;
-        return `${this.flowId}:${branch}`;
+        return interfaceDocumentKey(this._auth.value, this.flowId, branch);
     }
 
     _interfaceHost(): FlowsInterfaceEditor | null {
@@ -607,8 +700,9 @@ export class FlowEditorPage extends PlatformPage {
     }
 
     _interfaceDraftDirty() {
-        const history = interfaceHistory(requireInterfaceUi(this._interfaceUi.value));
-        if (history === null) return false;
+        const ui = requireInterfaceUi(this._interfaceUi.value);
+        const history = interfaceHistory(ui);
+        if (history === null || ui.documentKey !== this._interfaceDocumentKey()) return false;
         const published = this._resolvedInterfaceConfig(editorState(this._editor.state));
         return stableStringify(history.present) !== stableStringify(published);
     }
@@ -638,10 +732,6 @@ export class FlowEditorPage extends PlatformPage {
         this._patchInterfaceConfig(event.detail.config);
     }
 
-    async _saveFlow() {
-        return saveEditorFlow(this._editor, this._flowUpdate, this.flowId);
-    }
-
     _commitInterfaceFromSlice() {
         const ui = requireInterfaceUi(this._interfaceUi.value);
         const history = interfaceHistory(ui);
@@ -655,7 +745,6 @@ export class FlowEditorPage extends PlatformPage {
             return false;
         }
         this._patchInterfaceConfig(structuredClone(history.present));
-        clearStoredInterfaceDraft(this._interfaceDocumentKey());
         return true;
     }
 
@@ -669,11 +758,43 @@ export class FlowEditorPage extends PlatformPage {
         void this._publishEditor();
     }
 
-    async _publishEditor() {
+    async _publishEditor(): Promise<boolean> {
+        if (this._flowUpdate.busy || this._editor.state.isSaving) return false;
+        const documentKey = this._interfaceDocumentKey();
+        this._publishFailure = null;
         const hadInterfaceDraft = this._interfaceDraftDirty();
-        if (!this._commitInterfaceDraft()) return;
-        const saved = await this._saveFlow();
-        if (saved && hadInterfaceDraft) this.toast('interface_editor.published');
+        if (!this._commitInterfaceDraft()) return false;
+        const submitted = this._resolvedInterfaceConfig(editorState(this._editor.state));
+        const saved = await saveEditorFlow(this._editor, this._flowUpdate, this.flowId);
+        if (!saved) {
+            if (documentKey === this._interfaceDocumentKey()) this._publishFailure = this._flowUpdate.error;
+            return false;
+        }
+        acknowledgeDraft(documentKey, submitted);
+        if (this._graphScope !== null && documentKey === this._interfaceDocumentKey()) {
+            if (this._editor.state.isDirty) {
+                this._lastGraph = null;
+                this._cacheGraph();
+            } else {
+                try {
+                    clearGraphDraft(this._graphScope);
+                    this._draftNotice = null;
+                } catch (error) {
+                    if (!(error instanceof DOMException)) throw error;
+                    this._draftNotice = 'unavailable';
+                }
+            }
+        }
+        if (hadInterfaceDraft) this.toast('interface_editor.published');
+        return true;
+    }
+
+    async _togglePreview(preview: boolean, host: FlowsInterfaceEditor) {
+        if (preview && (this._editor.state.isDirty || this._interfaceDraftDirty())) {
+            if (!await this._publishEditor()) return;
+            if (!host.isConnected || this._editor.state.isDirty || this._interfaceDraftDirty()) return;
+        }
+        host.setCanvasPreview(preview);
     }
 
     _onInterfaceProblemSelect(event: CustomEvent) {
@@ -703,6 +824,8 @@ export class FlowEditorPage extends PlatformPage {
                 .canRedo=${canRedo}
                 .viewport=${ui.viewport}
                 .preview=${ui.preview}
+                .needsSave=${this._editor.state.isDirty === true || this._interfaceDraftDirty()}
+                .saving=${this._flowUpdate.busy}
                 .hasSelection=${hasSelection}
                 .assistBusy=${this._assistOp.busy}
                 @editor-undo=${() => host().undo()}
@@ -711,7 +834,7 @@ export class FlowEditorPage extends PlatformPage {
                 @editor-preview=${(event: Event) => {
                     const preview = editorDetail(event, 'preview').preview;
                     if (typeof preview !== 'boolean') throw new Error('flow-editor-page: preview must be boolean');
-                    void host().setCanvasPreview(preview);
+                    void this._togglePreview(preview, host());
                 }}
                 @editor-templates=${() => host().openTemplates()}
                 @editor-assist=${(event: Event) => {
@@ -734,7 +857,6 @@ export class FlowEditorPage extends PlatformPage {
                         .flowId=${this.flowId}
                         .branchId=${this.branchId === 'base' ? 'default' : this.branchId}
                         @interface-change=${this._onInterfaceChange}
-                        @interface-save-request=${() => { void this._saveFlow(); }}
                     ></flows-interface-editor></div>
                 `;
         }
@@ -744,8 +866,24 @@ export class FlowEditorPage extends PlatformPage {
                 ${agentLayout
                     ? ''
                     : html`
-                        <flows-node-types-sidebar
-                            class=${dismissSafe}
+                        <platform-button class="palette-toggle" data-action="toggle-palette" aria-controls="node-palette" variant="secondary"
+                            aria-expanded=${this._paletteOpen ? 'true' : 'false'}
+                            @click=${() => { this._paletteOpen = !this._paletteOpen; }}>
+                            <platform-icon name=${this._paletteOpen ? 'close' : 'plus'} size="16"></platform-icon>
+                            ${this.t('node_types_sidebar.palette_toggle')}
+                        </platform-button>
+                        ${this._paletteOpen ? html`<div class="palette-dismiss" @click=${() => { this._paletteOpen = false; }}></div>` : nothing}
+                        <flows-node-types-sidebar id="node-palette"
+                            class="workspace-palette ${dismissSafe}"
+                            @palette-insert=${this._onPaletteInsert}
+                            @keydown=${(event: KeyboardEvent) => {
+                                if (event.key === 'Escape' && this._paletteOpen) {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    this._paletteOpen = false;
+                                    this.renderRoot.querySelector<HTMLElement>('.palette-toggle')?.focus();
+                                }
+                            }}
                             flow-id=${this.flowId}
                             ?flow-settings-active=${this._flowSettingsOpen}
                             @toggle-flow-settings=${() => this._onToggleFlowSettings()}
@@ -799,7 +937,20 @@ export class FlowEditorPage extends PlatformPage {
                     >${(state).workspace === 'interface' ? this._renderInterfaceToolbar() : nothing}</flows-editor-header>
                 </div>
             </div>
-            <div class="editor-shell">
+            ${this._draftNotice ? html`
+                <div class="draft-notice" role="status">
+                    <platform-icon name="info" size="16"></platform-icon>
+                    <span>${this._draftNotice === 'restored' ? this.t('editor_header.draft_restored')
+                        : this._draftNotice === 'secret' ? this.t('editor_header.draft_secret')
+                        : this._draftNotice === 'conflict' ? this.t('editor_header.draft_conflict')
+                        : this.t('editor_header.draft_unavailable')}</span>
+                </div>` : nothing}
+            ${this._publishFailure ? html`
+                <div class="publish-error" role="alert">
+                    <platform-icon name="alert-circle" size="16"></platform-icon>
+                    <span>${this.t('editor_header.publish_failed')} ${this._publishFailure}</span>
+                </div>` : nothing}
+            <div class="editor-shell workspace-with-palette">
                 ${this._renderWorkspaceShell(state)}
             </div>
         `;

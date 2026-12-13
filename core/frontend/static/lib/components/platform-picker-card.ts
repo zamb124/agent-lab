@@ -2,15 +2,39 @@
  * platform-picker-card — selectable glass card для picker modals (policy, preset, library).
  */
 import { html, css, nothing } from 'lit';
+import { styleMap } from 'lit/directives/style-map.js';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import { glassStyles } from '../styles/shared/glass.styles.js';
 import './platform-icon.js';
 
+/** Layout follows available panel width, including sidebars and narrow dialogs. */
+export const pickerGridStyles = css`
+    .picker-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+        gap: var(--space-3);
+        align-items: stretch;
+        align-content: start;
+        min-width: 0;
+    }
+    .picker-grid--catalog {
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+        --platform-picker-card-padding: var(--space-3);
+    }
+    .picker-grid--compact {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+        gap: var(--space-2);
+        --platform-picker-card-padding: var(--space-3);
+    }
+    .picker-grid > platform-empty-state { grid-column: 1 / -1; }
+`;
+
 export class PlatformPickerCard extends PlatformElement {
     static override properties: PropertyDeclarations = {
         selected: { type: Boolean, reflect: true },
         icon: { type: String },
+        iconBackground: { type: String, attribute: 'icon-background' },
         title: { type: String },
         subtitle: { type: String },
         value: { type: String },
@@ -19,6 +43,7 @@ export class PlatformPickerCard extends PlatformElement {
 
     declare selected: boolean;
     declare icon: string;
+    declare iconBackground: string;
     declare title: string;
     declare subtitle: string;
     declare value: string;
@@ -30,6 +55,7 @@ export class PlatformPickerCard extends PlatformElement {
         css`
             :host {
                 display: block;
+                position: relative;
                 min-width: 0;
             }
 
@@ -49,6 +75,18 @@ export class PlatformPickerCard extends PlatformElement {
                 font: inherit;
                 min-width: 0;
                 overflow: hidden;
+            }
+
+            .picker-card:focus-visible {
+                outline: 2px solid var(--accent);
+                outline-offset: var(--space-1);
+                box-shadow: var(--focus-ring);
+            }
+
+            ::slotted([slot="action"]) {
+                position: absolute;
+                inset-block-start: var(--space-3);
+                inset-inline-end: var(--space-3);
             }
 
             :host([disabled]) .picker-card {
@@ -75,9 +113,20 @@ export class PlatformPickerCard extends PlatformElement {
                 flex-shrink: 0;
             }
 
-            .picker-icon ::slotted(svg) {
-                width: 28px;
-                height: 28px;
+            .picker-icon.accented {
+                color: var(--text-inverse);
+            }
+            .picker-icon ::slotted(*) {
+                max-inline-size: 100%;
+                max-block-size: 100%;
+            }
+            .picker-icon ::slotted(img) {
+                object-fit: contain;
+                width: 65%;
+                height: 65%;
+            }
+            :host([selected]) .picker-icon:not(.accented) {
+                background: var(--accent-subtle);
             }
 
             .picker-title {
@@ -91,7 +140,7 @@ export class PlatformPickerCard extends PlatformElement {
 
             .picker-subtitle {
                 font-size: var(--text-xs);
-                line-height: 1.45;
+                line-height: var(--leading-normal);
                 color: var(--text-secondary);
                 width: 100%;
                 min-width: 0;
@@ -109,6 +158,7 @@ export class PlatformPickerCard extends PlatformElement {
         super();
         this.selected = false;
         this.icon = '';
+        this.iconBackground = '';
         this.title = '';
         this.subtitle = '';
         this.value = '';
@@ -128,7 +178,7 @@ export class PlatformPickerCard extends PlatformElement {
     }
 
     _onKeydown(event: KeyboardEvent): void {
-        if (event.key !== 'Enter' && event.key !== ' ') {
+        if (event.repeat || (event.key !== 'Enter' && event.key !== ' ')) {
             return;
         }
         this._onActivate(event);
@@ -136,7 +186,8 @@ export class PlatformPickerCard extends PlatformElement {
 
     override render(): TemplateResult {
         const iconSlot = html`
-            <div class="picker-icon">
+            <div class=${this.iconBackground ? 'picker-icon accented' : 'picker-icon'}
+                aria-hidden="true" style=${styleMap({ background: this.iconBackground })}>
                 <slot name="icon">
                     ${this.icon.length > 0
                         ? html`<platform-icon name=${this.icon} size="22"></platform-icon>`
@@ -155,13 +206,14 @@ export class PlatformPickerCard extends PlatformElement {
                 @click=${this._onClick}
                 @keydown=${this._onKeydown}
             >
-                ${iconSlot}
+                <slot name="preview">${iconSlot}</slot>
                 <div class="picker-title">${this.title}</div>
                 ${this.subtitle.length > 0
                     ? html`<div class="picker-subtitle">${this.subtitle}</div>`
                     : nothing}
                 <slot></slot>
             </article>
+            ${this.disabled ? nothing : html`<slot name="action"></slot>`}
         `;
     }
 }

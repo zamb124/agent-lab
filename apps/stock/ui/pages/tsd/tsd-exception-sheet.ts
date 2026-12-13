@@ -8,9 +8,11 @@
  * исполнения закрывается — следующую работу даст очередь.
  */
 
+import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { scannerHeading } from '../../styles/scanner.styles.js';
 import { html, css } from 'lit';
 import type { PropertyDeclarations, TemplateResult } from 'lit';
-import { createRef, ref } from 'lit/directives/ref.js';
+import { createRef } from 'lit/directives/ref.js';
 import { PlatformBottomSheet } from '@platform/lib/components/layout/platform-bottom-sheet.js';
 import { registerBottomSheetKind } from '@platform/lib/utils/bottom-sheet-registry.js';
 import { buildFileCreateSpecJson } from '@platform/lib/utils/file-create-spec.js';
@@ -93,13 +95,7 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
                 color: var(--tsd-error);
                 flex-shrink: 0;
             }
-            .section-title {
-                font-size: var(--text-sm);
-                font-weight: var(--font-semibold);
-                color: var(--text-secondary);
-                text-transform: uppercase;
-                letter-spacing: var(--tracking-wide);
-            }
+            .section-title { ${scannerHeading} }
             .reasons {
                 display: grid;
                 grid-template-columns: 1fr 1fr;
@@ -158,7 +154,6 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
                 font-size: var(--text-sm);
                 color: var(--text-secondary);
             }
-            .photo-input { display: none; }
             .photos {
                 display: flex;
                 flex-wrap: wrap;
@@ -216,8 +211,8 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
                 height: 24px;
                 border: none;
                 border-radius: 50%;
-                background: rgba(0, 0, 0, 0.55);
-                color: #fff;
+                background: var(--media-scrim);
+                color: var(--media-paper);
                 cursor: pointer;
             }
             .submit {
@@ -407,15 +402,13 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
                         `
                         : ''}
                 </div>
-                <input
-                    ${ref(this._photoInput)}
-                    class="photo-input"
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    multiple
-                    @change=${(event: Event) => this._onPhotoPicked(event)}
-                />
+                ${renderFileInput({
+                    accept: 'image/*',
+                    capture: 'environment',
+                    inputRef: this._photoInput,
+                    multiple: true,
+                    onChange: this._onPhotoPicked,
+                })}
                 <button class="submit" ?disabled=${this._exception.busy || this._photos.some((p) => p.uploading)} @click=${() => void this._submit()}>
                     ${this._exception.busy
                         ? html`<platform-spinner size="s"></platform-spinner>`

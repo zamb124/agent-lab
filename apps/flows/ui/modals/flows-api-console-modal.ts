@@ -302,7 +302,6 @@ export class FlowsApiConsoleModal extends PlatformModal {
     declare _result: unknown;
     declare _resultView: string;
     declare _lastError: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,

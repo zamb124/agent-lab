@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Literal, Protocol
 from a2a.types import Message, Part
 from a2a.types.a2a_pb2 import ROLE_AGENT
 
+from apps.flows.src.message_identity import turn_message_id
 from apps.flows.src.models import NodeConfig, ReactLoopMode
 from apps.flows.src.models.enums import ReactToolRole
 from apps.flows.src.runtime.a2a_messages import build_user_message
@@ -160,6 +161,7 @@ class BaseLlmNodeRunner(ABC):
             self.node_config.node_id,
             context_id=state.context_id,
             task_id=state.task_id,
+            message_id=turn_message_id(state.turn_input_message_id, content, state.task_id),
         )
         self.add_message(state, message)
 

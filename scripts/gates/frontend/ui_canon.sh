@@ -508,11 +508,12 @@ if [ -n "$BOOT_TEXT_HITS" ]; then
     fail "apps/*/ui/index.html: текстовый boot content запрещён — подключите platform-boot-spinner.css"
     echo "$BOOT_TEXT_HITS" >&2
 fi
-MISSING_BOOT_CSS="$(rg -L 'platform-boot-spinner\\.css' apps/*/ui/index.html || true)"
-if [ -n "$MISSING_BOOT_CSS" ]; then
-    fail "apps/*/ui/index.html: отсутствует link на platform-boot-spinner.css"
-    echo "$MISSING_BOOT_CSS" >&2
-fi
+for entry in apps/*/ui/index.html apps/stock/ui/tsd.html; do
+    if ! rg -q 'href="/static/core/assets/css/platform-boot-spinner\.css"' "$entry" ||
+       ! rg -q '<[a-z-]+-app\s[^>]*data-platform-app\b' "$entry"; then
+        fail "$entry: подключите platform-boot-spinner.css и пометьте корневой элемент data-platform-app"
+    fi
+done
 
 # 36. Long-text editor canon: только platform-markdown-editor (prompt-editor удалён).
 if rg -q "prompt-editor|PromptEditor|prompt_editor\.js" apps core/frontend tests -g '*.{js,ts}' -g '*.py' -g '*.html' 2>/dev/null; then

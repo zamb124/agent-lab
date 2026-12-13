@@ -19,18 +19,19 @@ The component provides the shared platform interface for field. The implementati
 
 ## Public contract
 
-- Public reactive properties: `type`, `value`, `mode`, `label`, `disabled`, `config`, `placeholder`, `inputType`, `suggestions`, `hint`, `hintSummary`, `hintDetails`, `hintDocHref`, `hintDocLabel`, `pillDensity`, `pillEmbed`, `error`.
-- Internal render state: `_focused`.
+- Public reactive properties: `type`, `value`, `mode`, `label`, `disabled`, `config`, `placeholder`, `inputType`, `ariaLabel`, `suggestions`, `hint`, `hintSummary`, `hintDetails`, `hintDocHref`, `hintDocLabel`, `pillDensity`, `pillEmbed`, `error`.
 - DOM events emitted by the implementation: `change`.
 - Significant rendered elements: `platform-field-shell`, `platform-field-string`, `platform-field-text`, `platform-field-number`, `platform-field-boolean`, `platform-field-date`, `platform-field-enum`, `platform-field-array`, `platform-field-object`, `platform-field-external-refs`, `platform-help-hint`.
 
 ## Variants and states
 
-- `default` — the manifest passes no properties; scenarios: `render`.
+- `default` edits a string with a persistent label.
+- `compact` offers a fixed list of statuses using `config.values`.
+- `dense` displays zero as an integer.
+- `error` shows an invalid email address with a message.
+- `disabled` prevents editing. `view` displays the saved boolean value.
 
-Contract checks:
-
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+`mode="edit"` emits `change` with the typed value in `event.detail.value`. Use `input-type="password"` on strings. Set the same density on the adjacent button. The browser contract measures 44, 36 and 32 px controls at 320, 390 and 1440 px in both themes.
 
 ## Keyboard and accessibility
 
@@ -44,6 +45,9 @@ The implementation has no `@media` branch. It uses the same DOM and property con
 
 ```js
 const element = document.createElement('platform-field');
+element.mode = 'edit';
+element.label = 'Name';
+element.placeholder = 'Customer';
 container.append(element);
 ```
 
@@ -56,6 +60,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-field/contract.spec.js
+npm run test:ui-components -- --files tests/ui/design-system/components/platform-field/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-field/playwright.spec.py -v
 ```

@@ -152,8 +152,8 @@ class HitlConversationService:
             node_id,
             context_id=state.context_id,
             task_id=state.task_id,
+            message_id=message_id,
         )
-        message.message_id = message_id
         appended = await self._runtime.append_conversation_message(
             state.session_id,
             message,
@@ -311,8 +311,8 @@ class HitlConversationService:
             HITL_CONVERSATION_NODE_ID,
             context_id=ref.context_id,
             task_id=ref.a2a_task_id,
+            message_id=message_id,
         )
-        message.message_id = message_id
         appended = await self._runtime.append_conversation_message(
             ref.session_id,
             message,

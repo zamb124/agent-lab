@@ -9,6 +9,7 @@
  * едут через `scan/step` (любой экран, любой скан → своё действие).
  */
 
+import { processIcon } from '../../styles/scanner.styles.js';
 import { html, css } from 'lit';
 import type { PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -112,17 +113,7 @@ export class StockTsdRun extends PlatformElement {
                 align-items: center;
                 gap: var(--space-3);
             }
-            .run-icon {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                width: 52px;
-                height: 52px;
-                border-radius: var(--radius-xl);
-                background: var(--accent);
-                color: var(--text-inverse);
-                flex-shrink: 0;
-            }
+            .run-icon { ${processIcon} }
             .run-title {
                 margin: 0;
                 font-size: var(--text-xl);
@@ -286,7 +277,7 @@ export class StockTsdRun extends PlatformElement {
                 height: 72px;
                 border-radius: 50%;
                 background: var(--accent);
-                color: var(--text-inverse);
+                color: var(--text-on-accent);
             }
             .step-banner.review .step-icon { background: var(--tsd-ok); }
             .step-banner.error .step-icon { background: var(--tsd-error); }
@@ -377,7 +368,7 @@ export class StockTsdRun extends PlatformElement {
                 min-height: 64px;
                 border: none;
                 background: var(--accent);
-                color: var(--text-inverse);
+                color: var(--text-on-accent);
                 font-size: var(--tsd-text-title);
             }
             .lot-title {
@@ -388,19 +379,12 @@ export class StockTsdRun extends PlatformElement {
                 font-weight: var(--font-semibold);
                 color: var(--text-primary);
             }
-            /* Панель партии: поля — pill 64px (touch-канон панели), как у .lot-ok. */
-            .lot-panel platform-field {
-                --field-pill-padding-y: 11px;
-                --field-pill-radius: var(--radius-xl);
-                --field-pill-input-size: var(--text-2xl);
-                --field-pill-input-weight: var(--font-semibold);
-            }
             .lot-ok {
                 min-height: 64px;
                 border: none;
                 border-radius: var(--radius-xl);
                 background: var(--accent);
-                color: var(--text-inverse);
+                color: var(--text-on-accent);
                 font-size: var(--tsd-text-title);
                 font-weight: var(--font-semibold);
                 cursor: pointer;
@@ -766,13 +750,13 @@ export class StockTsdRun extends PlatformElement {
                     <platform-icon name=${isSerial ? 'hash' : 'tag'} size="18"></platform-icon>
                     ${this.t(isSerial ? 'run.serial_title' : 'run.lot_title')}
                 </div>
-                <platform-field class="lot-input" type="string" mode="edit"
+                <platform-field touch class="lot-input" type="string" mode="edit"
                     .placeholder=${this.t(isSerial ? 'run.serial_placeholder' : 'run.lot_placeholder')}
                     .value=${this._lotName}
                     @change=${(e: CustomEvent) => { this._lotName = String(e.detail.value ?? ''); this.requestUpdate(); }}
                 ></platform-field>
                 ${isSerial ? '' : html`
-                    <platform-field class="lot-input lot-date" type="date" mode="edit"
+                    <platform-field touch class="lot-input lot-date" type="date" mode="edit"
                         .placeholder=${this.t('run.lot_expiry')}
                         .value=${this._lotExp}
                         @change=${(e: CustomEvent) => { this._lotExp = String(e.detail.value ?? ''); this.requestUpdate(); }}

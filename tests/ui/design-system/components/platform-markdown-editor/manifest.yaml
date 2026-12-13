@@ -7,12 +7,11 @@ import: "@platform/lib/components/platform-markdown-editor.js"
 variants:
   - id: default
     props:
-      value: "Пример значения"
-      htmlValue: "Пример значения"
-      label: "Основные документы"
+      value: "## Договор поставки\n\nСогласуйте сроки и объём заказа."
+      label: "Текст документа"
       hint: "Нажмите, чтобы открыть подробности"
       placeholder: "Введите значение"
-      primary-label: "Основные документы"
+      primary-label: "Сохранить"
       variant: "primary"
       view-mode: "default"
       show-header: true
@@ -23,8 +22,7 @@ variants:
       show-discard: true
       show-format-toggle: true
       show-format-toolbar: true
-      variable-syntax: "Пример текста"
-      min-height: 0
+      min-height: 180
     scenarios: [render]
 playwright:
   min_steps: 2

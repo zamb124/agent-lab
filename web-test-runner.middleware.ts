@@ -6,6 +6,7 @@
  */
 
 import fs from 'node:fs';
+import { flowTheme } from './scripts/build/flow-theme.ts';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Middleware } from '@web/dev-server-core';
@@ -299,6 +300,13 @@ async function _emuHandle(
 
 export const browserTestDevMiddleware: Middleware = async (context, next) => {
     const pathname = _pathname(context);
+    if (pathname === '/core/frontend/static/lib/flow-ui/shell/tokens.css'
+        && new URLSearchParams(_search(context)).has('standalone')) {
+        context.status = 200;
+        context.type = 'application/javascript';
+        context.body = `export default ${JSON.stringify(flowTheme(rootDir).css)};`;
+        return;
+    }
     const method = context.method;
 
     if (method === 'GET' && pathname === '/health') {

@@ -9,6 +9,7 @@
  * kind: "output" — два поля + стрелка: ключ результата, поле в state.
  */
 
+import { formSectionStyles } from '@platform/lib/styles/shared/form.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -105,9 +106,9 @@ export class FlowsStateMappingEditor extends PlatformElement {
     declare resultSuggestions: string[];
     declare platformSuggestions: string[];
     declare _rows: MappingRow[];
-;
 
     static override styles: CSSResultGroup = [
+        formSectionStyles,
         PlatformElement.styles,
         css`
             :host {
@@ -455,7 +456,7 @@ export class FlowsStateMappingEditor extends PlatformElement {
         const empty = this._rows.length === 0;
         return html`
             ${this.title
-                ? html`<div class="title" style="margin-bottom: var(--space-2); font-weight: var(--font-medium)">${this.title}</div>`
+                ? html`<div class="form-heading">${this.title}</div>`
                 : ''}
             <div class="toolbar">
                 <span class="hint">${isOut

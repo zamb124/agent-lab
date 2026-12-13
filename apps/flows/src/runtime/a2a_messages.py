@@ -43,12 +43,20 @@ def build_user_message(
     source_node_id: str,
     context_id: str | None = None,
     task_id: str | None = None,
+    *,
+    message_id: str,
 ) -> Message:
-    """Сообщение пользователя с metadata.node_id для фильтрации и nested resume."""
+    """Сообщение пользователя с metadata.node_id для фильтрации и nested resume.
+
+    Идентификатор входящего хода обязателен для идемпотентного повтора.
+    """
+    if not message_id.strip():
+        raise ValueError("User message ID is required")
     return _build_message(
         role=ROLE_USER,
         content=content,
         metadata={"node_id": source_node_id},
+        message_id=message_id,
         context_id=context_id,
         task_id=task_id,
     )

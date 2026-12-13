@@ -2,6 +2,8 @@
  * Skill detail editor: index fields, body, tool_refs, depends_on, files.
  */
 
+import { flowCodeLanguageIconName } from '../../_helpers/flows-code-languages.js';
+import { renderFileInput } from '@platform/lib/components/file-input.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -11,7 +13,6 @@ import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-help-hint.js';
 import '../editors/flows-code-editor.js';
-import '../common/flows-code-language-icon.js';
 import './flows-agent-skills-how-it-works.js';
 import { asArray, asString, isPlainObject } from '../../_helpers/flows-resolvers.js';
 import { buildPlatformAuxiliaryFileCreateSpecJson } from '@platform/lib/utils/file-create-spec.js';
@@ -20,7 +21,7 @@ import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResul
 import {
     getToolLabel,
     getToolRefVisualMeta,
-    inferToolRefLanguage,
+    toolRefLanguage,
     normalizeToolRef,
 } from '../../_helpers/flows-tool-visual.js';
 
@@ -163,7 +164,6 @@ export class FlowsAgentSkillEditor extends PlatformElement {
     declare _duplicateId: string;
     declare _duplicateName: string;
     declare _duplicateBusy: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -246,7 +246,7 @@ export class FlowsAgentSkillEditor extends PlatformElement {
                 cursor: pointer;
             }
             .chip platform-icon,
-            .chip flows-code-language-icon {
+            .chip platform-icon[colored] {
                 flex-shrink: 0;
             }
             .chip-skill platform-icon {
@@ -297,9 +297,6 @@ export class FlowsAgentSkillEditor extends PlatformElement {
                 align-items: center;
                 gap: var(--space-2);
                 cursor: pointer;
-            }
-            .attach-label input {
-                display: none;
             }
             .duplicate-panel {
                 display: flex;
@@ -370,9 +367,9 @@ export class FlowsAgentSkillEditor extends PlatformElement {
         if (normalized === null) {
             return html`<platform-icon name="tool" size="14"></platform-icon>`;
         }
-        const rawLanguage = inferToolRefLanguage(normalized);
-        if (typeof rawLanguage === 'string' && rawLanguage.length > 0) {
-            return html`<flows-code-language-icon language=${rawLanguage} size="16"></flows-code-language-icon>`;
+        const rawLanguage = toolRefLanguage(normalized);
+        if (rawLanguage.length > 0) {
+            return html`<platform-icon colored name=${flowCodeLanguageIconName(rawLanguage)} size="16" aria-hidden="true"></platform-icon>`;
         }
         const vm = getToolRefVisualMeta(normalized);
         return html`<platform-icon name=${vm.icon} size="14"></platform-icon>`;
@@ -788,7 +785,7 @@ export class FlowsAgentSkillEditor extends PlatformElement {
                         </div>
                     `;
                     })}
-                    <label class="attach-label">
+                    <div class="attach-label">
                             <platform-button variant="secondary" density="compact" ?disabled=${this._fileUpload.busy} @click=${(e: Event) => {
                                 const current = e.currentTarget;
                                 if (!(current instanceof HTMLElement)) return;
@@ -798,8 +795,10 @@ export class FlowsAgentSkillEditor extends PlatformElement {
                             <platform-icon name="paperclip" size="14"></platform-icon>
                             ${this.t('agent_skills.file_attach')}
                         </platform-button>
-                        <input type="file" data-canon="composer" @change=${(e: Event) => this._uploadFile(kind, e)} />
-                    </label>
+                        ${renderFileInput({
+                            onChange: (e: Event) => this._uploadFile(kind, e),
+                        })}
+                    </div>
                 </div>
             </div>
         `;

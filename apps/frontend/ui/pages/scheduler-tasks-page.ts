@@ -9,6 +9,7 @@
  * Statuses: pending, paused, executed, cancelled, failed
  * (см. ScheduledTaskStatus в core/scheduler/models.py).
  */
+import { statusChip } from '../styles/frontend-shared.styles.js';
 import { html, css } from 'lit';
 
 function displayText(value: unknown): string {
@@ -89,19 +90,6 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
             .filters label { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-xs); color: var(--text-tertiary); }
             .filters select, .filters input { min-width: 140px; }
 
-            .btn {
-                padding: var(--space-2) var(--space-4);
-                background: var(--accent); color: white; border: none;
-                border-radius: var(--radius-md); cursor: pointer;
-                font-size: var(--text-sm); font-weight: var(--font-medium);
-            }
-            .btn:hover { filter: brightness(1.1); }
-            .btn-ghost {
-                background: transparent; color: var(--text-secondary);
-                border: 1px solid var(--glass-border-subtle);
-            }
-            .btn-ghost:hover { color: var(--text-primary); border-color: var(--accent); }
-            .btn-danger { color: var(--error); }
 
             table { width: 100%; border-collapse: collapse; }
             th, td {
@@ -121,13 +109,8 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
             td.schedule-task-id { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-tertiary); }
             td code { font-family: var(--font-mono); font-size: var(--text-xs); background: var(--glass-solid-subtle); padding: 2px 6px; border-radius: var(--radius-sm); }
 
-            .status-tag {
-                padding: 2px 8px;
-                border-radius: var(--radius-full);
-                font-size: var(--text-xs);
-                background: var(--glass-solid-medium); color: var(--text-secondary);
-            }
-            .status-tag.pending { background: var(--accent); color: white; }
+            .status-tag { ${statusChip} }
+            .status-tag.pending { background: var(--accent); color: var(--text-on-accent); }
             .status-tag.paused { background: var(--warning); color: white; }
             .status-tag.executed { background: var(--success); color: white; }
             .status-tag.cancelled { background: var(--text-tertiary); color: white; }
@@ -427,7 +410,7 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
                 title=${this.t('scheduler_page.title')}
                 subtitle=${this.t('scheduler_page.subtitle')}
             >
-                <button slot="actions" class="btn" @click=${this._create}>
+                <button slot="actions" class="btn btn-primary" @click=${this._create}>
                     ${this.t('scheduler_page.create')}
                 </button>
             </page-header>

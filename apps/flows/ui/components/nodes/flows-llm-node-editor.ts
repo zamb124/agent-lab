@@ -26,6 +26,7 @@
  * Все поля — top-level свойства NodeConfig. Никаких parameters_schema.
  */
 
+import { flowCodeLanguageIconName } from '../../_helpers/flows-code-languages.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
@@ -33,7 +34,6 @@ import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
 import './flows-base-node-editor.js';
 import '@platform/lib/components/platform-markdown-editor.js';
-import '../common/flows-code-language-icon.js';
 import '../editors/flows-llm-config-editor.js';
 import '@platform/lib/components/schema/platform-schema-editor.js';
 import '@platform/lib/components/llm/llm-context-editor.js';
@@ -49,6 +49,7 @@ import {
     detachMemoryFromNode,
     flowMemoryEntries,
     memoryNamespaceOf,
+    memoryCounts,
     nodeMemoryEntry,
 } from '../../_helpers/flows-memory-attach.js';
 import '../resources/flows-agent-memory-resource-editor.js';
@@ -57,7 +58,7 @@ import { getNodeTypeMeta } from '../../_helpers/node-icons.js';
 import {
     getToolRefVisualMeta,
     getToolLabel,
-    inferToolRefLanguage,
+    toolRefLanguage,
     isLocalToolRef,
     normalizeToolRef as normalizeVisualToolRef,
 } from '../../_helpers/flows-tool-visual.js';
@@ -241,7 +242,6 @@ export class FlowsLlmNodeEditor extends PlatformElement {
     declare embedded: boolean;
     declare focusMode: boolean;
     declare focusSection: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -306,7 +306,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
             }
             .chip {
                 display: inline-flex; align-items: center; gap: 5px;
-                min-height: 30px;
+                min-height: calc(var(--control-height-dense) + 6px);
                 box-sizing: border-box;
                 padding: 3px 5px 3px var(--space-2);
                 font-size: var(--text-sm);
@@ -332,27 +332,9 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                 letter-spacing: 0.04em;
             }
             .chip platform-icon,
-            .chip flows-code-language-icon { flex-shrink: 0; }
+            .chip platform-icon[colored] { flex-shrink: 0; }
             .chip platform-button {
                 flex: 0 0 auto;
-                --btn-radius: var(--radius-full);
-            }
-            .chip .chip-call-type {
-                --btn-padding: 2px 9px;
-                --btn-font-size: 11px;
-                --btn-line-height: 16px;
-                --btn-font-weight: var(--font-semibold);
-                --platform-btn-secondary-text: var(--accent);
-                --platform-btn-secondary-bg: color-mix(in srgb, var(--accent) 10%, transparent);
-                --platform-btn-secondary-bg-hover: color-mix(in srgb, var(--accent) 16%, transparent);
-            }
-            .chip .chip-call-type[data-call-type='handoff'] {
-                --platform-btn-secondary-text: var(--text-on-accent);
-                --platform-btn-secondary-bg: var(--accent);
-                --platform-btn-secondary-bg-hover: color-mix(in srgb, var(--accent) 88%, black);
-            }
-            .chip .chip-remove {
-                --platform-button-icon-size: var(--flows-card-action-size);
             }
             .add-tools { display: flex; gap: var(--space-2); flex-wrap: wrap; }
             .filter-list {
@@ -459,7 +441,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                 display: flex; gap: var(--space-2);
             }
             .memory-detach-confirm {
-                color: var(--danger, var(--accent));
+                color: var(--error);
             }
             .memory-full-editor {
                 margin-top: var(--space-2);
@@ -472,14 +454,14 @@ export class FlowsLlmNodeEditor extends PlatformElement {
     private _resources: ResourceController;
     private _agentSkills: ResourceController;
     private _llmContextParent: OpController;
-    private _memoryAggregateOp: OpController | null;
+    private _memoryAggregateOp: ControllerFor<'crm/entity_aggregate'> | null;
     private _branchResourcesSlice: SelectController<Record<string, unknown> | null>;
     private _branchDataSlice: SelectController<Record<string, unknown> | null>;
     private _pendingFromCanvas: SelectController<{ pendingNodeToolId: string | null; selectedNodeId: string | null }>;
     private _parentContextFingerprint: string;
     private declare _memoryExpanded: boolean;
     private declare _memoryDetachConfirm: boolean;
-    private declare _memoryPulse: Record<string, number> | null;
+    private declare _memoryPulse: Record<string, number> | 'failed' | null;
     private _memoryPulseLoadedFor: string;
 
     constructor() {
@@ -636,8 +618,6 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         nodes[this.nodeId] = { ...node, ...patch };
         const next = { ...branchData, nodes };
         this._editor.updateBranchData({ data: next });
-        this._editor.setDirty({ dirty: true });
-        this._editor.pushHistory({ snapshot: next });
     }
 
     _onPromptChange(e: CustomEvent) {
@@ -1140,7 +1120,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         `;
     }
 
-    _sectionHeading(label: string, hintKey: string, docHref = '/documentation/scenarios/flows/edit-llm-flow/') {
+    _sectionHeading(label: string, hintKey: string, docHref = '/documentation/scenarios/flows/configure-agent-answers/') {
         return html`
             <h4 class="block-title">
                 <span class="block-title-text">${label}</span>
@@ -1346,7 +1326,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         `;
     }
 
-    _memoryAggregate(): OpController {
+    _memoryAggregate(): ControllerFor<'crm/entity_aggregate'> {
         if (this._memoryAggregateOp === null) {
             this._memoryAggregateOp = this.useOp('crm/entity_aggregate');
         }
@@ -1450,17 +1430,11 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         if (typeof namespace !== 'string' || namespace.length === 0) {
             throw new Error('flows-llm-node-editor: namespace required for memory pulse');
         }
-        try {
-            const aggregate = await this._memoryAggregate().run({ namespace });
-            const byType = isPlainObject(aggregate) && isPlainObject(aggregate.by_type)
-                ? aggregate.by_type as Record<string, number>
-                : {};
-            this._memoryPulse = byType;
-        } catch {
-            // Банк ещё не материализован (flow не сохранён) или NetWorkle недоступен —
-            // честное пустое состояние: карточка не врёт про живую память.
-            this._memoryPulse = {};
-        }
+        this._memoryPulse = null;
+        const aggregate = await this._memoryAggregate().run({ namespace });
+        if (!this.isConnected || this._memoryPulseLoadedFor !== namespace) return;
+        const counts = memoryCounts(aggregate);
+        this._memoryPulse = counts === null ? 'failed' : counts;
     }
 
     _memoryPlural(n: number, one: string, few: string, many: string) {
@@ -1473,6 +1447,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
 
     _memoryPulseText() {
         const pulse = this._memoryPulse;
+        if (pulse === 'failed') return this.t('agent_memory_resource_editor.pulse_failed');
         if (pulse === null) {
             return this.t('agent_memory_resource_editor.pulse_loading');
         }
@@ -1510,11 +1485,11 @@ export class FlowsLlmNodeEditor extends PlatformElement {
     _renderMemorySection() {
         const memory = nodeMemoryEntry(this.nodeConfig);
         const branchData = this._branchDataSlice.value;
-        const flowMemory = memory === null && isPlainObject(branchData)
-            ? flowMemoryEntries(branchData)
-            : [];
+        const inherited = memory === null && isPlainObject(branchData)
+            ? flowMemoryEntries(branchData)[0]
+            : undefined;
         return html`
-            <section class="block memory-block" data-memory-state=${memory !== null ? 'attached' : flowMemory.length > 0 ? 'inherited' : 'empty'}>
+            <section class="block memory-block" data-memory-state=${memory !== null ? 'attached' : inherited !== undefined ? 'inherited' : 'empty'}>
                 ${this._sectionHeading(
                     this.t('llm_node_editor.section_memory'),
                     'llm_node_editor.memory_section_help',
@@ -1522,8 +1497,8 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                 <div class="block-card content-panel">
                     ${memory !== null
                         ? this._renderMemoryAttachedCard(memory)
-                        : flowMemory.length > 0
-                            ? this._renderMemoryInheritedCard(flowMemory[0]!)
+                        : inherited !== undefined
+                            ? this._renderMemoryInheritedCard(inherited)
                             : this._renderMemoryEmptyCard()}
                 </div>
             </section>
@@ -1579,7 +1554,13 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                     <platform-icon class="memory-brain" name="brain" size="16"></platform-icon>
                     <span class="memory-card-namespace">${namespace}</span>
                 </div>
-                <div class="memory-card-status" data-memory-pulse>${this._memoryPulseText()}</div>
+                <div class="memory-card-status" data-memory-pulse role="status">
+                    ${this._memoryPulseText()}
+                    ${this._memoryPulse === 'failed' ? html`
+                        <platform-button variant="secondary" density="compact" @click=${() => this._loadMemoryPulse(namespace)}>
+                            ${this.t('flows_sidebar.retry')}
+                        </platform-button>` : nothing}
+                </div>
                 <div class="memory-card-actions">
                     <platform-button
                         variant="ghost"
@@ -1818,7 +1799,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                 ${this._sectionHeading(
                     this.t('llm_node_editor.section_tools'),
                     'llm_node_editor.tools_section_help',
-                    '/documentation/scenarios/flows/add-llm-node/',
+                    '/documentation/scenarios/flows/configure-agent-answers/',
                 )}
                 <div class="block-card content-panel">
                     <div class="row">
@@ -1826,13 +1807,12 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                             const vm = this._toolChipVisualMeta(t);
                             const tid = this._toolEntryId(t);
                             const isLocal = isLocalToolRef(t);
-                            const rawLanguage = inferToolRefLanguage(t);
-                            const language = typeof rawLanguage === 'string' ? rawLanguage : '';
+                            const language = toolRefLanguage(t);
                             const hasLanguageIcon = language.length > 0 && !isLocal;
                             const chipIcon = isLocal
                                 ? html`<platform-icon name="monitor" size="14"></platform-icon>`
                                 : hasLanguageIcon
-                                    ? html`<flows-code-language-icon language=${language} size="16"></flows-code-language-icon>`
+                                    ? html`<platform-icon colored name=${flowCodeLanguageIconName(language)} size="16" aria-hidden="true"></platform-icon>`
                                     : html`<platform-icon name=${vm.icon} size="14"></platform-icon>`;
                             return html`
                             <span class=${isLocal ? 'chip chip-local' : 'chip'}

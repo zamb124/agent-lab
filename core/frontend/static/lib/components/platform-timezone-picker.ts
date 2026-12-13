@@ -193,14 +193,11 @@ export class PlatformTimezonePicker extends PlatformElement {
     override render(): TemplateResult {
         const opts = this._visibleOptions;
         const listId = 'tz-list';
-        const hasLabel = typeof this.label === 'string' && this.label.length > 0;
-        const floated = this._inputText.length > 0 || this._listOpen;
         return html`
             <div class="wrap">
                 <platform-field-shell
                     .label=${this.label}
                     .error=${this.error}
-                    ?floated=${floated}
                     ?editable=${!this.disabled}
                     ?disabled=${this.disabled}
                 >
@@ -211,9 +208,10 @@ export class PlatformTimezonePicker extends PlatformElement {
                         spellcheck="false"
                         autocomplete="off"
                         .value=${this._inputText}
-                        placeholder=${floated || !hasLabel ? this.placeholder : ''}
+                        placeholder=${this.placeholder}
                         ?disabled=${this.disabled}
                         role="combobox"
+                        aria-label=${this.label || this.t('timezone_picker.aria_list')}
                         aria-expanded=${this._listOpen ? 'true' : 'false'}
                         aria-autocomplete="list"
                         aria-controls=${listId}

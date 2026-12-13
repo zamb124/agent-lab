@@ -7,18 +7,16 @@ import: "@platform/lib/components/layout/platform-sidebar-namespace-select.js"
 variants:
   - id: default
     props:
-      label: "Основные документы"
-      value: "Пример значения"
+      label: "Пространство"
       config:
       enabled: true
       mode: "auto"
       show-edit: true
       show-add: true
-      edit-title: "Заявки за неделю"
-      add-title: "Заявки за неделю"
+      edit-title: "Изменить пространство"
+      add-title: "Добавить пространство"
       edit-icon: "check"
-      field-class: "Пример текста"
-      pill-density: "Пример текста"
+      pill-density: "compact"
     scenarios: [render]
 playwright:
   min_steps: 2

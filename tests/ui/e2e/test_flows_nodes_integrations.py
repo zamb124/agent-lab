@@ -149,7 +149,7 @@ async def test_flows_process_with_code(
 
     await flows_publish_editor(page)
     persisted = await flows_api_get_flow(flows_ui.origin, auth_token_system, flow_id)
-    code_nodes = [n for n in persisted["nodes"].values() if n.get("type") == "code"]
+    code_nodes = [n for n in persisted["nodes"].values() if n["node_type"] == "code"]
     assert len(code_nodes) >= 1
     assert any("echo:" in (node.get("code") or "") for node in code_nodes), code_nodes
     await scenario.step(
@@ -276,7 +276,7 @@ async def test_flows_call_order_tracking_api(
 
     await flows_publish_editor(page)
     persisted = await flows_api_get_flow(flows_ui.origin, auth_token_system, flow_id)
-    api_nodes = [n for n in persisted["nodes"].values() if n.get("type") == "external_api"]
+    api_nodes = [n for n in persisted["nodes"].values() if n["node_type"] == "external_api"]
     assert len(api_nodes) == 1
     assert "order_id" in api_nodes[0].get("url", "")
     await scenario.step(
@@ -442,7 +442,7 @@ async def test_flows_connect_mcp_tool(
 
     await flows_publish_editor(page)
     persisted = await flows_api_get_flow(flows_ui.origin, auth_token_system, flow_id)
-    mcp_nodes = [n for n in persisted["nodes"].values() if n.get("type") == "mcp"]
+    mcp_nodes = [n for n in persisted["nodes"].values() if n["node_type"] == "mcp"]
     assert len(mcp_nodes) == 1
     await scenario.step(
         "Опубликуйте агента с MCP",
@@ -576,7 +576,7 @@ async def test_flows_notify_in_telegram(
 
     await flows_publish_editor(page)
     persisted = await flows_api_get_flow(flows_ui.origin, auth_token_system, flow_id)
-    channel_nodes = [n for n in persisted["nodes"].values() if n.get("type") == "channel"]
+    channel_nodes = [n for n in persisted["nodes"].values() if n["node_type"] == "channel"]
     assert len(channel_nodes) == 1
     assert channel_nodes[0].get("channel") == "telegram"
     await scenario.step(
@@ -713,7 +713,7 @@ async def test_flows_call_remote_agent(
 
     await flows_publish_editor(page)
     persisted = await flows_api_get_flow(flows_ui.origin, auth_token_system, flow_id)
-    remote_nodes = [n for n in persisted["nodes"].values() if n.get("type") == "remote_flow"]
+    remote_nodes = [n for n in persisted["nodes"].values() if n["node_type"] == "remote_flow"]
     assert len(remote_nodes) >= 1
     assert _REMOTE_AGENT_URL in (remote_nodes[-1].get("url") or "")
     await scenario.step(

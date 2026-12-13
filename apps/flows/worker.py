@@ -24,6 +24,7 @@ from collections.abc import AsyncIterator
 
 from apps.flows.di import FlowsDi, bind_browser_preview_sessions
 from apps.flows.src.services.platform_event_consumer import PlatformEventConsumerService
+from apps.flows.src.tasks.dispatch import run_flow_dispatch_relay
 from apps.flows.src.tools.authz_gate import bound_tool_authz_gate
 from apps.worker_manifest import wire_worker
 from core.clients.redis_client import RedisClient
@@ -69,6 +70,7 @@ worker_app = build_worker(
         recipe(bound_tool_authz_gate),
         recipe(connect_flows_worker_redis),
         recipe(run_flows_platform_events),
+        recipe(run_flow_dispatch_relay),
     ),
 )
 

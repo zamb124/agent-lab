@@ -1,3 +1,5 @@
+import typography from '../../../assets/fonts/platform-typography.json' with { type: 'json' };
+import { platformStaticSrc } from './brand-logo.js';
 import { isPlainRecord } from '../../events/payload.js';
 import { assignLinnexFlowUI, createLinnexFlowUI } from './embed-host-api.js';
 import { FlowUIDrawer } from './drawer.js';
@@ -49,7 +51,20 @@ function sourceScript(): HTMLOrSVGElement {
     return script;
 }
 
-function applyPlatformUiOrigin(host: HTMLElement, origin: unknown) {
+// Register only the embed's namespaced faces. Avoid styling the publisher's document.
+function applyPlatformAssets(host: HTMLElement, origin: unknown) {
+    const base = typeof origin === 'string' ? origin : '';
+    for (const role of ['sans', 'mono'] as const) {
+        const font = typography[role];
+        const family = 'Linnex ' + font.family;
+        for (const face of font.faces) {
+            const src = platformStaticSrc(base, '/static/core/assets/fonts/' + face.path);
+            document.fonts.add(new FontFace(family, `url("${src}")`, {
+                style: face.style, weight: face.weight, display: 'swap',
+            }));
+        }
+        host.style.setProperty('--flow-ui-embed-' + role, `'${family}', ${typography.stacks[role]}`);
+    }
     if (typeof origin !== 'string' || origin === '') {
         return;
     }
@@ -85,7 +100,7 @@ export async function mount() {
 
     if (presentation === 'page') {
         const pageHost = requirePageHost(document.createElement('flow-ui-page-host'));
-        applyPlatformUiOrigin(pageHost, hostConfig.platformUiOrigin);
+        applyPlatformAssets(pageHost, hostConfig.platformUiOrigin);
         if (!isPageHostConfig(hostConfig)) {
             throw new Error('Linnex Flow UI embed: page host config requires baseUrl');
         }
@@ -96,7 +111,7 @@ export async function mount() {
     }
 
     const drawer = requireDrawer(document.createElement('flow-ui-drawer'));
-    applyPlatformUiOrigin(drawer, hostConfig.platformUiOrigin);
+    applyPlatformAssets(drawer, hostConfig.platformUiOrigin);
     drawer.open = script.dataset.initialOpen === 'true';
     drawer.config = {
         ...hostConfig,

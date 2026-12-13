@@ -1614,7 +1614,7 @@ async def test_stock_tsd_document_exception(
     # получен и уедет в file_ids репорта.
     png_path = tmp_path / "shortage.png"
     png_path.write_bytes(_MIN_PNG)
-    await exc.locator(".photo-input").set_input_files(str(png_path))
+    await exc.locator('input[type="file"][capture="environment"]').set_input_files(str(png_path))
     # Upload идёт параллельно выбору причины; готовое фото — миниатюра
     # без спиннера/иконки retry (submit заблокирован, пока грузится).
     await expect(exc.locator(".photo-thumb")).to_be_visible(timeout=15_000)

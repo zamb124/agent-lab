@@ -35,8 +35,8 @@ from apps.flows.src.models.trigger_config import (
     TriggerVerifyRequest,
     TriggerVerifyResponse,
 )
-from apps.flows.src.triggers import TriggerValidationError
 from apps.flows.src.triggers.config_var_resolve import resolve_at_var_for_flow
+from apps.flows.src.triggers.handlers.base import TriggerValidationError
 from apps.flows.src.triggers.handlers.telegram import TelegramTriggerHandler
 from apps.flows.src.triggers.handlers.webhook import WebhookTriggerHandler
 from apps.flows.src.triggers.webhook_inbound import (

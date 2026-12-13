@@ -30,9 +30,6 @@ export class WorktrackerSidebar extends PlatformElement {
         sidebarNavItemStyles,
         css`
             :host { display: block; height: 100%; }
-            .nav-item {
-                margin-bottom: var(--space-1);
-            }
             platform-service-sidebar[collapsed] .nav-label { display: none; }
             platform-service-sidebar[collapsed] .nav-item {
                 justify-content: center;

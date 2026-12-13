@@ -23,5 +23,5 @@ async def test_mobile_opens_sidebar_from_header_menu(
     mobile_list = ui_page_system.locator("sync-shell-page sync-chat-list")
     await expect(mobile_list).to_be_visible(timeout=30_000)
     await expect(
-        mobile_list.locator("input.sync-chat-list-search-input")
+        mobile_list.locator("platform-modal-search-field.search-box input")
     ).to_be_visible(timeout=30_000)

@@ -7,10 +7,10 @@ import: "@platform/lib/components/platform-code-editor.js"
 variants:
   - id: default
     props:
-      value: "Пример значения"
-      language: "Пример текста"
+      value: "def total(items):\n    return sum(item.price for item in items)"
+      language: "python"
       show-toolbar: true
-      min-height: 0
+      min-height: 160
     scenarios: [render]
 playwright:
   min_steps: 2

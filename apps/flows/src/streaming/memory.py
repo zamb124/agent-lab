@@ -1,17 +1,13 @@
-"""
-In-memory реализации Emitter и Subscriber.
+"""События A2A в памяти."""
 
-Используются для внешних агентов, которые не требуют Redis.
-"""
-
-from collections.abc import AsyncIterator
 from typing import override
 
 from a2a.types import Message
+from a2a.types.a2a_pb2 import ROLE_USER
 
 from apps.flows.src.state import ExecutionState
 
-from .base import BaseEmitter, BaseSubscriber, StreamEvent
+from .base import BaseEmitter, StreamEvent
 
 
 class InMemoryEmitter(BaseEmitter):
@@ -45,6 +41,10 @@ class InMemoryEmitter(BaseEmitter):
 
     @override
     async def append_task_history(self, message: Message) -> None:
+        if message.role == ROLE_USER:
+            raise RuntimeError(
+                "user messages enter Task history only through channel ingress"
+            )
         self.history_messages.append(message)
 
     @override
@@ -53,27 +53,4 @@ class InMemoryEmitter(BaseEmitter):
         self._events.append(event)
 
 
-class InMemorySubscriber(BaseSubscriber):
-    """
-    In-memory Subscriber - читает события из InMemoryEmitter.
-
-    Используется для тестов и внешних агентов.
-    """
-
-    _emitter: InMemoryEmitter
-
-    def __init__(self, emitter: InMemoryEmitter):
-        self._emitter = emitter
-
-    @override
-    async def subscribe(
-        self,
-        task_id: str,
-        timeout: float = 300.0,
-    ) -> AsyncIterator[StreamEvent]:
-        """Возвращает события из emitter."""
-        for event in self._emitter.events:
-            yield event
-
-
-__all__ = ["InMemoryEmitter", "InMemorySubscriber"]
+__all__ = ["InMemoryEmitter"]

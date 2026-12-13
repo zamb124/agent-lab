@@ -10,6 +10,8 @@
  * версий у активной страницы растёт с каждым сохранением.
  */
 
+import { toolbarAction } from '../styles/wiki-shared.styles.js';
+import { inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import type { PropertyValues } from 'lit';
@@ -245,19 +247,7 @@ export class WikiPagePanel extends PlatformElement {
                 resize: vertical;
             }
 
-            .ghost-btn {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                padding: 3px var(--space-2);
-                border: none;
-                border-radius: var(--radius-sm);
-                background: transparent;
-                color: var(--text-tertiary);
-                font-family: inherit;
-                font-size: var(--text-xs);
-                cursor: pointer;
-            }
+            .ghost-btn { ${toolbarAction} }
 
             .ghost-btn:hover {
                 background: var(--wiki-surface-muted);
@@ -278,17 +268,7 @@ export class WikiPagePanel extends PlatformElement {
             }
 
             .comment-error,
-            .restore-error {
-                display: flex;
-                align-items: flex-start;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-                background: color-mix(in srgb, var(--error) 14%, transparent);
-                color: var(--error);
-                font-size: var(--text-sm);
-                line-height: 1.35;
-            }
+            .restore-error { ${inlineAlert} }
 
             .restore-error {
                 margin-bottom: var(--space-2);

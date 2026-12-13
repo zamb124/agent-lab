@@ -6,6 +6,56 @@ import { css } from 'lit';
 import { fieldPillStyles } from './field-pill.styles.js';
 
 const formAuxStyles = css`
+    :where(input[type="checkbox"], input[type="radio"], input[type="range"], input[type="color"]) {
+        box-sizing: border-box;
+        flex-shrink: 0;
+        margin: 0;
+        accent-color: var(--accent);
+        cursor: pointer;
+    }
+
+    :where(input[type="checkbox"], input[type="radio"]) {
+        inline-size: 18px;
+        block-size: 18px;
+    }
+
+    :where(input[type="range"]) {
+        width: 100%;
+        min-width: 0;
+        min-height: 24px;
+    }
+
+    :where(input[type="color"]) {
+        width: 60px;
+        height: var(--control-height-compact);
+        padding: var(--space-1);
+        border-radius: var(--control-radius-compact);
+        border: 1px solid var(--control-border);
+        background: var(--bg-surface);
+    }
+
+    :where(input[type="checkbox"], input[type="radio"], input[type="range"], input[type="color"]):focus-visible {
+        outline: 2px solid var(--border-focus);
+        outline-offset: 2px;
+    }
+
+    :where(input[type="checkbox"], input[type="radio"], input[type="range"], input[type="color"]):disabled {
+        cursor: not-allowed;
+    }
+
+    .form-identity {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        gap: var(--space-2);
+    }
+    .form-identity-note {
+        color: var(--text-secondary);
+        font-size: var(--text-sm);
+        line-height: var(--leading-normal);
+    }
+    .form-identity-note[role="alert"] { color: var(--error); }
+
     .form-label-text {
         font-size: var(--text-sm);
         font-weight: var(--font-medium);
@@ -51,13 +101,6 @@ const formAuxStyles = css`
         margin-top: var(--space-2);
         font-size: var(--text-sm);
         color: var(--error);
-    }
-
-    :host-context([data-theme="light"]) .field-pill-input::placeholder,
-    :host-context([data-theme="light"]) .field-pill-textarea::placeholder,
-    :host-context([data-theme="light"]) .form-input::placeholder,
-    :host-context([data-theme="light"]) .form-textarea::placeholder {
-        color: rgba(34, 34, 34, 0.35);
     }
 
     .form-toggle {
@@ -221,3 +264,28 @@ const formAuxStyles = css`
 
 /** @type {readonly import('lit').CSSResult[]} */
 export const formStyles = [fieldPillStyles, formAuxStyles];
+
+/** Supporting text and a two-column control with an optional detail area. */
+export const formSectionStyles = css`
+    .form-note {
+        margin: 0;
+        color: var(--text-secondary);
+        font-size: var(--text-sm);
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+    }
+    .form-heading {
+        color: var(--text-secondary);
+        font-size: var(--text-sm);
+        font-weight: var(--font-medium);
+        margin: 0;
+    }
+    .form-heading + .form-note { margin-top: var(--space-1); }
+    .form-toggle {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: start;
+        gap: var(--space-3);
+    }
+    .form-toggle + * { margin-block-start: var(--space-4); }
+`;

@@ -9,6 +9,7 @@ variants:
     props:
       open: true
       upload-op-name: "platform/file_create"
+      search-op-name: "office/documents_search"
       catalogs-op-name: "office/catalogs_list"
       documents-op-name: "office/documents_list"
     scenarios: [render]

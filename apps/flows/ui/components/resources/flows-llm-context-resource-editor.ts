@@ -19,7 +19,6 @@ export class FlowsLlmContextResourceEditor extends PlatformElement {
     declare resourceId: string;
     declare resource: Record<string, unknown> | null;
     declare compactHeader: boolean;
-;
     private _llmContextParent: OpController;
     private _parentLoaded: boolean;
 
@@ -44,7 +43,7 @@ export class FlowsLlmContextResourceEditor extends PlatformElement {
         }
     }
 
-    _emitConfig(config: any) {
+    _emitConfig(config: Record<string, unknown>) {
         this.emit('change', { resourceId: this.resourceId, patch: { config } });
     }
 

@@ -451,7 +451,7 @@ async def test_wiki_search_pages(
     )
 
     _ = await page.goto(f"{wiki_ui.origin}/wiki/search")
-    search_input = page.locator("wiki-search-page [data-wiki-search-input]")
+    search_input = page.locator("wiki-search-page [data-wiki-search-input] input")
     await expect(search_input).to_be_visible(timeout=30_000)
     await scenario.step(
         "Откройте поиск базы знаний",
@@ -737,7 +737,7 @@ async def test_wiki_semantic_vs_text_search(
     )
 
     _ = await page.goto(f"{wiki_ui.origin}/wiki/search")
-    search_input = page.locator("wiki-search-page [data-wiki-search-input]")
+    search_input = page.locator("wiki-search-page [data-wiki-search-input] input")
     await expect(search_input).to_be_visible(timeout=30_000)
     await scenario.step(
         "Откройте режимы поиска",

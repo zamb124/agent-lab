@@ -41,7 +41,6 @@ export class FlowsFlowNodeEditor extends PlatformElement {
     declare dataflowNode: Record<string, unknown> | null;
     declare embedded: boolean;
     declare _showCustom: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -88,7 +87,7 @@ export class FlowsFlowNodeEditor extends PlatformElement {
         this.dataflowNode = null;
         this.embedded = false;
         this._showCustom = false;
-        this._flows = this.useResource('flows/flows', { autoload: true });
+        this._flows = this.useResource('flows/flows');
     }
 
     override willUpdate(changed: PropertyValues<this>): void {
@@ -102,25 +101,12 @@ export class FlowsFlowNodeEditor extends PlatformElement {
         }
     }
 
-    /**
-     * Канвас и вложенный tool могут хранить поля в `config`; runtime читает с корня или из `config`.
-     */
     _resolvedFlowId(cfg: Record<string, unknown>) {
-        const root = typeof cfg.flow_id === 'string' && cfg.flow_id.length > 0 ? cfg.flow_id : '';
-        if (root.length > 0) {
-            return root;
-        }
-        const inner = asObject(cfg.config);
-        return typeof inner.flow_id === 'string' && inner.flow_id.length > 0 ? inner.flow_id : '';
+        return typeof cfg.flow_id === 'string' ? cfg.flow_id : '';
     }
 
     _resolvedBranchId(cfg: Record<string, unknown>) {
-        const root = typeof cfg.branch_id === 'string' && cfg.branch_id.length > 0 ? cfg.branch_id : '';
-        if (root.length > 0) {
-            return root;
-        }
-        const inner = asObject(cfg.config);
-        return typeof inner.branch_id === 'string' && inner.branch_id.length > 0 ? inner.branch_id : 'default';
+        return typeof cfg.branch_id === 'string' && cfg.branch_id ? cfg.branch_id : 'default';
     }
 
     _branchIdOptions(resolvedFlowId: string, branchId: string): string[] {

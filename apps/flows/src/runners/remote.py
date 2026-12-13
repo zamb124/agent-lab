@@ -13,6 +13,7 @@ from apps.flows.src.flow_ui.effects import apply_capability_platform_effects
 from apps.flows.src.models.execution_limits import (
     get_node_execution_wall_time_cap_seconds,
     get_remote_exec_http_timeout_seconds,
+    get_remote_validate_http_timeout_seconds,
 )
 from apps.flows.src.runners.base import BaseSandboxRunner
 from apps.flows.src.runners.capability_context import capability_execution_context
@@ -349,7 +350,7 @@ class RemoteSandboxRunner(BaseSandboxRunner):
                 runner_service,
                 runner_path,
                 json=request.model_dump(mode="json", exclude_none=True),
-                timeout=get_remote_exec_http_timeout_seconds(),
+                timeout=get_remote_validate_http_timeout_seconds(),
             )
         return CodeValidationResponse.model_validate(raw_response)
 

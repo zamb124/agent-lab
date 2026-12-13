@@ -10,6 +10,7 @@ import pytest
 
 import apps.idle.tasks.calendar_sync_tasks as calendar_sync_tasks
 from apps.flows.src.models import FlowConfig
+from apps.flows.src.models.flow_dispatch import FlowDispatch, FlowRun
 from apps.flows.src.tasks.flow_tasks import process_flow_task
 from apps.flows.src.tasks.tool_tasks import execute_tool
 from core.context import set_context
@@ -210,13 +211,18 @@ class TestProcessAgentTask:
         mock_context.session_id = session_id
         mock_context.flow_id = "task_test_flow"
         mock_context.user.user_id = "test-user-1"
-        result = await process_flow_task(
+        dispatch = await FlowDispatch.stage(FlowRun(
             flow_id="task_test_flow",
             session_id=session_id,
+            task_id=f"task-{session_id}",
+            context_id=session_id.split(":", 1)[1],
             user_id="test-user-1",
             content="Test message",
-            context_data=mock_context.model_dump(),
-            di=di,
+            context_data=mock_context.to_dict(),
+            background_kind="flow_task",
+        ))
+        result = await process_flow_task(
+            session_id=dispatch.session_id, dispatch_id=dispatch.dispatch_id, di=di,
         )
 
         assert result is not None
@@ -232,13 +238,18 @@ class TestProcessAgentTask:
         mock_context.session_id = session_id
         mock_context.flow_id = "task_test_flow"
         mock_context.user.user_id = "test-user-1"
-        result = await process_flow_task(
+        dispatch = await FlowDispatch.stage(FlowRun(
             flow_id="task_test_flow",
             session_id=session_id,
+            task_id=f"task-{session_id}",
+            context_id=session_id.split(":", 1)[1],
             user_id="test-user-1",
             content="Hello",
-            context_data=mock_context.model_dump(),
-            di=di,
+            context_data=mock_context.to_dict(),
+            background_kind="flow_task",
+        ))
+        result = await process_flow_task(
+            session_id=dispatch.session_id, dispatch_id=dispatch.dispatch_id, di=di,
         )
 
         assert result["task_state"] == "completed"
@@ -254,13 +265,18 @@ class TestProcessAgentTask:
         mock_context.session_id = session_id
         mock_context.flow_id = "nonexistent_flow"
         with pytest.raises(ValueError, match="Flow.*не найден|Agent.*не найден|not found"):
-            await process_flow_task(
+            dispatch = await FlowDispatch.stage(FlowRun(
                 flow_id="nonexistent_flow",
                 session_id=session_id,
+                task_id=f"task-{session_id}",
+                context_id=session_id.split(":", 1)[1],
                 user_id="test-user",
                 content="Test",
-                context_data=mock_context.model_dump(),
-                di=di,
+                context_data=mock_context.to_dict(),
+                background_kind="flow_task",
+            ))
+            await process_flow_task(
+                session_id=dispatch.session_id, dispatch_id=dispatch.dispatch_id, di=di,
             )
 
         set_context(mock_context)
@@ -295,13 +311,18 @@ class TestProcessAgentTask:
 
         try:
             with pytest.raises(ValueError, match="flow_id required"):
-                await process_flow_task(
+                dispatch = await FlowDispatch.stage(FlowRun(
                     flow_id=flow_id,
                     session_id=session_id,
+                    task_id=f"task-{session_id}",
+                    context_id=session_id.split(":", 1)[1],
                     user_id="test-user-1",
                     content="Test",
-                    context_data=mock_context.model_dump(),
-                    di=di,
+                    context_data=mock_context.to_dict(),
+                    background_kind="flow_task",
+                ))
+                await process_flow_task(
+                    session_id=dispatch.session_id, dispatch_id=dispatch.dispatch_id, di=di,
                 )
 
             set_context(mock_context)
@@ -346,16 +367,16 @@ class TestProcessAgentTaskResume:
         await workflow_runtime.save_state(
             session_id,
             {
-                "task_id": "test-task",
-                "context_id": "test-context",
+                "task_id": f"task-{session_id}",
+                "context_id": f"interrupt-session-{unique_id}",
                 "user_id": "test-user",
                 "session_id": session_id,
                 "current_node": "main",
                 "interrupt": InterruptData(
                     body=UserMessageInterrupt(question="What is your name?"),
                     system=InterruptSystemContext(
-                        task_id=f"test-task-{unique_id}",
-                        context_id=f"test-context-{unique_id}",
+                        task_id=f"task-{session_id}",
+                        context_id=f"interrupt-session-{unique_id}",
                     ),
                 ).model_dump(mode="json"),
                 "branch_id": "default",
@@ -372,14 +393,19 @@ class TestProcessAgentTaskResume:
         session_id = setup_flow_with_state
         mock_context.session_id = session_id
         mock_context.flow_id = "interrupt_test_flow"
-        result = await process_flow_task(
+        dispatch = await FlowDispatch.stage(FlowRun(
             flow_id="interrupt_test_flow",
             session_id=session_id,
+            task_id=f"task-{session_id}",
+            context_id=session_id.split(":", 1)[1],
             user_id="test-user",
             content="My name is Test",
             is_resume=True,
-            context_data=mock_context.model_dump(),
-            di=di,
+            context_data=mock_context.to_dict(),
+            background_kind="flow_task",
+        ))
+        result = await process_flow_task(
+            session_id=dispatch.session_id, dispatch_id=dispatch.dispatch_id, di=di,
         )
 
         assert result is not None
@@ -394,14 +420,19 @@ class TestProcessAgentTaskResume:
         mock_context.session_id = session_id
         mock_context.flow_id = "nonexistent_flow"
         with pytest.raises(ValueError, match="Flow.*не найден|Agent.*не найден|not found"):
-            await process_flow_task(
+            dispatch = await FlowDispatch.stage(FlowRun(
                 flow_id="nonexistent_flow",
                 session_id=session_id,
+                task_id=f"task-{session_id}",
+                context_id=session_id.split(":", 1)[1],
                 user_id="test-user",
                 content="Test answer",
                 is_resume=True,
-                context_data=mock_context.model_dump(),
-                di=di,
+                context_data=mock_context.to_dict(),
+                background_kind="flow_task",
+            ))
+            await process_flow_task(
+                session_id=dispatch.session_id, dispatch_id=dispatch.dispatch_id, di=di,
             )
 
 
@@ -451,13 +482,18 @@ class TestProcessFlowTaskSequentialLlmNodes:
         mock_context.flow_id = flow_id
         mock_context.user.user_id = "test-user-1"
 
-        result = await process_flow_task(
+        dispatch = await FlowDispatch.stage(FlowRun(
             flow_id=flow_id,
             session_id=session_id,
+            task_id=f"task-{session_id}",
+            context_id=session_id.split(":", 1)[1],
             user_id="test-user-1",
             content="hello",
-            context_data=mock_context.model_dump(),
-            di=di,
+            context_data=mock_context.to_dict(),
+            background_kind="flow_task",
+        ))
+        result = await process_flow_task(
+            session_id=dispatch.session_id, dispatch_id=dispatch.dispatch_id, di=di,
         )
 
         assert result["task_state"] == "completed"

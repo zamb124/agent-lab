@@ -177,6 +177,7 @@ def stale_messages(*, context_id: str, task_id: str, marker: str = "OLD_CONTEXT"
             "agent",
             context_id=context_id,
             task_id=task_id,
+            message_id=f"input:{task_id}",
         ),
         build_assistant_message(
             f"{marker}_ASSISTANT " + ("obsolete " * 80),

@@ -227,17 +227,6 @@ export class FrontendSettingsPage extends PlatformPage {
             .info-grid dt { color: var(--text-tertiary); }
             .info-grid dd { margin: 0; color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-xs); }
 
-            .btn {
-                padding: var(--space-2) var(--space-4);
-                background: var(--accent); color: white; border: none;
-                border-radius: var(--radius-md); cursor: pointer;
-                font-size: var(--text-sm); font-weight: var(--font-medium);
-                align-self: flex-start;
-                margin-top: var(--space-3);
-            }
-            .btn:hover { filter: brightness(1.1); }
-            .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-            .btn-ghost { background: transparent; color: var(--text-secondary); border: 1px solid var(--glass-border-subtle); }
 
             /* === Двухколоночные сетки на широких экранах === */
             .two-col {
@@ -380,9 +369,9 @@ export class FrontendSettingsPage extends PlatformPage {
                 letter-spacing: 0;
                 box-shadow: inset 0 0 0 1px var(--glass-tint-strong);
             }
-            .provider-logo[data-tone="cyan"] { background: linear-gradient(135deg, #00a6ff, #00d6a3); }
-            .provider-logo[data-tone="green"] { background: linear-gradient(135deg, var(--success), #84cc16); }
-            .provider-logo[data-tone="blue"] { background: linear-gradient(135deg, #2563eb, #60a5fa); }
+            .provider-logo[data-tone="cyan"] { background: linear-gradient(135deg, var(--info), var(--success)); }
+            .provider-logo[data-tone="green"] { background: linear-gradient(135deg, var(--success), var(--accent)); }
+            .provider-logo[data-tone="blue"] { background: linear-gradient(135deg, var(--accent), var(--info)); }
             .provider-logo[data-tone="violet"] { background: linear-gradient(135deg, var(--accent), var(--accent-tertiary)); }
             .provider-title {
                 min-width: 0;
@@ -474,7 +463,7 @@ export class FrontendSettingsPage extends PlatformPage {
             }
             .credential-switch button[data-active="true"] {
                 background: var(--accent);
-                color: white;
+                color: var(--text-on-accent);
             }
             .provider-actions {
                 display: flex;
@@ -986,7 +975,7 @@ export class FrontendSettingsPage extends PlatformPage {
                 </div>
             </section>
 
-            <button class="btn" ?disabled=${saving} @click=${this._save}>
+            <button class="btn btn-primary" ?disabled=${saving} @click=${this._save}>
                 ${saving ? this.t('settings_page.saving') : this.t('settings_page.save')}
             </button>
         `;

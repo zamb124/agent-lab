@@ -2,6 +2,7 @@
  * @vitest-environment node
  */
 
+import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { describe, expect, it } from 'vitest';
 import {
     attachMemoryToNode,
@@ -16,15 +17,17 @@ import {
 import { defaultResourceConfigForType } from '../../../../apps/flows/ui/_helpers/flows-resource-defaults.js';
 
 function branchData() {
+    const nodeResources: Record<string, { resource_id: string }> = {};
+    const resources: Record<string, { resource_type: string; config: { namespace: string } }> = {};
     return {
         nodes: {
-            n1: { node_type: 'llm_node', name: 'Иван Ассистент', resources: {} },
+            n1: { node_type: 'llm_node', name: 'Иван Ассистент', resources: nodeResources },
             n2: { node_type: 'llm_node', name: 'Second' },
         },
         edges: [],
         entry: 'n1',
         variables: {},
-        resources: {},
+        resources,
     };
 }
 
@@ -53,24 +56,21 @@ describe('attachMemoryToNode', () => {
         expect(result.alreadyAttached).toBe(false);
         expect(result.resourceKey).toBe('memory');
         expect(result.namespace).toBe('ivan-assistent-memory');
-        const nodes = result.data.nodes as Record<string, any>;
-        const resource = nodes.n1.resources.memory;
-        expect(resource).toEqual({
+        expect(result.data).toHaveProperty('nodes.n1.resources.memory', {
             resource_type: 'agent_memory',
             name: 'Память Иван Ассистент',
             permission: [],
             config: { namespace: 'ivan-assistent-memory' },
         });
         // вход не мутируется
-        expect((data.nodes as any).n1.resources).toEqual({});
+        expect(data.nodes.n1.resources).toEqual({});
     });
 
     it('custom resourceName перекрывает дефолт', () => {
         const result = attachMemoryToNode({
             data: branchData(), nodeId: 'n1', nodeName: 'A', resourceName: 'Agent memory · A',
         });
-        const nodes = result.data.nodes as Record<string, any>;
-        expect(nodes.n1.resources.memory.name).toBe('Agent memory · A');
+        expect(result.data).toHaveProperty('nodes.n1.resources.memory.name', 'Agent memory · A');
     });
 
     it('идемпотентен: повторный attach возвращает уже существующий ресурс', () => {
@@ -86,22 +86,21 @@ describe('attachMemoryToNode', () => {
         const first = attachMemoryToNode({ data: branchData(), nodeId: 'n1', nodeName: 'Twin' });
         const second = attachMemoryToNode({ data: first.data, nodeId: 'n2', nodeName: 'Twin' });
         expect(second.namespace).toBe('twin-memory-2');
-        const nodes = second.data.nodes as Record<string, any>;
-        expect(nodes.n2.resources.memory.config.namespace).toBe('twin-memory-2');
+        expect(second.data).toHaveProperty('nodes.n2.resources.memory.config.namespace', 'twin-memory-2');
     });
 
     it('dedupe учитывает flow-level память', () => {
         const data = branchData();
         data.resources = {
             shared: { resource_type: 'agent_memory', config: { namespace: 'twin-memory' } },
-        } as any;
+        };
         const result = attachMemoryToNode({ data, nodeId: 'n1', nodeName: 'Twin' });
         expect(result.namespace).toBe('twin-memory-2');
     });
 
     it('свободный ключ memory-2 когда memory занят другим ресурсом', () => {
         const data = branchData();
-        (data.nodes as any).n1.resources = { memory: { resource_id: 'catalog-llm' } };
+        data.nodes.n1.resources = { memory: { resource_id: 'catalog-llm' } };
         const result = attachMemoryToNode({ data, nodeId: 'n1', nodeName: 'A' });
         expect(result.resourceKey).toBe('memory-2');
     });
@@ -119,8 +118,8 @@ describe('detachMemoryFromNode', () => {
         const attached = attachMemoryToNode({ data: branchData(), nodeId: 'n1', nodeName: 'A' });
         const result = detachMemoryFromNode({ data: attached.data, nodeId: 'n1', resourceKey: 'memory' });
         expect(result.detached).toBe(true);
-        const nodes = result.data.nodes as Record<string, any>;
-        expect(nodes.n1.resources.memory).toBeUndefined();
+        expect(result.data).toHaveProperty('nodes.n1.resources');
+        expect(result.data).not.toHaveProperty('nodes.n1.resources.memory');
     });
 
     it('отсутствующий ключ — честный no-op', () => {
@@ -132,7 +131,7 @@ describe('detachMemoryFromNode', () => {
 
     it('не-memory ресурс по ключу — ошибка', () => {
         const data = branchData();
-        (data.nodes as any).n1.resources = { memory: { resource_id: 'catalog-llm' } };
+        data.nodes.n1.resources = { memory: { resource_id: 'catalog-llm' } };
         expect(() => detachMemoryFromNode({ data, nodeId: 'n1', resourceKey: 'memory' })).toThrow();
     });
 });
@@ -140,7 +139,8 @@ describe('detachMemoryFromNode', () => {
 describe('memory scanners', () => {
     it('nodeMemoryEntry находит inline память ноды', () => {
         const attached = attachMemoryToNode({ data: branchData(), nodeId: 'n1', nodeName: 'A' });
-        const nodes = attached.data.nodes as Record<string, any>;
+        const nodes = attached.data.nodes;
+        if (!isPlainRecord(nodes)) throw new Error('Missing graph nodes');
         const entry = nodeMemoryEntry(nodes.n1);
         expect(entry).to.not.be.null;
         expect(entry!.key).toBe('memory');
@@ -153,7 +153,7 @@ describe('memory scanners', () => {
         data.resources = {
             shared: { resource_type: 'agent_memory', config: { namespace: 'flow-brain' } },
             rag: { resource_type: 'rag', config: { namespace: 'kb-1' } },
-        } as any;
+        };
         const entries = flowMemoryEntries(data);
         expect(entries.length).toBe(1);
         expect(entries[0]!.key).toBe('shared');

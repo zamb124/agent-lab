@@ -4,6 +4,7 @@
  * `?location_id=` / `?product_id=` из эксплорера и отчёта.
  */
 
+import { modeToggle, stockBadge } from '../styles/stock-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { CursorListController, ResourceController } from '@platform/lib/base/use-resource.js';
@@ -31,8 +32,8 @@ export class StockMovesPage extends PlatformPage {
         PlatformPage.styles,
         stockPageStyles,
         css`
-            .toggle { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-secondary); cursor: pointer; }
-            .badge { padding: var(--space-1) var(--space-2); border-radius: var(--radius-full); font-size: var(--text-xs); background: var(--bg-secondary); color: var(--text-secondary); }
+            .toggle { ${modeToggle} }
+            .badge { ${stockBadge} }
             .badge.done { background: var(--success-bg); color: var(--success); }
             .badge.cancel { background: var(--error-bg); color: var(--error); }
             .more { display: block; margin: var(--space-4) auto; padding: var(--space-2) var(--space-5); border-radius: var(--radius-md); border: 1px solid var(--glass-border-subtle); background: var(--bg-surface); color: var(--text-primary); cursor: pointer; }

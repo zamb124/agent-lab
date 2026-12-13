@@ -29,6 +29,7 @@ from apps.flows.realtime.browser_preview_operations import (
 )
 from apps.flows.realtime.client_tool_operations import (
     op_flows_client_tools_claim,
+    op_flows_client_tools_heartbeat,
     op_flows_client_tools_pending,
     op_flows_client_tools_refresh,
     op_flows_client_tools_release,
@@ -244,8 +245,11 @@ from apps.flows.realtime.resource_operations import (
 )
 from apps.flows.realtime.schema_operations import op_flows_schema
 from apps.flows.realtime.session_operations import (
+    op_flows_sessions_create_project,
     op_flows_sessions_list,
     op_flows_sessions_remove,
+    op_flows_sessions_start_project_chat,
+    op_flows_sessions_workspace,
 )
 from apps.flows.realtime.tool_operations import (
     op_flows_tools_contract,
@@ -283,8 +287,15 @@ from apps.flows.src.models.agent_skill import (
     AgentSkillListPayload,
     AgentSkillUpdatePayload,
 )
+from apps.flows.src.models.chat_workspace import (
+    ChatWorkspacePayload,
+    CreateChatProjectPayload,
+    StartProjectChatPayload,
+)
 from apps.flows.src.models.client_tool_dispatch import (
     ClientToolClaimPayload,
+    ClientToolHeartbeatPayload,
+    ClientToolPendingPayload,
     ClientToolReleasePayload,
 )
 from apps.flows.src.models.code_api import (
@@ -673,7 +684,7 @@ FLOWS_OPERATIONS: dict[str, RegisteredOperation[FlowsDi]] = {
         payload_model=ResourceIdPayload, fn=op_flows_resources_remove
     ),
     "flows/client_tools/pending_requested": Operation(
-        payload_model=EmptyPayload, fn=op_flows_client_tools_pending
+        payload_model=ClientToolPendingPayload, fn=op_flows_client_tools_pending
     ),
     "flows/client_tools/claim_requested": Operation(
         payload_model=ClientToolClaimPayload, fn=op_flows_client_tools_claim
@@ -683,6 +694,18 @@ FLOWS_OPERATIONS: dict[str, RegisteredOperation[FlowsDi]] = {
     ),
     "flows/client_tools/refresh_requested": Operation(
         payload_model=ClientToolReleasePayload, fn=op_flows_client_tools_refresh
+    ),
+    "flows/client_tools/heartbeat_requested": Operation(
+        payload_model=ClientToolHeartbeatPayload, fn=op_flows_client_tools_heartbeat
+    ),
+    "flows/sessions/workspace_requested": Operation(
+        payload_model=ChatWorkspacePayload, fn=op_flows_sessions_workspace
+    ),
+    "flows/sessions/create_project_requested": Operation(
+        payload_model=CreateChatProjectPayload, fn=op_flows_sessions_create_project
+    ),
+    "flows/sessions/start_project_chat_requested": Operation(
+        payload_model=StartProjectChatPayload, fn=op_flows_sessions_start_project_chat
     ),
     "flows/sessions/list_requested": Operation(
         payload_model=SessionListPayload, fn=op_flows_sessions_list

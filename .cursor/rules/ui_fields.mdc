@@ -4,9 +4,7 @@ globs:
   - "core/frontend/static/lib/components/fields/**"
   - "core/frontend/static/lib/styles/shared/field-pill.styles.ts"
   - "core/frontend/static/lib/styles/shared/form.styles.ts"
-  - "apps/*/ui/pages/**"
-  - "apps/*/ui/modals/**"
-  - "apps/*/ui/components/**"
+  - "apps/*/ui/**"
 alwaysApply: false
 ---
 
@@ -19,45 +17,51 @@ alwaysApply: false
 - Диспетчер по `type` выбирает подкомпонент `platform-field-<type>.ts` из `core/frontend/static/lib/components/fields/`; набор типов — ключи `FIELD_TYPE_MAP` в `platform-field.ts`. Импорт `@platform/lib/components/fields/platform-field.ts` подключает все подкомпоненты.
 - Props, слоты (`prefix`, `suffix`) и события (`change`, `platform-field-managed-focus-in|out`) — файл компонента и UIKDS-карточки `tests/ui/design-system/components/platform-field*/`.
 - `@change` отдаёт типизированный `detail.value`: `number` для `number`/`integer`, `boolean`, `Array` для `array`.
-- `mode="edit"` — ввод, `mode="view"` — показ. Диспетчер рендерит подкомпонент внутри `<platform-field-shell>`; `pill-embed` убирает вторую плашку внутри `.form-group` или карточки.
+- `mode="edit"` — ввод, `mode="view"` — показ. Диспетчер рендерит подкомпонент внутри `<platform-field-shell>`; `pill-embed` убирает рамку внутри `.form-group` или карточки.
 
 ### platform-field-shell
 
-`<platform-field-shell>` (`core/frontend/static/lib/components/fields/platform-field-shell.ts`) — единственная pill-оболочка поля платформы: floating label (Material outlined), notch в бордере через `<fieldset>`+`<legend>`, фокус-ринг, hint и error-сообщение.
-
-- Пустое значение + без фокуса: label покоится внутри поля на месте текста; фокус (`:focus-within`) или `floated` (значение, view-режим) поднимают label на верхний бордер, бордер физически размыкается под ним.
-- Props: `label`, `floated`, `density` (`default|compact|dense`), `embed`, `editable`, `disabled`, `multiline`, `fill`, `error`, `hint`/`hintSummary`/`hintDetails`/`hintDocHref`/`hintDocLabel`; слоты — default (контрол), `prefix`, `suffix`.
+`<platform-field-shell>` (`core/frontend/static/lib/components/fields/platform-field-shell.ts`) — единственный владелец подписи, рамки, фокуса, подсказки и ошибки. Подпись над контролом остаётся видимой при вводе и автозаполнении. Пустая подпись не занимает строку. Для поиска и встроенного ввода требуется доступное имя. `[без гейта]`
+- Плотность задаёт контекст. Обычная форма использует default, панель инструментов compact, таблица dense. Размеры задаёт только ядро. На сенсорном экране плотность учитывает минимальную зону нажатия. `[без гейта]`
 - Клик по pill фокусирует первый focusable потомок (поиск уходит в nested shadow roots).
 - Label поля — только prop `label` (внешний `<label>` + `<platform-field>` запрещён); ошибка поля — только prop `error` (рядом `.form-error` для того же поля запрещён; standalone `.form-error` остаётся для формовых и кросс-полевых ошибок и для не-field контролов). `[без гейта]`
-- Ручная разметка `fieldset`/`legend`, свой floating label, notch, фокус-ринг или `.field-pill*` разметка в `apps/**` запрещены: поле — `<platform-field>`, кастомный контрол-поле — `<platform-field-shell>`. `[без гейта]`
+- Ручная разметка `fieldset`/`legend`, своя подпись, фокусная рамка или `.field-pill*` разметка в `apps/**` запрещены: поле — `<platform-field>`, кастомный контрол-поле — `<platform-field-shell>`. `[без гейта]`
 - `<platform-field-shell>` в apps — только когда контрол не выражается типом `platform-field` (палитра, список файлов, составной поиск); композитный UI (radio-группы, switch-строки, сетки кнопок) shell не использует.
 
 ## Инварианты
 
-1. Поле формы в `apps/<svc>/ui/{pages,modals,components}/**` — только `<platform-field>`. Запрещены `<input type="text">` для строки, числа, даты и enum; `<input type="checkbox">` вместо `platform-field-boolean`; нативный `date`/`datetime-local` вместо `platform-field-date`; свой select или dropdown вместо `platform-field-enum`.
+1. Поле формы в `apps/<svc>/ui/**` — только `<platform-field>`. Запрещены `<input type="text">` для строки, числа, даты и enum; `<input type="checkbox">` вместо `platform-field-boolean`; нативный `date`/`datetime-local` вместо `platform-field-date`; свой select или dropdown вместо `platform-field-enum`.
 2. Значение атрибута на экране — `<platform-field mode="view" .type .value>`; интерполяция `${value}` и `JSON.stringify(value)` в шаблоне запрещены. `[без гейта]`
 3. `enum` с техническими id (`flow_id`, provider) — `config.values` из `{ value, label }`; массив строк — только для читаемых значений. `enum` в edit — searchable combobox, не `<select>`. `[без гейта]`
-4. Описание поля — `.hint` (hover-tooltip `<platform-help-hint>` рядом с floating label); постоянный `<div class="hint">` под полем запрещён, класс `.hint` — только для описаний вне полей. `[без гейта]`
+4. Описание поля — `.hint` (hover-tooltip `<platform-help-hint>` рядом с подписью); постоянный `<div class="hint">` под полем запрещён, класс `.hint` — только для описаний вне полей. `[без гейта]`
 5. Недопустимые `inputType`, `pillDensity` и `density` — `throw` в компоненте; подстановка значения по умолчанию запрещена.
+
+6. У каждого `platform-switch` есть видимая `label` или доступное имя `aria-label` из подписи настройки, при повторе в строках — с названием объекта. Гейт `field_contract` проверяет явную передачу подписи и контракт полей в сервисах и ядре.
+7. Редактируемое поле указывает режим ввода. Тип данных, вид ввода строки и конфигурация выбора разделены. Неизвестный тип запрещён. Ошибочный черновик сохраняется в контроле без записи неверного значения. `[без гейта]`
+
+### Файлы и ограничения ввода
+
+- Локальный выбор файлов — `renderFileInput` из `@platform/lib/components/file-input.js`. Для кнопки с подписью используй `renderFileButton` из того же модуля. Специализированный триггер с доступным именем остаётся в форме. Передай `onChange`, при необходимости `accept`, `multiple`, `directory`, `capture`, `disabled`, `id`, `dataRole` или `inputRef`. Скрытие и повторный выбор одного файла принадлежат UI Kit.
+- Строка `platform-field` передаёт `required`, `minlength`, `maxlength`, `pattern` нативному контролу. В `.suggestions` допустимы строки и варианты `{ value, label }`. Значение сохраняется отдельно от подписи. Бизнес-валидация остаётся у владельца формы.
 
 ### Сырые теги
 
-Сырой тег в `apps/<svc>/ui/{pages,modals,components}/**` — только по whitelist `scripts/gates/frontend/field_canon.sh`:
+Сырой тег в `apps/<svc>/ui/**` — только по whitelist `scripts/gates/frontend/field_canon.sh`:
 
 | Тег | Только |
 |---|---|
-| `<input>` | `type` ∈ `file`, `hidden`, `range`, `color`, `checkbox`, `radio`, `search` или атрибут `data-canon` |
+| `<input>` | `type` ∈ `hidden`, `range`, `color`, `checkbox`, `radio`, `search` или атрибут `data-canon` |
 | `<textarea>` | с атрибутом `data-canon` |
 | `<select>` | с атрибутом `data-canon` |
 
-- Значение `data-canon` — `composer`, `mention`, `inline-edit`, `search-as-you-type`, `combobox`; у `<select>` — только `combobox`. `[без гейта]`
+- Значение `data-canon` — `composer`, `mention`, `inline-edit`, `combobox`. У `<select>` допустим только `combobox`. Для ручного ввода кода на терминале (`scanner`) используй `renderManualScan` из `apps/stock/ui/pages/tsd/scan/manual-scan.ts`. Поисковая форма главной и результатов собирается через `renderPublicSearchForm` из `apps/frontend/ui/components/public-search-form.ts`. Поиск в панели — `platform-modal-search-field`, ввод строки вне оболочки с иконками — `platform-field mode="edit" input-type="search"`.
 - Класс `form-input` или `field-pill-input` на сыром теге его не легализует.
 - В `apps/flows/ui/{pages,modals,components}/**` сырые `checkbox` и `radio` запрещены: `platform-field type="boolean"` или `platform-segmented-control`.
 
 ### Стили
 
 - Классы `.field-pill*` и `.form-*` задают только `core/frontend/static/lib/styles/shared/field-pill.styles.ts` (`fieldPillStyles`) и `form.styles.ts` (`formStyles`, входит в `PlatformElement.styles`); настройка — токены `--field-pill-*` в `core/frontend/static/assets/css/tokens.css`.
-- Локальные CSS-правила `.form-input|textarea|select|group|label` и `.field-pill*` в `apps/**` запрещены.
+- Сервис не переопределяет токены поля. Заголовок записи и сенсорная панель используют атрибуты `heading` и `touch` у `platform-field`. Локальные CSS-правила `.form-input|textarea|select|group|label` и `.field-pill*` в `apps/**` запрещены.
 - Список вложений поля — классы `.field-pill-file-ref-*` и `.field-pill-file-refs-*` из `fieldPillStyles`; свои `.file-*` стили в `apps/**` запрещены. `[без гейта]`
 - Подкомпонент стилизуется `PlatformElement.styles` и узким `css` в `static styles`; pill-режим единственный — атрибут `flat` у `<tag-input>` и подкомпонентов запрещён. `[без гейта]`
 - Импорт `@platform/lib/components/glass-input.js` и `@platform/lib/components/glass-textarea.js` запрещён.
@@ -77,6 +81,6 @@ alwaysApply: false
 
 ## Гейты
 
-- `scripts/gates/frontend/field_canon.sh` (`make check-field-canon`, в `make lint-ts`) — сырые `<input>`, `<textarea>`, `<select>` вне whitelist.
+- `scripts/gates/frontend/field_canon.sh` (`make check-field-canon`, в `make lint-ts`) — сырые `<input>`, `<textarea>`, `<select>` вне whitelist, неканонические конфигурации поля и переопределения его токенов.
 - `scripts/gates/frontend/ui_canon.sh` (`make check-ui-canon`) — п.17 локальные `.form-*`/`.field-pill*` CSS в `apps/**`, п.18 импорт `glass-input`/`glass-textarea`, п.32 сырые checkbox/radio во flows.
 - `scripts/gates/frontend/ui_kit_docs.py` (`make lint-ts`) — карточки `platform-field*` в UIKDS.

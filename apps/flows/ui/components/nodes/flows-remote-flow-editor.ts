@@ -41,7 +41,6 @@ export class FlowsRemoteFlowEditor extends PlatformElement {
     declare previewExecutionState: Record<string, unknown> | null;
     declare dataflowNode: Record<string, unknown> | null;
     declare embedded: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,

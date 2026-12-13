@@ -40,3 +40,115 @@ export const glassStyles = css`
     }
 `;
 
+/** Catalog entries with independent controls or a single link. For selection use platform-picker-card. */
+export const catalogCardStyles = css`
+    .catalog-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+        gap: var(--space-3);
+    }
+    .catalog-grid--compact {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    }
+    .catalog-card {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-3);
+        min-width: 0;
+        padding: var(--space-4);
+        border-radius: var(--radius-lg);
+        background: var(--glass-solid-subtle);
+        border: 1px solid var(--border-subtle);
+        box-sizing: border-box;
+        text-align: start;
+        color: var(--text-primary);
+        overflow-wrap: anywhere;
+        transition: var(--motion-transition-interactive);
+    }
+    .catalog-card:hover,
+    .catalog-card:focus-within {
+        border-color: var(--accent);
+        background: var(--glass-solid-medium);
+    }
+    a.catalog-card { text-decoration: none; }
+    a.catalog-card:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: var(--space-1);
+    }
+    .catalog-card .card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-2);
+    }
+    .catalog-card .card-head-end {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-1);
+        margin-inline-start: auto;
+    }
+    .catalog-icon {
+        width: 36px;
+        height: 36px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: var(--radius-md);
+        color: var(--platform-btn-primary-text);
+    }
+    .catalog-icon.tone-accent { background: var(--accent); }
+    .catalog-icon.tone-success { background: var(--success); }
+    .catalog-icon.tone-info { background: var(--info); }
+    .catalog-icon.tone-warning { background: var(--warning); }
+    .catalog-card .card-heading {
+        display: flex;
+        align-items: center;
+        gap: var(--space-3);
+    }
+    .catalog-card .card-info { min-width: 0; }
+    .catalog-card .card-meta {
+        color: var(--text-tertiary);
+        font-size: var(--text-xs);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .catalog-card .card-summary {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+    }
+    .catalog-card .card-actions {
+        display: flex;
+        flex-wrap: wrap;
+        margin-block-start: auto;
+        align-items: center;
+        gap: var(--space-1);
+    }
+    .catalog-card .card-title {
+        font-weight: var(--font-semibold);
+        color: var(--text-primary);
+        line-height: var(--leading-tight);
+    }
+    .catalog-card .card-desc {
+        color: var(--text-secondary);
+        font-size: var(--text-sm);
+        line-height: var(--leading-normal);
+    }
+`;
+
+/** SVG shapes need alpha-aware filters rather than a rectangular box shadow. */
+export const glassSvgStyles = css`
+    :host {
+        --glass-svg-highlight: var(--text-primary);
+        --glass-svg-shade: var(--text-inverse);
+        --glass-svg-shadow-subtle: drop-shadow(0 2px 6px color-mix(in srgb, var(--glass-svg-shade) 16%, transparent));
+        --glass-svg-shadow-medium: drop-shadow(0 8px 16px color-mix(in srgb, var(--glass-svg-shade) 20%, transparent));
+        --glass-svg-shadow-strong: drop-shadow(0 14px 30px color-mix(in srgb, var(--glass-svg-shade) 26%, transparent));
+    }
+    :host-context([data-theme="light"]) {
+        --glass-svg-highlight: var(--text-inverse);
+        --glass-svg-shade: color-mix(in srgb, var(--text-primary) 45%, transparent);
+    }
+`;

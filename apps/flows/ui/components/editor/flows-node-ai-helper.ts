@@ -20,7 +20,6 @@ export class FlowsNodeAiHelper extends PlatformElement {
     declare flowId: string;
     declare branchId: string;
     declare nodeId: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -60,7 +59,7 @@ export class FlowsNodeAiHelper extends PlatformElement {
         `,
     ];
     private _editor: ControllerFor<'flows/editor'>;
-    private _getExtraMetadataVariables: any;
+    private _getExtraMetadataVariables: () => Promise<ReturnType<typeof flattenLaraFlowsContext>>;
 
     constructor() {
         super();
@@ -80,17 +79,15 @@ export class FlowsNodeAiHelper extends PlatformElement {
 
     _nodeContext() {
         const editorState = asObject(this._editor.state);
-        const branchData = isPlainObject((editorState as any).branchData) ? (editorState as any).branchData : {};
+        const branchData = isPlainObject(editorState.branchData) ? editorState.branchData : {};
         const nodes = isPlainObject(branchData.nodes) ? branchData.nodes : {};
-        const node = this.nodeId && isPlainObject(nodes[this.nodeId]) ? nodes[this.nodeId] : null;
-        const nodeType = node && typeof node.node_type === 'string' ? node.node_type : '';
+        const node = nodes[this.nodeId];
+        const nodeType = isPlainObject(node) && typeof node.node_type === 'string' ? node.node_type : '';
         const assistantBranchId = laraNodeHelperBranchId(nodeType);
         return buildLaraFlowsContext(
             editorState,
             { flowId: this.flowId, branchId: this.branchId },
             {
-                flow_id: this.flowId,
-                branch_id: this.branchId,
                 node_id: this.nodeId,
                 assistant_branch_id: assistantBranchId,
                 request_kind: 'node_ai_helper',

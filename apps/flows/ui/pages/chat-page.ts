@@ -1,12 +1,14 @@
 /** User-facing Flow UI host. Chat is only the default document template. */
 
-import type { ResourceController } from '@platform/lib/base/use-resource.js';
+import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import { css, html, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
+import '@platform/lib/components/flow-ui-workspace.js';
+import type { ChatSession } from '@platform/lib/flow-ui/runtime/session-page.js';
 import { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 
@@ -16,7 +18,7 @@ function presentText(value: unknown): string {
     return String(value);
 }
 
-function contextFromSession(flowId: string, sessionId: any) {
+function contextFromSession(flowId: string, sessionId: string) {
     const session = presentText(sessionId).trim();
     if (!session) return '';
     const prefix = `${flowId}:`;
@@ -29,16 +31,15 @@ export class ChatPage extends PlatformPage {
         branchId: { type: String, attribute: 'branch-id' },
         sessionId: { type: String, attribute: 'session-id' },
         _contextId: { state: true },
-        _resettingContext: { state: true },
+        _conversation: { state: true },
         _isMobile: { state: true },
     }
     declare flowId: string;
     declare branchId: string;
     declare sessionId: string;
     declare _contextId: string;
-    declare _resettingContext: boolean;
+    declare _conversation: boolean;
     declare _isMobile: boolean;
-;
 
     static override styles: CSSResultGroup = [PlatformPage.styles, css`
         :host { flex: 1; min-width: 0; min-height: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
@@ -50,7 +51,6 @@ export class ChatPage extends PlatformPage {
             gap: var(--space-3);
             min-height: 48px;
             padding: var(--space-2) var(--island-page-inset);
-            border-bottom: 1px solid var(--border-subtle);
         }
         .chat-topbar platform-breadcrumbs { min-width: 0; }
         .actions { display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }
@@ -67,8 +67,9 @@ export class ChatPage extends PlatformPage {
             .chat-topbar .actions::-webkit-scrollbar { display: none; }
         }
     `];
-    private _flows: ResourceController;
+    private _flows: ControllerFor<'flows/flows'>;
     private _companyId: SelectController<string>;
+    private _userId: SelectController<string>;
     private _resizeObserver: ResizeObserver | null = null;
 
     constructor() {
@@ -77,9 +78,14 @@ export class ChatPage extends PlatformPage {
         this.branchId = 'base';
         this.sessionId = '';
         this._contextId = '';
-        this._resettingContext = false;
+        this._conversation = false;
         this._isMobile = false;
         this._flows = this.useResource('flows/flows');
+        this._userId = this.select((state) => {
+            const id = state.auth.user?.user_id;
+            if (typeof id !== 'string' || !id.trim()) throw new Error('chat-page: user_id is required');
+            return id;
+        });
         this._companyId = this.select((state) => {
             const companyId = state.auth.activeCompanyId;
             if (typeof companyId !== 'string' || companyId.trim() === '') {
@@ -113,12 +119,13 @@ export class ChatPage extends PlatformPage {
     }
 
     override updated(changed: PropertyValues<this>): void {
-        if (changed.has('flowId') || this._resettingContext) {
+        if (changed.has('flowId')) {
             return;
         }
         // A session belongs to the branch it was created with, so switching branch
         // cannot continue it — open a fresh screen on the selected branch.
         if (changed.has('branchId') && typeof changed.get('branchId') === 'string') {
+            if (this.sessionId) return;
             void this._resetContext();
             return;
         }
@@ -145,7 +152,7 @@ export class ChatPage extends PlatformPage {
         return renderer;
     }
     _flow() {
-        const found = this._flows.items.find((flow: any) => flow && flow.flow_id === this.flowId);
+        const found = this._flows.items.find((flow) => flow && flow.flow_id === this.flowId);
         return found === undefined ? null : found;
     }
     _branch() { return this.branchId && this.branchId !== 'base' ? this.branchId : 'default'; }
@@ -165,7 +172,7 @@ export class ChatPage extends PlatformPage {
         }
         const flow = this._flow();
         const branch = flow && flow.branches && typeof flow.branches === 'object'
-            ? (flow.branches as any)[this.branchId]
+            ? flow.branches[this.branchId]
             : null;
         if (branch && typeof branch.name === 'string' && branch.name.trim().length > 0) {
             return branch.name.trim();
@@ -175,7 +182,7 @@ export class ChatPage extends PlatformPage {
     _breadcrumbCurrentLabel() {
         const branchLabel = this._branchDisplayLabel();
         if (branchLabel.length > 0) {
-            return branchLabel;
+            return this.t('chat_page.branch', { name: branchLabel });
         }
         return this._flowDisplayName();
     }
@@ -229,7 +236,7 @@ export class ChatPage extends PlatformPage {
         if (typeof detail.contextId !== 'string' || detail.contextId === '') {
             throw new Error('chat-page: flow-ui-open-observability requires contextId');
         }
-        const props: any = { sessionId: `${this.flowId}:${detail.contextId}` };
+        const props: { sessionId: string; taskId?: string } = { sessionId: `${this.flowId}:${detail.contextId}` };
         if (typeof detail.taskId === 'string' && detail.taskId !== '') props.taskId = detail.taskId;
         this.openModal(detail.kind === 'tracing' ? 'flows.tracing' : 'flows.logs', props);
     }
@@ -238,97 +245,80 @@ export class ChatPage extends PlatformPage {
         else this.navigate('flow_editor', { flowId: this.flowId });
     }
     async _resetContext() {
-        if (this._resettingContext) {
-            return;
-        }
         const renderer = this._renderer();
-        if (renderer === null) {
-            throw new Error('chat-page: platform-flow-ui is required for New screen');
-        }
-        this._resettingContext = true;
-        try {
-            await renderer.startNewContext();
-            const contextId = renderer.contextId;
-            if (typeof contextId !== 'string' || !contextId.trim()) {
-                throw new Error('chat-page: New screen did not produce contextId');
-            }
-            this._navigateToSession(`${this.flowId}:${contextId}`);
-        } finally {
-            this._resettingContext = false;
-        }
+        if (!renderer) throw new Error('chat-page: platform-flow-ui is required for New screen');
+        // flow-ui-ready синхронизирует URL и для сброса, и для первого открытия.
+        await renderer.startNewContext();
     }
 
     /** Keep the branch in the session URL so reload and New screen stay on it. */
-    _navigateToSession(sessionId: any) {
-        if (this.branchId && this.branchId !== 'base') {
-            this.navigate('flow_chat_branch_session', {
-                flowId: this.flowId,
-                branchId: this.branchId,
-                sessionId,
-            });
-            return;
-        }
-        this.navigate('flow_chat_session', { flowId: this.flowId, sessionId });
+    _navigateToSession(sessionId: string, flowId = this.flowId, branchId = this._branch()) {
+        if (branchId !== 'default') this.navigate('flow_chat_branch_session', { flowId, branchId, sessionId });
+        else this.navigate('flow_chat_session', { flowId, sessionId });
+    }
+
+    _syncPageMode() {
+        const renderer = this._renderer();
+        if (renderer) this._conversation = renderer.conversationPage;
     }
 
     _onReady(event: CustomEvent) {
-        const detail = event.detail;
-        const fromEvent = presentText(detail && typeof detail === 'object' ? detail.contextId : undefined);
-        const renderer = this._renderer();
-        const contextId = fromEvent.length > 0
-            ? fromEvent
-            : presentText(renderer === null ? undefined : renderer.contextId);
-        if (!contextId) return;
+        this._syncPageMode();
+        const contextId = presentText(event.detail?.contextId);
+        if (!contextId) throw new Error('chat-page: flow-ui-ready requires contextId');
         const sessionId = `${this.flowId}:${contextId}`;
         if (this.sessionId === sessionId) return;
         this._navigateToSession(sessionId);
     }
 
     override render(): TemplateResult {
+        const action = this._conversation ? this.t('chat_page.new_chat') : this.t('chat_page.restart');
+        const hint = this._conversation ? this.t('chat_page.new_chat_hint') : this.t('chat_page.restart_hint');
         return html`
-            <div class="chat-topbar">
-                <platform-breadcrumbs
-                    compact
-                    current-label=${this._breadcrumbCurrentLabel()}
-                    .trail=${this._breadcrumbTrail()}
-                ></platform-breadcrumbs>
-                <div class="actions">
-                    <platform-button
-                        variant="ghost"
-                        density="compact"
-                        icon-only
-                        title=${this.t('platform_chat.btn_history')}
-                        aria-label=${this.t('platform_chat.btn_history')}
-                        ?disabled=${!this._contextId}
-                        @click=${() => this._openHistory()}
-                    >
-                        <platform-icon name="trace-timeline" size="15"></platform-icon>
-                    </platform-button>
-                    <platform-button variant="ghost" density="compact" ?icon-only=${this._isMobile}
-                        aria-label=${this.t('chat_page.new_screen')} title=${this.t('chat_page.new_screen')}
-                        @click=${() => this._resetContext()}>
-                        <platform-icon name="plus" size="15"></platform-icon>${this._isMobile ? nothing : ` ${this.t('chat_page.new_screen')}`}
-                    </platform-button>
-                    <platform-button variant="secondary" density="compact" ?icon-only=${this._isMobile}
-                        aria-label=${this.t('chat_page.interface_editor')} title=${this.t('chat_page.interface_editor')}
-                        @click=${() => this._editor()}>
-                        <platform-icon name="edit" size="15"></platform-icon>${this._isMobile ? nothing : ` ${this.t('chat_page.interface_editor')}`}
-                    </platform-button>
+            <flow-ui-workspace user-id=${this._userId.value}
+                .createSessionLabel=${action} .createSessionHint=${hint}
+                @flow-ui-session-select=${(event: CustomEvent<ChatSession>) => this._navigateToSession(event.detail.session_id, event.detail.flow_id, event.detail.branch_id)}>
+                <div class="chat-topbar" slot="toolbar">
+                    <platform-breadcrumbs
+                        compact
+                        current-label=${this._breadcrumbCurrentLabel()}
+                        .trail=${this._breadcrumbTrail()}
+                    ></platform-breadcrumbs>
+                    <div class="actions">
+                        <platform-button
+                            variant="ghost"
+                            density="compact"
+                            icon-only
+                            title=${this.t('platform_chat.btn_history')}
+                            aria-label=${this.t('platform_chat.btn_history')}
+                            ?disabled=${!this._contextId}
+                            @click=${() => this._openHistory()}
+                        >
+                            <platform-icon name="trace-timeline" size="15"></platform-icon>
+                        </platform-button>
+                        <platform-button variant="secondary" density="compact" ?icon-only=${this._isMobile}
+                            aria-label=${this.t('chat_page.interface_editor')} title=${this.t('chat_page.interface_editor')}
+                            @click=${() => this._editor()}>
+                            <platform-icon name="edit" size="15"></platform-icon>${this._isMobile ? nothing : ` ${this.t('chat_page.interface_editor')}`}
+                        </platform-button>
+                    </div>
                 </div>
-            </div>
-            <platform-flow-ui
-                flow-id=${this.flowId}
-                branch-id=${this._branch()}
-                context-id=${this._contextId}
-                company-id=${this._companyId.value}
-                base-url="/flows"
-                display="page"
-                profile="spa"
-                theme="auto"
-                @flow-ui-ready=${this._onReady}
-                @browser-preview-open=${this._onBrowserPreviewOpen}
-                @flow-ui-open-observability=${this._onOpenObservability}
-            ></platform-flow-ui>
+                <platform-flow-ui
+                    flow-id=${this.flowId}
+                    branch-id=${this._branch()}
+                    context-id=${this._contextId}
+                    company-id=${this._companyId.value}
+                    base-url="/flows"
+                    display="page"
+                    profile="spa"
+                    theme="auto"
+                    @flow-ui-ready=${this._onReady}
+                    @flow-ui-navigation=${this._syncPageMode}
+                    @flow-ui-state-changed=${this._syncPageMode}
+                    @browser-preview-open=${this._onBrowserPreviewOpen}
+                    @flow-ui-open-observability=${this._onOpenObservability}
+                ></platform-flow-ui>
+            </flow-ui-workspace>
         `;
     }
 }

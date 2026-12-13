@@ -1,4 +1,4 @@
-"""Временный скриншот-проход для UI-ревизии (не часть регресса).
+"""Проверка загрузки и геометрии сервисов на трёх размерах экрана.
 
 Прогон:
     uv run pytest tests/ui/e2e/test_ui_audit_screenshots.py -q -n 0
@@ -9,16 +9,20 @@
 
 from __future__ import annotations
 
+import os
 import re
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import pytest
 from playwright.async_api import Page, ViewportSize
 
+from tests.fixtures import auth
 from tests.ui.e2e_worker import ui_e2e_subdomain
 from tests.ui.harness import ui_e2e_use_lvh_me
 
-OUT = Path("/tmp/ui_audit_shots")
+system_admin_page_token = auth.auth_token_system
+OUT = Path(os.getenv("UI_AUDIT_DIR", "/tmp/ui_audit_shots"))
 _HOST = "lvh.me" if ui_e2e_use_lvh_me() else "localhost"
 APEX = f"http://{_HOST}:9004"
 CO = f"http://{ui_e2e_subdomain()}.{_HOST}"
@@ -58,7 +62,9 @@ ROUTES: list[tuple[str, str, str]] = [
     ("stock", f"{CO}:9026/stock/transfers", "stock-app"),
     ("stock", f"{CO}:9026/stock/locations", "stock-app"),
     ("stock", f"{CO}:9026/stock/valuation", "stock-app"),
-    ("litserve", f"{CO}:9014/litserve/", "litserve-app"),
+    ("shop", f"{CO}:9027/shop/", "shop-app"),
+    ("geo", f"{CO}:9028/geo/sources", "geo-app"),
+    ("geo", f"{CO}:9028/geo/map-lab", "geo-app"),
 ]
 
 PUBLIC_ROUTES: list[tuple[str, str, str]] = [
@@ -88,11 +94,22 @@ def _slug(url: str) -> str:
 
 async def _shot(page: Page, svc: str, url: str, shell: str, tag: str, theme: str | None = None) -> None:
     (OUT / svc).mkdir(parents=True, exist_ok=True)
-    _ = await page.goto(url, wait_until="domcontentloaded", timeout=30_000)
-    try:
-        _ = await page.wait_for_selector(shell, state="attached", timeout=8_000)
-    except Exception:
-        pass
+    await page.emulate_media(reduced_motion="reduce")
+    response = await page.goto(url, wait_until="domcontentloaded", timeout=30_000)
+    assert response is not None and response.ok, (url, response and response.status)
+    await page.locator(shell).wait_for(state="visible", timeout=20_000)
+    # PlatformApp монтирует навигацию только после проверки сессии.
+    # Уже первый спиннер имеет непустой shadow root.
+    app = page.locator(shell)
+    await app.locator("pwa-install-banner, platform-shell-page").first.wait_for(
+        state="attached", timeout=20_000,
+    )
+    assert await app.locator("platform-shell-page").count() == 0, url
+    if svc == "litserve":
+        await page.locator("linnex-models-page").wait_for(state="visible", timeout=20_000)
+    if url.endswith("/services"):
+        await app.locator("platform-services-page platform-services-launcher a.tile").first.wait_for(state="visible")
+    await page.evaluate("document.fonts.ready")
     # Контекстный init-script принудительно ставит light при каждой навигации,
     # поэтому тёмную тему включаем после bootstrap приложения.
     if theme == "dark":
@@ -100,8 +117,30 @@ async def _shot(page: Page, svc: str, url: str, shell: str, tag: str, theme: str
             "() => { document.documentElement.setAttribute('data-theme', 'dark'); "
             + "document.documentElement.removeAttribute('data-platform-theme-lock'); }"
         )
-    await page.wait_for_timeout(1_800)
-    _ = await page.screenshot(path=str(OUT / svc / f"{_slug(url)}_{tag}.png"), full_page=False)
+    await page.wait_for_load_state("networkidle", timeout=15_000)
+    await app.locator("platform-empty-state[loading]:visible, .loading-container:visible").first.wait_for(
+        state="hidden", timeout=20_000,
+    )
+    await page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+    _ = await page.screenshot(
+        path=str(OUT / svc / f"{_slug(url)}_{tag}.png"), full_page=False, animations="disabled",
+    )
+    assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), url
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("viewport", VIEWPORTS)
+async def test_ui_audit_litserve(
+    viewport: str,
+    system_admin_page_token: str,
+    ui_authenticated_page_factory: Callable[[str], Awaitable[Page]],
+) -> None:
+    """Каталог доступен только администратору системной компании."""
+    page = await ui_authenticated_page_factory(system_admin_page_token)
+    await page.set_viewport_size(VIEWPORTS[viewport])
+    await _shot(page, "litserve", f"http://system.{_HOST}:9014/litserve/", "litserve-app", viewport)
 
 
 @pytest.mark.asyncio

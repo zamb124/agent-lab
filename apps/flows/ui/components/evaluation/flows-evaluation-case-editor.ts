@@ -1,3 +1,5 @@
+import { panelActionStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
+import { evaluationHeading } from '../../styles/flows-shared.styles.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -213,10 +215,10 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
     declare _rubricDraftThreshold: string;
     declare _showRubricCreate: boolean;
     declare _nodeBusy: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        panelActionStyles,
         panelShellStyles,
         css`
             :host {
@@ -277,11 +279,9 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
             }
 
             platform-field.text-field {
-                --field-pill-textarea-min-height: 86px;
             }
 
             platform-field.prompt-field {
-                --field-pill-textarea-min-height: 104px;
             }
 
             .check-type-scroll,
@@ -289,16 +289,7 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
                 overflow-x: auto;
             }
 
-            .section-label {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                font-weight: var(--font-semibold);
-                text-transform: uppercase;
-                letter-spacing: 0;
-            }
+            .section-label { ${evaluationHeading} }
 
             .row-actions {
                 display: flex;
@@ -325,17 +316,6 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
 
             platform-json-editor.json-schema-editor {
                 min-height: 150px;
-            }
-
-            .footer {
-                flex: 0 0 auto;
-                display: flex;
-                align-items: center;
-                justify-content: flex-end;
-                gap: var(--space-2);
-                padding: 12px 14px;
-                border-top: 1px solid var(--border-subtle);
-                background: color-mix(in srgb, var(--bg-surface), transparent 18%);
             }
 
             .empty {
@@ -1216,8 +1196,8 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
 
                     ${this._renderCheckEditor(turn)}
                 </div>
-                <div class="footer">
-                    <platform-button
+                <div class="panel-actions">
+                    <platform-button block
                         variant="primary"
                         density="compact"
                         ?disabled=${this.busy || this._nodeBusy || this._flowUpdate.busy || this._rubricCreate.busy}

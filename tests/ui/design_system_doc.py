@@ -198,7 +198,7 @@ class ComponentDocRecorder:
                 "## Run tests locally",
                 "",
                 "```bash",
-                f"npm run test:ui-kit -- tests/ui/design-system/components/{self.component}/contract.spec.js",
+                f"npm run test:ui-components -- --files tests/ui/design-system/components/{self.component}/contract.spec.ts",
                 f"uv run pytest tests/ui/design-system/components/{self.component}/playwright.spec.py -v",
                 "make ui-doc",
                 "```",

@@ -168,7 +168,7 @@ async def test_flow_ui_runtime_multi_page_nav_after_publish(
         await flows_chat_wait_ready(page)
         await flows_dismiss_pwa_install_banner(page)
         surface = page.locator("flows-chat-page platform-flow-ui").first
-        nav = surface.locator('nav[aria-label="Pages"]').first
+        nav = surface.get_by_role("navigation", name=re.compile(r"^(Pages|Страницы)$")).first
         await expect(nav).to_be_visible(timeout=30_000)
         await expect(nav.locator("button.page")).to_have_count(2, timeout=15_000)
         page_one = nav.locator("button.page").filter(has_text=re.compile(r"^Conversation$"))
@@ -178,13 +178,13 @@ async def test_flow_ui_runtime_multi_page_nav_after_publish(
         await expect(page_two).to_have_attribute("aria-current", "page", timeout=15_000)
         await expect(page_one).not_to_have_attribute("aria-current", "page")
         await expect(surface.locator(FLOW_UI_COMPOSER_SELECTOR)).to_have_count(0)
-        await expect(surface.locator(".statusbar .status")).to_contain_text("Live", timeout=15_000)
+        await expect(surface.locator(".statusbar .status")).to_contain_text(re.compile(r"Live|Онлайн"), timeout=15_000)
 
         # Навигация клиента не является ходом: после reload открывается стартовая страница.
         await page.reload(wait_until="domcontentloaded")
         await flows_chat_wait_ready(page)
         surface_again = page.locator("flows-chat-page platform-flow-ui").first
-        nav_again = surface_again.locator('nav[aria-label="Pages"]').first
+        nav_again = surface_again.get_by_role("navigation", name=re.compile(r"^(Pages|Страницы)$")).first
         await expect(
             nav_again.locator("button.page").filter(has_text=re.compile(r"^Conversation$"))
         ).to_have_attribute("aria-current", "page", timeout=30_000)

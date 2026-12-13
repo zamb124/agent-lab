@@ -137,7 +137,6 @@ export class FlowsInterfaceHtmlEditorModal extends PlatformModal {
     declare _snippetsOpen: boolean;
     declare _replaceConfirm: boolean;
     declare _panels: HtmlPanels;
-;
 
     static override styles: CSSResultGroup = [PlatformModal.styles, htmlEditorStageStyles, htmlEditorInspectorStyles, css`
         .modal-content { overflow: hidden; display: flex; flex-direction: column; }

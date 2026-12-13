@@ -7,7 +7,9 @@ import: "@platform/lib/components/fields/platform-field-boolean.js"
 variants:
   - id: default
     props:
-      mode: "default"
+      mode: edit
+      aria-label: "Получать уведомления"
+      value: true
     scenarios: [render]
 playwright:
   min_steps: 2

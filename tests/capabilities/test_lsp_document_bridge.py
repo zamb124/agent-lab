@@ -1,0 +1,36 @@
+"""The diagnostics seen by the user address only their own source buffer."""
+
+import json
+
+from core.capabilities.lsp_bridge import LspDocumentBridge
+from core.types import JsonObject, parse_json_value, require_json_object
+
+
+def _diagnostic(line: int, column: int) -> JsonObject:
+    point: JsonObject = {"line": line, "character": column}
+    return {"range": {"start": point, "end": point}, "message": "example"}
+
+
+def test_diagnostics_exclude_virtual_python_source_and_track_utf16() -> None:
+    documents = LspDocumentBridge("python")
+    document = {"uri": "file:///example.py", "version": 2, "text": "a💡\ndef run(args, state):\n    return 1"}
+    payload = {"method": "textDocument/didOpen", "params": {"textDocument": document}}
+    assert "from runtime import" in documents.to_server(json.dumps(payload))
+    visible = [_diagnostic(0, 3), _diagnostic(2, 4)]
+    virtual = [_diagnostic(0, 4), _diagnostic(1, 30), _diagnostic(5, 0)]
+    report = {
+        "method": "textDocument/publishDiagnostics",
+        "params": {"uri": document["uri"], "version": 2, "diagnostics": [*visible, *virtual]},
+    }
+    response = require_json_object(parse_json_value(documents.to_editor(json.dumps(report)), "reply"))
+    assert require_json_object(response["params"])["diagnostics"] == visible
+
+
+def test_annotated_buffers_negotiate_full_sync_without_changing_other_features() -> None:
+    response = {"result": {"capabilities": {"textDocumentSync": {"change": 2, "openClose": True}}}}
+    raw = json.dumps(response)
+    assert LspDocumentBridge("go").to_editor(raw) == raw
+    projected = LspDocumentBridge("python").to_editor(raw)
+    assert parse_json_value(projected, "response") == {
+        "result": {"capabilities": {"textDocumentSync": {"change": 1, "openClose": True}}}
+    }

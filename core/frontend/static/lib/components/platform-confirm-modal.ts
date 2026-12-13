@@ -33,9 +33,16 @@ export class PlatformConfirmModal extends PlatformModal {
             .modal.platform-confirm-panel.modal.md,
             .modal.platform-confirm-panel.modal.lg,
             .modal.platform-confirm-panel.modal.xl {
-                width: fit-content;
+                width: var(--confirm-width, fit-content);
                 max-width: min(96vw, 720px);
                 min-width: 0;
+            }
+
+            .platform-confirm-panel.with-input {
+                --confirm-width: min(440px, calc(100vw - 2 * var(--space-4)));
+            }
+            .platform-confirm-panel.with-input .modal-message {
+                margin-bottom: var(--space-4);
             }
 
             .modal.platform-confirm-panel .modal-header,
@@ -349,6 +356,7 @@ export class PlatformConfirmModal extends PlatformModal {
         const modalClasses = [
             'modal',
             'platform-confirm-panel',
+            this.inputLabel ? 'with-input' : '',
             this.size,
             this._isFullscreen ? 'fullscreen' : '',
             this._isDragging ? 'dragging' : '',
@@ -362,29 +370,6 @@ export class PlatformConfirmModal extends PlatformModal {
         const extraClass = this.extraVariant === 'danger' ? 'btn-danger' : 'btn-secondary';
 
         return html`
-            <div class="modal-svg-hidden" aria-hidden="true">
-                <svg width="0" height="0">
-                    <defs>
-                        <filter id="liquidGlassFilter" x="-10%" y="-10%" width="120%" height="120%">
-                            <feTurbulence
-                                type="fractalNoise"
-                                baseFrequency="0.012 0.012"
-                                numOctaves="3"
-                                seed="15"
-                                result="noise"
-                            />
-                            <feDisplacementMap
-                                in="SourceGraphic"
-                                in2="noise"
-                                scale="6"
-                                xChannelSelector="R"
-                                yChannelSelector="G"
-                            />
-                        </filter>
-                    </defs>
-                </svg>
-            </div>
-
             <div class="modal-overlay" @click=${this._handleOverlayClick}>
                 <div class="modal-scrim" aria-hidden="true" @click=${() => this.close()}></div>
                 <div
@@ -433,11 +418,12 @@ export class PlatformConfirmModal extends PlatformModal {
                             ? html`
                                   <platform-field
                                       type="string"
+                                      mode="edit"
                                       .label=${this.inputLabel}
                                       .value=${this.inputValue}
                                       .placeholder=${this.inputPlaceholder}
                                       @keydown=${(e: KeyboardEvent) => {
-                                          if (e.key === 'Enter') {
+                                          if (e.key === 'Enter' && !e.isComposing) {
                                               e.preventDefault();
                                               this._onConfirm();
                                           }

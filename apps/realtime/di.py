@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 
 from apps.realtime.services.bus_service import RealtimeBusService
+from apps.realtime.services.command_dispatcher import CommandDispatcher
 from core.config.models import RealtimeConfig
 from core.di import http_di, recipe, task_di
 from core.di.platform import PlatformDi
@@ -20,6 +21,10 @@ logger = get_logger(__name__)
 async def _sweep_loop(bus_service: RealtimeBusService, interval_seconds: float) -> None:
     while True:
         await asyncio.sleep(interval_seconds)
+        try:
+            _ = await bus_service.command_dispatcher.dispatch_stranded()
+        except Exception:
+            logger.exception("realtime.dispatch_stranded.failed")
         try:
             swept = await bus_service.sweep_expired_commands()
         except Exception:
@@ -44,12 +49,14 @@ async def command_deadline_sweeper(
     logger.info("realtime.bus")
     yield
     _ = sweeper.cancel()
+    await bus_service.command_dispatcher.aclose()
     unbind_local_event_ingest()
     logger.info("realtime.bus")
 
 
 class RealtimeDi(PlatformDi):
     bus_service: RealtimeBusService
+    command_dispatcher: CommandDispatcher
 
 
 Di = Annotated[RealtimeDi, http_di(RealtimeDi), task_di(RealtimeDi)]

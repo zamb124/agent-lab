@@ -7,11 +7,13 @@ import { LitElement, css, html, nothing } from 'lit';
 import { flowUIText, resolveFlowUILocale } from '../utils/text.js';
 
 export class FlowUITaskControls extends LitElement {
+    declare waiting: boolean;
     declare active: boolean;
     declare canCancel: boolean;
     declare locale: string;
 
     static override properties = {
+        waiting: { type: Boolean },
         active: { type: Boolean },
         canCancel: { type: Boolean, attribute: 'can-cancel' },
         locale: { type: String },
@@ -29,23 +31,24 @@ export class FlowUITaskControls extends LitElement {
         .ring { position: absolute; inset: 5px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--flow-ui-accent) 22%, transparent); border-top-color: var(--flow-ui-accent); animation: spin .75s linear infinite; }
         .stop { position: relative; z-index: 1; width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
         @keyframes spin { to { transform: rotate(360deg); } }
-        @media (prefers-reduced-motion: reduce) { .ring { animation-duration: 1.6s; } }
+        @media (prefers-reduced-motion: reduce) { .ring { animation: none; } }
     `;
 
     constructor() {
         super();
+        this.waiting = false;
         this.active = false;
         this.canCancel = false;
         this.locale = 'auto';
     }
 
     override render() {
-        if (!this.active) return nothing;
+        if (!this.active || (this.waiting && !this.canCancel)) return nothing;
         const locale = resolveFlowUILocale(this.locale);
-        const label = flowUIText(locale, this.canCancel ? 'stop_task' : 'task_running');
-        return html`<button type="button" class="task-run-control" ?disabled=${!this.canCancel} aria-label=${label} title=${label} aria-busy="true"
+        const label = flowUIText(locale, this.waiting ? 'cancel_waiting' : this.canCancel ? 'stop_task' : 'task_running');
+        return html`<button type="button" class="task-run-control" ?disabled=${!this.canCancel} aria-label=${label} title=${label} aria-busy=${this.waiting ? nothing : 'true'}
             @click=${() => this.dispatchEvent(new CustomEvent('task-cancel', { bubbles: true, composed: true }))}>
-            <span class="ring" aria-hidden="true"></span>
+            ${this.waiting ? nothing : html`<span class="ring" aria-hidden="true"></span>`}
             ${this.canCancel ? html`<span class="stop" aria-hidden="true"></span>` : nothing}
         </button>`;
     }

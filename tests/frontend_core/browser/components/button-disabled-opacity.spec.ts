@@ -237,7 +237,9 @@ describe('platform button disabled opacity', function () {
         expect(getComputedStyle(save).opacity).to.equal('1');
         expect(archive.disabled).to.equal(true);
         expect(getComputedStyle(archive).opacity).to.equal(mutedOpacity);
-        expect(getComputedStyle(archive).pointerEvents).to.equal('none');
+        // Keep the native disabled button under the pointer so the click cannot pass through.
+        expect(getComputedStyle(archive).pointerEvents).to.equal('auto');
+        expect(getComputedStyle(archive).cursor).to.equal('not-allowed');
         expect(getComputedStyle(icon).opacity).to.equal(mutedOpacity);
         expect(getComputedStyle(icon).cursor).to.equal('not-allowed');
         expect(getComputedStyle(small).width).to.equal('28px');

@@ -7,9 +7,7 @@
 
 import { mapA2aResultToRunEvents } from './a2a-run-events.js';
 
-function _isPlainObject(value: unknown) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
+import { isPlainObject } from './flows-resolvers.js';
 
 function _optionalId(value: unknown, field: string) {
     if (value === null) {
@@ -31,11 +29,11 @@ function _optionalTraceId(value: unknown, field: string) {
     return value;
 }
 
-function _flattenTraceEntry(raw: any, index: number) {
-    if (!_isPlainObject(raw)) {
+function _flattenTraceEntry(raw: unknown, index: number): Readonly<Record<string, unknown>> {
+    if (!isPlainObject(raw)) {
         throw new Error('mapEditorA2aFrame: trace entry must be an object');
     }
-    if (!_isPlainObject(raw.fields)) {
+    if (!isPlainObject(raw.fields)) {
         throw new Error('mapEditorA2aFrame: trace entry.fields must be an object');
     }
     const kind = raw.fields.kind;
@@ -66,14 +64,14 @@ function _flattenTraceEntry(raw: any, index: number) {
  *   traceIndexBase: number,
  * }} session
  */
-export function mapEditorA2aFrame(frame: any, session: any) {
-    if (!_isPlainObject(frame)) {
+export function mapEditorA2aFrame(frame: unknown, session: unknown) {
+    if (!isPlainObject(frame)) {
         throw new Error('mapEditorA2aFrame: JSON-RPC frame object required');
     }
-    if (!_isPlainObject(frame.result)) {
+    if (!isPlainObject(frame.result)) {
         throw new Error('mapEditorA2aFrame: frame.result object required');
     }
-    if (!_isPlainObject(session)) {
+    if (!isPlainObject(session)) {
         throw new Error('mapEditorA2aFrame: session object required');
     }
     if (typeof session.taskPrimed !== 'boolean') {
@@ -105,6 +103,6 @@ export function mapEditorA2aFrame(frame: any, session: any) {
             ? mapped.nextTaskId
             : null,
         taskPrimed: mapped.taskPrimed === true,
-        traceEntries: Object.freeze(rawTrace.map((entry: any, offset: number) => _flattenTraceEntry(entry, traceIndexBase + offset))),
+        traceEntries: Object.freeze(rawTrace.map((entry: unknown, offset: number) => _flattenTraceEntry(entry, traceIndexBase + offset))),
     });
 }

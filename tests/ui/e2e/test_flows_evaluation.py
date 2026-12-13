@@ -125,7 +125,9 @@ async def test_flows_eval_first_case(
 
     await flows_eval_add_case_from_template(page, r"содержит|contains|fragment")
     case_editor = page.locator("flows-evaluation-case-editor").first
-    await expect(case_editor).to_contain_text(re.compile(r"достав|delivery|input|ввод", re.I))
+    await expect(case_editor.locator("platform-field input").first).to_have_value(
+        re.compile(r"фрагмент|contains", re.I)
+    )
     await scenario.step(
         "Добавьте кейс из шаблона",
         page,

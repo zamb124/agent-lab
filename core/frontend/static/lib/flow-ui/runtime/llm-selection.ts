@@ -26,17 +26,12 @@ function _readSelectionMap(): Record<string, LLMSelection> {
     if (!isPlainRecord(stored)) {
         throw new Error('platform-flow-ui: stored llm selection must be a map of flowId to {provider, model}');
     }
-    // Legacy-форма {provider, model} одного глобального выбора — забывается:
-    // потеря одного предпочтения дешевле, чем неявная миграция неизвестно на какого агента.
-    if (typeof stored.provider === 'string' && typeof stored.model === 'string') {
-        storageRemove(LLM_SELECTION_STORAGE_KEY);
-        return {};
-    }
     const map: Record<string, LLMSelection> = {};
     for (const [flowId, value] of Object.entries(stored)) {
         const selection = _validSelection(value);
         if (selection !== null) map[flowId] = selection;
     }
+    if (Object.keys(map).length === 0) storageRemove(LLM_SELECTION_STORAGE_KEY);
     return map;
 }
 

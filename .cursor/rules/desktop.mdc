@@ -36,14 +36,14 @@ alwaysApply: false
 
 1. `local_*` (`apps/flows/tools/workspace/local_tools.py`) только паркуют волну; исполняет клиент на машине пользователя.
 2. Подтверждение — `confirmation_floor` каталога и `PermissionMode` (`desktop/crates/linnex-core/src/permission.rs`); чувствительный путь спрашивает всегда (`workspace_jail.rs`).
-3. `metadata.device_name` помечает волну сессии; фоновый цикл окна берёт волны без него и свои self-bound (`routing.rs`). Взаимное исключение исполнителей — серверный claim: shell-driven клиент claim'ит волну до исполнения с heartbeat-продлением и release в конце (`flow-ui-client.ts` `_drainClientToolRounds`); pump подхватывает self-bound волну только без живого claim'а и после grace-окна первого наблюдения (crash recovery погибшего исполнителя). Волны другого устройства pump не берёт никогда.
+3. Desktop передаёт имя устройства в `GET /client-tools/pending?device_name=…`. Запрос без имени только читает очередь. `metadata.device_name` помечает волну сессии; фоновый цикл окна берёт волны без него и свои self-bound (`routing.rs`). Взаимное исключение исполнителей — серверный claim: shell-driven клиент claim'ит волну до исполнения с heartbeat-продлением и release в конце (`flow-ui-client.ts` `_drainClientToolRounds`); pump подхватывает self-bound волну только без живого claim'а и после grace-окна первого наблюдения (crash recovery погибшего исполнителя). Волны другого устройства pump не берёт никогда.
 4. `metadata.llm_selection` — модель хода → `ai_models.mdc`.
 5. Shell — seatbelt, Landlock или Job Object (`os_sandbox.rs`); песочницы нет — команда отклоняется.
 6. Окно видно при старте, закрытие прячет в трей, второй запуск открывает то же окно (`desktop/src-tauri/src/lifecycle.rs`).
-7. Чат работает без папки; `local_*` без папки возвращают агенту ошибку.
+7. Папки проектов хранятся на устройстве в `Prefs.project_folders`. Окно и фоновый цикл выбирают папку по `project_id` из серверного claim. `workspace_folder` применима только к диалогам без проекта. Чат работает без папки, `local_*` в этом случае возвращают агенту ошибку.
 8. Ключ — keyring, сервис равен identifier; на Linux запись живёт в Secret Service (`auth_store.rs`).
 9. Продуктовый HTTP-клиент уважает системный прокси (`desktop/crates/linnex-core/src/http.rs`). Тест ядра и e2e-драйвер обнуляют `HTTP_PROXY`/`HTTPS_PROXY` и ставят `NO_PROXY`.
-10. UI окна — `CompanionShell` (`apps/frontend/ui/companion/companion-shell.ts`): данные только через `tauri-desktop-bridge.ts`, строки — бандл `desktop`.
+10. UI окна — `CompanionShell` (`apps/frontend/ui/companion/companion-shell.ts`): нативные команды только через `tauri-desktop-bridge.ts`, строки окна — бандл `desktop`. Диалоги и выбор папки → `flow_ui.mdc` § Frontend runtime.
 11. Публичные скачивания и updater читают только backend proxy `/api/public/desktop/releases/`; GitHub Release — internal staging, `scripts/build/desktop_release_mirror.py` кладёт immutable объекты в `desktop-releases/versions/<version>/` и текущий указатель в `desktop-releases/latest/`.
 
 ## Контракты
@@ -62,6 +62,7 @@ alwaysApply: false
 
 - Окно — `apps/frontend/ui/companion.html`, бандл `desktop/ui-dist` (`scripts/build/ui.ts`).
 - Пикер модели — атрибут `model-picker` у `<platform-flow-ui>` → `flow_ui.mdc`.
+- Папка устройства общая для открытого чата и фоновых вызовов. Выбор диалога её не меняет. Последний открытый контекст хранится по пользователю и агенту. [без гейта]
 - Страница входа — `/desktop-auth`.
 
 ## Запреты

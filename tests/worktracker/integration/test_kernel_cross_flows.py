@@ -438,6 +438,7 @@ async def test_hitl_operator_chat_shares_session_log_and_appends(app, di, unique
         "start_node",
         context_id=state.context_id,
         task_id=state.task_id,
+        message_id=f"input:{state.task_id}",
     )
     state.messages.append(user_msg)
     await di.workflow_runtime.save_state(state.session_id, state)

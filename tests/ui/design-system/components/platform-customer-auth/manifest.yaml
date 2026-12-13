@@ -16,6 +16,7 @@ variants:
       api-base: /customer-auth-emu
       company-id: cmp_emu
       theme: dark
+    invoke: "open"
     scenarios: [render]
 playwright:
   min_steps: 2

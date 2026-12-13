@@ -1,3 +1,5 @@
+import type { NodeTestHandler, RunHost, RunRequest } from './node-test-run-registry.js';
+import { isPlainObject } from './flows-resolvers.js';
 /**
  * Default Play: POST /flows/api/v1/code/execute для всех нод кроме resource.
  */
@@ -8,13 +10,13 @@ import { setTestRunRequestClientId } from './flows-test-run-gate.js';
 export const codeExecuteTestRunHandler = {
     id: 'code_execute',
     opName: 'flows/code_execute',
-    match: ({ nodeType }: any) => nodeType !== 'resource',
-    busyOf: (op: any) => op.busy === true,
-    formatViewModel: ({ op }: any) => formatExecuteViewModel({
+    match: ({ nodeType }) => nodeType !== 'resource',
+    busyOf: (op) => op.busy === true,
+    formatViewModel: ({ op }) => formatExecuteViewModel({
         opError: op.error,
         lastResult: op.lastResult,
     }),
-    run: async ({ host, op, requestClientId, matchCtx }: any) => {
+    run: async ({ host, op, requestClientId, matchCtx }: RunRequest<Omit<RunHost, "_ragNodeTest" | "nodeConfig">, { nodeType: string; resourceType: string | null }>) => {
         if (!host || typeof host._stateValue !== 'function') {
             throw new Error('codeExecuteTestRunHandler: host._stateValue required');
         }
@@ -26,7 +28,7 @@ export const codeExecuteTestRunHandler = {
         if (nodeType.length === 0) {
             throw new Error('codeExecuteTestRunHandler: matchCtx.nodeType required');
         }
-        let state;
+        let state: unknown;
         try {
             state = JSON.parse(host._stateValue());
         } catch (err) {
@@ -34,7 +36,7 @@ export const codeExecuteTestRunHandler = {
             host.toast('flows:test_panel.toast_state_invalid', { type: 'error' });
             return;
         }
-        if (state === null || typeof state !== 'object' || Array.isArray(state)) {
+        if (!isPlainObject(state)) {
             host.toast('flows:test_panel.toast_state_invalid', { type: 'error' });
             return;
         }
@@ -53,17 +55,17 @@ export const codeExecuteTestRunHandler = {
                 return;
             }
         }
-        const skill = typeof host.branchId === 'string' && host.branchId.length > 0 ? host.branchId : 'base';
+        if (!host.branchId) throw new Error('codeExecuteTestRunHandler: branchId required');
         setTestRunRequestClientId(requestClientId);
         const result = await op.run({
             node_type: nodeType,
             node_config: nodeConfig,
             state,
             flow_id: host.flowId,
-            branch_id: skill,
+            branch_id: host.branchId,
         });
-        if (result && typeof result === 'object' && result.success === true) {
-            if (result.output_state && typeof result.output_state === 'object' && !Array.isArray(result.output_state)) {
+        if (isPlainObject(result) && result.success === true) {
+            if (isPlainObject(result.output_state)) {
                 host._flowEditor.setPreviewExecutionState({ snapshot: result.output_state });
             }
             if (!Array.isArray(result.diff)) {
@@ -82,4 +84,4 @@ export const codeExecuteTestRunHandler = {
             });
         }
     },
-};
+} satisfies NodeTestHandler;

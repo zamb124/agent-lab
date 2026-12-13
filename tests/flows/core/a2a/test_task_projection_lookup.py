@@ -6,9 +6,8 @@ import pytest
 from a2a.types import Task, TaskState, TaskStatus
 
 from apps.flows.src.models.a2a_projection.contracts import A2ATaskRepositoryError
-from apps.flows.src.runtime.a2a_messages import build_tool_result_message
-from apps.flows.src.models.a2a_projection.task_event import A2ATaskEvent
 from apps.flows.src.models.a2a_projection.task_projection import A2ATaskProjection
+from apps.flows.src.runtime.a2a_messages import build_tool_result_message
 
 
 @pytest.mark.asyncio
@@ -98,14 +97,9 @@ async def test_task_lookups_return_task_or_none(unique_id: str) -> None:
         is None
     )
 
-    latest = await A2ATaskProjection.latest_task_for_context_by_updated_at_desc(
-        company_id=company_id,
-        owner_user_id=owner_user_id,
-        flow_id=flow_id,
-        context_id=context_id,
-    )
-    assert latest is not None
-    assert latest.id == task_id
+    assert await A2ATaskProjection.require_session_id(
+        company_id=company_id, task_id=task_id,
+    ) == session_id
 
     loaded, sequence = await A2ATaskProjection.require_any_task_with_sequence(
         company_id=company_id,
@@ -124,8 +118,3 @@ async def test_task_lookups_return_task_or_none(unique_id: str) -> None:
             company_id=company_id,
             task_id=str(uuid.uuid4()),
         )
-
-    submitted = await A2ATaskEvent.any_submitted_task(company_id=company_id, task_id=task_id)
-    assert submitted is not None
-    assert submitted.id == task_id
-    assert await A2ATaskEvent.any_submitted_task(company_id=company_id, task_id=str(uuid.uuid4())) is None

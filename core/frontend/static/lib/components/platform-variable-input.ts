@@ -84,7 +84,6 @@ export class PlatformVariableInput extends PlatformElement {
         statePaths: { type: Array, attribute: false },
         /** `at-ref` (`@var:`/`@state:`), `brace` (`{path}` шаблонов Flow UI) или `both`. */
         syntax: { type: String },
-        _focused: { type: Boolean, state: true },
     };
     declare value: string;
     declare label: string;
@@ -94,11 +93,7 @@ export class PlatformVariableInput extends PlatformElement {
     declare variableCatalog: Array<{ name?: unknown; type?: string; source?: string; hasValue?: boolean }>;
     declare statePaths: string[];
     declare syntax: VariableSyntaxMode;
-    declare _focused: boolean;
 
-    private _focusOutTimer: ReturnType<typeof setTimeout> | null;
-    private _onFocusIn: () => void;
-    private _onFocusOut: () => void;
     private _cmBundle: CmModule | null;
     private _editorView: CmEditorViewLike | null;
     private _variablesRefreshInProgress: boolean;
@@ -185,17 +180,6 @@ export class PlatformVariableInput extends PlatformElement {
         this.variableCatalog = [];
         this.statePaths = [];
         this.syntax = 'at-ref';
-        this._focused = false;
-        this._focusOutTimer = null;
-        this._onFocusIn = () => {
-            this._focused = true;
-        };
-        this._onFocusOut = () => {
-            if (this._focusOutTimer !== null) clearTimeout(this._focusOutTimer);
-            this._focusOutTimer = setTimeout(() => {
-                this._focused = this.matches(':focus-within');
-            }, 0);
-        };
         this._cmBundle = null;
         this._editorView = null;
         this._variablesRefreshInProgress = false;
@@ -203,16 +187,7 @@ export class PlatformVariableInput extends PlatformElement {
         this._variables = this.useResource('secrets/variables', { autoload: true });
     }
 
-    override connectedCallback(): void {
-        super.connectedCallback();
-        this.addEventListener('focusin', this._onFocusIn);
-        this.addEventListener('focusout', this._onFocusOut);
-    }
-
     override disconnectedCallback(): void {
-        this.removeEventListener('focusin', this._onFocusIn);
-        this.removeEventListener('focusout', this._onFocusOut);
-        if (this._focusOutTimer !== null) clearTimeout(this._focusOutTimer);
         if (this._editorView) {
             this._editorView.destroy();
             this._editorView = null;
@@ -382,14 +357,11 @@ export class PlatformVariableInput extends PlatformElement {
     }
 
     override render(): TemplateResult {
-        const hasLabel = typeof this.label === 'string' && this.label.length > 0;
-        const floated = (typeof this.value === 'string' && this.value.length > 0) || this._focused;
         const showPlaceholder = (typeof this.value !== 'string' || this.value.length === 0)
             && typeof this.placeholder === 'string'
-            && this.placeholder.length > 0
-            && (!hasLabel || floated);
+            && this.placeholder.length > 0;
         return html`
-            <platform-field-shell .label=${this.label} ?floated=${floated} editable>
+            <platform-field-shell .label=${this.label} editable>
                 <div class="cm-wrap">
                     ${showPlaceholder
                         ? html`<div class="cm-placeholder-overlay">${this.placeholder}</div>`

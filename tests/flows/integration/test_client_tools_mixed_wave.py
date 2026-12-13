@@ -26,7 +26,7 @@ from tests.flows.unit.test_client_tools_resume import _result_contents, _tool_ca
 
 
 @pytest.fixture(autouse=True)
-async def _system_context():
+async def _system_context(app):
     """Tool authz gate требует active company; test_user имеет доступ к system (канон тест-стека)."""
     from core.context import get_context, set_context
     from core.models.context_models import Context
@@ -42,6 +42,9 @@ async def _system_context():
             channel="test",
             metadata={"user_id": "test_user", "email": "test@example.com", "grps": []},
         )
+    )
+    await app.state.di.client_tool_dispatch_service.presence.heartbeat(
+        company_id="system", user_id="test_user", device_name="mixed-wave-desktop"
     )
     try:
         yield

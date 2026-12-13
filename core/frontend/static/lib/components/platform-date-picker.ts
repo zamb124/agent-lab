@@ -214,7 +214,7 @@ const DATE_PICKER_POPUP_CSS = `
         }
         .dp-portal-popup .day-btn.muted { color: var(--text-disabled); }
         .dp-portal-popup .day-btn.today { border-color: var(--accent); }
-        .dp-portal-popup .day-btn.selected { background: var(--accent); color: var(--text-inverse); }
+        .dp-portal-popup .day-btn.selected { background: var(--accent); color: var(--text-on-accent); }
         .dp-portal-popup .day-btn.in-range {
             background: var(--platform-date-picker-range-bg);
             color: var(--platform-date-picker-range-text);
@@ -387,7 +387,7 @@ export class PlatformDatePicker extends PlatformElement {
             }
 
             :host([embedded]) .trigger-text.trigger-placeholder {
-                font-size: var(--platform-date-picker-value-size, var(--field-pill-input-size));
+                font-size: var(--field-pill-input-size);
                 font-weight: var(--font-normal);
                 color: var(--text-disabled);
             }
@@ -1296,6 +1296,7 @@ export class PlatformDatePicker extends PlatformElement {
             <button
                 type="button"
                 class="trigger ${inShell ? 'in-shell' : ''}"
+                aria-label=${this.ariaLabel || (hasLabel ? this.label : this.t('date_picker.select_date'))}
                 @click=${this._togglePopup}
                 aria-expanded=${this.open ? 'true' : 'false'}
                 ?disabled=${this.disabled}
@@ -1325,7 +1326,6 @@ export class PlatformDatePicker extends PlatformElement {
             return html`
                 <platform-field-shell
                     .label=${this.label}
-                    ?floated=${displayValue != null}
                     ?editable=${!this.disabled}
                     ?disabled=${this.disabled}
                     density=${this.compact ? 'compact' : 'default'}

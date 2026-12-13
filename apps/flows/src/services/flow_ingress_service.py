@@ -1,4 +1,4 @@
-"""Canonical ingress для programmных входов в flow поверх A2AChannel."""
+"""Создание каналов A2A и отправка событий платформы."""
 
 from __future__ import annotations
 
@@ -9,10 +9,12 @@ from a2a.types import Message, Part, SendMessageConfiguration, SendMessageReques
 from a2a.types.a2a_pb2 import ROLE_USER
 
 from apps.flows.src.a2a.task_projection_service import A2ATaskProjectionService
-from apps.flows.src.channels.factory import get_channel
-from apps.flows.src.channels.types import PreparedTaskParams
+from apps.flows.src.channels.a2a import A2AChannel
+from apps.flows.src.channels.trigger_telegram_channel import TelegramInboundChannel
 from apps.flows.src.contracts import ChannelRegistryProtocol
 from apps.flows.src.durable_execution import DurableWorkflowRuntime
+from apps.flows.src.message_identity import turn_message_id
+from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.services.flow_factory import FlowFactory
 from apps.flows.src.services.flow_ui_share_service import FlowUIShareService
 from apps.flows.src.services.handoff_orchestrator_service import HandoffOrchestratorService
@@ -21,7 +23,7 @@ from apps.flows.src.tools.registry import ToolRegistry
 from core.a2a import struct_from_mapping
 from core.authz.service import AuthzService
 from core.clients.redis_client import RedisClient
-from core.context import clear_context, get_context, set_context
+from core.context import reset_context, set_context
 from core.files.file_ref import FileRef
 from core.files.service import FilesService
 from core.mail.service import MailService
@@ -32,7 +34,7 @@ from core.variables.service import VariablesService
 
 @final
 class FlowIngressService:
-    """Единый internal adapter к каноническому A2A ingress без копирования routing logic."""
+    """Собирает канал на время одного вызова."""
 
     def __init__(
         self,
@@ -65,11 +67,24 @@ class FlowIngressService:
         self._hitl_conversation_service = hitl_conversation_service
         self._files_service = files_service
 
-    def _channel(self, flow_id: str, context: Context, channel_name: str):
-        return get_channel(
-            channel_name,
+    def channel(
+        self,
+        flow_id: str,
+        *,
+        context: Context | None = None,
+        channel_name: str = "a2a",
+        flow_config: FlowConfig | None = None,
+    ) -> A2AChannel:
+        if channel_name == "a2a":
+            channel_type = A2AChannel
+        elif channel_name == "telegram":
+            channel_type = TelegramInboundChannel
+        else:
+            raise ValueError(f"Unknown channel: {channel_name}")
+        return channel_type(
             flow_id,
             context=context,
+            flow_config=flow_config,
             variables_service=self._variables_service,
             authz_service=self._authz_service,
             workflow_runtime=self._workflow_runtime,
@@ -97,70 +112,34 @@ class FlowIngressService:
         metadata: JsonObject | None = None,
         files_data: list[FileRef] | None = None,
         channel_name: str = "a2a",
-    ) -> PreparedTaskParams:
-        """Async canonical ingress через ``BaseChannel.start_task`` без ожидания terminal state."""
-        request_metadata = dict(metadata or {})
-        if branch_id != "default":
-            request_metadata["branch"] = branch_id
-        channel = self._channel(flow_id, context, channel_name)
-        previous_context = get_context()
-        _ = set_context(context)
-        try:
-            return await channel.start_task(
-                content=content,
-                context_id=context_id,
-                task_id=task_id,
-                metadata=request_metadata,
-                files_data=files_data,
-            )
-        finally:
-            if previous_context is None:
-                clear_context()
-            else:
-                _ = set_context(previous_context)
-
-    async def submit_text(
-        self,
-        *,
-        flow_id: str,
-        context: Context,
-        content: str,
-        context_id: str | None = None,
-        task_id: str | None = None,
-        branch_id: str = "default",
-        metadata: JsonObject | None = None,
-        return_immediately: bool = False,
+        schedule_task_id: str | None = None,
     ) -> Task:
-        """Отправляет user text через canonical ``A2AChannel.on_message_send``."""
-        channel = self._channel(flow_id, context, "a2a")
-        request_metadata = dict(metadata or {})
-        if branch_id != "default":
-            request_metadata["branch"] = branch_id
+        """У триггера и входящих сотрудника есть собственный источник полномочий."""
+        request_metadata = dict(metadata) if metadata is not None else {}
+        request_metadata["branch"] = branch_id
+        identity = task_id if task_id is not None else str(uuid.uuid4())
         message = Message(
             role=ROLE_USER,
-            message_id=str(uuid.uuid4()),
-            context_id=context_id or "",
-            task_id=task_id or "",
+            message_id=turn_message_id(None, content, identity),
+            task_id=identity,
+            context_id=context_id if context_id is not None else str(uuid.uuid4()),
             parts=[Part(text=content)],
         )
-        previous_context = get_context()
-        _ = set_context(context)
+        params = SendMessageRequest(
+            message=message,
+            metadata=struct_from_mapping(request_metadata),
+            configuration=SendMessageConfiguration(return_immediately=True),
+        )
+        token = set_context(context)
         try:
-            result = await channel.on_message_send(
-                SendMessageRequest(
-                    message=message,
-                    configuration=SendMessageConfiguration(return_immediately=return_immediately),
-                    metadata=struct_from_mapping(request_metadata),
-                ),
+            channel = self.channel(flow_id, context=context, channel_name=channel_name)
+            return await channel.submit_event(
+                params,
+                files=files_data,
+                schedule_task_id=schedule_task_id,
             )
         finally:
-            if previous_context is None:
-                clear_context()
-            else:
-                _ = set_context(previous_context)
-        if not isinstance(result, Task):
-            raise TypeError("canonical A2A ingress returned Message instead of Task")
-        return result
+            reset_context(token)
 
 
 __all__ = ["FlowIngressService"]

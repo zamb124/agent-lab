@@ -7,8 +7,9 @@ import: "@platform/lib/components/fields/platform-field-number.js"
 variants:
   - id: default
     props:
-      mode: "default"
-      placeholder: "Введите значение"
+      mode: edit
+      aria-label: "Количество"
+      value: 15
     scenarios: [render]
 playwright:
   min_steps: 2

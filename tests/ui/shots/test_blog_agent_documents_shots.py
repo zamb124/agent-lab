@@ -16,7 +16,12 @@ BLOG_SLUG = "ai-agent-documents"
 
 
 async def _goto(page: Page, url: str, settle_ms: int) -> None:
-    await page.goto(url, wait_until="networkidle")
+    response = await page.goto(url, wait_until="domcontentloaded")
+    assert response is not None and response.ok
+    if "/documents/edit/" in url:
+        await page.locator('iframe[name="frameEditor"]').wait_for(state="visible", timeout=45_000)
+    else:
+        await page.locator("office-explorer-tree").wait_for(state="visible")
     await page.wait_for_timeout(settle_ms)
 
 

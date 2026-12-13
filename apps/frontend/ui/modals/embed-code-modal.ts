@@ -86,18 +86,6 @@ export class FrontendEmbedCodeModal extends PlatformModal {
             ol { padding-left: var(--space-5); margin: var(--space-2) 0; color: var(--text-secondary); font-size: var(--text-sm); }
             ol li { margin-bottom: var(--space-1); }
             .actions { display: flex; gap: var(--space-3); justify-content: flex-end; width: 100%; }
-            .btn {
-                padding: var(--space-2) var(--space-4);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
-                cursor: pointer;
-                font-size: var(--text-sm);
-                background: transparent;
-                color: var(--text-primary);
-            }
-            .btn:hover { border-color: var(--accent); }
-            .btn-primary { background: var(--accent); border-color: var(--accent); color: white; }
-            .btn-primary:hover { filter: brightness(1.1); }
             .copy-btn {
                 font-size: var(--text-xs);
                 padding: 4px 10px;
@@ -235,7 +223,7 @@ export class FrontendEmbedCodeModal extends PlatformModal {
     override renderFooter() {
         return html`
             <div class="actions">
-                <button class="btn" @click=${() => this.close()}>
+                <button class="btn btn-primary" @click=${() => this.close()}>
                     ${this.t('embed_create_modal.cancel')}
                 </button>
             </div>

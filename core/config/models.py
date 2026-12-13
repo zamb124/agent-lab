@@ -1718,6 +1718,26 @@ class RealtimeConfig(BaseModel):
         ge=1.0,
         description="Интервал sweeper'а просроченных команд.",
     )
+    dispatch_max_concurrent: int = Field(
+        default=64,
+        ge=1,
+        description="Верхний предел одновременных dispatch POST к владельцам команд.",
+    )
+    dispatch_stranded_after_seconds: float = Field(
+        default=2.0,
+        ge=0.5,
+        description="Возраст команды в received, после которого её подхватывает backstop-сканер.",
+    )
+    dispatch_connect_retry_base_seconds: float = Field(
+        default=0.5,
+        ge=0.1,
+        description="База экспоненциального backoff retry при connect-ошибке владельца (cap x16).",
+    )
+    dispatch_shutdown_grace_seconds: float = Field(
+        default=5.0,
+        ge=0.0,
+        description="Grace ожидания in-flight dispatch задач при остановке процесса.",
+    )
 
 
 class CalendarSyncConfig(BaseModel):
@@ -2230,6 +2250,31 @@ class SandboxConfig(BaseModel):
     go_workers: int = Field(default=1, ge=1, le=32)
     csharp_workers: int = Field(default=1, ge=1, le=32)
     guest_workers: int = Field(default=1, ge=1, le=32)
+    health_interval_seconds: float = Field(
+        default=5.0,
+        ge=1.0,
+        description="Интервал runtime health-проб дочерних workload супервизором.",
+    )
+    health_probe_timeout_seconds: float = Field(
+        default=2.5,
+        ge=0.5,
+        description="Таймаут одной health-пробы workload; превышение — зависание event loop.",
+    )
+    health_failure_threshold: int = Field(
+        default=2,
+        ge=1,
+        description="Подряд идущие провалы health-пробы до restart workload.",
+    )
+    restart_backoff_base_seconds: float = Field(
+        default=10.0,
+        ge=1.0,
+        description="База backoff между restart одного workload (x2 до cap, anti-flap).",
+    )
+    restart_backoff_cap_seconds: float = Field(
+        default=300.0,
+        ge=10.0,
+        description="Cap backoff restart; сбрасывается после stable-окна health.",
+    )
 
 
 class SandboxGuestConfig(BaseModel):

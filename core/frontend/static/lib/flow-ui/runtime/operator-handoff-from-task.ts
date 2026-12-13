@@ -8,7 +8,9 @@ import { isPlainRecord } from '../../events/payload.js';
 import { isInterruptedTaskState } from '../../a2a/a2a-stream.js';
 import { textFromParts } from '../../a2a/parts.js';
 
-const CONTINUING_KINDS: ReadonlySet<string> = new Set(['operator_task', 'oauth_required', 'handoff']);
+// client_tools: волну резюмит Desktop или sweeper дедлайна без хода пользователя —
+// браузер обязан тейлить ход, иначе продолжение невидимо до перезагрузки.
+const CONTINUING_KINDS: ReadonlySet<string> = new Set(['operator_task', 'oauth_required', 'handoff', 'client_tools']);
 
 type FlowUiRecord = Record<string, unknown>;
 

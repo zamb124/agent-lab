@@ -12,7 +12,7 @@
 
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { CompanyRecord } from '@platform/lib/events/reducers/companies.js';
-import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
+import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import { PlatformApp, renderPlatformAppShell } from '@platform/lib/base/PlatformApp.js';
 import { createRouterEffect } from '@platform/lib/events/effects/router.effect.js';
@@ -114,7 +114,7 @@ import {
     flowsCodeAgentRebuildOp,
     flowsCodeAgentStatusOp,
     flowsCodeAgentLogsOp,
-    flowsCodeAgentDeleteOp,
+
 } from '../events/resources/code-agent.resource.js';
 import { catalogItemsOp } from '@platform/lib/events/resources/office-catalog-items.resource.js';
 import {
@@ -127,7 +127,7 @@ import {
 } from '../events/resources/integrations.resource.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 import { apiConsoleRunOp } from '../events/resources/api-console.resource.js';
-import { editorResource, editorBulkDeleteOp, stickyNoteUpsertOp } from '../events/resources/editor.resource.js';
+import { editorResource, stickyNoteUpsertOp } from '../events/resources/editor.resource.js';
 import { executionUiSlice } from '../events/resources/execution-ui.resource.js';
 import { interfaceEditorSlice } from '../events/resources/interface-editor.resource.js';
 import {
@@ -172,6 +172,7 @@ import { asString, isPlainObject } from '../_helpers/flows-resolvers.js';
 import {
     LARA_FLOWS_BRANCH_ID,
     buildLaraFlowsContext,
+    type LaraFlowsOptions,
     flattenLaraFlowsContext,
 } from '../_helpers/lara-node-helper.js';
 import { applyCompanyHostRedirectIfNeeded, type CompanyListEntry } from '@platform/lib/utils/company-host-guard.js';
@@ -212,12 +213,15 @@ const FLOWS_BOTTOM_NAV_ITEMS = [
     { key: 'profile',  sheet: 'platform.service_switcher', icon: 'user', labelKey: 'bottom_nav.profile' },
 ];
 
-/** Чат/editing канвас без нижней капсулы: назад через шапку чата или выход из редактора. */
-const FLOWS_BOTTOM_NAV_HIDE_ON_ROUTES = [
+const FLOW_CHAT_ROUTES = [
     'flow_chat',
     'flow_chat_branch',
     'flow_chat_session',
     'flow_chat_branch_session',
+];
+
+const FLOWS_BOTTOM_NAV_HIDE_ON_ROUTES = [
+    ...FLOW_CHAT_ROUTES,
     'flow_editor',
     'flow_editor_branch',
     'flow_evaluation',
@@ -369,7 +373,7 @@ export class FlowsApp extends PlatformApp {
         flowsCodeAgentRebuildOp,
         flowsCodeAgentStatusOp,
         flowsCodeAgentLogsOp,
-        flowsCodeAgentDeleteOp,
+
         catalogItemsOp,
         promptRenderOp,
         integrationsListOp,
@@ -381,7 +385,7 @@ export class FlowsApp extends PlatformApp {
         platformFileCreateOp,
         apiConsoleRunOp,
         editorResource,
-        editorBulkDeleteOp,
+
         stickyNoteUpsertOp,
         executionUiSlice,
         interfaceEditorSlice,
@@ -426,19 +430,6 @@ export class FlowsApp extends PlatformApp {
     static override styles: CSSResultGroup = [
         PlatformApp.styles,
         css`
-            :host {
-                display: flex;
-                flex-direction: row;
-                width: var(--app-vw, 100vw);
-                height: var(--app-vh, 100vh);
-                overflow: hidden;
-                background: var(--bg-gradient);
-            }
-            .sidebar {
-                height: var(--app-vh, 100vh);
-                flex-shrink: 0;
-                background: transparent;
-            }
             .main {
                 flex: 1;
                 min-width: 0;
@@ -483,11 +474,9 @@ export class FlowsApp extends PlatformApp {
         `,
     ];
     private _editor: ControllerFor<'flows/editor'>;
-    private _flows: ResourceController;
+    private _flows: ControllerFor<'flows/flows'>;
     private _companiesListSel: SelectController<readonly CompanyRecord[]>;
     private _companiesLoadingSel: SelectController<boolean>;
-    private _flowsMql: MediaQueryList | null;
-    private _onFlowsMobileMql: (() => void) | null;
     private _flowsMobile: boolean;
 
     constructor() {
@@ -496,46 +485,19 @@ export class FlowsApp extends PlatformApp {
         this._flows = this.useResource('flows/flows');
         this._companiesListSel = this.select((s) => s.companies.list);
         this._companiesLoadingSel = this.select((s) => s.companies.loading);
-        this._flowsMql = null;
-        this._onFlowsMobileMql = null;
-        this._flowsMobile =
-            typeof window !== 'undefined' &&
-            typeof window.matchMedia === 'function' &&
-            window.matchMedia('(max-width: 767px)').matches;
+        this._flowsMobile = window.matchMedia('(max-width: 767px)').matches;
     }
 
     override async connectedCallback(): Promise<void> {
         super.connectedCallback();
-        if (typeof window === 'undefined') {
-            return;
-        }
-        if (typeof window.matchMedia !== 'function') {
-            return;
-        }
         const media = window.matchMedia('(max-width: 767px)');
-        this._flowsMql = media;
-        this._onFlowsMobileMql = () => {
-            const next = media.matches;
-            if (next !== this._flowsMobile) {
-                this._flowsMobile = next;
-                this.requestUpdate();
-            }
-        };
-        media.addEventListener('change', this._onFlowsMobileMql);
-        const next = media.matches;
-        if (next !== this._flowsMobile) {
-            this._flowsMobile = next;
+        const sync = () => {
+            if (this._flowsMobile === media.matches) return;
+            this._flowsMobile = media.matches;
             this.requestUpdate();
-        }
-    }
-
-    override disconnectedCallback(): void {
-        const media = this._flowsMql;
-        const onChange = this._onFlowsMobileMql;
-        if (media !== null && onChange !== null) {
-            media.removeEventListener('change', onChange);
-        }
-        super.disconnectedCallback();
+        };
+        this.useDomEvent(media, 'change', sync);
+        sync();
     }
 
     override updated(changed: PropertyValues<this>): void {
@@ -544,6 +506,10 @@ export class FlowsApp extends PlatformApp {
             return;
         }
         const auth = this._authSelect.value;
+        // The authenticated shell owns the catalog, including direct mobile routes.
+        if (auth.status === 'authenticated' && auth.activeCompanyId && this._flows.state.lastListQuery === null) {
+            this._flows.load();
+        }
         applyCompanyHostRedirectIfNeeded(
             auth,
             companyListEntries(this._companiesListSel.value),
@@ -645,6 +611,11 @@ export class FlowsApp extends PlatformApp {
         }
     }
 
+    override shouldRenderPlatformAssistant(routeKey: string | null) {
+        // В полноэкранном чате плавающая кнопка перекрывает отправку и остановку.
+        return routeKey === null || !FLOW_CHAT_ROUTES.includes(routeKey);
+    }
+
     override async getPlatformAssistantContextVariables() {
         return flattenLaraFlowsContext(this._buildLaraFlowsContext({
             assistant_branch_id: LARA_FLOWS_BRANCH_ID,
@@ -652,7 +623,7 @@ export class FlowsApp extends PlatformApp {
         }));
     }
 
-    _buildLaraFlowsContext(options = {}) {
+    _buildLaraFlowsContext(options: LaraFlowsOptions) {
         const routerValue = this._routerSelect ? this._routerSelect.value : null;
         const routeParams = routerValue === null ? null : routerValue.params;
         const params = isPlainObject(routeParams) ? routeParams : {};

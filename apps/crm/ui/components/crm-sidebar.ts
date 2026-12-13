@@ -13,6 +13,7 @@
  * конкретное пространство; в режиме «Все пространства» — без фильтра (типы компании).
  */
 
+import { navigationHeading } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { CoreEvents } from '@platform/lib/events/index.js';
@@ -192,38 +193,7 @@ export class CRMSidebar extends PlatformElement {
             }
 
             .nav-section { margin-bottom: var(--space-6); }
-            .nav-title {
-                font-size: var(--text-xs);
-                font-weight: var(--font-semibold);
-                text-transform: uppercase;
-                letter-spacing: var(--tracking-wide);
-                color: var(--text-tertiary);
-                margin-bottom: var(--space-3);
-                padding: 0 var(--space-3);
-            }
-            .nav-item {
-                display: flex;
-                align-items: center;
-                gap: var(--space-3);
-                padding: var(--space-3);
-                margin-bottom: var(--space-1);
-                background: transparent;
-                border: none;
-                border-radius: var(--radius-lg);
-                color: var(--text-primary);
-                font-size: var(--text-base);
-                font-weight: 500;
-                cursor: pointer;
-                transition: background var(--motion-duration-micro), border-color var(--motion-duration-micro), color var(--motion-duration-micro);
-                width: 100%;
-                text-align: left;
-            }
-            .nav-item:hover { background: var(--glass-solid-subtle); }
-            .nav-item.active {
-                background: var(--crm-selected-bg);
-                border: 1px solid var(--crm-selected-stroke);
-                color: var(--crm-selected-text);
-            }
+            .nav-title { ${navigationHeading} }
 
             .nav-icon-wrapper {
                 width: 32px;
@@ -303,6 +273,7 @@ export class CRMSidebar extends PlatformElement {
         });
         this.useEvent(CoreEvents.AUTH_USER_LOADED, () => this._reloadEntityTypesForSidebar());
         this.useEvent(CoreEvents.AUTH_COMPANY_SWITCHED, () => this._reloadEntityTypesForSidebar());
+        this.useEvent(this._namespaces.resource.events.LIST_LOADED, () => this._reconcileStoredNamespaceSelection());
         this._reloadEntityTypesForSidebar();
     }
 
@@ -366,6 +337,32 @@ export class CRMSidebar extends PlatformElement {
         }
         const value = event.detail.value;
         setPlatformNamespaceSelection(user.company_id, value === '' ? null : value);
+    }
+
+    _reconcileStoredNamespaceSelection() {
+        // Stale namespace в localStorage (удалён/не provisioned) отравляет meta.namespace
+        // всех WS-команд и X-Platform-Namespace всех REST — массовые owner_rejected.
+        // Каталог — авторитетный источник: выбора в нём нет — сброс через канонический путь.
+        const user = this._authSel.value;
+        if (!user || typeof user.company_id !== 'string' || user.company_id.trim().length === 0) {
+            return;
+        }
+        const companyId = user.company_id.trim();
+        const items = this._namespaces.items;
+        if (!Array.isArray(items)) {
+            return;
+        }
+        const names = new Set<string>();
+        for (const ns of items) {
+            if (isPlainRecord(ns) && typeof ns.name === 'string' && ns.name.length > 0) {
+                names.add(ns.name);
+            }
+        }
+        const selection = getPlatformNamespaceSidebarSelection(companyId);
+        if (selection === 'all' || names.has(selection)) {
+            return;
+        }
+        setPlatformNamespaceSelection(companyId, null);
     }
 
     _reloadEntityTypesForSidebar() {
@@ -527,7 +524,7 @@ export class CRMSidebar extends PlatformElement {
 
         return html`
             <platform-service-sidebar
-                logo-src="/crm/ui/static/assets/icons/networkle_logo.svg"
+                logo-src="/static/core/assets/service_logos/crm_logo.svg"
                 logo-text="NetWorkle"
                 ?logo-opens-services=${true}
                 ?collapsed=${this.collapsed}

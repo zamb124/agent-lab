@@ -38,7 +38,24 @@ import '../nodes/flows-base-node-editor.js';
  * @param {(e: CustomEvent) => void} ctx.onDelete
  * @param {(e: CustomEvent) => void} ctx.onDuplicate
  */
-export function renderFlowsNodeEditorSurface(ctx: any) {
+interface NodeEditorContext {
+    node: unknown;
+    nodeId: string;
+    flowId: string;
+    branchId: string;
+    flowVariables: unknown;
+    graphNodes: readonly { id: string; name: string; type: string }[];
+    previewExecutionState: unknown;
+    dataflowNode?: unknown;
+    embedded?: boolean;
+    focusMode?: boolean;
+    focusSection?: string;
+    onChange: (event: CustomEvent) => void;
+    onDelete: (event: CustomEvent) => void;
+    onDuplicate: (event: CustomEvent) => void;
+}
+
+export function renderFlowsNodeEditorSurface(ctx: NodeEditorContext) {
     const node = isPlainObject(ctx.node) ? ctx.node : null;
     if (node === null) {
         throw new Error('flows-node-editor-surface: node is required');

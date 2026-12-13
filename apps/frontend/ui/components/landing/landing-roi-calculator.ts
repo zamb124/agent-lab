@@ -73,10 +73,6 @@ export class LandingRoiCalculator extends PlatformElement {
                 font-weight: 600;
                 color: var(--marketing-product-accent);
             }
-            input[type='range'] {
-                width: 100%;
-                accent-color: var(--marketing-product-accent);
-            }
             .results {
                 display: grid;
                 grid-template-columns: 1fr;
@@ -159,12 +155,12 @@ export class LandingRoiCalculator extends PlatformElement {
                 <h2 id="landing-roi-heading">${t('roi.title')}</h2>
                 <p class="sub">${t('roi.subtitle')}</p>
                 <div class="field">
-                    <label>
+                    <label for="roi-headcount">
                         <span>${t('roi.headcount_label')}</span>
                         <span class="value">${this._headcount}</span>
                     </label>
                     <input
-                        type="range"
+                        id="roi-headcount" type="range"
                         min="50"
                         max="2000"
                         step="10"
@@ -175,12 +171,12 @@ export class LandingRoiCalculator extends PlatformElement {
                     />
                 </div>
                 <div class="field">
-                    <label>
+                    <label for="roi-spend">
                         <span>${t('roi.monthly_spend_label')}</span>
                         <span class="value">${this._formatRub(this._monthlySpendRub)}</span>
                     </label>
                     <input
-                        type="range"
+                        id="roi-spend" type="range"
                         min="100000"
                         max="50000000"
                         step="50000"

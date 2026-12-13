@@ -22,7 +22,10 @@ export class FlowUIDrawerControls extends LitElement {
         platformUiOrigin: { type: String, attribute: 'platform-ui-origin' },
     };
 
-    static override styles = [chromeIconButtonStyles, css`:host { display: contents; }`];
+    static override styles = [chromeIconButtonStyles, css`
+        :host { display: contents; }
+        @media (max-width: 520px), (pointer: coarse) and (max-height: 520px) { [aria-pressed] { display: none; } }
+    `];
 
     constructor() {
         super();

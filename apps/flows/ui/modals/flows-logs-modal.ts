@@ -163,7 +163,6 @@ export class FlowsLogsModal extends PlatformModal {
     declare _mode: string;
     declare _pollAttempt: number;
     declare _pollExhausted: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,

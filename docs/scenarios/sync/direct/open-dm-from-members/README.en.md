@@ -10,19 +10,19 @@
 
 Open Sync and find the Direct section in the sidebar. It contains your direct conversations and the member search for starting one.
 
-![Open the direct messages section](open-dm-from-members--01-sync-opened-direct-section-is-available.png)
+![Open the direct messages section](open-dm-from-members--01-direct-messages-opened.png)
 
 ## Step 2. Enter the colleague's name
 
 Enter the colleague's name in the search field. This narrows the list so you can select the right person without browsing every member.
 
-![Enter the colleague's name](open-dm-from-members--02-search-by-member-name.png)
+![Enter the colleague's name](open-dm-from-members--02-member-name-entered.png)
 
 ## Step 3. Select the matching colleague
 
 Find the colleague's row in the results and select it. Sync opens the existing conversation or creates a direct chat for the first message.
 
-![Select the matching colleague](open-dm-from-members--02-search-by-member-name.png)
+![Select the matching colleague](open-dm-from-members--03-member-ready-to-select.png)
 
 ## Step 4. Verify the opened direct chat
 
@@ -30,4 +30,4 @@ Find the colleague's row in the results and select it. Sync opens the existing c
 
 **Summary.** You can now find a company member by name and open a direct conversation with them.
 
-![Verify the opened direct chat](open-dm-from-members--03-chat-opened-with-the-selected-member.png)
+![Verify the opened direct chat](open-dm-from-members--04-direct-chat-opened.png)

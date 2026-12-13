@@ -82,7 +82,7 @@ export class PlatformTraceViewer extends PlatformElement {
             }
             .mode-btn--active {
                 background: var(--accent);
-                color: var(--platform-btn-primary-text);
+                color: var(--text-on-accent);
             }
             .mode-btn--active:hover:not(:disabled) {
                 background: var(--platform-btn-primary-bg-hover);

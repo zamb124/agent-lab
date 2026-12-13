@@ -220,12 +220,12 @@ export class FrontendCrawlProfileSettingsModal extends PlatformFormModal {
     _boolField(labelKey: string, value: boolean, setter: (v: boolean) => void) {
         return html`
             <div class="form-group">
-                <platform-field
+                <platform-field mode="edit"
                     type="enum"
                     label=${this.t(labelKey)}
                     .value=${value ? 'true' : 'false'}
-                    .enumConfig=${{ values: this._boolOptions() }}
-                    @value-changed=${(e: CustomEvent) => { setter(e.detail.value === 'true'); this.isDirty = true; }}
+                    .config=${{ values: this._boolOptions() }}
+                    @change=${(e: CustomEvent) => { setter(e.detail.value === 'true'); this.isDirty = true; }}
                 ></platform-field>
             </div>
         `;

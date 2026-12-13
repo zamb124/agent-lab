@@ -18,7 +18,6 @@ export class FlowsLlmResourceEditor extends PlatformElement {
     declare resourceId: string;
     declare resource: Record<string, unknown> | null;
     declare compactHeader: boolean;
-;
 
     constructor() {
         super();
@@ -26,7 +25,7 @@ export class FlowsLlmResourceEditor extends PlatformElement {
         this.resource = null;
     }
 
-    _emitConfig(config: any) {
+    _emitConfig(config: Record<string, unknown>) {
         const resource = this.resource;
         const stored = resource === null ? undefined : resource.config;
         const prevCfg = isPlainObject(stored) ? stored : {};

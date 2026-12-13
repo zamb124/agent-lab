@@ -159,24 +159,6 @@ export class CRMNamespaceIntegrationsPage extends PlatformPage {
                 flex: 1;
                 min-width: 0;
             }
-            .btn {
-                padding: var(--space-2) var(--space-4);
-                border-radius: var(--radius-md);
-                border: 1px solid var(--glass-border-subtle);
-                cursor: pointer;
-                font-size: var(--text-sm);
-            }
-            .btn-primary {
-                background: var(--accent);
-                color: var(--text-on-accent);
-                border-color: transparent;
-            }
-            .btn-soft {
-                background: var(--glass-tint-medium);
-                color: var(--text-secondary);
-                border-color: transparent;
-            }
-            .btn:disabled { opacity: 0.5; cursor: not-allowed; }
             .center {
                 display: flex;
                 justify-content: center;
@@ -642,7 +624,7 @@ export class CRMNamespaceIntegrationsPage extends PlatformPage {
                         <code class="callback-url">${this._amocrmOauthCallbackUrl()}</code>
                         <button
                             type="button"
-                            class="btn btn-soft"
+                            class="btn btn-secondary"
                             @click=${this._onCopyAmocrmOAuthCallback}
                         >
                             ${this.t('integrations_page.amocrm_oauth_callback_copy')}
@@ -658,7 +640,7 @@ export class CRMNamespaceIntegrationsPage extends PlatformPage {
                             ${this.t('namespace_detail_page.amocrm_connect')}
                         </button>
                         <button
-                            class="btn btn-soft"
+                            class="btn btn-secondary"
                             type="button"
                             ?disabled=${this._integrationAuthOp.busy
                                 || this._amoUnifiedSyncBusy

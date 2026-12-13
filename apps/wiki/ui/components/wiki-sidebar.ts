@@ -13,6 +13,7 @@
  * показываются их родители.
  */
 
+import '@platform/lib/components/platform-modal-search-field.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -140,23 +141,7 @@ export class WikiSidebar extends PlatformElement {
                 padding: var(--space-2) var(--space-3);
             }
 
-            .search {
-                flex: 1;
-                min-width: 0;
-                min-height: 30px;
-                padding: 0 var(--space-2);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-sm);
-                background: var(--wiki-surface-muted);
-                color: var(--text-primary);
-                font-family: inherit;
-                font-size: var(--text-sm);
-            }
-
-            .search:focus {
-                outline: none;
-                border-color: var(--wiki-accent);
-            }
+            .search { flex: 1; min-width: 0; }
 
             .create-btn {
                 flex-shrink: 0;
@@ -464,14 +449,6 @@ export class WikiSidebar extends PlatformElement {
         setPlatformNamespaceSelection(companyId, name);
     }
 
-    private _onFilterInput(event: Event) {
-        const target = event.target;
-        if (!(target instanceof HTMLInputElement)) {
-            throw new Error('wiki-sidebar: filter input required');
-        }
-        this._filter = target.value;
-    }
-
     private async _createRootPage(): Promise<void> {
         const pageId = createdPageId(await this._createPage.run({ title: '' }));
         if (typeof pageId !== 'string' || pageId === '') {
@@ -620,21 +597,16 @@ export class WikiSidebar extends PlatformElement {
                         .label=${this.t('sidebar.namespace_label')}
                         .value=${this._namespaceValue()}
                         .config=${this._namespaceConfig()}
-                        ?show-edit=${false}
+                        .showAdd=${false}
                         @change=${(event: CustomEvent<{ value?: unknown }>) => this._onNamespaceChange(event)}
                     ></platform-sidebar-namespace-select>
                     <div class="tools">
-                        <input
-                            class="search"
-                            type="text"
-                            data-canon="search-as-you-type"
-                            spellcheck="false"
-                            autocomplete="off"
-                            aria-label=${this.t('sidebar.search_placeholder')}
-                            placeholder=${this.t('sidebar.search_placeholder')}
+                        <platform-modal-search-field
+                            class="search" layout="fill"
+                            .placeholder=${this.t('sidebar.search_placeholder')}
                             .value=${this._filter}
-                            @input=${(event: Event) => this._onFilterInput(event)}
-                        />
+                            @change=${(event: CustomEvent<{ value: string }>) => { this._filter = event.detail.value; }}
+                        ></platform-modal-search-field>
                         <button
                             class="create-btn"
                             type="button"

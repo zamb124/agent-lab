@@ -16,6 +16,7 @@
  * Роутинг по `resource.resource_type` (ResourceType): llm | secret | code | …
  */
 
+import '@platform/lib/components/platform-empty-state.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -46,7 +47,6 @@ export class FlowsResourcePropertyPanel extends PlatformElement {
         flowId: { type: String },
     }
     declare flowId: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -230,8 +230,6 @@ export class FlowsResourcePropertyPanel extends PlatformElement {
         const resources = { ...branchDataResources(data), [resourceId]: nextRef };
         const snapshot = { ...data, resources };
         this._editor.updateBranchData({ data: snapshot });
-        this._editor.setDirty({ dirty: true });
-        this._editor.pushHistory({ snapshot });
     }
 
     _scheduleBranchSave(resourceId: string, patch: Record<string, unknown>) {
@@ -305,8 +303,6 @@ export class FlowsResourcePropertyPanel extends PlatformElement {
             delete nextRes[resourceId];
             const snapshot = { ...data, resources: nextRes };
             this._editor.updateBranchData({ data: snapshot });
-            this._editor.setDirty({ dirty: true });
-            this._editor.pushHistory({ snapshot });
             this._editor.selectResource({ resourceId: null });
             return;
         }
@@ -317,16 +313,16 @@ export class FlowsResourcePropertyPanel extends PlatformElement {
     override render(): TemplateResult {
         const state = this._editor.state;
         if (!isPlainObject(state)) {
-            return html`<div style="padding: var(--space-3); color: var(--text-tertiary)">${this.t('property_panel.select_resource')}</div>`;
+            return html`<platform-empty-state compact title=${this.t('property_panel.select_resource')}></platform-empty-state>`;
         }
         const resourceId = state.selectedResourceId;
         if (typeof resourceId !== 'string' || resourceId.length === 0) {
-            return html`<div style="padding: var(--space-3); color: var(--text-tertiary)">${this.t('property_panel.select_resource')}</div>`;
+            return html`<platform-empty-state compact title=${this.t('property_panel.select_resource')}></platform-empty-state>`;
         }
         const items = Array.isArray(this._resources.items) ? this._resources.items : [];
         const resolved = resolveResourceForPanel(resourceId, state, items);
         if (resolved === null) {
-            return html`<div style="padding: var(--space-3); color: var(--text-tertiary)">${this.t('property_panel.select_resource')}</div>`;
+            return html`<platform-empty-state compact title=${this.t('property_panel.select_resource')}></platform-empty-state>`;
         }
         return html`${renderResourceDefinitionEditor(resolved.resource, (e: CustomEvent) => this._onChange(e), { flowId: this.flowId })}`;
     }

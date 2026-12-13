@@ -5,6 +5,7 @@
  * Редактор открывается через `flows.trigger_editor`.
  */
 
+import { formSectionStyles } from '@platform/lib/styles/shared/form.styles.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
@@ -41,6 +42,7 @@ export class FlowsTriggersModal extends PlatformModal {
     static i18nNamespace = 'flows';
 
     static override styles: CSSResultGroup = [
+        formSectionStyles,
         PlatformModal.styles,
         glassStyles,
         css`
@@ -91,7 +93,6 @@ export class FlowsTriggersModal extends PlatformModal {
     declare _testSampleJson: string;
     declare _testResultText: string;
     declare _lastTestTriggerId: string;
-;
     private _listOp: OpController;
     private _removeOp: OpController;
     private _testOp: OpController;
@@ -292,7 +293,7 @@ export class FlowsTriggersModal extends PlatformModal {
         const resultBlock =
             this._testResultText.length > 0
                 ? html`
-                      <p class="trg-test-hint" style="margin: 0 0 var(--space-1) 0; font-size: var(--text-sm); color: var(--text-secondary);">
+                      <p class="form-note">
                           ${this.t('triggers_modal.test_result_title')}
                           ${this._lastTestTriggerId
                               ? html` <code>${this._lastTestTriggerId}</code>`

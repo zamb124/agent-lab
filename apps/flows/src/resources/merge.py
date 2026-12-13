@@ -2,20 +2,60 @@
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable, Mapping
 
-from apps.flows.src.models import ResourceType
+from apps.flows.src.models import BranchConfig, ResourceType
+from apps.flows.src.models.enums import MergeMode
 from apps.flows.src.models.rag_resource_bind import RagResourceBindParams, RagResourceBindPatch
 from apps.flows.src.models.resource import (
     LLMResourceConfig,
     ResourceMapInput,
+    ResourceReference,
     ResourceReferenceInput,
     parse_typed_resource_config,
 )
+from apps.flows.src.resources.json_merge import deep_merge
 from apps.flows.src.resources.merge_llm import merge_llm_resource_config_with_patch
 from core.llm_context import LLMContextPatch
 from core.llm_context.merge import deep_merge_dict
 from core.types import JsonObject, require_json_object
+
+
+def branch_nodes(
+    nodes: Mapping[str, JsonObject] | None,
+    branch: BranchConfig | None,
+) -> dict[str, JsonObject]:
+    """The chat header and execution must see the same graph, including replaced nodes."""
+    if branch is None or branch.nodes is None:
+        return copy.deepcopy(dict(nodes or {}))
+    if branch.nodes_mode == MergeMode.REPLACE:
+        return copy.deepcopy(branch.nodes)
+    result = copy.deepcopy(dict(nodes or {}))
+    for key, patch in branch.nodes.items():
+        result[key] = deep_merge(result[key], patch) if key in result else copy.deepcopy(patch)
+    return result
+
+
+def branch_inherits_resources(branch: BranchConfig | None) -> bool:
+    return branch is None or branch.resources_mode == MergeMode.MERGE
+
+
+def node_resource_overrides(
+    inherited: Mapping[str, ResourceReferenceInput],
+    resources: Mapping[str, ResourceReferenceInput],
+) -> ResourceMapInput:
+    """A pin named after its flow key selects that definition, never a second catalog row.
+
+    Explicit definitions, catalog aliases and patched references remain node overrides.
+    """
+    result: ResourceMapInput = {}
+    for key, raw in resources.items():
+        ref = raw if isinstance(raw, ResourceReference) else ResourceReference.model_validate(raw)
+        if key in inherited and ref.resource_id == key and ref.config is None:
+            continue
+        result[key] = raw
+    return result
 
 
 def merge_flow_skill_node_resource_maps(
@@ -27,7 +67,8 @@ def merge_flow_skill_node_resource_maps(
     merged: ResourceMapInput = {}
     merged.update(flow_resources or {})
     merged.update(skill_resources or {})
-    merged.update(node_resources or {})
+    if node_resources:
+        merged.update(node_resource_overrides(merged, node_resources))
     return merged
 
 

@@ -7,11 +7,11 @@ import { html, css, nothing } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/platform-modal-search-field.js';
-import '@platform/lib/components/platform-picker-card.js';
+import { pickerGridStyles } from '@platform/lib/components/platform-picker-card.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-spinner.js';
-import '@platform/lib/components/platform-empty-state.js';
+import { renderLoadError } from '@platform/lib/components/platform-empty-state.js';
 import { panelShellStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
 import { glassStyles } from '@platform/lib/styles/shared/glass.styles.js';
 import { asArray, asString, isPlainObject } from '../_helpers/flows-resolvers.js';
@@ -35,27 +35,17 @@ export class FlowsAgentSkillPickerModal extends PlatformModal {
     declare onPickBatch: ((skills: readonly Record<string, unknown>[]) => void) | null;
     declare _query: string;
     declare _selected: string[];
-;
 
     static override styles: CSSResultGroup = [
         ...(PlatformModal.styles ? [PlatformModal.styles] : []),
         panelShellStyles,
         glassStyles,
+        pickerGridStyles,
         css`
             .stack {
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-3);
-            }
-            .grid {
-                display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-                gap: var(--space-3);
-                align-content: start;
-            }
-            platform-picker-card {
-                min-width: 0;
-                --platform-picker-card-padding: var(--space-3);
             }
             .card-meta {
                 display: flex;
@@ -119,6 +109,7 @@ export class FlowsAgentSkillPickerModal extends PlatformModal {
 
     async _ensureCatalog() {
         await this._ensureSeed.run({});
+        if (this._ensureSeed.error) return;
         await this._skills.load({ limit: 200, offset: 0 });
     }
 
@@ -209,6 +200,7 @@ export class FlowsAgentSkillPickerModal extends PlatformModal {
     }
 
     override renderBody() {
+        if (this._skills.error || this._ensureSeed.error) return renderLoadError(this.t('agent_skills.load_error'), this.t('flows_sidebar.retry'), this._ensureCatalog);
         const items = this._filtered();
         return html`
             <div class="stack">
@@ -225,7 +217,7 @@ export class FlowsAgentSkillPickerModal extends PlatformModal {
                     : items.length === 0
                         ? html`<platform-empty-state icon="agent" title=${this.t(this._emptyMessageKey())}></platform-empty-state>`
                         : html`
-                            <div class="grid">
+                            <div class="picker-grid picker-grid--catalog">
                                 ${items.map((item) => {
                                     if (!isPlainObject(item)) {
                                         throw new Error('agent-skill-picker: skill required');
@@ -237,9 +229,10 @@ export class FlowsAgentSkillPickerModal extends PlatformModal {
                                             ?selected=${selected}
                                             .title=${asString(item.name)}
                                             .subtitle=${asString(item.description)}
-                                            @click=${() => this._toggle(skillId)}
+                                            .value=${skillId}
+                                            .icon=${AGENT_SKILL_ICON}
+                                            @select=${() => this._toggle(skillId)}
                                         >
-                                            <platform-icon slot="icon" name=${AGENT_SKILL_ICON} size="20"></platform-icon>
                                             ${this._cardMeta(item)}
                                         </platform-picker-card>
                                     `;

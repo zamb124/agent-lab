@@ -8,6 +8,8 @@
  * При `code_node` — каталог `flows/code_templates` + registry code tools, commit через `onCommit`.
  */
 
+import { emptyActions } from '@platform/lib/styles/shared/records.styles.js';
+import { serverChip, serverMeta } from '../styles/flows-shared.styles.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
@@ -16,12 +18,11 @@ import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-segmented-control.js';
-import '@platform/lib/components/platform-picker-card.js';
+import { pickerGridStyles } from '@platform/lib/components/platform-picker-card.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '../components/common/flows-code-language-segment.js';
-import '../components/common/flows-code-language-icon.js';
 import {
     registryItemLanguage,
     registryItemTitle,
@@ -236,12 +237,12 @@ export class FlowsLibraryPickerModal extends PlatformModal {
     declare _tagGroupDescriptions: Record<string, { description_ru: string; description_en: string }>;
     declare _collapsedTags: Record<string, boolean>;
     declare _pickerLoadingMore: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
         panelShellStyles,
         glassStyles,
+        pickerGridStyles,
         css`
             .bar {
                 display: flex;
@@ -305,9 +306,6 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                 gap: var(--space-3);
                 min-height: 200px;
             }
-            platform-picker-card {
-                min-width: 0;
-            }
             .lib-card-icon {
                 width: 48px;
                 height: 48px;
@@ -334,7 +332,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                 background: var(--accent-subtle);
                 color: var(--accent);
             }
-            .lib-card-icon[data-kind='code'] flows-code-language-icon {
+            .lib-card-icon[data-kind='code'] platform-icon[colored] {
                 width: 38px;
                 height: 38px;
             }
@@ -345,18 +343,13 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                 width: 40px;
                 height: 40px;
             }
-            .tag-group-tools .lib-card-icon[data-kind='code'] flows-code-language-icon {
+            .tag-group-tools .lib-card-icon[data-kind='code'] platform-icon[colored] {
                 width: 30px;
                 height: 30px;
             }
             .mcp-picker-tools-grid .lib-card-icon {
                 width: 36px;
                 height: 36px;
-            }
-            .mcp-picker-tools-grid .lib-card-icon .mcp-server-icon-img {
-                width: 18px;
-                height: 18px;
-                object-fit: contain;
             }
             .lib-md {
                 font-size: var(--text-xs);
@@ -490,11 +483,6 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                 justify-content: center;
                 border-radius: var(--radius-md);
             }
-            .mcp-picker-server-icon .mcp-server-icon-img {
-                width: 30px;
-                height: 30px;
-                object-fit: contain;
-            }
             .mcp-picker-server-titles h3 {
                 margin: 0;
                 font-size: var(--text-sm);
@@ -512,29 +500,14 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                 word-break: break-all;
                 margin-top: var(--space-1);
             }
-            .mcp-picker-server-meta {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: var(--space-2);
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-            }
+            .mcp-picker-server-meta { ${serverMeta} }
             .mcp-picker-server-actions {
                 display: inline-flex;
                 align-items: center;
                 gap: var(--space-1);
                 flex-shrink: 0;
             }
-            .mcp-picker-chip {
-                display: inline-block;
-                padding: 2px var(--space-2);
-                border-radius: var(--radius-full);
-                background: var(--info-bg);
-                color: var(--info);
-                font-size: var(--text-xs);
-                font-weight: var(--font-medium);
-            }
+            .mcp-picker-chip { ${serverChip} }
             .mcp-picker-test-feedback {
                 font-size: var(--text-sm);
                 padding: var(--space-2) var(--space-3);
@@ -547,22 +520,6 @@ export class FlowsLibraryPickerModal extends PlatformModal {
             .mcp-picker-test-feedback.err {
                 background: var(--error-bg);
                 color: var(--error);
-            }
-            .mcp-picker-tools-grid {
-                display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
-                gap: var(--space-3);
-                align-items: stretch;
-            }
-            .mcp-picker-tools-grid platform-picker-card {
-                display: block;
-                min-height: 140px;
-                height: 100%;
-            }
-            .mcp-picker-tool-icon .mcp-server-icon-img {
-                width: 18px;
-                height: 18px;
-                object-fit: contain;
             }
             .mcp-picker-tool-icon {
                 width: 36px;
@@ -609,15 +566,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                 color: var(--text-tertiary);
                 margin-bottom: var(--space-2);
             }
-            .lib-empty-actions {
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                gap: var(--space-3);
-                padding: var(--space-6);
-                text-align: center;
-                color: var(--text-tertiary);
-            }
+            .lib-empty-actions { ${emptyActions} }
             .tag-groups {
                 display: flex;
                 flex-direction: column;
@@ -691,19 +640,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                 gap: var(--space-1);
                 flex-shrink: 0;
             }
-            .tag-group-tools {
-                display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-                gap: var(--space-3);
-                padding: var(--space-3);
-                align-items: stretch;
-            }
-            .tag-group-tools platform-picker-card {
-                display: block;
-                min-height: 148px;
-                height: 100%;
-                min-width: 0;
-            }
+            .tag-group-tools { padding: var(--space-3); }
             .tag-tool-card-body {
                 display: flex;
                 flex-direction: column;
@@ -782,22 +719,6 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                 -webkit-box-orient: vertical;
                 -webkit-line-clamp: 1;
                 overflow: hidden;
-            }
-            .tag-tool-add-one {
-                margin-left: auto;
-                opacity: 0.55;
-            }
-            .tag-group-tools platform-picker-card:hover .tag-tool-add-one,
-            .tag-group-tools platform-picker-card:focus-within .tag-tool-add-one {
-                opacity: 1;
-            }
-            @media (max-width: 640px) {
-                .tag-group-tools {
-                    grid-template-columns: 1fr;
-                }
-                .tag-tool-add-one {
-                    opacity: 0.85;
-                }
             }
             .picker-footer {
                 display: flex;
@@ -1526,7 +1447,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
         }
         return html`
             <div class="mcp-picker-flat-hint">${this.t('tool_picker_modal.mcp_flat_search_hint')}</div>
-            <div class="mcp-picker-tools-grid" role="list">
+            <div class="mcp-picker-tools-grid picker-grid picker-grid--catalog" role="list">
                 ${flat.map((entry) => this._renderMcpFlatToolCard(entry))}
             </div>
             ${this._pickerHasMore(this._currentPickerCategory())
@@ -1776,7 +1697,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                     ${tools.length === 0
                         ? html`<platform-empty-state icon="mcp" title=${this.t('tool_picker_modal.mcp_server_empty')}></platform-empty-state>`
                         : html`
-                            <div class="mcp-picker-tools-grid" role="list">
+                            <div class="mcp-picker-tools-grid picker-grid picker-grid--catalog" role="list">
                                 ${tools.map((t) => this._renderMcpToolCard(t))}
                             </div>
                         `}
@@ -2314,7 +2235,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                 ${collapsed
                     ? nothing
                     : html`
-                        <div class="tag-group-tools" role="list">
+                        <div class="tag-group-tools picker-grid picker-grid--catalog" role="list">
                             ${tools.map((t) => isPlainObject(t) ? this._renderTagToolCard(t, { batchEnabled }) : nothing)}
                         </div>
                     `}
@@ -2399,26 +2320,15 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                         ${floorLabel.length > 0
                             ? html`<span class="tag-tool-chip" data-kind="floor">${floorLabel}</span>`
                             : nothing}
-                        ${batchEnabled
-                            ? html`
-                                <platform-button
-                                    class="tag-tool-add-one"
-                                    variant="ghost"
-                                    icon-only
-                                    density="dense"
-                                    title=${this.t('tool_picker_modal.tag_tool_add_one_aria')}
-                                    aria-label=${this.t('tool_picker_modal.tag_tool_add_one_aria')}
-                                    @click=${(e: Event) => {
-                                        e.stopPropagation();
-                                        this._pickToolLike(t);
-                                    }}
-                                >
-                                    <platform-icon name="plus" size="14"></platform-icon>
-                                </platform-button>
-                            `
-                            : nothing}
                     </div>
                 </div>
+                ${batchEnabled ? html`
+                    <platform-button slot="action" variant="ghost" icon-only density="compact"
+                        aria-label=${this.t('tool_picker_modal.tag_tool_add_one_aria') + ' · ' + title}
+                        @click=${() => this._pickToolLike(t)}>
+                        <platform-icon name="plus" size="16"></platform-icon>
+                    </platform-button>
+                ` : nothing}
             </platform-picker-card>
         `;
     }

@@ -1,148 +1,113 @@
-"""Unit tests for workflow projection Redis cache TTL and terminal cleanup."""
+"""Реальные PostgreSQL и Redis. Версию состояния определяет журнал workflow."""
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+import json
 
 import pytest
 
-from apps.flows.src.durable_execution.manager import (
-    _WORKFLOW_PROJECTION_CACHE_TTL_SECONDS,
-    DurableWorkflowRuntime,
-)
-from apps.flows.src.durable_execution.models import (
-    WorkflowInstance,
-    WorkflowProjectionMismatchError,
-    WorkflowStatus,
-)
-from apps.flows.src.state import ExecutionState
-
-
-class _RecordingRedis:
-    def __init__(self) -> None:
-        self.set_calls: list[tuple[str, str, int]] = []
-        self.delete_calls: list[str] = []
-
-    async def set(self, key: str, value: str, *, ttl: int) -> bool:
-        self.set_calls.append((key, value, ttl))
-        return True
-
-    async def delete(self, *keys: str) -> int:
-        self.delete_calls.extend(keys)
-        return len(keys)
-
-
-def _minimal_state() -> ExecutionState:
-    return ExecutionState(
-        task_id="task-1",
-        context_id="ctx-1",
-        user_id="user-1",
-        session_id="flow:ctx-1",
-    )
+from apps.flows.src.durable_execution import WorkflowEventType, create_initial_state
+from apps.flows.src.durable_execution.manager import _WORKFLOW_PROJECTION_CACHE_TTL_SECONDS
+from core.context import require_context
 
 
 @pytest.mark.asyncio
-async def test_projection_cache_sets_ttl_on_running() -> None:
-    redis = _RecordingRedis()
-    runtime = DurableWorkflowRuntime(redis_client=redis)  # type: ignore[arg-type]
-    state = _minimal_state()
-    state_json = DurableWorkflowRuntime._dump_state(state)
-
-    from apps.flows.src.durable_execution.hashing import hash_state_json
-
-    computed_hash = hash_state_json(state_json)
-
-    await runtime._cache_projection(  # noqa: SLF001
-        company_id="company-1",
-        session_id="flow:ctx-1",
-        state_json=state_json,
-        head_sequence=1,
-        head_state_hash=computed_hash,
-        execution_branch_id="branch-1",
-        status=WorkflowStatus.running,
+@pytest.mark.parametrize("damage", ["stale", "content", "branch"])
+async def test_projection_cache_follows_durable_head(di, unique_id: str, damage: str) -> None:
+    runtime = di.workflow_runtime
+    redis = di.redis_client
+    session_id = f"projection:{unique_id}"
+    company = require_context().active_company
+    assert company is not None
+    key = f"flows:workflow_projection:{company.company_id}:{session_id}"
+    state = create_initial_state(
+        task_id=f"task-{unique_id}",
+        context_id=unique_id,
+        session_id=session_id,
+        user_id=require_context().user.user_id,
+        content="first",
     )
-
-    assert len(redis.set_calls) == 1
-    key, _value, ttl = redis.set_calls[0]
-    assert key == "flows:workflow_projection:company-1:flow:ctx-1"
-    assert ttl == _WORKFLOW_PROJECTION_CACHE_TTL_SECONDS
-    assert redis.delete_calls == []
-
-
-@pytest.mark.asyncio
-async def test_projection_cache_deleted_on_terminal() -> None:
-    redis = _RecordingRedis()
-    runtime = DurableWorkflowRuntime(redis_client=redis)  # type: ignore[arg-type]
-    state = _minimal_state()
-    state_json = DurableWorkflowRuntime._dump_state(state)
-
-    from apps.flows.src.durable_execution.hashing import hash_state_json
-
-    computed_hash = hash_state_json(state_json)
-
-    await runtime._cache_projection(  # noqa: SLF001
-        company_id="company-1",
-        session_id="flow:ctx-1",
-        state_json=state_json,
-        head_sequence=2,
-        head_state_hash=computed_hash,
-        execution_branch_id="branch-1",
-        status=WorkflowStatus.completed,
+    await runtime.save_state(
+        session_id, state, event_type=WorkflowEventType.state_projection_committed, snapshot=True,
     )
+    previous = await redis.get(key)
+    assert previous is not None
+    assert 0 < await redis.ttl(key) <= _WORKFLOW_PROJECTION_CACHE_TTL_SECONDS
 
-    assert redis.set_calls == []
-    assert redis.delete_calls == ["flows:workflow_projection:company-1:flow:ctx-1"]
+    state.content = "second"
+    await runtime.save_state(
+        session_id, state, event_type=WorkflowEventType.state_projection_committed, snapshot=True,
+    )
+    current = await redis.get(key)
+    assert current is not None
+    payload = json.loads(previous if damage == "stale" else current)
+    if damage == "content":
+        payload["state_json"]["content"] = "corrupted"
+    if damage == "branch":
+        payload["execution_branch_id"] = "wrong-branch"
+    await redis.set(key, json.dumps(payload), ttl=60)
 
-
-@pytest.mark.asyncio
-async def test_get_state_returns_rehydrated_state_on_projection_mismatch(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Read-path: mismatch при кешировании не роняет get_state — state из ledger отдаётся."""
-    from apps.flows.src.durable_execution.hashing import hash_state_json
-
-    state = _minimal_state()
-    state_json = DurableWorkflowRuntime._dump_state(state)
-    good_hash = hash_state_json(state_json)
-    bad_hash = "0" * 64
-    assert good_hash != bad_hash
-
-    instance = MagicMock()
-    instance.head_sequence = 3
-    instance.head_state_hash = bad_hash
-    instance.active_execution_branch_id = "branch-1"
-    instance.status = WorkflowStatus.running.value
-
-    async def _get_instance(**_kwargs: object) -> MagicMock:
-        return instance
-
-    async def _load_state_at_head(**_kwargs: object) -> tuple[ExecutionState, MagicMock]:
-        return state, instance
-
-    monkeypatch.setattr(WorkflowInstance, "any_by_company_and_session", _get_instance)
-    monkeypatch.setattr(WorkflowInstance, "load_state_at_head", _load_state_at_head)
-
-    redis = _RecordingRedis()
-
-    async def _redis_get(_key: str) -> str | None:
-        return None
-
-    redis.get = _redis_get  # type: ignore[method-assign]
-
-    runtime = DurableWorkflowRuntime(redis_client=redis)  # type: ignore[arg-type]
-    runtime._company_id = lambda: "company-1"  # type: ignore[method-assign]
-
-    loaded = await runtime.get_state("flow:ctx-1")
+    position = await runtime.get_active_execution_position(session_id)
+    assert position is not None
+    expected = json.loads(current)
+    assert position.head_sequence == expected["head_sequence"]
+    assert position.execution_branch_id == expected["execution_branch_id"]
+    loaded = await runtime.get_state(session_id)
     assert loaded is not None
-    assert loaded.session_id == "flow:ctx-1"
-    assert "flows:workflow_projection:company-1:flow:ctx-1" in redis.delete_calls
-    with pytest.raises(WorkflowProjectionMismatchError):
-        await runtime._cache_projection(  # noqa: SLF001
-            company_id="company-1",
-            session_id="flow:ctx-1",
-            state_json=state_json,
-            head_sequence=3,
-            head_state_hash=bad_hash,
-            execution_branch_id="branch-1",
-            status=WorkflowStatus.running,
+    assert loaded.content == "second"
+    restored = await redis.get(key)
+    assert restored is not None
+    assert json.loads(restored) == expected
+
+    await runtime.save_terminal_state(session_id, loaded, "completed")
+    assert await redis.get(key) is None
+    terminal = await runtime.get_state(session_id)
+    assert terminal is not None
+    assert terminal.terminal_task_state == "completed"
+    assert await redis.get(key) is None
+
+
+@pytest.mark.asyncio
+async def test_cancellation_fences_late_worker_and_allows_next_turn(di, unique_id: str) -> None:
+    from apps.flows.src.durable_execution.manager import WorkflowStateEventSpec
+    from apps.flows.src.state.cancellation import FlowCancelled
+    from apps.flows.src.state.interrupt import (
+        InterruptData,
+        InterruptSystemContext,
+        UserMessageInterrupt,
+    )
+
+    runtime = di.workflow_runtime
+    session_id = f"cancel:{unique_id}"
+    state = create_initial_state(
+        task_id=f"old-{unique_id}", context_id=unique_id,
+        session_id=session_id, user_id=require_context().user.user_id, content="first",
+    )
+    event_type = WorkflowEventType.state_projection_committed
+    state.interrupt = InterruptData(
+        body=UserMessageInterrupt(question="Continue?"),
+        system=InterruptSystemContext(task_id=state.task_id, context_id=unique_id),
+    )
+    await runtime.save_state(session_id, state, event_type=event_type, snapshot=True)
+    late = state.runtime_copy()
+    await runtime.save_terminal_state(session_id, state, "canceled")
+    canceled = await runtime.get_active_execution_position(session_id)
+    with pytest.raises(FlowCancelled):
+        await runtime.save_state(session_id, late, event_type=event_type)
+    with pytest.raises(FlowCancelled):
+        await runtime.record_state_events(
+            session_id, [WorkflowStateEventSpec(state=late, event_type=event_type)] * 2,
         )
+    with pytest.raises(FlowCancelled):
+        await runtime.save_terminal_state(session_id, late, "input-required")
+    assert await runtime.get_active_execution_position(session_id) == canceled
+    restored = await runtime.get_state(session_id)
+    assert restored is not None
+    assert restored.interrupt is None
+    assert restored.terminal_task_state == "canceled"
+    restored.task_id = f"new-{unique_id}"
+    restored.terminal_task_state = None
+    await runtime.save_state(session_id, restored, event_type=event_type)
+    loaded = await runtime.get_state(session_id)
+    assert loaded is not None
+    assert loaded.task_id == restored.task_id

@@ -17,3 +17,17 @@ Add the autoload script snippet with the widget id to the store site. Chat mount
 The site page shows a chat button. Click it — the agent dialog opens on the storefront.
 
 ![Open the chat widget on the site](embed-agent-on-site--02-embed-fab-on-host.png)
+
+## Step 3. Send a message to the agent
+
+Enter a question in the message field and send it. The widget sends the request to the agent without taking the customer away from the storefront.
+
+![Send a message to the agent](embed-agent-on-site--03-embed-message-sent.png)
+
+## Step 4. Get the agent reply in the embedded chat
+
+**Result demonstration.** The customer writes on the store site and gets an agent reply in the embedded widget — this is embed, not a guest link.
+
+**Summary.** You can create an embed config and verify chat on an external page.
+
+![Get the agent reply in the embedded chat](embed-agent-on-site--04-embed-reply-on-host.png)

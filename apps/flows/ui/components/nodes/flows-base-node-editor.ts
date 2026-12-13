@@ -15,6 +15,7 @@
  * уже ресурс, вложенные закрепления с той же ноды не редактируются.
  */
 
+import { renderFileButton } from '@platform/lib/components/file-input.js';
 import type { OpController, ResourceController, SliceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -126,7 +127,6 @@ export class FlowsBaseNodeEditor extends PlatformElement {
     declare _mappingTab: string;
     declare _mappingSyncNonce: number;
     declare _addResourcePick: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -275,7 +275,6 @@ export class FlowsBaseNodeEditor extends PlatformElement {
             .item-row .meta {
                 color: var(--text-tertiary); font-size: var(--text-xs);
             }
-            input[type="file"] { display: none; }
 
             .mapping-tabs {
                 display: flex; gap: var(--space-1); margin-bottom: var(--space-2);
@@ -452,11 +451,11 @@ export class FlowsBaseNodeEditor extends PlatformElement {
         `,
     ];
     private _fileUpload: OpController;
-    private _ragNodeTest: ControllerFor<'flows/rag_node_test'> | null;
+    readonly _ragNodeTest: ControllerFor<'flows/rag_node_test'> | null;
     private _exceptionAbsorbAllowNamesOp: OpController;
     private _executionLimitsOp: OpController;
     private _resources: ResourceController;
-    private _flowEditor: OpController;
+    readonly _flowEditor: ControllerFor<'flows/editor'>;
     private _testRunOps: Map<string, OpController>;
     private _nodeRunControlEl: FlowsNodeRunControl | null;
     private _panelHeaderHintEl: HelpHintElement | null;
@@ -612,7 +611,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
             el.busy = false;
             return;
         }
-        if (matches.length !== 1) {
+        if (matches.length !== 1 || !matches[0]) {
             throw new Error(
                 `flows-base-node-editor: expected 0 or 1 test-run handler, got ${matches.length}`,
             );
@@ -1265,7 +1264,6 @@ export class FlowsBaseNodeEditor extends PlatformElement {
                     <platform-field-shell
                         .label=${this.t('base_node_editor.files_section')}
                         .hint=${this.t('base_node_editor.files_section_hint')}
-                        floated
                     >
                         <div class="field-pill-file-refs-body">
                             ${files.length === 0
@@ -1327,12 +1325,10 @@ export class FlowsBaseNodeEditor extends PlatformElement {
                                         </div>
                                     `;
                                 })}
-                            <div class="field-pill-file-refs-attach">
-                                <label class="field-pill-file-refs-attach-btn" title=${this.t('base_node_editor.files_section')}>
-                                    <platform-icon name="paperclip" size="18"></platform-icon>
-                                    <input type="file" @change=${this._onUploadFile} ?disabled=${this._fileUpload.busy} />
-                                </label>
-                            </div>
+                            ${renderFileButton(this.t('base_node_editor.attach_file'), {
+                                disabled: this._fileUpload.busy,
+                                onChange: this._onUploadFile,
+                            })}
                         </div>
                     </platform-field-shell>
                 </div>
@@ -1386,7 +1382,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
                             label=${this.t('base_node_editor.exception_as_response_help_label')}
                             text=${this.t('base_node_editor.exception_as_response_hint')}
                         ></platform-help-hint>
-                        <platform-switch
+                        <platform-switch aria-label=${this.t('base_node_editor.exception_as_response')}
                             size="sm"
                             ?checked=${cfg?.exception_as_response === true}
                             @change=${this._onExceptionAsResponse}

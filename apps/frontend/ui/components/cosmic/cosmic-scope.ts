@@ -50,8 +50,8 @@ export class CosmicScope extends PlatformElement {
                 background:
                     radial-gradient(
                         520px circle at var(--cursor-x, 50%) var(--cursor-y, 50%),
-                        rgba(61, 220, 255, 0.10),
-                        rgba(61, 220, 255, 0.035) 42%,
+                        color-mix(in srgb, var(--marketing-cosmic-cyan) 10%, transparent),
+                        color-mix(in srgb, var(--marketing-cosmic-cyan) 3.5%, transparent) 42%,
                         transparent 68%
                     );
                 opacity: var(--cosmic-spotlight-opacity, 0);
@@ -67,14 +67,14 @@ export class CosmicScope extends PlatformElement {
                    читают их через наследование в flattened-дереве. */
                 --marketing-page-bg: transparent;
                 --marketing-hero-bg: transparent;
-                --marketing-header-bg: rgba(3, 5, 8, 0.55);
+                --marketing-header-bg: color-mix(in srgb, var(--marketing-cosmic-bg) 55%, transparent);
                 --marketing-logo-filter: none;
                 --marketing-benefits-band-bg: transparent;
                 --marketing-benefits-band-border: var(--marketing-cosmic-line);
                 --marketing-hero-title-gradient: linear-gradient(
                     180deg,
                     var(--marketing-cosmic-text) 30%,
-                    rgba(233, 241, 251, 0.55)
+                    color-mix(in srgb, var(--marketing-cosmic-text) 55%, transparent)
                 );
                 --text-primary: var(--marketing-cosmic-text);
                 --text-secondary: var(--marketing-cosmic-muted);
@@ -82,43 +82,35 @@ export class CosmicScope extends PlatformElement {
                 --text-disabled: var(--marketing-cosmic-label);
                 --accent: var(--marketing-cosmic-cyan);
                 --accent-hover: var(--marketing-cosmic-text);
-                --accent-subtle: rgba(61, 220, 255, 0.12);
+                --accent-subtle: color-mix(in srgb, var(--marketing-cosmic-cyan) 12%, transparent);
                 --glass-bg-subtle: var(--marketing-cosmic-glass);
                 --glass-bg-medium: var(--marketing-cosmic-glass);
                 --glass-bg-strong: var(--marketing-cosmic-panel-bg);
                 --glass-solid-subtle: var(--marketing-cosmic-glass);
                 --glass-solid-medium: var(--marketing-cosmic-panel-bg);
-                --glass-solid-strong: rgba(6, 11, 19, 0.92);
+                --glass-solid-strong: color-mix(in srgb, var(--marketing-cosmic-elevated) 92%, transparent);
                 --glass-border-subtle: var(--marketing-cosmic-line);
                 --glass-border-medium: var(--marketing-cosmic-panel-border);
                 --glass-border-strong: var(--marketing-cosmic-panel-border-strong);
-                --glass-border-glow: rgba(61, 220, 255, 0.45);
+                --glass-border-glow: color-mix(in srgb, var(--marketing-cosmic-cyan) 45%, transparent);
                 --glass-tint-subtle: transparent;
-                --glass-inner-glow-subtle: inset 0 1px 0 rgba(140, 180, 220, 0.08);
-                --glass-inner-glow-medium: inset 0 1px 0 rgba(140, 180, 220, 0.12);
-                --glass-inner-glow-strong: inset 0 1px 1px rgba(140, 180, 220, 0.16);
+                --glass-inner-glow-subtle: inset 0 1px 0 color-mix(in srgb, var(--marketing-cosmic-line-color) 8%, transparent);
+                --glass-inner-glow-medium: inset 0 1px 0 color-mix(in srgb, var(--marketing-cosmic-line-color) 12%, transparent);
+                --glass-inner-glow-strong: inset 0 1px 1px color-mix(in srgb, var(--marketing-cosmic-line-color) 16%, transparent);
                 --glass-shadow-medium: var(--marketing-cosmic-panel-shadow);
                 --glass-shadow-strong: var(--marketing-cosmic-panel-shadow);
                 --glass-shadow-ultra: var(--marketing-cosmic-panel-shadow);
-                --hover-glow: 0 0 0 4px rgba(61, 220, 255, 0.16);
-                --platform-btn-primary-bg: var(--marketing-cosmic-cyan);
-                --platform-btn-primary-bg-hover: var(--marketing-cosmic-text);
-                --platform-btn-primary-text: var(--marketing-cosmic-bg);
-                --platform-btn-secondary-bg: var(--marketing-cosmic-glass);
-                --platform-btn-secondary-bg-hover: var(--marketing-cosmic-glass-strong);
-                --platform-btn-secondary-text: var(--marketing-cosmic-text);
+                --hover-glow: 0 0 0 4px color-mix(in srgb, var(--marketing-cosmic-cyan) 16%, transparent);
                 --marketing-product-accent: var(--marketing-cosmic-cyan);
-                --marketing-product-accent-subtle: rgba(61, 220, 255, 0.12);
+                --marketing-product-accent-subtle: color-mix(in srgb, var(--marketing-cosmic-cyan) 12%, transparent);
                 --text-on-accent: var(--marketing-cosmic-bg);
                 --marketing-shot-border: var(--marketing-cosmic-panel-border);
                 --marketing-shot-shadow: var(--marketing-cosmic-panel-shadow);
                 --accent-gradient: linear-gradient(180deg, var(--marketing-cosmic-cyan), var(--marketing-cosmic-blue));
                 --bg-primary: var(--marketing-cosmic-bg);
-                --bg-elevated: rgba(6, 11, 19, 0.94);
+                --bg-elevated: color-mix(in srgb, var(--marketing-cosmic-elevated) 94%, transparent);
                 --bg-gradient: none;
                 --glass-tint-strong: var(--marketing-cosmic-glass-strong);
-                --platform-btn-primary-shadow-hover: 0 0 16px rgba(61, 220, 255, 0.45);
-                --platform-btn-secondary-border: var(--marketing-cosmic-panel-border);
             }
         `,
     ];

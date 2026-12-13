@@ -43,7 +43,6 @@ export class FlowsFilesResourceEditor extends PlatformElement {
     declare resourceId: string;
     declare resource: Record<string, unknown> | null;
     declare compactHeader: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -86,12 +85,12 @@ export class FlowsFilesResourceEditor extends PlatformElement {
         this.compactHeader = false;
     }
 
-    _emitConfig(patch: any) {
+    _emitConfig(patch: Record<string, unknown>) {
         const base = this.resource && typeof this.resource.config === 'object' ? this.resource.config : {};
         this.emit('change', { resourceId: this.resourceId, patch: { config: { ...base, ...patch } } });
     }
 
-    _strDetail(e: CustomEvent, ctx: any) {
+    _strDetail(e: CustomEvent, ctx: string) {
         const d = e.detail;
         if (d === null || typeof d !== 'object') {
             throw new Error(`flows-files-resource-editor: ${ctx} change detail`);

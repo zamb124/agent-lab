@@ -1497,8 +1497,8 @@ async def test_frontend_create_company(
     modal = page.locator("company-modal")
     await expect(modal).to_be_visible(timeout=30000)
     company_name = f"Северный Сад {unique_id}"
-    await modal.locator("input.form-input").first.fill(company_name)
-    slug_input = modal.locator("input.form-input").nth(1)
+    await modal.locator("platform-field input").first.fill(company_name)
+    slug_input = modal.locator("platform-field input").nth(1)
     await expect(slug_input).to_have_value(re.compile("[a-z0-9-]+"), timeout=30000)
     await scenario.step(
         "Введите название новой компании",

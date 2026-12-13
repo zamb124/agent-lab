@@ -1,3 +1,4 @@
+import { workspacePanelStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
 import type { OpController, SliceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -156,10 +157,10 @@ export class FlowsEvaluationPage extends PlatformPage {
     declare branchId: string;
     declare _loadKey: string;
     declare _creatingCase: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
+        workspacePanelStyles,
         css`
             :host {
                 flex: 1;
@@ -182,6 +183,7 @@ export class FlowsEvaluationPage extends PlatformPage {
             }
 
             .top {
+                flex-shrink: 0;
                 min-height: var(--flows-chrome-row-min-height);
                 display: grid;
                 grid-template-columns: auto minmax(0, 1fr);
@@ -247,92 +249,8 @@ export class FlowsEvaluationPage extends PlatformPage {
                 min-width: 0;
                 min-height: 0;
                 display: grid;
-                grid-template-columns: auto minmax(520px, 1fr) minmax(320px, 400px);
+                grid-template-columns: auto minmax(0, 1fr) minmax(320px, 400px);
                 overflow: hidden;
-            }
-
-            .panel-frame {
-                position: relative;
-                flex: 1;
-                width: 100%;
-                min-width: 0;
-                min-height: 0;
-                display: flex;
-                flex-direction: column;
-                overflow: hidden;
-            }
-
-            .panel-content {
-                flex: 1 1 auto;
-                width: 100%;
-                min-width: 0;
-                min-height: 0;
-                display: flex;
-                overflow: hidden;
-            }
-
-            .panel-content > * {
-                flex: 1;
-                width: 100%;
-                min-width: 0;
-                min-height: 0;
-            }
-
-            .panel-fullscreen-bar {
-                display: flex;
-                align-items: center;
-                justify-content: flex-end;
-                gap: var(--space-2);
-            }
-
-            .panel-frame:not(.is-fullscreen) .panel-fullscreen-bar {
-                position: absolute;
-                top: 8px;
-                right: 8px;
-                z-index: 8;
-            }
-
-            .panel-frame:not(.is-fullscreen) .panel-fullscreen-title {
-                display: none;
-            }
-
-            .panel-frame.is-fullscreen {
-                position: fixed;
-                top: max(10px, env(safe-area-inset-top));
-                right: max(10px, env(safe-area-inset-right));
-                bottom: max(10px, env(safe-area-inset-bottom));
-                left: max(10px, env(safe-area-inset-left));
-                z-index: 90;
-                display: grid;
-                grid-template-rows: 42px minmax(0, 1fr);
-                gap: 10px;
-                padding: 10px;
-                border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-xl);
-                background: var(--bg-elevated);
-                box-shadow:
-                    0 26px 80px color-mix(in srgb, var(--shadow-color), transparent 54%),
-                    0 0 0 999vmax color-mix(in srgb, var(--bg-primary), transparent 18%);
-                box-sizing: border-box;
-            }
-
-            .panel-frame.is-fullscreen .panel-fullscreen-bar {
-                min-width: 0;
-                justify-content: space-between;
-                padding: 0 6px 0 14px;
-                border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-lg);
-                background: var(--glass-solid-subtle);
-            }
-
-            .panel-fullscreen-title {
-                min-width: 0;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-                font-weight: var(--font-semibold);
             }
 
             .main {
@@ -421,7 +339,7 @@ export class FlowsEvaluationPage extends PlatformPage {
 
             @media (max-width: 1180px) {
                 .top {
-                    grid-template-columns: 1fr;
+                    grid-template-columns: minmax(0, 1fr);
                     align-items: stretch;
                 }
 
@@ -450,23 +368,23 @@ export class FlowsEvaluationPage extends PlatformPage {
                     min-width: 0;
                 }
 
+                .lab {
+                    overflow-y: auto;
+                }
+
                 .workspace {
-                    grid-template-columns: 1fr;
-                    grid-template-rows: auto minmax(0, 1fr);
+                    flex: none;
+                    grid-template-columns: minmax(0, 1fr);
+                    grid-template-rows: auto auto;
                 }
 
                 .main {
                     padding: 10px;
                     grid-template-rows: minmax(280px, 1fr) minmax(240px, 1fr);
+                    overflow: auto;
                 }
 
-                .panel-frame.is-fullscreen {
-                    top: 0;
-                    right: 0;
-                    bottom: 0;
-                    left: 0;
-                    border-radius: 0;
-                }
+
             }
         `,
     ];
@@ -737,7 +655,8 @@ export class FlowsEvaluationPage extends PlatformPage {
     _selectCase(event: CustomEvent) {
         const caseId = stringValue(event.detail, 'case_id');
         this._creatingCase = false;
-        (this._ui.selectCase({ case_id: caseId }));
+        this._ui.selectCase({ case_id: caseId });
+        this._showDetails('case');
     }
 
     async _selectRun(event: CustomEvent) {
@@ -758,7 +677,8 @@ export class FlowsEvaluationPage extends PlatformPage {
             await this._loadRun(runId);
         }
         if (caseRunId.length > 0) {
-            (this._ui.selectCaseRun({ case_run_id: caseRunId }));
+            this._ui.selectCaseRun({ case_run_id: caseRunId });
+            this._showDetails('trace');
             await this._traceGet.run({ case_run_id: caseRunId });
             const caseId = caseIdForCaseRun(this._matrix(), caseRunId);
             if (caseId.length > 0) {
@@ -767,10 +687,17 @@ export class FlowsEvaluationPage extends PlatformPage {
         }
     }
 
+    _showDetails(panel: string) {
+        this._ui.setPanel({ panel });
+        if (window.matchMedia('(max-width: 1180px)').matches) {
+            this._ui.setFullscreenPanel({ panel });
+        }
+    }
+
     _setPanel(event: CustomEvent) {
         const panel = stringValue(event.detail, 'panel');
         if (panel.length > 0) {
-            (this._ui.setPanel({ panel }));
+            this._showDetails(panel);
         }
     }
 
@@ -816,7 +743,7 @@ export class FlowsEvaluationPage extends PlatformPage {
     _startCreateCase() {
         this._creatingCase = true;
         (this._ui.selectCase({ case_id: '' }));
-        (this._ui.setPanel({ panel: 'case' }));
+        this._showDetails('case');
     }
 
     async _createCase(event: CustomEvent) {
@@ -857,7 +784,7 @@ export class FlowsEvaluationPage extends PlatformPage {
         if (caseId.length > 0) {
             this._creatingCase = false;
             (this._ui.selectCase({ case_id: caseId }));
-            (this._ui.setPanel({ panel: 'case' }));
+            this._showDetails('case');
         }
     }
 
@@ -1229,9 +1156,9 @@ export class FlowsEvaluationPage extends PlatformPage {
                         .selectedCase=${testCase}
                         .selectedRun=${run}
                         .caseTemplates=${this._caseTemplates()}
-                        .runScope=${ui.runScope!}
-                        .trials=${ui.trials!}
-                        .maxConcurrency=${ui.maxConcurrency!}
+                        .runScope=${ui.runScope}
+                        .trials=${ui.trials}
+                        .maxConcurrency=${ui.maxConcurrency}
                         .busy=${this._runCreate.busy || this._runCancel.busy}
                         @scope-change=${this._setRunScope}
                         @options-change=${this._setRunOptions}
@@ -1247,9 +1174,9 @@ export class FlowsEvaluationPage extends PlatformPage {
                         .suites=${this._suites()}
                         .cases=${this._cases()}
                         .catalog=${this._catalogItems()}
-                        .selectedSuiteId=${ui.selectedSuiteId!}
-                        .selectedCaseId=${ui.selectedCaseId!}
-                        .activePanel=${ui.activePanel!}
+                        .selectedSuiteId=${ui.selectedSuiteId}
+                        .selectedCaseId=${ui.selectedCaseId}
+                        .activePanel=${ui.activePanel}
                         @suite-select=${this._selectSuite}
                         @case-select=${this._selectCase}
                         @suite-create=${this._createSuite}
@@ -1261,8 +1188,8 @@ export class FlowsEvaluationPage extends PlatformPage {
                         ${this._renderPanelFrame('matrix', this.t('evaluation.matrix.title'), html`
                             <flows-evaluation-results-matrix
                                 .matrix=${matrix}
-                                .selectedRunId=${ui.selectedRunId!}
-                                .selectedCaseRunId=${ui.selectedCaseRunId!}
+                                .selectedRunId=${ui.selectedRunId}
+                                .selectedCaseRunId=${ui.selectedCaseRunId}
                                 @run-select=${this._selectRun}
                                 @case-run-select=${this._selectCaseRun}
                             ></flows-evaluation-results-matrix>
@@ -1272,7 +1199,7 @@ export class FlowsEvaluationPage extends PlatformPage {
                                 .run=${run}
                                 .caseRuns=${this._caseRuns()}
                                 .events=${this._events()}
-                                .selectedCaseRunId=${ui.selectedCaseRunId!}
+                                .selectedCaseRunId=${ui.selectedCaseRunId}
                             ></flows-evaluation-transcript>
                         `)}
                     </section>

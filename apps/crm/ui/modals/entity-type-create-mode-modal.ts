@@ -70,20 +70,6 @@ export class CRMEntityTypeCreateModeModal extends PlatformModal {
                 justify-content: flex-end;
                 width: 100%;
             }
-            .btn {
-                padding: var(--space-2) var(--space-4);
-                border-radius: var(--radius-md);
-                font-size: var(--text-sm);
-                font-weight: 500;
-                cursor: pointer;
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--glass-solid-subtle);
-                color: var(--text-secondary);
-            }
-            .btn:hover {
-                background: var(--crm-surface-muted);
-                color: var(--text-primary);
-            }
         `,
     ];
 
@@ -131,7 +117,7 @@ export class CRMEntityTypeCreateModeModal extends PlatformModal {
     override renderFooter() {
         return html`
             <div class="footer-actions">
-                <button type="button" class="btn" @click=${() => this.close()}>
+                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
                     ${this.t('entity_type_create_mode_modal.cancel')}
                 </button>
             </div>

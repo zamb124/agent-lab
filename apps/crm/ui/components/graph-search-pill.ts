@@ -6,6 +6,7 @@
  * `search-submit`, `search-mode-change`, `min-score-change`, `mode-change`, `refresh`.
  */
 
+import '@platform/lib/components/platform-modal-search-field.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
@@ -53,35 +54,14 @@ export class CRMGraphSearchPill extends PlatformElement {
             }
 
             :host {
-                --graph-control-height: 36px;
+                --graph-control-height: var(--control-height-compact);
             }
 
             .pill {
-                display: flex;
-                align-items: center;
-                gap: 0;
-                height: var(--graph-control-height);
-                box-sizing: border-box;
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: 999px;
-                overflow: hidden;
+                width: 244px;
+                max-width: 100%;
                 pointer-events: auto;
-                backdrop-filter: blur(6px);
             }
-
-            .pill input {
-                border: none;
-                background: transparent;
-                color: var(--text-primary);
-                font-size: 13px;
-                padding: 0 14px;
-                height: 100%;
-                width: 180px;
-                outline: none;
-            }
-
-            .pill input::placeholder { color: var(--text-tertiary); }
 
             .pill-icon-btn {
                 width: 32px;
@@ -191,33 +171,14 @@ export class CRMGraphSearchPill extends PlatformElement {
                 text-align: right;
             }
 
-            .score-threshold input[type="range"] {
-                -webkit-appearance: none;
-                appearance: none;
-                width: 72px;
-                height: 3px;
-                border-radius: 2px;
-                background: var(--glass-border-subtle);
-                outline: none;
-                cursor: pointer;
-            }
-
-            .score-threshold input[type="range"]::-webkit-slider-thumb {
-                -webkit-appearance: none;
-                appearance: none;
-                width: 13px;
-                height: 13px;
-                border-radius: 50%;
-                background: var(--accent);
-                cursor: pointer;
-            }
+            .score-threshold input[type="range"] { width: 72px; }
 
             @media (max-width: 1199px) {
-                .pill input { width: 140px; }
+                .pill { width: 204px; }
             }
 
             @media (max-width: 767px) {
-                .pill input { width: 112px; }
+                .pill { width: 176px; }
                 .mode-pills { gap: 3px; }
                 .mode-pill { font-size: 11px; padding: 4px 8px; }
             }
@@ -233,8 +194,8 @@ export class CRMGraphSearchPill extends PlatformElement {
         this.minScore = 0.0;
     }
 
-    _onInput(e: Event) {
-        this.emit('search-input', { query: inputValue(e) });
+    _onInput(e: CustomEvent<{ value: string }>) {
+        this.emit('search-input', { query: e.detail.value });
     }
 
     _onKeydown(e: KeyboardEvent) {
@@ -270,27 +231,25 @@ export class CRMGraphSearchPill extends PlatformElement {
         const hasQuery = this.query.trim().length > 0;
 
         return html`
-            <div class="pill">
-                <input
-                    type="text"
-                    data-canon="search-as-you-type"
-                    .value=${this.query}
-                    placeholder=${this.t('graph.search_placeholder_short')}
-                    @input=${this._onInput}
-                    @keydown=${this._onKeydown}
-                />
+            <platform-modal-search-field class="pill" layout="fill"
+                .value=${this.query}
+                .placeholder=${this.t('graph.search_placeholder_short')}
+                @change=${this._onInput}
+                @keydown=${this._onKeydown}
+            >
                 ${hasQuery
-                    ? html`<button class="pill-icon-btn" type="button" title=${this.t('graph.search_clear')} @click=${this._onClear}>
+                    ? html`<button slot="suffix" class="pill-icon-btn" type="button" title=${this.t('graph.search_clear')} @click=${this._onClear}>
                         <platform-icon name="close" size="16"></platform-icon>
                     </button>`
-                    : html`<button class="pill-icon-btn" type="button" title=${this.t('graph.search_refresh_graph')} @click=${this._onRefresh}>
+                    : html`<button slot="suffix" class="pill-icon-btn" type="button" title=${this.t('graph.search_refresh_graph')} @click=${this._onRefresh}>
                         <platform-icon name="refresh" size="16"></platform-icon>
                     </button>`
                 }
-            </div>
+            </platform-modal-search-field>
             <div class="score-threshold" title=${this.t('graph.search_min_score')}>
                 <input
                     type="range"
+                    aria-label=${this.t('graph.search_min_score')}
                     min="0"
                     max="1"
                     step="0.05"

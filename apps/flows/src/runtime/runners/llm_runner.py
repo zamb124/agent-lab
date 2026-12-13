@@ -36,6 +36,7 @@ from apps.flows.src.durable_execution import (
     hash_state_json,
 )
 from apps.flows.src.files.state_file_refs import upsert_state_file
+from apps.flows.src.message_identity import turn_message_id
 from apps.flows.src.models import NodeConfig, ReactLoopMode
 from apps.flows.src.models.enums import NodeType, ReactToolRole
 from apps.flows.src.runtime.a2a_messages import (
@@ -74,6 +75,7 @@ from apps.flows.src.runtime.llm_context_memory import (
     write_runtime_memory_close,
 )
 from apps.flows.src.runtime.tool_call_context import active_tool_call_context
+from apps.flows.src.services.client_tool_dispatch import ClientToolPresenceStore
 from apps.flows.src.state import (
     ClientToolsInterrupt,
     ExecutionExceptionRecord,
@@ -97,6 +99,7 @@ from apps.flows.src.tools.base import BaseTool, OpenAIToolSchema, ToolArguments,
 from apps.flows.tools.flows.agent_skill_tools import activate_agent_skill
 from core.a2a import (
     CLIENT_TOOL_SUPERSEDED_CONTENT,
+    CLIENT_TOOL_UNAVAILABLE_CONTENT,
     CLIENT_TOOL_USER_CANCELLED_CONTENT,
     ClientToolCallSpec,
     ClientToolResultItem,
@@ -203,19 +206,13 @@ def _message_plain_text(msg: Message) -> str:
 
 def _user_message_already_in_task(
     messages: Sequence[Message | JsonObject],
-    text: str,
-    task_id: str | None,
+    task_id: str,
+    message_id: str,
 ) -> bool:
-    """Idempotent guard: тот же user text уже записан для этого A2A task_id."""
-    if task_id is None or task_id.strip() == "" or text == "":
-        return False
+    """Повторная доставка того же хода, включая сообщения с файлами."""
     for raw in reversed(messages):
         message = _runtime_message(raw)
-        if message.role != ROLE_USER:
-            continue
-        if message.task_id != task_id:
-            continue
-        if _message_plain_text(message) == text:
+        if message.role == ROLE_USER and message.task_id == task_id and message.message_id == message_id:
             return True
     return False
 
@@ -372,6 +369,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         # scope-штамп ставить. None — доскоповый контур: банк без штампов.
         self.memory_capture_placement: MemoryCapturePlacement | None = memory_capture_placement
         self.agent_skill_host: AgentSkillRuntimeHost | None = agent_skill_host
+        self._client_tool_presence: ClientToolPresenceStore = ClientToolPresenceStore(redis_client)
         if self.agent_skill_host is not None:
             self.agent_skill_host.ensure_index_block()
         self._vision_bytes: dict[str, bytes] = {}
@@ -744,14 +742,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 await self._checkpoint_state(state)
             else:
                 InterruptManager.clear_interrupt_path(state)
-        elif user_content:
-            if not _user_message_already_in_task(state.messages, user_content, task_id):
-                user_message = build_user_message(
-                    user_content, sid, context_id=context_id, task_id=task_id
-                )
-                user_message.message_id = f"input:{task_id}"
-                await self._append_session_message(state, user_message)
-                await self._checkpoint_state(state)
+        elif user_content and await self._append_user_turn(state, user_content, sid):
+            await self._checkpoint_state(state)
 
         effective_llm = await resolve_effective_llm_config_for_node(
             self.node_config,
@@ -979,12 +971,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             if emitter is not None:
                 await emitter.emit_tool_result(spec.name, content, spec.tool_call_id)
 
-        if user_content and not _user_message_already_in_task(
-            state.messages, user_content, task_id
-        ):
-            await self._append_session_message(
-                state, build_user_message(user_content, sid, context_id=context_id, task_id=task_id)
-            )
+        if user_content:
+            _ = await self._append_user_turn(state, user_content, sid)
 
         state.client_tool_results = None
         InterruptManager.clear_interrupt_path(state)
@@ -1062,13 +1050,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 # Клиентская волна local_* уже закрыта каналом (результаты клиента или
                 # синтетическая отмена): текст пользователя — новая реплика диалога,
                 # а не результат инструмента.
-                if not _user_message_already_in_task(state.messages, user_answer, task_id):
-                    await self._append_session_message(
-                        state,
-                        build_user_message(
-                            user_answer, sid, context_id=context_id, task_id=task_id
-                        ),
-                    )
+                _ = await self._append_user_turn(state, user_answer, sid)
             else:
                 await self._append_session_message(
                     state,
@@ -1865,6 +1847,22 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         created_tools = await self.tool_registry.create_tools(pending)
         self.tools = merge_tools_by_name(self.tools, created_tools)
 
+    async def _client_tool_device_available(self, state: ExecutionState) -> bool:
+        """У задачи с привязкой к устройству должен быть активен именно этот исполнитель."""
+        ctx = get_context()
+        company_id = ctx.active_company.company_id if ctx is not None and ctx.active_company is not None else None
+        if company_id is None:
+            return True
+        live = await self._client_tool_presence.live_devices(
+            company_id=company_id,
+            user_id=state.user_id,
+        )
+        if not live:
+            return False
+        if state.device_name is None:
+            return True
+        return state.device_name in live
+
     def _commit_loaded_agent_skills(self, state: ExecutionState) -> None:
         host = self.agent_skill_host
         if host is None or not host.loaded_depths:
@@ -1892,8 +1890,27 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             _ = await activate_agent_skill(host, skill_id)
         await self._flush_pending_agent_skill_tools()
 
+    async def _append_user_turn(self, state: ExecutionState, content: str, source_node_id: str) -> bool:
+        message_id = turn_message_id(state.turn_input_message_id, content, state.task_id)
+        if _user_message_already_in_task(state.messages, state.task_id, message_id):
+            return False
+        message = build_user_message(
+            content,
+            source_node_id,
+            context_id=state.context_id,
+            task_id=state.task_id,
+            message_id=message_id,
+        )
+        await self._append_session_message(state, message)
+        return True
+
     async def _append_session_message(self, state: ExecutionState, message: Message) -> None:
         state.messages.append(message)
+        if message.role == ROLE_USER:
+            # Runtime не пишет user-сообщения в публичную историю Task: verbatim-копию
+            # входящего Message хода пишет канал ingress до постановки задачи. Копия в
+            # state.messages — только LLM-контекст (может нести [FILE]-сериализацию).
+            return
         emitter = self._session_emitter
         if emitter is None:
             raise RuntimeError("session message requires the run emitter")
@@ -2062,11 +2079,29 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 if not merged_question:
                     merged_question = body.question
             first_client_interrupt = client_tool_interrupts[0]
-            pending_interrupt = FlowInterrupt(
-                body=ClientToolsInterrupt(question=merged_question, calls=merged_calls),
-                tool_call=first_client_interrupt.tool_call,
-                correlation_id=first_client_interrupt.correlation_id,
-            )
+            wave_is_desktop_only = all(spec.name.startswith("local_") for spec in merged_calls)
+            if wave_is_desktop_only and not await self._client_tool_device_available(state):
+                # Fail-fast (I6): живого исполнителя нет — волна не паркуется, модель
+                # в том же ReAct-цикле читает [unavailable] и отвечает пользователю.
+                logger.warning(
+                    "flows.client_tools.fail_fast",
+                    task_id=state.task_id,
+                    calls=len(merged_calls),
+                    device_name=state.device_name,
+                )
+                for spec in merged_calls:
+                    tool_results.append(
+                        {
+                            "tool_call_id": spec.tool_call_id,
+                            "content": CLIENT_TOOL_UNAVAILABLE_CONTENT,
+                        }
+                    )
+            else:
+                pending_interrupt = FlowInterrupt(
+                    body=ClientToolsInterrupt(question=merged_question, calls=merged_calls),
+                    tool_call=first_client_interrupt.tool_call,
+                    correlation_id=first_client_interrupt.correlation_id,
+                )
 
         self._commit_loaded_agent_skills(state)
         if pending_interrupt is not None:

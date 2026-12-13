@@ -1,3 +1,4 @@
+import { rowMeta } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { toolbarShellStyles } from '@platform/lib/styles/shared/toolbar-shell.styles.js';
@@ -46,7 +47,7 @@ function isRunning(run: unknown) {
     return state === 'queued' || state === 'running';
 }
 
-const EVALUATION_DOCS_HREF = '/frontend/documentation/scenarios/flows/evaluation-lab/';
+const EVALUATION_DOCS_HREF = '/documentation/scenarios/flows/eval-first-case/';
 
 export class FlowsEvaluationRunToolbar extends PlatformElement {
     static override properties: PropertyDeclarations = {
@@ -71,7 +72,6 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
     declare maxConcurrency: number;
     declare busy: boolean;
     declare _templatesOpen: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -79,6 +79,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
         css`
             :host {
                 display: block;
+                min-width: 0;
                 color: var(--text-primary);
             }
 
@@ -111,30 +112,14 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                 font-weight: var(--font-semibold);
             }
 
-            .sub {
-                min-width: 0;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-            }
-
-            .scope,
-            .templates,
-            .numbers,
-            .actions {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-            }
+            .sub { ${rowMeta} }
 
             .templates {
                 position: relative;
             }
 
             .scope-segment {
-                flex: 1 1 180px;
+                flex: 1 0 12rem;
                 min-width: 0;
             }
 
@@ -289,8 +274,6 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
             .template-item {
                 width: 100%;
                 min-height: 48px;
-                --btn-padding: var(--space-2);
-                --btn-radius: var(--radius-lg);
                 text-align: left;
             }
 
@@ -317,6 +300,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
             }
 
             .status-pill {
+                white-space: nowrap;
                 display: inline-flex;
                 align-items: center;
                 gap: var(--space-1);
@@ -346,17 +330,12 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                 border-color: color-mix(in srgb, var(--warning), transparent 58%);
             }
 
-            @media (max-width: 1180px) {
-                .toolbar {
-                    grid-template-columns: 1fr;
-                    border-radius: var(--radius-xl);
-                }
-
-                .scope,
-                .templates,
-                .numbers,
-                .actions {
-                    flex-wrap: wrap;
+            @media (max-width: 767px) {
+                .template-menu {
+                    position: fixed;
+                    inset: var(--space-3);
+                    width: auto;
+                    max-height: none;
                 }
             }
         `,
@@ -450,7 +429,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
         const failed = numberValue(this.selectedRun, 'failed_cases');
         return html`
             <div class="toolbar-shell">
-                <div class="context">
+                <div class="context toolbar-context">
                     <platform-icon name="science" size="18"></platform-icon>
                     <div class="context-main">
                         <div class="title">${suiteName.length > 0 ? suiteName : this.t('evaluation.toolbar.no_suite')}</div>
@@ -461,7 +440,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                     </div>
                 </div>
 
-                <div class="templates">
+                <div class="templates toolbar-group">
                     <a
                         class="docs-link"
                         href=${EVALUATION_DOCS_HREF}
@@ -484,7 +463,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                     ${this._templatesOpen ? this._renderTemplatesMenu() : ''}
                 </div>
 
-                <div class="scope">
+                <div class="scope toolbar-group">
                     <div class="scope-segment">
                         <platform-segmented-control
                             full-width
@@ -500,7 +479,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                         .label=${this.t('evaluation.hints.run_scope_label')}
                         placement="bottom"
                     ></platform-help-hint>
-                    <div class="numbers">
+                    <div class="numbers toolbar-group">
                         ${this._renderStepper(this.t('evaluation.toolbar.trials'), this.trials, () => this._stepTrials(1), () => this._stepTrials(-1))}
                         ${this._renderStepper(this.t('evaluation.toolbar.concurrency'), this.maxConcurrency, () => this._stepConcurrency(1), () => this._stepConcurrency(-1))}
                     </div>
@@ -511,7 +490,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                     ></platform-help-hint>
                 </div>
 
-                <div class="actions">
+                <div class="actions toolbar-group toolbar-actions">
                     ${runState.length > 0 ? html`
                         <span class="status-pill" data-state=${runState}>
                             <platform-icon name="activity" size="13"></platform-icon>

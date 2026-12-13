@@ -11,7 +11,7 @@ import { isPlainObject } from './flows-resolvers.js';
  * @param {unknown} chatState
  * @returns {string}
  */
-export function resolveFlowsActiveTaskId(chatState: any) {
+export function resolveFlowsActiveTaskId(chatState: unknown) {
     if (!isPlainObject(chatState)) {
         return '';
     }

@@ -9,7 +9,7 @@
 | **HTTP /test** | `POST /flows/api/v1/flows/{flow_id}/triggers/{trigger_id}/test` — только `InputMapper` (`apps/flows/src/triggers/input_mapper.py`) + JSON ответ, **без** запуска flow и **без** `output_actions`. |
 | **Инбанд вебхук** | Публичный URL в `apps/flows` для приёма события. |
 | **TriggerExecutor** | `TriggerExecutor.execute` в `apps/flows/src/triggers/executor.py` — маппинг + canonical ingress через `FlowIngressService`/A2A channel; прямого пользовательского bypass очереди нет. |
-| **output_actions** | `OutputActionExecutor` в `apps/flows/src/triggers/executor.py`; вызов из `BaseChannel.process_task` после успешного `runtime_flow.run` (без interrupt, без breakpoint), если в `metadata` есть `trigger_id` и в триггере разрешён пост-выход (`post_flow_output_enabled`, контракт по типу в `trigger_type_contract.py`, эффективный список — `effective_output_actions_for_trigger`). |
+| **output_actions** | `OutputActionExecutor` в `apps/flows/src/triggers/output_actions.py`; вызов из `BaseChannel.process_task` после успешного `runtime_flow.run` (без interrupt, без breakpoint), если в `metadata` есть `trigger_id` и в триггере разрешён пост-выход (`post_flow_output_enabled`, контракт по типу в `trigger_type_contract.py`, эффективный список — `effective_output_actions_for_trigger`). |
 | **TaskIQ** | `process_flow_task` в `apps/flows/src/tasks/flow_tasks.py` — выполнение агента. |
 | **completed assert** | Integration e2e: `workflow_runtime.get_state(session_id)` → `terminal_task_state == "completed"` (MockLLM only). |
 | **output_actions e2e** | Integration e2e: inbound/dispatch → completed → HTTP notify на `NotificationServer`. |
@@ -47,42 +47,16 @@
 8. Mapping UI: клик по примеру добавляет пару `state → payload` (пути webhook относительно envelope); how-to для email / platform_event / cron.
 9. Telegram verify/register: `get_telegram_api_base(config)` — единый override `api_base` (тесты через `NotificationServer`).
 
-## Ingress/continuation audit: где заканчивается пользовательский вход
+## Сообщения и продолжения
 
-Проверка Wave 1 против legacy bypass фиксирует разделение двух разных путей:
+| Сценарий | Вход и граница выполнения | Проверка |
+|---|---|---|
+| Внутренний чат, тестовый запуск ветки редактора, внешний embed | A2A JSON-RPC, начальный Task и обновления SSE. Embed дополнительно проверяет сессию и ветку | `test_flows_chat_page.py`, `test_flow_ui_branch_run.py`, `test_embed_autoload_browser.py` |
+| Linnex Desktop | A2A. При запросе инструментов клиент отправляет результаты в тот же Task. Подписка ждёт продолжения | `test_companion_chat_contract.py`, `test_client_tools_mixed_wave.py`, `linnex-core` |
+| Office, модель Lara | `run_lara_chat_completion` вызывает `on_message_send` один раз | `test_llm_proxy_contract.py` |
+| Telegram, webhook, email, platform event, cron | `TriggerExecutor` передаёт данные и файлы в `FlowIngressService.start_text`, затем `A2AChannel.submit_event` | `test_triggers.py`, `test_channel_parity_matrix.py` |
+| Входящие сотрудника | Инициатор, исполнитель и владелец истории определяются при постановке A2A Task | `test_employee_inbox.py`, `test_employee_inbox_files.py` |
+| Сообщение по расписанию | `execute_scheduled_task` ставит A2A Task и освобождает блокировку сессии. `process_flow_task` фиксирует исход запуска. Отдельное действие расписания `tool_call` выполняет инструмент | `test_scheduler_integration.py` |
+| HITL, handoff, завершение удалённой операции, дедлайн инструментов | Продолжение существующего workflow после записи решения или результата. Внутренние обработчики ставят работу в очередь с идентификаторами сохранённого исполнения | `test_handoff_a2a.py`, `test_hitl_single_reply_user_submit.py`, `test_client_tool_dispatch.py` |
 
-| Путь | Класс | Фактическая реализация | Вывод |
-|------|-------|------------------------|-------|
-| `POST /flows/api/v1/tasks/submit` | REST-вход текстовой задачи (свой протокол, `flows.mdc`) | только authz + нормализация `session_id`, затем `FlowIngressService.submit_text` → canonical A2A ingress | не legacy bypass; отдельного runtime/execution path нет |
-| A2A `SendMessage` | canonical пользовательский ingress | `FlowIngressService` → `BaseChannel` prepare/projection → `enqueue(TASK_PROCESS_FLOW)` | canonical |
-| `BaseChannel.create_task` | внутренний execution handoff | после routing/resume/identity/A2A projection ставит `TASK_PROCESS_FLOW` в worker | canonical continuation, не пользовательский bypass |
-| HITL completion | внутренний resume | `hitl_work_item_service` ставит `TASK_PROCESS_FLOW(is_resume=True)` после WorkItem resolution | canonical continuation |
-| handoff child/parent | внутренний resume/branch | `handoff_orchestrator_service` ставит `TASK_PROCESS_FLOW` для уже созданных child/parent execution states | canonical continuation |
-| remote activity finished | внутренний durable resume | `remote_task_finished_tasks` сначала записывает completed activity в ledger, затем `TASK_PROCESS_FLOW(is_resume=True)` | canonical continuation |
-
-Измеримая проверка адаптера и canonical parity:
-
-```text
-tests/flows/api/test_v1.py::TestTasksAPI::test_submit_task
-tests/flows/integration/test_taskiq_integration.py::TestTaskIQAPIIntegration::test_api_submit_uses_taskiq
-tests/flows/integration/test_taskiq_integration.py::TestTaskIQAPIIntegration::test_a2a_endpoint_uses_taskiq
-```
-
-Все три зелёные в одном прогоне: `/tasks/submit` и A2A endpoint доходят до completed через один и тот же worker execution substrate. Пользовательских прямых `enqueue(TASK_PROCESS_FLOW)` вне canonical ingress не найдено; оставшиеся прямые постановки являются внутренними continuation/resume шагами durable runtime и не создают второго входа в систему.
-
-## Channel parity matrix (Wave 1)
-
-Измеримая матрица паритета входов: `tests/flows/integration/test_channel_parity_matrix.py`.
-Каждый сценарий прогоняет один и тот же flow через разные входы и фиксирует measurable report
-в `artifacts/flows-map/parity-*.json` — счётчики message/dedupe/terminal-state, не глазами.
-
-| Сценарий | Что измеряет |
-|----------|--------------|
-| text message parity | A2A `SendMessage` и `/tasks/submit` завершаются одним terminal state на одном flow |
-| context resume parity | второй ход в том же context/session продолжает execution, а не создаёт новый |
-| terminal error envelope parity | падающий flow даёт одинаковый failed envelope на обоих входах |
-| cron dedupe | logical tick исполняется один раз — покрыто `test_cron_dispatch_runs_once_for_duplicate_logical_tick` |
-| email/platform_event dedupe | deterministic `task_id`/`context_id` из `(binding+flow+trigger+uid)` и `(event_id+trigger_id)` — покрыто `test_email_trigger_inbound` / `test_platform_event_filters_e2e` |
-
-Editor client tools e2e: `tests/frontend_core/browser/flows/editor-client-tools.spec.ts` —
-живой редактор, interrupt wave паркуется сервером, браузер исполняет и возвращает результат.
+Обычную и потоковую отправку объединяет `A2AChannel._start_message`. Только воркер `process_flow_task` вызывает `process_task`. Журнал A2A хранит исходный Task и последовательность событий. При разрыве клиент читает актуальный Task и подписывается с соответствующей позиции.

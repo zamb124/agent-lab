@@ -15,8 +15,14 @@ variants:
     scenarios: [render]
   - id: prompt
     props:
-      inputLabel: "platform:common.value"
+      open: true
+      title: "Добавить ссылку"
+      variant: info
+      message: "Вставьте полный адрес страницы."
+      inputLabel: "Адрес ссылки"
       inputPlaceholder: "https://"
+      confirmText: "Добавить"
+      cancelText: "Отмена"
     scenarios: [render]
 playwright:
   min_steps: 2

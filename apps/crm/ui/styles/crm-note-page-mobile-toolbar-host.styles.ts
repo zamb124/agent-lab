@@ -2,6 +2,7 @@
  * Стили тулбара заметки, портированного в slot actions у page-header (тенит crm-note-page).
  * DOM рендерится через lit render() из CRMNoteCardView, поэтому стили карточки на этот узел не действуют.
  */
+import { attachmentAction, attachmentCount, attachmentMenu, attachmentMeta, attachmentName } from './attachments.styles.js';
 import { css } from 'lit';
 
 export const crmNotePageMobileToolbarHostStyles = css`
@@ -32,41 +33,9 @@ export const crmNotePageMobileToolbarHostStyles = css`
         position: relative;
     }
 
-    .crm-note-page-card-toolbar-host .attachments-badge {
-        position: absolute;
-        right: -2px;
-        top: -2px;
-        min-width: 18px;
-        height: 18px;
-        border-radius: 999px;
-        background: var(--accent);
-        color: var(--text-primary);
-        font-size: 11px;
-        line-height: 18px;
-        text-align: center;
-        padding: 0 5px;
-        box-sizing: border-box;
-        border: 1px solid var(--crm-surface-elevated);
-        font-weight: 600;
-    }
+    .crm-note-page-card-toolbar-host .attachments-badge { ${attachmentCount} }
 
-    .crm-note-page-card-toolbar-host .attachments-popover {
-        position: absolute;
-        top: calc(100% + 8px);
-        right: 0;
-        width: min(420px, 80vw);
-        max-height: 360px;
-        overflow: auto;
-        z-index: 40;
-        background: var(--crm-surface-elevated);
-        border: 1px solid var(--crm-stroke);
-        border-radius: var(--radius-lg);
-        box-shadow: var(--glass-shadow-medium);
-        padding: var(--space-2);
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-1);
-    }
+    .crm-note-page-card-toolbar-host .attachments-popover { ${attachmentMenu} }
 
     .crm-note-page-card-toolbar-host .attachments-popover-row {
         display: grid;
@@ -86,25 +55,9 @@ export const crmNotePageMobileToolbarHostStyles = css`
         min-width: 0;
     }
 
-    .crm-note-page-card-toolbar-host .attachments-popover-name {
-        margin: 0;
-        font-size: 14px;
-        line-height: 18px;
-        color: var(--text-primary);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
+    .crm-note-page-card-toolbar-host .attachments-popover-name { ${attachmentName} }
 
-    .crm-note-page-card-toolbar-host .attachments-popover-meta {
-        margin: 0;
-        font-size: 12px;
-        line-height: 16px;
-        color: var(--crm-note-text-muted);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
+    .crm-note-page-card-toolbar-host .attachments-popover-meta { ${attachmentMeta} }
 
     .crm-note-page-card-toolbar-host .attachments-popover-actions {
         display: inline-flex;
@@ -112,19 +65,7 @@ export const crmNotePageMobileToolbarHostStyles = css`
         gap: 4px;
     }
 
-    .crm-note-page-card-toolbar-host .attachment-action-btn {
-        width: 28px;
-        height: 28px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        border: none;
-        border-radius: var(--radius-full);
-        background: transparent;
-        color: var(--crm-note-text-muted);
-        cursor: pointer;
-        text-decoration: none;
-    }
+    .crm-note-page-card-toolbar-host .attachment-action-btn { ${attachmentAction} }
 
     .crm-note-page-card-toolbar-host .attachment-action-btn:hover {
         background: var(--crm-note-action-bg-hover);
@@ -181,7 +122,7 @@ export const crmNotePageMobileToolbarHostStyles = css`
         height: auto;
         box-sizing: border-box;
         background: var(--accent);
-        color: var(--text-primary);
+        color: var(--text-on-accent);
         border: none;
         border-radius: var(--radius-full);
         font-size: var(--text-sm);

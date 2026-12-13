@@ -7,7 +7,7 @@
  * @param {string} resourceKey
  * @returns {Record<string, unknown>}
  */
-export function defaultResourceConfigForType(resourceType: any, resourceKey: any) {
+export function defaultResourceConfigForType(resourceType: string, resourceKey: string) {
     if (typeof resourceType !== 'string' || resourceType.length === 0) {
         throw new Error('defaultResourceConfigForType: resourceType required');
     }
@@ -37,7 +37,7 @@ export function defaultResourceConfigForType(resourceType: any, resourceKey: any
  * @param {string} stem
  * @returns {string}
  */
-export function dataTableIdentFromStem(stem: any) {
+export function dataTableIdentFromStem(stem: string) {
     if (typeof stem !== 'string' || stem.trim().length === 0) {
         throw new Error('dataTableIdentFromStem: stem required');
     }
@@ -52,7 +52,7 @@ export function dataTableIdentFromStem(stem: any) {
  * @param {string} flowId
  * @param {string} stem
  */
-export function dataTableCreateRequest(flowId: string, stem: any) {
+export function dataTableCreateRequest(flowId: string, stem: string) {
     if (typeof flowId !== 'string' || flowId.trim().length === 0) {
         throw new Error('dataTableCreateRequest: flowId required');
     }
@@ -77,7 +77,7 @@ export function dataTableCreateRequest(flowId: string, stem: any) {
  * @param {string} resourceType
  * @returns {string}
  */
-export function defaultResourceDisplayName(resourceType: any) {
+export function defaultResourceDisplayName(resourceType: string) {
     if (resourceType === 'rag') {
         return 'RAG';
     }

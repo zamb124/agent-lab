@@ -161,7 +161,7 @@ export class PlatformSidebarNamespaceSelect extends PlatformElement {
                 border-radius: var(--radius-full);
                 cursor: pointer;
                 background: var(--accent);
-                color: var(--platform-btn-primary-text);
+                color: var(--text-on-accent);
                 transition:
                     background var(--motion-duration-micro),
                     opacity var(--motion-duration-micro),
@@ -250,7 +250,7 @@ export class PlatformSidebarNamespaceSelect extends PlatformElement {
                     <platform-field
                         type="enum"
                         mode="edit"
-                        label=""
+                        aria-label=${this.label}
                         pill-density=${this.pillDensity}
                         class=${fc}
                         .value=${this.value}

@@ -439,6 +439,7 @@ export class PlatformMapEl extends PlatformElement {
             <div class=${`pm-search${this.config.addressesPanel ? ' with-panel' : ''}`}>
                 <input
                     class="pm-search-input"
+                    aria-label=${cfg?.placeholder || this.t('map.search_placeholder')}
                     type="text"
                     .value=${this._searchQuery}
                     placeholder=${cfg?.placeholder ?? this.t('map.search_placeholder')}

@@ -19,6 +19,7 @@ from apps.flows.src.runtime.nodes import ExternalAPINode, create_node
 from apps.flows.src.services.external_api_client import ExternalAPIClient
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.base import ExternalAPITool
+from core.errors import ExternalAPIError
 from tests.flows.durable_runtime_harness import run_flow, run_node
 from tests.flows.fixtures.external_api.main import external_api_app
 
@@ -91,20 +92,12 @@ class TestExternalAPIClientWithConfig:
     """Тесты ExternalAPIClient с конфигурацией."""
 
     @pytest.mark.asyncio
-    async def test_client_call_echo(self, monkeypatch):
+    async def test_client_call_echo(self, external_api_server):
         """Вызов echo через клиент."""
-        import httpx2
-
-        async def mock_request(*args, **kwargs):
-            return httpx2.Response(
-                200, json={"status": "completed", "data": {"result": "test message"}}
-            )
-
-        monkeypatch.setattr(httpx2.AsyncClient, "request", mock_request)
         config = ExternalAPIConfig(
             api_id="echo",
             name="Echo API",
-            url="http://test/echo",
+            url=f"{external_api_server}/echo",
             method=HTTPMethod.POST,
             body_template="{}",
         )
@@ -113,6 +106,16 @@ class TestExternalAPIClientWithConfig:
         result = await client.call(config, {"message": "test message"}, state=state)
         assert result["status"] == "completed"
         assert result["data"]["result"] == "test message"
+
+    @pytest.mark.asyncio
+    async def test_unauthorized_post_returns_external_error(self, external_api_server):
+        config = ExternalAPIConfig(
+            api_id="requires-auth", name="Auth", url=f"{external_api_server}/auth-required",
+            method=HTTPMethod.POST, body_template="{}",
+        )
+        state = ExecutionState(task_id="t", context_id="c", user_id="u", session_id="s:c")
+        with pytest.raises(ExternalAPIError, match="HTTP 401"):
+            await ExternalAPIClient().call(config, {"message": "hello"}, state=state)
 
     @pytest.mark.asyncio
     async def test_var_resolution_in_url(self):
@@ -165,24 +168,13 @@ class TestExternalAPINode:
         assert node.node_id == "echo_node"
 
     @pytest.mark.asyncio
-    async def test_external_api_node_with_asgi(self, di, asgi_api_client, monkeypatch, unique_id):
+    async def test_external_api_node_over_http(self, di, external_api_server, unique_id):
         """ExternalAPINode с ASGI транспортом."""
-        import httpx2
-
-        async def mock_request(self, *args, **kwargs):
-            url = kwargs.get("url", args[1] if len(args) > 1 else "")
-            if "/echo" in str(url):
-                return httpx2.Response(
-                    200, json={"status": "completed", "data": {"result": "Hello from API"}}
-                )
-            raise httpx2.RequestError("Unknown URL")
-
-        monkeypatch.setattr(httpx2.AsyncClient, "request", mock_request)
         node = ExternalAPINode(
             node_id="echo_node",
             config={
                 "node_type": "external_api",
-                "url": "http://test/echo",
+                "url": f"{external_api_server}/echo",
                 "method": "POST",
                 "body_template": '{"message": "@state:message"}',
             },
@@ -197,30 +189,18 @@ class TestExternalAPINode:
         )
         result = await run_node(di=di, node=node, state=state)
         assert result["api_status"] == "completed"
-        assert result["api_response"]["result"] == "Hello from API"
+        assert result["api_response"]["result"] == "Hello"
 
     @pytest.mark.asyncio
-    async def test_external_api_node_interrupt(self, di, monkeypatch, unique_id):
+    async def test_external_api_node_interrupt(self, di, external_api_server, unique_id):
         """ExternalAPINode с interrupt."""
-        import httpx2
-
-        async def mock_request(self, *args, **kwargs):
-            return httpx2.Response(
-                200,
-                json={
-                    "status": "waiting_input",
-                    "interrupt": {"kind": "user_message", "question": "Need more info"},
-                },
-            )
-
-        monkeypatch.setattr(httpx2.AsyncClient, "request", mock_request)
         node = ExternalAPINode(
             node_id="clarify_node",
             config={
                 "node_type": "external_api",
-                "url": "http://test/clarify",
+                "url": f"{external_api_server}/ask-clarification",
                 "method": "POST",
-                "body_template": "{}",
+                "body_template": '{"message":"hi"}',
             },
             execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
         )
@@ -232,25 +212,17 @@ class TestExternalAPINode:
         )
         result = await run_node(di=di, node=node, state=state)
         assert result.interrupt is not None
-        assert result.interrupt.question == "Need more info"
+        assert result.interrupt.question == "Пожалуйста, предоставьте больше деталей"
 
     @pytest.mark.asyncio
-    async def test_external_api_node_with_var(self, di, monkeypatch, unique_id):
+    async def test_external_api_node_with_var(self, di, external_api_server, unique_id):
         """ExternalAPINode с @var: переменными."""
-        import httpx2
-
-        captured_headers = {}
-
-        async def mock_request(self, *args, **kwargs):
-            captured_headers.update(kwargs.get("headers", {}))
-            return httpx2.Response(200, json={"status": "completed", "data": {"ok": True}})
-
-        monkeypatch.setattr(httpx2.AsyncClient, "request", mock_request)
         node = ExternalAPINode(
             node_id="auth_node",
             config={
                 "node_type": "external_api",
-                "url": "http://test/auth",
+                "url": f"{external_api_server}/auth-required",
+                "body_template": '{"message":"hello"}',
                 "method": "POST",
                 "headers": {"Authorization": "@var:auth_token"},
             },
@@ -263,8 +235,9 @@ class TestExternalAPINode:
             session_id=f"test-agent:test-context-{unique_id}",
             variables={"auth_token": "Bearer secret123"},
         )
-        await run_node(di=di, node=node, state=state)
-        assert captured_headers.get("Authorization") == "Bearer secret123"
+        result = await run_node(di=di, node=node, state=state)
+        assert result["api_response"]["auth_type"] == "bearer"
+        assert result["api_response"]["token_prefix"] == "Bearer sec"
 
 
 class TestExternalAPITool:
@@ -289,24 +262,16 @@ class TestExternalAPITool:
         assert "message" in tool.parameters["required"]
 
     @pytest.mark.asyncio
-    async def test_external_api_tool_execute(self, monkeypatch, unique_id):
-        """Выполнение ExternalAPITool через _run_impl (обходит test mock)."""
-        import httpx2
-
-        async def mock_request(self, *args, **kwargs):
-            return httpx2.Response(
-                200, json={"status": "completed", "data": {"result": "processed"}}
-            )
-
-        monkeypatch.setattr(httpx2.AsyncClient, "request", mock_request)
+    async def test_external_api_tool_execute(self, external_api_server, unique_id):
+        """Выполнение ExternalAPITool через _run_impl."""
         tool = ExternalAPITool(
             api_id="process_tool",
-            url="http://test/process",
+            url=f"{external_api_server}/echo",
             method="POST",
             parameters_schema={
                 "type": "object",
-                "properties": {"input": {"type": "string"}},
-                "required": ["input"],
+                "properties": {"message": {"type": "string"}},
+                "required": ["message"],
             },
         )
         state = ExecutionState(
@@ -315,8 +280,8 @@ class TestExternalAPITool:
             user_id="test-user",
             session_id=f"test-agent:test-context-{unique_id}",
         )
-        result = await tool._run_impl({"input": "test data"}, state)
-        assert result["result"] == "processed"
+        result = await tool._run_impl({"message": "test data"}, state)
+        assert result["result"] == "test data"
 
     @pytest.mark.asyncio
     async def test_external_api_tool_openai_schema(self):
@@ -343,24 +308,12 @@ class TestExternalAPITool:
         assert "a" in req and "b" in req
 
     @pytest.mark.asyncio
-    async def test_external_api_tool_with_response_mapping(self, monkeypatch, unique_id):
+    async def test_external_api_tool_with_response_mapping(self, external_api_server, unique_id):
         """ExternalAPITool с маппингом ответа."""
-        import httpx2
-
-        async def mock_request(self, *args, **kwargs):
-            return httpx2.Response(
-                200,
-                json={
-                    "status": "completed",
-                    "data": {"calculation_result": 42, "details": "some info"},
-                },
-            )
-
-        monkeypatch.setattr(httpx2.AsyncClient, "request", mock_request)
         tool = ExternalAPITool(
             api_id="calc",
-            url="http://test/calc",
-            response_mapping={"calculation_result": "answer"},
+            url=f"{external_api_server}/calculate",
+            response_mapping={"result": "answer"},
             parameters_schema={"type": "object", "properties": {}, "required": []},
         )
         state = ExecutionState(
@@ -369,7 +322,7 @@ class TestExternalAPITool:
             user_id="test-user",
             session_id=f"test-agent:test-context-{unique_id}",
         )
-        result = await tool._run_impl({}, state)
+        result = await tool._run_impl({"a": 39, "b": 3}, state)
         assert result == {"answer": 42}
 
 
@@ -377,16 +330,8 @@ class TestFlowWithExternalAPI:
     """Тесты Agent с ExternalAPINode."""
 
     @pytest.mark.asyncio
-    async def test_flow_with_external_api_node(self, app, monkeypatch, unique_id, di):
+    async def test_flow_with_external_api_node(self, app, external_api_server, unique_id, di):
         """Agent с ExternalAPINode."""
-        from apps.flows.src.services.external_api_client import ExternalAPIClient
-
-        async def mock_request(self, method, url, **kwargs):
-            import httpx2
-
-            return httpx2.Response(200, json={"status": "completed", "data": {"processed": True}})
-
-        monkeypatch.setattr(ExternalAPIClient, "_request_with_proxy_fallback", mock_request)
         flow_config = FlowConfig(
             flow_id="external_api_flow",
             name="External API Agent",
@@ -394,9 +339,9 @@ class TestFlowWithExternalAPI:
             nodes={
                 "api_call": {
                     "node_type": "external_api",
-                    "url": "http://test/process",
+                    "url": f"{external_api_server}/echo",
                     "method": "POST",
-                    "body_template": "{}",
+                    "body_template": '{"message":"hi"}',
                 }
             },
             edges=[Edge(from_node="api_call", to_node=None)],
@@ -412,4 +357,4 @@ class TestFlowWithExternalAPI:
         )
         result = await run_flow(di=di, flow=flow, state=state)
         assert result["api_status"] == "completed"
-        assert result["api_response"]["processed"] is True
+        assert result["api_response"]["result"] == "hi"

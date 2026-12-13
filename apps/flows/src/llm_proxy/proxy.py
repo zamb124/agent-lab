@@ -25,23 +25,13 @@ from starlette.responses import Response as StarletteResponse
 from starlette.types import ExceptionHandler
 
 from apps.flows.config import get_settings
-from apps.flows.src.a2a.task_projection_service import A2ATaskProjectionService
-from apps.flows.src.channels.factory import get_channel
-from apps.flows.src.contracts import (
-    ChannelRegistryProtocol,
-    FlowFactoryProtocol,
-    ToolRegistryProtocol,
-)
-from apps.flows.src.durable_execution.manager import DurableWorkflowRuntime
 from apps.flows.src.llm_proxy.auth import LlmProxyAuthResult
 from apps.flows.src.llm_proxy.lara_bridge import (
     list_lara_branch_model_ids,
     load_lara_branch_ids,
     run_lara_chat_completion,
 )
-from apps.flows.src.services.flow_ui_share_service import FlowUIShareService
-from apps.flows.src.services.handoff_orchestrator_service import HandoffOrchestratorService
-from apps.flows.src.services.hitl_conversation_service import HitlConversationService
+from apps.flows.src.services.flow_ingress_service import FlowIngressService
 from core.a2a import (
     coerce_usage_token_count,
     get_part_text,
@@ -62,7 +52,6 @@ from core.ai.providers import (
 from core.ai.requirements import AISelection
 from core.ai.resolver import COST_ORIGIN_PLATFORM, resolve_ai_model
 from core.ai.runtime import LLMRuntime
-from core.authz.service import AuthzService
 from core.billing.exceptions import BillingBalanceBlockedError
 from core.clients.image_gen import ImageGenClient, ImageGenSpec, require_image_gen_enabled
 from core.clients.llm.client import LLMClient
@@ -79,14 +68,12 @@ from core.clients.llm.openai_api_codec import (
     sse_data_line,
     sse_done_line,
 )
-from core.clients.redis_client import RedisClient
 from core.config.models import ImageGenConfig
 from core.context import get_context
 from core.files.object_store.gate import FileGate
 from core.files.object_store.principals import SystemPrincipal
 from core.files.service import FilesService
 from core.logging import get_logger
-from core.mail.service import MailService
 from core.office.ai_settings import (
     IMAGE_AUTO_MODEL_ID,
     LARA_MODEL_PREFIX,
@@ -99,7 +86,6 @@ from core.types import (
     require_json_array,
     require_json_object,
 )
-from core.variables.service import VariablesService
 from core.websocket import WsCommandError, command_failure_payload
 from core.websocket.operation import ws_command_error_status
 
@@ -843,19 +829,7 @@ async def dispatch_chat_completions(
     body: OpenAIChatCompletionsRequest,
     auth: LlmProxyAuthResult,
     llm_models_service: LLMModelsService,
-    variables_service: VariablesService,
-    authz_service: AuthzService,
-    workflow_runtime: DurableWorkflowRuntime,
-    redis_client: RedisClient,
-    handoff_orchestrator_service: HandoffOrchestratorService,
-    flow_factory: FlowFactoryProtocol,
-    tool_registry: ToolRegistryProtocol,
-    projection_service: A2ATaskProjectionService,
-    channel_registry: ChannelRegistryProtocol,
-    mail_service: MailService,
-    flow_ui_share_service: FlowUIShareService,
-    hitl_conversation_service: HitlConversationService,
-    files_service: FilesService,
+    flow_ingress_service: FlowIngressService,
     llm_runtime: LLMRuntime,
 ) -> JSONResponse | StreamingResponse:
     if not body.messages:
@@ -885,24 +859,7 @@ async def dispatch_chat_completions(
                 "context is not set",
                 error_code="context_not_set",
             )
-        channel = get_channel(
-            "a2a",
-            "lara",
-            context,
-            variables_service=variables_service,
-            authz_service=authz_service,
-            workflow_runtime=workflow_runtime,
-            redis_client=redis_client,
-            handoff_orchestrator_service=handoff_orchestrator_service,
-            flow_factory=flow_factory,
-            tool_registry=tool_registry,
-            projection_service=projection_service,
-            channel_registry=channel_registry,
-            mail_service=mail_service,
-            flow_ui_share_service=flow_ui_share_service,
-            hitl_conversation_service=hitl_conversation_service,
-            files_service=files_service,
-        )
+        channel = flow_ingress_service.channel("lara", context=context)
         content = await run_lara_chat_completion(
             channel,
             model_id=requested_model,

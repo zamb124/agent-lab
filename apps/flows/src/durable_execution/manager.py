@@ -11,8 +11,9 @@ from datetime import datetime
 
 from a2a.helpers.proto_helpers import get_message_text
 from a2a.types import Message
+from oxyde import atomic
 
-from apps.flows.src.durable_execution.hashing import hash_state_json
+from apps.flows.src.durable_execution.hashing import hash_state_json, projection_json
 from apps.flows.src.durable_execution.models import (
     ActivityLifecyclePayload,
     ActivityRecord,
@@ -43,6 +44,8 @@ from apps.flows.src.durable_execution.models import (
 )
 from apps.flows.src.models import SessionConfig
 from apps.flows.src.models.enums import SessionStatus
+from apps.flows.src.services.client_tool_wave_projection import project_client_tool_wave
+from apps.flows.src.state.cancellation import FlowCancelled
 from apps.flows.src.state.execution_state import (
     TERMINAL_TASK_STATES,
     ExecutionState,
@@ -86,15 +89,6 @@ class WorkflowStateEventSpec:
     snapshot: bool = False
 
 
-@dataclass(frozen=True)
-class _CachedWorkflowHead:
-    state: ExecutionState
-    head_sequence: int
-    head_state_hash: str
-    execution_branch_id: str
-    status: WorkflowStatus
-
-
 # Скользящий TTL projection-кэша (14 суток). Terminal-сессии удаляются из Redis сразу.
 _WORKFLOW_PROJECTION_CACHE_TTL_SECONDS = 14 * 24 * 60 * 60
 
@@ -126,41 +120,53 @@ class DurableWorkflowRuntime:
     def _cache_key(self, company_id: str, session_id: str) -> str:
         return f"flows:workflow_projection:{company_id}:{session_id}"
 
-    async def _get_cached_head(
-        self,
-        *,
-        company_id: str,
-        session_id: str,
-    ) -> _CachedWorkflowHead | None:
-        raw = await self._redis.get(self._cache_key(company_id, session_id))
-        if not raw:
-            return None
-        payload = parse_json_object(raw, "workflow_projection_cache")
-        head_sequence_raw = payload.get("head_sequence")
-        head_state_hash = payload.get("head_state_hash")
-        execution_branch_id = payload.get("execution_branch_id")
-        status_raw = payload.get("status")
-        if (
-            not isinstance(head_sequence_raw, int)
-            or not isinstance(head_state_hash, str)
-            or not isinstance(execution_branch_id, str)
-        ):
-            return None
-        if isinstance(status_raw, str):
-            try:
-                status = self._workflow_status_from_value(status_raw)
-            except ValueError:
-                return None
-        else:
-            status = WorkflowStatus.running
-        state_json = require_json_object(payload.get("state_json"), "cached_state")
-        return _CachedWorkflowHead(
-            state=ExecutionState.model_validate(state_json),
-            head_sequence=head_sequence_raw,
-            head_state_hash=head_state_hash,
-            execution_branch_id=execution_branch_id,
-            status=status,
+    async def _load_head(
+        self, *, company_id: str, session_id: str
+    ) -> tuple[ExecutionState, WorkflowInstance] | None:
+        """Позицию задаёт PostgreSQL. Redis хранит снимок именно этой версии."""
+        instance = await WorkflowInstance.any_by_company_and_session(
+            company_id=company_id, session_id=session_id,
         )
+        if instance is None:
+            return None
+        head_hash = instance.head_state_hash
+        if head_hash is None:
+            raise RuntimeError(f"Workflow instance has no head_state_hash: {session_id!r}")
+        status = self._workflow_status_from_value(instance.status)
+        cache_key = self._cache_key(company_id, session_id)
+        if status not in _TERMINAL_WORKFLOW_STATUSES:
+            raw = await self._redis.get(cache_key)
+            if raw:
+                payload = parse_json_object(raw, "workflow_projection_cache")
+                if (
+                    payload.get("session_id") == session_id
+                    and payload.get("execution_branch_id") == instance.active_execution_branch_id
+                    and payload.get("head_sequence") == instance.head_sequence
+                    and payload.get("head_state_hash") == head_hash
+                ):
+                    data = require_json_object(payload.get("state_json"), "cached_state")
+                    if hash_state_json(data) == head_hash:
+                        return ExecutionState.model_validate(data), instance
+
+        state = await WorkflowInstance.load_state_at(
+            company_id=company_id,
+            session_id=session_id,
+            execution_branch_id=instance.active_execution_branch_id,
+            sequence=instance.head_sequence,
+        )
+        if state is None:
+            return None
+        if status not in _TERMINAL_WORKFLOW_STATUSES:
+            await self._cache_projection(
+                company_id=company_id,
+                session_id=session_id,
+                state_json=projection_json(state),
+                head_sequence=instance.head_sequence,
+                head_state_hash=head_hash,
+                execution_branch_id=instance.active_execution_branch_id,
+                status=status,
+            )
+        return state, instance
 
     async def _load_head_for_append(
         self,
@@ -168,24 +174,13 @@ class DurableWorkflowRuntime:
         company_id: str,
         session_id: str,
     ) -> tuple[ExecutionState | None, int | None, str | None, WorkflowStatus | None]:
-        cached = await self._get_cached_head(company_id=company_id, session_id=session_id)
-        if cached is not None:
-            return (
-                cached.state,
-                cached.head_sequence,
-                cached.execution_branch_id,
-                cached.status,
-            )
-        loaded = await WorkflowInstance.load_state_at_head(
-            company_id=company_id,
-            session_id=session_id,
-        )
+        loaded = await self._load_head(company_id=company_id, session_id=session_id)
         if loaded is None:
             return None, None, None, None
         state, instance = loaded
         return (
             state,
-            int(instance.head_sequence),
+            instance.head_sequence,
             instance.active_execution_branch_id,
             self._workflow_status_from_value(instance.status),
         )
@@ -196,87 +191,23 @@ class DurableWorkflowRuntime:
             raise TypeError("side_effect_policy must be SideEffectPolicy")
         return value
 
-    @staticmethod
-    def _dump_state(state: ExecutionState) -> JsonObject:
-        payload = state.model_dump(mode="json", exclude_none=False)
-        payload.pop("flow_config", None)
-        return require_json_object(payload, "ExecutionState")
-
     async def get_state(
         self,
         session_id: str,
         *,
         company_id: str | None = None,
     ) -> ExecutionState | None:
-        resolved_company_id = company_id if company_id is not None else self._company_id()
-        cached = await self._get_cached_head(
-            company_id=resolved_company_id,
+        loaded = await self._load_head(
+            company_id=company_id if company_id is not None else self._company_id(),
             session_id=session_id,
         )
-        if cached is not None:
-            return cached.state
-
-        instance = await WorkflowInstance.any_by_company_and_session(
-            company_id=resolved_company_id,
-            session_id=session_id,
-        )
-        if instance is None:
-            return None
-
-        cache_key = self._cache_key(resolved_company_id, session_id)
-        raw = await self._redis.get(cache_key)
-        if raw:
-            payload = parse_json_object(raw, "workflow_projection_cache")
-            if (
-                payload.get("head_sequence") == instance.head_sequence
-                and payload.get("head_state_hash") == instance.head_state_hash
-            ):
-                data = require_json_object(payload.get("state_json"), "cached_state")
-                return ExecutionState.model_validate(data)
-
-        loaded = await WorkflowInstance.load_state_at_head(
-            company_id=resolved_company_id,
-            session_id=session_id,
-        )
-        if loaded is None:
-            return None
-        state, refreshed_instance = loaded
-        head_state_hash = refreshed_instance.head_state_hash
-        if head_state_hash is None:
-            raise RuntimeError(f"Workflow instance has no head_state_hash: {session_id!r}")
-        state_json = self._dump_state(state)
-        try:
-            await self._cache_projection(
-                company_id=resolved_company_id,
-                session_id=session_id,
-                state_json=state_json,
-                head_sequence=int(refreshed_instance.head_sequence),
-                head_state_hash=head_state_hash,
-                execution_branch_id=refreshed_instance.active_execution_branch_id,
-                status=self._workflow_status_from_value(refreshed_instance.status),
-            )
-        except WorkflowProjectionMismatchError:
-            logger.error(
-                "workflow.projection_mismatch_on_read",
-                session_id=session_id,
-                expected_hash=head_state_hash,
-                computed_hash=hash_state_json(state_json),
-            )
-            _ = await self._redis.delete(cache_key)
-        return state
+        return loaded[0] if loaded is not None else None
 
     async def get_active_execution_position(
         self, session_id: str
     ) -> WorkflowExecutionPosition | None:
         """Возвращает метаданные активной ветки/head для durable command keys."""
         company_id = self._company_id()
-        cached = await self._get_cached_head(company_id=company_id, session_id=session_id)
-        if cached is not None:
-            return WorkflowExecutionPosition(
-                execution_branch_id=cached.execution_branch_id,
-                head_sequence=cached.head_sequence,
-                head_state_hash=cached.head_state_hash,
-            )
         instance = await WorkflowInstance.any_by_company_and_session(
             company_id=company_id,
             session_id=session_id,
@@ -312,7 +243,7 @@ class DurableWorkflowRuntime:
             )
             if state is None or expected_head_sequence is None or status is None:
                 raise ValueError(f"Workflow instance not found: {session_id!r}")
-            state_json = self._dump_state(state)
+            state_json = projection_json(state)
             try:
                 result = await WorkflowInstance.append_state_transition(
                     company_id=company_id,
@@ -371,7 +302,7 @@ class DurableWorkflowRuntime:
                 return False
             after = state.model_copy(deep=True)
             after.messages.append(message)
-            state_json = self._dump_state(after)
+            state_json = projection_json(after)
             try:
                 result = await WorkflowInstance.append_state_transition(
                     company_id=company_id,
@@ -456,7 +387,7 @@ class DurableWorkflowRuntime:
             delta = build_state_delta(before, after)
             if delta.is_empty():
                 return before, after, None
-            state_json = self._dump_state(after)
+            state_json = projection_json(after)
             status = workflow_status or current_status
             payload = payload_factory(before, after)
             try:
@@ -512,7 +443,7 @@ class DurableWorkflowRuntime:
                 session_id=session_id,
             )
         )
-        state_json = self._dump_state(st)
+        state_json = projection_json(st)
         delta = build_state_delta(before, st)
         result = await WorkflowInstance.append_state_transition(
             company_id=company_id,
@@ -568,7 +499,7 @@ class DurableWorkflowRuntime:
         snapshot_head_sequence = expected_head_sequence
         previous = before
         for event, state in zip(events, states, strict=True):
-            state_json = self._dump_state(state)
+            state_json = projection_json(state)
             delta = build_state_delta(previous, state)
             transitions.append(
                 WorkflowStateTransitionWrite(
@@ -633,6 +564,11 @@ class DurableWorkflowRuntime:
         st = ExecutionState.model_validate(state) if isinstance(state, dict) else state
         st.terminal_task_state = terminal_task_state
         st.terminal_task_error = error
+        if terminal_task_state == "canceled":
+            st.interrupt = None
+            st.breakpoint_hit = None
+            st.remote_wait = None
+            st.client_tool_results = None
 
         status = self._workflow_status_for_terminal(terminal_task_state)
         company_id = self._company_id()
@@ -646,30 +582,44 @@ class DurableWorkflowRuntime:
         # in-flight run'а поверх отмены и failed error-path'а поверх terminal — no-op.
         # Парковые input-required/auth-required/handback финалами не считаются —
         # после resume terminal пишется заново легально.
-        if before is not None and before.terminal_task_state in (
+        if (
+            before is not None and before.task_id == st.task_id
+            and before.terminal_task_state == "canceled" and terminal_task_state != "canceled"
+        ):
+            raise FlowCancelled(st.task_id)
+        if before is not None and before.task_id == st.task_id and before.terminal_task_state in (
             "completed",
             "failed",
             "canceled",
             "rejected",
         ):
             return True
-        state_json = self._dump_state(st)
+        state_json = projection_json(st)
         delta = build_state_delta(before, st)
-        result = await WorkflowInstance.append_state_transition(
-            company_id=company_id,
-            session_id=session_id,
-            event_type=WorkflowEventType.run_terminal,
-            payload=RunTerminalPayload(
+        # Волна client tools проецируется в той же транзакции, что RunTerminal (I5):
+        # nested atomic внутри append_state_transition — savepoint, откат общий.
+        async with atomic(using="flows"):
+            result = await WorkflowInstance.append_state_transition(
+                company_id=company_id,
+                session_id=session_id,
+                event_type=WorkflowEventType.run_terminal,
+                payload=RunTerminalPayload(
+                    terminal_task_state=terminal_task_state,
+                    terminal_task_error=error,
+                ),
+                state_delta=delta,
+                state_json=state_json,
+                status=status,
+                snapshot=True,
+                expected_head_sequence=expected_head_sequence,
+                expected_execution_branch_id=expected_execution_branch_id,
+            )
+            await project_client_tool_wave(
+                company_id=company_id,
+                session_id=session_id,
+                state=st,
                 terminal_task_state=terminal_task_state,
-                terminal_task_error=error,
-            ),
-            state_delta=delta,
-            state_json=state_json,
-            status=status,
-            snapshot=True,
-            expected_head_sequence=expected_head_sequence,
-            expected_execution_branch_id=expected_execution_branch_id,
-        )
+            )
         await self._cache_projection(
             company_id=company_id,
             session_id=session_id,
@@ -857,7 +807,7 @@ class DurableWorkflowRuntime:
                 await self._cache_projection(
                     company_id=company_id,
                     session_id=session_id,
-                    state_json=self._dump_state(state),
+                    state_json=projection_json(state),
                     head_sequence=result.sequence,
                     head_state_hash=result.state_hash,
                     execution_branch_id=result.execution_branch_id,
@@ -893,7 +843,7 @@ class DurableWorkflowRuntime:
         await self._cache_projection(
             company_id=company_id,
             session_id=session_id,
-            state_json=self._dump_state(state),
+            state_json=projection_json(state),
             head_sequence=result.sequence,
             head_state_hash=result.state_hash,
             execution_branch_id=result.execution_branch_id,
@@ -929,7 +879,7 @@ class DurableWorkflowRuntime:
             await self._cache_projection(
                 company_id=company_id,
                 session_id=session_id,
-                state_json=self._dump_state(target),
+                state_json=projection_json(target),
                 head_sequence=result.sequence,
                 head_state_hash=result.state_hash,
                 execution_branch_id=result.execution_branch_id,
@@ -1025,7 +975,7 @@ class DurableWorkflowRuntime:
         await self._cache_projection(
             company_id=company_id,
             session_id=session_id,
-            state_json=self._dump_state(retry_state),
+            state_json=projection_json(retry_state),
             head_sequence=result.sequence,
             head_state_hash=result.state_hash,
             execution_branch_id=result.execution_branch_id,
@@ -1160,18 +1110,6 @@ class DurableWorkflowRuntime:
         )
         return True
 
-    async def resolve_session_id_by_flow_and_identifier(
-        self,
-        flow_id: str,
-        lookup_id: str,
-    ) -> str | None:
-        company_id = self._company_id()
-        return await WorkflowInstance.latest_session_id_by_flow_identifier_and_updated_at_desc(
-            company_id=company_id,
-            flow_id=flow_id,
-            lookup_id=lookup_id,
-        )
-
     async def _record_activity_lifecycle_event(
         self,
         record: ActivityRecord,
@@ -1186,7 +1124,7 @@ class DurableWorkflowRuntime:
             )
             if state is None or expected_head_sequence is None:
                 return
-            state_json = self._dump_state(state)
+            state_json = projection_json(state)
             try:
                 result = await WorkflowInstance.append_state_transition(
                     company_id=record.company_id,
@@ -1270,7 +1208,6 @@ class DurableWorkflowRuntime:
                     "execution_branch_id": execution_branch_id,
                     "head_sequence": head_sequence,
                     "head_state_hash": head_state_hash,
-                    "status": status.value,
                     "state_json": state_json,
                 },
                 ensure_ascii=False,

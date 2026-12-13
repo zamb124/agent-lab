@@ -227,6 +227,19 @@ export class PlatformApp extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         css`
+            :host {
+                display: flex;
+                flex-direction: row;
+                width: var(--app-vw, 100vw);
+                height: var(--app-vh, 100vh);
+                overflow: hidden;
+                background: var(--bg-gradient);
+            }
+            .sidebar {
+                height: var(--app-vh, 100vh);
+                flex-shrink: 0;
+                background: var(--bg-secondary);
+            }
             .loading-container {
                 box-sizing: border-box;
                 display: flex;

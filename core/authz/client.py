@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Final, Protocol
 
+import aiohttp
 from openfga_sdk import ClientConfiguration, OpenFgaClient, ReadRequestTupleKey
 from openfga_sdk.client.models import (
     ClientBatchCheckItem,
@@ -37,8 +38,18 @@ from core.logging import get_logger
 
 logger = get_logger(__name__)
 
-_OpenFgaTransportError: Final = (ApiException, OpenApiException, OSError, TimeoutError)
+# aiohttp.ClientConnectionError покрывает ServerDisconnectedError: OpenFGA
+# закрывает idle keep-alive соединения, а пул SDK переиспользует полуоткрытый
+# сокет — ошибка не является OSError и без явного включения ускользает от retry.
+_OpenFgaTransportError: Final = (
+    ApiException,
+    OpenApiException,
+    OSError,
+    TimeoutError,
+    aiohttp.ClientConnectionError,
+)
 _WRITE_RETRY_ATTEMPTS: Final = 5
+_READ_RETRY_ATTEMPTS: Final = 3
 _WRITE_CONFLICT_MARKER: Final = "transactional write failed due to conflict"
 _WRITE_RETRYABLE_STATUSES: Final = frozenset({409, 429, 500, 502, 503, 504})
 # OpenFGA default OPENFGA_MAX_CHECKS_PER_BATCH_CHECK is 50. Chunk=10 turns a
@@ -48,12 +59,41 @@ _WRITE_RETRYABLE_STATUSES: Final = frozenset({409, 429, 500, 502, 503, 504})
 _BATCH_CHECK_CHUNK: Final = 50
 
 
+def _is_openfga_connection_error(exc: BaseException) -> bool:
+    """Обрыв соединения до/во время ответа: безопасно повторить.
+
+    Writes идемпотентны по conflict-options (IGNORE duplicate/missing), reads —
+    по природе; повтор не дублирует эффект и быстр: соединение уже мертво.
+    """
+    return isinstance(exc, aiohttp.ClientConnectionError)
+
+
+async def _run_read_with_retry[T](
+    label: str,
+    call: Callable[[], Awaitable[T]],
+) -> T:
+    """Read RPC с retry на обрыве соединения; timeout/5xx не повторяются."""
+    for attempt_index in range(_READ_RETRY_ATTEMPTS):
+        try:
+            return await call()
+        except _OpenFgaTransportError as exc:
+            if (
+                attempt_index + 1 >= _READ_RETRY_ATTEMPTS
+                or not _is_openfga_connection_error(exc)
+            ):
+                raise AuthzUnavailable(f"OpenFGA {label} failed: {exc}") from exc
+            await asyncio.sleep(0.05 * (1 << attempt_index))
+    raise AuthzUnavailable(f"OpenFGA {label} failed: retry loop exhausted")
+
+
 def _is_openfga_write_retryable(exc: BaseException) -> bool:
     """Retryable OpenFGA write: concurrent 409, overload 5xx, rate-limit.
 
     ``deadline_exceeded`` is not retried: repeating a 30s timed-out write
     amplifies store overload (xdist + large BatchCheck).
     """
+    if _is_openfga_connection_error(exc):
+        return True
     message = str(exc).lower()
     if "deadline_exceeded" in message or "request deadline exceeded" in message:
         return False
@@ -272,10 +312,10 @@ class OpenFgaAuthzClient:
             contextual_tuples=_to_client_tuples(contextual_tuples),
             context=_fga_context(context),
         )
-        try:
-            response = await client.check(request, options=_consistency_options(consistency))
-        except _OpenFgaTransportError as exc:
-            raise AuthzUnavailable(f"OpenFGA check failed: {exc}") from exc
+        response = await _run_read_with_retry(
+            "check",
+            lambda: client.check(request, options=_consistency_options(consistency)),
+        )
         if not isinstance(response.allowed, bool):
             raise AuthzUnavailable("OpenFGA check response missing allowed:bool")
         return response.allowed
@@ -316,12 +356,10 @@ class OpenFgaAuthzClient:
                 for index, item in enumerate(items)
             ]
         )
-        try:
-            response: ClientBatchCheckResponse = await client.batch_check(
-                request, options=_consistency_options(consistency)
-            )
-        except _OpenFgaTransportError as exc:
-            raise AuthzUnavailable(f"OpenFGA batch_check failed: {exc}") from exc
+        response: ClientBatchCheckResponse = await _run_read_with_retry(
+            "batch_check",
+            lambda: client.batch_check(request, options=_consistency_options(consistency)),
+        )
         result_by_id: dict[str, bool] = {}
         for entry in response.result:
             if entry.error is not None:
@@ -353,12 +391,10 @@ class OpenFgaAuthzClient:
             relation=relation.value,
             type=object_type.value,
         )
-        try:
-            response = await client.list_objects(
-                request, options=_consistency_options(consistency)
-            )
-        except _OpenFgaTransportError as exc:
-            raise AuthzUnavailable(f"OpenFGA list_objects failed: {exc}") from exc
+        response = await _run_read_with_retry(
+            "list_objects",
+            lambda: client.list_objects(request, options=_consistency_options(consistency)),
+        )
         if response.objects is None:
             raise AuthzUnavailable("OpenFGA list_objects response missing objects")
         objects: list[AuthzObject] = []
@@ -478,10 +514,10 @@ class OpenFgaAuthzClient:
     ) -> ExpandResponse:
         client = _openfga_sdk(await self._get_client())
         request = ClientExpandRequest(relation=relation.value, object=obj.fga_id)
-        try:
-            return await client.expand(request, options=_consistency_options(consistency))
-        except _OpenFgaTransportError as exc:
-            raise AuthzUnavailable(f"OpenFGA expand failed: {exc}") from exc
+        return await _run_read_with_retry(
+            "expand",
+            lambda: client.expand(request, options=_consistency_options(consistency)),
+        )
 
     async def list_tuples(
         self,
@@ -533,10 +569,10 @@ class OpenFgaAuthzClient:
                 options.update(consistency_opts)
             if continuation_token is not None:
                 options["continuation_token"] = continuation_token
-            try:
-                response = await client.read(body, options=options)
-            except _OpenFgaTransportError as exc:
-                raise AuthzUnavailable(f"OpenFGA read failed: {exc}") from exc
+            response = await _run_read_with_retry(
+                "read",
+                lambda: client.read(body, options=options),
+            )
             raw_tuples = response.tuples
             if raw_tuples is None:
                 raise AuthzUnavailable("OpenFGA read response missing tuples")

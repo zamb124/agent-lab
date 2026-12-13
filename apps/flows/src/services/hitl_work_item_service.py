@@ -14,6 +14,7 @@ import asyncio
 from uuid import UUID
 
 from apps.flows.config import get_settings as get_flows_settings
+from apps.flows.src.models.flow_dispatch import FlowRun
 from apps.flows.src.models.hitl_schemas import HitlHandoffCommand, HitlInterruptSnapshot
 from apps.flows.src.observability.hitl_timing import (
     maybe_record_hitl_operator_response,
@@ -22,12 +23,11 @@ from apps.flows.src.observability.hitl_timing import (
 from apps.flows.src.services.hitl_conversation_service import HitlConversationService
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import HandoffMode
-from apps.flows.src.tasks.task_names import TASK_PROCESS_FLOW
+from apps.flows.src.tasks.dispatch import enqueue_continuation
 from core.clients.redis_client import RedisClient
 from core.context import clear_context, get_context, set_context
 from core.logging import get_logger
 from core.models.context_models import Context
-from core.tasks import enqueue
 from core.types import JsonObject, require_json_object
 from core.variables.models import normalize_variables_map
 from core.worktracker.models import (
@@ -311,8 +311,7 @@ class HitlWorkItemService:
                 else session_id.split(":", 1)[-1]
             )
 
-            resume_task = await enqueue(
-                TASK_PROCESS_FLOW,
+            resume_task = await enqueue_continuation(FlowRun(
                 flow_id=flow_id,
                 session_id=session_id,
                 user_id=end_user_id,
@@ -327,7 +326,7 @@ class HitlWorkItemService:
                 context_data=context_data,
                 trace_context=None,
                 background_kind="work_item_handoff",
-            )
+            ))
             resume_result = await asyncio.wait_for(
                 resume_task.wait_result(),
                 timeout=get_flows_settings().default_flow_timeout_seconds + 5,

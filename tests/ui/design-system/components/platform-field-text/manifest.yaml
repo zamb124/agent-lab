@@ -7,10 +7,9 @@ import: "@platform/lib/components/fields/platform-field-text.js"
 variants:
   - id: default
     props:
-      value: "Пример значения"
-      mode: "default"
-      placeholder: "Введите значение"
-      aria-label: "Основные документы"
+      mode: edit
+      aria-label: "Комментарий"
+      value: "Обсудить сроки и согласовать договор."
     scenarios: [render]
 playwright:
   min_steps: 2

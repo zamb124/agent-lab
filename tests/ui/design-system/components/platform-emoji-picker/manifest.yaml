@@ -7,7 +7,7 @@ import: "@platform/lib/components/platform-emoji-picker.js"
 variants:
   - id: default
     props:
-      value: "Пример значения"
+      value: "🙌"
     scenarios: [render]
 playwright:
   min_steps: 2

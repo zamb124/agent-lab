@@ -29,6 +29,9 @@ alwaysApply: false
 
 ### Модалки
 
+- В `renderHeader` дополнительная строка — `span.modal-subtitle`. В `renderHeaderActions` поиск `platform-modal-search-field[layout="header"]` ставится прямым потомком. На узком экране базовая модалка переносит поиск под заголовок.
+- В `PlatformFormModal` штатную кнопку сохранения включает реализация `handleSubmit`. Мастер без общего submit описывает действия шага, пустой override заголовка не нужен. Для формы с основной кнопкой внизу — `renderSubmitFooter` (статус операции, ошибка, отмена, submit). Переход из формы с изменениями — только после положительного `await this.closeWithConfirmation()`.
+
 - База — `PlatformModal` (`core/frontend/static/lib/components/glass-modal.ts`) или `PlatformFormModal` (`core/frontend/static/lib/components/glass-form-modal.ts`); `static modalKind = '<scope>.<entity>'` (`[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*`) и рядом `registerModalKind(kind, tag)` (`core/frontend/static/lib/utils/modal-registry.ts`); дубль kind — `throw`.
 - Открытие — `this.openModal(kindOrClass, props?, { replaceKinds?, skipEnterMotion? })`: `replaceKinds` мгновенно снимает указанные kinds (mail ↔ calendar), `skipEnterMotion` гасит вход. Закрытие — `this.close()` внутри, `this.closeModal(kind | { id })` снаружи; форма — `PlatformFormModal.closeAfterSave()` (сброс `isDirty` → `UI_MODAL_CLOSE`).
 - Стек — `state.modals.stack` (`core/frontend/static/lib/events/reducers/modals.ts`); рендер — один `<platform-modal-stack>` в `PlatformApp.render()`.
@@ -93,6 +96,10 @@ alwaysApply: false
 
 ### Один компонент на задачу
 
+- Сервис задаёт данные, порядок и раскладку. Вариант общего контрола реализует ядро вместе с состояниями, примером UIKDS и проверкой. Копия примитива под локальным именем запрещена. `[без гейта]`
+- В сервисах запрещены локальные объявления `--btn-*`, `--button-*`, `--platform-btn-*`, `--platform-button-*` и `--control-*`. Плотность и вариант действия задаются публичным API.
+- Ссылка ведёт по адресу, кнопка запускает действие. Иконка без текста имеет доступное имя. Занятость блокирует повторную отправку и сохраняет ширину команды. `[без гейта]`
+
 | Задача | Только |
 |---|---|
 | дерево или timeline spans одного trace | `<platform-trace-viewer>` (`core/frontend/static/lib/components/platform-trace-viewer.ts`) |
@@ -105,7 +112,19 @@ alwaysApply: false
 | `@var:` и `@state:` в редакторе | `createVariableExtensions` (`core/frontend/static/lib/codemirror/variable-extensions.ts`), однострочно — `<platform-variable-input>` |
 | блочный документ | `<platform-rich-editor>` → `wiki.mdc` |
 | подтверждение | `platformConfirm` (`core/frontend/static/lib/components/platform-confirm-modal.ts`); `window.confirm` запрещён |
-| кнопка действия | `<platform-button>` или классы `buttonStyles` (`.btn`, `.btn-primary`, …) из `PlatformElement.styles`; во flows UI — только `<platform-button>` → `flows.mdc` |
+| загрузка и пустое состояние списка | `<platform-empty-state>` с `title`, `loading` на время запроса и `compact` в узкой панели. Действия — в основном слоте. Ошибка чтения с повтором — `renderLoadError`, для отказа в доступе `renderAccessDenied` из того же модуля |
+| название, описание и автоматически созданный ID | `renderIdentityFields` из `components/form-identity-fields.ts`. Условия валидности и начальные значения задаёт владелец формы |
+| тени и блики на SVG-фигурах | `glassSvgStyles` из `styles/shared/glass.styles.ts`, `filter: var(--glass-svg-shadow-medium)`. Для прямоугольных карточек — обычные `--glass-shadow-*`. |
+| подпись, пояснение и переключатель формы | `formSectionStyles` из `styles/shared/form.styles.ts`. |
+| палитра редактора и панель инструментов над холстом | `workspacePaletteStyles`, `floatingToolbarStyles` из `styles/shared/panel-shell.styles.ts`. |
+| вкладки редактируемых страниц | `workspaceTabStyles` из `styles/shared/panel-shell.styles.ts`. |
+| список с деталями, панель и её действия | `masterDetailStyles`, `workspacePanelStyles`, `inspectorPanelStyles` (инспектор с закреплённым заголовком), `panelActionStyles` из `styles/shared/panel-shell.styles.ts`. |
+| таблица с компактным представлением строки | `responsiveTableStyles` из `styles/shared/records.styles.ts`. |
+| перенос контекста и действий панели инструментов | `toolbarShellStyles` из `styles/shared/toolbar-shell.styles.ts`, группы `.toolbar-context`, `.toolbar-group`, `.toolbar-actions`. |
+| обложка карточки и строки каталога | `renderCatalogCover` и `catalogCoverStyles` из `components/catalog-cover.ts`, изображение или инициалы рядом с названием. |
+| сетка каталога с независимыми действиями или ссылкой | `catalogCardStyles` из `styles/shared/glass.styles.ts`, `.catalog-grid` и `article.catalog-card` или `a.catalog-card`. |
+| выбор карточками | `<platform-picker-card>` с `@select` и `pickerGridStyles` из того же модуля. Живое превью в `slot="preview"` с `inert` и `aria-hidden="true"`. Независимая кнопка в `slot="action"`, без вложенных интерактивных областей |
+| кнопка действия | `<platform-button>` (для раскрытия панели передавать `aria-expanded`) или классы `buttonStyles` (`.btn`, `.btn-primary`, …) из `PlatformElement.styles`; во flows UI — только `<platform-button>` → `flows.mdc` |
 | дерево, палитра команд, эмодзи, разделитель панелей | `<platform-tree>`, `<platform-command-palette>`, `<platform-emoji-picker>`, `<platform-resizable-split>` |
 | витрина сервисов | `<platform-services-launcher>`, модалка `platform.services` |
 
@@ -115,6 +134,7 @@ alwaysApply: false
 ### Иконки
 
 - Один тег `<platform-icon>`: UI-канон — `name` → `UI_ICON_MAP` (`core/frontend/static/lib/utils/file-icons.ts`) → `core/frontend/static/assets/icons/<file>.svg` (Material Symbols, один `path`, без `fill`); файловый канон — атрибут `file-icon` → `resolveFileIconBasename`/`FILE_ICON_ALIASES` → `core/frontend/static/assets/icons/files_icons/`.
+- Загруженная пользователем иконка из Files — `<platform-icon .imageUrl=${url}>` без `name` и `file-icon`. Размер задаёт `size`.
 - Бренд-лого — отдельный vendored SVG с атрибутом `colored`; hex — только внутри SVG-ассета; загрузка лого с внешнего сайта в runtime запрещена. Имя без ассета — ошибка теста, не пустое место.
 
 ### UI Kit Documentation System
@@ -128,6 +148,10 @@ alwaysApply: false
 - Исключение: `core/frontend/static/lib/flow-ui/**` — standalone-рендерер Flow UI для внешнего embed-host, у `<platform-flow-ui>` `theme` — Lit property (исключение п.11 `scripts/gates/frontend/ui_canon.sh`) → `flow_ui.mdc`.
 
 ## Гейты
+
+- `scripts/gates/frontend/ui_kit_canon.py` — `css_duplicates` запрещает повтор визуального блока из пяти и более объявлений в разных файлах сервисов. Общие стили живут в UI Kit, доменные — в одном модуле сервиса.
+
+- `scripts/gates/frontend/field_canon.sh` — запрет локального оформления кнопки через токены в TS, HTML и CSS.
 
 - `scripts/gates/frontend/ui_canon.sh` (`make check-ui-canon`) — п.0 `transition: all`; п.5 `new CustomEvent` в `apps/**`; п.9 и 14 открытие модалок; п.10 window-события и `CustomEvent('navigate')`; п.11 геттеры в core; п.13 прямой dispatch `UI_TOAST_SHOW`, `UI_MODAL_*`, `UI_CLIPBOARD_COPY_REQUESTED`, `ROUTER_NAVIGATE_REQUESTED` в pages/modals; п.20 `*-mobile-app-header`, локальные bottom-nav, sheet-stack и top-bar, `this.openSidebar()`; п.21 `bottomSheetKind`; п.36 long-text-редактор; п.37 колокольчик в `<platform-user>`.
 - `scripts/gates/frontend/core_frontend_canon.py` (`make check-core-frontend-canon`) — база core-компонентов, `modalKind` + `registerModalKind`, `bottomSheetKind` + `registerBottomSheetKind`.

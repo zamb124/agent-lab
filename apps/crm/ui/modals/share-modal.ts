@@ -24,6 +24,9 @@
  *   5. Отзыв → `grantRevokeOp.run({ grant_id })`. На SUCCEEDED — refresh.
  */
 
+import '@platform/lib/components/platform-modal-search-field.js';
+import { accessRow, clearSelection, emptyBlock, entityIcon, entityTitle, sectionDivider } from '../styles/crm-shared.styles.js';
+import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
@@ -115,59 +118,22 @@ export class CRMShareModal extends PlatformModal {
                 gap: var(--space-5);
                 padding: var(--space-2) 0;
             }
-            .entity-head {
-                display: flex;
-                align-items: center;
-                gap: var(--space-3);
-                padding: var(--space-3);
-                background: var(--crm-surface-muted);
-                border: 1px solid var(--crm-stroke);
-                border-radius: var(--radius-md);
-            }
-            .entity-head .icon {
-                width: 36px;
-                height: 36px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                background: var(--crm-selected-bg);
-                color: var(--accent);
-                border-radius: var(--radius-md);
-            }
+            .entity-head { ${accessRow} }
+            .entity-head .icon { ${entityIcon} }
             .entity-head .meta { display: grid; gap: 2px; min-width: 0; }
-            .entity-head .name {
-                font-weight: 600;
-                color: var(--text-primary);
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
+            .entity-head .name { ${entityTitle} }
             .entity-head .sub {
                 font-size: var(--text-xs);
                 color: var(--text-tertiary);
             }
 
-            .section-title {
-                font-size: var(--text-sm);
-                font-weight: 600;
-                color: var(--text-primary);
-                padding-top: var(--space-2);
-                border-top: 1px solid var(--crm-stroke);
-            }
+            .section-title { ${sectionDivider} }
 
             .grants-list {
                 display: grid;
                 gap: var(--space-2);
             }
-            .grant-item {
-                display: flex;
-                align-items: center;
-                gap: var(--space-3);
-                padding: var(--space-3);
-                background: var(--crm-surface-muted);
-                border: 1px solid var(--crm-stroke);
-                border-radius: var(--radius-md);
-            }
+            .grant-item { ${accessRow} }
             .grant-icon {
                 width: 32px;
                 height: 32px;
@@ -217,26 +183,13 @@ export class CRMShareModal extends PlatformModal {
             }
             .revoke-btn:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
 
-            .empty-block {
-                padding: var(--space-3);
-                text-align: center;
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                border: 1px dashed var(--crm-stroke);
-                border-radius: var(--radius-md);
-            }
+            .empty-block { ${emptyBlock} }
 
             .form-grid {
                 display: grid;
                 gap: var(--space-3);
             }
-            .field-label {
-                font-size: var(--text-xs);
-                font-weight: 600;
-                color: var(--text-secondary);
-                text-transform: uppercase;
-                letter-spacing: 0.04em;
-            }
+            .field-label { ${sectionCaption} }
 
             .subject-chips {
                 display: flex;
@@ -297,18 +250,6 @@ export class CRMShareModal extends PlatformModal {
                 font-weight: 600;
             }
 
-            .text-input,
-            .date-input {
-                width: 100%;
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-                border: 1px solid var(--crm-stroke);
-                background: var(--crm-surface);
-                color: var(--text-primary);
-                font-size: var(--text-sm);
-                box-sizing: border-box;
-            }
-
             .typeahead {
                 position: relative;
                 display: grid;
@@ -326,15 +267,7 @@ export class CRMShareModal extends PlatformModal {
                 font-size: var(--text-sm);
                 width: fit-content;
             }
-            .typeahead .selected .clear-btn {
-                background: transparent;
-                border: none;
-                color: var(--text-tertiary);
-                cursor: pointer;
-                padding: 0;
-                display: inline-flex;
-                align-items: center;
-            }
+            .typeahead .selected .clear-btn { ${clearSelection} }
             .typeahead .results {
                 display: grid;
                 gap: 2px;
@@ -381,35 +314,6 @@ export class CRMShareModal extends PlatformModal {
                 color: var(--error);
                 font-size: var(--text-sm);
                 align-self: center;
-            }
-            .btn {
-                padding: var(--space-2) var(--space-4);
-                border-radius: var(--radius-md);
-                font-size: var(--text-sm);
-                font-weight: 500;
-                cursor: pointer;
-                border: 1px solid transparent;
-            }
-            .btn-secondary {
-                background: var(--crm-surface);
-                border-color: var(--crm-stroke);
-                color: var(--text-secondary);
-            }
-            .btn-secondary:hover {
-                background: var(--crm-surface-muted);
-                color: var(--text-primary);
-            }
-            .btn-primary {
-                background: var(--accent);
-                border-color: var(--accent);
-                color: var(--platform-btn-primary-text);
-            }
-            .btn-primary:hover:not(:disabled) {
-                filter: brightness(1.05);
-            }
-            .btn-primary:disabled {
-                opacity: var(--opacity-disabled);
-                cursor: not-allowed;
             }
         `,
     ];
@@ -498,13 +402,9 @@ export class CRMShareModal extends PlatformModal {
         this._role = role;
     }
 
-    _onUserQueryInput(e: Event) {
-        const target = e.target;
-        if (!(target instanceof HTMLInputElement)) {
-            throw new Error('share-modal: user query input required');
-        }
-        this._userQuery = target.value;
-        this._teamSearch.search('users', target.value);
+    _onUserQueryInput(e: CustomEvent<{ value: string }>) {
+        this._userQuery = e.detail.value;
+        this._teamSearch.search('users', e.detail.value);
     }
 
     _onUserPick(user: Record<string, unknown>) {
@@ -782,14 +682,12 @@ export class CRMShareModal extends PlatformModal {
                             </span>
                         `
                         : html`
-                            <input
-                                type="text"
-                                class="text-input"
-                                data-canon="search-as-you-type"
+                            <platform-modal-search-field
+                                layout="fill"
                                 placeholder=${this.t('share_modal.user_placeholder')}
                                 .value=${this._userQuery}
-                                @input=${this._onUserQueryInput}
-                            />
+                                @change=${this._onUserQueryInput}
+                            ></platform-modal-search-field>
                             ${this._userQuery.length >= 2
                                 ? html`
                                     <div class="results">

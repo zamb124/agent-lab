@@ -7,7 +7,9 @@ import: "@platform/lib/components/fields/platform-field-date.js"
 variants:
   - id: default
     props:
-      label: "Дата начала"
+      mode: edit
+      aria-label: "Дата начала"
+      value: "2026-12-18"
     scenarios: [render]
 playwright:
   min_steps: 2

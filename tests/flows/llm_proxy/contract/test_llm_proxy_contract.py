@@ -14,9 +14,12 @@ import pytest
 import pytest_asyncio
 from httpx2 import AsyncClient
 
+from apps.flows.src.models.a2a_projection import A2ATaskProjection
 from core.ai.providers import LINNEX_LLM_AUTO_MODEL
+from core.context import reset_context, set_context
 from core.office.ai_settings import IMAGE_AUTO_MODEL_ID, LARA_DOCUMENTS_MODEL_ID
 from core.types import JsonObject, require_json_object
+from tests.flows.agent_skills_harness import prepare_lara_runtime
 from tests.flows.llm_proxy._helpers import (
     LLM_CHAT_COMPLETIONS_PATH,
     LLM_IMAGES_GENERATIONS_PATH,
@@ -24,6 +27,8 @@ from tests.flows.llm_proxy._helpers import (
     LLM_ONLYOFFICE_PROXY_PATH,
     company_id_from_auth_token,
     ensure_company_public_flows,
+    public_flow_context,
+    user_id_from_auth_token,
 )
 from tests.flows.llm_proxy.contract.conftest import office_editor_bearer
 from tests.flows.llm_proxy.contract.openrouter_schemas import validate_against_openrouter_schema
@@ -340,3 +345,48 @@ async def test_contract_office_jwt_chat_completions(
     )
     assert response.status_code == 200, response.text
     validate_against_openrouter_schema("ChatResult", response.json())
+
+
+@pytest.mark.real_taskiq
+async def test_office_lara_creates_one_a2a_task(
+    flows_client_http: AsyncClient,
+    auth_token: str,
+    mock_llm_redis,
+    flows_service: None,
+    unique_id: str,
+    di,
+    crm_di,
+) -> None:
+    company_id = company_id_from_auth_token(auth_token)
+    token = set_context(await public_flow_context(company_id))
+    try:
+        _ = await crm_di.company_init_service.initialize_company(company_id)
+        _ = await prepare_lara_runtime(di, company_id)
+    finally:
+        reset_context(token)
+
+    async def count_tasks() -> int:
+        page = await A2ATaskProjection.tasks_for_owner_and_total_by_updated_at_desc(
+            company_id=company_id_from_auth_token(auth_token),
+            owner_user_id=user_id_from_auth_token(auth_token),
+            flow_id="lara",
+            task_state=None,
+            limit=1,
+            offset=0,
+        )
+        return page.total
+
+    before = await count_tasks()
+    await mock_llm_redis([{"type": "text", "content": "Document response"}])
+    bearer = office_editor_bearer(auth_token=auth_token, namespace="default")
+    response = await flows_client_http.post(
+        LLM_CHAT_COMPLETIONS_PATH,
+        headers={"Authorization": f"Bearer {bearer}"},
+        json={
+            "model": LARA_DOCUMENTS_MODEL_ID,
+            "messages": [{"role": "user", "content": f"Summarize {unique_id}"}],
+            "stream": False,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert await count_tasks() == before + 1

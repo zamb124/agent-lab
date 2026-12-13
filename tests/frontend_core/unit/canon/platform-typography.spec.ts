@@ -99,6 +99,8 @@ describe('platform typography canon', () => {
             for (const face of manifest[role].faces) {
                 const fontPath = path.join(FONTS_DIR, face.path);
                 expect(existsSync(fontPath), face.path).toBe(true);
+                const license = path.join(path.dirname(fontPath), 'OFL.txt');
+                expect(readFileSync(license, 'utf8')).toContain('SIL Open Font License, Version 1.1');
             }
         }
     });

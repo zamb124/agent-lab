@@ -7,12 +7,13 @@ import: "@platform/lib/components/fields/platform-field-enum.js"
 variants:
   - id: default
     props:
-      value: "Пример значения"
-      mode: "default"
+      mode: edit
+      aria-label: "Статус"
+      value: "draft"
       config:
-      enabled: true
-      mode: "auto"
-      placeholder: "Введите значение"
+        values:
+          - {value: "draft", label: "Черновик"}
+          - {value: "ready", label: "Готово"}
     scenarios: [render]
 playwright:
   min_steps: 2

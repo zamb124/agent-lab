@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
+from playwright.async_api import expect
 
 from tests.ui.design_system_doc import ComponentDocRecorder
 
@@ -14,7 +17,7 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-audio-message-player",
     title="Плеер голосового сообщения",
-    description="Голосовые сообщения в чате можно слушать прямо на месте: кнопка воспроизведения, полоса прогресса и скорость — как в привычных мессенджерах.",
+    description="Голосовые сообщения в чате можно слушать прямо на месте: кнопка воспроизведения, полоса прогресса и расшифровка — как в привычных мессенджерах.",
 )
 @pytest.mark.asyncio
 async def test_platform_audio_message_player_default_gallery(
@@ -24,6 +27,8 @@ async def test_platform_audio_message_player_default_gallery(
     await ui_kit_page.load("platform-audio-message-player", "default")
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
+    await expect(root.get_by_role("slider")).to_have_attribute("max", re.compile(r"^(?!0(?:\.0+)?$)\d+(?:\.\d+)?$"))
+    await expect(root.locator(".transcription.error")).to_have_count(0)
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,

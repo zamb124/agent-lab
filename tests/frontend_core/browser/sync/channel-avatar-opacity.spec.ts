@@ -1,3 +1,4 @@
+import { mockApiFetch } from '../helpers/fake-fetch.js';
 /**
  * Настройки канала: кнопки на аватаре в загрузке на общей непрозрачности,
  * удаление своего аватара, смена заглушки и личный чат.
@@ -122,11 +123,7 @@ describe('channel avatar overlay opacity', function () {
             }
             return Promise.resolve({});
         };
-        const realFetch = window.fetch.bind(window);
-        window.fetch = () => new Promise(() => {});
-        restoreFetch = () => {
-            window.fetch = realFetch;
-        };
+        restoreFetch = mockApiFetch(() => new Promise(() => {}));
         bootstrapTestBus({
             factories: [
                 channelsResource,

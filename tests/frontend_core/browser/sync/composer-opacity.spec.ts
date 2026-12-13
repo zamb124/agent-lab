@@ -1,3 +1,4 @@
+import { mockApiFetch } from '../helpers/fake-fetch.js';
 /**
  * Поле сообщения: отправка и значки на общей непрозрачности.
  * Пустой черновик оставляет микрофон, длиннее лимита гасит отправку.
@@ -74,6 +75,10 @@ function seedSync(): void {
 }
 
 async function shoot(el: HTMLElement, path: string): Promise<void> {
+    await waitUntil(() => {
+        const icons = shadow(el).querySelectorAll('platform-icon');
+        return icons.length > 0 && Array.from(icons).every((icon) => icon.shadowRoot?.querySelector('svg'));
+    }, 'composer SVG icons');
     const box = el.getBoundingClientRect();
     if (box.width < 280 || box.height < 48 || box.top < 0 || box.bottom > window.innerHeight) {
         throw new Error(`composer clip ${path} ${box.x},${box.y} ${box.width}x${box.height}`);
@@ -90,14 +95,13 @@ async function shoot(el: HTMLElement, path: string): Promise<void> {
 describe('composer opacity', function () {
     this.timeout(20_000);
 
+    let restoreFetch = (): void => {};
+
     beforeEach(async () => {
         resetPlatformState();
         setDefaultI18nNamespace('sync');
         platformWs.request = () => Promise.resolve({ items: [], total: 0 });
-        window.fetch = async () => new Response(JSON.stringify({ items: [], total: 0 }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-        });
+        restoreFetch = mockApiFetch(async () => Response.json({ items: [], total: 0 }));
         bootstrapTestBus({
             factories: [
                 messagesSendOp,
@@ -116,6 +120,7 @@ describe('composer opacity', function () {
     });
 
     afterEach(() => {
+        restoreFetch();
         platformWs.request = realRequest;
         fixtureCleanup();
     });

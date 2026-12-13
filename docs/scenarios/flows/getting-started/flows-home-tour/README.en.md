@@ -8,7 +8,7 @@
 
 ## Step 1. Open the Flows home page
 
-Open Flows. The welcome block and quick actions are in the center; your agent catalog is on the left.
+Open Flows to see your agents and the create button. Search by name on the left. Sessions and operator tasks are next to the create button.
 
 ![Open the Flows home page](flows-home-tour--01-flows-home-opened.png)
 
@@ -32,13 +32,13 @@ Type part of the name into catalog search. The narrowed list shows the Green Gar
 
 ## Step 5. Reveal agent card actions
 
-Hover over the agent card. Chat tests the agent; Editor configures its graph.
+Use the arrow to see the agent’s branches. The pencil opens the editor and the agent’s name opens chat.
 
 ![Reveal agent card actions](flows-home-tour--05-agent-card-actions.png)
 
 ## Step 6. Open the agent chat
 
-Click Chat on the card. The dialog lets you test the assistant as a customer.
+Click the agent’s name on the card. The dialog lets you test the assistant as a customer.
 
 ![Open the agent chat](flows-home-tour--06-agent-chat-opened.png)
 

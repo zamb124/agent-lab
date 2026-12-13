@@ -7,11 +7,9 @@ import: "@platform/lib/components/fields/platform-field-external-refs.js"
 variants:
   - id: default
     props:
+      mode: view
       value:
-      name: "ООО «Ромашка»"
-      inn: "7701234567"
-      city: "Москва"
-      mode: "default"
+        crm: {record_id: "DOC-107", account_key: "team"}
     scenarios: [render]
 playwright:
   min_steps: 2

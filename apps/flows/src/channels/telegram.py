@@ -43,7 +43,7 @@ async def _telegram_post(
 
 def _parse_mode_for_plain_send(config: JsonObject) -> str | None:
     """
-    Если ключ parse_mode отсутствует — HTML (обратная совместимость).
+    По умолчанию Telegram получает HTML.
     Если задан null или пустая строка — без parse_mode (plain text).
     """
     if "parse_mode" not in config:

@@ -5,6 +5,7 @@
  * чтобы не клиппилось overflow/contain у island и списков.
  */
 
+import { menuItem, menuTrigger } from '@platform/lib/styles/shared/action-menu.styles.js';
 import { html, css, render } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { openWorkItemDetail, isMobileViewport } from '@platform/lib/utils/work-item-deeplink.js';
@@ -114,19 +115,7 @@ export class WorktrackerWorkItemCard extends PlatformElement {
                 flex-shrink: 0;
                 align-self: center;
             }
-            .menu-trigger {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 2rem;
-                height: 2rem;
-                border: none;
-                border-radius: var(--radius-md);
-                background: transparent;
-                color: var(--text-secondary);
-                cursor: pointer;
-                transition: var(--motion-transition-interactive);
-            }
+            .menu-trigger { ${menuTrigger} }
             .menu-trigger:hover,
             .menu-wrap[data-open="true"] .menu-trigger {
                 background: var(--glass-solid-medium);
@@ -249,20 +238,7 @@ export class WorktrackerWorkItemCard extends PlatformElement {
                 border-radius: var(--radius-lg);
                 box-shadow: var(--glass-shadow-medium);
             }
-            [data-wt-work-item-card-menu] .menu-item {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                width: 100%;
-                padding: var(--space-2) var(--space-3);
-                border: none;
-                border-radius: var(--radius-md);
-                background: transparent;
-                color: var(--text-primary);
-                font-size: var(--text-sm);
-                text-align: left;
-                cursor: pointer;
-            }
+            [data-wt-work-item-card-menu] .menu-item { ${menuItem} }
             [data-wt-work-item-card-menu] .menu-item:hover {
                 background: var(--glass-solid-medium);
             }

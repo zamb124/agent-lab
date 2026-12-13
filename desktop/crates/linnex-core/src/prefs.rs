@@ -1,6 +1,8 @@
-//! Настройки клиента на машине пользователя: рабочая папка окна и последняя модель IDE-агента.
+//! Настройки клиента на машине пользователя: рабочие папки проектов и последняя модель IDE-агента.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +30,8 @@ pub enum PrefsError {
 pub struct Prefs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_folder: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub project_folders: BTreeMap<String, PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub llm_selection: Option<LLMSelection>,
 }
@@ -46,6 +50,8 @@ pub fn load() -> Result<Prefs, PrefsError> {
 }
 
 pub fn update(change: impl FnOnce(&mut Prefs)) -> Result<Prefs, PrefsError> {
+    static UPDATE: Mutex<()> = Mutex::new(());
+    let _guard = UPDATE.lock().unwrap_or_else(|err| err.into_inner());
     let mut prefs = load()?;
     change(&mut prefs);
     paths::write_atomic(
@@ -60,8 +66,15 @@ pub fn update(change: impl FnOnce(&mut Prefs)) -> Result<Prefs, PrefsError> {
 /// ошибкой на каждый вызов и волна закрывается, вместо молчаливого зависания всего
 /// dispatch-канала. Выбор пользователя в prefs сохраняется — папка может вернуться
 /// (съёмный диск, сетевая шара).
-pub fn workspace() -> Result<Option<(WorkspaceInfo, Option<WorkspaceJail>)>, PrefsError> {
-    let Some(folder) = load()?.workspace_folder else {
+pub fn workspace(
+    project_id: Option<&str>,
+) -> Result<Option<(WorkspaceInfo, Option<WorkspaceJail>)>, PrefsError> {
+    let mut prefs = load()?;
+    let folder = match project_id {
+        Some(id) => prefs.project_folders.remove(id),
+        None => prefs.workspace_folder,
+    };
+    let Some(folder) = folder else {
         return Ok(None);
     };
     let jail = WorkspaceJail::new(&folder).ok();
@@ -69,9 +82,16 @@ pub fn workspace() -> Result<Option<(WorkspaceInfo, Option<WorkspaceJail>)>, Pre
 }
 
 /// Новая рабочая папка сохраняется, только если над ней строится jail.
-pub fn set_workspace(folder: &Path) -> Result<WorkspaceInfo, PrefsError> {
+pub fn set_workspace(folder: &Path, project_id: Option<&str>) -> Result<WorkspaceInfo, PrefsError> {
     WorkspaceJail::new(folder)?;
-    update(|prefs| prefs.workspace_folder = Some(folder.to_path_buf()))?;
+    update(|prefs| match project_id {
+        Some(id) => {
+            prefs
+                .project_folders
+                .insert(id.to_owned(), folder.to_path_buf());
+        }
+        None => prefs.workspace_folder = Some(folder.to_path_buf()),
+    })?;
     Ok(workspace_info(folder))
 }
 
@@ -105,6 +125,23 @@ mod tests {
             loaded.llm_selection.map(|s| s.model),
             Some("auto".to_string())
         );
+    }
+
+    #[test]
+    fn project_folders_never_fall_back_to_the_default() {
+        let _env = crate::test_env::guard();
+        let root = tempfile::tempdir().unwrap();
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let default = set_workspace(root.path(), None).unwrap();
+        let first = set_workspace(a.path(), Some("a")).unwrap();
+        let second = set_workspace(b.path(), Some("b")).unwrap();
+        assert!(workspace(Some("c")).unwrap().is_none());
+        for (id, expected) in [(Some("a"), first), (Some("b"), second), (None, default)] {
+            let (info, jail) = workspace(id).unwrap().unwrap();
+            assert_eq!(info.workspace_folder, expected.workspace_folder);
+            assert!(jail.is_some());
+        }
     }
 
     #[test]

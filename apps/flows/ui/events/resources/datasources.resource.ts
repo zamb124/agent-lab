@@ -3,6 +3,7 @@
  * REST: `apps/flows/src/api/v1/datasources.py`.
  */
 
+import { isPlainObject } from '../../_helpers/flows-resolvers.js';
 import { createResourceCollection, createAsyncOp } from '@platform/lib/events/index.js';
 
 const SSL_MODES = Object.freeze(['disable', 'require', 'verify-full']);
@@ -13,7 +14,7 @@ const SQL_OPERATIONS = Object.freeze(['select', 'insert', 'update', 'delete']);
  * @param {string} key
  * @returns {string | null}
  */
-function optionalString(row: any, key: string) {
+function optionalString(row: Record<string, unknown>, key: string) {
     if (!(key in row) || row[key] === null) {
         return null;
     }
@@ -29,7 +30,7 @@ function optionalString(row: any, key: string) {
  * @param {string} key
  * @returns {number | null}
  */
-function optionalPort(row: any, key: string) {
+function optionalPort(row: Record<string, unknown>, key: string) {
     if (!(key in row) || row[key] === null) {
         return null;
     }
@@ -56,8 +57,8 @@ function optionalPort(row: any, key: string) {
  *   max_rows: number,
  * }}
  */
-function mapDatasourceConnection(raw: any) {
-    if (raw === null || typeof raw !== 'object') {
+function mapDatasourceConnection(raw: unknown) {
+    if (!isPlainObject(raw)) {
         throw new Error('flows/datasources.mapItem: object required');
     }
     const row = /** @type {Record<string, unknown>} */ (raw);

@@ -1,2 +1,2 @@
-/** L1 contract — reuses legacy WTR spec until inlined. */
+/** UI Kit contract for keyboard activation, layout and independent actions. */
 import '../../../../frontend_core/browser/components/platform-picker-card.spec.js';

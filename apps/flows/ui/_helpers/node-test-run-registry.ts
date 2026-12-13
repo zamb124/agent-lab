@@ -3,9 +3,65 @@
  * Не фабрика: без slice и транспорта.
  */
 
-const _handlers: any[] = [];
+import type { FactoryNameOfKind } from '@platform/lib/events/factory-registry.js';
+import type { OpController } from '@platform/lib/base/use-resource.js';
+import type { RagNodeTestSlice } from '../events/editor.types.js';
 
-export function registerNodeTestRunHandler(handler: any) {
+interface TestTarget {
+    nodeType: string;
+    resourceType: string | null;
+}
+
+export interface ResourceContext {
+    editorState: Record<string, unknown>;
+    catalogItems: readonly Record<string, unknown>[];
+}
+
+export interface RunHost {
+    nodeId: string;
+    nodeConfig: Record<string, unknown> | null;
+    flowId: string;
+    branchId: string;
+    toast(key: string, options: { type: 'error' }): void;
+    t(key: string): string;
+    _nodeConfigForPayload(): Record<string, unknown>;
+    _stateValue(): string;
+    _flowEditor: {
+        setPreviewExecutionState(payload: { snapshot: Record<string, unknown> }): void;
+        recordDataflowObservation(payload: Record<string, unknown>): void;
+    };
+    _ragNodeTest: {
+        value: Pick<RagNodeTestSlice, 'queryByNodeId'>;
+        bindSearch(payload: { nodeId: string }): void;
+    } | null;
+}
+
+export interface RunRequest<Host = RunHost, Target = TestTarget & ResourceContext> {
+    host: Host;
+    op: { run(payload: Record<string, unknown>): Promise<unknown> };
+    requestClientId: string;
+    matchCtx: Target;
+}
+
+export interface RunDisplay {
+    op: Pick<OpController, 'error' | 'lastResult'>;
+    nodeId: string;
+    nodeTest: Pick<RagNodeTestSlice, 'resultByNodeId' | 'errorByNodeId'> | null;
+    t(key: string, vars: { count: number }): string;
+}
+
+export interface NodeTestHandler {
+    id: string;
+    opName: FactoryNameOfKind<'async-op'>;
+    match(target: TestTarget): boolean;
+    busyOf(op: Pick<OpController, 'busy'>): boolean;
+    formatViewModel(display: RunDisplay): Record<string, unknown> | null;
+    run(request: RunRequest): Promise<void>;
+}
+
+const _handlers: NodeTestHandler[] = [];
+
+export function registerNodeTestRunHandler(handler: NodeTestHandler) {
     if (!handler || typeof handler !== 'object') {
         throw new Error('node-test-run-registry: handler object required');
     }
@@ -37,7 +93,7 @@ export function listNodeTestRunHandlers() {
     return _handlers.slice();
 }
 
-export function findNodeTestRunHandlers(ctx: any) {
+export function findNodeTestRunHandlers(ctx: TestTarget) {
     if (!ctx || typeof ctx !== 'object') {
         throw new Error('node-test-run-registry: match ctx object required');
     }
@@ -47,9 +103,9 @@ export function findNodeTestRunHandlers(ctx: any) {
     return _handlers.filter((handler) => handler.match(ctx) === true);
 }
 
-export function resolveNodeTestRunHandler(ctx: any) {
+export function resolveNodeTestRunHandler(ctx: TestTarget) {
     const matches = findNodeTestRunHandlers(ctx);
-    if (matches.length !== 1) {
+    if (matches.length !== 1 || !matches[0]) {
         const resourceType = typeof ctx.resourceType === 'string' ? ctx.resourceType : '';
         throw new Error(
             `node-test-run-registry: expected exactly 1 handler, got ${matches.length} `

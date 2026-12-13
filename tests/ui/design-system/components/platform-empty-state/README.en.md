@@ -4,45 +4,41 @@
 
 ## Purpose
 
-The component provides the shared platform interface for empty state. The implementation renders a `platform-spinner` and its related child elements.
+Use one status for a list while it loads, when empty or when a request fails.
 
 ## When to use
 
-- Use `platform-empty-state` for the empty state interface; it is the canonical implementation shared by all SPAs.
-- Import `@platform/lib/components/platform-empty-state.js` and select a variant declared in `manifest.yaml`.
+Use `compact` in sidebars. Provide a short localized title and a hint explaining the next step.
 
 ## When not to use
 
-- Do not use `platform-empty-state` for data that cannot be expressed by the listed public properties.
-- Do not rely on keyboard commands, events, or mobile rearrangement absent from the implementation and contract test.
-- Do not duplicate its template in an application-local component.
+Keep existing results visible during a refresh. Use the button’s own loading state for a pending action.
 
 ## Public contract
 
-- Public reactive properties: `icon`, `title`, `hint`, `loading`.
-- The implementation emits no component-specific DOM events.
-- Significant rendered elements: `platform-spinner`, `platform-icon`.
+`title` provides the status, `hint` explains it and `icon` is decorative. Place actions in the default slot. The component emits no events.
 
 ## Variants and states
 
-- `default` — the manifest passes no properties; scenarios: `render`.
-
-Contract checks:
-
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- `default` shows the icon, title, hint and available actions.
+- `compact` reduces spacing and icon size.
+- `loading` replaces the icon with three skeleton rows and hides actions until the request finishes.
 
 ## Keyboard and accessibility
 
-The implementation declares no `keydown`/`keyup` handler and creates no custom tab stop. Keyboard interaction belongs to rendered interactive children, when present. The implementation sets no component-specific `role`/`aria-*` attributes.
+The title uses `role="status"`. Decorative rows are hidden from screen readers. Slotted controls own focus and activation.
 
 ## Mobile
 
-The implementation contains responsive rules for `(prefers-reduced-motion: reduce)`. Those conditions change CSS layout only; properties and events remain the same.
+Use compact layout for narrow lists. Reduced motion preferences apply to the entry animation and skeleton.
 
 ## Short example
 
 ```js
 const element = document.createElement('platform-empty-state');
+element.icon = 'inbox';
+element.title = 'Здесь пока ничего нет';
+element.hint = 'Создайте первый документ, и он появится в этом списке';
 container.append(element);
 ```
 
@@ -55,6 +51,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-empty-state/contract.spec.js
+npm run test:ui-components -- --files tests/ui/design-system/components/platform-empty-state/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-empty-state/playwright.spec.py -v
 ```

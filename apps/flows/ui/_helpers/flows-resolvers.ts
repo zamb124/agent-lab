@@ -65,16 +65,6 @@ export function authActiveCompanyId(state: unknown) {
 }
 
 /**
- * Возвращает строку value, если она непустая; иначе fallback (обязателен).
- */
-export function stringOr(value: unknown, fallback: unknown) {
-    if (typeof fallback !== 'string') {
-        throw new Error('stringOr: fallback string required');
-    }
-    return isNonEmptyString(value) ? value : fallback;
-}
-
-/**
  * Цвет/токен с обязательным дефолтом — для опциональных кастомных цветов нод/sticky.
  */
 export function colorOrDefault(value: unknown, defaultColor: unknown) {
@@ -249,6 +239,19 @@ function _diffForBranchOverride(base: Record<string, unknown>, effective: Record
     return out;
 }
 
+/** Keep inheritance for unchanged values. Removing a base key requires a replacement map. */
+function branchMap(base: unknown, original: unknown, effective: unknown, mode: unknown) {
+    if (!isPlainObject(effective)) throw new Error('flows/editor: branch map required');
+    const inherited = asObject(base);
+    if (mode === 'replace' || Object.keys(inherited).some(key => !Object.hasOwn(effective, key))) {
+        return { values: effective, mode: 'replace' };
+    }
+    const local = asObject(original);
+    const entries = Object.entries(effective).filter(([key, value]) =>
+        Object.hasOwn(local, key) || !_deepEqual(value, inherited[key]));
+    return { values: Object.fromEntries(entries), mode: 'merge' };
+}
+
 /**
  * Тело flow для публикации (тот же объект, что уходит в PATCH) из slice редактора.
  *
@@ -278,9 +281,14 @@ export function buildFlowPublishBody(state: unknown): Record<string, unknown> | 
         const existingBranch = isPlainObject(existingBranches[branchId]) ? existingBranches[branchId] : { name: branchId };
         const inheritedNodeIds = asArray(state.inheritedNodeIds);
         const inheritedEdgeKeys = asArray(state.inheritedEdgeKeys);
-        const baseNodes = isPlainObject(state.flowConfig?.nodes) ? state.flowConfig.nodes : {};
+        const baseNodes = asObject(state.flowConfig.nodes);
+        const variables = branchMap(state.flowConfig.variables, existingBranch.variables, data.variables, existingBranch.variables_mode);
+        const resources = branchMap(state.flowConfig.resources, existingBranch.resources, data.resources, existingBranch.resources_mode);
+        const currentNodes = asObject(data.nodes);
+        const replaceNodes = (isPlainObject(existingBranch.nodes) && existingBranch.nodes_mode !== 'merge')
+            || Object.keys(baseNodes).some(id => !Object.hasOwn(currentNodes, id));
         const ownNodes: Record<string, unknown> = {};
-        for (const [id, node] of Object.entries(isPlainObject(data.nodes) ? data.nodes : {})) {
+        for (const [id, node] of Object.entries(currentNodes)) {
             if (!inheritedNodeIds.includes(id)) {
                 ownNodes[id] = node;
             } else {
@@ -291,24 +299,32 @@ export function buildFlowPublishBody(state: unknown): Record<string, unknown> | 
                 }
             }
         }
-        const ownEdges = asArray(data.edges).filter((edge) => {
+        const edgeKey = (edge: unknown) => {
             const { from_node, to_node } = getEdgeEndpoints(edge);
-            const key = `${from_node}->${to_node}`;
-            return !inheritedEdgeKeys.includes(key);
-        });
+            return `${from_node}->${to_node}`;
+        };
+        const edges = asArray(data.edges);
+        const currentPairs = new Set(edges.map(edgeKey));
+        const baseEdges = asArray(state.flowConfig.edges);
+        const replaceEdges = (Array.isArray(existingBranch.edges) && existingBranch.edges_mode !== 'merge')
+            || baseEdges.some(edge => !currentPairs.has(edgeKey(edge)));
+        const ownEdges = edges.filter(edge => !inheritedEdgeKeys.includes(edgeKey(edge))
+            || !baseEdges.some(parent => _deepEqual(edge, parent)));
         body.branches = {
             ...existingBranches,
             [branchId]: {
                 ...existingBranch,
-                nodes: ownNodes,
-                nodes_mode: 'merge',
-                edges: ownEdges,
-                edges_mode: 'merge',
+                nodes: replaceNodes ? currentNodes : ownNodes,
+                nodes_mode: replaceNodes ? 'replace' : 'merge',
+                edges: replaceEdges ? edges : ownEdges,
+                edges_mode: replaceEdges ? 'replace' : 'merge',
                 entry: data.entry,
-                variables: data.variables,
+                variables: variables.values,
+                variables_mode: variables.mode,
+                resources: resources.values,
+                resources_mode: resources.mode,
             },
         };
-        body.resources = data.resources;
     }
     return body;
 }

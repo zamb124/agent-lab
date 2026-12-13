@@ -163,13 +163,7 @@ export class WikiApp extends PlatformApp {
     static override styles = [
         PlatformApp.styles,
         css`
-            :host {
-                display: block;
-                width: var(--app-vw, 100vw);
-                height: var(--app-vh, 100vh);
-                overflow: hidden;
-                background: var(--bg-gradient);
-            }
+            :host { display: block; }
 
             platform-resizable-split {
                 width: 100%;

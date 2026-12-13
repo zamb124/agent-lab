@@ -10,6 +10,7 @@
  *   - создание компании — dispatch COMPANIES_EVENTS.CREATE_REQUESTED, по CREATED
  *     модалка закрывается и происходит навигация по redirect_url из payload.
  */
+import './fields/platform-field.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformFormModal } from './glass-form-modal.js';
@@ -24,14 +25,6 @@ function payloadString(payload: unknown, field: string): string | undefined {
     if (!isPlainRecord(payload)) return undefined;
     const value = payload[field];
     return typeof value === 'string' && value.length > 0 ? value : undefined;
-}
-
-function inputValue(event: Event): string {
-    const target = event.target;
-    if (!(target instanceof HTMLInputElement)) {
-        throw new Error('company-modal: input required');
-    }
-    return target.value;
 }
 
 const TRANSLIT: Record<string, string> = {
@@ -78,23 +71,18 @@ export class CompanyModal extends PlatformFormModal {
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
         css`
-            .input-wrapper { position: relative; }
-            .slug-status {
-                position: absolute; right: var(--space-3); top: 50%;
-                transform: translateY(-50%); font-size: var(--text-sm);
-            }
-            .slug-status.checking { opacity: 0.6; }
-            .slug-status.available { color: #34C759; }
-            .slug-status.unavailable { color: #FF3B30; }
-            .slug-hint { font-size: var(--text-xs); opacity: 0.6; margin-top: 4px; }
-            .slug-preview { font-size: var(--text-xs); color: var(--accent); margin-top: 4px; }
-            .slug-error { font-size: var(--text-xs); color: #FF3B30; margin-top: 4px; }
+            .slug-status.checking { color: var(--text-secondary); }
+            .slug-status.available { color: var(--success); }
+            .slug-status.unavailable { color: var(--error); }
+            .slug-hint { font-size: var(--text-xs); color: var(--text-secondary); margin-top: var(--space-1); }
+            .slug-preview { font-size: var(--text-xs); color: var(--accent); margin-top: var(--space-1); }
+
             .error {
                 margin-top: var(--space-3); padding: var(--space-3);
                 background: rgba(255, 59, 48, 0.1);
                 border: 1px solid rgba(255, 59, 48, 0.3);
                 border-radius: var(--radius-sm);
-                color: #FF3B30; font-size: var(--text-sm); text-align: center;
+                color: var(--error); font-size: var(--text-sm); text-align: center;
             }
         `,
     ];
@@ -176,17 +164,17 @@ export class CompanyModal extends PlatformFormModal {
         return r && r.available === true;
     }
 
-    _onName(e: Event) {
-        this.companyName = inputValue(e);
+    _onName(e: CustomEvent<{ value: string }>) {
+        this.companyName = e.detail.value;
         this.isDirty = true;
         if (!this.slugTouched) {
-            this.companySlug = _slugify(this.companyName);
+            this.companySlug = _slugify(this.companyName).slice(0, 63).replace(/-+$/, '');
             this._scheduleSlugCheck();
         }
     }
 
-    _onSlug(e: Event) {
-        this.companySlug = inputValue(e).toLowerCase().replace(/[^a-z0-9-]/g, '');
+    _onSlug(e: CustomEvent<{ value: string }>) {
+        this.companySlug = e.detail.value.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 63);
         this.slugTouched = true;
         this.isDirty = true;
         this._scheduleSlugCheck();
@@ -233,45 +221,31 @@ export class CompanyModal extends PlatformFormModal {
             <p class="modal-subtitle">${t('company.create_subtitle')}</p>
             <form @submit=${this._onSubmit}>
                 <div class="form-group">
-                    <label class="form-label">${t('company.name_label')}</label>
-                    <input
-                        type="text"
-                        class="form-input"
+                    <platform-field type="string" mode="edit" required
+                        .label=${t('company.name_label')}
                         .value=${this.companyName}
-                        @input=${this._onName}
-                        placeholder=${t('company.name_placeholder')}
+                        .placeholder=${t('company.name_placeholder')}
+                        .error=${this.formErrors.name}
                         ?disabled=${this.loading}
-                        required
-                    />
+                        @change=${this._onName}
+                    ></platform-field>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">${t('company.slug_label')}</label>
-                    <div class="input-wrapper">
-                        <input
-                            type="text"
-                            class="form-input"
-                            .value=${this.companySlug}
-                            @input=${this._onSlug}
-                            placeholder="moya-kompaniya"
-                            pattern="[-a-z0-9]+"
-                            minlength="3"
-                            maxlength="63"
-                            ?disabled=${this.loading}
-                            required
-                        />
+                    <platform-field type="string" mode="edit" required pattern="[-a-z0-9]+" minlength="3" maxlength="63"
+                        .label=${t('company.slug_label')}
+                        .value=${this.companySlug}
+                        .error=${slugErr}
+                        placeholder="moya-kompaniya"
+                        ?disabled=${this.loading}
+                        @change=${this._onSlug}
+                    >
                         ${this.slugChecking
-                            ? html`<span class="slug-status checking">…</span>`
-                            : isAvail
-                                ? html`<span class="slug-status available">✓</span>`
-                                : (slugErr
-                                    ? html`<span class="slug-status unavailable">✗</span>`
-                                    : '')}
-                    </div>
-                    ${slugErr
-                        ? html`<div class="slug-error">${slugErr}</div>`
-                        : (this.companySlug
-                            ? html`<div class="slug-preview">${formatCompanySubdomainLabel(this.companySlug)}</div>`
-                            : html`<div class="slug-hint">${t('company.slug_hint')}</div>`)}
+                            ? html`<span slot="suffix" class="slug-status checking">…</span>`
+                            : isAvail ? html`<span slot="suffix" class="slug-status available">✓</span>` : ''}
+                    </platform-field>
+                    ${slugErr ? '' : this.companySlug
+                        ? html`<div class="slug-preview">${formatCompanySubdomainLabel(this.companySlug)}</div>`
+                        : html`<div class="slug-hint">${t('company.slug_hint')}</div>`}
                 </div>
                 ${this.error ? html`<div class="error">${this.error}</div>` : ''}
             </form>

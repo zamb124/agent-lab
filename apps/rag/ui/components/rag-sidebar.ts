@@ -40,32 +40,6 @@ export class RagSidebar extends PlatformElement {
         sidebarNavItemStyles,
         css`
             :host { display: block; height: 100%; }
-            .nav-item {
-                display: flex; align-items: center; gap: var(--space-3);
-                padding: var(--space-3) var(--space-4);
-                border-radius: var(--radius-xl);
-                cursor: pointer; background: transparent;
-                border: 1px solid transparent;
-                color: var(--text-secondary);
-                font-size: var(--text-sm); font-weight: var(--font-medium);
-                transition: var(--motion-transition-interactive);
-                margin-bottom: var(--space-2);
-                width: 100%; text-align: left;
-            }
-            .nav-item:hover {
-                background: var(--glass-solid-medium);
-                border-color: var(--glass-border-subtle);
-                box-shadow: var(--glass-shadow-subtle);
-                color: var(--text-primary);
-                transform: translateX(4px);
-            }
-            .nav-item.active {
-                background: var(--accent-subtle);
-                border-color: var(--accent);
-                color: var(--accent);
-                font-weight: var(--font-semibold);
-                box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 15%, transparent);
-            }
             .nav-label { flex: 1; }
             .provider-section {
                 margin-top: auto;

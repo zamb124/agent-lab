@@ -53,7 +53,7 @@ async def test_flow_ui_interface_add_panel_inserts_text_input_and_selects_it(
         await expect(editor).to_be_visible(timeout=30_000)
         await expect(flows_interface_canvas_block(page, "text_input")).to_have_count(0)
 
-        await flows_interface_add_block(page, "Text input")
+        await flows_interface_add_block(page, re.compile(r"^(Text input|Текстовое поле)$"))
 
         inserted = flows_interface_canvas_block(page, "text_input")
         await expect(inserted).to_have_count(1, timeout=15_000)
@@ -99,7 +99,7 @@ async def test_flow_ui_interface_editor_undo_redo_after_add(
         badges = flows_interface_canvas_block(page, "badge")
         await expect(badges).to_have_count(0)
 
-        await flows_interface_add_block(page, "Badge")
+        await flows_interface_add_block(page, re.compile(r"^(Badge|Бейдж)$"))
         await expect(badges).to_have_count(1, timeout=15_000)
 
         toolbar = page.locator("flow-editor-page flows-interface-toolbar")

@@ -1,3 +1,4 @@
+import { statusChip } from '../../styles/frontend-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
@@ -53,13 +54,7 @@ export class CrawlReportStructuralPanel extends PlatformElement {
                 gap: var(--space-1);
                 margin-top: var(--space-1);
             }
-            .chip {
-                padding: 2px 8px;
-                border-radius: var(--radius-full);
-                font-size: var(--text-xs);
-                background: var(--glass-solid-medium);
-                color: var(--text-secondary);
-            }
+            .chip { ${statusChip} }
         `,
     ];
 

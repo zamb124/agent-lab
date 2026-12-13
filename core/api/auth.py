@@ -27,6 +27,7 @@ from core.utils.tokens import TokenData, TokenService, get_token_service
 
 logger = get_logger(__name__)
 router = APIRouter(tags=["auth"])
+bootstrap_router = APIRouter()
 
 class UserUpdate(BaseModel):
     """Обновление данных пользователя"""
@@ -133,7 +134,7 @@ def _append_query(url: str, params: dict[str, str]) -> str:
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, next_query, parsed.fragment))
 
 
-@router.get("/demo/status")
+@bootstrap_router.get("/demo/status")
 async def demo_auth_status():
     """Публичный флаг: включён ли демо-вход (без утечки email, если выключено)."""
     settings = get_settings()
@@ -211,7 +212,7 @@ async def login_badge(
     return response
 
 
-@router.get("/providers")
+@bootstrap_router.get("/providers")
 async def get_auth_providers(di: Di):
     """Возвращает список доступных провайдеров авторизации"""
     providers = di.auth_service.get_available_providers()
@@ -483,7 +484,7 @@ async def probe_current_session(request: Request):
     return {"authenticated": token_data is not None}
 
 
-@router.get("/me")
+@bootstrap_router.get("/me")
 async def get_current_user(request: Request, di: Di):
     """
     Возвращает полную информацию о текущем авторизованном пользователе.
@@ -708,3 +709,6 @@ async def auth_status(di: Di):
         "available_providers": [p.value for p in di.auth_service.get_available_providers()],
         "total_providers": di.auth_service.provider_count,
     }
+
+
+router.include_router(bootstrap_router)

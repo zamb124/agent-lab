@@ -4,7 +4,6 @@ import {
     buildLaraFlowsContext,
     flattenLaraFlowsContext,
     laraNodeHelperBranchId,
-    laraNodeHelperConversationKey,
 } from '../../../../apps/flows/ui/_helpers/lara-node-helper.js';
 
 describe('lara node helper context', () => {
@@ -95,6 +94,6 @@ describe('lara node helper context', () => {
 
         expect(flat.api_branch_id).toBe('default');
         expect(flat.editor_dirty).toBe(false);
-        expect(laraNodeHelperConversationKey(context)).toBe('llm_node_helper:demo_flow:base:talk');
+        expect([flat.assistant_branch_id, flat.flow_id, flat.branch_id, flat.node_id]).toEqual(['llm_node_helper', 'demo_flow', 'base', 'talk']);
     });
 });

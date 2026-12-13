@@ -50,7 +50,7 @@ export class SyncChannelNotificationsModal extends PlatformFormModal {
         }
     }
 
-    override renderHeader() { return html`<h3>${this.t('channel_notifications.title')}</h3>`; }
+    override renderHeader() { return this.t('channel_notifications.title'); }
 
     override renderBody() {
         return html`

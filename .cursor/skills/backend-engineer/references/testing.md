@@ -2,6 +2,10 @@
 
 Процедура. Нормы (моки, изоляция, фикстуры, таймауты, стиль теста) — `testing.mdc`; lint до тестов — `main.mdc` § Lint gate. Здесь — как поднять стек, выбрать прогон и разобрать падение.
 
+## Изменения входа FLOWS
+
+После `make test-up` проверь `uv run pytest tests/core/a2a tests/flows/a2a_conformance tests/flows/core/clients/test_streaming.py tests/flows/integration/test_channel_parity_matrix.py tests/flows/integration/test_scheduler_integration.py -q`. При изменении потоков проверь пропуск, дубль, потерю финальной публикации и переподписку на реальных Redis и PostgreSQL. Клиентские сценарии и пути запуска перечислены в `apps/flows/docs/triggers_runtime_matrix.md`. Для Desktop отдельно запусти `cargo test --locked -p linnex-core` в `desktop/`.
+
 ## Какой прогон
 
 | Изменение | Прогон |
@@ -185,7 +189,7 @@ make test-frontend-core-canon    # scripts/gates/frontend/core_frontend_canon.py
 make test-frontend-core-unit     # Vitest tests/frontend_core/unit (с coverage при TEST_COVERAGE=1)
 make test-frontend-core-browser  # WTR: tests/frontend_core/browser + UI Kit contract + design-system flows
 make test-ui-components          # npm ci + тот же WTR-конфиг
-make test-ui-kit                 # UI Kit L1: только contract.spec.js
+make test-ui-kit                 # UI Kit L1: только contract.spec.ts
 make test-ui-kit-playwright      # UI Kit L2: playwright.spec.py -m ui_component (нужен test-up)
 make test-ui-kit-doc             # L2 + генерация docs/scenarios/platform/ui-kit/**
 make ui                          # lint-ts + test-frontend-core

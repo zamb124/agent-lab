@@ -274,7 +274,7 @@ async def test_flows_structured_answer(
             "section is hidden in this mode — procedures and meta-tools work only in "
             "Tools mode."
         ),
-        focus=skills_heading,
+        focus=schema_editor,
     )
 
     await flows_set_selected_llm_prompt(

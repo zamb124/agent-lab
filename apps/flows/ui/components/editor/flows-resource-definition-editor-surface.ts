@@ -20,8 +20,8 @@ import '../resources/flows-agent-memory-resource-editor.js';
  * @param {{ compactHeader?: boolean, flowId?: string, nodeId?: string }} [options]
  */
 export function renderResourceDefinitionEditor(
-    resource: any,
-    onChange: any,
+    resource: unknown,
+    onChange: (event: CustomEvent) => void,
     options: { compactHeader?: boolean; flowId?: string; nodeId?: string } = {},
 ) {
     if (!isPlainObject(resource)) {

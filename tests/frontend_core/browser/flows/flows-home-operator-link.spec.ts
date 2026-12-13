@@ -2,6 +2,8 @@ import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { collectFactories } from '@platform/lib/events/factories/register.js';
 import { registerFactory } from '@platform/lib/events/factory-registry.js';
+import { getPlatformBus } from '@platform/lib/events/index.js';
+import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { flowsResource, flowStoreBundlesOp } from '../../../../apps/flows/ui/events/resources/flows.resource.js';
 import { sessionsResource } from '../../../../apps/flows/ui/events/resources/sessions.resource.js';
@@ -52,17 +54,11 @@ const HOME_WS_LISTS = new Set([
 ]);
 
 describe('flows-home-page HITL / operator link to worktracker', () => {
-    let originalFetch: any;
-    let originalWsRequest: any;
+    let originalWsRequest: typeof platformWs.request;
 
     beforeEach(() => {
         resetPlatformState();
-        originalFetch = window.fetch;
         originalWsRequest = platformWs.request;
-        window.fetch = async () => new Response(
-            JSON.stringify(EMPTY_PAGE),
-            { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
         platformWs.request = async (opts) => {
             if (!opts || typeof opts.type !== 'string') {
                 throw new Error('home ws stub: opts.type required');
@@ -78,9 +74,86 @@ describe('flows-home-page HITL / operator link to worktracker', () => {
     });
 
     afterEach(() => {
-        window.fetch = originalFetch;
         platformWs.request = originalWsRequest;
         fixtureCleanup();
+    });
+
+    it('loads the second page before reporting a completed catalog', async () => {
+        bootstrapHomeBus();
+        const offsets: number[] = [];
+        const otherRequest = platformWs.request;
+        platformWs.request = async opts => {
+            if (opts.type !== 'flows/flows/list_requested') return otherRequest(opts);
+            if (!isPlainRecord(opts.payload)) throw new Error('page query required');
+            const { offset, limit } = opts.payload;
+            if (typeof offset !== 'number' || typeof limit !== 'number') throw new Error('page bounds required');
+            offsets.push(offset);
+            const items = Array.from({ length: Math.min(limit, 201 - offset) }, (_, index) => ({
+                flow_id: `item_${offset + index}`, name: 'Agent', hidden: offset === 0,
+            }));
+            return { items, limit, offset, total: 201 };
+        };
+        const el = await fixture<TestEl>(html`<flows-home-page></flows-home-page>`);
+        getPlatformBus().dispatch('flows/flows/list_requested', null);
+        await waitUntil(() => el._flows.listTotal === 201, 'complete catalog');
+        expect(offsets).to.deep.equal([0, 200]);
+        expect(el._flows.items).to.have.length(201);
+        expect(qsa(shadow(el), '.flow-card')).to.have.length(1);
+    });
+
+    it('puts usable chat and edit actions before statistics and keeps hidden agents out', async () => {
+        bootstrapHomeBus();
+        const el = await fixture<TestEl>(html`<flows-home-page></flows-home-page>`);
+        const bus = getPlatformBus();
+        const items = [
+            { flow_id: 'garden', name: 'Помощник Зелёного сада', description: 'Отвечает на вопросы о растениях и уходе за ними.' },
+            { flow_id: 'sales', name: 'Продажи', description: 'Собирает заявки с сайта и передаёт их менеджеру.' },
+            { flow_id: 'support', name: 'Поддержка клиентов', description: null },
+            { flow_id: 'internal', name: 'Internal', hidden: true },
+        ];
+        bus.dispatch('flows/flows/list_loaded', { items, total: items.length });
+        await elementUpdated(el);
+        const root = shadow(el);
+        expect(qsa(root, '.flow-card')).to.have.length(3);
+        expect(qsa(root, '[data-action="open-chat"]')).to.have.length(3);
+        expect(qsa(root, '[data-action="edit-flow"]')).to.have.length(3);
+        expect(qs(root, '.home-scroll > :first-child .flow-grid')).to.exist;
+        const guides = qsa(root, 'a.catalog-card');
+        expect(guides).to.have.length(4);
+        expect(guides.map(link => link.getAttribute('href')?.split('/').at(-2))).to.deep.equal([
+            'create-first-agent', 'connect-oauth-integrations', 'find-past-sessions', 'publish-and-operate',
+        ]);
+        expect(guides.every(link => link.getAttribute('target') === '_blank')).to.equal(true);
+    });
+
+    it('removes previously loaded cards and metrics when catalog access is revoked', async () => {
+        bootstrapHomeBus();
+        const el = await fixture<TestEl>(html`<flows-home-page></flows-home-page>`);
+        const bus = getPlatformBus();
+        const root = shadow(el);
+        bus.dispatch('flows/flows/list_loaded', { items: [{ flow_id: 'orders', name: 'Orders' }], total: 1 });
+        await elementUpdated(el);
+        expect(qsa(root, '.flow-card')).to.have.length(1);
+        expect(qs(root, '.catalog-cover').textContent?.trim()).to.equal('OR');
+        bus.dispatch('flows/flows/list_failed', { message: 'No access', error_code: 'forbidden' });
+        await elementUpdated(el);
+        expect(qsa(root, '.flow-card,.metric-grid')).to.have.length(0);
+        expect(qsa(root, 'platform-empty-state[icon="lock"] [data-action="retry"]')).to.have.length(1);
+    });
+
+    it('does not report zero agents while loading or when the request fails', async () => {
+        bootstrapHomeBus();
+        const el = await fixture<TestEl>(html`<flows-home-page></flows-home-page>`);
+        const bus = getPlatformBus();
+        const root = shadow(el);
+        expect(qsa(root, '.metric-grid')).to.have.length(0);
+        bus.dispatch('flows/flows/list_failed', { message: 'offline' });
+        await elementUpdated(el);
+        expect(qsa(root, '.metric-grid')).to.have.length(0);
+        qs(shadow(qs(root, '[data-action="retry"]')), 'button').click();
+        await waitUntil(() => qsa(root, 'platform-empty-state[icon="workflow"]').length === 1, 'empty catalog');
+        expect(qsa(root, '[data-action="retry"]')).to.have.length(0);
+        expect(qsa(root, '.catalog-actions')).to.have.length(1);
     });
 
     it('quick action "operator" ведёт в worktracker inbox', async () => {
@@ -95,7 +168,9 @@ describe('flows-home-page HITL / operator link to worktracker', () => {
             openedHref = el._worktrackerInboxHref();
         };
 
-        el._openQuickAction('operator');
+        getPlatformBus().dispatch('flows/flows/list_loaded', EMPTY_PAGE);
+        await elementUpdated(el);
+        qs(shadow(qs(shadow(el), '[data-action="operator"]')), 'button').click();
         expect(openedHref).to.include('/worktracker');
     });
 

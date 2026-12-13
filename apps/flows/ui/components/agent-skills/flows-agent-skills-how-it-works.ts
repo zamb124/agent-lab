@@ -18,7 +18,6 @@ export class FlowsAgentSkillsHowItWorks extends PlatformElement {
     }
     declare compact: boolean;
     declare showActions: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -130,7 +129,7 @@ export class FlowsAgentSkillsHowItWorks extends PlatformElement {
         this.showActions = false;
     }
 
-    _emit(action: any) {
+    _emit(action: string) {
         this.emit('agent-skills-action', { action });
     }
 

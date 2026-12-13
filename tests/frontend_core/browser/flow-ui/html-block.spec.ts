@@ -14,13 +14,13 @@ function htmlBlock(source: string, { field = null, height = 'auto', fields = [] 
 }
 
 async function mount(block: unknown, { state = {}, onAction = null, onValue = null, readonly = false }: { state?: Record<string, unknown>; onAction?: ((name: string, payload: unknown) => void) | null; onValue?: ((value: unknown) => void) | null; readonly?: boolean } = {}) {
-    const events: any[] = [];
+    const events: { kind: string }[] = [];
     const element = await fixture<TestEl>(html`<flow-ui-html-block
         .block=${block}
         .state=${state}
         .onAction=${onAction}
         .onValue=${onValue}
-        .onBridgeEvent=${(event: any) => events.push(event)}
+        .onBridgeEvent=${(event: { kind: string }) => events.push(event)}
         ?readonly=${readonly}
     ></flow-ui-html-block>`);
     const iframe = qs(element.renderRoot, 'iframe');
@@ -51,13 +51,13 @@ describe('flow-ui-html-block', function () {
     });
 
     it('routes flowUi.send and flowUi.setValue through the bridge and rejects them in readonly mode', async () => {
-        const actions: any[] = [];
-        const values: any[] = [];
+        const actions: unknown[] = [];
+        const values: unknown[] = [];
         const source = '<script>flowUi.onChange((state) => { if (state.ready) { flowUi.send("save", { plan: "pro" }); flowUi.setValue(state.ready); } });</script>';
         const { element, events } = await mount(htmlBlock(source, { field: 'answer', fields: ['ready'] }), {
             state: { ready: 'yes' },
-            onAction: (name: any, payload: any) => actions.push({ name, payload }),
-            onValue: (value: any) => values.push(value),
+            onAction: (name: string, payload: unknown) => actions.push({ name, payload }),
+            onValue: (value: unknown) => values.push(value),
         });
         await waitUntil(() => actions.length > 0 && values.length > 0, 'bridge messages did not arrive', { timeout: 4000 });
         expect(actions[0]).to.deep.equal({ name: 'save', payload: { plan: 'pro' } });
@@ -100,15 +100,15 @@ describe('flow-ui-html-block', function () {
     });
 
     it('keeps author placeholder text when the bound path is missing from state', async () => {
-        const probes: any[] = [];
+        const probes: unknown[] = [];
         const source = '<h3 id="t" data-bind="title">Заголовок</h3>'
             + '<script>flowUi.onChange(() => { flowUi.send("probe", { text: document.getElementById("t").textContent }); });</script>';
         await mount(htmlBlock(source), {
             state: {},
-            onAction: (_name: any, payload: any) => probes.push(payload),
+            onAction: (_name: string, payload: unknown) => probes.push(payload),
         });
         await waitUntil(() => probes.length > 0, 'bind probe did not arrive', { timeout: 4000 });
-        expect(probes[0].text).to.equal('Заголовок');
+        expect(probes[0]).to.have.property('text', 'Заголовок');
     });
 
     it('reload() rebuilds srcdoc even when source is unchanged', async () => {

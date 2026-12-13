@@ -91,7 +91,6 @@ export class FlowsCanvasContextMenu extends PlatformElement {
     declare target: string;
     declare targetId: string;
     declare resourceNode: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,

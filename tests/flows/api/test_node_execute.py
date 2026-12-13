@@ -16,58 +16,12 @@
 - СТРОГИЕ ПРОВЕРКИ: success, error, input_state, output_state, diff, duration_ms
 """
 
-import asyncio
 import json
-import socket
 
 import pytest
 from aiohttp import web
-from granian.constants import Interfaces
-from granian.server.embed import Server as GranianEmbedServer
 
 from tests.fixtures.aiohttp_ephemeral import ephemeral_web_server
-from tests.flows.fixtures.external_api.main import external_api_app
-
-
-@pytest.fixture
-async def external_api_server():
-    """Запускает реальный HTTP сервер для external API (granian embed)."""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-
-    server = GranianEmbedServer(
-        external_api_app, interface=Interfaces.ASGI, address="127.0.0.1", port=port
-    )
-    server_task = asyncio.create_task(server.serve())
-
-    for _ in range(50):
-        try:
-            test_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            test_socket.settimeout(0.1)
-            result = test_socket.connect_ex(("127.0.0.1", port))
-            test_socket.close()
-            if result == 0:
-                break
-        except Exception:
-            pass
-        await asyncio.sleep(0.1)
-    else:
-        server.stop()
-        raise RuntimeError(f"External API server failed to start on port {port}")
-
-    base_url = f"http://127.0.0.1:{port}"
-    yield base_url
-
-    server.stop()
-    try:
-        await asyncio.wait_for(server_task, timeout=5.0)
-    except asyncio.TimeoutError:
-        server_task.cancel()
-        try:
-            await server_task
-        except asyncio.CancelledError:
-            pass
 
 
 @pytest.fixture

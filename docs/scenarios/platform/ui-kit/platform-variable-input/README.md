@@ -1,26 +1,60 @@
-# Поле с переменными
+# Variable Input
 
-В текст можно вставлять переменные — например, имя клиента подставится само. Поле подсказывает доступные переменные.
+`platform-variable-input` импортируется из `@platform/lib/components/platform-variable-input.js`. Источник контракта: `core/frontend/static/lib/components/platform-variable-input.ts`, `manifest.yaml` и `contract.spec.ts`.
 
-**Component:** `platform-variable-input`  
-**Variant:** `default`
+## Назначение
 
-## Шаг 1. Откройте вариант default
+Компонент предоставляет единый платформенный интерфейс для переменной ввода. Реализация строит интерфейс на `platform-field-shell` и связанных дочерних элементах.
 
-Здесь компонент показан так, как он выглядит в приложении. Посмотрите на его состояние — это то, что увидит пользователь.
+## Когда использовать
 
-![Step 1](platform-variable-input--01-default-visible.png)
+- Используйте `platform-variable-input` для переменной ввода; это каноническая реализация данного интерфейса во всех SPA.
+- Подключайте модуль `@platform/lib/components/platform-variable-input.js` и выбирайте один из вариантов `manifest.yaml`.
 
-## Шаг 2. Проверьте визуальный результат
+## Когда не использовать
 
-Снимок фиксирует, как компонент выглядит на самом деле — по нему удобно проверить, что всё на своих местах.
+- Не используйте `platform-variable-input` для данных, которые нельзя выразить перечисленными публичными свойствами.
+- Не рассчитывайте на клавиши, события или mobile-перестройку, которых нет в реализации и контрактном тесте.
+- Не дублируйте его шаблон локальным компонентом приложения.
 
-![Step 2](platform-variable-input--02-default-verified.png)
+## Публичный контракт
 
-## Run tests locally
+- Публичные реактивные свойства: `value`, `label`, `placeholder`, `previewValues`, `statePreview`, `variableCatalog`, `statePaths`, `syntax`.
+- DOM-события из реализации: `change`.
+- Значимые элементы шаблона: `platform-field-shell`.
+
+## Варианты и состояния
+
+- `default` — манифест не передаёт свойства; сценарии: `render`.
+
+Контрактные проверки:
+
+- Контрактный тест проверяет регистрацию custom element; отдельное интерактивное поведение тестом не закреплено.
+
+## Клавиатура и доступность
+
+Реализация не объявляет `keydown`/`keyup` и не создаёт собственную точку tab-фокуса. Клавиатурное управление принадлежит вложенным интерактивным компонентам, если они перечислены в шаблоне. Собственных `role`/`aria-*` атрибутов реализация не задаёт.
+
+## Мобильные устройства
+
+В реализации нет `@media`-веток. Компонент использует один DOM и один набор свойств на узких и широких экранах; ширину и переполнение определяют его CSS и контейнер.
+
+## Короткий пример
+
+```js
+const element = document.createElement('platform-variable-input');
+container.append(element);
+```
+
+Пример использует только свойства варианта `default` из `manifest.yaml`.
+
+## Визуальная демонстрация
+
+`playwright.spec.py` загружает вариант `default` через UIKDS playground, ждёт видимый корень и записывает два именованных RU/EN шага через `ComponentDocRecorder`.
+
+## Запуск тестов
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-variable-input/contract.spec.js
+npm run test:ui-components -- --files tests/ui/design-system/components/platform-variable-input/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-variable-input/playwright.spec.py -v
-make ui-doc
 ```

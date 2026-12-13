@@ -10,7 +10,6 @@ from typing import (
     TYPE_CHECKING,
     Literal,
     NotRequired,
-    Protocol,
     Required,
     TypeAlias,
     TypedDict,
@@ -170,11 +169,6 @@ MigrationDatabaseUrlKey: TypeAlias = Literal[
 PushSubscriptionKeys: TypeAlias = dict[str, str]
 TaskLabelMap: TypeAlias = dict[str, str]
 
-
-class RuntimeChannel(Protocol):
-    """Минимальный контракт канала, который хранится в request context."""
-
-    name: str
 
 _JSON_VALUE_ADAPTER: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)
 _JSON_OBJECT_ADAPTER: TypeAdapter[JsonObject] = TypeAdapter(JsonObject)

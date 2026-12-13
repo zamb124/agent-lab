@@ -39,20 +39,19 @@ async def test_platform_confirm_modal_default_gallery(
             "Look at its state — this is what the user sees."
         ),
     )
+    await ui_kit_page.load("platform-confirm-modal", "prompt")
     await ui_kit_page.wait_rendered()
+    address = root.locator("input")
+    await address.fill("https://example.org/")
+    assert await address.input_value() == "https://example.org/"
+    assert await root.evaluate("el => el.inputValue") == "https://example.org/"
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Укажите адрес ссылки",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Enter the link address",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
+        details="Адрес можно изменить до подтверждения действия.",
+        details_en="Edit the address before confirming.",
     )

@@ -130,7 +130,7 @@ export class WorktrackerDetailContent extends PlatformElement {
                 ` : nothing}
                 <div class="wt-title-block">
                     <platform-field
-                        class="wt-title-field"
+                        heading
                         type="string"
                         mode="edit"
                         pill-embed

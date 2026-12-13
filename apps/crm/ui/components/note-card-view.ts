@@ -38,6 +38,8 @@
  * Markdown: edit через `<platform-markdown-editor>`; view — `markdownToHtml` + mention chips.
  */
 
+import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { attachmentAction, attachmentCount, attachmentMenu, attachmentMeta, attachmentName, attachmentRow } from '../styles/attachments.styles.js';
 import { html, css, nothing, render } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -379,7 +381,7 @@ export class CRMNoteCardView extends PlatformElement {
             }
             .desktop-graph-toggle.active {
                 background: var(--accent);
-                color: var(--text-primary);
+                color: var(--text-on-accent);
             }
             .mobile-header-panels {
                 display: none;
@@ -387,50 +389,9 @@ export class CRMNoteCardView extends PlatformElement {
             .attachments-menu {
                 position: relative;
             }
-            .attachments-badge {
-                position: absolute;
-                right: -2px;
-                top: -2px;
-                min-width: 18px;
-                height: 18px;
-                border-radius: 999px;
-                background: var(--accent);
-                color: var(--text-primary);
-                font-size: 11px;
-                line-height: 18px;
-                text-align: center;
-                padding: 0 5px;
-                box-sizing: border-box;
-                border: 1px solid var(--crm-surface-elevated);
-                font-weight: 600;
-            }
-            .attachments-popover {
-                position: absolute;
-                top: calc(100% + 8px);
-                right: 0;
-                width: min(420px, 80vw);
-                max-height: 360px;
-                overflow: auto;
-                z-index: 40;
-                background: var(--crm-surface-elevated);
-                border: 1px solid var(--crm-stroke);
-                border-radius: var(--radius-lg);
-                box-shadow: var(--glass-shadow-medium);
-                padding: var(--space-2);
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-1);
-            }
-            .attachments-popover-row {
-                display: grid;
-                grid-template-columns: auto minmax(0, 1fr) auto;
-                align-items: center;
-                gap: var(--space-2);
-                padding: 8px;
-                border-radius: var(--radius-md);
-                background: transparent;
-                cursor: pointer;
-            }
+            .attachments-badge { ${attachmentCount} }
+            .attachments-popover { ${attachmentMenu} }
+            .attachments-popover-row { ${attachmentRow} }
             .attachments-popover-row:hover {
                 background: var(--crm-note-action-bg);
             }
@@ -441,42 +402,14 @@ export class CRMNoteCardView extends PlatformElement {
             .attachments-popover-info {
                 min-width: 0;
             }
-            .attachments-popover-name {
-                margin: 0;
-                font-size: 14px;
-                line-height: 18px;
-                color: var(--text-primary);
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
-            }
-            .attachments-popover-meta {
-                margin: 0;
-                font-size: 12px;
-                line-height: 16px;
-                color: var(--crm-note-text-muted);
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
-            }
+            .attachments-popover-name { ${attachmentName} }
+            .attachments-popover-meta { ${attachmentMeta} }
             .attachments-popover-actions {
                 display: inline-flex;
                 align-items: center;
                 gap: 4px;
             }
-            .attachment-action-btn {
-                width: 28px;
-                height: 28px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                border: none;
-                border-radius: var(--radius-full);
-                background: transparent;
-                color: var(--crm-note-text-muted);
-                cursor: pointer;
-                text-decoration: none;
-            }
+            .attachment-action-btn { ${attachmentAction} }
             .attachment-action-btn:hover {
                 background: var(--crm-note-action-bg-hover);
                 color: var(--text-primary);
@@ -486,18 +419,6 @@ export class CRMNoteCardView extends PlatformElement {
                 color: var(--crm-note-text-muted);
                 font-size: 13px;
                 line-height: 16px;
-            }
-            .visually-hidden-file-input {
-                position: absolute;
-                width: 1px;
-                height: 1px;
-                padding: 0;
-                margin: -1px;
-                overflow: hidden;
-                clip: rect(0, 0, 0, 0);
-                border: 0;
-                opacity: 0;
-                pointer-events: none;
             }
             /* Круглые кнопки (44×44) */
             .round-btn {
@@ -537,7 +458,7 @@ export class CRMNoteCardView extends PlatformElement {
                 padding: 8px 24px;
                 height: 44px;
                 background: var(--accent);
-                color: var(--text-primary);
+                color: var(--text-on-accent);
                 border: none;
                 border-radius: var(--radius-full);
                 font-size: 16px;
@@ -1177,26 +1098,7 @@ export class CRMNoteCardView extends PlatformElement {
                 color: var(--crm-note-text-muted);
                 font-weight: 400;
             }
-            .note-semantics-edit .semantics-picker-pill .entity-search-wrap {
-                position: relative;
-                display: flex;
-                align-items: center;
-                min-height: 0;
-                width: 100%;
-                box-sizing: border-box;
-            }
-            .semantics-picker-pill .entity-search-wrap input[data-canon='search-as-you-type'] {
-                box-sizing: border-box;
-                flex: 1;
-                min-width: 0;
-                width: auto;
-                padding-right: 36px;
-            }
             .semantics-clear {
-                position: absolute;
-                right: 8px;
-                top: 50%;
-                transform: translateY(-50%);
                 width: 28px;
                 height: 28px;
                 border: none;
@@ -2499,8 +2401,8 @@ export class CRMNoteCardView extends PlatformElement {
         this._contextSearchRequestId = this._dispatchEntitySearchRequested(payload);
     }
 
-    _onVoiceSearchInput(e: Event): void {
-        const value = e.target instanceof HTMLInputElement ? e.target.value : '';
+    _onVoiceSearchInput(e: CustomEvent<{ value: string }>): void {
+        const value = e.detail.value;
         this._voiceSearchQuery = value;
         this._voiceSearchOpen = true;
         if (this._voiceSearchDeb !== null) {
@@ -2513,8 +2415,8 @@ export class CRMNoteCardView extends PlatformElement {
         }, 220);
     }
 
-    _onContextSearchInput(e: Event): void {
-        const value = e.target instanceof HTMLInputElement ? e.target.value : '';
+    _onContextSearchInput(e: CustomEvent<{ value: string }>): void {
+        const value = e.detail.value;
         this._contextSearchQuery = value;
         this._contextSearchOpen = true;
         if (this._contextSearchDeb !== null) {
@@ -2623,93 +2525,68 @@ export class CRMNoteCardView extends PlatformElement {
                     : ''}
                 ${showVoice
                     ? html`
-                        <platform-field-shell
-                            class="semantics-field semantics-picker-pill"
-                            .label=${this.t('note_edit.field_voice_author')}
-                            ?floated=${this._editVoiceEntityId.length > 0 || this._voiceSearchQuery.length > 0 || this._voiceSearchOpen}
-                            editable
-                        >
-                            <div class="entity-search-wrap entity-search-wrap--voice">
-                                <input
-                                    type="text"
-                                    class="field-pill-input"
-                                    data-canon="search-as-you-type"
-                                    placeholder=${this._editVoiceEntityId.length > 0 || this._voiceSearchQuery.length > 0 || this._voiceSearchOpen
-                                        ? this.t('note_edit.voice_author_search')
-                                        : ''}
-                                    .value=${this._voiceSearchQuery}
-                                    @focus=${() => { this._voiceSearchOpen = true; this._runVoiceEntitySearch(); }}
-                                    @input=${this._onVoiceSearchInput}
-                                />
-                                ${this._editVoiceEntityId.length > 0
-                                    ? html`
-                                        <button type="button" class="semantics-clear" @click=${this._onClearVoicePick}>
-                                            <platform-icon name="close" size="12"></platform-icon>
-                                        </button>
-                                    `
-                                    : ''}
-                                ${this._voiceSearchOpen
-                                    ? this._renderEntityPickerPopover(
-                                        'voice',
-                                        this._voiceSearchLoading,
-                                        0,
-                                        'note_edit.entity_search_min',
-                                        this._voiceSearchResults,
-                                        (it) => this._onPickVoiceSearchItem(it),
-                                        this._voiceSearchFilteredNoMatch === true
-                                            ? 'note_edit.entity_search_none_matching_voice'
-                                            : 'note_edit.entity_search_none',
-                                    )
-                                    : ''}
-                            </div>
-                        </platform-field-shell>
+                        <div class="semantics-field entity-search-wrap--voice">
+                            <platform-field type="string" mode="edit"
+                                .label=${this.t('note_edit.field_voice_author')}
+                                .placeholder=${this.t('note_edit.voice_author_search')}
+                                .value=${this._voiceSearchQuery}
+                                @focus=${() => { this._voiceSearchOpen = true; this._runVoiceEntitySearch(); }}
+                                @change=${this._onVoiceSearchInput}
+                            >
+                                ${this._editVoiceEntityId.length > 0 ? html`
+                                    <button type="button" slot="suffix" class="semantics-clear"
+                                        aria-label=${this.t('graph.search_clear')} @click=${this._onClearVoicePick}>
+                                        <platform-icon name="close" size="12"></platform-icon>
+                                    </button>
+                                ` : nothing}
+                            </platform-field>
+                            ${this._voiceSearchOpen
+                                ? this._renderEntityPickerPopover(
+                                    'voice',
+                                    this._voiceSearchLoading,
+                                    0,
+                                    'note_edit.entity_search_min',
+                                    this._voiceSearchResults,
+                                    (it) => this._onPickVoiceSearchItem(it),
+                                    this._voiceSearchFilteredNoMatch === true
+                                        ? 'note_edit.entity_search_none_matching_voice'
+                                        : 'note_edit.entity_search_none',
+                                )
+                                : ''}
+                        </div>
                     `
                     : ''}
                 ${showContext
                     ? html`
-                        <platform-field-shell
-                            class="semantics-field semantics-picker-pill"
-                            .label=${this.t('note_edit.field_context_anchor')}
-                            ?floated=${this._editContextEntityId.length > 0 || this._contextSearchQuery.length > 0 || this._contextSearchOpen}
-                            editable
-                        >
-                            <div class="entity-search-wrap entity-search-wrap--context">
-                                <input
-                                    type="text"
-                                    class="field-pill-input"
-                                    data-canon="search-as-you-type"
-                                    placeholder=${this._editContextEntityId.length > 0 || this._contextSearchQuery.length > 0 || this._contextSearchOpen
-                                        ? this._contextAnchorSearchPlaceholder()
-                                        : ''}
-                                    .value=${this._contextSearchQuery}
-                                    @focus=${() => {
-                                        this._contextSearchOpen = true;
-                                        this._runContextEntitySearch();
-                                    }}
-                                    @input=${this._onContextSearchInput}
-                                />
-                                ${this._editContextEntityId.length > 0
-                                    ? html`
-                                        <button type="button" class="semantics-clear" @click=${this._onClearContextPick}>
-                                            <platform-icon name="close" size="12"></platform-icon>
-                                        </button>
-                                    `
-                                    : ''}
-                                ${this._contextSearchOpen
-                                    ? this._renderEntityPickerPopover(
-                                        'context',
-                                        this._contextSearchLoading,
-                                        0,
-                                        'note_edit.entity_search_min',
-                                        this._contextSearchResults,
-                                        (it) => this._onPickContextSearchItem(it),
-                                        this._contextSearchFilteredNoMatch === true
-                                            ? 'note_edit.entity_search_none_matching_anchor'
-                                            : 'note_edit.entity_search_none',
-                                    )
-                                    : ''}
-                            </div>
-                        </platform-field-shell>
+                        <div class="semantics-field entity-search-wrap--context">
+                            <platform-field type="string" mode="edit"
+                                .label=${this.t('note_edit.field_context_anchor')}
+                                .placeholder=${this._contextAnchorSearchPlaceholder()}
+                                .value=${this._contextSearchQuery}
+                                @focus=${() => { this._contextSearchOpen = true; this._runContextEntitySearch(); }}
+                                @change=${this._onContextSearchInput}
+                            >
+                                ${this._editContextEntityId.length > 0 ? html`
+                                    <button type="button" slot="suffix" class="semantics-clear"
+                                        aria-label=${this.t('graph.search_clear')} @click=${this._onClearContextPick}>
+                                        <platform-icon name="close" size="12"></platform-icon>
+                                    </button>
+                                ` : nothing}
+                            </platform-field>
+                            ${this._contextSearchOpen
+                                ? this._renderEntityPickerPopover(
+                                    'context',
+                                    this._contextSearchLoading,
+                                    0,
+                                    'note_edit.entity_search_min',
+                                    this._contextSearchResults,
+                                    (it) => this._onPickContextSearchItem(it),
+                                    this._contextSearchFilteredNoMatch === true
+                                        ? 'note_edit.entity_search_none_matching_anchor'
+                                        : 'note_edit.entity_search_none',
+                                )
+                                : ''}
+                        </div>
                     `
                     : ''}
             </div>
@@ -3847,6 +3724,7 @@ export class CRMNoteCardView extends PlatformElement {
                     <input
                         type="text"
                         data-canon="composer"
+                        aria-label=${this.t('note_view.task_add_placeholder')}
                         placeholder=${this.t('note_view.task_add_placeholder')}
                         @keydown=${this._onTaskAddKeydown}
                     />
@@ -3857,14 +3735,12 @@ export class CRMNoteCardView extends PlatformElement {
 
     _renderAttachmentInput() {
         return html`
-            <input
-                id=${this._attachmentInputId}
-                type="file"
-                multiple
-                class="visually-hidden-file-input"
-                data-role="note-attachment-input"
-                @change=${this._onUploadFiles}
-            />
+            ${renderFileInput({
+                id: this._attachmentInputId,
+                dataRole: 'note-attachment-input',
+                multiple: true,
+                onChange: this._onUploadFiles,
+            })}
         `;
     }
 
@@ -3878,6 +3754,7 @@ export class CRMNoteCardView extends PlatformElement {
                                 class="title-input"
                                 type="text"
                                 data-canon="inline-edit"
+                                aria-label=${this.t('note_edit.placeholder_title')}
                                 placeholder=${this.t('note_edit.placeholder_title')}
                                 .value=${this._editName}
                                 @input=${this._onNameInput}
@@ -3893,7 +3770,6 @@ export class CRMNoteCardView extends PlatformElement {
                     <platform-field-shell
                         class="note-description-pill"
                         .label=${this.t('note_edit.field_description')}
-                        floated
                         editable
                         multiline
                         fill

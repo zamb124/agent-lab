@@ -20,7 +20,6 @@
 ## Публичный контракт
 
 - Публичные реактивные свойства: `value`, `label`, `placeholder`, `previewValues`, `statePreview`, `variableCatalog`, `statePaths`, `syntax`.
-- Внутренние состояния рендера: `_focused`.
 - DOM-события из реализации: `change`.
 - Значимые элементы шаблона: `platform-field-shell`.
 
@@ -56,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-variable-input/contract.spec.js
+npm run test:ui-components -- --files tests/ui/design-system/components/platform-variable-input/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-variable-input/playwright.spec.py -v
 ```

@@ -11,8 +11,7 @@ from core.clients.google_workspace_auth import (
 )
 from core.clients.google_workspace_scopes import (
     GOOGLE_OAUTH_SERVICE_CANONICAL,
-    GOOGLE_OAUTH_SERVICE_PRIOR_KEYS,
-    scopes_for_google_service,
+    GOOGLE_WORKSPACE_SCOPES,
 )
 from core.context import get_context
 from core.integrations.company_credentials import CompanyIntegrationCredentialService
@@ -43,7 +42,7 @@ class GoogleWorkspaceClient:
 
     async def resolve_auth(self, state: ExecutionState) -> GoogleAuthMaterial:
         """
-        Порядок: state.variables → user service=workspace → prior docs/sheets credentials →
+        Порядок: state.variables → user service=workspace →
         company user_id=__company__ SA → OAuthInterrupt (Connect Google, service=workspace).
         """
         from_vars = auth_material_from_execution_variables(state.variables)
@@ -68,17 +67,6 @@ class GoogleWorkspaceClient:
             logger.debug("flows.google.workspace.user.workspace.credential", user=user_id)
             return GoogleAuthMaterial(access_token=workspace_cred.access_token)
 
-        for prior_service in GOOGLE_OAUTH_SERVICE_PRIOR_KEYS:
-            prior_cred = await oauth.get_valid_token(
-                company_id=company_id,
-                user_id=user_id,
-                provider=IntegrationProvider.GOOGLE,
-                service=prior_service,
-            )
-            if prior_cred is not None and prior_cred.token_type != TOKEN_TYPE_SERVICE_ACCOUNT:
-                logger.debug("flows.google.workspace.prior.credential.service", service=prior_service, user=user_id)
-                return GoogleAuthMaterial(access_token=prior_cred.access_token)
-
         company_material = await self._company_credentials.get_google_workspace_auth_material(
             company_id
         )
@@ -86,7 +74,7 @@ class GoogleWorkspaceClient:
             logger.debug("flows.google.workspace.company.sa.credential", company=company_id)
             return company_material
 
-        scopes = scopes_for_google_service(GOOGLE_OAUTH_SERVICE_CANONICAL)
+        scopes = list(GOOGLE_WORKSPACE_SCOPES)
         flow_context: JsonObject = {
             "flow_id": state.session_flow_id,
             "session_id": state.session_id,

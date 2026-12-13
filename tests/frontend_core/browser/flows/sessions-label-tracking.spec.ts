@@ -69,6 +69,7 @@ describe('sessions label tracking', function () {
                 return Promise.resolve({
                     items: [{
                         session_id: 'sess_support_1',
+                        branch_id: 'default',
                         flow_id: 'support_desk',
                         last_activity: '2026-11-20T09:30:00.000Z',
                     }],
@@ -122,7 +123,7 @@ describe('sessions label tracking', function () {
             const text = modal.shadowRoot.textContent ?? '';
             return title instanceof HTMLElement
                 && title.textContent === 'Sessions'
-                && text.includes('Session')
+                && text.includes('Conversation')
                 && text.includes('sess_support_1');
         }, 'sessions ready', { timeout: 4000 });
 
@@ -179,7 +180,7 @@ describe('sessions label tracking', function () {
             throw new Error('narrow session cell required');
         }
         const before = getComputedStyle(cell, '::before');
-        expect(before.content).to.equal('"Session"');
+        expect(before.content).to.equal('"Conversation"');
         expect(before.letterSpacing).to.equal(getComputedStyle(track).letterSpacing);
         expect(getComputedStyle(cell).paddingTop).to.equal(getComputedStyle(pad).paddingTop);
 

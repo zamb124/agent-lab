@@ -66,13 +66,6 @@ export const documentsToolbarControlStyles = css`
     .search-wrap platform-field {
         display: block;
         width: 100%;
-        --field-pill-gap: 0;
-        --field-pill-dense-padding-y: 0;
-        --field-pill-dense-padding-x: 0.75rem;
-        --field-pill-dense-spin-height: calc(var(--documents-explorer-control-height) - 2px);
-        --field-pill-compact-radius: var(--documents-explorer-btn-radius);
-        --field-pill-input-size: var(--text-sm);
-        --field-pill-input-weight: var(--font-medium);
     }
 
     .search-wrap .search-mode-segment {

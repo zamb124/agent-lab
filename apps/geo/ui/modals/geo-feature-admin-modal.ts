@@ -214,7 +214,7 @@ export class GeoFeatureAdminModal extends PlatformFormModal {
             .mode-chip {
                 padding: var(--space-1) var(--space-3);
                 border-radius: var(--radius-full, 999px);
-                border: 1px solid var(--glass-border-strong, rgba(255, 255, 255, 0.2));
+                border: 1px solid var(--glass-border-strong);
                 background: var(--glass-solid-subtle);
                 color: var(--text-secondary);
                 font-size: var(--text-sm);
@@ -224,9 +224,9 @@ export class GeoFeatureAdminModal extends PlatformFormModal {
             .mode-chip.active {
                 background: var(--accent);
                 border-color: var(--accent);
-                color: var(--accent-contrast, #fff);
+                color: var(--text-on-accent);
             }
-            .field-err { color: var(--danger, #ef4444); font-size: var(--text-xs); margin-bottom: var(--space-2); }
+            .field-err { color: var(--error); font-size: var(--text-xs); margin-bottom: var(--space-2); }
             .warn { font-size: var(--text-xs); color: var(--text-tertiary); margin-top: var(--space-3); }
         `,
     ];

@@ -21,19 +21,19 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_e2e_expect_skill_load_chip,
     flows_e2e_open_studio_prompt_section,
     flows_e2e_seed_agent_skill,
-    flows_e2e_set_show_skill_loads,
+    flows_fill_identity,
+    flows_interface_canvas_block,
     flows_llm_payload,
     flows_open_chat_page,
     flows_open_editor,
     flows_open_flow_edit_modal,
     flows_open_flow_property_panel,
+    flows_open_interface_editor_workspace,
     flows_open_node_editor,
     flows_open_raw_json_modal,
-    flows_open_sessions_modal,
     flows_publish_editor,
     flows_seed_mock_llm,
     flows_select_branch_tab,
-    flows_set_platform_field,
     flows_set_selected_llm_prompt,
 )
 from tests.ui.harness import AppUI
@@ -270,6 +270,7 @@ async def test_flows_publish_and_operate(
 
     page = ui_page_system
     await flows_open_editor(page, flows_ui, flow_id, layout="agent")
+    await flows_set_selected_llm_prompt(page, "Уточни город и расскажи об условиях доставки.")
     await flows_publish_editor(page)
     await scenario.step(
         "Опубликуйте агента",
@@ -287,71 +288,76 @@ async def test_flows_publish_and_operate(
         focus=None,
     )
 
-    await flows_e2e_set_show_skill_loads(flows_ui.origin, auth_token_system, flow_id, enabled=True)
-    await flows_open_flow_edit_modal(page)
+    modal = await flows_open_flow_edit_modal(page)
+    await flows_fill_identity(
+        modal,
+        name="Помощник Зелёного сада — опубликован",
+        description="Помогает покупателям с заказами, доставкой и возвратами.",
+    )
     await scenario.step(
-        "Включите показ активации Skills в чате",
+        "Измените название и описание",
         page,
-        screenshot_name="chat-skill-loads-setting",
-        label_en="Enable showing Skill activations in chat",
+        screenshot_name="agent-card-settings",
+        label_en="Edit the name and description",
         details=(
-            "В «Настройках агента» найдите параметры чата и включите показ активации "
-            "Skills. Тогда в диалоге видны чипы загруженных процедур. Полная настройка "
-            "чата — в отдельной инструкции."
+            "Откройте «Настройки агента». Напишите, с чем помогает агент, чтобы его "
+            "было легче найти в каталоге. Здесь же можно загрузить обложку."
         ),
         details_en=(
-            "In Agent settings find chat options and enable showing Skill activations. "
-            "Then the dialog shows chips for loaded procedures. Full chat setup is in a "
-            "separate guide."
+            "Open Agent settings. Describe what the agent helps with so people can "
+            "find it in the catalog. You can also upload a cover here."
         ),
-        focus=None,
-    )
-    modal = page.locator("flows-flow-edit-modal").first
-    fields = modal.locator("platform-field")
-    await flows_set_platform_field(fields.nth(0), "Помощник Зелёного сада — опубликован")
-    await flows_set_platform_field(
-        fields.nth(1),
-        "Помогает покупателям с заказами, доставкой и возвратами.",
+        focus=modal.locator('[data-field="description"]'),
     )
     await flows_click_platform_button(modal, "Save", "Сохранить")
     await expect(modal).to_be_hidden(timeout=30_000)
+    await page.goto(f"{flows_ui.origin}/flows/", wait_until="domcontentloaded")
+    card = (
+        page.locator("flows-home-page .flow-card")
+        .filter(has_text=flow_id)
+        .filter(has_text="Помощник Зелёного сада — опубликован")
+    )
+    await expect(card).to_be_visible(timeout=15_000)
     await scenario.step(
-        "Обновите карточку агента",
+        "Проверьте карточку агента",
         page,
         screenshot_name="agent-card-updated",
-        label_en="Update the agent card",
+        label_en="Check the updated agent card",
         details=(
-            "В том же окне настроек измените название и описание. Эти поля видны в "
-            "каталоге и в чате."
+            "Нажмите «Сохранить» и откройте «Обзор». Найдите агента по новому названию "
+            "и проверьте описание."
         ),
         details_en=(
-            "In the same settings window change the name and description. These fields "
-            "appear in the catalog and chat."
+            "Click Save and open Overview. Find the agent by its new name "
+            "and check the description."
         ),
-        focus=modal,
+        focus=card,
     )
 
-    sessions = await flows_open_sessions_modal(page, flows_ui)
-    await expect(sessions.locator("flows-sessions-modal, table, .sessions")).to_be_visible(
-        timeout=30_000
+    await (
+        page.locator("flows-home-page .catalog-actions")
+        .get_by_role("button", name=re.compile(r"Сессии|Sessions"))
+        .click()
     )
+    sessions = page.locator("flows-sessions-modal")
+    await expect(sessions.locator("table")).to_be_visible(timeout=15_000)
     await scenario.step(
         "Откройте список сессий",
         page,
         screenshot_name="sessions-modal-opened",
         label_en="Open the sessions list",
         details=(
-            "Через меню редактора откройте «Сессии». Здесь можно найти прошлые диалоги "
-            "и вернуться к проблемным обращениям."
+            "На странице «Обзор» нажмите «Сессии». Найдите диалоги нужного агента "
+            "по названию и дате."
         ),
-        details_en=(
-            "From the editor menu, open Sessions. Here you can find past conversations and "
-            "return to problematic requests."
-        ),
-        focus=sessions.locator("flows-sessions-modal, table, .sessions"),
+        details_en=("In Overview, click Sessions. Find conversations by agent and date."),
+        focus=sessions.locator("table"),
     )
 
     await page.keyboard.press("Escape")
+    await expect(sessions).to_be_hidden(timeout=10_000)
+    await card.locator('[data-action="edit-flow"] button').click()
+    await expect(page.locator("flows-editor-header")).to_be_visible(timeout=15_000)
     json_modal = await flows_open_raw_json_modal(page)
     await expect(json_modal.locator("flows-code-editor").first).to_be_visible(timeout=30_000)
     saved = await flows_api_get_flow(flows_ui.origin, auth_token_system, flow_id)
@@ -362,16 +368,12 @@ async def test_flows_publish_and_operate(
         screenshot_name="raw-json-export",
         label_en="Export the JSON configuration",
         details=(
-            "**Демонстрация результата.** Агент опубликован, карточка обновлена, сессии "
-            "доступны, а JSON-конфиг можно сохранить для резервной копии.\n\n"
-            "**Итог.** Теперь вы умеете выпускать агента, управлять его карточкой и "
-            "использовать операционные инструменты редактора."
+            "Закройте сессии, нажмите «Изменить» на карточке агента и откройте JSON "
+            "в меню редактора. Перед выгрузкой проверьте название агента в конфигурации."
         ),
         details_en=(
-            "**Result demonstration.** The agent is published, the card is updated, sessions "
-            "are available, and the JSON config can be saved as a backup.\n\n"
-            "**Summary.** You can now release an agent, manage its card, and use the editor's "
-            "operational tools."
+            "Close Sessions, click Edit on the agent card, and open JSON from the editor "
+            "menu. Check the agent name in the configuration before downloading."
         ),
         focus=None,
     )
@@ -383,17 +385,15 @@ async def test_flows_publish_and_operate(
     doc_slug="voice-and-limits",
     title="Настраиваем голос и лимиты",
     description=(
-        "**Для чего:** эта инструкция поможет задать лимит времени и профиль речи агента.\n\n"
-        "**Какие проблемы решает:** непонятно, где включить голосовой режим и ограничить "
-        "долгие ответы без правки графа.\n\n"
-        "**Результат:** у агента задан таймаут и выбраны параметры речи в интерфейсе."
+        "Ограничьте время выполнения агента двумя минутами и найдите настройки голоса для "
+        "отдельной ветки. Вам понадобится доступ к редактору и созданию веток. "
+        "В примере голосовой звонок не запускается."
     ),
     title_en="Configure voice and limits",
     description_en=(
-        "**What for:** this guide helps you set a time limit and speech profile for the agent.\n\n"
-        "**Problems it solves:** it is unclear where to enable voice settings and cap long "
-        "runs without editing the graph.\n\n"
-        "**Result:** the agent has a timeout and speech options set in the UI."
+        "Set a two-minute time limit and find the voice settings for a single branch. "
+        "You need permission to edit the agent and create branches. This example does not "
+        "start a voice call."
     ),
 )
 @pytest.mark.asyncio
@@ -422,63 +422,52 @@ async def test_flows_voice_and_limits(
     await flows_open_editor(page, flows_ui, flow_id)
     panel = await flows_open_flow_property_panel(page)
     timeout_field = (
-        panel.locator("platform-field").filter(has_text=re.compile(r"Таймаут|Timeout", re.I)).first
+        panel.locator("platform-field")
+        .filter(has_text=re.compile(r"Таймаут|Timeout", re.I))
+        .first.locator("input")
     )
-    await timeout_field.evaluate(
-        """
-        (el, value) => {
-            el.value = value;
-            if (typeof el.requestUpdate === 'function') el.requestUpdate();
-            el.dispatchEvent(new CustomEvent('change', {
-                detail: { value },
-                bubbles: true,
-                composed: true,
-            }));
-        }
-        """,
-        120,
-    )
+    await timeout_field.fill("120")
+    await timeout_field.press("Tab")
+    await expect(timeout_field).to_have_value("120")
     await scenario.step(
         "Откройте лимиты и речь агента",
         page,
         screenshot_name="flow-limits-panel",
         label_en="Open agent limits and speech",
         details=(
-            "В левой колонке редактора откройте «Лимиты и речь». Здесь задаётся максимальное "
-            "время выполнения и профиль STT/TTS/VAD."
+            "На схеме откройте «Лимиты и речь» в левой колонке. Введите 120 в поле "
+            "таймаута и нажмите Tab. Значение указано в секундах и действует на агента."
         ),
         details_en=(
-            "In the editor left column, open Limits and speech. Here you set the maximum "
-            "runtime and STT/TTS/VAD profile."
+            "In the graph editor, select Limits and speech on the left. Enter 120 in "
+            "the timeout field and press Tab. The value is in seconds and applies to the agent."
         ),
         focus=None,
     )
 
-    speech_title = panel.get_by_text(re.compile(r"Речь|Speech", re.I)).first
-    await expect(speech_title).to_be_visible(timeout=30_000)
-    tts_provider = (
-        panel.locator("platform-field")
-        .filter(has_text=re.compile(r"Провайдер|Provider", re.I))
-        .nth(1)
+    speech_title = panel.get_by_role(
+        "heading", name=re.compile(r"Синтез речи|Text to speech", re.I)
     )
-    if await tts_provider.count() > 0:
-        await tts_provider.scroll_into_view_if_needed()
+    await expect(speech_title).to_be_visible(timeout=30_000)
+    await speech_title.scroll_into_view_if_needed()
     await scenario.step(
         "Проверьте блок настроек речи",
         page,
         screenshot_name="speech-settings-visible",
         label_en="Review the speech settings block",
         details=(
-            "Прокрутите панель до раздела речи. Здесь можно выбрать провайдера синтеза, "
-            "голос и язык — без реального голосового звонка, только настройка профиля."
+            "В разделе «Синтез речи» проверьте провайдера ответа. Если оставить поле пустым, "
+            "агент использует настройки компании. Распознавание речи отвечает за входящее аудио."
         ),
         details_en=(
-            "Scroll the panel to the speech section. Here you choose TTS provider, voice, "
-            "and language — profile setup only, without a real voice call."
+            "Check the provider in Text to speech. Leave it empty to use company settings. "
+            "Speech recognition controls the incoming audio."
         ),
         focus=speech_title,
     )
 
+    await panel.locator('[data-action="close-settings"] button').click()
+    await expect(panel).to_be_hidden()
     await flows_create_branch(page, branch_id, GREEN_GARDEN_BRANCH)
     await flows_select_branch_tab(page, re.escape(GREEN_GARDEN_BRANCH))
     branch_tab = page.get_by_role(
@@ -492,12 +481,12 @@ async def test_flows_voice_and_limits(
         screenshot_name="branch-tab-created",
         label_en="Create a branch for separate settings",
         details=(
-            "Добавьте ветку «Летние скидки» и переключитесь на неё. Для разных сценариев "
-            "можно задавать свои лимиты и профиль речи поверх настроек всего агента."
+            "Закройте панель крестиком. Добавьте ветку «Летние скидки» и переключитесь на неё. "
+            "Для ветки можно выбрать другой профиль речи."
         ),
         details_en=(
-            "Add the Summer sale branch and switch to it. Different scenarios can have "
-            "their own limits and speech profile on top of agent-wide settings."
+            "Close the panel. Add the Summer sale branch and switch to it. "
+            "You can set a different speech profile for this branch."
         ),
         focus=branch_tab,
     )
@@ -505,22 +494,21 @@ async def test_flows_voice_and_limits(
     branch_panel = await flows_open_flow_property_panel(page)
     branch_speech = branch_panel.get_by_text(re.compile(r"Речь ветки|Branch speech", re.I)).first
     await expect(branch_speech).to_be_visible(timeout=30_000)
+    await branch_speech.scroll_into_view_if_needed()
     await scenario.step(
-        "Переопределите речь в ветке",
+        "Проверьте настройки голоса для ветки",
         page,
         screenshot_name="branch-speech-override",
-        label_en="Override speech in the branch",
+        label_en="Check the branch voice settings",
         details=(
-            "**Демонстрация результата.** В ветке «Летние скидки» виден отдельный блок речи "
-            "ветки — значит, голос и лимиты можно настраивать точечно.\n\n"
-            "**Итог.** Теперь вы знаете, где задать таймаут агента и как переопределить "
-            "профиль речи на уровне ветки."
+            "Снова откройте «Лимиты и речь» и прокрутите до раздела «Речь ветки». "
+            "Чтобы использовать голос агента, оставьте «Как у агента». Для отдельного "
+            "голоса выберите провайдера в разделе ветки. Публикуйте изменения после проверки."
         ),
         details_en=(
-            "**Result demonstration.** In the Summer sale branch you see a separate branch "
-            "speech block — voice and limits can be tuned per branch.\n\n"
-            "**Summary.** You now know where to set the agent timeout and how to override "
-            "the speech profile at branch level."
+            "Reopen Limits and speech and scroll to Branch speech. Keep Use agent settings "
+            "to inherit the agent’s voice. To use a different voice, choose a provider in the "
+            "branch section. Review your changes before publishing."
         ),
         focus=None,
     )
@@ -586,22 +574,31 @@ async def test_flows_chat_settings_for_customers(
     )
 
     page = ui_page_system
-    await flows_open_editor(page, flows_ui, flow_id)
-    await flows_e2e_set_show_skill_loads(flows_ui.origin, auth_token_system, flow_id, enabled=True)
+    await flows_open_interface_editor_workspace(page, flows_ui, flow_id)
+    await flows_interface_canvas_block(page, "conversation").click()
+    toggle = page.locator(
+        'flows-interface-properties-panel [data-setting="show_skill_loads"]'
+    ).get_by_role("switch")
+    await expect(toggle).to_be_visible(timeout=10_000)
+    if await toggle.is_checked():
+        await toggle.click()
+        await expect(toggle).not_to_be_checked()
+    await toggle.click()
+    await expect(toggle).to_be_checked()
     await scenario.step(
         "Включите показ активаций Skills",
         page,
         screenshot_name="skill-loads-enabled",
         label_en="Enable Skill activation chips",
         details=(
-            "В настройках агента откройте параметры чата и включите показ активации "
+            "В разделе Interface выберите блок диалога и включите показ активации "
             "Skills. Покупатель увидит чипы загруженных процедур."
         ),
         details_en=(
-            "In agent settings open chat options and enable Skill activation chips. "
+            "In Interface select the conversation block and enable Skill activation chips. "
             "Customers will see chips for loaded procedures."
         ),
-        focus=None,
+        focus=toggle,
     )
 
     await flows_publish_editor(page)
@@ -651,8 +648,11 @@ async def test_flows_chat_settings_for_customers(
         focus=chip,
     )
 
-    await flows_open_editor(page, flows_ui, flow_id)
-    await flows_e2e_set_show_skill_loads(flows_ui.origin, auth_token_system, flow_id, enabled=False)
+    await flows_open_interface_editor_workspace(page, flows_ui, flow_id)
+    await flows_interface_canvas_block(page, "conversation").click()
+    await expect(toggle).to_be_checked()
+    await toggle.click()
+    await expect(toggle).not_to_be_checked()
     await flows_publish_editor(page)
     await scenario.step(
         "Выключите показ чипов и опубликуйте снова",

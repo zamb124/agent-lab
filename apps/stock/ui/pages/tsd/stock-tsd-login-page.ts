@@ -7,10 +7,12 @@
  * уже с настоящей сессией сотрудника.
  */
 
+import { manualScanStyles } from '../../styles/scanner.styles.js';
 import { html, css } from 'lit';
 import type { TemplateResult } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
+import { renderManualScan } from './scan/manual-scan.js';
 import { TsdScanInput } from './scan/scan-input.js';
 import { tsdScanFeedback } from './scan/scan-feedback.js';
 import { tsdCameraScanSupported } from './scan/scan-camera.js';
@@ -31,6 +33,7 @@ export class StockTsdLoginPage extends PlatformPage {
 
     static override styles = [
         PlatformPage.styles,
+        manualScanStyles,
         css`
             :host { display: block; height: 100%; }
             .wrap {
@@ -66,35 +69,8 @@ export class StockTsdLoginPage extends PlatformPage {
                 color: var(--text-secondary);
                 max-width: 480px;
             }
-            .manual {
-                display: flex;
-                gap: var(--space-3);
-                width: min(100%, 480px);
-            }
-            .manual-input {
-                flex: 1;
-                min-height: var(--tsd-touch-min);
-                padding: 0 var(--space-4);
-                font-size: var(--tsd-text-body);
-                border: 1px solid var(--border-default);
-                border-radius: var(--radius-xl);
-                background: var(--bg-surface);
-                color: var(--text-primary);
-                text-align: center;
-            }
-            .manual-btn {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                width: var(--tsd-touch-min);
-                min-height: var(--tsd-touch-min);
-                border: none;
-                border-radius: var(--radius-xl);
-                background: var(--accent);
-                color: var(--text-inverse);
-                cursor: pointer;
-            }
-            .manual-btn:disabled { opacity: var(--opacity-disabled); }
+            .manual { width: min(100%, 480px); }
+            .manual-input { text-align: center; }
             .error {
                 display: flex;
                 align-items: center;
@@ -152,29 +128,12 @@ export class StockTsdLoginPage extends PlatformPage {
                 <p class="sub">${this.t('login.hint')}</p>
                 ${this._busy
                     ? html`<platform-spinner size="l"></platform-spinner>`
-                    : html`
-                        <div class="manual">
-                            <input
-                                class="manual-input"
-                                type="text"
-                                data-canon="search-as-you-type"
-                                autocomplete="off"
-                                placeholder=${this.t('login.badge_placeholder')}
-                                @keydown=${(e: KeyboardEvent) => {
-                                    if (e.key === 'Enter') {
-                                        const input = e.target as HTMLInputElement;
-                                        void this._submit(input.value.trim());
-                                        input.value = '';
-                                    }
-                                }}
-                            >
-                            ${this._cameraSupported ? html`
-                                <button class="manual-btn" @click=${() => { this._cameraOpen = true; this.requestUpdate(); }}>
-                                    <platform-icon name="image" size="22"></platform-icon>
-                                </button>
-                            ` : ''}
-                        </div>
-                    `}
+                    : renderManualScan({
+                        label: this.t('login.badge_placeholder'),
+                        onSubmit: (code) => void this._submit(code),
+                        cameraLabel: this.t('home.camera_open'),
+                        onCamera: this._cameraSupported ? () => { this._cameraOpen = true; this.requestUpdate(); } : undefined,
+                    })}
                 ${this._error !== '' ? html`
                     <div class="error"><platform-icon name="close" size="20"></platform-icon>${this._error}</div>
                 ` : ''}

@@ -1,3 +1,4 @@
+import { evaluationLayout } from '../../styles/flows-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { panelShellStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
@@ -56,20 +57,12 @@ export class FlowsEvaluationComparePanel extends PlatformElement {
     declare selectedCompareRunId: string;
     declare compareResult: Record<string, unknown> | null;
     declare busy: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         panelShellStyles,
         css`
-            :host {
-                display: flex;
-                flex: 1;
-                width: 100%;
-                min-width: 0;
-                min-height: 0;
-                color: var(--text-primary);
-            }
+            :host { ${evaluationLayout} }
 
             .title {
                 display: inline-flex;

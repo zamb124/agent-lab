@@ -14,6 +14,7 @@ import { PlatformElement } from '../platform-element/index.js';
 import { ICON_EVENTS } from '../events/reducers/icon.js';
 import type { IconState } from '../events/reducers/icon.js';
 import type { SelectController } from '../events/select-controller.js';
+import { platformFileImageVariantUrl } from '../utils/platform-files-url.js';
 import { resolveFileIconBasename } from '../utils/file-icons.js';
 
 export class PlatformIcon extends PlatformElement {
@@ -28,7 +29,8 @@ export class PlatformIcon extends PlatformElement {
                 height: var(--icon-size, 20px);
                 color: inherit;
             }
-            svg { width: 100%; height: 100%; }
+            svg, img { width: 100%; height: 100%; }
+            img { display: block; object-fit: contain; }
             /* Monochrome only when not brand/logo. [colored] keeps asset presentation fills. */
             :host(:not([colored]):not([file-icon])) svg { fill: currentColor; }
             :host(:not([colored]):not([file-icon])) svg path { fill: currentColor; }
@@ -41,6 +43,7 @@ export class PlatformIcon extends PlatformElement {
 
     static override properties: PropertyDeclarations = {
         name: { type: String },
+        imageUrl: { type: String, attribute: 'image-url' },
         size: { type: Number },
         filled: { type: Boolean, reflect: true },
         colored: { type: Boolean, reflect: true },
@@ -48,6 +51,7 @@ export class PlatformIcon extends PlatformElement {
     };
 
     declare name: string;
+    declare imageUrl: string;
     declare size: number;
     declare filled: boolean;
     declare colored: boolean;
@@ -58,6 +62,7 @@ export class PlatformIcon extends PlatformElement {
     constructor() {
         super();
         this.name = '';
+        this.imageUrl = '';
         this.size = 20;
         this.filled = false;
         this.colored = false;
@@ -72,10 +77,6 @@ export class PlatformIcon extends PlatformElement {
         if (changed.has('name') || changed.has('fileIcon')) {
             this._scheduleLoad();
         }
-    }
-
-    override firstUpdated(): void {
-        this._scheduleLoad();
     }
 
     _scheduleLoad(): void {
@@ -122,6 +123,10 @@ export class PlatformIcon extends PlatformElement {
     }
 
     override render(): TemplateResult {
+        if (this.imageUrl) {
+            if (this.name || this.fileIcon) throw new Error('platform-icon: expected one source');
+            return html`<img src=${platformFileImageVariantUrl(this.imageUrl, 'sm!sq')} alt="" loading="lazy" />`;
+        }
         const svg = this._resolveSvg();
         return html`${unsafeHTML(svg)}`;
     }

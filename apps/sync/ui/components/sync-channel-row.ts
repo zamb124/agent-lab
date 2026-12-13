@@ -221,7 +221,7 @@ export class SyncChannelRow extends PlatformElement {
             padding: 0 6px;
             border-radius: 999px;
             background: var(--accent);
-            color: var(--text-inverse);
+            color: var(--text-on-accent);
             font-size: var(--text-xs);
             display: inline-flex;
             align-items: center;

@@ -152,6 +152,7 @@ export const UI_ICON_MAP = Object.freeze({
     'circular-connection': 'circular-connection', network: 'database-network',
     sparkle: 'sparkle', star: 'star', link: 'circular-connection', filter: 'filter', search: 'search',
     list: 'list', 'access-request': 'access-request', mcp: 'mcp', server: 'server',
+    'mcp-browser': 'mcp-browser', 'mcp-search': 'mcp-search',
     key: 'key',
     layers: 'layers',
     baseline: 'baseline',
@@ -290,5 +291,8 @@ export function resolveUiIconFile(name: string): string {
 
 export function normalizeSvg(svg: unknown): string {
     const source = typeof svg === 'string' ? svg : '';
-    return source.replace(/\s+width="[^"]*"/g, '').replace(/\s+height="[^"]*"/g, '');
+    // Only the viewport belongs to the host. Rectangles, masks and patterns need their own dimensions.
+    return source.replace(/<svg\b[^>]*>/i, (root) =>
+        root.replace(/\s+(?:width|height)\s*=\s*(?:"[^"]*"|'[^']*')/gi, ''),
+    );
 }

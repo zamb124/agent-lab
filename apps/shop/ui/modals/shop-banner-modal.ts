@@ -6,6 +6,8 @@
  * ссылка; необязательное окно показа по времени суток.
  */
 
+import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import type { PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
@@ -108,7 +110,7 @@ export class ShopBannerModal extends PlatformModal {
             .photo-box img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
             .fields { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
             .grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
-            .sec-title { font-size: var(--text-xs); font-weight: var(--font-semibold); color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.04em; }
+            .sec-title { ${sectionCaption} }
             .hint { font-size: var(--text-xs); color: var(--text-tertiary); line-height: 1.5; }
             .hint.warn { color: var(--warning); }
             .load-err { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-xs); color: var(--error); }
@@ -322,7 +324,11 @@ export class ShopBannerModal extends PlatformModal {
                             ? html`<platform-icon name="image" size="24"></platform-icon><span>${this.t('feed.banner_photo')}</span>`
                             : html`<img src=${this._imagePreview} alt="">`}
                     </button>
-                    <input id="banner-input" type="file" accept="image/*" style="display:none" @change=${(e: Event) => this._uploadImage(e)}>
+                    ${renderFileInput({
+                        id: 'banner-input',
+                        accept: 'image/*',
+                        onChange: this._uploadImage,
+                    })}
                     <div class="fields">
                         <platform-field type="string" mode="edit" pill-density="compact" label=${this.t('feed.field_title')} .value=${this._title}
                             @change=${(e: CustomEvent<{ value?: unknown }>) => { this._title = _str(e); }}></platform-field>

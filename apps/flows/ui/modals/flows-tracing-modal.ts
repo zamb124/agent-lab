@@ -5,6 +5,7 @@
  * по переданным props.
  */
 
+import { isPlainObject } from '../_helpers/flows-resolvers.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
@@ -35,7 +36,6 @@ export class FlowsTracingModal extends PlatformModal {
     declare traceId: string;
     declare _pollAttempt: number;
     declare _pollExhausted: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
@@ -56,7 +56,7 @@ export class FlowsTracingModal extends PlatformModal {
     private _bySession: OpController;
     private _byTask: OpController;
     private _byTrace: OpController;
-    private _pollTimer: any;
+    private _pollTimer: ReturnType<typeof setTimeout> | null;
 
     constructor() {
         super();
@@ -104,11 +104,11 @@ export class FlowsTracingModal extends PlatformModal {
         }
     }
 
-    _spansFromData(data: any) {
+    _spansFromData(data: unknown) {
         if (Array.isArray(data)) {
             return data;
         }
-        if (data !== null && typeof data === 'object' && Array.isArray(data.spans)) {
+        if (isPlainObject(data) && Array.isArray(data.spans)) {
             return data.spans;
         }
         return [];
@@ -118,7 +118,7 @@ export class FlowsTracingModal extends PlatformModal {
         const traceId = typeof this.traceId === 'string' ? this.traceId : '';
         const taskId = typeof this.taskId === 'string' ? this.taskId : '';
         const sessionId = typeof this.sessionId === 'string' ? this.sessionId : '';
-        let candidates: any[] = [];
+        let candidates: unknown[] = [];
         if (traceId.length > 0) {
             candidates = [this._byTrace.lastResult];
         } else if (taskId.length > 0 && sessionId.length > 0) {
@@ -230,7 +230,7 @@ export class FlowsTracingModal extends PlatformModal {
         this._scheduleNextPoll();
     }
 
-    _waitingForTrace(spans: any, busy: any) {
+    _waitingForTrace(spans: readonly unknown[], busy: boolean) {
         if (spans.length > 0 || !this._hasLoadTarget()) {
             return false;
         }

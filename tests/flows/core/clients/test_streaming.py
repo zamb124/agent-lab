@@ -35,7 +35,7 @@ from apps.flows.src.a2a import A2ATaskProjectionService
 from apps.flows.src.models.a2a_projection import A2ATaskProjection
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.streaming import Emitter, EventSubscriber, InMemoryEmitter, StreamEvent
-from apps.flows.src.streaming.subscriber import is_final_event
+from apps.flows.src.streaming.subscriber import event_platform_sequence, is_final_event, parse_event
 from core.a2a import TERMINAL_A2A_TASK_STATES, mapping_from_struct, struct_from_mapping
 from core.clients.redis_client import RedisClient
 from core.types import JsonObject
@@ -60,6 +60,20 @@ def _status_event(
     if metadata:
         event.metadata.CopyFrom(struct_from_mapping(metadata))
     return event
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        '{"taskId":"t","status":{"state":"TASK_STATE_COMPLETED"}}',
+        '{"taskId":"t","artifact":{"artifactId":"a"}}',
+        '{"statusUpdate":{"taskId":"t"},"artifactUpdate":{"taskId":"t"}}',
+        '{"task":{"id":"t"}}',
+    ],
+)
+def test_redis_requires_one_stream_update(payload: str) -> None:
+    with pytest.raises(ValueError):
+        parse_event(payload)
 
 
 class TestIsFinalEvent:
@@ -131,7 +145,7 @@ class TestIsFinalEvent:
         assert TASK_STATE_SUBMITTED not in TERMINAL_A2A_TASK_STATES
 
     def test_agent_handoff_input_required_is_final(self):
-        """Handoff pause: collect останавливается на input-required + handoff metadata."""
+        """Ход завершается при передаче управления дочернему агенту."""
         event = _status_event(
             state=TASK_STATE_INPUT_REQUIRED,
             metadata={
@@ -155,8 +169,8 @@ class TestIsFinalEvent:
         )
         assert is_final_event(event) is True
 
-    def test_operator_task_input_required_final_even_when_legacy_continue_flag(self):
-        """Legacy platform_handoff_continue на operator_task всё равно final (resubscribe)."""
+    def test_operator_task_takes_priority_over_handoff_continue(self):
+        """Пауза оператора завершает текущий ход даже при platform_handoff_continue."""
         event = _status_event(
             state=TASK_STATE_INPUT_REQUIRED,
             metadata={
@@ -195,9 +209,7 @@ class TestInMemoryEmitterArtifacts:
         )
 
         artifact_events = [
-            event
-            for event in emitter.events
-            if isinstance(event, TaskArtifactUpdateEvent)
+            event for event in emitter.events if isinstance(event, TaskArtifactUpdateEvent)
         ]
         assert artifact_events[0].artifact.artifact_id == artifact_events[1].artifact.artifact_id
         assert artifact_events[2].artifact.artifact_id != artifact_events[1].artifact.artifact_id
@@ -217,6 +229,55 @@ class TestStreamingWithToolCalls:
         """Создает Redis клиент для тестов."""
         settings = get_settings()
         return RedisClient(settings.database.redis_url)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("publish_final", [True, False])
+    async def test_recover_gap_and_deduplicate_redis(
+        self, redis_client: RedisClient, publish_final: bool
+    ) -> None:
+        company_id = "streaming-test-company"
+        task_id = uuid.uuid4().hex
+        await redis_client.connect()
+        try:
+            _ = await A2ATaskProjection.ensure_task(
+                company_id=company_id,
+                session_id=f"flow:{task_id}",
+                flow_id="flow",
+                owner_user_id="owner",
+                task=Task(
+                    id=task_id, context_id=task_id, status=TaskStatus(state=TASK_STATE_SUBMITTED)
+                ),
+            )
+            service = A2ATaskProjectionService(redis_client=redis_client)
+            first = _status_event(state=TASK_STATE_WORKING, task_id=task_id, context_id=task_id)
+            _ = await service.publish(company_id=company_id, event=first)
+            updates = EventSubscriber(redis_client).updates(
+                company_id=company_id,
+                task_id=task_id,
+                after_sequence=0,
+                timeout=1.5,
+            )
+            events = [await anext(updates)]
+            _ = await service.publish(company_id=company_id, event=first)
+            _ = await A2ATaskProjection.append_event(
+                company_id=company_id,
+                event_identity=uuid.uuid4().hex,
+                event=_status_event(state=TASK_STATE_WORKING, task_id=task_id, context_id=task_id),
+            )
+            final = _status_event(state=TASK_STATE_COMPLETED, task_id=task_id, context_id=task_id)
+            if publish_final:
+                _ = await service.publish(company_id=company_id, event=final)
+            else:
+                _ = await A2ATaskProjection.append_event(
+                    company_id=company_id,
+                    event_identity=uuid.uuid4().hex,
+                    event=final,
+                )
+            events.extend([event async for event in updates])
+            assert [event_platform_sequence(event) for event in events] == [1, 2, 3]
+            assert is_final_event(events[-1])
+        finally:
+            await redis_client.close()
 
     @pytest.mark.asyncio
     async def test_subscriber_continues_after_working(
@@ -349,3 +410,38 @@ class TestStreamingWithToolCalls:
             assert collected_events[3].status.state == TASK_STATE_COMPLETED
         finally:
             await redis_client.close()
+
+
+@pytest.mark.asyncio
+async def test_canceled_task_rejects_late_worker_updates(di, unique_id: str) -> None:
+    from apps.flows.src.state.cancellation import FlowCancelled
+
+    company_id = f"cancel-{unique_id}"
+    task_id = f"task-{unique_id}"
+    context_id = f"context-{unique_id}"
+    await A2ATaskProjection.ensure_task(
+        company_id=company_id,
+        session_id=f"flow:{context_id}",
+        flow_id="flow",
+        owner_user_id="owner",
+        task=Task(
+            id=task_id, context_id=context_id, status=TaskStatus(state=TASK_STATE_SUBMITTED)
+        ),
+    )
+    service = A2ATaskProjectionService(redis_client=di.redis_client)
+    canceled = _status_event(
+        state=TASK_STATE_CANCELED, task_id=task_id, context_id=context_id
+    )
+    await service.publish(company_id=company_id, event=canceled)
+    await service.publish(company_id=company_id, event=canceled)
+    for state in (TASK_STATE_WORKING, TASK_STATE_INPUT_REQUIRED, TASK_STATE_FAILED, TASK_STATE_COMPLETED):
+        with pytest.raises(FlowCancelled):
+            await service.publish(
+                company_id=company_id,
+                event=_status_event(state=state, task_id=task_id, context_id=context_id),
+            )
+    task, sequence = await A2ATaskProjection.require_any_task_with_sequence(
+        company_id=company_id, task_id=task_id
+    )
+    assert task.status.state == TASK_STATE_CANCELED
+    assert sequence == 1

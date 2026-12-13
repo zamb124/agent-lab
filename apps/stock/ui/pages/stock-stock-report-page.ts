@@ -4,6 +4,7 @@
  * с субсуммами qty/reserved/available, опционально пустые ячейки.
  */
 
+import { modeToggle } from '../styles/stock-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
@@ -48,7 +49,7 @@ export class StockStockReportPage extends PlatformPage {
         PlatformPage.styles,
         stockPageStyles,
         css`
-            .toggle { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-secondary); cursor: pointer; }
+            .toggle { ${modeToggle} }
             tr.group { cursor: pointer; background: var(--bg-secondary); font-weight: var(--font-medium); }
             tr.group td { padding: var(--space-3); }
             tr.subtotal td { color: var(--text-secondary); font-style: italic; border-top: 1px dashed var(--glass-border-subtle); }

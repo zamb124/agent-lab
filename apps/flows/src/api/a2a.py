@@ -1,12 +1,13 @@
 """
 HTTP и JSON-RPC эндпоинты A2A Protocol 1.0 для flows (protobuf / a2a-sdk 1.x).
 
-Hard cut: только PascalCase методы из core.a2a.methods; 0.3 names → MethodNotFound.
+Методы JSON-RPC определены в core.a2a.methods.
 """
 
 import hashlib
 import json
 from collections.abc import AsyncGenerator, Mapping
+from contextlib import aclosing
 from pathlib import Path
 from typing import TypeVar, cast
 
@@ -27,15 +28,14 @@ from a2a.types import (
 )
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
-from google.protobuf.json_format import ParseDict
+from google.protobuf.json_format import ParseDict, ParseError
 from google.protobuf.message import DecodeError
 from google.protobuf.message import Message as ProtoMessage
 
 from apps.flows.di import Di
 from apps.flows.src.channels import PermissionDenied
-from apps.flows.src.channels.a2a import A2AChannel
-from apps.flows.src.channels.factory import get_channel
 from apps.flows.src.durable_execution.models import WorkflowProjectionMismatchError
+from apps.flows.src.flow_ui.errors import FlowUIShareDenied
 from apps.flows.src.models import FlowConfig
 from apps.flows.src.models.bundle_registry import FlowBundleRegistry
 from apps.flows.src.services.embed_target_resolver import EmbedTarget, resolve_embed_target
@@ -60,6 +60,7 @@ from core.a2a import (
     rpc_result_to_json_dict,
 )
 from core.a2a.codec import stream_response_from_event, stream_response_to_json_dict
+from core.auth.errors import PermissionDeniedA2AError
 from core.authz.models import AuthzObject
 from core.context import get_context, require_active_company, require_context
 from core.identity.embed_guest_turns import (
@@ -69,7 +70,6 @@ from core.identity.embed_guest_turns import (
 )
 from core.logging import get_logger
 from core.middleware.auth.company_resolver import build_service_base_url
-from core.models.context_models import Context
 from core.models.identity_models import User
 from core.types import (
     JsonObject,
@@ -100,34 +100,6 @@ def _actor_user_id() -> str:
 
 def _actor_company_id() -> str:
     return require_active_company().company_id
-
-
-def _a2a_channel(
-    di: Di,
-    flow_id: str,
-    *,
-    context: Context | None,
-    flow_config: FlowConfig,
-) -> A2AChannel:
-    return get_channel(
-        "a2a",
-        flow_id,
-        context=context,
-        flow_config=flow_config,
-        variables_service=di.variables_service,
-        authz_service=di.authz_service,
-        workflow_runtime=di.workflow_runtime,
-        redis_client=di.redis_client,
-        handoff_orchestrator_service=di.handoff_orchestrator_service,
-        flow_factory=di.flow_factory,
-        tool_registry=di.tool_registry,
-        projection_service=di.a2a_task_projection_service,
-        channel_registry=di.channel_registry,
-        mail_service=di.mail_service,
-        flow_ui_share_service=di.flow_ui_share_service,
-        hitl_conversation_service=di.hitl_conversation_service,
-        files_service=di.files_service,
-    )
 
 
 async def _require_view_flow(di: Di, flow_id: str) -> None:
@@ -241,7 +213,7 @@ def _parse_proto_params(params_dict: JsonObject, proto_cls: type[_TProto]) -> _T
     message = proto_cls()
     try:
         _ = ParseDict(dict(params_dict), message)
-    except (DecodeError, TypeError, ValueError) as exc:
+    except (DecodeError, ParseError, TypeError, ValueError) as exc:
         raise ValueError(f"Invalid params for {proto_cls.__name__}: {exc}") from exc
     return message
 
@@ -576,17 +548,28 @@ def _validate_embed_session_request(
     return None
 
 
-def _sse_error_response(rpc_id: JsonRpcId | None, code: int, message: str) -> StreamingResponse:
-    """JSON-RPC ошибка в виде SSE, чтобы клиент мог её распарсить."""
-    error_payload = json.dumps(
-        {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": code, "message": message}},
-        ensure_ascii=False,
-    )
+def _sse_frame(envelope: JsonObject) -> str:
+    return f"data: {json.dumps(envelope, ensure_ascii=False)}\n\n"
 
-    async def _gen():
-        yield f"data: {error_payload}\n\n"
 
-    return StreamingResponse(_gen(), media_type="text/event-stream", headers=_SSE_HEADERS)
+def _rpc_error(exc: Exception, method: str) -> JsonObject:
+    if isinstance(exc, PermissionDenied):
+        return exc.error.to_json_rpc_error()
+    if isinstance(exc, FlowUIShareDenied):
+        return PermissionDeniedA2AError(message=str(exc)).to_json_rpc_error()
+    if isinstance(exc, A2AApplicationError):
+        return {**exc.to_json_rpc_error()}
+    if isinstance(exc, WorkflowProjectionMismatchError):
+        logger.error("workflow_projection_mismatch", session_id=exc.session_id,
+                     expected_hash=exc.expected_hash, computed_hash=exc.computed_hash)
+        return {"code": -32051, "message": str(exc), "data": {
+            "error_code": "projection_hash_mismatch", "session_id": exc.session_id,
+            "expected_hash": exc.expected_hash, "computed_hash": exc.computed_hash,
+        }}
+    if isinstance(exc, ValueError):
+        return {"code": -32602, "message": str(exc)}
+    logger.exception("flows.a2a.method_failed", method=method, error=str(exc))
+    return {"code": -32000, "message": "Internal error"}
 
 
 async def _get_flow_config(
@@ -666,7 +649,7 @@ async def get_agent_card_well_known(
         raise WsCommandError("not_found", f"Flow '{flow_id}' not found", error_code="not_found")
 
     context = get_context()
-    channel = _a2a_channel(di, flow_id, context=context, flow_config=config)
+    channel = di.flow_ingress_service.channel(flow_id, context=context, flow_config=config)
     base_url = _get_base_url(request)
     try:
         return await channel.get_agent_card(base_url)
@@ -693,7 +676,7 @@ async def get_agent_card(
         raise WsCommandError("not_found", f"Flow '{flow_id}' not found", error_code="not_found")
 
     context = get_context()
-    channel = _a2a_channel(di, flow_id, context=context, flow_config=config)
+    channel = di.flow_ingress_service.channel(flow_id, context=context, flow_config=config)
     base_url = _get_base_url(request)
     try:
         return await channel.get_agent_card(base_url)
@@ -701,41 +684,17 @@ async def get_agent_card(
         raise_not_found(e)
 
 
-async def _handle_streaming(
-    handler: A2AChannel,
-    params: SendMessageRequest,
+async def _stream_frames(
+    events: AsyncGenerator[Message | Task | TaskStatusUpdateEvent | TaskArtifactUpdateEvent, None],
     rpc_id: JsonRpcId,
-    context: JsonObject | None = None,
+    method: str,
 ) -> AsyncGenerator[str, None]:
     try:
-        async for event in handler.on_message_stream(params, context=context):
-            response = {
-                "jsonrpc": "2.0",
-                "id": rpc_id,
-                "result": _stream_response_result(event),
-            }
-            yield f"data: {json.dumps(response, ensure_ascii=False, default=str)}\n\n"
-    except PermissionDenied as e:
-        error_response = {
-            "jsonrpc": "2.0",
-            "id": rpc_id,
-            "error": e.error.to_json_rpc_error(),
-        }
-        yield f"data: {json.dumps(error_response, ensure_ascii=False, default=str)}\n\n"
-
-
-async def _handle_subscribe_streaming(
-    handler: A2AChannel,
-    params: SubscribeToTaskRequest,
-    rpc_id: JsonRpcId,
-) -> AsyncGenerator[str, None]:
-    async for event in handler.on_subscribe_to_task(params):
-        response = {
-            "jsonrpc": "2.0",
-            "id": rpc_id,
-            "result": _stream_response_result(event),
-        }
-        yield f"data: {json.dumps(response, ensure_ascii=False, default=str)}\n\n"
+        async with aclosing(events):
+            async for event in events:
+                yield _sse_frame({"jsonrpc": "2.0", "id": rpc_id, "result": _stream_response_result(event)})
+    except Exception as exc:
+        yield _sse_frame({"jsonrpc": "2.0", "id": rpc_id, "error": _rpc_error(exc, method)})
 
 
 async def _json_rpc_handler_internal(
@@ -903,7 +862,7 @@ async def _json_rpc_handler_internal(
     # Получаем Context из middleware (установлен при авторизации)
     context = get_context()
 
-    handler = _a2a_channel(di, flow_id, context=context, flow_config=config)
+    handler = di.flow_ingress_service.channel(flow_id, context=context, flow_config=config)
 
     # Группы пользователя для проверки прав доступа
     # 1. Из metadata (для тестов и внутренних вызовов)
@@ -933,27 +892,15 @@ async def _json_rpc_handler_internal(
         params_dict["metadata"] = metadata
 
     try:
-        if method == SEND_MESSAGE:
+        if method in (SEND_MESSAGE, SEND_STREAMING_MESSAGE):
             params = _parse_proto_params(params_dict, SendMessageRequest)
             if not params.HasField("message"):
-                return {
-                    "jsonrpc": "2.0",
-                    "id": rpc_id,
-                    "error": {"code": -32602, "message": "Invalid params: message is required"},
-                }
-            result = await handler.on_message_send(params, context=channel_context)
-            return {"jsonrpc": "2.0", "id": rpc_id, "result": rpc_result_to_json_dict(result)}
-
-        if method == SEND_STREAMING_MESSAGE:
-            params = _parse_proto_params(params_dict, SendMessageRequest)
-            if not params.HasField("message"):
-                return {
-                    "jsonrpc": "2.0",
-                    "id": rpc_id,
-                    "error": {"code": -32602, "message": "Invalid params: message is required"},
-                }
+                raise ValueError("Invalid params: message is required")
+            if method == SEND_MESSAGE:
+                result = await handler.on_message_send(params, context=channel_context)
+                return {"jsonrpc": "2.0", "id": rpc_id, "result": rpc_result_to_json_dict(result)}
             return StreamingResponse(
-                _handle_streaming(handler, params, rpc_id, channel_context),
+                _stream_frames(handler.on_message_stream(params, context=channel_context), rpc_id, method),
                 media_type="text/event-stream",
                 headers=_SSE_HEADERS,
             )
@@ -988,7 +935,7 @@ async def _json_rpc_handler_internal(
         if method == SUBSCRIBE_TO_TASK:
             params = _parse_proto_params(params_dict, SubscribeToTaskRequest)
             return StreamingResponse(
-                _handle_subscribe_streaming(handler, params, rpc_id),
+                _stream_frames(handler.on_subscribe_to_task(params), rpc_id, method),
                 media_type="text/event-stream",
                 headers=_SSE_HEADERS,
             )
@@ -1016,7 +963,6 @@ async def _json_rpc_handler_internal(
             return {"jsonrpc": "2.0", "id": rpc_id, "result": rpc_result_to_json_dict(result)}
 
         if method == GET_EXTENDED_AGENT_CARD:
-            # extended_agent_card=false на AgentCard — без silent fallback на regular card.
             return {
                 "jsonrpc": "2.0",
                 "id": rpc_id,
@@ -1029,55 +975,13 @@ async def _json_rpc_handler_internal(
             "error": {"code": -32601, "message": f"Method not found: {method}"},
         }
 
-    except ValueError as e:
-        logger.warning("flows.a2a.invalid_params", method=method, error=str(e))
-        err = {"code": -32602, "message": str(e)}
+    except Exception as exc:
+        envelope: JsonObject = {"jsonrpc": "2.0", "id": rpc_id, "error": _rpc_error(exc, method)}
         if method in _STREAM_METHODS:
-            return _sse_error_response(rpc_id, -32602, str(e))
-        return {"jsonrpc": "2.0", "id": rpc_id, "error": err}
-    except A2AApplicationError as e:
-        logger.warning("flows.a2a.application_error", method=method, error=str(e))
-        err = e.to_json_rpc_error()
-        if method in _STREAM_METHODS:
-            return _sse_error_response(rpc_id, int(e.code), e.message)
-        return {"jsonrpc": "2.0", "id": rpc_id, "error": err}
-    except PermissionDenied as e:
-        logger.warning("flows.a2a.permission_denied", method=method, error=str(e))
-        err = e.error.to_json_rpc_error()
-        if method in _STREAM_METHODS:
-            err_code = err.get("code", -32000)
-            if isinstance(err_code, bool) or not isinstance(err_code, int):
-                err_code = -32000
-            err_message = err.get("message", str(e))
-            if not isinstance(err_message, str):
-                err_message = str(e)
-            return _sse_error_response(rpc_id, err_code, err_message)
-        return {"jsonrpc": "2.0", "id": rpc_id, "error": err}
-    except WorkflowProjectionMismatchError as e:
-        logger.error(
-            "workflow_projection_mismatch",
-            session_id=e.session_id,
-            expected_hash=e.expected_hash,
-            computed_hash=e.computed_hash,
-        )
-        projection_error = {
-            "code": -32051,
-            "message": str(e),
-            "data": {
-                "error_code": "projection_hash_mismatch",
-                "session_id": e.session_id,
-                "expected_hash": e.expected_hash,
-                "computed_hash": e.computed_hash,
-            },
-        }
-        if method in _STREAM_METHODS:
-            return _sse_error_response(rpc_id, -32051, str(e))
-        return {"jsonrpc": "2.0", "id": rpc_id, "error": projection_error}
-    except Exception as e:
-        logger.exception("flows.a2a.method_failed", method=method, error=str(e))
-        if method in _STREAM_METHODS:
-            return _sse_error_response(rpc_id, -32000, str(e))
-        return {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32000, "message": str(e)}}
+            async def error_frame() -> AsyncGenerator[str, None]:
+                yield _sse_frame(envelope)
+            return StreamingResponse(error_frame(), media_type="text/event-stream", headers=_SSE_HEADERS)
+        return envelope
 
 
 @router.post("/{flow_id}")

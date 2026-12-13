@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from oxyde.exceptions import IntegrityError
 
 from apps.realtime.models.platform_event_log import PlatformEventLog
-from core.clients.service_client import ServiceClient, ServiceClientError
+from apps.realtime.services.command_dispatcher import CommandDispatcher
 from core.config.models import RealtimeConfig
 from core.events.contract import (
     PLATFORM_EVENTS_STREAM,
@@ -33,10 +33,11 @@ _TERMINAL_FAILED_DETAIL = "deadline_exceeded"
 
 
 class RealtimeBusService:
-    def __init__(self, realtime: RealtimeConfig) -> None:
+    def __init__(self, realtime: RealtimeConfig, command_dispatcher: CommandDispatcher) -> None:
         if realtime.command_deadline_seconds <= 0:
             raise ValueError("realtime.command_deadline_seconds must be greater than 0.")
         self.command_deadline_seconds: int = realtime.command_deadline_seconds
+        self.command_dispatcher: CommandDispatcher = command_dispatcher
 
     async def ingest(self, event: PlatformEvent) -> PlatformEvent:
         _ = assert_platform_event_type(event.type)
@@ -54,15 +55,44 @@ class RealtimeBusService:
                 seconds=self.command_deadline_seconds
             )
 
+        terminal_causation = await self._command_terminal_causation(event)
+        if terminal_causation is not None:
+            first_terminal = await PlatformEventLog.first_terminal_of(terminal_causation)
+            if first_terminal is not None:
+                logger.warning(
+                    "realtime.terminal.duplicate",
+                    event_id=event.event_id,
+                    event_type=event.type,
+                    causation_id=terminal_causation,
+                    first_terminal_id=first_terminal.event_id,
+                    first_terminal_type=first_terminal.type,
+                )
+                return first_terminal.platform_event()
+
         inserted = await self.insert_if_absent(
             event,
             processing_state=processing_state,
             owner_service=owner_service,
             deadline_at=deadline_at,
+            terminal_of_event_id=terminal_causation,
         )
         if not inserted:
             stored = await self._event(event.event_id)
             if stored is None:
+                if terminal_causation is not None:
+                    # Гонка терминалов: уникальный индекс terminal_of_event_id отклонил
+                    # insert — первый терминал записан конкурентом, дубль не публикуем.
+                    first_terminal = await PlatformEventLog.first_terminal_of(terminal_causation)
+                    if first_terminal is not None:
+                        logger.warning(
+                            "realtime.terminal.duplicate",
+                            event_id=event.event_id,
+                            event_type=event.type,
+                            causation_id=terminal_causation,
+                            first_terminal_id=first_terminal.event_id,
+                            first_terminal_type=first_terminal.type,
+                        )
+                        return first_terminal.platform_event()
                 raise RuntimeError(f"platform_event_log race: missing {event.event_id}")
             return stored
 
@@ -76,8 +106,34 @@ class RealtimeBusService:
         )
 
         if is_command_event_type(event.type):
-            await self._dispatch_command(event)
+            # Ack не ждёт исполнения: outbox-диспетчер исполняет фоном,
+            # исход приходит терминалом. Порядок исполнения команд не
+            # гарантирован — сериализация леджерных эффектов в lanes.
+            self.command_dispatcher.dispatch_new(event)
+        elif terminal_causation is not None:
+            await PlatformEventLog.mark_command_terminal_reached(terminal_causation)
         return event
+
+    async def _command_terminal_causation(self, event: PlatformEvent) -> str | None:
+        """causation_id, если событие — верифицированный терминал команды.
+
+        Верификация — base-match со строкой команды: тип события
+        `<base>_succeeded`/`_failed`, строка causation существует и её тип —
+        `<base>_requested`. Доменные push с суффиксом (`sync/call/recording_failed`)
+        верификацию не проходят и в первый-терминал/state machine не попадают.
+        """
+        if not _is_terminal_type(event.type):
+            return None
+        causation_id = event.meta.causation_id
+        if not causation_id:
+            return None
+        command_row = await PlatformEventLog.get(causation_id)
+        if command_row is None:
+            return None
+        base = event.type.rsplit("_", 1)[0]
+        if command_row.type != f"{base}_requested":
+            return None
+        return causation_id
 
     async def get_event(self, event_id: str) -> PlatformEvent:
         stored = await self._event(event_id)
@@ -86,17 +142,17 @@ class RealtimeBusService:
         return stored
 
     async def get_terminal_for_causation(self, causation_id: str) -> PlatformEvent:
-        stored = await self._terminal(causation_id)
-        if stored is None:
+        row = await PlatformEventLog.first_terminal_of(causation_id)
+        if row is None:
             raise KeyError(causation_id)
-        return stored
+        return row.platform_event()
 
     async def sweep_expired_commands(self) -> int:
         now = datetime.now(timezone.utc)
         expired = await self._expired_commands(now=now, limit=100)
         swept = 0
         for command in expired:
-            if await self._has_terminal(command.event_id):
+            if await PlatformEventLog.first_terminal_of(command.event_id) is not None:
                 await self._set_processing_state(
                     command.event_id, BusProcessingState.PUBLISHED
                 )
@@ -116,6 +172,7 @@ class RealtimeBusService:
         processing_state: BusProcessingState,
         owner_service: str | None,
         deadline_at: datetime | None,
+        terminal_of_event_id: str | None = None,
     ) -> bool:
         delivery: JsonObject | None = None
         if event.delivery is not None:
@@ -134,6 +191,7 @@ class RealtimeBusService:
             processing_state=processing_state.value,
             owner_service=owner_service,
             causation_id=event.meta.causation_id,
+            terminal_of_event_id=terminal_of_event_id,
             deadline_at=deadline_at,
             created_at=now,
             updated_at=now,
@@ -151,12 +209,7 @@ class RealtimeBusService:
         return row.platform_event()
 
     async def _set_processing_state(self, event_id: str, processing_state: BusProcessingState) -> None:
-        row = await PlatformEventLog.get(event_id)
-        if row is None:
-            raise ValueError(f"platform_event_log row {event_id} not found")
-        row.processing_state = processing_state.value
-        row.updated_at = utcnow()
-        _ = await row.save()
+        await PlatformEventLog.set_processing_state(event_id, processing_state)
 
     async def _expired_commands(self, *, now: datetime, limit: int) -> list[PlatformEvent]:
         if limit < 1:
@@ -172,32 +225,6 @@ class RealtimeBusService:
         if row is None:
             return None
         return row.platform_event()
-
-    async def _dispatch_command(self, event: PlatformEvent) -> None:
-        owner = owner_service_for_event_type(event.type)
-        await self._set_processing_state(event.event_id, BusProcessingState.DISPATCHED)
-        client = ServiceClient()
-        path = f"/{owner}/api/internal/realtime/command"
-        try:
-            _ = await client.post(
-                owner,
-                path,
-                json=event.model_dump(mode="json"),
-                timeout=float(self.command_deadline_seconds),
-            )
-        except ServiceClientError as exc:
-            if exc.status_code is not None and 400 <= exc.status_code < 500:
-                failed = _owner_failed_event(event, exc)
-                _ = await self.ingest(failed)
-                await self._set_processing_state(event.event_id, BusProcessingState.FAILED)
-                return
-            logger.error(
-                "realtime.command.dispatch_failed",
-                event_id=event.event_id,
-                owner=owner,
-                status_code=exc.status_code,
-            )
-            raise
 
     async def _publish_to_centrifugo(self, event: PlatformEvent) -> None:
         if event.delivery is None or is_command_event_type(event.type):
@@ -269,6 +296,10 @@ async def _xadd_platform_event(event: PlatformEvent) -> None:
     )
 
 
+def _is_terminal_type(event_type: str) -> bool:
+    return event_type.endswith("_succeeded") or event_type.endswith("_failed")
+
+
 def _deadline_failed_event(command: PlatformEvent) -> PlatformEvent:
     failed_type = command.type[: -len("_requested")] + "_failed"
     actor_user_id = command.meta.actor_user_id
@@ -280,31 +311,6 @@ def _deadline_failed_event(command: PlatformEvent) -> PlatformEvent:
         payload={
             "error_code": _TERMINAL_FAILED_DETAIL,
             "error_detail": "Command deadline exceeded before owner produced a terminal event",
-        },
-        meta=PlatformEventMeta(
-            source="system",
-            actor_user_id=actor_user_id,
-            causation_id=command.event_id,
-            correlation_id=command.meta.correlation_id,
-            trace_id=command.meta.trace_id,
-            request_id=command.meta.request_id,
-        ),
-        delivery=EventDelivery(user_ids=[actor_user_id]),
-    )
-
-
-def _owner_failed_event(command: PlatformEvent, error: ServiceClientError) -> PlatformEvent:
-    failed_type = command.type[: -len("_requested")] + "_failed"
-    actor_user_id = command.meta.actor_user_id
-    if actor_user_id is None or not actor_user_id:
-        raise ValueError(f"command {command.event_id} missing meta.actor_user_id")
-    detail = error.response_text if error.response_text else str(error)
-    return PlatformEvent(
-        type=failed_type,
-        company_id=command.company_id,
-        payload={
-            "error_code": "owner_rejected",
-            "error_detail": detail,
         },
         meta=PlatformEventMeta(
             source="system",

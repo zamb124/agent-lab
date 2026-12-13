@@ -5,12 +5,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import ClassVar, Self
 
-from a2a.types import Task
 from oxyde import Field as DbField
 from oxyde import Index, atomic
 
 from apps.flows.src.models.a2a_projection.contracts import (
-    A2A_TASK_SNAPSHOT_KIND,
     ARTIFACT_UPDATE_KIND,
     STATUS_UPDATE_KIND,
     A2APendingEvent,
@@ -19,7 +17,6 @@ from apps.flows.src.models.a2a_projection.contracts import (
 from core.a2a import (
     artifact_update_from_json_dict,
     status_update_from_json_dict,
-    task_from_json_dict,
 )
 from core.a2a.task_projection import TaskProjectionEvent
 from core.models.platform_model import PlatformModel
@@ -83,19 +80,6 @@ class A2ATaskEvent(PlatformModel):
     async def list_for_task_by_sequence_asc(cls, task_id: str) -> list[Self]:
         """События задачи, ORDER BY sequence ASC. Предела нет."""
         return await cls.objects.filter(task_id=task_id).order_by("sequence").all()
-
-    @classmethod
-    async def any_submitted_task(cls, *, company_id: str, task_id: str) -> Task | None:
-        """Снимок sequence 0: Task без артефактов. События статуса и артефактов начинаются с sequence 1, поэтому поток со снимка и хвоста с 1 не дублирует части. Порядка нет. Нет строки — None."""
-        row = await A2ATaskEvent.objects.filter(
-            company_id=company_id,
-            task_id=task_id,
-            sequence=0,
-            event_kind=A2A_TASK_SNAPSHOT_KIND,
-        ).first()
-        if row is None:
-            return None
-        return task_from_json_dict(require_json_object(row.event_json, "A2ATaskEvent.task"))
 
     @classmethod
     async def mark_published_by_event_identity(

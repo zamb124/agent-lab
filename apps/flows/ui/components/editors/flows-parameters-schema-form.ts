@@ -36,7 +36,6 @@ export class FlowsParametersSchemaForm extends PlatformElement {
     declare schema: Record<string, unknown> | null;
     declare values: Record<string, unknown> | null;
     declare readonly: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -81,7 +80,7 @@ export class FlowsParametersSchemaForm extends PlatformElement {
         });
     }
 
-    _value(key: string, def: any) {
+    _value(key: string, def: unknown) {
         const v = this.values && typeof this.values === 'object' ? this.values[key] : undefined;
         if (v !== undefined) return v;
         return def;
@@ -93,11 +92,11 @@ export class FlowsParametersSchemaForm extends PlatformElement {
         this.emit('change', { values: next });
     }
 
-    _renderField(it: any) {
+    _renderField(it: ReturnType<FlowsParametersSchemaForm['_entries']>[number]) {
         const value = this._value(it.key, it.defaultValue);
         if (it.enumValues) {
-            const enumStrings = it.enumValues.map((opt: any) => String(opt));
-            const optObjects = enumStrings.map((s: any) => ({ value: s, label: s }));
+            const enumStrings = it.enumValues.map((opt) => String(opt));
+            const optObjects = enumStrings.map((s) => ({ value: s, label: s }));
             const strVal = value === undefined || value === null ? '' : String(value);
             return html`<platform-field
                 type="enum"

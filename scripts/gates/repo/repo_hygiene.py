@@ -34,7 +34,6 @@ ALLOWED_ROOT_FILES: frozenset[str] = frozenset(
         "Dockerfile.gpu",
         "LICENSE",
         "Makefile",
-        "linnex.io.fig",
         "README.md",
         "THIRD_PARTY_NOTICES.md",
         "conf.json",

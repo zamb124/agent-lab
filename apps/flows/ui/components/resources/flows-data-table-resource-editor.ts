@@ -33,7 +33,6 @@ export class FlowsDataTableResourceEditor extends PlatformElement {
     declare compactHeader: boolean;
     declare _draftName: string;
     declare _formError: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -203,11 +202,11 @@ export class FlowsDataTableResourceEditor extends PlatformElement {
     }
 
     _fileId() {
-        const fileId = (this._cfg() as any).file_id;
+        const fileId = this._cfg().file_id;
         return typeof fileId === 'string' ? fileId : '';
     }
 
-    _emitConfig(patch: any) {
+    _emitConfig(patch: Record<string, unknown>) {
         const base = isPlainObject(this._cfg()) ? this._cfg() : {};
         this.emit('change', { resourceId: this.resourceId, patch: { config: { ...base, ...patch } } });
     }
@@ -238,7 +237,7 @@ export class FlowsDataTableResourceEditor extends PlatformElement {
             this._formError = this.t('data_table_resource_editor.flow_id_required');
             return;
         }
-        const stem = (this._draftName.trim() as any);
+        const stem = this._draftName.trim();
         if (stem.length === 0) {
             this._formError = this.t('data_table_resource_editor.name_required');
             return;
@@ -296,7 +295,7 @@ export class FlowsDataTableResourceEditor extends PlatformElement {
         return { tables: tables.length, rows };
     }
 
-    _tableColumns(table: any) {
+    _tableColumns(table: Record<string, unknown>) {
         return Array.isArray(table.columns) ? table.columns : [];
     }
 
@@ -357,7 +356,7 @@ export class FlowsDataTableResourceEditor extends PlatformElement {
                             </div>
                             ${columns.length > 0 ? html`
                                 <div class="cols">
-                                    ${columns.map((column: any) => html`
+                                    ${columns.map((column) => html`
                                         <span
                                             class="col-chip"
                                             title=${typeof column.column_type === 'string' ? column.column_type : ''}

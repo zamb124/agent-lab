@@ -1,4 +1,4 @@
-/** Per-agent персистентность выбора модели: независимость агентов, каталог-eviction, legacy-миграция. */
+/** Per-agent персистентность выбора модели: независимость агентов, каталог-eviction, проверка записей. */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -53,10 +53,17 @@ describe('llm-selection per-agent', () => {
         expect(storedLlmSelection('lara')).to.equal(null);
     });
 
-    it('legacy глобальная форма {provider, model} забывается безошибочно', () => {
+    it('пустая карта удаляется, если ни одна запись не содержит выбор модели', () => {
         storage.localStorage.setItem(KEY, JSON.stringify(GPT));
         expect(storedLlmSelection('lara')).to.equal(null);
         expect(storage.localStorage.getItem(KEY)).to.equal(null);
+    });
+
+    it('некорректные записи не стирают выбор для других агентов', () => {
+        storage.localStorage.setItem(KEY, JSON.stringify({ broken: null, model: GPT, provider: CLAUDE }));
+        expect(storedLlmSelection('broken')).to.equal(null);
+        expect(storedLlmSelection('model')).to.deep.equal(GPT);
+        expect(storedLlmSelection('provider')).to.deep.equal(CLAUDE);
     });
 
     it('последняя запись карты снимает ключ целиком', () => {

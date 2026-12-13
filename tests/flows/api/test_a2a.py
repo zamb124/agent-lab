@@ -324,7 +324,7 @@ class TestA2ATasksGet:
         """GetTask возвращает валидный Task."""
         mock_llm_with_queue(["Initial response"])
         context_id = str(uuid.uuid4())
-        await client.post(
+        created = await client.post(
             f"/flows/api/v1/{flow_id}",
             headers=A2A_HEADERS,
             json={
@@ -337,7 +337,7 @@ class TestA2ATasksGet:
         resp = await client.post(
             f"/flows/api/v1/{flow_id}",
             headers=A2A_HEADERS,
-            json={"jsonrpc": "2.0", "id": "2", "method": "GetTask", "params": {"id": context_id}},
+            json={"jsonrpc": "2.0", "id": "2", "method": "GetTask", "params": {"id": created.json()["result"]["id"]}},
         )
         data = resp.json()
         _validate_jsonrpc_response(data)
@@ -352,7 +352,7 @@ class TestA2ATasksGet:
         mock_llm_with_queue(["Response 1", "Response 2", "Response 3"])
         context_id = str(uuid.uuid4())
         for i in range(3):
-            await client.post(
+            created = await client.post(
                 f"/flows/api/v1/{flow_id}",
                 headers=A2A_HEADERS,
                 json={
@@ -369,13 +369,12 @@ class TestA2ATasksGet:
                 "jsonrpc": "2.0",
                 "id": "get",
                 "method": "GetTask",
-                "params": {"id": context_id, "historyLength": 2},
+                "params": {"id": created.json()["result"]["id"], "historyLength": 2},
             },
         )
         data = resp.json()
         task = data["result"]
-        if task and task.get("history"):
-            assert len(task["history"]) <= 2
+        assert len(task["history"]) == 2
 
     @pytest.mark.asyncio
     async def test_tasks_get_not_found(self, client, flow_id):
@@ -432,7 +431,7 @@ class TestA2ATasksCancel:
                 "jsonrpc": "2.0",
                 "id": "2",
                 "method": "CancelTask",
-                "params": {"id": context_id},
+                "params": {"id": create_data["result"]["id"]},
             },
         )
         data = resp.json()
@@ -652,7 +651,7 @@ class TestA2AInterrupt:
             [{"type": "tool_call", "tool": "ask_user", "args": {"question": "Age?"}}]
         )
         context_id = str(uuid.uuid4())
-        await client.post(
+        created = await client.post(
             f"/flows/api/v1/{flow_id}",
             headers=A2A_HEADERS,
             json={
@@ -665,7 +664,7 @@ class TestA2AInterrupt:
         resp = await client.post(
             f"/flows/api/v1/{flow_id}",
             headers=A2A_HEADERS,
-            json={"jsonrpc": "2.0", "id": "2", "method": "GetTask", "params": {"id": context_id}},
+            json={"jsonrpc": "2.0", "id": "2", "method": "GetTask", "params": {"id": created.json()["result"]["id"]}},
         )
         data = resp.json()
         task = data["result"]
@@ -1247,6 +1246,17 @@ class TestA2AConversation:
             assert task["contextId"] == context_id
             task_ids.append(task["id"])
         assert len(set(task_ids)) == 3, "Each Submit creates a new task_id"
+        for method in ("GetTask", "CancelTask", "SubscribeToTask"):
+            unknown = await client.post(
+                f"/flows/api/v1/{flow_id}", headers=A2A_HEADERS,
+                json={"jsonrpc": "2.0", "id": "unknown", "method": method, "params": {"id": context_id}},
+            )
+            if method == "SubscribeToTask":
+                frame = next(line[5:] for line in unknown.text.splitlines() if line.startswith("data:"))
+                assert json.loads(frame)["error"]["code"] == -32001
+            else:
+                assert unknown.json()["error"]["code"] == -32001
+
 
         list_resp = await client.post(
             f"/flows/api/v1/{flow_id}",
@@ -1271,14 +1281,14 @@ class TestA2AConversation:
                 "jsonrpc": "2.0",
                 "id": "get",
                 "method": "GetTask",
-                "params": {"id": context_id},
+                "params": {"id": task_ids[-1]},
             },
         )
         get_data = get_resp.json()
         _validate_jsonrpc_response(get_data)
         latest = get_data["result"]
         assert latest["contextId"] == context_id
-        assert latest["id"] in task_ids
+        assert latest["id"] == task_ids[-1]
         history = latest.get("history") or []
         user_texts = [
             part.get("text")
@@ -1287,9 +1297,16 @@ class TestA2AConversation:
             for part in message.get("parts") or []
             if "text" in part
         ]
-        assert "Message 0" in user_texts
-        assert "Message 1" in user_texts
-        assert "Message 2" in user_texts
+        assert latest["id"] == task_ids[-1]
+        assert user_texts == ["Message 2"]
+        assert [item["id"] for item in listed] == task_ids
+        assert [
+            part["text"]
+            for item in listed
+            for message in item["history"]
+            if message["role"] == "ROLE_USER"
+            for part in message["parts"]
+        ] == ["Message 0", "Message 1", "Message 2"]
 
 
 class TestA2AJSONRPCErrors:

@@ -38,8 +38,7 @@ def company_id_from_auth_token(auth_token: str) -> str:
     return token_data.company_id
 
 
-async def ensure_company_public_flows(company_id: str, di: FlowsDi) -> None:
-    """Материализует flow ``lara`` в компании токена. Компания ``system`` не используется."""
+async def public_flow_context(company_id: str) -> Context:
     if not company_id.strip():
         raise AssertionError("company_id обязателен")
     if company_id == "system":
@@ -59,18 +58,21 @@ async def ensure_company_public_flows(company_id: str, di: FlowsDi) -> None:
             f"owner {owner.user_id} не состоит в company {company_id}"
         )
 
-    token = set_context(
-        Context(
-            user=owner,
-            host="test",
-            session_id=f"ensure_public_flows_{company_id}",
-            channel="test",
-            language=Language.RU,
-            active_company=company,
-            user_companies=[company],
-            trace_id=f"test:ensure_public_flows:{company_id}",
-        )
+    return Context(
+        user=owner,
+        host="test",
+        session_id=f"ensure_public_flows_{company_id}",
+        channel="test",
+        language=Language.RU,
+        active_company=company,
+        user_companies=[company],
+        trace_id=f"test:ensure_public_flows:{company_id}",
     )
+
+
+async def ensure_company_public_flows(company_id: str, di: FlowsDi) -> None:
+    """Материализует каталог Lara в компании токена."""
+    token = set_context(await public_flow_context(company_id))
     try:
         existing_lara = await FlowConfig.current_for_flow("lara")
         if existing_lara is not None:

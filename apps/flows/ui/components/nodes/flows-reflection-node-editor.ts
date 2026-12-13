@@ -1,8 +1,9 @@
+import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-button.js';
-import '@platform/lib/components/platform-picker-card.js';
+import { pickerGridStyles } from '@platform/lib/components/platform-picker-card.js';
 import './flows-base-node-editor.js';
 import '../editors/flows-llm-config-editor.js';
 import { isPlainObject } from '../../_helpers/flows-resolvers.js';
@@ -52,11 +53,11 @@ export class FlowsReflectionNodeEditor extends PlatformElement {
     declare previewExecutionState: Record<string, unknown> | null;
     declare dataflowNode: Record<string, unknown> | null;
     declare embedded: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         panelShellStyles,
+        pickerGridStyles,
         css`
             :host { display: block; height: 100%; min-height: 0; container-type: inline-size; }
             .stack { display: flex; flex-direction: column; gap: var(--space-5); }
@@ -135,14 +136,6 @@ export class FlowsReflectionNodeEditor extends PlatformElement {
                 font-size: var(--text-xs);
                 color: var(--text-secondary);
             }
-            .presets {
-                display: grid;
-                grid-template-columns: repeat(3, minmax(0, 1fr));
-                gap: var(--space-2);
-            }
-            @container (max-width: 560px) {
-                .presets { grid-template-columns: minmax(0, 1fr); }
-            }
             .grid {
                 display: grid;
                 grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -189,13 +182,7 @@ export class FlowsReflectionNodeEditor extends PlatformElement {
                 justify-content: space-between;
                 gap: var(--space-2);
             }
-            .criterion-index {
-                font-size: var(--text-xs);
-                font-weight: var(--font-semibold);
-                color: var(--text-tertiary);
-                text-transform: uppercase;
-                letter-spacing: 0.04em;
-            }
+            .criterion-index { ${sectionCaption} }
         `,
     ];
 
@@ -712,7 +699,7 @@ export class FlowsReflectionNodeEditor extends PlatformElement {
         return html`
             <section class="block">
                 <h4 class="block-title">${this.t('reflection_node_editor.section_presets')}</h4>
-                <div class="presets">
+                <div class="picker-grid">
                     ${cards.map((card) => html`
                         <platform-picker-card
                             .title=${this.t(card.titleKey)}
@@ -833,7 +820,7 @@ export class FlowsReflectionNodeEditor extends PlatformElement {
                             <p class="block-hint">${this.t('reflection_node_editor.min_confidence_hint')}</p>
                         </div>
                         <div class="field-stack full">
-                            <p class="block-title" style="margin:0">${this.t('reflection_node_editor.block_on_severities')}</p>
+                            <p class="block-title">${this.t('reflection_node_editor.block_on_severities')}</p>
                             <p class="block-hint">${this.t('reflection_node_editor.block_on_severities_hint')}</p>
                             <div class="severity-toggles">
                                 ${CRITIC_SEVERITIES.map((severity) => {

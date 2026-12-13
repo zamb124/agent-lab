@@ -1,3 +1,4 @@
+import { mockApiFetch } from '../helpers/fake-fetch.js';
 /**
  * Заметка: кнопка форматирования в Markdown на общей непрозрачности,
  * прогресс, пустой текст и отсутствие заметки.
@@ -134,14 +135,7 @@ describe('note markdown format opacity', function () {
         setDefaultI18nNamespace('crm');
         seedCrm();
         await ensureTokensLoaded();
-        const realFetch = window.fetch.bind(window);
-        window.fetch = async () => new Response(JSON.stringify({ items: [], total: 0 }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-        });
-        restoreFetch = () => {
-            window.fetch = realFetch;
-        };
+        restoreFetch = mockApiFetch(async () => Response.json({ items: [], total: 0 }));
         await setViewport({ width: 1200, height: 860 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

@@ -119,11 +119,10 @@ async def test_a2a_task_pages_keep_owner_context_and_state(unique_id: str) -> No
         for row in rows:
             _ = await A2ATaskProjection.objects.create(instance=row)
 
-        owner_page = await A2ATaskProjection.tasks_and_total_by_updated_at_desc(
+        owner_page = await A2ATaskProjection.tasks_for_owner_and_total_by_updated_at_desc(
             company_id=company_id,
             owner_user_id=owner_id,
             flow_id=flow_id,
-            context_id=None,
             task_state=None,
             limit=1,
             offset=0,
@@ -133,11 +132,10 @@ async def test_a2a_task_pages_keep_owner_context_and_state(unique_id: str) -> No
         assert owner_page.offset == 0
         assert [row.task_id for row in owner_page.items] == [other_context_id_task]
         assert task_from_row(owner_page.items[0]).id == other_context_id_task
-        second = await A2ATaskProjection.tasks_and_total_by_updated_at_desc(
+        second = await A2ATaskProjection.tasks_for_owner_and_total_by_updated_at_desc(
             company_id=company_id,
             owner_user_id=owner_id,
             flow_id=flow_id,
-            context_id=None,
             task_state=None,
             limit=1,
             offset=1,
@@ -145,7 +143,7 @@ async def test_a2a_task_pages_keep_owner_context_and_state(unique_id: str) -> No
         assert second.total == 4
         assert [row.task_id for row in second.items] == [newer_id]
 
-        working = await A2ATaskProjection.tasks_and_total_by_updated_at_desc(
+        working = await A2ATaskProjection.tasks_for_owner_context_and_total_by_created_at_asc(
             company_id=company_id,
             owner_user_id=owner_id,
             flow_id=flow_id,
@@ -155,8 +153,10 @@ async def test_a2a_task_pages_keep_owner_context_and_state(unique_id: str) -> No
             offset=0,
         )
         assert working.total == 2
-        assert [row.task_id for row in working.items] == [newer_id]
-        empty = await A2ATaskProjection.tasks_and_total_by_updated_at_desc(
+        # Хронология ходов ASC по created_at: older создан раньше newer — обратное
+        # updated_at DESC ничего не значит, резюм старого хода не переставляет ленту.
+        assert [row.task_id for row in working.items] == [older_id]
+        empty = await A2ATaskProjection.tasks_for_owner_context_and_total_by_created_at_asc(
             company_id=company_id,
             owner_user_id=owner_id,
             flow_id=flow_id,
@@ -168,7 +168,7 @@ async def test_a2a_task_pages_keep_owner_context_and_state(unique_id: str) -> No
         assert empty.items == []
         assert empty.total == 2
 
-        context_page = await A2ATaskProjection.tasks_for_context_and_total_by_updated_at_desc(
+        context_page = await A2ATaskProjection.tasks_for_context_and_total_by_created_at_asc(
             company_id=company_id,
             flow_id=flow_id,
             context_id=context_id,
@@ -177,8 +177,8 @@ async def test_a2a_task_pages_keep_owner_context_and_state(unique_id: str) -> No
             offset=0,
         )
         assert context_page.total == 4
-        assert [row.task_id for row in context_page.items] == [other_owner_task_id]
-        context_working = await A2ATaskProjection.tasks_for_context_and_total_by_updated_at_desc(
+        assert [row.task_id for row in context_page.items] == [older_id]
+        context_working = await A2ATaskProjection.tasks_for_context_and_total_by_created_at_asc(
             company_id=company_id,
             flow_id=flow_id,
             context_id=context_id,
@@ -188,22 +188,21 @@ async def test_a2a_task_pages_keep_owner_context_and_state(unique_id: str) -> No
         )
         assert context_working.total == 3
         assert [row.task_id for row in context_working.items] == [
-            other_owner_task_id,
-            newer_id,
             older_id,
+            newer_id,
+            other_owner_task_id,
         ]
         with pytest.raises(ValueError, match="limit must be >= 1"):
-            _ = await A2ATaskProjection.tasks_and_total_by_updated_at_desc(
+            _ = await A2ATaskProjection.tasks_for_owner_and_total_by_updated_at_desc(
                 company_id=company_id,
                 owner_user_id=owner_id,
                 flow_id=flow_id,
-                context_id=None,
                 task_state=None,
                 limit=0,
                 offset=0,
             )
         with pytest.raises(ValueError, match="offset must be >= 0"):
-            _ = await A2ATaskProjection.tasks_for_context_and_total_by_updated_at_desc(
+            _ = await A2ATaskProjection.tasks_for_context_and_total_by_created_at_asc(
                 company_id=company_id,
                 flow_id=flow_id,
                 context_id=context_id,

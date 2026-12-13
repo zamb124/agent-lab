@@ -41,6 +41,7 @@ class ClientToolClaimPayload(StrictBaseModel):
 
 class ClientToolClaimResponse(StrictBaseModel):
     granted: bool
+    project_id: str | None = None
     claimed_by: str | None = None
 
 
@@ -55,3 +56,19 @@ class ClientToolReleaseResponse(StrictBaseModel):
 
 class ClientToolRefreshResponse(StrictBaseModel):
     refreshed: bool
+
+
+class ClientToolPendingPayload(StrictBaseModel):
+    """Чтение очереди. Только именованное устройство подтверждает готовность к исполнению."""
+
+    device_name: str | None = Field(default=None, min_length=1)
+
+
+class ClientToolHeartbeatPayload(StrictBaseModel):
+    """Presence-сигнал устройства: Desktop шлёт вместе с poll pending."""
+
+    device_name: str = Field(..., min_length=1)
+
+
+class ClientToolHeartbeatResponse(StrictBaseModel):
+    ok: bool

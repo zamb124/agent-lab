@@ -147,6 +147,7 @@ export class FlowUIStore {
     tasks: ReturnType<typeof createA2ATaskAccumulator>;
     contextId: string | null;
     activeTaskId: string | null;
+    revealTaskId: string | null = null;
     pending: FlowUiRecord | null;
     streaming: boolean;
     error: unknown;
@@ -324,6 +325,7 @@ export class FlowUIStore {
 
     resetContext(contextId: string | null): void {
         this.contextId = contextId;
+        this.revealTaskId = null;
         this.activeTaskId = null;
         this.pending = null;
         this.state = {};

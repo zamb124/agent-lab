@@ -212,6 +212,12 @@ describe('platform-file-picker-modal', () => {
         );
         await elementUpdated(modal);
 
+        const search = qs(shadow(modal), 'platform-field[input-type="search"]');
+        const field = qs(shadow(search), 'platform-field-string');
+        const input = qs<HTMLInputElement>(shadow(field), 'input[type="search"]');
+        expect(input.disabled).to.equal(false);
+        expect(input.getAttribute('aria-label')).to.equal('Search');
+
         const cards = qsa(shadow(modal), 'platform-file-card');
         expect(cards.length).to.equal(1);
         expect(cards[0]!.fileName).to.equal('cover.png');

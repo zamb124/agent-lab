@@ -119,7 +119,7 @@ export const interfaceEditorSlice = createSlice<InterfaceEditorUiSlice, typeof I
             const current = requireHistory(state, type);
             const history = type.endsWith('undone') ? undoHistory(current) : redoHistory(current);
             const document = history.present;
-            const pageId = document.pages.some((page: any) => page.page_id === state.pageId) ? state.pageId : document.start_page_id;
+            const pageId = document.pages.some((page) => page.page_id === state.pageId) ? state.pageId : document.start_page_id;
             return { ...state, history, pageId, selectedBlockId: '' };
         }
         if (type === 'flows/interface_editor/page_selected') {

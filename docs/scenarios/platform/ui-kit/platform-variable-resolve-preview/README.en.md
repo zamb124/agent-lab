@@ -20,7 +20,7 @@ The screenshot captures how the component actually looks — use it to check tha
 ## Run tests locally
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-variable-resolve-preview/contract.spec.js
+npm run test:ui-components -- --files tests/ui/design-system/components/platform-variable-resolve-preview/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-variable-resolve-preview/playwright.spec.py -v
 make ui-doc
 ```

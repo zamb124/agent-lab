@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from playwright.async_api import expect
 
 from tests.ui.design_system_doc import ComponentDocRecorder
 
@@ -24,6 +25,7 @@ async def test_platform_document_binary_viewer_default_gallery(
     await ui_kit_page.load("platform-document-binary-viewer", "default")
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
+    await expect(root.get_by_role("link")).to_have_attribute("download", "Логотип.svg")
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,

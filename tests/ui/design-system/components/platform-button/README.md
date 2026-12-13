@@ -19,12 +19,13 @@
 
 ## Публичный контракт
 
-- Публичные реактивные свойства: `variant`, `disabled`, `loading`, `type`, `density`, `iconOnly`, `block`, `ariaLabel`, `primary`, `accent`, `secondary`, `danger`, `ghost`.
+- Публичные реактивные свойства: `variant`, `disabled`, `loading`, `type`, `density`, `iconOnly`, `block`, `ariaLabel`, `expandedState`, `primary`, `accent`, `secondary`, `danger`, `ghost`.
 - Реализация не отправляет собственных DOM-событий.
 - Значимые элементы шаблона: `button`, `platform-spinner`.
 
 ## Варианты и состояния
 
+- `disclosure` — передайте строку `"true"` или `"false"` в `aria-expanded`, чтобы нативная кнопка сообщала состояние панели. Для обычного действия опустите этот атрибут.
 - `default` — манифест не передаёт свойства; сценарии: `render`.
 
 Контрактные проверки:
@@ -33,7 +34,7 @@
 
 ## Клавиатура и доступность
 
-Собственного `keydown`-обработчика нет. В шаблоне используется нативный `<button>`, поэтому активацию Enter/Space и disabled-состояние обеспечивает браузер. Доступность в шаблоне закреплена через `aria-label`.
+Собственного `keydown`-обработчика нет. В шаблоне используется нативный `<button>`, поэтому активацию Enter/Space и disabled-состояние обеспечивает браузер. Нативная кнопка получает `aria-label` и `aria-expanded`.
 
 ## Мобильные устройства
 
@@ -55,6 +56,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-button/contract.spec.js
+npm run test:ui-components -- --files tests/ui/design-system/components/platform-button/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-button/playwright.spec.py -v
 ```

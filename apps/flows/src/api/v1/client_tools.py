@@ -10,6 +10,7 @@ from fastapi import APIRouter
 from apps.flows.di import Di
 from apps.flows.realtime.client_tool_operations import (
     op_flows_client_tools_claim,
+    op_flows_client_tools_heartbeat,
     op_flows_client_tools_pending,
     op_flows_client_tools_refresh,
     op_flows_client_tools_release,
@@ -17,22 +18,24 @@ from apps.flows.realtime.client_tool_operations import (
 from apps.flows.src.models.client_tool_dispatch import (
     ClientToolClaimPayload,
     ClientToolClaimResponse,
+    ClientToolHeartbeatPayload,
+    ClientToolHeartbeatResponse,
     ClientToolPendingItem,
+    ClientToolPendingPayload,
     ClientToolRefreshResponse,
     ClientToolReleasePayload,
     ClientToolReleaseResponse,
 )
 from core.context import require_context
 from core.pagination import ListResponse
-from core.websocket import EmptyPayload
 
 router = APIRouter(tags=["client-tools"])
 
 
 @router.get("/pending", response_model=ListResponse[ClientToolPendingItem])
-async def list_pending(di: Di) -> ListResponse[ClientToolPendingItem]:
+async def list_pending(di: Di, device_name: str | None = None) -> ListResponse[ClientToolPendingItem]:
     return await op_flows_client_tools_pending(
-        EmptyPayload(),
+        ClientToolPendingPayload(device_name=device_name),
         user=require_context().user,
         di=di,
     )
@@ -59,6 +62,15 @@ async def release_task(payload: ClientToolReleasePayload, di: Di) -> ClientToolR
 @router.post("/refresh", response_model=ClientToolRefreshResponse)
 async def refresh_task(payload: ClientToolReleasePayload, di: Di) -> ClientToolRefreshResponse:
     return await op_flows_client_tools_refresh(
+        payload,
+        user=require_context().user,
+        di=di,
+    )
+
+
+@router.post("/heartbeat", response_model=ClientToolHeartbeatResponse)
+async def heartbeat(payload: ClientToolHeartbeatPayload, di: Di) -> ClientToolHeartbeatResponse:
+    return await op_flows_client_tools_heartbeat(
         payload,
         user=require_context().user,
         di=di,

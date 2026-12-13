@@ -2,13 +2,16 @@
  * FlowCard - карточка flow в sidebar
  * Expandable с отображением веток (branches)
  */
+import type { FlowResponse } from '@platform/lib/events/wire/flows.gen.js';
+import { catalogCoverStyles, renderCatalogCover } from '@platform/lib/components/catalog-cover.js';
+import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-empty-state.js';
 import './branch-item.js';
-import { asString, isPlainObject } from '../_helpers/flows-resolvers.js';
+import { isPlainObject } from '../_helpers/flows-resolvers.js';
 import { resolveFlowCoverGradient } from '../_helpers/flow-cover-gradients.js';
 import { glassStyles } from '@platform/lib/styles/shared/glass.styles.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
@@ -22,19 +25,18 @@ export class FlowCard extends PlatformElement {
         expanded: { type: Boolean, reflect: true },
         collapsed: { type: Boolean, reflect: true },
     }
-    declare flow: Record<string, unknown> | null;
+    declare flow: FlowResponse | null;
     declare active: boolean;
     declare expanded: boolean;
     declare collapsed: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         glassStyles,
+        catalogCoverStyles,
         css`
             :host {
                 display: block;
-                --platform-button-icon-size: var(--flows-card-action-size);
             }
 
             .flow-card {
@@ -61,46 +63,16 @@ export class FlowCard extends PlatformElement {
                 border-color: var(--accent);
             }
 
-            .flow-header {
-                display: flex;
-                align-items: flex-start;
-                gap: var(--space-3);
-                padding: var(--space-3) var(--space-3);
-                padding-right: calc(var(--space-2) + 22px);
-                cursor: pointer;
-                position: relative;
-                transition: padding-right var(--motion-duration-micro) var(--motion-ease-standard);
-                min-width: 0;
-            }
-
-            .flow-card.expanded .flow-header {
-                padding-right: 118px;
-            }
-
-            @media (hover: hover) and (min-width: 768px) {
-                .flow-card:hover .flow-header {
-                    padding-right: 118px;
-                }
-            }
-
-            .flow-avatar {
-                width: 40px;
-                height: 40px;
+            .flow-actions {
                 display: flex;
                 align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-lg);
-                font-weight: var(--font-bold);
-                font-size: var(--text-sm);
-                color: var(--flows-avatar-text);
-                flex-shrink: 0;
-                position: relative;
-                transition: var(--motion-transition-interactive);
+                gap: var(--space-1);
+                padding: var(--space-1);
             }
 
-            .flow-card:hover .flow-avatar {
-                transform: scale(1.05);
-                box-shadow: var(--flows-avatar-hover-shadow);
+            .flow-header {
+                flex: 1;
+                min-width: 0;
             }
 
             .employee-avatar-badge {
@@ -169,53 +141,17 @@ export class FlowCard extends PlatformElement {
                 flex-shrink: 0;
             }
 
-            .flow-actions {
-                display: none;
-                gap: var(--space-1);
-                position: absolute;
-                top: var(--space-2);
-                right: 30px;
-                z-index: 1;
-                align-items: center;
-            }
-
-            .flow-card:hover .flow-actions,
-            .flow-card.expanded .flow-actions {
-                display: flex;
-            }
-
             .expand-icon {
-                width: 20px;
-                height: 20px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                color: var(--text-tertiary);
-                transition: transform var(--motion-duration-micro);
-                position: absolute;
-                right: var(--space-2);
-                top: 50%;
-                transform: translateY(-50%);
+                transition: transform var(--motion-duration-micro) var(--motion-ease-standard);
             }
 
-            .expand-icon.expanded {
-                transform: translateY(-50%) rotate(90deg);
+            .expand-icon.expanded { transform: rotate(90deg); }
+            @media (prefers-reduced-motion: reduce) {
+                .expand-icon { transition: none; }
             }
 
             .flow-details {
                 padding: 0 var(--space-4) var(--space-4);
-                animation: slideDown var(--motion-duration-layout) var(--motion-ease-standard);
-            }
-
-            @keyframes slideDown {
-                from {
-                    opacity: 0;
-                    transform: translateY(-8px);
-                }
-                to {
-                    opacity: 1;
-                    transform: translateY(0);
-                }
             }
 
             .branches-section {
@@ -230,25 +166,12 @@ export class FlowCard extends PlatformElement {
                 margin-bottom: var(--space-2);
             }
 
-            .branches-title {
-                font-size: var(--text-xs);
-                font-weight: var(--font-semibold);
-                text-transform: uppercase;
-                letter-spacing: var(--tracking-wide);
-                color: var(--text-tertiary);
-            }
+            .branches-title { ${sectionCaption} }
 
             .branches-list {
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-2);
-            }
-
-            .branches-empty {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-                padding: var(--space-2);
-                text-align: center;
             }
 
             :host([collapsed]) {
@@ -260,29 +183,11 @@ export class FlowCard extends PlatformElement {
             }
 
             :host([collapsed]) .flow-info,
-            :host([collapsed]) .flow-actions,
-            :host([collapsed]) .expand-icon,
+            :host([collapsed]) .flow-actions > platform-button[icon-only],
             :host([collapsed]) .flow-details {
                 display: none;
             }
 
-            :host([collapsed]) .flow-header {
-                width: 40px;
-                height: 40px;
-                justify-content: center;
-                align-items: center;
-                gap: 0;
-                padding: 0;
-                padding-right: 0;
-                box-sizing: border-box;
-                overflow: visible;
-            }
-
-            :host([collapsed]) .flow-avatar {
-                width: 36px;
-                height: 36px;
-                font-size: var(--text-xs);
-            }
 
             :host([collapsed]) .flow-card {
                 border-radius: var(--radius-lg);
@@ -293,20 +198,6 @@ export class FlowCard extends PlatformElement {
                 overflow: visible;
             }
 
-            :host([collapsed]) .flow-card:hover .flow-header,
-            :host([collapsed]) .flow-card.expanded .flow-header {
-                padding-right: 0;
-            }
-
-            @media (max-width: 767px) {
-                .flow-actions {
-                    display: none;
-                }
-
-                .flow-card.expanded .flow-actions {
-                    display: flex;
-                }
-            }
         `,
     ];
 
@@ -318,42 +209,17 @@ export class FlowCard extends PlatformElement {
         this.collapsed = false;
     }
 
-    _getInitials() {
-        let name;
-        if (this.flow && typeof this.flow.name === 'string' && this.flow.name.length > 0) {
-            name = this.flow.name;
-        } else if (this.flow && typeof this.flow.flow_id === 'string') {
-            name = this.flow.flow_id;
-        } else {
-            name = '';
-        }
-        const words = name.split(/[\s_-]+/);
-        if (words.length >= 2) {
-            const firstWord = words[0];
-            const secondWord = words[1];
-            if (firstWord === undefined || secondWord === undefined) {
-                throw new Error('flow-card: initials words missing');
-            }
-            return (firstWord.charAt(0) + secondWord.charAt(0)).toUpperCase();
-        }
-        return name.substring(0, 2).toUpperCase();
-    }
-
-    _getCoverGradient() {
-        const flowId = asString(this.flow?.flow_id);
-        return resolveFlowCoverGradient(flowId);
-    }
-
     _getBranches() {
-        if (!this.flow?.branches) return [];
-        return Object.entries(this.flow.branches).map(([id, br]: [string, any]) => ({
-            id,
-            name: br.name,
-            description: br.description,
-        }));
+        const branches = this._requireFlow().branches;
+        if (branches === undefined) return [];
+        if (!isPlainObject(branches)) throw new Error('flow-card: branches required');
+        return Object.entries(branches).map(([id, branch]) => {
+            if (!isPlainObject(branch)) throw new Error('flow-card: invalid branch');
+            return { id, name: branch.name, description: branch.description };
+        });
     }
 
-    _requireFlow(): Record<string, unknown> {
+    _requireFlow(): FlowResponse {
         const flow = this.flow;
         if (flow === null) {
             throw new Error('flow-card: flow required');
@@ -361,22 +227,13 @@ export class FlowCard extends PlatformElement {
         return flow;
     }
 
-    _emitAction(action: any, e: Event, branchId: any = null) {
+    _emitAction(action: string, e: Event, branchId: string | null = null) {
         e?.stopPropagation();
         this.emit('flow-action', {
             action,
             flowId: this._requireFlow().flow_id,
             branchId,
         });
-    }
-
-    _handleHeaderClick(e: Event) {
-        const target = e.target;
-        if (!(target instanceof Element)) {
-            throw new Error('flow-card: click target required');
-        }
-        if (target.closest('.flow-actions')) return;
-        this._emitAction('toggle', e);
     }
 
     override render(): TemplateResult | typeof nothing {
@@ -404,69 +261,47 @@ export class FlowCard extends PlatformElement {
 
         return html`
             <div class=${cardClass} data-flow-id=${this.flow.flow_id}>
-                <div class="flow-header" @click=${this._handleHeaderClick}>
-                    <div
-                        class="flow-avatar"
-                        style="background: ${this._getCoverGradient()}"
-                        ?data-employee=${employeeEnabled}
-                    >
-                        ${this._getInitials()}
-                        ${employeeEnabled
-                            ? html`<span class="employee-avatar-badge" title=${employeeBadgeTitle}>
-                                  <platform-icon name="ai" size="10"></platform-icon>
-                              </span>`
-                            : ''}
-                    </div>
-                    <div class="flow-info">
-                        <div class="flow-name">${typeof this.flow.name === 'string' && this.flow.name.length > 0 ? this.flow.name : this.flow.flow_id}</div>
-                        <div class="flow-meta">
-                            <div class="flow-subid">${this.flow.flow_id}</div>
-                            ${this.flow.has_bundle_update
-                                ? html`<span
-                                    class="bundle-update-indicator"
-                                    title=${this.t('flow_card.bundle_update_available')}
-                                ></span>`
-                                : ''}
+                <div class="flow-actions">
+                    <platform-button class="flow-header" variant="ghost" density="compact" block
+                        data-action="open-chat" aria-label=${chatTitle + ' · ' + this.flow.name}
+                        @click=${(e: Event) => this._emitAction('chat', e)}>
+                        ${renderCatalogCover({
+                            name: this.flow.name,
+                            background: resolveFlowCoverGradient(this.flow.flow_id),
+                            imageUrl: this.flow.store_card_image_url ?? null,
+                            density: this.collapsed ? 'dense' : 'compact',
+                            badge: employeeEnabled ? html`
+                                <span class="employee-avatar-badge" title=${employeeBadgeTitle}>
+                                    <platform-icon name="ai" size="10"></platform-icon>
+                                </span>` : nothing,
+                        })}
+                        <div class="flow-info">
+                            <div class="flow-name">${this.flow.name}</div>
+                            <div class="flow-meta">
+                                <div class="flow-subid">${this.flow.flow_id}</div>
+                                ${this.flow.has_bundle_update
+                                    ? html`<span
+                                        class="bundle-update-indicator"
+                                        title=${this.t('flow_card.bundle_update_available')}
+                                    ></span>`
+                                    : ''}
+                            </div>
                         </div>
-                    </div>
-                    <div class="flow-actions">
-                        <platform-button
-                            variant="ghost"
-                            icon-only
-                            density="dense"
-                            aria-label=${chatTitle}
-                            data-action="open-chat"
-                            @click=${(e: Event) => this._emitAction('chat', e)}
-                        >
-                            <platform-icon name="chat" size="14"></platform-icon>
-                        </platform-button>
-                        <platform-button
-                            variant="ghost"
-                            icon-only
-                            density="dense"
-                            aria-label=${editTitle}
-                            data-action="edit-flow"
-                            @click=${(e: Event) => this._emitAction('edit', e)}
-                        >
-                            <platform-icon name="edit" size="14"></platform-icon>
-                        </platform-button>
-                        <platform-button
-                            variant="ghost"
-                            icon-only
-                            density="dense"
-                            aria-label=${deleteTitle}
-                            data-action="delete-flow"
-                            @click=${(e: Event) => this._emitAction('delete', e)}
-                        >
-                            <platform-icon name="trash" size="14"></platform-icon>
-                        </platform-button>
-                    </div>
-                    <div class=${expandClass}>
-                        <platform-icon name="chevron-right" size="14"></platform-icon>
-                    </div>
+                    </platform-button>
+                    <platform-button variant="ghost" density="dense" icon-only data-action="edit-flow"
+                        aria-label=${editTitle + ' · ' + this.flow.name}
+                        @click=${(e: Event) => this._emitAction('edit', e)}>
+                        <platform-icon name="edit" size="16"></platform-icon>
+                    </platform-button>
+                    <platform-button variant="ghost" density="dense" icon-only data-action="toggle-branches"
+                        aria-label=${this.t('flow_card.branches_title') + ' · ' + this.flow.name}
+                        aria-expanded=${String(this.expanded)}
+                        @click=${(e: Event) => this._emitAction('toggle', e)}>
+                        <platform-icon class=${expandClass} name="chevron-right" size="16"></platform-icon>
+                    </platform-button>
                 </div>
 
-                ${this.expanded ? html`
+                ${this.expanded && !this.collapsed ? html`
                     <div class="flow-details">
                         <div class="branches-section glass-subtle">
                             <div class="branches-header">
@@ -493,9 +328,15 @@ export class FlowCard extends PlatformElement {
                                     `)}
                                 </div>
                             ` : html`
-                                <platform-empty-state icon="git-branch" title=${this.t('flow_card.no_branches')}></platform-empty-state>
+                                <platform-empty-state compact icon="git-branch" title=${this.t('flow_card.no_branches')}></platform-empty-state>
                             `}
                         </div>
+                        <platform-button variant="ghost" density="compact" data-action="delete-flow"
+                            aria-label=${deleteTitle + ' · ' + this.flow.name}
+                            @click=${(e: Event) => this._emitAction('delete', e)}>
+                            <platform-icon name="trash" size="14"></platform-icon>
+                            ${deleteTitle}
+                        </platform-button>
                     </div>
                 ` : ''}
             </div>

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
     buildDocumentsCatalogEntryUrl,
     buildFrontendPublicPath,
+    buildServiceEntryUrl,
 } from '@platform/lib/utils/build-service-entry-url.js';
 
 describe('buildFrontendPublicPath', () => {
@@ -14,6 +15,15 @@ describe('buildFrontendPublicPath', () => {
             Object.defineProperty(globalThis, 'window', { value: prev, configurable: true, writable: true });
         }
     };
+
+    it('routes a desktop product through the frontend without a service port', () => {
+        withWindow({ hostname: 'localhost', port: '8001', protocol: 'http:' }, () => {
+            expect(buildServiceEntryUrl('linnex-agent')).toBe('http://localhost:8002/products/linnex-agent');
+        });
+        withWindow({ hostname: 'linnex.io', protocol: 'https:' }, () => {
+            expect(buildServiceEntryUrl('linnex-agent')).toBe('/products/linnex-agent');
+        });
+    });
 
     it('throws when path is invalid', () => {
         withWindow(

@@ -10,39 +10,31 @@
  *
  * Шаг 2: ввод flow_id / name / description (для пресетов) или подтверждение
  *   установки (для bundle). Submit:
- *     - preset → useResource('flows/flows').create(config)
+ *     - preset → useResource('flows/flows').createAndWait(config)
  *     - bundle → useOp('flows/flow_reload_from_bundle').run({
  *         flow_id, bundle_id, name, description })
  *   Затем `this.navigate('flow_editor', { flowId })`.
  */
 
-import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
+import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-modal-search-field.js';
-import '@platform/lib/components/platform-picker-card.js';
-import '@platform/lib/components/fields/platform-field.js';
+import { pickerGridStyles } from '@platform/lib/components/platform-picker-card.js';
+import { renderIdentityFields, type IdentityFields } from '@platform/lib/components/form-identity-fields.js';
 import '@platform/lib/components/platform-empty-state.js';
-import { getBlankCodeNodeConfig } from '../_helpers/code-node-defaults.js';
 import {
     resolveFlowCoverGradient,
     resolveFlowPresetGradient,
 } from '../_helpers/flow-cover-gradients.js';
 import { glassStyles } from '@platform/lib/styles/shared/glass.styles.js';
-import { formStyles } from '@platform/lib/styles/shared/form.styles.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type {CSSResultGroup, PropertyDeclarations} from 'lit';
 
-function eventPayload(event: unknown): Record<string, unknown> | null {
-    if (!isPlainRecord(event) || !isPlainRecord(event.payload)) return null;
-    return event.payload;
-}
-
-const FLOW_ID_PATTERN = /^[a-z][a-z0-9_]*$/;
+import { FLOW_ID_PATTERN } from '../_helpers/flow-identity.js';
 
 interface FlowIdentity {
     flow_id: string;
@@ -56,9 +48,15 @@ interface FlowBundle {
     description: unknown;
 }
 
+function passThroughNode(name: string) {
+    return { node_type: 'code', name, language: 'python', code: 'async def run(args, state):\n    return state\n' };
+}
+
 const FLOW_PRESETS = Object.freeze([
     {
         id: 'react',
+        titleKey: 'flow_create_modal.preset_react_title',
+        descriptionKey: 'flow_create_modal.preset_react_desc',
         icon: 'sparkle',
         defaultIdPrefix: 'react_flow',
         buildConfig: ({ flow_id, name, description }: FlowIdentity) => ({
@@ -68,7 +66,7 @@ const FLOW_PRESETS = Object.freeze([
                 agent: {
                     node_type: 'llm_node',
                     name: 'Agent',
-                    config: { prompt: 'You are a helpful AI agent.', tools: [], llm: {} },
+                    prompt: 'You are a helpful AI agent.',
                 },
             },
             edges: [],
@@ -77,22 +75,16 @@ const FLOW_PRESETS = Object.freeze([
     },
     {
         id: 'graph',
+        titleKey: 'flow_create_modal.preset_graph_title',
+        descriptionKey: 'flow_create_modal.preset_graph_desc',
         icon: 'workflow',
         defaultIdPrefix: 'graph_flow',
         buildConfig: ({ flow_id, name, description }: FlowIdentity) => ({
             flow_id, name, description,
             entry: 'start',
             nodes: {
-                start: {
-                    node_type: 'code',
-                    name: 'Start',
-                    config: { ...getBlankCodeNodeConfig(), code: 'async def run(args, state):\n    return state\n' },
-                },
-                end: {
-                    node_type: 'code',
-                    name: 'End',
-                    config: { ...getBlankCodeNodeConfig(), code: 'async def run(args, state):\n    return state\n' },
-                },
+                start: passThroughNode('Start'),
+                end: passThroughNode('End'),
             },
             edges: [{ from_node: 'start', to_node: 'end' }],
             variables: {}, tags: ['preset:graph'], branches: {}, triggers: {}, resources: {},
@@ -100,6 +92,8 @@ const FLOW_PRESETS = Object.freeze([
     },
     {
         id: 'multi',
+        titleKey: 'flow_create_modal.preset_multi_title',
+        descriptionKey: 'flow_create_modal.preset_multi_desc',
         icon: 'agent',
         defaultIdPrefix: 'multi_flow',
         buildConfig: ({ flow_id, name, description }: FlowIdentity) => ({
@@ -109,7 +103,7 @@ const FLOW_PRESETS = Object.freeze([
                 orchestrator: {
                     node_type: 'llm_node',
                     name: 'Orchestrator',
-                    config: { prompt: 'You orchestrate sub-flows. Add sub-flow nodes in the editor.', tools: [], llm: {} },
+                    prompt: 'You orchestrate sub-flows. Add sub-flow nodes in the editor.',
                 },
             },
             edges: [],
@@ -118,20 +112,15 @@ const FLOW_PRESETS = Object.freeze([
     },
     {
         id: 'code',
+        titleKey: 'flow_create_modal.preset_code_title',
+        descriptionKey: 'flow_create_modal.preset_code_desc',
         icon: 'code',
         defaultIdPrefix: 'code_flow',
         buildConfig: ({ flow_id, name, description }: FlowIdentity) => ({
             flow_id, name, description,
             entry: 'compute',
             nodes: {
-                compute: {
-                    node_type: 'code',
-                    name: 'Compute',
-                    config: {
-                        ...getBlankCodeNodeConfig(),
-                        code: 'async def run(args, state):\n    return state\n',
-                    },
-                },
+                compute: passThroughNode('Compute'),
             },
             edges: [],
             variables: {}, tags: ['preset:code'], branches: {}, triggers: {}, resources: {},
@@ -139,20 +128,15 @@ const FLOW_PRESETS = Object.freeze([
     },
     {
         id: 'external',
+        titleKey: 'flow_create_modal.preset_external_title',
+        descriptionKey: 'flow_create_modal.preset_external_desc',
         icon: 'cloud',
         defaultIdPrefix: 'external_flow',
-        buildConfig: ({ flow_id, name, description }: FlowIdentity) => ({
+        buildConfig: ({ flow_id, name, description }: FlowIdentity, url: string) => ({
             flow_id, name, description,
-            entry: 'start',
+            entry: 'remote',
             nodes: {
-                start: {
-                    node_type: 'code',
-                    name: 'Start',
-                    config: {
-                        ...getBlankCodeNodeConfig(),
-                        code: 'async def run(args, state):\n    return state\n',
-                    },
-                },
+                remote: { node_type: 'remote_flow', name, url },
             },
             edges: [],
             variables: {}, tags: ['preset:external'], branches: {}, triggers: {}, resources: {},
@@ -164,6 +148,10 @@ type FlowPreset = (typeof FLOW_PRESETS)[number];
 type FlowCreateSelection =
     | { kind: 'preset'; preset: FlowPreset }
     | { kind: 'bundle'; bundle: FlowBundle };
+
+function bundleTitle(bundle: FlowBundle): string {
+    return typeof bundle.name === 'string' && bundle.name !== '' ? bundle.name : bundle.bundle_id;
+}
 
 function isFlowBundle(value: unknown): value is FlowBundle {
     return isPlainRecord(value) && typeof value.bundle_id === 'string' && value.bundle_id.length > 0;
@@ -186,32 +174,30 @@ export class FlowsFlowCreateModal extends PlatformFormModal {
     static override properties: PropertyDeclarations = {
         ...PlatformFormModal.properties,
         _step: { state: true },
+        _advanced: { state: true },
+        _submitFailed: { state: true },
         _selection: { state: true },
         _query: { state: true },
-        _flowId: { state: true },
-        _name: { state: true },
-        _description: { state: true },
-    }
+        _identity: { state: true },
+        _endpoint: { state: true },
+    };
     declare _step: number;
+    declare _advanced: boolean;
+    declare _submitFailed: boolean;
     declare _selection: FlowCreateSelection | null;
     declare _query: string;
-    declare _flowId: string;
-    declare _name: string;
-    declare _description: string;
-;
+    declare _identity: IdentityFields;
+    declare _endpoint: string;
 
     static override styles: CSSResultGroup = [
-        ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),
+        PlatformFormModal.styles,
         glassStyles,
-        ...formStyles,
+        pickerGridStyles,
         css`
             :host {
                 --modal-width: min(1280px, calc(100vw - 24px));
                 --modal-content-inset: 0;
             }
-            .modal-title { padding: 0; }
-            .head-row { display: flex; flex-direction: column; gap: 2px; }
-            .subtitle { color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--font-normal); }
             .section-title {
                 font-size: var(--text-base);
                 font-weight: var(--font-semibold);
@@ -219,37 +205,6 @@ export class FlowsFlowCreateModal extends PlatformFormModal {
                 margin: var(--space-2) 0 var(--space-3) 0;
             }
             .section-title:first-child { margin-top: 0; }
-            .grid {
-                display: grid;
-                grid-template-columns: repeat(2, 1fr);
-                gap: var(--space-3);
-                margin-bottom: var(--space-4);
-            }
-            @media (min-width: 720px) {
-                .grid { grid-template-columns: repeat(3, 1fr); }
-            }
-            @media (min-width: 1100px) {
-                .grid { grid-template-columns: repeat(4, 1fr); }
-            }
-            platform-picker-card {
-                min-width: 0;
-            }
-            .picker-card-icon {
-                width: 56px;
-                height: 56px;
-                border-radius: var(--radius-lg);
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                color: var(--flows-avatar-text);
-            }
-            .empty-row {
-                grid-column: 1 / -1;
-                padding: var(--space-3);
-                text-align: center;
-                color: var(--text-tertiary);
-                font-size: var(--text-sm);
-            }
             .form {
                 display: flex;
                 flex-direction: column;
@@ -261,38 +216,24 @@ export class FlowsFlowCreateModal extends PlatformFormModal {
                 border-radius: var(--radius-lg);
                 margin-bottom: var(--space-4);
             }
-            .form .picked-text { display: flex; flex-direction: column; }
+            .form .picked-text { margin-right: auto; display: flex; flex-direction: column; }
             .form .picked-title { font-weight: var(--font-semibold); color: var(--text-primary); }
             .form .picked-sub { font-size: var(--text-xs); color: var(--text-tertiary); }
-            .identity-grid {
-                display: grid;
-                grid-template-columns: minmax(0, 1fr);
-                gap: 0 var(--space-3);
-            }
-            @media (min-width: 720px) {
-                .identity-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-            }
-            .form .change-link {
-                margin-left: auto;
-                background: none; border: none;
-                color: var(--accent);
-                font: inherit; cursor: pointer;
-                padding: 0;
-            }
         `,
     ];
-    private _flows: ResourceController;
-    private _bundlesOp: OpController;
-    private _installOp: OpController;
+    private _flows: ControllerFor<'flows/flows'>;
+    private _bundlesOp: ControllerFor<'flows/flow_store_bundles'>;
+    private _installOp: ControllerFor<'flows/flow_reload_from_bundle'>;
 
     constructor() {
         super();
+        this._advanced = false;
+        this._submitFailed = false;
         this._step = 1;
         this._selection = null;
+        this._endpoint = '';
         this._query = '';
-        this._flowId = '';
-        this._name = '';
-        this._description = '';
+        this._identity = { id: '', name: '', description: '' };
         this._flows = this.useResource('flows/flows');
         this._bundlesOp = this.useOp('flows/flow_store_bundles');
         this._installOp = this.useOp('flows/flow_reload_from_bundle');
@@ -317,8 +258,8 @@ export class FlowsFlowCreateModal extends PlatformFormModal {
     _filteredPresets() {
         if (this._query.length === 0) return FLOW_PRESETS;
         return FLOW_PRESETS.filter((preset) => {
-            const title = this.t(`flow_create_modal.preset_${preset.id}_title`);
-            const desc = this.t(`flow_create_modal.preset_${preset.id}_desc`);
+            const title = this.t(preset.titleKey);
+            const desc = this.t(preset.descriptionKey);
             return this._matchQuery(title) || this._matchQuery(desc) || this._matchQuery(preset.id);
         });
     }
@@ -335,35 +276,39 @@ export class FlowsFlowCreateModal extends PlatformFormModal {
 
     _selectPreset(preset: FlowPreset) {
         this._selection = { kind: 'preset', preset };
-        this._flowId = `${preset.defaultIdPrefix}_${Date.now().toString(36)}`;
-        this._name = this.t(`flow_create_modal.preset_${preset.id}_title`);
-        this._description = this.t(`flow_create_modal.preset_${preset.id}_desc`);
+        this._identity = {
+            id: `${preset.defaultIdPrefix}_${Date.now().toString(36)}`,
+            name: this.t(preset.titleKey),
+            description: '',
+        };
         this._step = 2;
-        this.isDirty = true;
     }
 
     _selectBundle(bundle: FlowBundle) {
         this._selection = { kind: 'bundle', bundle };
-        this._flowId = bundle.bundle_id;
-        this._name = typeof bundle.name === 'string' && bundle.name !== '' ? bundle.name : bundle.bundle_id;
-        this._description = typeof bundle.description === 'string' ? bundle.description : '';
+        this._identity = {
+            id: bundle.bundle_id,
+            name: bundleTitle(bundle),
+            description: typeof bundle.description === 'string' ? bundle.description : '',
+        };
+        this._advanced = !FLOW_ID_PATTERN.test(bundle.bundle_id);
         this._step = 2;
-        this.isDirty = true;
     }
 
     _backToStep1() {
+        this._advanced = false;
+        this._submitFailed = false;
         this._step = 1;
         this._selection = null;
+        this._endpoint = '';
     }
 
     override renderHeader() {
         return html`
-            <div class="head-row">
-                <span>${this.t('flow_create_modal.title')}</span>
-                ${this._step === 1
-                    ? html`<span class="subtitle">${this.t('flow_create_modal.subtitle')}</span>`
-                    : ''}
-            </div>
+            ${this.t('flow_create_modal.title')}
+            ${this._step === 1
+                ? html`<span class="modal-subtitle">${this.t('flow_create_modal.subtitle')}</span>`
+                : nothing}
         `;
     }
 
@@ -393,57 +338,58 @@ export class FlowsFlowCreateModal extends PlatformFormModal {
     _renderCatalog() {
         const presets = this._filteredPresets();
         const bundles = this._filteredBundles();
+        const hasStoreSection = this._bundlesOp.busy || this._bundlesOp.error !== null || bundles.length > 0;
         return html`
             <div class="section-title">${this.t('flow_create_modal.section_scratch')}</div>
-            <div class="grid">
+            <div class="picker-grid">
                 ${presets.length === 0
                     ? html`<platform-empty-state icon="search" title=${this.t('flow_create_modal.empty_search')}></platform-empty-state>`
                     : presets.map((p) => html`
                         <platform-picker-card
                             value=${p.id}
-                            title=${this.t(`flow_create_modal.preset_${p.id}_title`)}
-                            subtitle=${this.t(`flow_create_modal.preset_${p.id}_desc`)}
+                            title=${this.t(p.titleKey)}
+                            subtitle=${this.t(p.descriptionKey)}
+                            icon=${p.icon}
+                            .iconBackground=${resolveFlowPresetGradient(p.id)}
                             @select=${() => this._selectPreset(p)}
                         >
-                            <div slot="icon" class="picker-card-icon" style=${`background:${resolveFlowPresetGradient(p.id)};`}>
-                                <platform-icon name=${p.icon} size="28"></platform-icon>
-                            </div>
                         </platform-picker-card>
                     `)}
             </div>
 
-            <div class="section-title">${this.t('flow_create_modal.section_store')}</div>
-            ${this._renderStore(bundles)}
+            ${hasStoreSection ? html`
+                <div class="section-title">${this.t('flow_create_modal.section_store')}</div>
+                ${this._renderStore(bundles)}
+            ` : nothing}
         `;
     }
 
     _renderStore(bundles: readonly FlowBundle[]) {
         if (this._bundlesOp.busy && bundles.length === 0) {
-            return html`<div style="padding: var(--space-4); text-align: center"><platform-spinner></platform-spinner></div>`;
+            return html`<platform-empty-state compact loading title=${this.t('flow_create_modal.store_loading')}></platform-empty-state>`;
         }
         const storeError = this._bundlesOp.error;
         if (typeof storeError === 'string' && storeError.length > 0 && bundles.length === 0) {
-            return html`<div class="grid"><platform-empty-state
-                icon="warning"
+            return html`<div class="picker-grid"><platform-empty-state compact
+                icon="alert-triangle"
                 title=${this.t('flow_create_modal.store_error')}
-                hint=${storeError}
-            ></platform-empty-state></div>`;
-        }
-        if (bundles.length === 0) {
-            return html`<div class="grid"><platform-empty-state icon="apps" title=${this.t('flow_create_modal.store_empty')}></platform-empty-state></div>`;
+            >
+                <platform-button variant="secondary" @click=${() => this._bundlesOp.run({})}>
+                    ${this.t('flows_sidebar.retry')}
+                </platform-button>
+            </platform-empty-state></div>`;
         }
         return html`
-            <div class="grid">
+            <div class="picker-grid">
                 ${bundles.map((bundle) => html`
                     <platform-picker-card
                         value=${bundle.bundle_id}
-                        title=${typeof bundle.name === 'string' && bundle.name !== '' ? bundle.name : bundle.bundle_id}
+                        title=${bundleTitle(bundle)}
                         subtitle=${typeof bundle.description === 'string' ? bundle.description : bundle.bundle_id}
+                        icon="box"
+                        .iconBackground=${resolveFlowCoverGradient(bundle.bundle_id)}
                         @select=${() => this._selectBundle(bundle)}
                     >
-                        <div slot="icon" class="picker-card-icon" style=${`background:${resolveFlowCoverGradient(bundle.bundle_id)};`}>
-                            <platform-icon name="box" size="28"></platform-icon>
-                        </div>
                     </platform-picker-card>
                 `)}
             </div>
@@ -451,17 +397,13 @@ export class FlowsFlowCreateModal extends PlatformFormModal {
     }
 
     _renderForm() {
-        const validId = FLOW_ID_PATTERN.test(this._flowId);
+        const validId = FLOW_ID_PATTERN.test(this._identity.id);
         const sel = this._selection;
-        const titleKey = sel !== null && sel.kind === 'preset'
-            ? `flow_create_modal.preset_${sel.preset.id}_title`
-            : null;
-        const pickedTitle = titleKey !== null
-            ? this.t(titleKey)
-            : (sel !== null && sel.kind === 'bundle'
-                ? (typeof sel.bundle.name === 'string' && sel.bundle.name !== '' ? sel.bundle.name : sel.bundle.bundle_id)
-                : '');
-        const pickedSub = sel !== null && sel.kind === 'bundle'
+        if (!sel) throw new Error('flows: a template is required before naming an agent');
+        const pickedTitle = sel.kind === 'preset'
+            ? this.t(sel.preset.titleKey)
+            : bundleTitle(sel.bundle);
+        const pickedSub = sel.kind === 'bundle'
             ? this.t('flow_create_modal.picked_bundle')
             : this.t('flow_create_modal.picked_preset');
         return html`
@@ -471,163 +413,104 @@ export class FlowsFlowCreateModal extends PlatformFormModal {
                         <div class="picked-title">${pickedTitle}</div>
                         <div class="picked-sub">${pickedSub}</div>
                     </div>
-                    <platform-button variant="ghost" density="compact" @click=${this._backToStep1}>
+                    <platform-button variant="ghost" density="compact" ?disabled=${this.loading} @click=${this._backToStep1}>
                         <platform-icon name="arrow-left" size="16"></platform-icon>
                         ${this.t('flow_create_modal.action_return')}
                     </platform-button>
                 </div>
-                <div class="identity-grid">
-                    <platform-field
-                        type="string"
-                        mode="edit"
-                        pill-density="compact"
-                        .label=${this.t('flow_create_modal.field_flow_id')}
-                        .value=${this._flowId}
-                        placeholder="my_flow"
-                        .error=${this._flowId && !validId ? this.t('flow_create_modal.err_flow_id_pattern') : ''}
-                        @change=${(e: CustomEvent) => {
-                            const v = e.detail.value;
-                            if (typeof v !== 'string') {
-                                throw new TypeError('flows-flow-create-modal: flow_id expects string detail.value');
-                            }
-                            this._flowId = v;
+                ${this._needsEndpoint ? html`
+                    <platform-field data-field="endpoint" mode="edit" type="string" input-type="url" required
+                        .label=${this.t('flow_create_modal.endpoint')}
+                        .hint=${this.t('flow_create_modal.endpoint_hint')}
+                        .placeholder=${'https://api.example.com/a2a'}
+                        .value=${this._endpoint}
+                        .error=${this._endpoint && !this._validEndpoint ? this.t('flow_create_modal.endpoint_error') : ''}
+                        ?disabled=${this.loading}
+                        @change=${(event: CustomEvent<{ value: string }>) => {
+                            this._endpoint = event.detail.value;
+                            this._submitFailed = false;
                             this.isDirty = true;
                         }}
-                    ></platform-field>
-                    <platform-field
-                        type="string"
-                        mode="edit"
-                        pill-density="compact"
-                        .label=${this.t('flow_create_modal.field_name')}
-                        .value=${this._name}
-                        @change=${(e: CustomEvent) => {
-                            const v = e.detail.value;
-                            if (typeof v !== 'string') {
-                                throw new TypeError('flows-flow-create-modal: name expects string detail.value');
-                            }
-                            this._name = v;
-                            this.isDirty = true;
-                        }}
-                    ></platform-field>
-                </div>
-                <platform-field
-                    type="text"
-                    mode="edit"
-                    pill-density="compact"
-                    .label=${this.t('flow_create_modal.field_description')}
-                    .value=${this._description}
-                    @change=${(e: CustomEvent) => {
-                        const v = e.detail.value;
-                        if (typeof v !== 'string') {
-                            throw new TypeError('flows-flow-create-modal: description expects string detail.value');
-                        }
-                        this._description = v;
+                    ></platform-field>` : nothing}
+                ${renderIdentityFields({
+                    value: this._identity,
+                    labels: {
+                        name: this.t('flow_create_modal.field_name'),
+                        description: this.t('flow_create_modal.field_description'),
+                        id: this.t('flow_create_modal.field_flow_id'),
+                    },
+                    toggleLabel: this.t('flow_create_modal.advanced'),
+                    idHint: this.t('flow_create_modal.id_hint'),
+                    nameError: this._identity.name.trim() ? '' : this.t('flow_create_modal.name_required'),
+                    idError: validId ? '' : this.t('flow_create_modal.err_flow_id_pattern'),
+                    submitError: this._submitFailed ? this.t('flow_create_modal.submit_failed') : '',
+                    disabled: this.loading,
+                    expanded: this._advanced,
+                    onToggle: () => { this._advanced = !this._advanced; },
+                    onField: (key, value) => {
+                        this._identity = { ...this._identity, [key]: value };
+                        this._submitFailed = false;
                         this.isDirty = true;
-                    }}
-                ></platform-field>
+                    },
+                })}
             </div>
         `;
     }
 
-    override renderFooter() {
-        if (this._step === 1) {
-            return html`
-                <platform-button @click=${() => this.close()}>${this.t('common.action_cancel')}</platform-button>
-            `;
-        }
-        const validId = FLOW_ID_PATTERN.test(this._flowId);
-        const valid = validId && this._name.trim().length > 0;
-        const isBundle = this._selection !== null && this._selection.kind === 'bundle';
-        return html`
-            <platform-button @click=${this._backToStep1}>${this.t('flow_create_modal.action_back')}</platform-button>
-            <platform-button variant="primary" ?disabled=${!valid || this.loading} @click=${this._onSubmit}>
-                ${isBundle
-                    ? this.t('flow_create_modal.action_install')
-                    : this.t('common.action_create')}
-            </platform-button>
-        `;
+    private get _needsEndpoint() {
+        return this._selection?.kind === 'preset' && this._selection.preset.id === 'external';
     }
 
-    _waitForFlowCreated(flowId: string, triggerCreate: () => unknown) {
-        const events = this._flows.resource.events;
-        return new Promise((resolve, reject) => {
-            let finished = false;
-            let offCreated: (() => void) | null = null;
-            let offFailed: (() => void) | null = null;
-            let timer: number | null = null;
-            const cleanup = () => {
-                if (offCreated) offCreated();
-                if (offFailed) offFailed();
-                if (timer) window.clearTimeout(timer);
-            };
-            const settle = (finish: (value: unknown) => void, value: unknown) => {
-                if (finished) return;
-                finished = true;
-                cleanup();
-                finish(value);
-            };
-            offCreated = this.bus.subscribeType(events.CREATED, (event) => {
-                const payload = eventPayload(event);
-                const item = payload !== null && isPlainRecord(payload.item) ? payload.item : null;
-                if (item !== null && item.flow_id === flowId) {
-                    settle(resolve, item);
-                }
-            });
-            offFailed = this.bus.subscribeType(events.CREATE_FAILED, (event) => {
-                const payload = eventPayload(event);
-                const raw = payload !== null ? payload.message : undefined;
-                const message = typeof raw === 'string' && raw !== '' ? raw : this.t('toast.flow_create_error');
-                settle(reject, new Error(message));
-            });
-            timer = window.setTimeout(() => {
-                settle(reject, new Error('Timed out waiting for flow creation'));
-            }, 30_000);
-            try {
-                const dispatched = triggerCreate();
-                if (dispatched === undefined) {
-                    settle(reject, new Error('Flow creation is already in progress'));
-                }
-            } catch (error) {
-                settle(reject, error);
-            }
+    private get _validEndpoint() {
+        if (!this._needsEndpoint) return true;
+        const input = this._endpoint.trim();
+        if (!URL.canParse(input)) return false;
+        const url = new URL(input);
+        return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && !url.hash;
+    }
+
+    override renderFooter() {
+        if (this._step === 1) return super.renderFooter();
+        const validId = FLOW_ID_PATTERN.test(this._identity.id);
+        const valid = validId && this._validEndpoint && this._identity.name.trim().length > 0 && !this._flows.createInFlight && !this._installOp.busy;
+        const isBundle = this._selection !== null && this._selection.kind === 'bundle';
+        return this.renderSubmitFooter({
+            label: isBundle ? this.t('flow_create_modal.action_install') : this.t('common.action_create'),
+            cancelLabel: this.t('common.action_cancel'),
+            disabled: !valid,
+            busy: this.loading,
+            submit: this._onSubmit,
         });
     }
 
     override async _onSubmit() {
-        if (this.loading) return;
+        if (this.loading || this._flows.createInFlight || this._installOp.busy) return;
         const sel = this._selection;
         if (!sel) return;
-        const flow_id = this._flowId.trim();
-        const name = this._name.trim();
+        const flow_id = this._identity.id.trim();
+        const name = this._identity.name.trim();
+        if (!name || !this._validEndpoint || !FLOW_ID_PATTERN.test(this._identity.id)) return;
         this.loading = true;
+        this._submitFailed = false;
         try {
+            const identity = { flow_id, name, description: this._identity.description };
+            let id: unknown;
             if (sel.kind === 'preset') {
-                const config = sel.preset.buildConfig({
-                    flow_id,
-                    name,
-                    description: this._description,
-                });
-                await this._waitForFlowCreated(config.flow_id, () => this._flows.create(config));
-                this.closeAfterSave();
-                this.navigate('flow_editor', { flowId: config.flow_id });
+                id = await this._flows.createAndWait(sel.preset.buildConfig(identity, this._endpoint.trim()));
+            } else {
+                const result = await this._installOp.run({ ...identity, bundle_id: sel.bundle.bundle_id });
+                id = result === null ? null : result.flow_id;
+            }
+            if (id === null) {
+                this._submitFailed = true;
                 return;
             }
-            const result = await this._installOp.run({
-                flow_id,
-                bundle_id: sel.bundle.bundle_id,
-                name,
-                description: this._description,
-            });
-            const installedId = isPlainRecord(result) && typeof result.flow_id === 'string' && result.flow_id !== ''
-                ? result.flow_id
-                : flow_id;
+            if (typeof id !== 'string' || !id) throw new Error('flows: created agent id required');
+            if (!this.open || !this.isConnected) return;
             this.closeAfterSave();
-            this._flows.load();
-            this.navigate('flow_editor', { flowId: installedId });
+            this.navigate('flow_editor', { flowId: id });
         } finally {
-            if (this.open) {
-                this.loading = false;
-            }
+            this.loading = false;
         }
     }
 }

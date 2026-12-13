@@ -4,7 +4,7 @@
  *
  * Хост-контракт: ``.interfaceConfig`` (FlowUIDocument ветки), ``.flowId``, ``.branchId``;
  * ``interface-change {config}`` — коммит валидного черновика в flowConfig (без PUT).
- * ``interface-save-request`` — страница сохраняет flow после коммита Preview.
+ * Страница подтверждает сохранение перед включением живого предпросмотра.
  * Черновик и история живут в slice ``flows/interface_editor``; структура меняется только командами домена.
  * Глобальные Publish/статус — в ``flows-editor-header``, не здесь.
  */
@@ -55,7 +55,7 @@ import {
     withColumns,
     wrapInSection,
 } from '../../_helpers/interface-editor-domain.js';
-import { readDrafts, stableStringify, writeDraft } from './interface-editor-drafts.js';
+import { interfaceDocumentKey, readDraft, stableStringify, writeDraft } from './interface-editor-drafts.js';
 import { interfaceEditorStyles } from './flows-interface-editor.styles.js';
 import { HOST_EDITOR_EVENTS, editorFrameWidth, inlineTextControl, type InlineEdit } from '../../_helpers/interface-editor-helpers.js';
 import './flows-interface-pages-tabs.js';
@@ -86,7 +86,6 @@ export class FlowsInterfaceEditor extends PlatformElement {
     declare _drop: ReturnType<typeof dropTargetFromEvent>;
     declare _inlineEdit: InlineEdit | null;
     declare _menuOpen: boolean;
-;
 
     static override styles: CSSResultGroup = [PlatformElement.styles, flowUIEditorChromeTokens, interfaceEditorStyles];
     private _ui: ControllerFor<'flows/interface_editor'>;
@@ -96,6 +95,7 @@ export class FlowsInterfaceEditor extends PlatformElement {
     private _fileUpload: OpController;
     private _catalog: readonly CatalogEntry[];
     private _frozen: Set<string>;
+    private readonly _auth = this.select(state => state.auth);
     private _frameRaf: number;
     private _resizeObserver: ResizeObserver | null;
 
@@ -135,14 +135,12 @@ export class FlowsInterfaceEditor extends PlatformElement {
     override connectedCallback(): void {
         super.connectedCallback();
         this.tabIndex = 0;
-        this.addEventListener('keydown', this._onKeyDown);
-        for (const name of HOST_EDITOR_EVENTS) this.addEventListener(name, this._onHostEditorEvent);
+        this.useDomEvent(this, 'keydown', this._onKeyDown);
+        for (const name of HOST_EDITOR_EVENTS) this.useDomEvent(this, name, this._onHostEditorEvent);
         void this._loadSchema();
     }
 
     override disconnectedCallback(): void {
-        this.removeEventListener('keydown', this._onKeyDown);
-        for (const name of HOST_EDITOR_EVENTS) this.removeEventListener(name, this._onHostEditorEvent);
         if (this._resizeObserver) this._resizeObserver.disconnect();
         cancelAnimationFrame(this._frameRaf);
         super.disconnectedCallback();
@@ -181,7 +179,7 @@ export class FlowsInterfaceEditor extends PlatformElement {
     // --- Документ ---------------------------------------------------------------------------
 
     get _documentKey() {
-        return `${this.flowId}:${this.branchId}`;
+        return interfaceDocumentKey(this._auth.value, this.flowId, this.branchId);
     }
 
     get _draft(): FlowUiDocument | null {
@@ -224,9 +222,10 @@ export class FlowsInterfaceEditor extends PlatformElement {
     _openDocument() {
         if (this.flowId === '' || this.interfaceConfig === null) return;
         if ((this._ui).value.documentKey === this._documentKey) return;
-        const drafts = readDrafts();
-        const stored = Object.hasOwn(drafts, this._documentKey) ? drafts[this._documentKey] : null;
-        (this._ui.openDocument)({ documentKey: this._documentKey, document: stored ?? structuredClone(this.interfaceConfig) });
+        const documentKey = this._documentKey;
+        const stored = readDraft(documentKey);
+        const document = stored === null ? structuredClone(this.interfaceConfig) : stored;
+        this._ui.openDocument({ documentKey, document });
     }
 
     _commit(document: unknown, coalesceKey: string | null = null) {
@@ -268,12 +267,14 @@ export class FlowsInterfaceEditor extends PlatformElement {
 
     undo() {
         if ((this._ui).value.history === null) return;
-        (this._ui.undo(null));
+        this._ui.undo(null);
+        writeDraft(this._documentKey, this._requireDraft());
     }
 
     redo() {
         if ((this._ui).value.history === null) return;
-        (this._ui.redo(null));
+        this._ui.redo(null);
+        writeDraft(this._documentKey, this._requireDraft());
     }
 
     setViewport(viewport: unknown) {
@@ -444,41 +445,11 @@ export class FlowsInterfaceEditor extends PlatformElement {
             return false;
         }
         this.emit('interface-change', { config: structuredClone(draft) });
-        writeDraft(this._documentKey, null);
         return true;
     }
 
-    /**
-     * Предпросмотр холста — живой Task на том же документе, что проверяет сервер:
-     * несохранённый черновик коммитится и сохраняется перед запуском.
-     */
-    async setCanvasPreview(preview: boolean) {
-        if (preview && this._dirty) {
-            if (!this.commitDraft()) return;
-            this.emit('interface-save-request');
-            await this._flowSaved();
-            if (this._editor.state.isDirty) return;
-        }
-        (this._ui.setPreview({ preview }));
-    }
-
-    /** Страница сохраняет flow по ``interface-save-request``; ждём завершения этого сохранения. */
-    _flowSaved() {
-        if (!this._editor.state.isSaving) return Promise.resolve();
-        return new Promise<void>((resolve) => {
-            const setSaving = this._editor.op.actions.setSaving;
-            if (typeof setSaving !== 'string' || setSaving.length === 0) {
-                throw new Error('flows-interface-editor: setSaving event required');
-            }
-            const unsubscribe = this.useEvent(setSaving, (event) => {
-                if (!isPlainRecord(event.payload)) {
-                    throw new Error('flows-interface-editor: saving payload required');
-                }
-                if (event.payload.saving === true) return;
-                unsubscribe();
-                resolve();
-            });
-        });
+    setCanvasPreview(preview: boolean) {
+        this._ui.setPreview({ preview });
     }
 
     _focusProblem(problem: DocumentProblem) {
@@ -594,7 +565,7 @@ export class FlowsInterfaceEditor extends PlatformElement {
         const blockId = (this._ui).value.selectedBlockId;
         if (meta && event.key.toLowerCase() === 'z') {
             event.preventDefault();
-            if (event.shiftKey) (this._ui.redo(null)); else (this._ui.undo(null));
+            if (event.shiftKey) this.redo(); else this.undo();
             return;
         }
         if (typeof blockId !== 'string' || blockId === '') return;
@@ -645,7 +616,16 @@ export class FlowsInterfaceEditor extends PlatformElement {
 
     override render(): TemplateResult {
         const draft = this._draft;
-        if (draft === null || this._schema === null) return html`<platform-empty-state loading></platform-empty-state>`;
+        if (this._schema === null && this._schemaOp.error !== null) {
+            return html`<platform-empty-state icon="alert-triangle" title=${this.t('interface_editor.schema_failed')}>
+                <platform-button variant="secondary" data-action="retry-schema" @click=${this._loadSchema}>
+                    ${this.t('flows_sidebar.retry')}
+                </platform-button>
+            </platform-empty-state>`;
+        }
+        if (draft === null || this._schema === null) {
+            return html`<platform-empty-state loading title=${this.t('interface_editor.loading')}></platform-empty-state>`;
+        }
         const ui = this._ui.value;
         const page = this._page;
         if (page === null) throw new Error('flows-interface-editor: page required');
@@ -694,7 +674,7 @@ export class FlowsInterfaceEditor extends PlatformElement {
                                 @flow-ui-navigation=${(event: CustomEvent) => { if (event.detail.pageId !== ui.pageId) (this._ui.selectPage({ pageId: event.detail.pageId })); }}></platform-flow-ui>`}
                         ${this._renderSelection()}
                         ${drop !== null ? html`<div class="drop-line" style=${`top:${drop.indicator.top}px;left:${drop.indicator.left}px;width:${drop.indicator.width}px`}></div>` : nothing}
-                        ${inlineEdit !== null ? html`<textarea class="inline-edit" data-canon="inline-edit" .value=${inlineEdit.value}
+                        ${inlineEdit !== null ? html`<textarea class="inline-edit" data-canon="inline-edit" aria-label=${this.t('interface_editor.edit_text')} .value=${inlineEdit.value}
                             style=${`top:${inlineEdit.frame.top}px;left:${inlineEdit.frame.left}px;width:${inlineEdit.frame.width}px;min-height:${Math.max(inlineEdit.frame.height, 36)}px`}
                             @blur=${() => this._finishInlineEdit(true)}
                             @keydown=${(event: KeyboardEvent) => { const action = inlineEditKeyAction(event, inlineEdit.multiline); if (action !== null) { event.preventDefault(); this._finishInlineEdit(action === 'commit'); } }}></textarea>` : nothing}

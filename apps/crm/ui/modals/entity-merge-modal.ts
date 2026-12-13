@@ -25,6 +25,7 @@
  *      и сами рефрешат данные.
  */
 
+import { emptyBlock, sectionDivider } from '../styles/crm-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
@@ -206,13 +207,7 @@ export class CRMEntityMergeModal extends PlatformModal {
             .swap-btn:hover { background: var(--crm-selected-bg); border-color: var(--accent); }
             .swap-btn:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
 
-            .section-title {
-                font-size: var(--text-sm);
-                font-weight: 600;
-                color: var(--text-primary);
-                padding-top: var(--space-2);
-                border-top: 1px solid var(--crm-stroke);
-            }
+            .section-title { ${sectionDivider} }
 
             .field-row {
                 display: grid;
@@ -294,14 +289,7 @@ export class CRMEntityMergeModal extends PlatformModal {
             }
             .single-value.empty { color: var(--text-tertiary); font-style: italic; }
 
-            .empty-section {
-                padding: var(--space-3);
-                text-align: center;
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                border: 1px dashed var(--crm-stroke);
-                border-radius: var(--radius-md);
-            }
+            .empty-section { ${emptyBlock} }
 
             .tags-row {
                 display: flex;

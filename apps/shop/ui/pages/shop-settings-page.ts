@@ -4,6 +4,7 @@
  * маршрута `shop_settings`; правки копятся в sticky-панель «Сохранить».
  */
 
+import { optionRow } from '../styles/shop-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import type { PropertyValues } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -225,7 +226,7 @@ export class ShopSettingsPage extends PlatformPage {
                 z-index: 7;
                 padding: var(--space-2) var(--space-4);
                 border-radius: var(--radius-full, 999px);
-                background: color-mix(in srgb, var(--bg-primary, #fff) 92%, transparent);
+                background: color-mix(in srgb, var(--bg-primary) 92%, transparent);
                 backdrop-filter: blur(12px);
                 color: var(--text-tertiary);
                 font-size: var(--text-sm);
@@ -251,7 +252,7 @@ export class ShopSettingsPage extends PlatformPage {
                 display: inline-flex;
                 align-items: center;
                 gap: var(--space-2);
-                background: color-mix(in srgb, var(--bg-primary, #fff) 94%, transparent);
+                background: color-mix(in srgb, var(--bg-primary) 94%, transparent);
                 backdrop-filter: blur(12px);
                 box-shadow: 0 6px 22px color-mix(in srgb, var(--text-primary) 18%, transparent);
                 color: var(--accent);
@@ -336,14 +337,7 @@ export class ShopSettingsPage extends PlatformPage {
                 transition: width var(--motion-duration-standard);
             }
             .checklist { display: flex; flex-direction: column; }
-            .check-item {
-                display: flex;
-                align-items: center;
-                gap: var(--space-3);
-                padding: var(--space-2) 0;
-                font-size: var(--text-sm);
-                color: var(--text-primary);
-            }
+            .check-item { ${optionRow} }
             .check-item + .check-item { border-top: 1px solid color-mix(in srgb, var(--text-primary) 6%, transparent); }
             .check-item platform-icon.mark { color: var(--text-tertiary); flex-shrink: 0; }
             .check-item.done platform-icon.mark { color: var(--success); }
@@ -365,7 +359,7 @@ export class ShopSettingsPage extends PlatformPage {
             }
             .check-go:hover { text-decoration: underline; }
             .qr-card { display: flex; gap: var(--space-4); align-items: center; flex-wrap: wrap; }
-            .qr { border-radius: var(--radius-sm); background: #fff; padding: var(--space-1); }
+            .qr { border-radius: var(--radius-sm); background: var(--media-paper); padding: var(--space-1); }
             .qr-info { display: flex; flex-direction: column; gap: var(--space-2); flex: 1; min-width: 200px; }
             .hint { font-size: var(--text-xs); color: var(--text-tertiary); line-height: 1.5; }
             .advanced {
@@ -1060,7 +1054,7 @@ export class ShopSettingsPage extends PlatformPage {
                     <div class="option-title">${this.t('settings.pickup')}</div>
                     <div class="option-desc">${this.t('settings.pickup_desc')}</div>
                 </span>
-                <platform-switch ?checked=${this._pickupEnabled}
+                <platform-switch aria-label=${this.t('settings.pickup')} ?checked=${this._pickupEnabled}
                     @change=${(e: CustomEvent<{ value?: unknown }>) => { this._pickupEnabled = Boolean(e.detail.value); }}
                 ></platform-switch>
             </div>
@@ -1070,7 +1064,7 @@ export class ShopSettingsPage extends PlatformPage {
                     <div class="option-title">${this.t('settings.delivery')}</div>
                     <div class="option-desc">${this.t('settings.delivery_desc')}</div>
                 </span>
-                <platform-switch ?checked=${this._deliveryEnabled}
+                <platform-switch aria-label=${this.t('settings.delivery')} ?checked=${this._deliveryEnabled}
                     @change=${(e: CustomEvent<{ value?: unknown }>) => { this._deliveryEnabled = Boolean(e.detail.value); }}
                 ></platform-switch>
             </div>
@@ -1080,7 +1074,7 @@ export class ShopSettingsPage extends PlatformPage {
                     <div class="option-title">${this.t('settings.onsite')}</div>
                     <div class="option-desc">${this.t('settings.onsite_desc')}</div>
                 </span>
-                <platform-switch ?checked=${this._onsiteEnabled}
+                <platform-switch aria-label=${this.t('settings.onsite')} ?checked=${this._onsiteEnabled}
                     @change=${(e: CustomEvent<{ value?: unknown }>) => { this._onsiteEnabled = Boolean(e.detail.value); }}
                 ></platform-switch>
             </div>

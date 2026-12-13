@@ -4,9 +4,14 @@
  * Волны сессий веб-платформы Rust исполняет фоном; окно показывает их карточки подтверждения.
  */
 
+import '@platform/lib/components/fields/platform-field.js';
+import { rowMeta } from '@platform/lib/styles/shared/records.styles.js';
 import { css, html, nothing, type PropertyDeclarations, type TemplateResult } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
+import '@platform/lib/components/flow-ui-workspace.js';
+import type { ChatSession } from '@platform/lib/flow-ui/runtime/session-page.js';
+import { flowUIGlyph } from '@platform/lib/flow-ui/utils/glyph.js';
 import { BRAND_LOGO_PATH } from '@platform/lib/flow-ui/shell/brand-logo.js';
 import type { ClientToolsHandler, ClientToolsInterruptWire } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
 import { resolveInitialUiLocale } from '@platform/lib/utils/i18n-initial-locale.js';
@@ -38,13 +43,13 @@ const DESKTOP_TEXT: Readonly<Record<'ru' | 'en', Readonly<Record<DesktopTextKey,
 /** Солнце — filled-форма платформенной иконки (assets/icons/sun.svg), инлайн: окно работает без сети.
  *  Цвета глифов — пиктографическая идентичность (как лого бренда), а не поверхность UI: токены темы
  *  не применяются осознанно, amber/indigo читаются на обеих темах и постоянны между ними. */
-const SUN_ICON = html`<svg viewBox="0 -960 960 960" aria-hidden="true"><path fill="#f59e0b" d="M565-395q35-35 35-85t-35-85q-35-35-85-35t-85 35q-35 35-35 85t35 85q35 35 85 35t85-35Zm-226.5 56.5Q280-397 280-480t58.5-141.5Q397-680 480-680t141.5 58.5Q680-563 680-480t-58.5 141.5Q563-280 480-280t-141.5-58.5ZM200-440H40v-80h160v80Zm720 0H760v-80h160v80ZM440-760v-160h80v160h-80Zm0 720v-160h80v160h-80ZM256-650l-101-97 57-59 96 100-52 56Zm492 496-97-101 53-55 101 97-57 59Zm-98-550 97-101 59 57-100 96-56-52ZM154-212l101-97 55 53-97 101-59-57Zm326-268Z"/></svg>`;
+const SUN_ICON = html`<svg viewBox="0 -960 960 960" aria-hidden="true"><path fill="var(--warning)" d="M565-395q35-35 35-85t-35-85q-35-35-85-35t-85 35q-35 35-35 85t35 85q35 35 85 35t85-35Zm-226.5 56.5Q280-397 280-480t58.5-141.5Q397-680 480-680t141.5 58.5Q680-563 680-480t-58.5 141.5Q563-280 480-280t-141.5-58.5ZM200-440H40v-80h160v80Zm720 0H760v-80h160v80ZM440-760v-160h80v160h-80Zm0 720v-160h80v160h-80ZM256-650l-101-97 57-59 96 100-52 56Zm492 496-97-101 53-55 101 97-57 59Zm-98-550 97-101 59 57-100 96-56-52ZM154-212l101-97 55 53-97 101-59-57Zm326-268Z"/></svg>`;
 /** Полумесяц — filled-форма платформенной иконки (assets/icons/moon.svg), indigo ночного неба. */
-const MOON_ICON = html`<svg viewBox="0 -960 960 960" aria-hidden="true"><path fill="#6366f1" d="M480-120q-150 0-255-105T120-480q0-150 105-255t255-105q14 0 27.5 1t26.5 3q-41 29-65.5 75.5T444-660q0 90 63 153t153 63q55 0 101-24.5t75-65.5q2 13 3 26.5t1 27.5q0 150-105 255T480-120Zm0-80q88 0 158-48.5T740-375q-20 5-40 8t-40 3q-123 0-209.5-86.5T364-660q0-20 3-40t8-40q-78 32-126.5 102T200-480q0 116 82 198t198 82Zm-10-270Z"/></svg>`;
+const MOON_ICON = html`<svg viewBox="0 -960 960 960" aria-hidden="true"><path fill="var(--accent)" d="M480-120q-150 0-255-105T120-480q0-150 105-255t255-105q14 0 27.5 1t26.5 3q-41 29-65.5 75.5T444-660q0 90 63 153t153 63q55 0 101-24.5t75-65.5q2 13 3 26.5t1 27.5q0 150-105 255T480-120Zm0-80q88 0 158-48.5T740-375q-20 5-40 8t-40 3q-123 0-209.5-86.5T364-660q0-20 3-40t8-40q-78 32-126.5 102T200-480q0 116 82 198t198 82Zm-10-270Z"/></svg>`;
 /** Системный режим — солнце за полумесяцем (затмение): авто-слежение за ОС.
  *  Nested svg с собственным viewBox масштабирует знаки в свои квадранты без transform-математики;
  *  луна перекрывает край солнца — единый глиф, а не два разрозненных. */
-const SYSTEM_ICON = html`<svg viewBox="0 -960 960 960" aria-hidden="true"><svg x="-60" y="-960" width="620" height="620" viewBox="0 -960 960 960"><path fill="#f59e0b" d="M565-395q35-35 35-85t-35-85q-35-35-85-35t-85 35q-35 35-35 85t35 85q35 35 85 35t85-35Zm-226.5 56.5Q280-397 280-480t58.5-141.5Q397-680 480-680t141.5 58.5Q680-563 680-480t-58.5 141.5Q563-280 480-280t-141.5-58.5ZM200-440H40v-80h160v80Zm720 0H760v-80h160v80ZM440-760v-160h80v160h-80Zm0 720v-160h80v160h-80ZM256-650l-101-97 57-59 96 100-52 56Zm492 496-97-101 53-55 101 97-57 59Zm-98-550 97-101 59 57-100 96-56-52ZM154-212l101-97 55 53-97 101-59-57Zm326-268Z"/></svg><svg x="400" y="-580" width="600" height="600" viewBox="0 -960 960 960"><path fill="#6366f1" d="M480-120q-150 0-255-105T120-480q0-150 105-255t255-105q14 0 27.5 1t26.5 3q-41 29-65.5 75.5T444-660q0 90 63 153t153 63q55 0 101-24.5t75-65.5q2 13 3 26.5t1 27.5q0 150-105 255T480-120Zm0-80q88 0 158-48.5T740-375q-20 5-40 8t-40 3q-123 0-209.5-86.5T364-660q0-20 3-40t8-40q-78 32-126.5 102T200-480q0 116 82 198t198 82Zm-10-270Z"/></svg></svg>`;
+const SYSTEM_ICON = html`<svg viewBox="0 -960 960 960" aria-hidden="true"><svg x="-60" y="-960" width="620" height="620" viewBox="0 -960 960 960"><path fill="var(--warning)" d="M565-395q35-35 35-85t-35-85q-35-35-85-35t-85 35q-35 35-35 85t35 85q35 35 85 35t85-35Zm-226.5 56.5Q280-397 280-480t58.5-141.5Q397-680 480-680t141.5 58.5Q680-563 680-480t-58.5 141.5Q563-280 480-280t-141.5-58.5ZM200-440H40v-80h160v80Zm720 0H760v-80h160v80ZM440-760v-160h80v160h-80Zm0 720v-160h80v160h-80ZM256-650l-101-97 57-59 96 100-52 56Zm492 496-97-101 53-55 101 97-57 59Zm-98-550 97-101 59 57-100 96-56-52ZM154-212l101-97 55 53-97 101-59-57Zm326-268Z"/></svg><svg x="400" y="-580" width="600" height="600" viewBox="0 -960 960 960"><path fill="var(--accent)" d="M480-120q-150 0-255-105T120-480q0-150 105-255t255-105q14 0 27.5 1t26.5 3q-41 29-65.5 75.5T444-660q0 90 63 153t153 63q55 0 101-24.5t75-65.5q2 13 3 26.5t1 27.5q0 150-105 255T480-120Zm0-80q88 0 158-48.5T740-375q-20 5-40 8t-40 3q-123 0-209.5-86.5T364-660q0-20 3-40t8-40q-78 32-126.5 102T200-480q0 116 82 198t198 82Zm-10-270Z"/></svg></svg>`;
 
 const AGENT_STORAGE_KEY = platformStorageKey('frontend', 'companion.agent');
 const THEME_STORAGE_KEY = platformStorageKey('frontend', 'companion.theme');
@@ -84,6 +89,7 @@ export class CompanionShell extends PlatformElement {
         _agents: { state: true },
         _agentFilter: { state: true },
         _activeFlowId: { state: true },
+        _contextId: { state: true },
         _workspace: { state: true },
         _approvals: { state: true },
         _permissionMode: { state: true },
@@ -100,12 +106,15 @@ export class CompanionShell extends PlatformElement {
     declare private _agents: FlowSummary[];
     declare private _agentFilter: string;
     declare private _activeFlowId: string;
+    declare private _contextId: string;
     declare private _workspace: WorkspaceInfo | null;
     declare private _approvals: ApprovalRequest[];
     declare private _permissionMode: PermissionMode;
     declare private _installedVersion: string;
     declare private _themeMode: ThemeMode;
     private readonly _locale: 'ru' | 'en';
+    private _branchId = 'default';
+    private _projectId: string | null | undefined;
     private _clientTools: ClientToolsHandler | null = null;
     private readonly _unlisten: (() => void)[] = [];
     private readonly _lightScheme = window.matchMedia('(prefers-color-scheme: light)');
@@ -120,6 +129,7 @@ export class CompanionShell extends PlatformElement {
         this._agents = [];
         this._agentFilter = '';
         this._activeFlowId = '';
+        this._contextId = '';
         this._workspace = null;
         this._approvals = [];
         this._permissionMode = 'ask';
@@ -139,14 +149,27 @@ export class CompanionShell extends PlatformElement {
             background: var(--bg-primary);
         }
         button { font: inherit; color: inherit; }
-        .bar {
-            display: flex; align-items: center; gap: var(--space-2);
-            padding: var(--space-2) var(--space-3);
-            border-bottom: 1px solid var(--border-subtle);
-            font-size: var(--text-sm); color: var(--text-secondary);
+        .bar, .account, .bar .agent-switch {
+            display: flex; align-items: center; gap: var(--space-2); min-width: 0;
         }
-        .bar .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .bar .path.muted { color: var(--text-tertiary); }
+        .bar { padding: var(--space-2) var(--space-3); }
+        .bar .agent-switch { margin-inline-end: auto; font-size: var(--text-base); font-weight: var(--font-semibold); }
+        .bar .agent-switch span, .account span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .bar img { filter: var(--flow-ui-glyph-filter); }
+        .bar button.chip {
+            background: transparent; border: none; border-radius: var(--radius-md);
+            padding: var(--space-2); width: auto; height: auto;
+        }
+        .bar button.chip:hover { background: var(--bg-tertiary); }
+        .account { padding: var(--space-3) var(--space-2) 0; border-top: 1px solid var(--border-subtle); }
+        .account img { width: 28px; height: 28px; border-radius: var(--radius-full); background: var(--flow-ui-logo-disc-bg); }
+        .account div { min-width: 0; }
+        .account span { display: block; font-size: var(--text-sm); font-weight: var(--font-medium); }
+        .account span + span { font-size: var(--text-xs); color: var(--text-secondary); }
+        @media (max-width: 600px) {
+            .bar { padding-inline: var(--space-1); gap: 0; }
+            .bar button.chip { min-height: 44px; }
+        }
         .chip {
             border: 1px solid var(--border-default); background: var(--bg-surface);
             border-radius: var(--radius-full); padding: var(--space-1) var(--space-3);
@@ -167,17 +190,17 @@ export class CompanionShell extends PlatformElement {
             position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
             overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
         }
-        .themecorner { position: fixed; top: var(--space-4); right: var(--space-4); z-index: 1; }
+        .themecorner { position: absolute; top: var(--space-4); right: var(--space-4); z-index: 1; }
         .banner {
             display: flex; align-items: center; gap: var(--space-3);
             padding: var(--space-2) var(--space-3); font-size: var(--text-sm);
             border-bottom: 1px solid var(--border-subtle);
         }
-        .banner span { flex: 1; }
+        .banner span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
         .banner.mode { background: var(--success-bg); color: var(--success); cursor: pointer; border: none; width: 100%; text-align: left; }
         .banner.notice { background: var(--error-bg); color: var(--error); }
         .banner.update { background: var(--accent-subtle); }
-        .body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+        .body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
         .center {
             flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
             gap: var(--space-4); padding: var(--space-8); text-align: center;
@@ -194,11 +217,6 @@ export class CompanionShell extends PlatformElement {
         .error { color: var(--error); font-size: var(--text-sm); max-width: 420px; overflow-wrap: anywhere; }
         .pickerhead { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-4) var(--space-2); }
         .pickertitle { font-size: var(--text-lg); font-weight: var(--font-semibold); }
-        .search {
-            border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--bg-surface);
-            padding: var(--space-2) var(--space-3); font: inherit; font-size: var(--text-sm); color: inherit; outline: none;
-        }
-        .search:focus { border-color: var(--border-focus); }
         .cards { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) var(--space-4) var(--space-4); overflow-y: auto; }
         .empty { padding: var(--space-6) var(--space-2); text-align: center; color: var(--text-tertiary); font-size: var(--text-sm); }
         .agent {
@@ -215,11 +233,7 @@ export class CompanionShell extends PlatformElement {
         .avatar img { width: 100%; height: 100%; object-fit: cover; }
         .agent .meta { min-width: 0; }
         .agent .name { font-weight: var(--font-semibold); font-size: var(--text-sm); }
-        .agent .desc { color: var(--text-tertiary); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        /* Grid-row с definite size снимает циклическое percentage-height hostа:
-           раньше platform-flow-ui схлопывался в ноль, хотя composer оставался в access tree. */
-        .chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-        .chat platform-flow-ui { flex: 1; min-height: 0; display: block; }
+        .agent .desc { ${rowMeta} }
         .approval {
             position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
             padding: var(--space-4); background: color-mix(in srgb, var(--bg-primary) 70%, transparent);
@@ -312,7 +326,7 @@ export class CompanionShell extends PlatformElement {
             await desktopIpc.setTrayLabels(this._text('tray_open'), this._text('tray_quit'));
             this._clientTools = {
                 deviceName: await desktopIpc.getDeviceName(),
-                execute: (interrupt) => this._executeLocalTools(interrupt),
+                execute: (interrupt, projectId) => this._executeLocalTools(interrupt, projectId),
             };
         } catch (error) {
             this._fatal = errorText(error);
@@ -344,7 +358,8 @@ export class CompanionShell extends PlatformElement {
     }
 
     private async _enter() {
-        this._workspace = await desktopIpc.getWorkspace();
+        this._workspace = null;
+        this._projectId = undefined;
         const agents = await desktopIpc.listAgents();
         this._agents = agents
             .filter((agent) => !agent.hidden)
@@ -409,15 +424,24 @@ export class CompanionShell extends PlatformElement {
         });
     }
 
-    private async _pickWorkspace() {
+    private async _loadWorkspace(projectId: string | null | undefined, pick = false) {
+        if (!pick) {
+            this._projectId = projectId;
+            this._workspace = null;
+        }
+        if (projectId === undefined) return;
         await this._act(async () => {
-            const picked = await desktopIpc.pickWorkspaceFolder();
-            if (picked !== null) this._workspace = picked;
+            const info = pick ? await desktopIpc.pickWorkspaceFolder(projectId) : await desktopIpc.getWorkspace(projectId);
+            if (info && projectId === this._projectId) this._workspace = info;
         });
     }
 
     private _openAgent(flowId: string) {
+        this._workspace = null;
+        this._projectId = undefined;
         this._activeFlowId = flowId;
+        this._contextId = this._persistedContextId();
+        this._branchId = readContextMap()[`branch/${this._credentials?.account.user_id}/${flowId}`] ?? 'default';
         storageSet(AGENT_STORAGE_KEY, flowId);
         this._phase = 'chat';
     }
@@ -436,8 +460,10 @@ export class CompanionShell extends PlatformElement {
         if (credentials === null || typeof contextId !== 'string' || contextId === '') return;
         const source = event.target;
         if (source instanceof PlatformFlowUI && source.flowId !== this._activeFlowId) return;
+        this._contextId = contextId;
         const map = readContextMap();
         map[`${credentials.account.user_id}/${this._activeFlowId}`] = contextId;
+        map[`branch/${credentials.account.user_id}/${this._activeFlowId}`] = this._branchId;
         storageSetJson(CONTEXTS_STORAGE_KEY, map);
     }
 
@@ -456,10 +482,10 @@ export class CompanionShell extends PlatformElement {
     }
 
     /** Волна открытого чата исполняется ядром; без папки инструменты вернут агенту ошибку сами. */
-    private async _executeLocalTools(interrupt: ClientToolsInterruptWire) {
+    private async _executeLocalTools(interrupt: ClientToolsInterruptWire, projectId: string | null) {
         const chat = this.renderRoot.querySelector('platform-flow-ui');
         if (!(chat instanceof PlatformFlowUI) || chat.contextId === '') throw new Error('companion: chat context is not open');
-        return desktopIpc.executeLocalTools(this._activeFlowId, chat.contextId, interrupt.calls);
+        return desktopIpc.executeLocalTools(this._activeFlowId, chat.contextId, interrupt.calls, projectId);
     }
 
     private async _resolveApproval(request: ApprovalRequest, decision: ApprovalDecision) {
@@ -504,11 +530,10 @@ export class CompanionShell extends PlatformElement {
         return html`
             <div class="pickerhead">
                 <div class="pickertitle">${this._text('picker_title')}</div>
-                <input class="search" type="search" placeholder=${this._text('picker_search')} .value=${this._agentFilter}
-                    @input=${(event: InputEvent) => {
-                        if (!(event.target instanceof HTMLInputElement)) throw new Error('companion: search input required');
-                        this._agentFilter = event.target.value;
-                    }} />
+                <platform-field class="search" mode="edit" input-type="search" pill-density="compact"
+                    .placeholder=${this._text('picker_search')} .value=${this._agentFilter}
+                    @change=${(event: CustomEvent<{ value: string }>) => { this._agentFilter = event.detail.value; }}
+                ></platform-field>
             </div>
             <div class="cards">
                 ${visible.length === 0
@@ -531,33 +556,54 @@ export class CompanionShell extends PlatformElement {
         const credentials = this._credentials;
         if (credentials === null) throw new Error('companion: chat requires a session');
         const workspace = this._workspace;
+        const agent = this._agents.find(item => item.flow_id === this._activeFlowId);
         return html`
-            <div class="bar">
-                <button class="chip" @click=${() => { this._phase = 'picker'; }}>${this._text('chat_agents_button')}</button>
-                <span class="path ${workspace === null ? 'muted' : ''}" title=${workspace === null ? '' : workspace.workspace_folder}>
-                    ${workspace === null ? this._text('workspace_none') : workspace.workspace_folder}
-                </span>
-                <button class="chip" @click=${() => void this._pickWorkspace()}>
-                    ${workspace === null ? this._text('workspace_pick') : this._text('workspace_change')}
-                </button>
-                ${this._renderThemeToggle()}
-                <button class="chip" @click=${() => void this._logout()}>${this._text('logout')}</button>
-            </div>
-            <div class="chat"><platform-flow-ui
-                flow-id=${this._activeFlowId}
-                base-url="${credentials.host}/flows"
-                credentials="omit"
-                display="page"
-                theme="auto"
-                locale=${this._locale}
-                platform-ui-origin=${credentials.host}
-                context-id=${this._persistedContextId()}
-                model-picker
-                .getRequestHeaders=${() => ({ Authorization: `Bearer ${credentials.account.api_key}` })}
-                .getExtraMetadataVariables=${() => this._flowVariables()}
-                .clientToolsHandler=${this._clientTools}
-                @flow-ui-ready=${this._onChatReady}
-            ></platform-flow-ui></div>`;
+            <flow-ui-workspace user-id=${credentials.account.user_id} locale=${this._locale}
+                .workspace=${{
+                    folder: workspace === null ? null : workspace.workspace_folder,
+                    branch: workspace === null ? null : workspace.git_branch,
+                    pick: () => this._loadWorkspace(this._projectId, true),
+                }}
+                @flow-ui-project-change=${(event: CustomEvent<{ projectId?: string | null }>) => this._loadWorkspace(event.detail.projectId)}
+                @flow-ui-session-select=${(event: CustomEvent<ChatSession>) => {
+                    const item = event.detail;
+                    this._activeFlowId = item.flow_id;
+                    this._branchId = item.branch_id;
+                    this._contextId = item.context_id;
+                    storageSet(AGENT_STORAGE_KEY, item.flow_id);
+                }}>
+                <div class="bar" slot="toolbar">
+                    <button class="chip agent-switch" aria-label=${this._text('chat_agents_button')}
+                        title=${this._text('chat_agents_button')} @click=${() => { this._phase = 'picker'; }}>
+                        <span>${agent?.name ?? this._activeFlowId}</span>${flowUIGlyph('chevron-down', 15)}
+                    </button>
+                    ${this._renderThemeToggle()}
+                    <button class="chip logout" title=${this._text('logout')} aria-label=${this._text('logout')}
+                        @click=${() => void this._logout()}>${flowUIGlyph('logout', 18)}</button>
+                </div>
+                <div class="account" slot="account">
+                    <img src=${BRAND_LOGO_PATH} alt="">
+                    <div><span title=${credentials.account.user_name}>${credentials.account.user_name}</span>
+                        <span title=${credentials.account.company_name}>${credentials.account.company_name}</span></div>
+                </div>
+                <platform-flow-ui
+                    flow-id=${this._activeFlowId}
+                    branch-id=${this._branchId}
+                    base-url="${credentials.host}/flows"
+                    credentials="omit"
+                    display="page"
+                    theme="auto"
+                    locale=${this._locale}
+                    platform-ui-origin=${credentials.host}
+                    context-id=${this._contextId}
+                    company-id=${credentials.account.company_id}
+                    model-picker
+                    .getRequestHeaders=${() => ({ Authorization: `Bearer ${credentials.account.api_key}` })}
+                    .getExtraMetadataVariables=${() => this._flowVariables()}
+                    .clientToolsHandler=${this._clientTools}
+                    @flow-ui-ready=${this._onChatReady}
+                ></platform-flow-ui>
+            </flow-ui-workspace>`;
     }
 
     private _renderApproval(): TemplateResult | typeof nothing {

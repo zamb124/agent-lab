@@ -27,8 +27,5 @@
   "tray_open": "Открыть Linnex Desktop",
   "tray_quit": "Закрыть приложение",
   "update_ready": "Установлена версия {version}. Перезапустите приложение, чтобы её применить.",
-  "update_restart": "Перезапустить",
-  "workspace_change": "Сменить папку",
-  "workspace_none": "Папка не выбрана — агент не трогает файлы на компьютере",
-  "workspace_pick": "Выбрать папку"
+  "update_restart": "Перезапустить"
 }

@@ -61,7 +61,6 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
     declare _registryToolId: string | null;
     declare _flowSnapshot: Record<string, unknown> | null;
     declare _editorNodeId: string;
-;
 
     static override styles: CSSResultGroup = [
         ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),
@@ -387,8 +386,6 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
         };
         const nextData = { ...branchData, nodes };
         this._editor.updateBranchData({ data: nextData });
-        this._editor.setDirty({ dirty: true });
-        this._editor.pushHistory({ snapshot: nextData });
     }
 
     /**

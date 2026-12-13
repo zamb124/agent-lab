@@ -625,8 +625,15 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 overflow-x: auto;
             }
 
+            .format-toolbar:not(.compose-fmt),
+            .tool-group {
+                flex-wrap: wrap;
+            }
+
             .tool-group {
                 display: inline-flex;
+                min-width: 0;
+                max-width: 100%;
                 align-items: center;
                 gap: 2px;
                 padding-right: var(--space-2);

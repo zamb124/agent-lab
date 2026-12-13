@@ -4,6 +4,7 @@
  * действия CRUD) справа. Маршруты `stock_locations` / `stock_location`.
  */
 
+import { stockBadge } from '../styles/stock-shared.styles.js';
 import { html, css } from 'lit';
 import type { PropertyValues } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -47,7 +48,7 @@ export class StockLocationsPage extends PlatformPage {
             .tree-scroll { flex: 1; overflow-y: auto; }
             .main { height: 100%; overflow-y: auto; padding: var(--space-6); }
             .badges { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-3); }
-            .badge { padding: var(--space-1) var(--space-2); border-radius: var(--radius-full); font-size: var(--text-xs); background: var(--bg-secondary); color: var(--text-secondary); }
+            .badge { ${stockBadge} }
             .badge.warn { background: var(--warning-bg); color: var(--warning); }
             .badge.off { opacity: var(--opacity-disabled); }
             .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }

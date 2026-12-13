@@ -8,6 +8,7 @@
  * kind: 'crm.workspace_picker'
  */
 
+import { workspaceOption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformBottomSheet } from '@platform/lib/components/layout/platform-bottom-sheet.js';
 import { registerBottomSheetKind } from '@platform/lib/utils/bottom-sheet-registry.js';
@@ -40,22 +41,7 @@ export class CrmWorkspacePickerSheet extends PlatformBottomSheet {
                 gap: var(--space-2);
             }
 
-            .ws-item {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-3);
-                padding: var(--space-3) var(--space-4);
-                background: var(--glass-tint-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                color: var(--text-primary);
-                font: inherit;
-                font-size: var(--text-sm);
-                text-align: left;
-                cursor: pointer;
-                transition: var(--motion-transition-interactive);
-            }
+            .ws-item { ${workspaceOption} }
 
             .ws-item:hover {
                 background: var(--glass-tint-medium);

@@ -42,7 +42,7 @@ const CHAT_DOCUMENT = {
     ],
 };
 
-function conversationEl(host: any) {
+function conversationEl(host: TestEl) {
     return blockElement(host, 'conversation')?.querySelector('flow-ui-conversation') ?? null;
 }
 
@@ -171,6 +171,30 @@ describe('flow-ui conversation surface', () => {
         await elementUpdated(conversation);
         expect(composer.hasAttribute('data-drop-active')).to.equal(false);
         expect(qs(root!, '.composer-file-chip').textContent).to.contain('menu.txt');
+    });
+
+    it('reveals a search hit above the latest turns and clears the target on context change', async () => {
+        const element = await fixture<TestEl>(html`<platform-flow-ui editing locale="en" .initialDocument=${CHAT_DOCUMENT}></platform-flow-ui>`);
+        await waitUntil(() => !!conversationEl(element)?.shadowRoot?.querySelector('.task-feed'), 'feed');
+        element.store.resetContext('history');
+        for (let i = 0; i < 12; i++) {
+            const id = 'turn-' + i;
+            element.store.applyFrame({ result: { task: {
+                id, contextId: 'history', status: { state: 'TASK_STATE_COMPLETED' },
+                history: [{ role: 'ROLE_USER', taskId: id, parts: [{ text: 'Question ' + i }] }],
+                artifacts: [{ artifactId: 'response', name: 'response', parts: [{ text: 'Answer ' + i }] }],
+            } } });
+        }
+        const feed = qs<HTMLElement>(shadow(conversationEl(element)!), '.task-feed');
+        feed.style.maxHeight = '180px';
+        feed.style.overflow = 'auto';
+        await waitUntil(() => feed.scrollTop > 0, 'expected initial scroll to latest turn');
+        element.store.revealTaskId = 'turn-0';
+        element.store.emitChange();
+        await waitUntil(() => element.store.revealTaskId === null && feed.scrollTop < 40, 'first turn not revealed');
+        element.store.revealTaskId = 'turn-2';
+        element.store.resetContext('new');
+        expect(element.store.revealTaskId).to.equal(null);
     });
 
     it('shows icon-only copy, tracing and logs actions on a settled assistant turn', async () => {

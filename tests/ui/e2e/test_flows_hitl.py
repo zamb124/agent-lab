@@ -549,7 +549,7 @@ async def test_flows_agent_logs_background_task(
             "and says the request was passed to the team. The customer dialog is not "
             "interrupted."
         ),
-        focus=page.locator("flows-chat-page .input-required-banner"),
+        focus=reply,
     )
 
     items = await worktracker_api_list_work_items(

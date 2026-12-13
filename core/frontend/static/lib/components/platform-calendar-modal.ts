@@ -742,7 +742,7 @@ export class PlatformCalendarModal extends PlatformModal {
             .btn.btn-primary.btn-calendar-create {
                 padding: 0;
                 background: var(--accent);
-                color: #fff;
+                color: var(--text-on-accent);
             }
 
             .btn.btn-primary.btn-calendar-create:hover {
@@ -4224,7 +4224,7 @@ export class PlatformCalendarModal extends PlatformModal {
                             <platform-icon name=${this._integrationModalIconName()} size="20" colored></platform-icon>
                             ${c('integration_provider_title', { provider: providerLabel })}
                         </div>
-                        <button class="btn-icon" type="button" @click=${() => this._closeIntegrationModal()}>
+                        <button class="btn-icon" type="button" aria-label=${c('sheet_close')} @click=${() => this._closeIntegrationModal()}>
                             <platform-icon name="close" size="18"></platform-icon>
                         </button>
                     </div>
@@ -4527,10 +4527,10 @@ export class PlatformCalendarModal extends PlatformModal {
                                     ? this._renderCompactHeaderDateNav(v)
                                     : html`
                                         <div class="title">${this._periodLabel()}</div>
-                                        <button class="btn-icon" type="button" @click=${() => { void this._movePeriod(-1); }}>
+                                        <button class="btn-icon" type="button" @click=${() => { void this._movePeriod(-1); }} aria-label=${v('period_previous')}>
                                             <platform-icon name="chevron-left" size="16"></platform-icon>
                                         </button>
-                                        <button class="btn-icon" type="button" @click=${() => { void this._movePeriod(1); }}>
+                                        <button class="btn-icon" type="button" @click=${() => { void this._movePeriod(1); }} aria-label=${v('period_next')}>
                                             <platform-icon name="chevron-right" size="16"></platform-icon>
                                         </button>
                                     `}

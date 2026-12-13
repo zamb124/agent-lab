@@ -7,9 +7,10 @@ import: "@platform/lib/components/platform-document-binary-viewer.js"
 variants:
   - id: default
     props:
-      original-name: "Анна Смирнова"
-      content-type: "info"
-      file-size: 320
+      original-name: "Логотип.svg"
+      download-url: "/static/core/assets/service_logos/documents_logo.svg"
+      content-type: "image/svg+xml"
+      file-size: 1960
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -1,5 +1,6 @@
 import { LitElement, html, nothing, type PropertyValues } from 'lit';
 import '../components/platform-flow-ui.js';
+import { trackEmbedViewport } from './embed-viewport.js';
 import { resolveAgentIdentityImageSrc } from '../runtime/agent-identity-image.js';
 import {
     clampCluster,
@@ -97,6 +98,7 @@ export class FlowUIDrawer extends LitElement {
 
     constructor() {
         super();
+        trackEmbedViewport(this);
         this.open = false;
         this.expanded = false;
         this.config = {};
@@ -278,7 +280,7 @@ export class FlowUIDrawer extends LitElement {
     }
 
     _gesturesEnabled() {
-        if (this.expanded === true) return false;
+        if (this.expanded || globalThis.matchMedia('(pointer: coarse) and (max-height: 520px)').matches) return false;
         return gesturesAllowed(this._readViewport());
     }
 

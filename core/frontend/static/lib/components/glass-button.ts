@@ -39,7 +39,7 @@ export class GlassButton extends PlatformElement {
             }
             
             .primary {
-                color: white;
+                color: var(--text-on-accent);
                 background: var(--accent);
                 border-color: var(--accent);
             }

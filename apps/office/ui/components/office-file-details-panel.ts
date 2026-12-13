@@ -2,6 +2,7 @@
  * office-file-details-panel — сведения выбранного файла или каталога.
  */
 
+import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
@@ -114,13 +115,7 @@ export class OfficeFileDetailsPanel extends PlatformElement {
             }
             .meta-grid { display: grid; gap: var(--space-3); }
             .meta-row { display: flex; flex-direction: column; gap: var(--space-1); }
-            .meta-label {
-                font-size: var(--text-xs);
-                font-weight: 600;
-                color: var(--text-tertiary);
-                text-transform: uppercase;
-                letter-spacing: 0.04em;
-            }
+            .meta-label { ${sectionCaption} }
             .meta-value { font-size: var(--text-sm); color: var(--text-primary); }
             .rag-index-value {
                 display: inline-flex;
@@ -477,7 +472,7 @@ export class OfficeFileDetailsPanel extends PlatformElement {
         return html`
             <div class="head">
                 <span class="head-title">${this.t('details.title')}</span>
-                <button class="close-btn" type="button" @click=${this._close}>
+                <button class="close-btn" type="button" aria-label=${this.t('close', {}, 'common')} @click=${this._close}>
                     <platform-icon name="close" size="16"></platform-icon>
                 </button>
             </div>

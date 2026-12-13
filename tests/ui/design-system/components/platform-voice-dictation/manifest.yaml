@@ -7,9 +7,8 @@ import: "@platform/lib/components/platform-voice-dictation.js"
 variants:
   - id: default
     props:
-      language: "Пример текста"
+      language: "ru-RU"
       company-id: "demo-1"
-      density: "Пример текста"
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -1,14 +1,4 @@
-/**
- * platform-field-* — поля типизированного отображения/редактирования.
- *
- * Платформа имеет один канон pill: <platform-field> рендерит типизированный
- * подкомпонент внутри <platform-field-shell> — floating label (Material
- * outlined) с notch в бордере через <fieldset>/<legend>, фокус-ринг и
- * error-сообщение. Подкомпоненты используют классы
- * field-pill-input/-textarea/-select или enum-combobox (.field-pill-enum-*),
- * у platform-field-string есть property inputType (text|email|password|url|tel|search).
- */
-
+/** Проверка оболочки, типов данных и поведения с клавиатуры. */
 import { fixture, html, expect, oneEvent, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { getPlatformBus } from '@platform/lib/events/index.js';
@@ -31,7 +21,7 @@ beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });
 const shellRoot = (el: any): ShadowRoot => shadow(qs(shadow(el), 'platform-field-shell'));
 
 describe('platform-field dispatcher', () => {
-    it('edit + label: shell, floating label и field-pill-input в shadowRoot', async () => {
+    it('edit + label: shell, caption и field-pill-input в shadowRoot', async () => {
         const el = await fixture<TestEl>(html`
             <platform-field
                 type="string"
@@ -121,6 +111,26 @@ describe('platform-field dispatcher', () => {
         expect(options).to.deep.equal(['state.user.name', 'state.order.total']);
     });
 
+    it('keeps option labels distinct from the submitted value and forwards native constraints', async () => {
+        const field = await fixture<TestEl>(html`
+            <platform-field type="string" mode="edit" required minlength="3" maxlength="63" pattern="[-a-z0-9]+"
+                label="Company" error="Unavailable"
+                .suggestions=${[{ value: 't-45', label: 'Team' }, 't-46', { value: null }]}
+            ></platform-field>
+        `);
+        const child = shadow(qs(shadow(field), 'platform-field-string'));
+        const input = qs(child, 'input');
+        expect(input.getAttribute('aria-invalid')).to.equal('true');
+        expect(input.hasAttribute('required')).to.equal(true);
+        expect(input.getAttribute('minlength')).to.equal('3');
+        expect(input.getAttribute('maxlength')).to.equal('63');
+        expect(input.getAttribute('pattern')).to.equal('[-a-z0-9]+');
+        const options = qsa(child, 'option');
+        expect(options.length).to.equal(2);
+        expect(options[0]?.getAttribute('label')).to.equal('Team');
+        expect(options[0]?.getAttribute('value')).to.equal('t-45');
+    });
+
     it('view-режим рендерит pill + field-pill-readonly-text', async () => {
         const el = await fixture<TestEl>(html`<platform-field type="string" mode="view" label="L" value="visible"></platform-field>`);
         expect(qs(shellRoot(el), '.field-pill')).to.exist;
@@ -129,7 +139,7 @@ describe('platform-field dispatcher', () => {
         expect(qs(shadow(inner), '.field-pill-readonly-text').textContent).to.equal('visible');
     });
 
-    it('hint property рисует <platform-help-hint> рядом с floating label', async () => {
+    it('hint property рисует <platform-help-hint> рядом с caption', async () => {
         const el = await fixture<TestEl>(html`
             <platform-field
                 type="string"
@@ -139,9 +149,9 @@ describe('platform-field dispatcher', () => {
                 .hint=${'tooltip text'}
             ></platform-field>
         `);
-        const float = qs(shellRoot(el), '.field-pill-float');
-        expect(float).to.exist;
-        const hint = qs(float!, 'platform-help-hint');
+        const caption = qs(shellRoot(el), '.field-pill-caption');
+        expect(qs(caption, '.field-pill-label').textContent).to.equal(el.label);
+        const hint = qs(caption, 'platform-help-hint');
         expect(hint).to.exist;
         expect(hint.text).to.equal('tooltip text');
     });
@@ -515,39 +525,16 @@ describe('platform-field-boolean / date / array / object: smoke', () => {
 });
 
 describe('platform-field-shell', () => {
-    it('label: <fieldset>+<legend> notch и resting label внутри контрола', async () => {
-        const el = await fixture<TestEl>(html`
-            <platform-field-shell label="Notch" editable>
-                <input type="text" class="field-pill-input" />
-            </platform-field-shell>
-        `);
-        const fs = qs(shadow(el), 'fieldset.field-pill');
-        expect(fs).to.exist;
-        expect(fs.getAttribute('aria-label')).to.equal('Notch');
-        const legend = qs(fs!, 'legend.field-pill-legend .field-pill-legend-text');
-        expect(legend).to.exist;
-        expect(legend.textContent).to.equal('Notch');
-        const float = qs(fs!, '.field-pill-float .field-pill-label');
-        expect(float).to.exist;
-        expect(float.textContent).to.equal('Notch');
+    it('caption is visible once above the control, with a named group', async () => {
+        const el = await fixture<TestEl>(html`<platform-field-shell label="Name" editable></platform-field-shell>`);
+        const caption = qs(shadow(el), '.field-pill-caption');
+        expect(caption.textContent.trim()).to.equal('Name');
+        expect(caption.nextElementSibling?.getAttribute('aria-label')).to.equal('Name');
     });
 
-    it('floated: fieldset получает field-pill--float', async () => {
-        const el = await fixture<TestEl>(html`
-            <platform-field-shell label="L" floated>
-                <input type="text" class="field-pill-input" />
-            </platform-field-shell>
-        `);
-        expect(qs(shadow(el), 'fieldset').classList.contains('field-pill--float')).to.equal(true);
-    });
-
-    it('без floated: resting label без field-pill--float', async () => {
-        const el = await fixture<TestEl>(html`
-            <platform-field-shell label="L">
-                <input type="text" class="field-pill-input" />
-            </platform-field-shell>
-        `);
-        expect(qs(shadow(el), 'fieldset').classList.contains('field-pill--float')).to.equal(false);
+    it('an unnamed shell reserves no caption row', async () => {
+        const el = await fixture<TestEl>(html`<platform-field-shell editable></platform-field-shell>`);
+        expect(shadow(el).querySelector('.field-pill-caption')).to.equal(null);
     });
 
     it('error: field-pill--error + .field-pill-message[role=alert]', async () => {
@@ -600,8 +587,8 @@ describe('platform-field-shell', () => {
     });
 });
 
-describe('platform-field floating label', () => {
-    it('edit + пустое значение: resting label (без --float), placeholder подавлен', async () => {
+describe('platform-field caption', () => {
+    it('edit + пустое значение: подпись и пример видимы', async () => {
         const el = await fixture<TestEl>(html`
             <platform-field
                 type="string"
@@ -611,13 +598,12 @@ describe('platform-field floating label', () => {
                 value=""
             ></platform-field>
         `);
-        const fs = qs(shellRoot(el), 'fieldset');
-        expect(fs.classList.contains('field-pill--float')).to.equal(false);
+        expect(qs(shellRoot(el), '.field-pill-label').textContent).to.equal(el.label);
         const inp = qs(shadow(qs(shadow(el), 'platform-field-string')), 'input');
-        expect(inp.placeholder).to.equal('');
+        expect(inp.placeholder).to.equal('type here');
     });
 
-    it('edit + значение: label улетел (field-pill--float), placeholder виден', async () => {
+    it('edit + значение: подпись сохраняется, placeholder виден', async () => {
         const el = await fixture<TestEl>(html`
             <platform-field
                 type="string"
@@ -627,20 +613,19 @@ describe('platform-field floating label', () => {
                 value="v"
             ></platform-field>
         `);
-        const fs = qs(shellRoot(el), 'fieldset');
-        expect(fs.classList.contains('field-pill--float')).to.equal(true);
+        expect(qs(shellRoot(el), '.field-pill-label').textContent).to.equal(el.label);
         const inp = qs(shadow(qs(shadow(el), 'platform-field-string')), 'input');
         expect(inp.placeholder).to.equal('type here');
     });
 
-    it('view-режим: label всегда floated', async () => {
+    it('view-режим: подпись сохраняется', async () => {
         const el = await fixture<TestEl>(html`
             <platform-field type="string" mode="view" label="Name" value=""></platform-field>
         `);
-        expect(qs(shellRoot(el), 'fieldset').classList.contains('field-pill--float')).to.equal(true);
+        expect(qs(shellRoot(el), '.field-pill-label').textContent).to.equal('Name');
     });
 
-    it('enum: value="" с явной опцией — выбор по умолчанию, label floated', async () => {
+    it('enum: value="" с явной опцией — выбор по умолчанию', async () => {
         const el = await fixture<TestEl>(html`
             <platform-field
                 type="enum"
@@ -650,14 +635,13 @@ describe('platform-field floating label', () => {
                 .config=${{ values: [{ value: '', label: 'Наследовать' }, { value: 'x', label: 'X' }] }}
             ></platform-field>
         `);
-        const fs = qs(shellRoot(el), 'fieldset');
-        expect(fs.classList.contains('field-pill--float')).to.equal(true);
+        expect(qs(shellRoot(el), '.field-pill-label').textContent).to.equal(el.label);
         const inner = qs(shadow(el), 'platform-field-enum');
         const inp = qs(shadow(inner), 'input.field-pill-enum-input') as HTMLInputElement;
         expect(inp.value).to.equal('Наследовать');
     });
 
-    it('enum: value="" с синтетической пустой опцией — «—» тоже текст, label floated', async () => {
+    it('enum: value="" с синтетической пустой опцией — «—» тоже текст', async () => {
         const el = await fixture<TestEl>(html`
             <platform-field
                 type="enum"
@@ -667,11 +651,10 @@ describe('platform-field floating label', () => {
                 .config=${{ values: ['a', 'b'] }}
             ></platform-field>
         `);
-        const fs = qs(shellRoot(el), 'fieldset');
-        expect(fs.classList.contains('field-pill--float')).to.equal(true);
+        expect(qs(shellRoot(el), '.field-pill-label').textContent).to.equal(el.label);
     });
 
-    it('ввод текста без родительского ребиндинга .value: label улетает (mirror value)', async () => {
+    it('ввод текста без родительского ребиндинга .value: подпись сохраняется', async () => {
         const el = await fixture<TestEl>(html`
             <platform-field type="string" mode="edit" label="Name" value=""></platform-field>
         `);
@@ -682,11 +665,10 @@ describe('platform-field floating label', () => {
         await elementUpdated(el);
         expect(el.value).to.equal('typed');
         await elementUpdated(el);
-        const fs = qs(shellRoot(el), 'fieldset');
-        expect(fs.classList.contains('field-pill--float')).to.equal(true);
+        expect(qs(shellRoot(el), '.field-pill-label').textContent).to.equal(el.label);
     });
 
-    it('blur после ввода: label остаётся floated, resting-текст не возвращается под значение', async () => {
+    it('blur после ввода: подпись остаётся видимой', async () => {
         const el = await fixture<TestEl>(html`
             <platform-field type="string" mode="edit" label="Name" value=""></platform-field>
         `);
@@ -699,27 +681,43 @@ describe('platform-field floating label', () => {
         await elementUpdated(el);
         await new Promise((r) => setTimeout(r, 20));
         await elementUpdated(el);
-        const fs = qs(shellRoot(el), 'fieldset');
-        expect(fs.classList.contains('field-pill--float')).to.equal(true);
+        expect(qs(shellRoot(el), '.field-pill-label').textContent).to.equal(el.label);
     });
 
-    it('focusin внутри поднимает placeholder и метит _focused', async () => {
-        const el = await fixture<TestEl>(html`
-            <platform-field
-                type="string"
-                mode="edit"
-                label="Name"
-                placeholder="type here"
-                value=""
-            ></platform-field>
-        `);
-        const inner = qs(shadow(el), 'platform-field-string');
-        const inp = qs(shadow(inner), 'input');
-        inp.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }));
+    it('number rejects fractional integer and preserves the draft', async () => {
+        const el = await fixture<TestEl>(html`<platform-field type="integer" mode="edit" label="Count"></platform-field>`);
+        const input = qs(shadow(qs(shadow(el), 'platform-field-number')), 'input');
+        input.value = '1.7';
+        input.dispatchEvent(new InputEvent('input'));
         await elementUpdated(el);
-        expect(el._focused).to.equal(true);
-        await elementUpdated(inner);
-        expect(inp.placeholder).to.equal('type here');
+        expect(el.value).to.equal(null);
+        expect(input.value).to.equal('1.7');
+        input.value = '0';
+        input.dispatchEvent(new InputEvent('input'));
+        await elementUpdated(el);
+        expect(el.value).to.equal(0);
+    });
+
+    it('enum separates keyboard highlight, cancel and commit', async () => {
+        const el = await fixture<TestEl>(html`
+            <platform-field type="enum" mode="edit" label="Status" .value=${'a'}
+                .config=${{ values: ['a', 'b'] }}></platform-field>`);
+        const field = qs(shadow(el), 'platform-field-enum');
+        const input = qs(shadow(field), 'input');
+        const key = async (value: string) => {
+            input.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true }));
+            await elementUpdated(field);
+        };
+        input.focus();
+        await key('End');
+        expect(input.getAttribute('aria-activedescendant')).to.equal(qs(shadow(field), '[data-active]').id);
+        expect(el.value).to.equal('a');
+        await key('Escape');
+        expect(shadow(field).activeElement).to.equal(input);
+        await key('ArrowDown');
+        await key('End');
+        await key('Enter');
+        expect(el.value).to.equal('b');
     });
 
     it('error property: field-pill--error + сообщение под полем', async () => {

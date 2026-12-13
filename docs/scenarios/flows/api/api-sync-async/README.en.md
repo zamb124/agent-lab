@@ -26,8 +26,6 @@ Choose Async mode. The API returns a task immediately and you fetch the final re
 
 ## Step 4. Test async mode
 
-Async mode quickly returns a task id, and you can fetch the result with separate status requests. The modal shows which status checks were already performed.
-
 **Result demonstration.** In Async mode you see a quick task response and the final result after status polling — both call styles work.
 
 **Summary.** You can now switch Sync and Async in API Console and understand when to use each mode.

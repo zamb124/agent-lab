@@ -21,6 +21,7 @@ from apps.flows.src.durable_execution import (
 )
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.flow_config import FlowConfig
+from apps.flows.src.models.flow_dispatch import FlowRun
 from apps.flows.src.observability.handoff_timing import maybe_record_handoff_wall_time
 from apps.flows.src.runtime.a2a_messages import build_tool_result_message
 from apps.flows.src.services.flow_ui_cards import card_block_id, show_activity
@@ -39,12 +40,11 @@ from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import HandoffInterrupt, InterruptKind
 from apps.flows.src.state.interrupt_manager import InterruptManager
 from apps.flows.src.streaming.emitter import Emitter
-from apps.flows.src.tasks.task_names import TASK_PROCESS_FLOW
+from apps.flows.src.tasks.dispatch import enqueue_continuation
 from apps.flows.src.tools.json_schema_parameters import validate_tool_args_against_parameters_schema
 from core.clients.redis_client import RedisClient
 from core.logging import get_logger
 from core.models.context_models import Context
-from core.tasks import enqueue
 from core.tracing.context import TraceContext
 from core.tracing.operation_span import traced_operation
 from core.types import JsonObject
@@ -259,7 +259,7 @@ class HandoffOrchestratorService:
         context_data: JsonObject,
         trace_context: TraceContext | None = None,
     ) -> None:
-        _ = await self.ensure_child_state(
+        child_state = await self.ensure_child_state(
             parent_state=parent_state,
             parent_params=parent_params,
             body=body,
@@ -267,9 +267,8 @@ class HandoffOrchestratorService:
             child_context_id=child_context_id,
             child_depth=child_depth,
         )
-        child_state = await self._workflow_runtime.get_state(child_session_id)
-        if child_state is None:
-            raise ValueError(f"child state not initialized: {child_session_id}")
+        if child_state.content is None:
+            raise ValueError(f"Missing handoff input for {child_session_id}")
 
         child_trace_payload: JsonObject | None = None
         if trace_context is not None:
@@ -285,8 +284,7 @@ class HandoffOrchestratorService:
             )
             child_trace_payload = trace_context_to_kiq_payload(child_trace)
 
-        _ = await enqueue(
-            TASK_PROCESS_FLOW,
+        _ = await enqueue_continuation(FlowRun(
             flow_id=body.target_flow_id,
             session_id=child_session_id,
             user_id=parent_state.user_id,
@@ -301,7 +299,7 @@ class HandoffOrchestratorService:
             context_data=context_data,
             trace_context=child_trace_payload,
             background_kind="flow_handoff_child",
-        )
+        ))
         logger.info(
             "handoff.child.kicked",
             parent_session_id=parent_params.session_id,
@@ -490,8 +488,7 @@ class HandoffOrchestratorService:
             )
             parent_trace_payload = trace_context_to_kiq_payload(parent_trace)
 
-        _ = await enqueue(
-            TASK_PROCESS_FLOW,
+        _ = await enqueue_continuation(FlowRun(
             flow_id=parent_flow_id,
             session_id=parent_session_id,
             user_id=parent_state.user_id,
@@ -506,7 +503,7 @@ class HandoffOrchestratorService:
             context_data=context_data,
             trace_context=parent_trace_payload,
             background_kind="flow_handback_parent",
-        )
+        ))
         logger.info(
             "handoff.parent.resume_kicked",
             parent_session_id=parent_session_id,

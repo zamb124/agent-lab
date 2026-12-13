@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from playwright.async_api import expect
 
 from tests.ui.design_system_doc import ComponentDocRecorder
 
@@ -24,6 +25,7 @@ async def test_platform_command_palette_default_gallery(
     await ui_kit_page.load("platform-command-palette", "default")
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
+    await expect(root.get_by_role("option")).to_have_count(3)
     await component_doc.step(
         "Откройте вариант default",
         page=ui_kit_page.page,
@@ -39,11 +41,12 @@ async def test_platform_command_palette_default_gallery(
             "Look at its state — this is what the user sees."
         ),
     )
-    await ui_kit_page.wait_rendered()
+    await root.locator("input").fill("док")
+    await expect(root.get_by_role("option")).to_have_text(["Документы"])
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Найдите раздел «Документы»",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Find the Documents section",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,

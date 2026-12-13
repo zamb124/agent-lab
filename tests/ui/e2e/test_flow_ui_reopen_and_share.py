@@ -326,16 +326,16 @@ async def test_flow_ui_share_revoke_from_owner_ui_blocks_viewer(
         share_menu = page.locator("flows-chat-page platform-flow-ui details.share").first
         await expect(share_menu).to_be_visible(timeout=30_000)
         await share_menu.evaluate("(el) => { el.open = true; }")
-        revoke_btn = share_menu.locator("button").filter(has_text=re.compile(r"^Revoke link$"))
+        revoke_btn = share_menu.locator("button").filter(has_text=re.compile(r"^(Revoke link|Отозвать ссылку)$"))
         await expect(revoke_btn).to_be_attached(timeout=15_000)
         async with page.expect_response(
             lambda response: response.request.method == "DELETE"
             and f"/flows/api/v1/flow-ui/shares/{share.grant_id}" in response.url,
             timeout=30_000,
         ) as revoke_info:
-            await revoke_btn.evaluate("(el) => el.click()")
+            await revoke_btn.click()
         assert (await revoke_info.value).status == 200
-        await expect(share_menu.locator('.share-result input[aria-label="Link"]')).to_have_count(
+        await expect(share_menu.locator(".share-result input")).to_have_count(
             0, timeout=15_000
         )
 

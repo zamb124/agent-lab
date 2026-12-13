@@ -8,7 +8,7 @@ import { isPlainObject } from './flows-resolvers.js';
  * @param {unknown} item — элемент ответа flows/tools_all (объект с tool_id, item_type, …)
  * @returns {boolean}
  */
-export function isMcpToolRegistryItem(item: any) {
+export function isMcpToolRegistryItem(item: unknown) {
     if (!isPlainObject(item) || item.item_type !== 'tool') {
         return false;
     }
@@ -85,7 +85,7 @@ export function shortMcpNameFromCacheEntry(entry: string, expectedServerId: stri
  * @param {Record<string, unknown>} tool
  * @returns {Record<string, string>}
  */
-export function mcpInputMappingDraftFromToolRecord(tool: any) {
+export function mcpInputMappingDraftFromToolRecord(tool: Record<string, unknown>) {
     if (!isPlainObject(tool)) {
         throw new Error('mcpInputMappingDraftFromToolRecord: tool must be a plain object');
     }

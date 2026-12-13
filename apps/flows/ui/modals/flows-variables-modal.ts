@@ -68,7 +68,6 @@ export class FlowsVariablesModal extends PlatformModal {
     }
     declare scope: string;
     declare flowId: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
@@ -207,7 +206,6 @@ export class FlowsVariablesModal extends PlatformModal {
         const nextVars = isPlainObject(skillsData.variables) ? { ...skillsData.variables } : {};
         delete nextVars[entry.key];
         this._editor.updateBranchData({ data: { ...skillsData, variables: nextVars } });
-        this._editor.setDirty({ dirty: true });
         this.toast('flows:toast.variable_applied', { type: 'success' });
     }
 

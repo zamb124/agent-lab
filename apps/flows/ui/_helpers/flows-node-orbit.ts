@@ -9,7 +9,7 @@
  * @param {number} [inset=-3] — отрицательный расширяет orbit наружу от карточки
  * @returns {string}
  */
-export function buildNodeOrbitPath(width: any, height: any, radius: any, inset = -3) {
+export function buildNodeOrbitPath(width: number, height: number, radius: number, inset = -3) {
     const x = inset;
     const y = inset;
     const orbitW = width - 2 * inset;
@@ -46,7 +46,7 @@ export function buildNodeOrbitPath(width: any, height: any, radius: any, inset =
  * @param {number} [inset=-3]
  * @returns {number}
  */
-export function nodeOrbitPerimeter(width: any, height: any, radius: any, inset = -3) {
+export function nodeOrbitPerimeter(width: number, height: number, radius: number, inset = -3) {
     const orbitW = width - 2 * inset;
     const orbitH = height - 2 * inset;
     const maxR = Math.min(orbitW / 2, orbitH / 2);

@@ -2,6 +2,7 @@
  * office-catalog-semantic-search-results — Google-like SERP for catalog semantic search.
  */
 
+import { resultCard } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
@@ -33,13 +34,7 @@ export class OfficeCatalogSemanticSearchResults extends PlatformElement {
                 flex-direction: column;
                 gap: var(--space-4);
             }
-            .result-card {
-                padding: var(--space-4);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                transition: var(--motion-transition-interactive);
-            }
+            .result-card { ${resultCard} }
             .result-card:hover {
                 background: var(--glass-solid-medium);
                 border-color: var(--glass-border-medium);

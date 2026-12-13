@@ -1,13 +1,10 @@
 """
-API endpoints для задач через A2A типы.
+История, состояние и ветки исполнения сессии.
 """
 
-import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Query
-from google.protobuf.json_format import MessageToDict
-from pydantic import Field
 
 from apps.flows.di import Di
 from apps.flows.realtime.durable_operations import (
@@ -36,70 +33,9 @@ from apps.flows.src.models.durable_api import (
     WorkflowHistoryResponse,
 )
 from apps.flows.src.state import ExecutionState
-from core.authz.models import AuthzObject
-from core.context import get_context, require_active_company, require_context
-from core.logging import get_logger
-from core.models import StrictBaseModel
-from core.types import JsonObject, require_json_object
-from core.websocket import WsCommandError
-
-logger = get_logger(__name__)
+from core.context import require_context
 
 router = APIRouter(tags=["tasks"])
-
-
-class TaskSubmitRequest(StrictBaseModel):
-    flow_id: str = Field(..., min_length=1)
-    content: str = Field(..., min_length=1)
-    branch_id: str = Field(default="default", min_length=1)
-    user_id: str | None = Field(default=None, min_length=1)
-    session_id: str | None = Field(default=None, min_length=1)
-    metadata: JsonObject = Field(default_factory=dict)
-
-
-@router.post("/submit")
-async def submit_task(request: TaskSubmitRequest, di: Di) -> JsonObject:
-    """REST-вход текстовой задачи: authz и нормализация сессии, исполнение — canonical A2A SendMessage ingress."""
-    context = get_context()
-    if context is None:
-        raise ValueError("Context is required. Context must be created in middleware.")
-    user_id = context.user.user_id
-    if request.user_id is not None and request.user_id != user_id:
-        raise WsCommandError(
-            "forbidden",
-            "user_id override is not supported; authenticate as the target user",
-            error_code="user_override_forbidden",
-        )
-    await di.authz_service.require_can_view(
-        AuthzObject.flow(request.flow_id, company_id=require_active_company().company_id),
-        user_id=user_id,
-    )
-
-    if request.session_id is not None:
-        session_id = request.session_id
-        if ":" not in session_id:
-            raise WsCommandError(
-                "ws_invalid_payload",
-                f"session_id must be in format 'flow_id:context_id', got: '{session_id}'",
-                error_code="ws_invalid_payload",
-            )
-        context_id = session_id.split(":", 1)[1]
-    else:
-        context_id = str(uuid.uuid4())
-        session_id = f"{request.flow_id}:{context_id}"
-
-    ingress_context = context.model_copy(
-        update={"flow_id": request.flow_id, "session_id": session_id}
-    )
-    task = await di.flow_ingress_service.submit_text(
-        flow_id=request.flow_id,
-        context=ingress_context,
-        content=request.content,
-        context_id=context_id,
-        branch_id=request.branch_id,
-        metadata=request.metadata,
-    )
-    return require_json_object(MessageToDict(task), "Task")
 
 
 @router.get("/state", response_model=ExecutionState)

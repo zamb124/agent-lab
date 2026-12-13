@@ -14,7 +14,7 @@ import '../../../../core/frontend/static/lib/components/llm/llm-context-editor.j
 import { qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
 describe('platform-llm-context-editor', () => {
-    let originalWsRequest: any;
+    let originalWsRequest: typeof platformWs.request;
 
     beforeEach(() => {
         resetPlatformState();
@@ -57,11 +57,11 @@ describe('platform-llm-context-editor', () => {
         const fields = qsa(shadow(el), 'platform-field');
         expect(fields.length).to.equal(3);
         expect(fields[0]!.type).to.equal('enum');
-        expect(fields[0]!.config.values.some((item: any) => (item as TestEl).value === 'enterprise')).to.equal(true);
-        const offOption = fields[1]!.config.values.find((item: any) => (item as TestEl).value === 'off');
+        expect(fields[0]!.config.values.some((item: { value: string }) => item.value === 'enterprise')).to.equal(true);
+        const offOption = fields[1]!.config.values.find((item: { value: string }) => item.value === 'off');
         expect(offOption).to.not.equal(undefined);
         expect(offOption.label).to.not.equal('off');
-        expect(fields[2]!.config.values.some((item: any) => (item as TestEl).value === 'enterprise')).to.equal(true);
+        expect(fields[2]!.config.values.some((item: { value: string }) => item.value === 'enterprise')).to.equal(true);
         expect(fields[2]!.value).to.equal('medium');
     });
 
@@ -140,7 +140,7 @@ describe('platform-llm-context-editor', () => {
         `);
         await elementUpdated(el);
 
-        const seen: any[] = [];
+        const seen: unknown[] = [];
         el.addEventListener('change', (e) => {
             seen.push((e as CustomEvent).detail);
             const cfg = (e as CustomEvent).detail && (e as CustomEvent).detail.config && typeof (e as CustomEvent).detail.config === 'object'

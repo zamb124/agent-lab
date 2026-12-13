@@ -10,6 +10,9 @@
  *      опции создаются в группе одним проходом.
  */
 
+import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { shopBadge } from '../styles/shop-shared.styles.js';
+import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import type { PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
@@ -122,11 +125,7 @@ export class ShopModifiersModal extends PlatformModal {
             .group-head:hover { background: color-mix(in srgb, var(--text-primary) 4%, transparent); }
             .group-head .name { flex: 1; font-weight: var(--font-semibold); color: var(--text-primary); font-size: var(--text-sm); }
             .badges { display: flex; gap: var(--space-1); flex-wrap: wrap; }
-            .badge {
-                font-size: var(--text-xs); padding: 2px 8px; border-radius: 999px;
-                background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-                color: var(--text-secondary); white-space: nowrap;
-            }
+            .badge { ${shopBadge} }
             .badge.req { background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--warning); }
             .badge.abs { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
             .group-body { border-top: 1px solid var(--glass-border-subtle); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-3); }
@@ -154,7 +153,7 @@ export class ShopModifiersModal extends PlatformModal {
                 border-bottom: 1px solid var(--glass-border-subtle);
             }
             .opt-add { display: grid; grid-template-columns: 2fr 90px auto; gap: var(--space-2); align-items: end; margin-top: var(--space-2); }
-            .sec-title { font-size: var(--text-xs); font-weight: var(--font-semibold); color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.04em; }
+            .sec-title { ${sectionCaption} }
             .group-actions { display: flex; gap: var(--space-2); justify-content: flex-end; }
             .lib-note { font-size: var(--text-xs); color: var(--text-tertiary); }
         `,
@@ -455,8 +454,11 @@ export class ShopModifiersModal extends PlatformModal {
                                 ? html`<img src="/shop/api/v1/files/download/${o.photo_file_id}?v=sm!sq" alt="">`
                                 : html`<platform-icon name="image" size="14"></platform-icon>`}
                         </button>
-                        <input id="opt-file-${o.shop_modifier_option_id}" type="file" accept="image/*" style="display:none"
-                            @change=${(e: Event) => this._uploadOptionPhoto(o, e)}>
+                        ${renderFileInput({
+                            id: `opt-file-${o.shop_modifier_option_id}`,
+                            accept: 'image/*',
+                            onChange: (e: Event) => this._uploadOptionPhoto(o, e),
+                        })}
                         <platform-field
                             type="string"
                             mode="edit"

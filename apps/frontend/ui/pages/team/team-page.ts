@@ -127,20 +127,6 @@ export class FrontendTeamPage extends PlatformPage {
             }
             .btn-invite platform-icon { color: inherit; flex-shrink: 0; }
 
-            .btn {
-                padding: var(--space-2) var(--space-4);
-                background: var(--accent); color: white; border: none;
-                border-radius: var(--radius-md); cursor: pointer;
-                font-size: var(--text-sm); font-weight: var(--font-medium);
-            }
-            .btn:disabled { opacity: 0.6; cursor: not-allowed; }
-            .btn:hover:not(:disabled) { filter: brightness(1.1); }
-            .btn-ghost {
-                background: transparent; color: var(--text-secondary);
-                border: 1px solid var(--glass-border-subtle);
-            }
-            .btn-ghost:hover { color: var(--text-primary); border-color: var(--accent); }
-            .btn-danger { color: var(--error); }
 
             .team-table { display: none; }
             @media (min-width: 768px) {
@@ -198,7 +184,7 @@ export class FrontendTeamPage extends PlatformPage {
                 border-radius: var(--radius-full);
                 font-size: var(--text-xs); color: var(--text-secondary);
             }
-            .role-tag.owner { background: var(--accent); color: white; }
+            .role-tag.owner { background: var(--accent); color: var(--text-on-accent); }
             platform-empty-state { margin-top: var(--space-4); }
         `,
         frontendIslandPageBodyStyles,
@@ -336,7 +322,7 @@ export class FrontendTeamPage extends PlatformPage {
                     ></platform-field>
                     <button
                         type="button"
-                        class="btn btn-invite"
+                        class="btn btn-primary btn-invite"
                         ?disabled=${this._invite.busy}
                         @click=${this._copyInviteForRole}
                     >

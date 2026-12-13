@@ -5,7 +5,8 @@
  * События: ``page-select {pageId}``, ``page-command {command: 'add'|'remove'|'start'|'set', pageId, property, value}``.
  */
 
-import { css, html, nothing } from 'lit';
+import { workspaceTabStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
+import { html, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-popover.js';
@@ -38,18 +39,8 @@ export class FlowsInterfacePagesTabs extends PlatformElement {
     declare pageId: string;
     declare _menuPageId: string;
     declare _renamePageId: string;
-;
 
-    static override styles: CSSResultGroup = [PlatformElement.styles, css`
-        :host { display: flex; align-items: center; gap: 4px; padding: 6px 12px 0; border-bottom: 1px solid var(--border-subtle); background: var(--glass-solid-medium); overflow-x: auto; min-width: 0; }
-        .tab { display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; border: 0; border-radius: 8px 8px 0 0; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
-        .tab[aria-selected='true'] { color: var(--text-primary); background: var(--bg-primary); box-shadow: inset 0 -2px var(--accent); }
-        .tab .start { color: var(--accent); }
-        .tab .kebab { color: var(--text-tertiary); opacity: 0; }
-        .tab:hover .kebab, .tab[aria-selected='true'] .kebab { opacity: 1; }
-        .tab input { font: inherit; font-size: 12.5px; border: 0; outline: none; background: transparent; color: var(--text-primary); width: 14ch; padding: 0; border-bottom: 1px solid var(--accent); }
-        .add { color: var(--text-tertiary); }
-    `];
+    static override styles: CSSResultGroup = [PlatformElement.styles, workspaceTabStyles];
 
     constructor() {
         super();
@@ -115,11 +106,28 @@ export class FlowsInterfacePagesTabs extends PlatformElement {
         const selected = page.page_id === this.pageId;
         const renaming = page.page_id === this._renamePageId;
         const title = typeof page.title === 'string' ? page.title : '';
-        return html`<div class="tab" role="tab" aria-selected=${selected ? 'true' : 'false'} tabindex="0"
+        return html`<div class="tab" role="tab" aria-selected=${selected ? 'true' : 'false'} tabindex=${selected ? '0' : '-1'}
             @click=${() => { if (!selected) this.emit('page-select', { pageId: page.page_id }); }}
             @dblclick=${() => this._onMenuSelect(page, 'rename')}
             @keydown=${(event: Event) => {
-                if (!(event instanceof KeyboardEvent) || renaming) return;
+                if (!(event instanceof KeyboardEvent) || renaming || event.target !== event.currentTarget) return;
+                const pages = document.pages;
+                const index = pages.indexOf(page);
+                const destinations = new Map([
+                    ['ArrowRight', (index + 1) % pages.length], ['ArrowLeft', (index + pages.length - 1) % pages.length],
+                    ['Home', 0], ['End', pages.length - 1],
+                ]);
+                const next = destinations.get(event.key);
+                if (next !== undefined) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const destination = pages[next];
+                    const tab = this.renderRoot.querySelectorAll<HTMLElement>('[role="tab"]').item(next);
+                    if (!destination || !tab) throw new Error('Page and tab order must match');
+                    tab.focus();
+                    this.emit('page-select', { pageId: destination.page_id });
+                    return;
+                }
                 if (event.key === 'Enter' || event.key === ' ') {
                     event.preventDefault();
                     this.emit('page-select', { pageId: page.page_id });
@@ -156,7 +164,7 @@ export class FlowsInterfacePagesTabs extends PlatformElement {
         if (this.document === null) return nothing;
         const document = this.document;
         return html`
-            <div role="tablist" style="display: contents">${document.pages.map((page) => this._renderTab(page))}</div>
+            <div role="tablist">${document.pages.map((page) => this._renderTab(page))}</div>
             <platform-button ghost density="dense" icon-only class="add" aria-label=${this.t('interface_editor.page_add')} @click=${() => this._command('add', null)}>
                 <platform-icon name="plus" size="14"></platform-icon>
             </platform-button>

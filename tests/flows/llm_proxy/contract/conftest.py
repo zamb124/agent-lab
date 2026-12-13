@@ -39,12 +39,12 @@ async def mock_llm_with_queue(
     return _factory
 
 
-def office_editor_bearer(*, auth_token: str) -> str:
+def office_editor_bearer(*, auth_token: str, namespace: str = "docs") -> str:
     secret = resolve_onlyoffice_jwt_secret()
     claims = OfficePlatformAiClaims(
         company_id=company_id_from_auth_token(auth_token),
         user_id=user_id_from_auth_token(auth_token),
-        namespace="docs",
+        namespace=namespace,
         file_id="file_contract",
         viewer_scope="catalog",
     )

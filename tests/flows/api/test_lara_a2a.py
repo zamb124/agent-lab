@@ -12,15 +12,13 @@ from apps.flows.di import FlowsDi
 from apps.flows.src.runtime.nodes import LlmNode
 from apps.flows.src.services.platform_assistant_skills import (
     LARA_PLATFORM_SKILL_ROOTS,
-    PLATFORM_ASSISTANT_SEED_SKILL_IDS,
-    seed_platform_assistant_skills,
 )
 from core.clients.llm.mock import MockLLM, MockLLMQueuedResponse
 from core.context import clear_context, get_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from tests.fixtures.crm_test_setup import wait_for_crm_semantic_search_hit
-from tests.flows.agent_skills_harness import ensure_lara_flow
+from tests.flows.agent_skills_harness import prepare_lara_runtime
 
 MockLLMQueue = Callable[[list[MockLLMQueuedResponse]], MockLLM]
 
@@ -112,12 +110,7 @@ async def test_lara_a2a_stream_loads_skill_and_runs_crm_tool(
         )
     )
     try:
-        loaded = await ensure_lara_flow(di)
-        seeded = await seed_platform_assistant_skills(
-            di.files_service,
-            "system",
-        )
-        assert seeded == len(PLATFORM_ASSISTANT_SEED_SKILL_IDS)
+        _ = await prepare_lara_runtime(di, "system")
         flow = await di.flow_factory.get_flow("lara", branch_id="crm", tool_registry=di.tool_registry)
         assert flow is not None
         main_node = flow.nodes["main"]
@@ -126,7 +119,6 @@ async def test_lara_a2a_stream_loads_skill_and_runs_crm_tool(
         pre_tools = {tool.name for tool in await main_node.get_tools(None)}
         assert "load_agent_skill" in pre_tools, pre_tools
         assert "ask_user" in pre_tools
-        _ = loaded
     finally:
         clear_context()
         if previous is not None:

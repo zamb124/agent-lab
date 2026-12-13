@@ -149,22 +149,6 @@ export class PlatformVariablesPanel extends PlatformElement {
         .field-value platform-field {
             width: 100%;
         }
-        .field-value platform-field {
-            --field-pill-bg: var(--glass-solid-subtle);
-            --field-pill-border: 1px solid var(--glass-border-subtle);
-            --field-pill-padding-x: var(--space-2);
-            --field-pill-padding-y: var(--space-1);
-            --field-pill-radius: var(--radius-sm);
-            --field-pill-input-size: var(--text-sm);
-        }
-        .field-value platform-field:focus-within {
-            --field-pill-bg: var(--glass-tint-medium);
-            --field-pill-border: 1px solid var(--accent-subtle);
-        }
-        .field-key platform-field {
-            --field-pill-input-size: var(--text-sm);
-            --field-pill-input-color: var(--text-secondary);
-        }
         .secret-toggle {
             border: 0;
             background: transparent;

@@ -9,7 +9,6 @@ import contextvars
 from typing import TYPE_CHECKING
 
 from core.context.scope import set_active_company_id
-from core.types import RuntimeChannel
 
 if TYPE_CHECKING:
     from core.models.context_models import Context
@@ -19,11 +18,6 @@ if TYPE_CHECKING:
 _context: contextvars.ContextVar["Context | None"] = contextvars.ContextVar(
     "context", default=None
 )
-
-_current_channel: contextvars.ContextVar[RuntimeChannel | None] = contextvars.ContextVar(
-    "current_channel", default=None
-)
-
 
 def set_context(context: "Context") -> contextvars.Token["Context | None"]:
     """
@@ -106,23 +100,3 @@ def reset_context(token: contextvars.Token["Context | None"]) -> None:
     context = _context.get()
     company = context.active_company if context is not None else None
     set_active_company_id(company.company_id if company is not None else None)
-
-
-def set_current_channel(channel: RuntimeChannel) -> None:
-    """
-    Устанавливает текущий канал коммуникации.
-
-    Аргументы:
-        channel: Канал для установки (BaseChannel)
-    """
-    _ = _current_channel.set(channel)
-
-
-def get_current_channel() -> RuntimeChannel | None:
-    """
-    Получает текущий канал коммуникации.
-
-    Возвращает:
-        Текущий канал или None
-    """
-    return _current_channel.get()

@@ -14,7 +14,7 @@ import '@platform/lib/components/platform-button.js';
 import '../../../../apps/flows/ui/components/editor/flows-floating-panel.js';
 import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
 
-function panelButtonByIcon(el: any, iconName: any) {
+function panelButtonByIcon(el: TestEl, iconName: string) {
     const buttons = qsa(shadow(el), '.panel-actions platform-button');
     for (const btn of buttons) {
         if (q(btn!, `platform-icon[name="${iconName}"]`) !== null) {
@@ -24,7 +24,8 @@ function panelButtonByIcon(el: any, iconName: any) {
     return null;
 }
 
-function clickPanelButton(btn: any) {
+function clickPanelButton(btn: TestEl | null) {
+    if (!btn) throw new Error('Missing panel button');
     const inner = qs(shadow(btn), 'button');
     if (inner instanceof HTMLButtonElement) {
         (inner as TestEl).click();

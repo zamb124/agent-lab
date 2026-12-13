@@ -734,16 +734,6 @@ export class SyncCallOverlayModal extends PlatformModal {
             .menu-devices-inline platform-field {
                 display: block;
                 margin-bottom: var(--space-2);
-                --field-pill-bg: color-mix(in srgb, var(--sync-call-text) 8%, transparent);
-                --field-pill-border: var(--sync-call-border-strong);
-                --field-pill-input-color: var(--sync-call-text);
-                --field-pill-input-size: var(--text-sm);
-                --field-pill-input-weight: var(--font-normal);
-                --field-pill-padding-y: 8px;
-                --field-pill-padding-x: 10px;
-                --field-pill-radius: var(--radius-md);
-                --field-pill-number-spin-height: 36px;
-                --field-pill-muted-color: var(--sync-call-text-subtle);
                 --text-primary: color-mix(in srgb, var(--sync-call-text) 95%, transparent);
                 --text-secondary: color-mix(in srgb, var(--sync-call-text) 65%, transparent);
                 --text-tertiary: color-mix(in srgb, var(--sync-call-text) 55%, transparent);
@@ -2506,7 +2496,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                                 <div class="menu-section-title">${this.t('call_overlay.audio_quality')}</div>
                                 <div class="menu-toggle-row">
                                     <span class="menu-toggle-label">${this.t('call_overlay.noise_suppression')}</span>
-                                    <platform-switch
+                                    <platform-switch aria-label=${this.t('call_overlay.noise_suppression')}
                                         size="sm"
                                         .checked=${prefs ? !!prefs.noiseSuppression : true}
                                         @change=${(e: CustomEvent<{ value?: unknown }>) => this._setNoiseSuppression(Boolean(e.detail && e.detail.value))}
@@ -2514,7 +2504,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                                 </div>
                                 <div class="menu-toggle-row">
                                     <span class="menu-toggle-label">${this.t('call_overlay.echo_cancellation')}</span>
-                                    <platform-switch
+                                    <platform-switch aria-label=${this.t('call_overlay.echo_cancellation')}
                                         size="sm"
                                         .checked=${prefs ? !!prefs.echoCancellation : true}
                                         @change=${(e: CustomEvent<{ value?: unknown }>) => this._setEchoCancellation(Boolean(e.detail && e.detail.value))}
@@ -2522,7 +2512,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                                 </div>
                                 <div class="menu-toggle-row">
                                     <span class="menu-toggle-label">${this.t('call_overlay.auto_gain')}</span>
-                                    <platform-switch
+                                    <platform-switch aria-label=${this.t('call_overlay.auto_gain')}
                                         size="sm"
                                         .checked=${prefs ? !!prefs.autoGainControl : true}
                                         @change=${(e: CustomEvent<{ value?: unknown }>) => this._setAutoGain(Boolean(e.detail && e.detail.value))}
@@ -2608,6 +2598,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                             this._chatInput = target.value;
                         }}
                         @keydown=${this._onChatKeydown}
+                        aria-label=${this.t('call_overlay.message_placeholder')}
                         placeholder=${this.t('call_overlay.message_placeholder')}
                         rows="1"
                     ></textarea>

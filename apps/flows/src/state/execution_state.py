@@ -900,6 +900,20 @@ class ExecutionState(FlexibleBaseModel):
         default=None,
         description="Результаты локальных инструментов текущего хода от клиентского моста (transient input)",
     )
+    turn_input_message_id: str | None = Field(
+        default=None,
+        description=(
+            "message_id входящего Message хода (ingress): runtime-копия user-сообщения "
+            "в state.messages несёт тот же id, публичную историю Task пишет только канал"
+        ),
+    )
+    client_tools_close_reason: str | None = Field(
+        default=None,
+        description=(
+            "Причина синтетического закрытия волны client tools хода "
+            "(None — результаты клиента или текстовый перехват; 'deadline' — sweeper дедлайна)"
+        ),
+    )
     llm_selection: LLMSelection | None = Field(
         default=None,
         description="Модель, выбранная пользователем в чате на этот ход (metadata.llm_selection)",

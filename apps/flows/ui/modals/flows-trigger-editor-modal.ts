@@ -15,6 +15,9 @@
  * `flows:trigger_editor_modal.*`.
  */
 
+import { renderLoadError } from '@platform/lib/components/platform-empty-state.js';
+import { formSectionStyles } from '@platform/lib/styles/shared/form.styles.js';
+import { resolveDocumentationHref } from '@platform/lib/utils/documentation-url.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
@@ -40,7 +43,7 @@ import {
     buildWebhookCurl,
     buildWebhookEndpointUrl,
 } from '../_helpers/trigger-samples.js';
-import { formStyles } from '@platform/lib/styles/shared/form.styles.js';
+import { pickerGridStyles } from '@platform/lib/components/platform-picker-card.js';
 import { MAIL_EVENTS } from '@platform/lib/events/reducers/mail.js';
 import type { MailState } from '@platform/lib/events/reducers/mail.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
@@ -241,7 +244,6 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
         _verifyHintText: { state: true },
         _mappingTestResultText: { state: true },
         _catalogItems: { state: true },
-        _catalogLoadError: { state: true },
         _catalogEnumConfig: { state: true },
     }
     declare flowId: string;
@@ -261,13 +263,12 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
     declare _verifyHintText: string;
     declare _mappingTestResultText: string;
     declare _catalogItems: TriggerCatalogItem[];
-    declare _catalogLoadError: string;
     declare _catalogEnumConfig: TriggerCatalogEnumConfig;
-;
 
     static override styles: CSSResultGroup = [
-        ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),
-        ...formStyles,
+        formSectionStyles,
+        PlatformFormModal.styles,
+        pickerGridStyles,
         css`
             :host { --modal-max-width: 920px; }
 
@@ -280,42 +281,6 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
 
             .checkbox-row { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
             .switch-row { display: flex; align-items: center; margin-bottom: var(--space-3); }
-
-            .trigger-type-selector {
-                display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-                gap: var(--space-3);
-                margin-bottom: var(--space-4);
-            }
-            .trigger-type-option {
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-4);
-                border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-md);
-                cursor: pointer;
-                transition: border-color var(--motion-duration-micro) var(--motion-ease-standard),
-                            background var(--motion-duration-micro) var(--motion-ease-standard);
-                text-align: center;
-                background: transparent;
-            }
-            .trigger-type-option:hover {
-                border-color: var(--glass-border-subtle);
-                background: var(--glass-tint-subtle);
-            }
-            .trigger-type-option.active {
-                border-color: var(--accent);
-                background: var(--accent-subtle);
-            }
-            .trigger-type-icon {
-                width: 40px; height: 40px;
-                display: flex; align-items: center; justify-content: center;
-                border-radius: var(--radius-md);
-            }
-            .trigger-type-name { font-size: var(--text-sm); font-weight: var(--font-medium); color: var(--text-primary); }
-            .trigger-type-desc { font-size: var(--text-xs); color: var(--text-tertiary); }
 
             .config-section {
                 padding: var(--space-4);
@@ -522,6 +487,7 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
     private _reregisterOp: OpController;
     private _testOp: OpController;
     private _editor: ControllerFor<'flows/editor'>;
+    private _locale: SelectController<string>;
     private _flowsCat: ResourceController;
     private _mailSelect: SelectController<MailState>;
     private _branchId: string;
@@ -548,7 +514,6 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
         this._verifyHintText = '';
         this._mappingTestResultText = '';
         this._catalogItems = [];
-        this._catalogLoadError = '';
         this._catalogEnumConfig = Object.freeze({ values: Object.freeze([]) });
         this._catalogLoadStarted = false;
         this._catalogOp = this.useOp('flows/platform_events_catalog');
@@ -559,6 +524,7 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
         this._reregisterOp = this.useOp('flows/trigger_reregister');
         this._testOp = this.useOp('flows/trigger_test');
         this._editor = this.useOp('flows/editor');
+        this._locale = this.select(state => state.i18n.locale);
         this._flowsCat = this.useResource('flows/flows', { autoload: false });
         this._mailSelect = this.select((s) => s.mail);
     }
@@ -740,7 +706,7 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
     }
 
     override renderHeader() {
-        return this.t(this.trigger ? 'trigger_editor_modal.title_edit' : 'trigger_editor_modal.title_create');
+        return this.trigger ? this.t('trigger_editor_modal.title_edit') : this.t('trigger_editor_modal.title_create');
     }
 
     override renderHeaderActions() {
@@ -901,8 +867,6 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
                 @change=${(e: CustomEvent) => this._setTab(e.detail.value)}
             ></platform-segmented-control>
 
-            ${this._validationError ? html`<div class="form-error">${this._validationError}</div>` : ''}
-
             ${this._activeTab === 'config' ? this._renderConfigTab() : ''}
             ${this._activeTab === 'mapping' ? this._renderMappingTab() : ''}
             ${this._activeTab === 'output' && showTriggerOutputTab(this._type) ? this._renderOutputTab() : ''}
@@ -933,7 +897,7 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
             </div>
 
             <div class="field">
-                <platform-field
+                <platform-field data-field="id"
                     type="string"
                     mode="edit"
                     .label=${this.t('trigger_editor_modal.field_id')}
@@ -951,7 +915,7 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
                 ></platform-field>
             </div>
             <div class="field">
-                <platform-field
+                <platform-field data-field="name"
                     type="string"
                     mode="edit"
                     .label=${this.t('trigger_editor_modal.field_name')}
@@ -968,19 +932,17 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
                 ></platform-field>
             </div>
             <div class="field">
-                <label>${this.t('trigger_editor_modal.field_type')}</label>
-                <div class="trigger-type-selector">
-                    ${TRIGGER_TYPES.map((tp) => html`
-                        <div
-                            class="trigger-type-option ${this._type === tp.id ? 'active' : ''}"
-                            @click=${() => this._selectType(tp.id)}
-                        >
-                            <div class="trigger-type-icon" style="background: ${tp.color}20; color: ${tp.color};">
-                                <platform-icon name=${tp.icon} size="24"></platform-icon>
-                            </div>
-                            <div class="trigger-type-name">${this.t(`trigger_editor_modal.${tp.nameKey}`)}</div>
-                            <div class="trigger-type-desc">${this.t(`trigger_editor_modal.${tp.descKey}`)}</div>
-                        </div>
+                <label id="trigger-kind">${this.t('trigger_editor_modal.field_type')}</label>
+                <div class="picker-grid picker-grid--compact" role="group" aria-labelledby="trigger-kind" data-field="type">
+                    ${TRIGGER_TYPES.map(tp => html`
+                        <platform-picker-card
+                            value=${tp.id}
+                            icon=${tp.icon}
+                            .title=${this.t(tp.nameKey)}
+                            .subtitle=${this.t(tp.descKey)}
+                            ?selected=${this._type === tp.id}
+                            @select=${() => this._selectType(tp.id)}
+                        ></platform-picker-card>
                     `)}
                 </div>
             </div>
@@ -1537,14 +1499,9 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
     _ensurePlatformEventsCatalogLoaded() {
         if (this._catalogLoadStarted) return;
         this._catalogLoadStarted = true;
-        this._catalogLoadError = '';
         void this._catalogOp.run({}).then((result: unknown) => {
             if (result === null) {
                 this._catalogLoadStarted = false;
-                const err = this._catalogOp.error;
-                this._catalogLoadError = typeof err === 'string' && err.length > 0
-                    ? err
-                    : this.t('trigger_editor_modal.error_event_catalog_load');
                 this._catalogItems = [];
                 this._rebuildCatalogEnumConfig('');
                 return;
@@ -1555,7 +1512,6 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
             }
             const items = result.items;
             this._catalogItems = items.map((raw) => this._normalizeCatalogItem(raw));
-            this._catalogLoadError = '';
             const selectedType = asString((this._config.event_type));
             this._rebuildCatalogEnumConfig(selectedType);
         });
@@ -1708,7 +1664,6 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
     }
 
     _renderPlatformEventConfig() {
-        this._ensurePlatformEventsCatalogLoaded();
         const c = this._config;
         const selectedType = asString((c).event_type);
         const selectedEntry = this._selectedCatalogEntry();
@@ -1721,7 +1676,7 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
         }));
         const catalogBusy = this._catalogOp.busy;
         const catalogEmpty = !catalogBusy
-            && (this._catalogLoadError.length) === 0
+            && !this._catalogOp.error
             && (this._catalogItems.length) === 0
             && this._catalogLoadStarted;
 
@@ -1753,14 +1708,15 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
                             this._rebuildCatalogEnumConfig(v);
                         }}
                     ></platform-field>
-                    ${(this._catalogLoadError.length) > 0
-                        ? html`<span class="hint" style="color: var(--error);">${this._catalogLoadError}</span>`
+                    ${this._catalogOp.error
+                        ? renderLoadError(this.t('trigger_editor_modal.error_event_catalog_load'),
+                            this.t('flows_sidebar.retry'), this._ensurePlatformEventsCatalogLoaded)
                         : catalogEmpty
                             ? html`<span class="hint">${this.t('trigger_editor_modal.error_event_catalog_empty')}</span>`
                             : nothing}
                 </div>
                 <div class="mapping-add-row">
-                    <span style="font-weight: var(--font-medium); color: var(--text-secondary);">
+                    <span class="form-heading">
                         ${this.t('trigger_editor_modal.event_filters_label')}
                     </span>
                     <platform-button
@@ -1988,7 +1944,7 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
                 <p class="config-intro">${this.t('trigger_editor_modal.mapping_intro')}</p>
 
                 <div class="mapping-add-row">
-                    <span style="font-weight: var(--font-medium); color: var(--text-secondary);">
+                    <span class="form-heading">
                         ${this.t('trigger_editor_modal.mapping_label')}
                     </span>
                     <platform-button variant="ghost" density="compact" @click=${this._addMapping}>
@@ -2115,7 +2071,7 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
                     : nothing}
                 ${docsUrl
                     ? html`<p class="sample-docs">
-                        <a href=${docsUrl} target="_blank" rel="noopener noreferrer">
+                        <a href=${resolveDocumentationHref(docsUrl, { locale: this._locale.value })} target="_blank" rel="noopener noreferrer">
                             ${this.t(`trigger_editor_modal.${docsKey}`)}
                         </a>
                     </p>`
@@ -2222,42 +2178,25 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
             && soleAction !== undefined
             && isDefaultTelegramOutputActionForm(soleAction, this._triggerId)
             && !this._outputTelegramExpanded;
-        if (!this._postFlowOutputEnabled) {
-            return html`
-                <div class="switch-row" style="align-items: flex-start; gap: var(--space-3);">
-                    <label style="min-width: 0;">
-                        <span class="config-section-title" style="display: block; margin-bottom: var(--space-1);">
-                            ${this.t('trigger_editor_modal.post_flow_output_label')}
-                        </span>
-                        <span class="hint">${this.t('trigger_editor_modal.post_flow_output_hint')}</span>
-                    </label>
-                    <platform-switch
-                        .checked=${this._postFlowOutputEnabled}
-                        @change=${(e: CustomEvent) => {
-                            this._postFlowOutputEnabled = e.detail.value;
-                            this.isDirty = true;
-                        }}
-                    ></platform-switch>
+        const outputSwitch = html`
+            <div class="form-toggle">
+                <div>
+                    <p class="form-heading">${this.t('trigger_editor_modal.post_flow_output_label')}</p>
+                    <p class="form-note">${this.t('trigger_editor_modal.post_flow_output_hint')}</p>
                 </div>
-            `;
-        }
+                <platform-switch aria-label=${this.t('trigger_editor_modal.post_flow_output_label')}
+                    .checked=${this._postFlowOutputEnabled}
+                    @change=${(e: CustomEvent) => {
+                        this._postFlowOutputEnabled = e.detail.value;
+                        this.isDirty = true;
+                    }}
+                ></platform-switch>
+            </div>
+        `;
+        if (!this._postFlowOutputEnabled) return outputSwitch;
         if (compactTelegram) {
             return html`
-                <div class="switch-row" style="align-items: flex-start; gap: var(--space-3); margin-bottom: var(--space-4);">
-                    <label style="min-width: 0;">
-                        <span class="config-section-title" style="display: block; margin-bottom: var(--space-1);">
-                            ${this.t('trigger_editor_modal.post_flow_output_label')}
-                        </span>
-                        <span class="hint">${this.t('trigger_editor_modal.post_flow_output_hint')}</span>
-                    </label>
-                    <platform-switch
-                        .checked=${this._postFlowOutputEnabled}
-                        @change=${(e: CustomEvent) => {
-                            this._postFlowOutputEnabled = e.detail.value;
-                            this.isDirty = true;
-                        }}
-                    ></platform-switch>
-                </div>
+                ${outputSwitch}
                 <div class="config-section-title">${this.t('trigger_editor_modal.output_section_title')}</div>
                 <p class="config-intro">${this.t('trigger_editor_modal.output_telegram_auto')}</p>
                 <platform-button variant="ghost" density="compact" @click=${() => { this._outputTelegramExpanded = true; this.isDirty = true; }}>
@@ -2266,21 +2205,7 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
             `;
         }
         return html`
-            <div class="switch-row" style="align-items: flex-start; gap: var(--space-3); margin-bottom: var(--space-4);">
-                <label style="min-width: 0;">
-                    <span class="config-section-title" style="display: block; margin-bottom: var(--space-1);">
-                        ${this.t('trigger_editor_modal.post_flow_output_label')}
-                    </span>
-                    <span class="hint">${this.t('trigger_editor_modal.post_flow_output_hint')}</span>
-                </label>
-                <platform-switch
-                    .checked=${this._postFlowOutputEnabled}
-                    @change=${(e: CustomEvent) => {
-                        this._postFlowOutputEnabled = e.detail.value;
-                        this.isDirty = true;
-                    }}
-                ></platform-switch>
-            </div>
+            ${outputSwitch}
             <div class="config-section-title">${this.t('trigger_editor_modal.output_section_title')}</div>
             ${showGeneralOutputIntro
                 ? html`<p class="config-intro">${this.t('trigger_editor_modal.output_intro')}</p>`
@@ -2437,24 +2362,12 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
     }
 
     override renderFooter() {
-        const busy = this._createOp.busy || this._updateOp.busy;
-        const saveLabel = this.trigger
-            ? this.t('trigger_editor_modal.action_save')
-            : this.t('trigger_editor_modal.action_create');
-        return html`
-            <platform-button ?disabled=${busy} @click=${() => this.close()}>${this.t('common.action_cancel')}</platform-button>
-            <platform-button variant="primary" ?disabled=${busy} @click=${() => this._performSave()}>
-                ${busy ? this.t('editor_header.saving') : saveLabel}
-            </platform-button>
-        `;
-    }
-
-    override renderSaveHeaderButton() {
-        const busy = this._createOp.busy || this._updateOp.busy;
-        return this._renderHeaderSaveIcon({
-            onClick: () => this._performSave(),
-            disabled: busy,
-            title: busy ? this.t('modal.saving') : this._saveHeaderTitle(),
+        return this.renderSubmitFooter({
+            label: this.trigger ? this.t('trigger_editor_modal.action_save') : this.t('trigger_editor_modal.action_create'),
+            cancelLabel: this.t('common.action_cancel'),
+            busy: this._createOp.busy || this._updateOp.busy,
+            error: this._validationError,
+            submit: this._performSave,
         });
     }
 
@@ -2693,6 +2606,7 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
     }
 
     override async _performSave() {
+        if (this._createOp.busy || this._updateOp.busy) return;
         const errors = this.validateForm();
         if (Object.keys(errors).length > 0) {
             const firstError = Object.values(errors)[0];
@@ -2742,8 +2656,8 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
             branch_id: this._branchId.trim(),
         };
 
-        if (this.trigger) {
-            await this._updateOp.run({
+        const result = this.trigger
+            ? await this._updateOp.run({
                 flow_id: this.flowId,
                 trigger_id: (this._triggerId.trim()),
                 name: body.name,
@@ -2753,11 +2667,13 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
                 output_actions: body.output_actions,
                 post_flow_output_enabled: body.post_flow_output_enabled,
                 branch_id: body.branch_id,
-            });
-        } else {
-            await this._createOp.run({ flow_id: this.flowId, ...body });
+            })
+            : await this._createOp.run({ flow_id: this.flowId, ...body });
+        if (result === null) {
+            this._validationError = this.trigger ? this.t('toast.trigger_update_error') : this.t('toast.trigger_create_error');
+            return;
         }
-        await this._listOp.run({ flow_id: this.flowId });
+        void this._listOp.run({ flow_id: this.flowId });
         this.closeAfterSave();
     }
 }

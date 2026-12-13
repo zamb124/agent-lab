@@ -2,7 +2,7 @@
  * Единый расчёт viewBox для канваса редактора flow (fit / авто-центр при смене skill).
  */
 
-import { asNumber } from './flows-resolvers.js';
+import { asNumber, isPlainObject } from './flows-resolvers.js';
 import { normalizedLlmToolsForCanvas, CHIPS_PER_ROW, MAX_CHIPS_SHOWN } from './flows-tool-visual.js';
 import { FLOW_TERMINAL_EXTENT } from './flows-terminal-markers.js';
 
@@ -18,7 +18,7 @@ export const CHIP_ROW_H = 36;
  * @param {unknown[] | number} toolsOrCount — массив tools или их количество
  * @returns {number}
  */
-export function getToolsStripH(toolsOrCount: any) {
+export function getToolsStripH(toolsOrCount: readonly unknown[] | number) {
     const count = Array.isArray(toolsOrCount) ? toolsOrCount.length : (typeof toolsOrCount === 'number' ? toolsOrCount : 0);
     if (count === 0) return 0;
     const shown = Math.min(count, MAX_CHIPS_SHOWN);
@@ -30,7 +30,7 @@ export function getToolsStripH(toolsOrCount: any) {
  * @param {unknown} node — нода из skillsData
  * @returns {number}
  */
-export function getNodeCanvasHeight(node: any) {
+export function getNodeCanvasHeight(node: unknown) {
     const tools = normalizedLlmToolsForCanvas(node);
     return FLOW_NODE_H + getToolsStripH(tools);
 }
@@ -66,7 +66,7 @@ export const WHEEL_ZOOM_DELTA_CLAMP = 80;
  * @param {number} [deltaMode=0] — WheelEvent.deltaMode (0=pixel, 1=line, 2=page)
  * @returns {number}
  */
-export function wheelZoomViewBoxFactor(deltaY: any, deltaMode = 0) {
+export function wheelZoomViewBoxFactor(deltaY: number, deltaMode = 0) {
     if (typeof deltaY !== 'number' || !Number.isFinite(deltaY) || deltaY === 0) {
         return 1;
     }
@@ -89,7 +89,7 @@ export function wheelZoomViewBoxFactor(deltaY: any, deltaMode = 0) {
  * @param {number} pivotY
  * @returns {{ x: number, y: number, w: number, h: number }}
  */
-export function zoomViewBoxAroundPoint(viewBox: any, factor: any, pivotX: any, pivotY: any) {
+export function zoomViewBoxAroundPoint(viewBox: { x: number; y: number; w: number; h: number }, factor: number, pivotX: number, pivotY: number) {
     if (!(factor > 0) || !Number.isFinite(factor)) {
         throw new Error('zoomViewBoxAroundPoint: factor must be a positive finite number');
     }
@@ -112,7 +112,7 @@ export function zoomViewBoxAroundPoint(viewBox: any, factor: any, pivotX: any, p
  * @param {unknown[]} nodes — массив нод skillsData (pos_x, pos_y)
  * @returns {{ x: number, y: number, w: number, h: number } | null} null если нод нет
  */
-export function computeFitViewBox(nodes: any) {
+export function computeFitViewBox(nodes: unknown[]) {
     if (!Array.isArray(nodes) || nodes.length === 0) {
         return null;
     }
@@ -121,6 +121,7 @@ export function computeFitViewBox(nodes: any) {
     let maxX = -Infinity;
     let maxY = -Infinity;
     for (const n of nodes) {
+        if (!isPlainObject(n)) throw new Error('computeFitViewBox: node object required');
         const x = asNumber(n.pos_x);
         const y = asNumber(n.pos_y);
         if (x < minX) minX = x;

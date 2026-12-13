@@ -29,7 +29,7 @@ from core.api.integration_oauth_error_html import (
 )
 from core.clients.google_workspace_scopes import (
     GOOGLE_OAUTH_SERVICE_CANONICAL,
-    scopes_for_google_service,
+    GOOGLE_WORKSPACE_SCOPES,
 )
 from core.config import get_settings
 from core.context import get_context, require_context
@@ -210,7 +210,7 @@ async def authorize_google_workspace(
         authorize_url = await oauth.build_auth_url(
             provider=IntegrationProvider.GOOGLE,
             service=GOOGLE_OAUTH_SERVICE_CANONICAL,
-            scopes=scopes_for_google_service(GOOGLE_OAUTH_SERVICE_CANONICAL),
+            scopes=list(GOOGLE_WORKSPACE_SCOPES),
             user_id=ctx.user.user_id,
             company_id=ctx.active_company.company_id,
             return_path=return_path,

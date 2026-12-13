@@ -4,6 +4,7 @@
  * тара) из `stock/containers/item`, действие «Переместить».
  */
 
+import { selectableRow } from '../styles/stock-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
@@ -38,14 +39,14 @@ export class StockPackagesPage extends PlatformPage {
         css`
             :host { display: block; height: 100%; overflow: hidden; }
             .side { display: flex; flex-direction: column; height: 100%; padding: var(--space-3); gap: var(--space-2); overflow-y: auto; }
-            .pkg { padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); cursor: pointer; font-size: var(--text-sm); color: var(--text-primary); display: flex; align-items: center; gap: var(--space-2); }
+            .pkg { ${selectableRow} }
             .pkg:hover { background: var(--bg-secondary); }
             .pkg.active { background: var(--accent-subtle); font-weight: var(--font-medium); }
             .pkg .where { color: var(--text-tertiary); font-size: var(--text-xs); margin-left: auto; }
             .main { height: 100%; overflow-y: auto; padding: var(--space-6); }
             .hint { color: var(--text-tertiary); margin-top: var(--space-6); text-align: center; }
             .move-bar { display: flex; gap: var(--space-2); align-items: center; margin: var(--space-3) 0; padding: var(--space-3); border: 1px solid var(--glass-border-subtle); border-radius: var(--radius-md); }
-            .move-bar platform-searchable-combobox { flex: 1; --field-pill-compact-radius: var(--radius-full); }
+            .move-bar platform-searchable-combobox { flex: 1; }
             .meta { color: var(--text-secondary); font-size: var(--text-sm); display: flex; gap: var(--space-4); flex-wrap: wrap; }
         `,
     ];

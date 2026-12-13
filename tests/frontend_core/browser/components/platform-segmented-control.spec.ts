@@ -80,41 +80,14 @@ describe('platform-segmented-control', () => {
         expect(icons[1]!.hasAttribute('colored')).to.equal(true);
     });
 
-    it('renders iconSrc as img and falls back on error', async () => {
+    it('keeps the brand colors and accessible name of icon-only items', async () => {
         const el = await fixture<TestEl>(html`
-            <platform-segmented-control
-                value="javascript"
-                icon-only
-                .items=${[
-                    {
-                        value: 'javascript',
-                        iconSrc: '/static/core/assets/icons/javascript.svg',
-                        iconFallback: 'JS',
-                        title: 'JavaScript',
-                    },
-                    {
-                        value: 'broken',
-                        iconSrc: '/static/core/assets/icons/__missing_language_icon__.svg',
-                        iconFallback: 'XX',
-                        title: 'Broken',
-                    },
-                ]}
-            ></platform-segmented-control>
+            <platform-segmented-control value="javascript" icon-only
+                .items=${[{ value: 'javascript', title: 'JavaScript', icon: 'javascript', colored: true }]}>
+            </platform-segmented-control>
         `);
-        expect(qsa(shadow(el), 'platform-icon').length).to.equal(0);
-        const images = qsa(shadow(el), 'img.segment-icon-img');
-        expect(images.length).to.be.at.least(1);
-        expect(images[0]!.getAttribute('src')).to.equal('/static/core/assets/icons/javascript.svg');
-
-        const brokenImg = [...images].find(
-            (img) => img.getAttribute('src') === '/static/core/assets/icons/__missing_language_icon__.svg',
-        );
-        expect(brokenImg).to.exist;
-        brokenImg!.dispatchEvent(new Event('error'))!;
-        await el.updateComplete;
-        const fallback = qs(shadow(el), '.segment-icon-fallback');
-        expect(fallback).to.exist;
-        expect(fallback.textContent).to.equal('XX');
+        const segment = qs(shadow(el), '[aria-label="JavaScript"]');
+        expect(qs(segment, 'platform-icon[colored]').getAttribute('name')).to.equal('javascript');
     });
 
     it('uses renderIcon instead of platform-icon when provided', async () => {

@@ -1,56 +1,32 @@
-/**
- * Pre-Lit boot spinner: rotating Linnex logo while *-app custom element upgrades.
- * Replaces service-name text (NetWorkle / Sync / RAG / …) on all service shells.
- */
-crm-app:not(:defined),
-frontend-app:not(:defined),
-flows-app:not(:defined),
-rag-app:not(:defined),
-sync-app:not(:defined),
-office-app:not(:defined),
-worktracker-app:not(:defined),
-litserve-app:not(:defined) {
+/** A sibling overlay covers declarative shadow DOM until the app upgrades. */
+[data-platform-app]:not(:defined):not(:has(+ #platform-boot)),
+[data-platform-app]:not(:defined) + #platform-boot {
     position: fixed;
     inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--bg-gradient, #0f0f0f);
-    z-index: 9999;
+    display: grid;
+    place-items: center;
+    background: var(--bg-primary);
+    z-index: 2147483647;
 }
 
-crm-app:not(:defined)::after,
-frontend-app:not(:defined)::after,
-flows-app:not(:defined)::after,
-rag-app:not(:defined)::after,
-sync-app:not(:defined)::after,
-office-app:not(:defined)::after,
-worktracker-app:not(:defined)::after,
-litserve-app:not(:defined)::after {
+[data-platform-app]:not(:defined):not(:has(+ #platform-boot))::after,
+[data-platform-app]:not(:defined) + #platform-boot::after {
     content: '';
-    width: 192px;
-    height: 192px;
-    flex-shrink: 0;
+    width: min(192px, 45vmin);
+    aspect-ratio: 1;
     background: url('/static/core/assets/service_logos/linnex_spinner_logo.png') center / contain no-repeat;
     animation: platform-boot-spin var(--spinner-duration, 1.2s) linear infinite;
-    will-change: transform;
+}
+
+[data-platform-app]:defined + #platform-boot {
+    display: none;
 }
 
 @keyframes platform-boot-spin {
-    to {
-        transform: rotate(360deg);
-    }
+    to { transform: rotate(360deg); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    crm-app:not(:defined)::after,
-    frontend-app:not(:defined)::after,
-    flows-app:not(:defined)::after,
-    rag-app:not(:defined)::after,
-    sync-app:not(:defined)::after,
-    office-app:not(:defined)::after,
-    worktracker-app:not(:defined)::after,
-    litserve-app:not(:defined)::after {
-        animation: none;
-    }
+    [data-platform-app]:not(:defined)::after,
+    #platform-boot::after { animation: none; }
 }

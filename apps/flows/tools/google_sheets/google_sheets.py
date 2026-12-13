@@ -2,7 +2,7 @@
 Platform tools for Google Sheets API v4.
 
 Auth: GoogleWorkspaceClient().resolve_auth (variables → user workspace OAuth →
-prior docs/sheets credentials → company SA → OAuthInterrupt Connect Google).
+company SA → OAuthInterrupt Connect Google).
 """
 
 from __future__ import annotations

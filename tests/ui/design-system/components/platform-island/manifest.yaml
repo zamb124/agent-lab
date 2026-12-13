@@ -7,8 +7,9 @@ import: "@platform/lib/components/layout/platform-island.js"
 variants:
   - id: default
     props:
-      variant: "primary"
-      padding: "Пример текста"
+      variant: "default"
+      padding: "md"
+    content: "<strong>Договор поставки</strong><p>Ожидает согласования</p>"
     scenarios: [render]
 playwright:
   min_steps: 2

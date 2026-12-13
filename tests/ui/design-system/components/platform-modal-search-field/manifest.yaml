@@ -7,9 +7,8 @@ import: "@platform/lib/components/platform-modal-search-field.js"
 variants:
   - id: default
     props:
-      value: "Пример значения"
-      placeholder: "Введите значение"
-      layout: "Пример текста"
+      value: "Договор"
+      placeholder: "Поиск документов"
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -6,6 +6,8 @@
  * рабочая зона, из которой следующие слои запускают очередь и скан-сессии.
  */
 
+import { scannerRow } from '../../styles/stock-shared.styles.js';
+import { processIcon, manualScanStyles } from '../../styles/scanner.styles.js';
 import { html, css } from 'lit';
 import type { TemplateResult } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -24,6 +26,7 @@ import type {
 } from '../../events/resources/stock-tsd.resource.js';
 import { PWA_EVENTS } from '@platform/lib/events/effects/pwa.effect.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { renderManualScan } from './scan/manual-scan.js';
 import { TsdScanInput } from './scan/scan-input.js';
 import { tsdOpRetry, tsdScanIdle, tsdScanTransition } from './scan/tsd-scan-lock.js';
 import { tsdFormatQty, tsdLocationName } from './tsd-format.js';
@@ -102,6 +105,7 @@ export class StockTsdHomePage extends PlatformPage {
 
     static override styles = [
         PlatformPage.styles,
+        manualScanStyles,
         css`
             :host { display: block; height: 100%; overflow-y: auto; }
             .wrap {
@@ -125,17 +129,7 @@ export class StockTsdHomePage extends PlatformPage {
                 align-items: center;
                 gap: var(--space-3);
             }
-            .head-icon {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                width: 52px;
-                height: 52px;
-                border-radius: var(--radius-xl);
-                background: var(--accent);
-                color: var(--text-inverse);
-                flex-shrink: 0;
-            }
+            .head-icon { ${processIcon} }
             .head .head-btn {
                 display: none;
                 margin-left: auto;
@@ -207,7 +201,7 @@ export class StockTsdHomePage extends PlatformPage {
             }
             .warehouse-card.selected .warehouse-card-icon {
                 background: var(--accent);
-                color: var(--text-inverse);
+                color: var(--text-on-accent);
             }
             .warehouse-card-body {
                 display: flex;
@@ -355,9 +349,9 @@ export class StockTsdHomePage extends PlatformPage {
                 -webkit-tap-highlight-color: transparent;
             }
             .outbox-banner.offline {
-                border-color: var(--tsd-warning, #b45309);
-                background: var(--tsd-warning-subtle, rgba(245, 158, 11, 0.12));
-                color: var(--tsd-warning, #b45309);
+                border-color: var(--warning);
+                background: var(--warning-bg);
+                color: var(--warning);
             }
             .outbox-banner.syncing {
                 border-color: var(--tsd-info);
@@ -383,15 +377,7 @@ export class StockTsdHomePage extends PlatformPage {
                 flex-direction: column;
                 gap: var(--space-2);
             }
-            .outbox-item {
-                display: flex;
-                align-items: center;
-                gap: var(--space-3);
-                padding: var(--space-3) var(--space-4);
-                border: 1px solid var(--border-default);
-                border-radius: var(--radius-xl);
-                background: var(--bg-surface);
-            }
+            .outbox-item { ${scannerRow} }
             .outbox-item-body {
                 display: flex;
                 flex-direction: column;
@@ -473,7 +459,7 @@ export class StockTsdHomePage extends PlatformPage {
                 font-weight: var(--font-bold);
                 letter-spacing: 0.01em;
                 cursor: pointer;
-                box-shadow: 0 8px 24px var(--accent-glow, rgba(79, 124, 255, 0.35));
+                box-shadow: var(--glass-shadow-medium);
                 -webkit-tap-highlight-color: transparent;
             }
             .give-work:active { transform: scale(0.985); }
@@ -686,33 +672,6 @@ export class StockTsdHomePage extends PlatformPage {
                 background: var(--bg-secondary);
                 color: var(--text-secondary);
             }
-            .manual {
-                display: flex;
-                gap: var(--space-3);
-            }
-            .manual-input {
-                flex: 1;
-                min-height: var(--tsd-touch-min);
-                padding: 0 var(--space-4);
-                font-size: var(--tsd-text-body);
-                border: 1px solid var(--border-default);
-                border-radius: var(--radius-xl);
-                background: var(--bg-surface);
-                color: var(--text-primary);
-            }
-            .manual-btn {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                width: var(--tsd-touch-min);
-                min-height: var(--tsd-touch-min);
-                border: none;
-                border-radius: var(--radius-xl);
-                background: var(--accent);
-                color: var(--text-inverse);
-                cursor: pointer;
-            }
-            .manual-btn:disabled { opacity: 0.5; }
             .flash {
                 position: fixed;
                 inset: 0;
@@ -1615,38 +1574,14 @@ export class StockTsdHomePage extends PlatformPage {
                 <platform-icon name="qr-code" size="16"></platform-icon>
                 ${this.t('home.manual_open')}
             </button>
-            ${this._manualOpen ? html`
-                <div class="manual">
-                    <input
-                        class="manual-input"
-                        type="text"
-                        inputmode="text"
-                        data-canon="search-as-you-type"
-                        autocomplete="off"
-                        placeholder=${this.t('home.manual_placeholder')}
-                        @keydown=${(e: KeyboardEvent) => {
-                            if (e.key === 'Enter') {
-                                this._scanInput?.submit((e.target as HTMLInputElement).value);
-                                (e.target as HTMLInputElement).value = '';
-                            }
-                        }}
-                    >
-                    <button
-                        class="manual-btn"
-                        ?disabled=${this._scanStep.busy}
-                        @click=${(e: Event) => {
-                            const input = (e.currentTarget as HTMLElement).previousElementSibling as HTMLInputElement;
-                            this._scanInput?.submit(input.value);
-                            input.value = '';
-                        }}
-                    ><platform-icon name="qr-code" size="22"></platform-icon></button>
-                    ${this._cameraSupported ? html`
-                        <button class="manual-btn" @click=${() => { this._cameraOpen = true; this.requestUpdate(); }}>
-                            <platform-icon name="image" size="22"></platform-icon>
-                        </button>
-                    ` : ''}
-                </div>
-            ` : ''}
+            ${this._manualOpen ? renderManualScan({
+                label: this.t('home.manual_placeholder'),
+                submitLabel: this.t('home.manual_submit'),
+                busy: this._scanStep.busy,
+                onSubmit: (code) => this._scanInput?.submit(code),
+                cameraLabel: this.t('home.camera_open'),
+                onCamera: this._cameraSupported ? () => { this._cameraOpen = true; this.requestUpdate(); } : undefined,
+            }) : ''}
             <stock-tsd-camera-scanner
                 ?active=${this._cameraOpen}
                 @tsd-scan=${(e: CustomEvent<{ code: string }>) => { this._cameraOpen = false; this._scanInput?.submit(e.detail.code); }}

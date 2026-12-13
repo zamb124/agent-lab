@@ -94,27 +94,6 @@ export class CRMEntityDeleteModal extends PlatformModal {
                 justify-content: flex-end;
                 width: 100%;
             }
-            .btn {
-                padding: var(--space-2) var(--space-4);
-                border-radius: var(--radius-md);
-                font-size: var(--text-sm);
-                font-weight: 500;
-                cursor: pointer;
-                border: 1px solid var(--crm-stroke);
-                background: var(--crm-surface);
-                color: var(--text-secondary);
-            }
-            .btn:hover:not(:disabled) {
-                background: var(--crm-surface-muted);
-                color: var(--text-primary);
-            }
-            .btn-danger {
-                background: var(--error);
-                color: white;
-                border-color: var(--error);
-            }
-            .btn-danger:hover:not(:disabled) { filter: brightness(1.05); }
-            .btn:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
         `,
     ];
 
@@ -188,7 +167,7 @@ export class CRMEntityDeleteModal extends PlatformModal {
         const busy = this._entities.isBusy(this.entityId);
         return html`
             <div class="footer-actions">
-                <button type="button" class="btn" @click=${() => this.close()} ?disabled=${busy}>
+                <button type="button" class="btn btn-secondary" @click=${() => this.close()} ?disabled=${busy}>
                     ${this.t('entity_delete_modal.cancel')}
                 </button>
                 <button

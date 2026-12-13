@@ -49,6 +49,8 @@ FROZEN_STATE_FIELDS: frozenset[str] = frozenset(
         "llm_selection",
         "device_name",
         "client_tool_names",
+        "turn_input_message_id",
+        "client_tools_close_reason",
         "loaded_agent_skill_ids",
     }
 )

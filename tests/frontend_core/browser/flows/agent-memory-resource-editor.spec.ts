@@ -525,11 +525,18 @@ describe('flows agent-memory resource — привязка памяти имен
     /** Каноничный мок живого банка: aggregate отдаёт счётчики типов, query — ленту сущностей. */
     function mockMemoryBank(opts: {
         counts?: Record<string, number>;
+        failFirst?: boolean;
         items?: Array<Record<string, unknown>>;
     }): void {
         const bus = getPlatformBus();
+        let first = true;
         bus.subscribeType(entityAggregateOp.events.REQUESTED, (event) => {
             queueMicrotask(() => {
+                if (first && opts.failFirst) {
+                    first = false;
+                    bus.dispatch(entityAggregateOp.events.FAILED, { message: 'offline' }, { causation_id: event.id, source: 'http' });
+                    return;
+                }
                 bus.dispatch(
                     entityAggregateOp.events.SUCCEEDED,
                     { result: { by_type: opts.counts ?? {}, by_status: {}, by_month: {} } },
@@ -766,6 +773,22 @@ describe('flows agent-memory resource — привязка памяти имен
 
         // Полноэкранный уход — встроенная кнопка embed-хрома mini-графа: единая, без дублей,
         // после кросс-апп починки NetWorkle живая и вне CRM (полный переход по ссылке workspace)
+    });
+
+    it('при отказе загрузки показывает повтор и не выдаёт ошибку за пустой банк', async () => {
+        mockMemoryBank({ failFirst: true, counts: {}, items: [] });
+        await fixtureWithBank();
+        const root = editor().shadowRoot;
+        if (!root) throw new Error('memory editor not mounted');
+        await waitUntil(() => deepQuery(root, 'platform-empty-state platform-button') !== null, 'retry offered');
+        expect(deepText(root)).not.to.include('Memory is empty for now');
+        const retry = deepQuery(root, 'platform-empty-state platform-button');
+        if (!(retry instanceof HTMLElement)) throw new Error('retry action required');
+        retry.click();
+        await waitUntil(() => {
+            seedCopy();
+            return deepText(root).includes('Memory is empty for now');
+        }, 'successful empty response', { timeout: 6000 });
     });
 
     it('пустой банк без памяти: секция графа честно скрыта — нечего показывать', async function () {

@@ -1,3 +1,4 @@
+import { mockApiFetch } from '../helpers/fake-fetch.js';
 /**
  * Импорт знаний: «Назад», «Далее» и «Запустить» на общей непрозрачности.
  * Без пространства мастер не открывается, без источника шаг не проходит.
@@ -93,14 +94,13 @@ async function shoot(el: HTMLElement, path: string): Promise<void> {
 describe('knowledge import opacity', function () {
     this.timeout(20_000);
 
+    let restoreFetch = (): void => {};
+
     beforeEach(async () => {
         resetPlatformState();
         setDefaultI18nNamespace('crm');
         platformWs.request = () => new Promise(() => {});
-        window.fetch = async () => new Response(JSON.stringify({ items: [], total: 0 }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-        });
+        restoreFetch = mockApiFetch(async () => Response.json({ items: [], total: 0 }));
         bootstrapTestBus({
             factories: [entityTypesResource, taskKnowledgeImportStartOp, platformFileCreateOp],
         });
@@ -119,6 +119,7 @@ describe('knowledge import opacity', function () {
     });
 
     afterEach(() => {
+        restoreFetch();
         platformWs.request = realRequest;
         fixtureCleanup();
     });

@@ -55,7 +55,11 @@
     "centrifugo_api_url": "http://127.0.0.1:8000/api",
     "centrifugo_api_key": "YOUR_CENTRIFUGO_API_KEY",
     "command_deadline_seconds": 60,
-    "sweeper_interval_seconds": 5.0
+    "sweeper_interval_seconds": 5.0,
+    "dispatch_max_concurrent": 64,
+    "dispatch_stranded_after_seconds": 2.0,
+    "dispatch_connect_retry_base_seconds": 0.5,
+    "dispatch_shutdown_grace_seconds": 5.0
   },
   "logging": {
     "format": "json",

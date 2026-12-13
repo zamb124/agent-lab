@@ -20,7 +20,7 @@ The screenshot captures how the component actually looks — use it to check tha
 ## Run tests locally
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-document-image-viewer/contract.spec.js
+npm run test:ui-components -- --files tests/ui/design-system/components/platform-document-image-viewer/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-document-image-viewer/playwright.spec.py -v
 make ui-doc
 ```

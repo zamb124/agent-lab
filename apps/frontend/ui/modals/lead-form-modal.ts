@@ -264,7 +264,7 @@ export class FrontendLeadFormModal extends PlatformFormModal {
                             ${this._productKeys().map(
                                 (key) => html`
                                     <div class="product-row">
-                                        <platform-switch
+                                        <platform-switch aria-label=${this.t(`cta.product_${key}`)}
                                             size="sm"
                                             .checked=${this._interests[key] === true}
                                             @change=${(e: CustomEvent) => {

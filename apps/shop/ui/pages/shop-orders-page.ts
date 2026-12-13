@@ -146,7 +146,7 @@ export class ShopOrdersPage extends PlatformPage {
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-2);
-                box-shadow: var(--shadow-xs, 0 1px 2px rgb(0 0 0 / 0.05));
+                box-shadow: var(--glass-shadow-subtle);
             }
             .card.moved { animation: orderMoved 0.9s var(--motion-ease-standard) 2; }
             @keyframes orderMoved {
@@ -156,7 +156,7 @@ export class ShopOrdersPage extends PlatformPage {
                 }
                 100% {
                     border-color: var(--glass-border-subtle);
-                    box-shadow: var(--shadow-xs, 0 1px 2px rgb(0 0 0 / 0.05));
+                    box-shadow: var(--glass-shadow-subtle);
                 }
             }
             .card-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
@@ -185,9 +185,6 @@ export class ShopOrdersPage extends PlatformPage {
             .card-actions { display: flex; flex-direction: column; gap: var(--space-1); }
             .card-actions platform-button {
                 min-width: 0;
-                --btn-padding: 5px 12px;
-                --btn-font-size: var(--text-sm);
-                --btn-radius: var(--radius-md);
             }
             .card-actions platform-button platform-icon { flex-shrink: 0; }
         `,
@@ -345,6 +342,7 @@ export class ShopOrdersPage extends PlatformPage {
                         .filter((next) => !(order.delivery_type !== 'delivery' && next === 'delivering'))
                         .map((next, i) => html`
                         <platform-button
+                            density="compact"
                             variant=${i === 0 ? 'primary' : 'secondary'}
                             ?loading=${this._statusOp.busy}
                             @click=${() => this._setStatus(order, next)}

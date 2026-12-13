@@ -2,9 +2,10 @@
  * Иконки и visual kind для карточек реестра tools/flows (picker, шаблоны code-ноды).
  */
 
+import { flowCodeLanguageIconName } from './flows-code-languages.js';
 import { html } from 'lit';
 import { getNodeTypeMeta } from './node-icons.js';
-import { inferToolRefLanguage } from './flows-tool-visual.js';
+import { toolRefLanguage } from './flows-tool-visual.js';
 import { renderMcpServerIcon } from './mcp-server-icon.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type {TemplateResult} from 'lit';
@@ -89,11 +90,7 @@ export function registryItemLanguage(item: unknown): string {
     if (registryItemVisualKind(item) !== 'code') {
         return '';
     }
-    const language = inferToolRefLanguage(item);
-    if (typeof language !== 'string') {
-        throw new Error('flows-registry-item-icon: code language must be a string');
-    }
-    return language;
+    return toolRefLanguage(item);
 }
 
 /**
@@ -196,7 +193,7 @@ export function renderRegistryItemCardIcon(
             inner = html`<platform-icon name=${registryItemIconName(item)} size=${size}></platform-icon>`;
         }
     } else if (kind === 'code' && language.length > 0) {
-        inner = html`<flows-code-language-icon language=${language} size=${size}></flows-code-language-icon>`;
+        inner = html`<platform-icon colored name=${flowCodeLanguageIconName(language)} size=${size} aria-hidden="true"></platform-icon>`;
     } else {
         inner = html`<platform-icon name=${registryItemIconName(item)} size=${size}></platform-icon>`;
     }

@@ -7,11 +7,10 @@ import: "@platform/lib/components/platform-timezone-picker.js"
 variants:
   - id: default
     props:
-      value: "Пример значения"
-      label: "Основные документы"
-      error: "Пример текста"
-      placeholder: "Введите значение"
-      name: "Анна Смирнова"
+      value: "Europe/Moscow"
+      label: "Часовой пояс"
+      placeholder: "Город или часовой пояс"
+      name: "timezone"
     scenarios: [render]
 playwright:
   min_steps: 2

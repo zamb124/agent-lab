@@ -19,6 +19,7 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_chat_click_clear,
     flows_chat_echo_payload,
     flows_chat_send_message,
+    flows_chat_session_url,
     flows_close_floating_panel,
     flows_continue_breakpoint,
     flows_doc_flow_id,
@@ -162,7 +163,7 @@ async def test_flows_test_agent_in_chat(
             "like a customer after a previous request. Skill load chips in the dialog "
             "are covered in a separate guide."
         ),
-        focus=page.get_by_text(re.compile(r"chat-ok:"), exact=False),
+        focus=page.locator('flows-chat-page platform-button[data-action="reset-context"]'),
     )
 
     await flows_chat_send_message(page, "Ещё раз: когда доставка в Воронеж?")
@@ -828,7 +829,7 @@ async def test_flows_time_travel_history(
             "Click the execution history button in the chat or choose the menu item. "
             "A modal opens with the event chain from the last run."
         ),
-        focus=events,
+        focus=events.first,
     )
 
     await scenario.step(
@@ -900,6 +901,7 @@ async def test_flows_find_past_sessions(
     await expect(page.get_by_text(f"chat-ok:{marker}", exact=False).first).to_be_visible(
         timeout=120_000
     )
+    saved_url = await flows_chat_session_url(page)
     await scenario.step(
         "Создайте тестовый диалог",
         page,
@@ -933,8 +935,8 @@ async def test_flows_find_past_sessions(
         focus=None,
     )
 
-    sessions_modal = await flows_open_sessions_modal(page, flows_ui)
-    session_rows = sessions_modal.locator(".flows-sessions-table tbody tr")
+    sessions_modal = await flows_open_sessions_modal(page)
+    session_rows = sessions_modal.locator("table tbody tr[data-session-id]").filter(has_text=flow_id)
     await expect(session_rows.first).to_be_visible(timeout=30_000)
     await expect(session_rows).not_to_have_count(0, timeout=30_000)
     await scenario.step(
@@ -949,28 +951,27 @@ async def test_flows_find_past_sessions(
         details_en=(
             "In the ⋯ menu choose Sessions. A table of past dialogs opens with last activity dates."
         ),
-        focus=session_rows,
+        focus=session_rows.first,
     )
 
     await expect(session_rows.first).to_be_visible(timeout=30_000)
-    row_count = await session_rows.count()
-    assert row_count >= 1, "sessions table must list at least one dialog"
+    await expect(session_rows).to_have_count(1)
+    await session_rows.locator('[data-action="resume"] button').click()
+    await expect(page).to_have_url(saved_url, timeout=30_000)
+    reply = page.get_by_text(f"chat-ok:{marker}", exact=False).first
+    await expect(reply).to_be_visible(timeout=30_000)
     await scenario.step(
-        "Найдите недавний диалог в таблице",
+        "Продолжите сохранённый диалог",
         page,
-        screenshot_name="session-row-visible",
-        label_en="Find the recent dialog in the table",
+        screenshot_name="session-reopened",
+        label_en="Resume the saved conversation",
         details=(
-            "**Демонстрация результата.** В таблице есть хотя бы одна строка с недавней "
-            "активностью — значит, тестовая сессия сохранилась и её можно открыть снова.\n\n"
-            "**Итог.** Теперь вы умеете находить прошлые диалоги «Зелёного сада» "
-            "и возвращаться к ним из редактора."
+            "Нажмите значок чата в строке диалога. В ленте останется предыдущий ответ. "
+            "Можно продолжить разговор с того же места."
         ),
         details_en=(
-            "**Result demonstration.** The table has at least one row with recent activity — "
-            "your test session was saved and you can reopen it.\n\n"
-            "**Summary.** You can now find past Green Garden dialogs and "
-            "return to them from the editor."
+            "Click the chat icon next to the conversation. The previous reply is still "
+            "in the thread, so you can pick up where you left off."
         ),
-        focus=None,
+        focus=reply,
     )

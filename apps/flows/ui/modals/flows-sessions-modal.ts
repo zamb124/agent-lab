@@ -14,7 +14,8 @@ import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/platform-spinner.js';
+import { renderLoadError } from '@platform/lib/components/platform-empty-state.js';
+import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-date-picker.js';
 import { PlatformSearchableCombobox } from '@platform/lib/components/platform-searchable-combobox.js';
@@ -41,10 +42,10 @@ export class FlowsSessionsModal extends PlatformModal {
     declare _filterBranchId: string;
     declare _dateFromValue: unknown;
     declare _dateToValue: unknown;
-;
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
+        responsiveTableStyles,
         css`
             :host {
                 --modal-width: min(1180px, calc(100vw - 24px));
@@ -98,56 +99,6 @@ export class FlowsSessionsModal extends PlatformModal {
                 gap: var(--space-2);
                 margin-left: auto;
             }
-            .flows-sessions-filter-actions platform-button,
-            .flows-sessions-row-actions platform-button {
-                --platform-button-icon-radius: var(--radius-full);
-            }
-            .flows-sessions-table-scroll {
-                overflow-x: auto;
-                overflow-y: auto;
-                min-width: 0;
-                max-width: 100%;
-                border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-xl);
-                background: var(--glass-solid-subtle);
-                -webkit-overflow-scrolling: touch;
-            }
-            .flows-sessions-table {
-                width: 100%;
-                min-width: min(100%, 48rem);
-                table-layout: fixed;
-                border-collapse: separate;
-                border-spacing: 0;
-                color: var(--text-secondary);
-            }
-            .flows-sessions-table th,
-            .flows-sessions-table td {
-                padding: var(--space-3);
-                text-align: left;
-                vertical-align: middle;
-            }
-            .flows-sessions-table th {
-                position: sticky;
-                top: 0;
-                z-index: 1;
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                text-transform: uppercase;
-                letter-spacing: var(--tracking-wide);
-                background: var(--glass-solid-medium);
-                border-bottom: 1px solid var(--border-subtle);
-                backdrop-filter: blur(16px);
-                -webkit-backdrop-filter: blur(16px);
-            }
-            .flows-sessions-table td {
-                border-top: 1px solid var(--border-subtle);
-            }
-            .flows-sessions-table tbody tr:first-child td {
-                border-top: none;
-            }
-            .flows-sessions-table tbody tr:hover td {
-                background: var(--glass-tint-subtle);
-            }
             .flows-sessions-col-session {
                 width: 40%;
             }
@@ -159,49 +110,6 @@ export class FlowsSessionsModal extends PlatformModal {
             }
             .flows-sessions-col-actions {
                 width: 18%;
-            }
-            .flows-sessions-id {
-                display: inline-flex;
-                max-width: 100%;
-                padding: 3px 7px;
-                border-radius: var(--radius-md);
-                background: var(--glass-tint-subtle);
-                color: var(--text-primary);
-                font-size: var(--text-xs);
-                line-height: 1.4;
-                word-break: break-all;
-                overflow-wrap: anywhere;
-            }
-            .flows-sessions-table td.flows-sessions-col-flow {
-                word-break: break-word;
-                overflow-wrap: anywhere;
-            }
-            .flows-sessions-table td.flows-sessions-col-last {
-                white-space: nowrap;
-            }
-            .flows-sessions-row-actions {
-                display: flex;
-                flex-direction: row;
-                align-items: center;
-                justify-content: flex-end;
-                gap: var(--space-2);
-                flex-wrap: nowrap;
-            }
-            .flows-sessions-table td.flows-sessions-td-actions {
-                vertical-align: middle;
-            }
-            .flows-sessions-empty {
-                text-align: center;
-                color: var(--text-tertiary);
-                padding: var(--space-6);
-            }
-            .flows-sessions-loading {
-                text-align: center;
-                padding: var(--space-6);
-            }
-            .flows-sessions-table td.flows-sessions-empty,
-            .flows-sessions-table td.flows-sessions-loading {
-                text-align: center;
             }
             @media (max-width: 760px) {
                 .flows-sessions-filters {
@@ -215,70 +123,6 @@ export class FlowsSessionsModal extends PlatformModal {
                     width: 100%;
                     margin-left: 0;
                     justify-content: flex-end;
-                }
-                .flows-sessions-table-scroll {
-                    overflow: visible;
-                    border: none;
-                    background: transparent;
-                }
-                .flows-sessions-table,
-                .flows-sessions-table thead,
-                .flows-sessions-table tbody,
-                .flows-sessions-table tr,
-                .flows-sessions-table td {
-                    display: block;
-                    width: 100%;
-                    min-width: 0;
-                    box-sizing: border-box;
-                }
-                .flows-sessions-table thead {
-                    display: none;
-                }
-                .flows-sessions-table tbody {
-                    display: grid;
-                    gap: var(--space-2);
-                }
-                .flows-sessions-table tr {
-                    padding: var(--space-2);
-                    border: 1px solid var(--border-subtle);
-                    border-radius: var(--radius-lg);
-                    background: var(--glass-solid-subtle);
-                }
-                .flows-sessions-table td {
-                    display: grid;
-                    grid-template-columns: minmax(5.5rem, 32%) minmax(0, 1fr);
-                    gap: var(--space-2);
-                    padding: var(--space-2) 0;
-                    border-top: none;
-                }
-                .flows-sessions-table td::before {
-                    content: attr(data-label);
-                    color: var(--text-tertiary);
-                    font-size: var(--text-xs);
-                    font-weight: var(--font-semibold);
-                    text-transform: uppercase;
-                    letter-spacing: var(--tracking-wide);
-                }
-                .flows-sessions-table td.flows-sessions-td-actions {
-                    display: block;
-                    padding-top: var(--space-2);
-                }
-                .flows-sessions-table td.flows-sessions-td-actions::before {
-                    display: none;
-                }
-                .flows-sessions-table td.flows-sessions-empty,
-                .flows-sessions-table td.flows-sessions-loading {
-                    display: block;
-                }
-                .flows-sessions-table td.flows-sessions-empty::before,
-                .flows-sessions-table td.flows-sessions-loading::before {
-                    display: none;
-                }
-                .flows-sessions-row-actions {
-                    justify-content: flex-start;
-                }
-                .flows-sessions-table td.flows-sessions-col-last {
-                    white-space: normal;
                 }
             }
         `,
@@ -297,7 +141,7 @@ export class FlowsSessionsModal extends PlatformModal {
         this._dateFromValue = null;
         this._dateToValue = null;
         this._sessions = this.useResource('flows/sessions');
-        this._flows = this.useResource('flows/flows', { autoload: true });
+        this._flows = this.useResource('flows/flows');
         this._teamSel = this.select((s) => s.team);
     }
 
@@ -404,7 +248,7 @@ export class FlowsSessionsModal extends PlatformModal {
 
     _resetFilters() {
         this._filterUserId = '';
-        this._filterFlowId = typeof this.flowId === 'string' ? this.flowId : '';
+        this._filterFlowId = this.flowId;
         this._filterBranchId = '';
         this._dateFromValue = null;
         this._dateToValue = null;
@@ -414,52 +258,19 @@ export class FlowsSessionsModal extends PlatformModal {
     override updated(changed: PropertyValues<this>): void {
         super.updated?.(changed);
         if (changed.has('flowId')) {
-            this._filterFlowId = typeof this.flowId === 'string' ? this.flowId : '';
+            this._filterFlowId = this.flowId;
             this._loadSessions();
         }
     }
 
     _sessionId(session: unknown) {
-        if (!isPlainObject(session)) {
-            return '';
-        }
-        const sessionId = asString(session.session_id);
-        if (sessionId.length > 0) {
-            return sessionId;
-        }
-        return asString(session.id);
+        return isPlainObject(session) ? asString(session.session_id).trim() : '';
     }
 
     _open(session: unknown) {
-        if (!isPlainObject(session)) {
-            return;
-        }
-        const sessionId = this._sessionId(session);
-        if (sessionId.length === 0) {
-            return;
-        }
-        let flowForNav = asString(session.flow_id);
-        if (flowForNav.length === 0) {
-            flowForNav = this._filterFlowId;
-        }
-        if (typeof this.flowId === 'string' && this.flowId.length > 0 && flowForNav.length === 0) {
-            flowForNav = this.flowId;
-        }
-        if (flowForNav.length === 0) {
-            return;
-        }
-        const route = flowSessionRoute({ ...session, flow_id: flowForNav, session_id: sessionId });
-        if (route === null) {
-            return;
-        }
-        const params: Record<string, string> = {};
-        for (const [key, value] of Object.entries(route.params)) {
-            if (typeof value !== 'string') {
-                throw new Error('flows-sessions-modal: route param must be a string');
-            }
-            params[key] = value;
-        }
-        this.navigate(route.routeKey, params);
+        const route = flowSessionRoute(session);
+        if (!route) return;
+        this.navigate(route.routeKey, route.params);
         this.close();
     }
 
@@ -529,27 +340,52 @@ export class FlowsSessionsModal extends PlatformModal {
 
     _renderRows() {
         const items = asArray(this._sessions.items);
-        if (this._sessions.loading && items.length === 0) {
-            return html`<tr><td colspan="4" class="flows-sessions-loading"><platform-spinner></platform-spinner></td></tr>`;
+        if (this._sessions.loading) {
+            return html`<tr><td colspan="4"><platform-empty-state compact loading></platform-empty-state></td></tr>`;
         }
-        if (items.length === 0) {
-            return html`<tr><td colspan="4" class="flows-sessions-empty">${this.t('sessions_modal.empty')}</td></tr>`;
+        if (this._sessions.error) {
+            return html`<tr><td colspan="4">
+                ${renderLoadError(this.t('sessions_modal.load_error'), this.t('flows_sidebar.retry'), this._applyFromUi)}
+            </td></tr>`;
         }
-        return items.map(
-            (s) => html`
-            <tr>
+        if (!items.length) {
+            const filtered = this._filterUserId || this._filterBranchId || this._dateFromValue || this._dateToValue || this._filterFlowId !== this.flowId;
+            return html`<tr><td colspan="4">
+                <platform-empty-state compact icon="chat" title=${this.t(filtered ? 'sessions_modal.no_matches' : 'sessions_modal.empty')}>
+                    ${filtered ? html`<platform-button variant="secondary" @click=${this._resetFilters}>${this.t('sessions_modal.filter_reset')}</platform-button>` : nothing}
+                </platform-empty-state>
+            </td></tr>`;
+        }
+        const names = new Map(this._flowFilterOptions().map(({ value, label }) => [value, label]));
+        return items.map((s) => {
+            const route = flowSessionRoute(s);
+            const id = this._sessionId(s);
+            const flowId = isPlainObject(s) ? asString(s.flow_id) : '';
+            const firstMessage = isPlainObject(s) ? asString(s.first_message).trim() : '';
+            return html`
+            <tr data-session-id=${id}>
                 <td class="flows-sessions-col-session" data-label=${this.t('sessions_modal.col_session')}>
-                    <code class="flows-sessions-id">${this._sessionId(s)}</code>
+                    ${id ? html`
+                        <details class="record-details">
+                            <summary dir="auto">${firstMessage || this.t('sessions_modal.conversation')}</summary>
+                            <code class="record-key">${id}</code>
+                        </details>` : nothing}
+                    ${route ? nothing : html`<div>${this.t('sessions_modal.incomplete')}</div>`}
                 </td>
-                <td class="flows-sessions-col-flow" data-label=${this.t('sessions_modal.col_flow')}>${asString(isPlainObject(s) ? s.flow_id : '')}</td>
+                <td class="flows-sessions-col-flow" data-label=${this.t('sessions_modal.col_flow')}>
+                    ${names.has(flowId) ? names.get(flowId) : flowId}
+                    ${route?.routeKey === 'flow_chat_branch_session' ? html`<div>${this.t('chat_page.branch', { name: route.params.branchId })}</div>` : nothing}
+                </td>
                 <td class="flows-sessions-col-last" data-label=${this.t('sessions_modal.col_last')}>${this._formatLastActivity(s)}</td>
-                <td class="flows-sessions-td-actions flows-sessions-col-actions" data-label=${this.t('sessions_modal.col_actions')}>
-                    <div class="flows-sessions-row-actions">
+                <td class="record-controls flows-sessions-col-actions" data-label=${this.t('sessions_modal.col_actions')}>
+                    <div class="record-actions">
                         <platform-button
                             icon-only
                             variant="primary"
                             title=${this.t('sessions_modal.continue_aria')}
                             aria-label=${this.t('sessions_modal.continue_aria')}
+                            data-action="resume"
+                            ?disabled=${!route}
                             @click=${() => this._open(s)}
                         >
                             <platform-icon name="chat" size="18"></platform-icon>
@@ -559,15 +395,17 @@ export class FlowsSessionsModal extends PlatformModal {
                             variant="secondary"
                             title=${this.t('sessions_modal.history_aria')}
                             aria-label=${this.t('sessions_modal.history_aria')}
+                            ?disabled=${!id}
                             @click=${() => this._openDurableHistory(s)}
                         >
                             <platform-icon name="trace-timeline" size="18"></platform-icon>
                         </platform-button>
                         <platform-button
                             icon-only
-                            variant="danger"
+                            variant="ghost"
                             title=${this.t('sessions_modal.delete_btn')}
                             aria-label=${this.t('sessions_modal.delete_btn')}
+                            ?disabled=${!id}
                             @click=${() => this._delete(s)}
                         >
                             <platform-icon name="trash" size="14"></platform-icon>
@@ -575,8 +413,8 @@ export class FlowsSessionsModal extends PlatformModal {
                     </div>
                 </td>
             </tr>
-        `,
-        );
+            `;
+        });
     }
 
     override renderHeader() {
@@ -594,7 +432,7 @@ export class FlowsSessionsModal extends PlatformModal {
                             .value=${this._filterUserId}
                             .options=${this._userFilterOptions()}
                             .label=${this.t('sessions_modal.filter_user')}
-                            placeholder=${this.t('sessions_modal.filter_user')}
+                            placeholder=${this.t('sessions_modal.filter_empty')}
                             emptyLabel=${this.t('sessions_modal.filter_empty')}
                             aria-label=${this.t('sessions_modal.filter_user_aria')}
                             @change=${this._onUserFilterCombobox}
@@ -605,7 +443,7 @@ export class FlowsSessionsModal extends PlatformModal {
                             .value=${this._filterFlowId}
                             .options=${this._flowFilterOptions()}
                             .label=${this.t('sessions_modal.filter_flow')}
-                            placeholder=${this.t('sessions_modal.filter_flow')}
+                            placeholder=${this.t('sessions_modal.filter_empty')}
                             emptyLabel=${this.t('sessions_modal.filter_empty')}
                             aria-label=${this.t('sessions_modal.filter_flow_aria')}
                             @change=${this._onFlowFilterCombobox}
@@ -617,7 +455,7 @@ export class FlowsSessionsModal extends PlatformModal {
                             pill-density="compact"
                             .value=${this._filterBranchId}
                             .label=${this.t('sessions_modal.filter_branch')}
-                            .placeholder=${this.t('sessions_modal.filter_branch')}
+                            .placeholder=${this.t('sessions_modal.filter_empty')}
                             @change=${(e: CustomEvent) => {
                                 this._filterBranchId = e.detail.value;
                             }}
@@ -642,28 +480,26 @@ export class FlowsSessionsModal extends PlatformModal {
                         </div>
                         <div class="flows-sessions-filter-actions">
                             <platform-button
-                                icon-only
                                 variant="primary"
                                 title=${this.t('sessions_modal.filter_apply_aria')}
                                 aria-label=${this.t('sessions_modal.filter_apply_aria')}
                                 @click=${() => this._applyFromUi()}
                             >
-                                <platform-icon name="check" size="20"></platform-icon>
+                                ${this.t('sessions_modal.filter_apply')}
                             </platform-button>
                             <platform-button
-                                icon-only
                                 variant="secondary"
                                 title=${this.t('sessions_modal.filter_reset_aria')}
                                 aria-label=${this.t('sessions_modal.filter_reset_aria')}
                                 @click=${() => this._resetFilters()}
                             >
-                                <platform-icon name="rotate-ccw" size="20"></platform-icon>
+                                ${this.t('sessions_modal.filter_reset')}
                             </platform-button>
                         </div>
                     </div>
                 </div>
-                <div class="flows-sessions-table-scroll">
-                    <table class="flows-sessions-table">
+                <div class="records-table-scroll">
+                    <table class="records-table">
                         <thead>
                             <tr>
                                 <th class="flows-sessions-col-session">${this.t('sessions_modal.col_session')}</th>

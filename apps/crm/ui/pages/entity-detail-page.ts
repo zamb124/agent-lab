@@ -18,6 +18,7 @@
  * карточка с `compact-stack` — вертикальная схема как на узкой ширине; при удалении — `embedded-entity-removed`.
  */
 
+import { centeredPageState, toolbarAction } from '../styles/crm-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
@@ -254,7 +255,7 @@ export class CRMEntityDetailPage extends PlatformPage {
                 padding: 2px 8px;
                 border-radius: 10px;
                 font-size: 11px;
-                border: 1px solid var(--glass-border-subtle, rgba(255, 255, 255, 0.15));
+                border: 1px solid var(--glass-border-subtle);
                 color: var(--text-secondary);
             }
             .scope-pill-user {
@@ -263,19 +264,7 @@ export class CRMEntityDetailPage extends PlatformPage {
             .scope-pill-session {
                 border-color: var(--info, blue);
             }
-            .toolbar-pill {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                gap: 6px;
-                min-height: 40px;
-                padding: 0 18px;
-                border: none;
-                border-radius: 20px;
-                font-size: var(--text-sm);
-                font-weight: 600;
-                cursor: pointer;
-            }
+            .toolbar-pill { ${toolbarAction} }
             .toolbar-pill:disabled {
                 opacity: 0.5;
                 cursor: not-allowed;
@@ -454,17 +443,7 @@ export class CRMEntityDetailPage extends PlatformPage {
                 width: 100%;
             }
 
-            .center {
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                justify-content: center;
-                gap: var(--space-3);
-                height: 100%;
-                color: var(--text-secondary);
-                text-align: center;
-                padding: var(--space-6);
-            }
+            .center { ${centeredPageState} }
             .center .icon { color: var(--text-tertiary); }
             .center h2 {
                 margin: 0;
@@ -472,38 +451,6 @@ export class CRMEntityDetailPage extends PlatformPage {
                 color: var(--text-primary);
             }
 
-            .btn {
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-                font-size: var(--text-sm);
-                font-weight: 500;
-                cursor: pointer;
-                border: 1px solid var(--crm-stroke);
-                background: var(--crm-surface);
-                color: var(--text-secondary);
-            }
-            .btn:hover:not(:disabled) {
-                background: var(--crm-surface-muted);
-                color: var(--text-primary);
-            }
-            .btn-primary {
-                background: var(--accent);
-                color: white;
-                border-color: var(--accent);
-            }
-            .btn-primary:hover:not(:disabled) { filter: brightness(1.05); }
-            .btn-danger {
-                color: var(--error);
-                border-color: var(--error);
-            }
-            .btn-danger:hover:not(:disabled) {
-                background: var(--error);
-                color: white;
-            }
-            .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
             .card-section {
                 display: flex;

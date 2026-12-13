@@ -11,7 +11,6 @@ import asyncio
 import json
 import uuid
 from abc import ABC, abstractmethod
-from collections.abc import AsyncGenerator
 from contextlib import suppress
 from uuid import UUID
 
@@ -20,30 +19,15 @@ from a2a.types import (
     AgentCard,
     AgentInterface,
     AgentSkill,
-    CancelTaskRequest,
-    DeleteTaskPushNotificationConfigRequest,
-    GetTaskPushNotificationConfigRequest,
-    GetTaskRequest,
-    ListTaskPushNotificationConfigsRequest,
-    ListTaskPushNotificationConfigsResponse,
-    ListTasksRequest,
-    ListTasksResponse,
     Message,
-    Part,
-    Role,
-    SendMessageRequest,
-    SubscribeToTaskRequest,
     Task,
-    TaskArtifactUpdateEvent,
-    TaskPushNotificationConfig,
-    TaskState,
-    TaskStatus,
-    TaskStatusUpdateEvent,
 )
 from google.protobuf.json_format import MessageToDict
 
 from apps.flows.config import get_settings
-from apps.flows.src.a2a.ensure_submitted_task import ensure_submitted_a2a_task
+from apps.flows.src.a2a.ingress_message import (
+    ingress_input_message_id,
+)
 from apps.flows.src.a2a.task_projection_service import A2ATaskProjectionService
 from apps.flows.src.channels.request_context_variables import (
     flow_employee_variables_from_user,
@@ -69,15 +53,15 @@ from apps.flows.src.durable_execution.models import WorkflowConcurrencyError
 from apps.flows.src.files.state_file_refs import upsert_state_file
 from apps.flows.src.flow_ui.action import apply_flow_ui_action, validate_flow_ui_action
 from apps.flows.src.mapping import MappingResolver
-from apps.flows.src.models.client_tool_dispatch import ClientToolPendingRecord
+from apps.flows.src.models.client_tool_wave import ClientToolWave, ClientToolWaveCloseReason
 from apps.flows.src.models.enums import ChannelType
 from apps.flows.src.models.flow_config import FlowConfig
+from apps.flows.src.models.flow_dispatch import FlowDispatch, FlowRun
 from apps.flows.src.observability.flow_timing import (
     maybe_record_flow_terminal,
     record_flow_task_enqueued,
 )
 from apps.flows.src.observability.handoff_timing import record_handoff_initiated
-from apps.flows.src.services.client_tool_dispatch import ClientToolDispatchStore
 from apps.flows.src.services.execution_identity import resolve_execution_context
 from apps.flows.src.services.flow_speech_resolve import attach_flow_speech_layers_to_context
 from apps.flows.src.services.flow_ui_cards import card_block_id, show_activity
@@ -112,7 +96,7 @@ from apps.flows.src.state.interrupt import (
 from apps.flows.src.state.interrupt_manager import InterruptManager
 from apps.flows.src.state.trigger_runtime import TriggerRuntimeSnapshot
 from apps.flows.src.streaming import Emitter
-from apps.flows.src.tasks.task_names import TASK_PROCESS_FLOW
+from apps.flows.src.tasks.dispatch import deliver_turn
 from apps.flows.src.triggers.output_actions import OutputActionExecutor
 from apps.flows.src.triggers.trigger_type_contract import effective_output_actions_for_trigger
 from apps.idle.tasks.task_names import TASK_SEND_TASK_UPDATE
@@ -122,20 +106,18 @@ from core.a2a import (
     A2AErrorCode,
     ClientToolResultItem,
     message_to_json_dict,
-    set_task_status_state,
 )
 from core.ai.requirements import LLMSelection
 from core.auth.errors import PermissionDeniedA2AError
 from core.authz.errors import AuthzDenied
 from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
-from core.billing.exceptions import BillingBalanceBlockedError
 from core.clients.llm.mock_control import (
     parse_mock_control_metadata,
     setup_mock_control,
 )
 from core.clients.redis_client import RedisClient
-from core.context import clear_context, get_context, set_context
+from core.context import get_context
 from core.files.file_ref import FileRef
 from core.logging import bind_session_agent, get_logger
 from core.mail.service import MailService
@@ -161,7 +143,6 @@ from core.ui_document.protocol import (
     FlowUIActionMessage,
 )
 from core.utils.background import run_with_log_context
-from core.utils.time import utcnow
 from core.variables.service import VariablesService
 from core.worktracker.models import TERMINAL_WORK_ITEM_STATES, WorkItem
 
@@ -177,27 +158,17 @@ _INPUT_MEDIA_TYPES: tuple[str, ...] = (
 
 
 def effective_stream_task_id_for_session(
-    params_task_id: str | None,
+    params_task_id: str,
     saved_state: ExecutionState | None,
 ) -> str:
-    """
-    Task id для Pub/Sub `stream:{id}` хода (текст и ui-action одинаково).
-
-    При активном interrupt предпочитает `interrupt.system.task_id`, чтобы resume
-    оставался на том же Task (см. test_resume_preserves_task_id); иначе — task_id
-    из запроса, затем task_id сохранённого state.
-    """
+    """Идентификатор продолжения определяется до записи проекции и отправки в очередь."""
     if saved_state is not None and saved_state.interrupt is not None:
-        sid = saved_state.interrupt.system.task_id
-        if sid:
-            return sid
-    requested_task_id = (params_task_id or "").strip()
-    if requested_task_id:
-        return requested_task_id
-    if saved_state is not None and saved_state.task_id:
-        return saved_state.task_id
-    return ""
-
+        interrupt_id = saved_state.interrupt.system.task_id
+        if interrupt_id:
+            return interrupt_id
+    if not params_task_id.strip():
+        raise ValueError("A2A task_id is required")
+    return params_task_id
 
 
 def _requested_branch_id(metadata: JsonObject | None) -> str | None:
@@ -304,9 +275,6 @@ class BaseChannel(ABC):
         self._projection_service: A2ATaskProjectionService = projection_service
         self._channel_registry: ChannelRegistryProtocol = channel_registry
         self._mail_service: MailService = mail_service
-        # Redis-scoped helper по прецеденту CancellationToken: stateless логика + схема ключей,
-        # собирается в точке использования из уже инжектированного redis_client.
-        self._client_tool_dispatch: ClientToolDispatchStore = ClientToolDispatchStore(redis_client)
 
     # === Универсальный метод отправки сообщения ===
 
@@ -332,21 +300,6 @@ class BaseChannel(ABC):
     def _generate_session_id(self, context_id: str) -> str:
         """Генерирует session_id из flow_id и context_id."""
         return f"{self.flow_id}:{context_id}"
-
-    def _generate_ids(self, message: Message | None = None) -> tuple[str, str]:
-        """
-        Генерирует task_id и context_id.
-
-        Возвращает:
-            Tuple (task_id, context_id)
-        """
-        if message:
-            task_id = message.task_id or str(uuid.uuid4())
-            context_id = message.context_id or str(uuid.uuid4())
-        else:
-            task_id = str(uuid.uuid4())
-            context_id = str(uuid.uuid4())
-        return task_id, context_id
 
     def _get_user_groups_from_context(self, context: ChannelRequestContext) -> list[str]:
         """
@@ -456,10 +409,6 @@ class BaseChannel(ABC):
                 PermissionDeniedA2AError.denied_for_flow(self.flow_id, required)
             ) from exc
 
-    async def _get_state(self, session_id: str) -> ExecutionState | None:
-        """Получает projection state из durable workflow runtime."""
-        return await self._workflow_runtime.get_state(session_id)
-
     async def _save_state(
         self,
         session_id: str,
@@ -476,47 +425,6 @@ class BaseChannel(ABC):
             event_type=event_type,
             payload=payload,
             snapshot=snapshot,
-        )
-
-    async def _reconcile_client_tool_dispatch(self, state: ExecutionState) -> None:
-        """Проецирует финальный interrupt state в dispatch-индекс устройств.
-
-        Инвариант: kind=client_tools → запись pending для подхвата устройством владельца;
-        любой другой исход (completed/canceled/HITL/breakpoint/handback) → очистка.
-        """
-        interrupt = state.interrupt
-        body = interrupt.body if interrupt is not None else None
-        # Отмена и ошибка оставляют interrupt в state: волна ждёт клиента только
-        # при terminal input-required.
-        # Подхват устройством (desktop loop) — только для волн desktop-каталога local_*.
-        # Волна с browser-surface вызовами (flows_editor_*) исполняется вкладкой браузера,
-        # открывшей ход, и в индекс устройств не попадает: desktop не умеет её выполнять.
-        wave_is_desktop_only = isinstance(body, ClientToolsInterrupt) and all(
-            call.name.startswith("local_") for call in body.calls
-        )
-        if (
-            state.terminal_task_state != "input-required"
-            or not isinstance(body, ClientToolsInterrupt)
-            or not wave_is_desktop_only
-        ):
-            await self._client_tool_dispatch.clear_pending(state.task_id)
-            return
-        ctx = self.context
-        if ctx is None or ctx.active_company is None:
-            raise ValueError("client tools dispatch requires active_company in the channel context")
-        await self._client_tool_dispatch.mark_pending(
-            ClientToolPendingRecord(
-                task_id=state.task_id,
-                context_id=state.context_id,
-                session_id=state.session_id,
-                flow_id=self.flow_id,
-                user_id=state.user_id,
-                company_id=ctx.active_company.company_id,
-                question=body.question,
-                calls=list(body.calls),
-                device_name=state.device_name,
-                created_at=utcnow().isoformat(),
-            )
         )
 
     async def _save_terminal_state(
@@ -540,22 +448,6 @@ class BaseChannel(ABC):
             flow_id=self.flow_id,
             terminal_state=terminal_task_state,
         )
-        await self._reconcile_client_tool_dispatch(state)
-
-    async def _resolve_session_id_for_a2a_lookup(self, lookup_id: str) -> str | None:
-        """A2A GetTask / CancelTask передают ``id`` (= task_id из стрима или context_id).
-
-        Хранение state — по ``flow_id:context_id``; ``task_id`` может отличаться от ``context_id``,
-        поэтому сначала прямой ключ, затем поиск по полям state.
-        """
-        direct = self._generate_session_id(lookup_id)
-        st = await self._get_state(direct)
-        if st is not None and (st.context_id == lookup_id or st.task_id == lookup_id):
-            return direct
-
-        return await self._workflow_runtime.resolve_session_id_by_flow_and_identifier(
-            self.flow_id, lookup_id
-        )
 
     async def _resolve_active_takeover_task(self, correlation_id: "UUID") -> str | None:
         """Проверяет, есть ли активная (не терминальная) задача оператора по correlation_id.
@@ -575,43 +467,32 @@ class BaseChannel(ABC):
             return None
         return work_item.work_item_id
 
+    def _task_initiator_id(self) -> str:
+        if self.context is None or not self.context.user.user_id:
+            raise ValueError("A2A task requires an initiator")
+        return self.context.user.user_id
+
     async def _prepare_task_params(
         self,
+        *,
         content: str,
-        context_id: str | None = None,
-        task_id: str | None = None,
-        message: Message | None = None,
+        message: Message,
         metadata: JsonObject | None = None,
         files_data: list[FileRef] | None = None,
-        user_id: str | None = None,
         ui_action: FlowUIActionMessage | None = None,
         share_grant: FlowUIShareGrant | None = None,
         client_tool_results: list[ClientToolResultItem] | None = None,
     ) -> PreparedTaskParams:
-        """
-        Подготовка общих параметров для process_task.
-
-        Общая логика для всех каналов.
-        Берет данные пользователя из Context, если он установлен.
-        """
-        if task_id is None or context_id is None:
-            task_id, context_id = self._generate_ids(message)
-
-        # Получаем данные пользователя из Context канала
-        # ВАЖНО: session_id агента НЕ берется из Context.session_id (это авторизационная сессия)
-        # Сессия агента генерируется на основе context_id из сообщения
-        if self.context and self.context.user:
-            if user_id is None:
-                user_id = self.context.user.user_id
-
-        # Сессия агента всегда генерируется на основе context_id
+        """У хода одна пара идентификаторов из A2A Message, сессия авторизации независима."""
+        task_id = message.task_id or str(uuid.uuid4())
+        context_id = message.context_id or str(uuid.uuid4())
         session_id = self._generate_session_id(context_id)
 
         # Scope сессии восстанавливается для внешних клиентов без заголовка
         # (desktop core, коммит client_tool_results) — резюме наследует scope создателя.
         await sync_session_test_scope(self._redis_client, session_id)
 
-        state = await self._get_state(session_id)
+        state = await self._workflow_runtime.get_state(session_id)
 
         is_takeover_user_reply = False
         takeover_work_item_id: str | None = None
@@ -711,6 +592,13 @@ class BaseChannel(ABC):
             # client_tools-прерывание этой сессии и только для ожидаемых tool_call_id.
             interrupt_body = state.interrupt.body if state is not None and state.interrupt else None
             if not isinstance(interrupt_body, ClientToolsInterrupt):
+                # Гонка «коммит Desktop vs резюм sweeper'а дедлайна»: проигравший приходит,
+                # когда волна уже consumed. Строка закрывается идемпотентно — closing(deadline)
+                # не зависает в повторах тика, reason победившей стороны сохраняется.
+                _ = await ClientToolWave.close(
+                    task_id=task_id,
+                    reason=ClientToolWaveCloseReason.superseded,
+                )
                 raise ValueError(
                     "Unexpected client-tool-results: session has no active client_tools interrupt"
                 )
@@ -732,7 +620,7 @@ class BaseChannel(ABC):
             files_data=files_data or [],
             message=message,
             metadata=final_metadata,
-            user_id=user_id or context_id,
+            user_id=self._task_initiator_id(),
             ui_action=ui_action,
             share_grant=share_grant,
             client_tool_results=client_tool_results,
@@ -744,37 +632,12 @@ class BaseChannel(ABC):
             handoff_child_branch_id=handoff_child_branch_id,
         )
 
-    async def start_task(
-        self,
-        *,
-        content: str,
-        context_id: str | None = None,
-        task_id: str | None = None,
-        message: Message | None = None,
-        metadata: JsonObject | None = None,
-        files_data: list[FileRef] | None = None,
-        user_id: str | None = None,
-    ) -> PreparedTaskParams:
-        """Canonical async ingress: prepare routing/resume/identity, then enqueue execution."""
-        params = await self._prepare_task_params(
-            content=content,
-            context_id=context_id,
-            task_id=task_id,
-            message=message,
-            metadata=metadata,
-            files_data=files_data,
-            user_id=user_id,
-        )
-        await self.create_task(params)
-        return params
-
-    async def create_task(self, params: PreparedTaskParams) -> None:
-        """
-        Создаёт задачу в TaskIQ worker.
-
-        Кикает process_flow_task в очередь Redis.
-        События публикуются в Redis Pub/Sub и доступны через EventSubscriber.
-        """
+    async def _enqueue_task(
+        self, params: PreparedTaskParams, *, schedule_task_id: str | None = None,
+    ) -> tuple[Task, int | None]:
+        """Принять ход и вернуть снимок с курсором из той же транзакции."""
+        if params.message is None:
+            raise ValueError("A2A ingress requires a message")
         if self.context is None:
             raise ValueError("Context is not set. Context must be created in middleware.")
 
@@ -787,7 +650,7 @@ class BaseChannel(ABC):
         # Инициатор (собеседник/человек) сохраняется для аудита, эскалаций и prompt-переменных.
         target_flow_config = await FlowConfig.current_for_flow(target.flow_id)
         if target_flow_config is None:
-            raise ValueError(f"create_task: flow {target.flow_id} not found")
+            raise ValueError(f"A2A: flow {target.flow_id} not found")
         execution_identity = await resolve_execution_context(
             flow_config=target_flow_config,
             initiator_context=self.context,
@@ -799,30 +662,8 @@ class BaseChannel(ABC):
 
         active_company = execution_identity.context.active_company
         if active_company is None:
-            raise ValueError("create_task requires active_company for durable A2A projection")
+            raise ValueError("A2A requires active_company for durable A2A projection")
         target_state = await self._workflow_runtime.get_state(target.session_id)
-        if target_state is None:
-            projection_state = create_initial_state(
-                task_id=params.task_id,
-                context_id=target.context_id,
-                user_id=effective_user_id,
-                session_id=target.session_id,
-                content=params.content,
-                branch_id=target.branch_id,
-                initiator_user_id=initiator_user_id,
-            )
-        else:
-            projection_state = target_state.runtime_copy()
-            projection_state.task_id = params.task_id
-            projection_state.context_id = target.context_id
-            projection_state.session_id = target.session_id
-            projection_state.user_id = effective_user_id
-            projection_state.initiator_user_id = initiator_user_id
-        await self._ensure_a2a_task_projection(
-            params=params,
-            state=projection_state,
-            company_id=active_company.company_id,
-        )
 
         # Создаем trace context для propagation в worker
         trace_context_data: JsonObject | None = None
@@ -830,15 +671,17 @@ class BaseChannel(ABC):
         route_reply_span_attrs = None
         if is_tracing_enabled():
             tracer = get_tracer()
-            parent_state = await self._get_state(params.session_id)
+            parent_state = (
+                await self._workflow_runtime.get_state(params.session_id) if params.is_handoff_user_reply else None
+            )
             handoff_trace_id: str | None = None
             if params.is_handoff_user_reply and parent_state is not None:
                 handoff_trace_id = parent_state.handoff_trace_id
             if params.is_handoff_user_reply and handoff_trace_id is not None:
                 trace_ctx = continue_handoff_trace_context(
                     handoff_trace_id,
-                    user_id=self.context.user.user_id if self.context.user else params.user_id,
-                    user_name=self.context.user.name if self.context.user else None,
+                    user_id=self.context.user.user_id,
+                    user_name=self.context.user.name,
                     user_groups=self._get_user_groups_from_context(self.context),
                     session_auth=self.context.session_id,
                     session_agent=target.session_id,
@@ -860,8 +703,8 @@ class BaseChannel(ABC):
                 )
             else:
                 trace_ctx = tracer.create_trace_context(
-                    user_id=self.context.user.user_id if self.context.user else params.user_id,
-                    user_name=self.context.user.name if self.context.user else None,
+                    user_id=self.context.user.user_id,
+                    user_name=self.context.user.name,
                     user_groups=self._get_user_groups_from_context(self.context),
                     session_auth=self.context.session_id,
                     session_agent=target.session_id,
@@ -874,8 +717,6 @@ class BaseChannel(ABC):
                 )
             trace_context_data = trace_context_to_kiq_payload(trace_ctx)
 
-        broker_url = get_settings().tasks.broker_url
-        logger.info("flow.create_task.broker", broker_url=broker_url)
         logger.debug(
             "flow.create_task.kick",
             task_id=params.task_id,
@@ -883,62 +724,48 @@ class BaseChannel(ABC):
             session_id=target.session_id,
         )
 
-        async def _kick_flow_task() -> None:
-            _ = await enqueue(
-                TASK_PROCESS_FLOW,
-                flow_id=target.flow_id,
-                session_id=target.session_id,
-                user_id=effective_user_id,
-                initiator_user_id=initiator_user_id,
-                content=params.content,
-                branch_id=target.branch_id,
-                channel=self.name,
-                task_id=params.task_id,
-                context_id=target.context_id,
-                metadata=params.metadata or {},
-                message=(
-                    message_to_json_dict(params.message)
-                    if params.message is not None
-                    else None
-                ),
-                is_resume=target.is_resume,
-                files=[file_ref.to_json_object() for file_ref in params.files_data],
-                context_data=context_data,
-                trace_context=trace_context_data,
-                background_kind="flow_task",
-            )
-
+        run = FlowRun(
+            flow_id=target.flow_id,
+            session_id=target.session_id,
+            schedule_task_id=schedule_task_id,
+            user_id=effective_user_id,
+            initiator_user_id=initiator_user_id,
+            content=params.content,
+            branch_id=target.branch_id,
+            channel=self.name,
+            task_id=params.task_id,
+            context_id=target.context_id,
+            metadata=params.metadata,
+            message=message_to_json_dict(params.message),
+            is_resume=target.is_resume,
+            files=[file_ref.to_json_object() for file_ref in params.files_data],
+            context_data=context_data,
+            trace_context=trace_context_data,
+            background_kind="flow_task",
+        )
+        task, sequence, dispatch = await FlowDispatch.accept_turn(
+            run, company_id=active_company.company_id,
+            execution_branch_id=target_state.durable_execution_branch_id if target_state is not None else None,
+            flow_config_version=target_state.flow_config_version if target_state is not None else None,
+        )
+        if dispatch is None:
+            return task, sequence
         if route_reply_span_ctx is not None and route_reply_span_attrs is not None:
             async with traced_operation(
                 HANDOFF_OP_ROUTE_REPLY,
                 trace_ctx=route_reply_span_ctx,
                 extra_attributes=route_reply_span_attrs,
             ):
-                await _kick_flow_task()
+                await deliver_turn(dispatch)
         else:
-            await _kick_flow_task()
-        await record_flow_task_enqueued(
-            self._redis_client,
-            task_id=params.task_id,
-            flow_id=target.flow_id,
-        )
-        logger.debug("flows.channel.task_enqueued", task_id=params.task_id)
-
-    # === Основной метод выполнения задачи ===
-
-    async def _ensure_a2a_task_projection(
-        self,
-        *,
-        params: PreparedTaskParams,
-        state: ExecutionState,
-        company_id: str,
-    ) -> None:
-        await ensure_submitted_a2a_task(
-            company_id=company_id,
-            state=state,
-            input_message=params.message,
-            content=params.content,
-        )
+            await deliver_turn(dispatch)
+        try:
+            await record_flow_task_enqueued(
+                self._redis_client, task_id=params.task_id, flow_id=target.flow_id,
+            )
+        except Exception:
+            logger.exception("flows.enqueue_timing_failed", task_id=params.task_id)
+        return task, sequence
 
     async def _run_trigger_output_actions_if_applicable(
         self,
@@ -1012,25 +839,19 @@ class BaseChannel(ABC):
         if params.metadata:
             ctx.metadata = {**ctx.metadata, **params.metadata}
 
-        # Устанавливаем в ContextVar для доступа из других компонентов
-        _ = set_context(ctx)
         bind_session_agent(params.session_id)
 
-        # Загружаем state для определения task_id, resume и закреплённой версии flow
+        # Загружаем state для resume и закреплённой версии flow
         saved_state = await self._workflow_runtime.get_state(params.session_id)
+        if (
+            saved_state is not None
+            and saved_state.task_id == params.task_id
+            and saved_state.terminal_task_state == "canceled"
+        ):
+            return FlowTaskResult(response="", task_state="canceled")
 
-        effective_task_id = effective_stream_task_id_for_session(params.task_id, saved_state)
-        if not effective_task_id:
-            effective_task_id = params.context_id or params.session_id or str(uuid.uuid4())
-        params.task_id = effective_task_id
-        if not params.context_id:
-            params.context_id = params.session_id or effective_task_id
-
-        logger.debug(
-            "flow.process_task.start",
-            task_id=effective_task_id,
-            params_task_id=params.task_id,
-        )
+        # Проекция и подписка уже привязаны к паре из очереди.
+        logger.debug("flow.process_task.start", task_id=params.task_id)
 
         # Получаем breakpoints из metadata
         breakpoints: dict[str, bool] = {}
@@ -1067,7 +888,7 @@ class BaseChannel(ABC):
 
         if state_is_new:
             state = create_initial_state(
-                task_id=effective_task_id,
+                task_id=params.task_id,
                 context_id=params.context_id,
                 user_id=user_id,
                 session_id=params.session_id,
@@ -1094,7 +915,7 @@ class BaseChannel(ABC):
                 params.is_resume and state.remote_wait is not None
             ):
                 state.content = params.content
-            state.task_id = effective_task_id
+            state.task_id = params.task_id
             state.context_id = params.context_id
             state.session_id = params.session_id
 
@@ -1105,6 +926,14 @@ class BaseChannel(ABC):
         state.user_groups = user_groups
         state.ui_action = None
         state.client_tool_results = None
+        state.client_tools_close_reason = None
+        # Id входящего Message хода: runtime-копия user-сообщения в state.messages
+        # несёт тот же id, что ingress-запись в публичной истории Task.
+        state.turn_input_message_id = ingress_input_message_id(
+            params.message,
+            params.content,
+            params.task_id,
+        )
         # Выбор модели, клиент-исполнитель и заявленные client tools относятся
         # к ходу, а не к сессии: ход без ключа не наследует значение прошлого хода.
         state.llm_selection = llm_selection
@@ -1113,25 +942,14 @@ class BaseChannel(ABC):
 
         pinned_version = saved_state.flow_config_version if saved_state else None
 
-        active_company = ctx.active_company
-        if active_company is None:
-            raise ValueError("Flow execution requires active_company for durable A2A projection")
-        company_id = active_company.company_id
-        await self._ensure_a2a_task_projection(
-            params=params,
-            state=state,
-            company_id=company_id,
-        )
-        emitter = Emitter(
-            self._projection_service,
-            state,
-            company_id=company_id,
+        emitter = await Emitter.create_ensured(
+            self._projection_service, state, input_message=params.message, content=params.content,
         )
 
-        logger.debug("flows.channel.emitter_created", task_id=effective_task_id)
+        logger.debug("flows.channel.emitter_created", task_id=params.task_id)
         heartbeat_task = run_with_log_context(
             self._run_stream_heartbeat(emitter),
-            name=f"flows.stream_heartbeat.{effective_task_id}",
+            name=f"flows.stream_heartbeat.{params.task_id}",
             background_kind="flow_stream",
         )
 
@@ -1155,7 +973,7 @@ class BaseChannel(ABC):
                 state,
                 event_type=WorkflowEventType.user_input_applied,
                 payload=UserInputAppliedPayload(
-                    task_id=effective_task_id,
+                    task_id=params.task_id,
                     context_id=params.context_id,
                     is_resume=params.is_resume,
                 ),
@@ -1303,19 +1121,19 @@ class BaseChannel(ABC):
                 payload=RunStartedPayload(
                     flow_id=self.flow_id,
                     branch_id=params.branch_id,
-                    task_id=effective_task_id,
+                    task_id=params.task_id,
                     flow_config_version=state.flow_config_version,
                 ),
                 snapshot=True,
             )
 
-            cancellation_token = CancellationToken(effective_task_id, self._redis_client)
+            cancellation_token = CancellationToken(params.task_id, self._redis_client)
             set_cancellation_token(cancellation_token)
 
             try:
                 state = await runtime_flow.run(state)
             except FlowCancelled:
-                logger.info("flows.channel.flow_cancelled", task_id=effective_task_id)
+                logger.info("flows.channel.flow_cancelled", task_id=params.task_id)
                 await self._save_terminal_state(params.session_id, state, "canceled")
                 await emitter.emit_cancelled()
                 await self._send_push_notification(
@@ -1323,7 +1141,6 @@ class BaseChannel(ABC):
                 )
                 return FlowTaskResult(response="", task_state="canceled")
             finally:
-                await cancellation_token.cleanup()
                 set_cancellation_token(None)
 
             if state.remote_wait is not None:
@@ -1333,8 +1150,6 @@ class BaseChannel(ABC):
                     node_id=state.remote_wait.get("node_id"),
                     a2a_task_id=state.remote_wait.get("a2a_task_id"),
                 )
-                await self._save_state(params.session_id, state, snapshot=True)
-                await self._client_tool_dispatch.clear_pending(state.task_id)
                 await self._save_state(params.session_id, state, snapshot=True)
                 return FlowTaskResult(response="", task_state=None)
 
@@ -1367,7 +1182,7 @@ class BaseChannel(ABC):
                 InterruptManager.enrich_system_from_channel(
                     state,
                     context_id=params.context_id,
-                    task_id=effective_task_id,
+                    task_id=params.task_id,
                 )
                 ir = state.interrupt
                 handoff_kickoff: tuple[
@@ -1437,7 +1252,7 @@ class BaseChannel(ABC):
                     # child — только явным handback. Иначе мгновенное completed делало бы
                     # child неканселябельным и мертвым для продолжения разговора.
                     await self._save_terminal_state(params.session_id, state, "input-required")
-                    await emitter.emit_input_required(final_response, handoff_continue=True)
+                    await emitter.emit_input_required(final_response)
                     await self._send_push_notification(
                         params.task_id, params.context_id, "input-required", final_response
                     )
@@ -1488,18 +1303,9 @@ class BaseChannel(ABC):
                 task_state=task_state,
             )
 
-        except BillingBalanceBlockedError as e:
-            logger.error("flows.channel.billing_blocked", error=str(e))
-            await self._save_terminal_state(
-                params.session_id,
-                state,
-                "failed",
-                error=str(e),
-            )
-            await emitter.emit_error(str(e))
-            await self._send_push_notification(params.task_id, params.context_id, "failed", str(e))
-            raise
-
+        except FlowCancelled:
+            # Отмена уже записана конкурентным CancelTask под блокировкой ledger.
+            return FlowTaskResult(response="", task_state="canceled")
         except Exception as e:
             logger.error("flows.channel.process_task_failed", error=str(e))
             await self._save_terminal_state(
@@ -1515,7 +1321,6 @@ class BaseChannel(ABC):
             _ = heartbeat_task.cancel()
             with suppress(asyncio.CancelledError):
                 await heartbeat_task
-            clear_context()
 
     async def _run_stream_heartbeat(self, emitter: Emitter) -> None:
         """Пока задача работает, публикует A2A heartbeat через тот же emitter."""
@@ -1669,7 +1474,7 @@ class BaseChannel(ABC):
             if child_session_id in seen:
                 continue
             seen.add(child_session_id)
-            child_state = await self._get_state(child_session_id)
+            child_state = await self._workflow_runtime.get_state(child_session_id)
             if child_state is not None:
                 # Кооперативная отмена in-flight child: без ключа runner child
                 # добегает до completed поверх canceled и терминальный аппенды сталкиваются.
@@ -1691,28 +1496,15 @@ class BaseChannel(ABC):
                     try:
                         await self._save_terminal_state(child_session_id, child_state, "canceled")
                         break
+                    except FlowCancelled:
+                        break
                     except WorkflowConcurrencyError:
                         if attempt_index == 4:
                             raise
-                        child_state = await self._get_state(child_session_id)
+                        child_state = await self._workflow_runtime.get_state(child_session_id)
                         if child_state is None:
                             break
             state.child_workflows[key] = link.model_copy(update={"status": "failed"})
-
-    def _canceled_task_from_state(self, state: ExecutionState) -> Task:
-        canceled_status = TaskStatus(
-            message=Message(
-                message_id=f"status:{state.task_id}:canceled",
-                role=Role.ROLE_AGENT,
-                parts=[Part(text="Task cancelled")],
-            )
-        )
-        set_task_status_state(canceled_status, TaskState.TASK_STATE_CANCELED)
-        return Task(
-            id=state.task_id,
-            context_id=state.context_id,
-            status=canceled_status,
-        )
 
     def _raise_if_not_cancelable(self, state: ExecutionState) -> None:
         """Non-cancelable A2A finals → TaskNotCancelableError.
@@ -1731,141 +1523,29 @@ class BaseChannel(ABC):
             f"Task {state.task_id!r} is already in terminal state {terminal!r}",
         )
 
-    async def _cancel_task_in_state(self, lookup_id: str) -> Task | None:
-        """Отменяет Task в state (``id`` из CancelTask = task_id или context_id).
-
-        Гонка с worker (OCC / уже completed): Redis cancel flag уже выставлен;
-        если ledger уже terminal completed/failed — ``TASK_NOT_CANCELABLE`` (-32002).
-        Пока run ещё живой — OCC повторяется с актуальной проекцией (как другие
-        durable append'ы), а не утекает наружу как JSON-RPC -32000.
-        """
-        session_id = await self._resolve_session_id_for_a2a_lookup(lookup_id)
-
-        if session_id is None:
-            return None
-
+    async def _cancel_task_in_state(self, *, session_id: str, task_id: str) -> None:
+        """До старта воркера у этого Task может ещё не быть состояния в сессии."""
         children_canceled = False
         for attempt_index in range(5):
-            state = await self._get_state(session_id)
-            if state is None:
-                return None
-            if state.terminal_task_state == "canceled":
-                return self._canceled_task_from_state(state)
+            state = await self._workflow_runtime.get_state(session_id)
+            if state is None or state.task_id != task_id or state.terminal_task_state == "canceled":
+                return
             self._raise_if_not_cancelable(state)
             if not children_canceled:
                 await self._cancel_handoff_children(state)
                 children_canceled = True
             try:
                 await self._save_terminal_state(session_id, state, "canceled")
+            except FlowCancelled:
+                return
             except WorkflowConcurrencyError:
                 if attempt_index == 4:
                     raise
                 continue
-            return self._canceled_task_from_state(state)
+            return
         raise WorkflowConcurrencyError(
             f"Failed to cancel workflow {session_id!r}"
         )
-
-    # === Обязательные методы (abstract) ===
-
-    @abstractmethod
-    async def on_message_send(
-        self, params: SendMessageRequest, context: ChannelRequestContext = None
-    ) -> Task | Message:
-        """
-        Отправка сообщения (синхронно).
-
-        Возвращает Task или Message в зависимости от типа запроса.
-        """
-        pass
-
-    @abstractmethod
-    def on_message_stream(
-        self, params: SendMessageRequest, context: ChannelRequestContext = None
-    ) -> AsyncGenerator[Message | Task | TaskStatusUpdateEvent | TaskArtifactUpdateEvent, None]:
-        """
-        Отправка сообщения (streaming).
-
-        Yield'ит события по мере генерации.
-        """
-        raise NotImplementedError
-
-    @abstractmethod
-    async def on_get_task(
-        self, params: GetTaskRequest, context: ChannelRequestContext = None
-    ) -> Task | None:
-        """Получение задачи по ID."""
-        pass
-
-    @abstractmethod
-    async def on_cancel_task(
-        self, params: CancelTaskRequest, context: ChannelRequestContext = None
-    ) -> Task | None:
-        """Отмена задачи."""
-        pass
-
-    @abstractmethod
-    def on_subscribe_to_task(
-        self,
-        params: SubscribeToTaskRequest,
-        context: ChannelRequestContext = None,
-    ) -> AsyncGenerator[Message | Task | TaskStatusUpdateEvent | TaskArtifactUpdateEvent, None]:
-        """Подписка на события задачи (SubscribeToTask)."""
-        raise NotImplementedError
-
-    async def on_list_tasks(
-        self, params: ListTasksRequest, context: ChannelRequestContext = None
-    ) -> ListTasksResponse:
-        """Список задач flow (по умолчанию не поддерживается)."""
-        _ = params, context
-        raise NotImplementedError(f"Channel '{self.name}' does not support ListTasks")
-
-    # === Опциональные методы (push notifications) ===
-
-    async def on_create_task_push_notification_config(
-        self, params: TaskPushNotificationConfig, context: ChannelRequestContext = None
-    ) -> TaskPushNotificationConfig:
-        """CreateTaskPushNotificationConfig."""
-        _ = params, context
-        raise NotImplementedError(f"Channel '{self.name}' does not support push notifications")
-
-    async def on_get_task_push_notification_config(
-        self,
-        params: GetTaskPushNotificationConfigRequest,
-        context: ChannelRequestContext = None,
-    ) -> TaskPushNotificationConfig | None:
-        """GetTaskPushNotificationConfig."""
-        _ = params, context
-        raise NotImplementedError(f"Channel '{self.name}' does not support push notifications")
-
-    async def on_list_task_push_notification_configs(
-        self,
-        params: ListTaskPushNotificationConfigsRequest,
-        context: ChannelRequestContext = None,
-    ) -> ListTaskPushNotificationConfigsResponse:
-        """ListTaskPushNotificationConfigs."""
-        _ = params, context
-        raise NotImplementedError(f"Channel '{self.name}' does not support push notifications")
-
-    async def on_delete_task_push_notification_config(
-        self,
-        params: DeleteTaskPushNotificationConfigRequest,
-        context: ChannelRequestContext = None,
-    ) -> None:
-        """DeleteTaskPushNotificationConfig."""
-        _ = params, context
-        raise NotImplementedError(f"Channel '{self.name}' does not support push notifications")
-
-    # === Опциональные методы (A2A agent-card) ===
-
-    async def on_get_authenticated_extended_card(
-        self,
-        params: JsonObject,
-        context: ChannelRequestContext = None,
-    ) -> AgentCard | None:
-        """Получение расширенной карточки агента."""
-        _ = params, context
-        raise NotImplementedError(f"Channel '{self.name}' does not support extended card")
 
     # === A2A AgentCard (спека) ===
 

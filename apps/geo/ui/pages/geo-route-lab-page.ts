@@ -108,8 +108,8 @@ export class GeoRouteLabPage extends PlatformPage {
                 align-items: center;
                 gap: var(--space-1);
                 padding: 4px;
-                background: var(--glass-solid-medium, rgba(35, 35, 55, 0.85));
-                border: 1px solid var(--glass-border-subtle, rgba(255, 255, 255, 0.08));
+                background: var(--glass-solid-medium);
+                border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-full, 999px);
                 backdrop-filter: blur(12px);
                 -webkit-backdrop-filter: blur(12px);
@@ -124,8 +124,8 @@ export class GeoRouteLabPage extends PlatformPage {
                 align-items: center;
                 gap: var(--space-1);
                 padding: 4px;
-                background: var(--glass-solid-medium, rgba(35, 35, 55, 0.85));
-                border: 1px solid var(--glass-border-subtle, rgba(255, 255, 255, 0.08));
+                background: var(--glass-solid-medium);
+                border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-full, 999px);
                 backdrop-filter: blur(12px);
                 -webkit-backdrop-filter: blur(12px);
@@ -153,8 +153,8 @@ export class GeoRouteLabPage extends PlatformPage {
                 left: 12px;
                 z-index: 6;
                 padding: var(--space-1) var(--space-3);
-                background: var(--glass-solid-medium, rgba(35, 35, 55, 0.85));
-                border: 1px solid var(--glass-border-subtle, rgba(255, 255, 255, 0.08));
+                background: var(--glass-solid-medium);
+                border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-md, 10px);
                 backdrop-filter: blur(12px);
                 -webkit-backdrop-filter: blur(12px);
@@ -170,8 +170,8 @@ export class GeoRouteLabPage extends PlatformPage {
                 display: flex;
                 gap: var(--space-4);
                 padding: var(--space-2) var(--space-4);
-                background: var(--glass-solid-medium, rgba(35, 35, 55, 0.85));
-                border: 1px solid var(--glass-border-subtle, rgba(255, 255, 255, 0.08));
+                background: var(--glass-solid-medium);
+                border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-md, 10px);
                 backdrop-filter: blur(12px);
                 -webkit-backdrop-filter: blur(12px);
@@ -197,8 +197,8 @@ export class GeoRouteLabPage extends PlatformPage {
                 max-height: calc(100% - 140px);
                 overflow: auto;
                 padding: var(--space-3) var(--space-4);
-                background: var(--glass-solid-medium, rgba(35, 35, 55, 0.9));
-                border: 1px solid var(--glass-border-subtle, rgba(255, 255, 255, 0.08));
+                background: var(--glass-solid-medium);
+                border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-md, 10px);
                 backdrop-filter: blur(12px);
                 -webkit-backdrop-filter: blur(12px);

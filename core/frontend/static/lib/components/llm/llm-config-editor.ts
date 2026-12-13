@@ -667,7 +667,8 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                 ${showByok
                     ? html`
                           <platform-field
-                              type="password"
+                              type="string"
+                              input-type="password"
                               mode="edit"
                               label=${this.t('settings_page.ai_providers.api_key_label')}
                               .value=${textOrEmpty(this.config?.api_key)}
@@ -678,6 +679,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                           <small class="help">${this.t('settings_page.ai_providers.api_key_help')}</small>
                           <platform-field
                               type="string"
+                              input-type="url"
                               mode="edit"
                               label=${this.t('settings_page.ai_providers.base_url_label')}
                               .value=${textOrEmpty(this.config?.base_url)}

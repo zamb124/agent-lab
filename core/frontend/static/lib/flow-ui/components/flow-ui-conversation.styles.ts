@@ -9,7 +9,7 @@ export const conversationStyles = css`
     :host { display: flex; flex-direction: column; min-height: 0; height: 100%; }
     :host([editing]) { height: auto; min-height: 280px; }
     .task-feed {
-        flex: 1 1 0; min-height: 0; overflow: auto; scroll-behavior: smooth;
+        flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scroll-behavior: smooth;
         display: flex; flex-direction: column; gap: 22px;
         padding: 20px max(16px, calc((100% - var(--flow-ui-feed-width, 760px)) / 2)) 12px;
         scrollbar-gutter: stable;
@@ -33,10 +33,17 @@ export const conversationStyles = css`
     .greeting-title {
         margin: 0; font-size: var(--flow-ui-font-size-hero, 22px); font-weight: 650;
         letter-spacing: -.02em; line-height: var(--flow-ui-line-height-tight, 1.3);
-        color: var(--flow-ui-heading);
+        color: var(--flow-ui-heading); text-wrap: balance; overflow-wrap: anywhere;
+    }
+    .greeting[data-start] { gap: var(--flow-ui-space-6); }
+    .greeting[data-start] .greeting-title {
+        font-size: clamp(24px, 4cqi, 32px); font-weight: 550; letter-spacing: -.035em;
+    }
+    .greeting[data-start] .greeting-mark {
+        width: 52px; height: 52px; padding: var(--flow-ui-space-1);
     }
     .greeting p {
-        margin: 0; max-width: 36em; font-size: var(--flow-ui-font-size-body, 15px);
+        margin: 0; max-width: 36em; text-wrap: pretty; overflow-wrap: anywhere; font-size: var(--flow-ui-font-size-body, 15px);
         line-height: var(--flow-ui-line-height, 1.6); color: var(--flow-ui-text-secondary);
     }
     .task { display: flex; flex-direction: column; gap: 10px; width: 100%; }
@@ -177,6 +184,12 @@ export const conversationStyles = css`
         width: 100%; min-height: 24px; max-height: 200px; resize: none; border: 0;
         background: transparent; color: var(--flow-ui-text); font: inherit;
         line-height: 1.5; outline: none; padding: 4px 0 2px; box-sizing: border-box;
+    }
+    @media (max-width: 520px), (pointer: coarse) {
+        .composer textarea { font-size: max(16px, 1em); max-height: min(160px, calc(var(--embed-height, 100dvh) * .28)); }
+        .composer .icon-btn { width: 44px; height: 44px; }
+        .composer { padding: 8px 10px 8px 14px; margin-bottom: 10px; }
+        .greeting { padding: 12px 4px 20px; gap: 12px; }
     }
     .composer textarea::placeholder { color: var(--flow-ui-muted); }
     .composer .files { width: 100%; }

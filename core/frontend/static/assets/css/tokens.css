@@ -1,8 +1,4 @@
-/* 
- * Liquid Glass Design System
- * Glassmorphism-тема в стиле Apple (2025)
- * Поддержка темной и светлой темы
- */
+/** Linnex UI Kit. Темы, семантические роли и метрики контролов. */
 
 @import url('../../lib/flow-ui/shell/tokens.css');
 @import url('../fonts/platform-fonts.css');
@@ -59,21 +55,18 @@
     /* ========== ЦВЕТОВАЯ ПАЛИТРА ========== */
     
     /* Основной фон с градиентом */
-    --bg-gradient: linear-gradient(
-        135deg,
-        #1a1a2e 0%,
-        #16213e 25%,
-        #0f3460 50%,
-        #1a1a2e 75%,
-        #16213e 100%
-    );
+    --bg-gradient: linear-gradient(155deg, var(--bg-secondary), var(--bg-primary) 62%);
     
     /* Фоновые цвета */
-    --bg-primary: #16213e;
-    --bg-secondary: #1a1a2e;
-    --bg-tertiary: #1e2a47;
-    --bg-elevated: #253659;
-    --bg-surface: #1e2a47;
+    --control-border: #7A8190;
+    --platform-btn-primary-bg-pressed: #C6CAD6;
+    --bg-primary: #141519;
+    --bg-secondary: #101115;
+    --bg-tertiary: #262830;
+    --modal-scrim: rgb(0 0 0 / 52%);
+    --switch-thumb: #FFFFFF;
+    --bg-elevated: #23252B;
+    --bg-surface: #1B1D22;
     
     /* ========== GLASS MORPHISM ========== */
     
@@ -83,65 +76,45 @@
     --glass-tint-strong: rgba(255, 255, 255, 0.08);
     
     /* Glass фоны с градиентом для глубины */
-    --glass-bg-subtle: linear-gradient(
-        135deg,
-        rgba(32, 32, 48, 0.6) 0%,
-        rgba(24, 24, 40, 0.8) 100%
-    );
-    --glass-bg-medium: linear-gradient(
-        135deg,
-        rgba(40, 40, 60, 0.7) 0%,
-        rgba(30, 30, 50, 0.85) 100%
-    );
-    --glass-bg-strong: linear-gradient(
-        135deg,
-        rgba(45, 45, 70, 0.85) 0%,
-        rgba(35, 35, 55, 0.95) 100%
-    );
+    --glass-bg-subtle: var(--glass-tint-subtle);
+    --glass-bg-medium: var(--bg-surface);
+    --glass-bg-strong: var(--bg-elevated);
     
     /* Сплошные glass-фоны (для backdrop-filter) */
-    --glass-solid-subtle: rgba(28, 28, 46, 0.75);
-    --glass-solid-medium: rgba(35, 35, 55, 0.85);
-    --glass-solid-strong: rgba(40, 40, 64, 0.92);
+    --glass-solid-subtle: #1B1D22;
+    --glass-solid-medium: #23252B;
+    --glass-solid-strong: #2B2E36;
     
     /* Blur уровни */
-    --glass-blur-subtle: 20px;
-    --glass-blur-medium: 40px;
-    --glass-blur-strong: 60px;
-    --glass-blur-ultra: 80px;
+    --glass-blur-subtle: 4px;
+    --glass-blur-medium: 8px;
+    --glass-blur-strong: 12px;
+    --glass-blur-ultra: 16px;
     
     /* Glass границы с свечением */
-    --glass-border-subtle: rgba(255, 255, 255, 0.08);
-    --glass-border-medium: rgba(255, 255, 255, 0.12);
-    --glass-border-strong: rgba(255, 255, 255, 0.18);
+    --glass-border-subtle: #32343B;
+    --glass-border-medium: #40434D;
+    --glass-border-strong: #535765;
     --glass-border-glow: rgba(255, 255, 255, 0.25);
     
     /* Внутреннее свечение (top highlight) */
-    --glass-inner-glow-subtle: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-    --glass-inner-glow-medium: inset 0 1px 0 rgba(255, 255, 255, 0.1);
-    --glass-inner-glow-strong: inset 0 1px 1px rgba(255, 255, 255, 0.15);
+    --glass-inner-glow-subtle: inset 0 0 transparent;
+    --glass-inner-glow-medium: inset 0 0 transparent;
+    --glass-inner-glow-strong: inset 0 0 transparent;
     
     /* Glass тени (многослойные для глубины) */
-    --glass-shadow-subtle: 
-        0 4px 16px rgba(0, 0, 0, 0.2),
-        0 1px 4px rgba(0, 0, 0, 0.1);
-    --glass-shadow-medium: 
-        0 8px 32px rgba(0, 0, 0, 0.3),
-        0 2px 8px rgba(0, 0, 0, 0.2);
-    --glass-shadow-strong: 
-        0 16px 48px rgba(0, 0, 0, 0.4),
-        0 4px 16px rgba(0, 0, 0, 0.25);
-    --glass-shadow-ultra: 
-        0 24px 80px rgba(0, 0, 0, 0.5),
-        0 8px 32px rgba(0, 0, 0, 0.3);
+    --glass-shadow-subtle: 0 1px 2px rgb(0 0 0 / 5%);
+    --glass-shadow-medium: 0 2px 5px rgb(0 0 0 / 5%), 0 8px 24px rgb(0 0 0 / 6%);
+    --glass-shadow-strong: 0 10px 36px rgb(0 0 0 / 14%);
+    --glass-shadow-ultra: 0 20px 64px rgb(0 0 0 / 20%);
     
     /* ========== АКЦЕНТНЫЕ ЦВЕТА ========== */
     
     /* Основной акцент (violet) */
-    --accent: #99A6F9;
-    --accent-hover: #8794F0;
-    --accent-active: #7682E0;
-    --accent-subtle: rgba(153, 166, 249, 0.15);
+    --accent: #BCC4FF;
+    --accent-hover: #D4D9FF;
+    --accent-active: #E4E8FF;
+    --accent-subtle: #303553;
     --accent-glow: 0 0 24px rgba(153, 166, 249, 0.4);
     --accent-gradient: linear-gradient(258.06deg, #FAD17A 13.41%, #FF9A76 50.99%, #99A6F9 95.5%);
 
@@ -180,7 +153,6 @@
     --worktracker-divider: 1px solid var(--glass-border-subtle);
     --worktracker-inspector-row-height: 32px;
     --worktracker-inspector-label-width: 108px;
-    --worktracker-detail-title-size: var(--text-2xl);
     --worktracker-composer-min-height: 32px;
     --worktracker-surface-bg: var(--glass-solid-subtle);
     --worktracker-surface-border: 1px solid var(--glass-border-subtle);
@@ -203,10 +175,10 @@
     
     /* ========== ТЕКСТ ========== */
     
-    --text-primary: rgba(255, 255, 255, 0.95);
-    --text-secondary: rgba(255, 255, 255, 0.65);
-    --text-tertiary: rgba(255, 255, 255, 0.45);
-    --text-disabled: rgba(255, 255, 255, 0.25);
+    --text-primary: #F5F6FC;
+    --text-secondary: #C3C9D4;
+    --text-tertiary: #A5ABBA;
+    --text-disabled: #848A99;
     --text-inverse: #0f0f1a;
     
     /* ========== ГРАНИЦЫ ========== */
@@ -227,16 +199,16 @@
     
     /* ========== СОСТОЯНИЯ ========== */
     
-    --error: #f43f5e;
+    --error: #FFADB2;
     --error-bg: rgba(244, 63, 94, 0.12);
     --error-border: rgba(244, 63, 94, 0.3);
     --error-glow: 0 0 16px rgba(244, 63, 94, 0.3);
     
-    --warning: #f59e0b;
+    --warning: #F2CD86;
     --warning-bg: rgba(245, 158, 11, 0.12);
     --warning-border: rgba(245, 158, 11, 0.3);
     
-    --success: #10b981;
+    --success: #8ADAB8;
     --success-bg: rgba(16, 185, 129, 0.12);
     --success-border: rgba(16, 185, 129, 0.3);
     
@@ -249,7 +221,7 @@
     --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace;
     --font-display: 'Unbounded', var(--font-sans);
-    --font-feature-sans: 'cv02' 1, 'cv03' 1, 'cv04' 1, 'cv11' 1;
+    --font-feature-sans: 'cv02' 1, 'cv03' 1, 'cv04' 1, 'cv05' 1, 'cv08' 1;
 
     /* ========== СПИННЕР (единый бренд-логотип) ========== */
     --spinner-size: 48px;
@@ -259,6 +231,7 @@
     
     --text-xs: 0.75rem;
     --text-sm: 0.8125rem;
+    --text-ui: 0.875rem;
     --text-base: 0.9375rem;
     --text-lg: 1.0625rem;
     --text-xl: 1.25rem;
@@ -278,7 +251,7 @@
     --leading-relaxed: 1.75;
     
     --tracking-tight: -0.02em;
-    --tracking-normal: 0;
+    --tracking-normal: -0.01em;
     --tracking-wide: 0.02em;
     
     /* ========== ПРОСТРАНСТВО ========== */
@@ -460,14 +433,27 @@
     --navbar-width: 380px;
     --navbar-collapsed-width: 72px;
     --header-height: 64px;
-    --input-height: 48px;
+    --media-ink: #000;
+    --media-paper: #fff;
+    --media-scrim: rgb(0 0 0 / 55%);
+    --media-mask: rgb(0 0 0 / 35%);
+    --marketing-cosmic-elevated: #060b13;
+    --marketing-cosmic-line-color: #8cb4dc;
+    --control-height: 44px;
+    --control-height-compact: 36px;
+    --control-height-dense: 32px;
+    --control-height-touch: 64px;
+    --control-radius: 10px;
+    --control-radius-compact: 9px;
+    --control-radius-dense: 8px;
+    --input-height: var(--control-height);
 
     /* ========== FIELD PILL (единый канон инпутов) ========== */
-    --field-pill-bg: var(--glass-tint-medium);
-    --field-pill-border: var(--border-subtle);
-    --field-pill-radius: 18px;
-    --field-pill-padding-y: 14px;
-    --field-pill-padding-x: 18px;
+    --field-pill-bg: var(--bg-surface);
+    --field-pill-border: var(--control-border);
+    --field-pill-radius: var(--control-radius);
+    --field-pill-padding-y: 1px;
+    --field-pill-padding-x: 12px;
     --field-pill-gap: 8px;
     --field-pill-gap-textarea: 10px;
     --field-pill-gap-tags: 10px;
@@ -475,22 +461,14 @@
     --field-pill-tag-input-min-width: 140px;
 
     --field-pill-label-color: var(--text-secondary);
-    --field-pill-label-size: 11px;
-    --field-pill-label-weight: 600;
-    --field-pill-label-line: 1.1;
-    --field-pill-label-letter: 0.04em;
-
-    /* Floating label: resting внутри поля как placeholder, floated — на бордере (fieldset/legend notch) */
-    --field-pill-legend-h: 11px;
-    --field-pill-notch-gap: 5px;
-    --field-pill-float-size: 12px;
-    --field-pill-float-weight: var(--font-medium);
-    --field-pill-float-color: var(--text-secondary);
-    --field-pill-resting-color: var(--text-disabled);
+    --field-pill-label-size: 13px;
+    --field-pill-label-weight: 500;
+    --field-pill-label-line: 1.4;
+    --field-pill-label-letter: normal;
 
     --field-pill-input-color: var(--text-primary);
-    --field-pill-input-size: 17px;
-    --field-pill-input-weight: 600;
+    --field-pill-input-size: 15px;
+    --field-pill-input-weight: 400;
     --field-pill-input-line: 1.45;
 
     --field-pill-readonly-muted-size: 14px;
@@ -504,17 +482,17 @@
     --field-pill-tag-count-size: 12px;
 
     /* Компактная плашка (сайдбар namespace, узкие строки) */
-    --field-pill-compact-padding-y: 6px;
-    --field-pill-compact-padding-x: 12px;
-    --field-pill-compact-radius: var(--radius-md);
+    --field-pill-compact-padding-y: 0px;
+    --field-pill-compact-padding-x: 10px;
+    --field-pill-compact-radius: var(--control-radius-compact);
     --field-pill-compact-gap: 4px;
     --field-pill-compact-input-size: var(--text-sm);
-    --field-pill-compact-input-weight: var(--font-medium);
+    --field-pill-compact-input-weight: 400;
     --field-pill-compact-select-chevron-padding-end: 22px;
 
     /* Плашка dense: узкая строка в шапке sidebar (выбор namespace) — ниже compact */
-    --field-pill-dense-padding-y: 3px;
-    --field-pill-dense-padding-x: 10px;
+    --field-pill-dense-padding-y: 1px;
+    --field-pill-dense-padding-x: 8px;
     --field-pill-dense-spin-height: 28px;
 
     --field-attr-row-gap: var(--space-2);
@@ -531,7 +509,7 @@
     --field-pill-number-spin-divider: var(--glass-border-subtle);
     --field-pill-number-spin-icon-color: var(--text-tertiary);
 
-    --button-height: 44px;
+    --button-height: var(--control-height);
     --icon-size-sm: 18px;
     --icon-size-md: 22px;
     --icon-size-lg: 28px;
@@ -540,42 +518,45 @@
     
     /* Hover glow для интерактивных элементов */
     --hover-glow: 0 0 0 4px rgba(153, 166, 249, 0.15);
-    --focus-ring: 0 0 0 3px rgba(153, 166, 249, 0.4);
+    --focus-ring: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--accent);
 
     /* ========== PLATFORM BUTTON TOKENS ========== */
 
-    --btn-radius: 22px;
-    --btn-padding: 8px 24px;
-    --btn-font-size: 16px;
+    --btn-radius: var(--control-radius);
+    --btn-padding: 8px 16px;
+    --btn-font-size: 14px;
     --btn-line-height: 20px;
-    --btn-font-weight: 400;
+    --btn-font-weight: 500;
 
-    --platform-btn-primary-bg: var(--accent);
-    --platform-btn-primary-bg-hover: var(--accent-hover);
-    --platform-btn-primary-text: #ffffff;
-    --platform-btn-primary-border: var(--accent);
-    --platform-btn-primary-border-hover: var(--accent-hover);
+    --platform-btn-danger-bg: #B42334;
+    --platform-btn-danger-bg-hover: #941A29;
+    --platform-btn-danger-text: #FFFFFF;
+    --platform-btn-primary-bg: #F5F6FC;
+    --platform-btn-primary-bg-hover: #E1E4ED;
+    --platform-btn-primary-text: #191B21;
+    --platform-btn-primary-border: var(--platform-btn-primary-bg);
+    --platform-btn-primary-border-hover: var(--platform-btn-primary-bg-hover);
     --platform-btn-primary-shadow: none;
-    --platform-btn-primary-shadow-hover: 0 0 10px rgba(153, 166, 249, 0.6);
+    --platform-btn-primary-shadow-hover: none;
 
     /* Текст на solid accent/primary fill (не путать с --text-inverse) */
-    --text-on-accent: var(--platform-btn-primary-text);
+    --text-on-accent: #191B21;
 
     --platform-btn-accent-bg: var(--accent-secondary);
     --platform-btn-accent-bg-hover: var(--accent-secondary-hover);
-    --platform-btn-accent-text: #ffffff;
+    --platform-btn-accent-text: #23160F;
     --platform-btn-accent-border: var(--accent-secondary);
     --platform-btn-accent-border-hover: var(--accent-secondary-hover);
     --platform-btn-accent-shadow: none;
-    --platform-btn-accent-shadow-hover: 0 0 10px rgba(255, 136, 92, 0.6);
+    --platform-btn-accent-shadow-hover: none;
 
-    --platform-btn-secondary-bg: rgba(153, 166, 249, 0.15);
-    --platform-btn-secondary-bg-hover: rgba(153, 166, 249, 0.1);
-    --platform-btn-secondary-text: var(--accent);
+    --platform-btn-secondary-bg: #31343D;
+    --platform-btn-secondary-bg-hover: #3D414B;
+    --platform-btn-secondary-text: var(--text-primary);
     --platform-btn-secondary-border: transparent;
     --platform-btn-secondary-border-hover: transparent;
     --platform-btn-secondary-shadow: none;
-    --platform-btn-secondary-shadow-hover: 0 0 10px rgba(153, 166, 249, 0.2);
+    --platform-btn-secondary-shadow-hover: none;
 
     --platform-btn-accent-secondary-bg: rgba(255, 136, 92, 0.15);
     --platform-btn-accent-secondary-bg-hover: rgba(255, 136, 92, 0.1);
@@ -619,8 +600,6 @@
     --crm-nav-calendar-gradient: linear-gradient(145deg, #ff3b30 0%, #ff453a 100%);
     --crm-nav-calendar-shadow: 0 2px 8px rgba(255, 59, 48, 0.3);
 
-    --crm-daily-notes-cta-bg: #8f9cf6;
-    --crm-daily-notes-cta-hover: #7f8eec;
     --crm-button-primary-bg: var(--platform-btn-primary-bg);
     --crm-button-primary-hover: var(--platform-btn-primary-bg-hover);
     --crm-button-primary-text: var(--platform-btn-primary-text);
@@ -640,7 +619,7 @@
     --crm-summary-chip-orange-bg: rgba(255, 171, 120, 0.3);
     --crm-summary-chip-rose-bg: rgba(250, 176, 187, 0.32);
 
-    /* Акценты CRM (палитра Figma) */
+    /* Акценты CRM */
     --crm-accent-violet: #99A6F9;
     --crm-accent-yellow: #FAD17A;
     --crm-accent-orange: #FF885C;
@@ -702,8 +681,6 @@
     --flows-tool-picker-mcp-panel-height: 420px;
 
     --flows-avatar-text: var(--text-inverse);
-    --flows-avatar-shadow: var(--glass-shadow-subtle);
-    --flows-avatar-hover-shadow: var(--glass-shadow-medium);
     --flows-employee-badge-size: 16px;
     --flows-employee-badge-ring: color-mix(in srgb, var(--accent) 55%, var(--accent-secondary) 45%);
     --flows-employee-badge-glow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent),
@@ -739,9 +716,12 @@
     --flows-side-panel-min-width: 320px;
     --flows-side-panel-max-width: 400px;
     --flows-editor-chrome-stack-height: 60px;
-    --flows-toolbar-shell-min-height: 48px;
     --flows-bundle-update-shadow: 0 0 0 2px color-mix(in srgb, var(--warning) 24%, transparent);
 
+    --flows-canvas-surface: var(--bg-primary);
+    --flows-canvas-dot: color-mix(in srgb, var(--text-tertiary) 36%, transparent);
+    --flows-canvas-edge: var(--control-border);
+    --flows-canvas-node: var(--bg-elevated);
     --flows-canvas-sticky-inset: var(--glass-inner-glow-subtle);
     --flows-canvas-sticky-surface: color-mix(in oklab, var(--bg-elevated) 90%, var(--sticky-accent) 10%);
 
@@ -759,16 +739,12 @@
     --sync-active-row-bg: linear-gradient(135deg, rgba(153, 166, 249, 0.14) 0%, rgba(255, 136, 92, 0.08) 100%);
 
     /* ========== DOCUMENTS / OFFICE (dark defaults) ========== */
-    --documents-gradient: linear-gradient(105deg, #3ec9d8 0%, #6cb1e1 42%, #737ce9 100%);
-    --documents-gradient-hover: linear-gradient(105deg, #48d4e2 0%, #78b9ea 42%, #828df0 100%);
     --documents-selected-bg: rgba(62, 201, 216, 0.14);
     --documents-selected-stroke: rgba(115, 124, 233, 0.45);
     --documents-selected-text: #9eb4ff;
     --documents-surface-muted: rgba(255, 255, 255, 0.03);
     --documents-stroke: rgba(100, 170, 215, 0.28);
     --documents-link-hover: #78b9ea;
-    --documents-btn-shadow: 0 2px 14px rgba(70, 89, 184, 0.18);
-    --documents-btn-shadow-hover: 0 4px 20px rgba(70, 89, 184, 0.28);
     --documents-explorer-divider: var(--glass-border-subtle);
     --documents-explorer-toolbar-bg: var(--glass-solid-subtle);
     --documents-empty-bg: rgba(255, 255, 255, 0.02);
@@ -1030,74 +1006,49 @@
 /* ========== СВЕТЛАЯ ТЕМА ========== */
 
 [data-theme="light"] {
+    --warning: #805000;
+    --success: #176749;
+    --error: #B42334;
+    --platform-btn-secondary-bg-hover: #E3E5EA;
+    --platform-btn-secondary-bg: #EEEFF2;
+    --platform-btn-primary-text: #FFFFFF;
+    --platform-btn-primary-bg-pressed: #41454F;
+    --platform-btn-primary-bg-hover: #32353E;
+    --platform-btn-primary-bg: #191B21;
+    --text-on-accent: #FFFFFF;
+    --accent-active: #354097;
+    --control-border: #818691;
     /* Фоновые цвета */
-    --bg-gradient: linear-gradient(
-        135deg,
-        #f8fafc 0%,
-        #e2e8f0 25%,
-        #f1f5f9 50%,
-        #e2e8f0 75%,
-        #f8fafc 100%
-    );
     
-    --bg-primary: #f8fafc;
-    --bg-secondary: #f1f5f9;
-    --bg-tertiary: #e2e8f0;
-    --bg-elevated: #ffffff;
-    --bg-surface: #ffffff;
+    --bg-primary: #F6F7F9;
+    --bg-secondary: #F2F3F5;
+    --bg-tertiary: #EDEEF2;
+    --modal-scrim: rgb(21 24 34 / 32%);
+    --bg-elevated: #FFFFFF;
+    --bg-surface: #FFFFFF;
     
     /* Glass для светлой темы */
     --glass-tint-subtle: rgba(15, 23, 42, 0.02);
     --glass-tint-medium: rgba(15, 23, 42, 0.04);
     --glass-tint-strong: rgba(15, 23, 42, 0.06);
     
-    --glass-bg-subtle: linear-gradient(
-        135deg,
-        rgba(255, 255, 255, 0.7) 0%,
-        rgba(248, 250, 252, 0.85) 100%
-    );
-    --glass-bg-medium: linear-gradient(
-        135deg,
-        rgba(255, 255, 255, 0.8) 0%,
-        rgba(248, 250, 252, 0.92) 100%
-    );
-    --glass-bg-strong: linear-gradient(
-        135deg,
-        rgba(255, 255, 255, 0.92) 0%,
-        rgba(248, 250, 252, 0.98) 100%
-    );
     
-    --glass-solid-subtle: rgba(255, 255, 255, 0.8);
-    --glass-solid-medium: rgba(255, 255, 255, 0.9);
-    --glass-solid-strong: rgba(255, 255, 255, 0.96);
+    --glass-solid-subtle: #F8F9FA;
+    --glass-solid-medium: #FFFFFF;
+    --glass-solid-strong: #FFFFFF;
     
-    --glass-border-subtle: rgba(15, 23, 42, 0.06);
-    --glass-border-medium: rgba(15, 23, 42, 0.1);
-    --glass-border-strong: rgba(15, 23, 42, 0.15);
+    --glass-border-subtle: #E5E6EB;
+    --glass-border-medium: #D9DBE1;
+    --glass-border-strong: #C4C8D1;
     --glass-border-glow: rgba(15, 23, 42, 0.2);
     
-    --glass-inner-glow-subtle: inset 0 1px 0 rgba(255, 255, 255, 0.9);
-    --glass-inner-glow-medium: inset 0 1px 0 rgba(255, 255, 255, 1);
-    --glass-inner-glow-strong: inset 0 2px 0 rgba(255, 255, 255, 1);
     
-    --glass-shadow-subtle: 
-        0 4px 16px rgba(0, 0, 0, 0.06),
-        0 1px 4px rgba(0, 0, 0, 0.04);
-    --glass-shadow-medium: 
-        0 8px 32px rgba(0, 0, 0, 0.08),
-        0 2px 8px rgba(0, 0, 0, 0.04);
-    --glass-shadow-strong: 
-        0 16px 48px rgba(0, 0, 0, 0.1),
-        0 4px 16px rgba(0, 0, 0, 0.06);
-    --glass-shadow-ultra: 
-        0 24px 80px rgba(0, 0, 0, 0.12),
-        0 8px 32px rgba(0, 0, 0, 0.08);
     
     /* Текст для светлой темы */
-    --text-primary: rgba(15, 23, 42, 0.95);
-    --text-secondary: rgba(15, 23, 42, 0.65);
-    --text-tertiary: rgba(15, 23, 42, 0.45);
-    --text-disabled: rgba(15, 23, 42, 0.25);
+    --text-primary: #191B21;
+    --text-secondary: #555B66;
+    --text-tertiary: #60646D;
+    --text-disabled: #767C87;
     --text-inverse: #ffffff;
     
     /* Границы для светлой темы */
@@ -1116,9 +1067,9 @@
     --platform-bottom-sheet-scrim: rgba(15, 23, 42, 0.32);
 
     /* Акценты для светлой темы */
-    --accent: #8794F0;
-    --accent-hover: #99A6F9;
-    --accent-subtle: rgba(135, 148, 240, 0.12);
+    --accent: #505CC7;
+    --accent-hover: #404CAC;
+    --accent-subtle: #E9EBFC;
     --accent-glow: 0 0 24px rgba(135, 148, 240, 0.25);
     --accent-secondary: #F2784A;
     --accent-secondary-hover: #FF885C;
@@ -1152,7 +1103,6 @@
     --worktracker-divider: 1px solid var(--glass-border-subtle);
     --worktracker-inspector-row-height: 32px;
     --worktracker-inspector-label-width: 108px;
-    --worktracker-detail-title-size: var(--text-2xl);
     --worktracker-composer-min-height: 32px;
     --worktracker-surface-bg: var(--glass-solid-subtle);
     --worktracker-surface-border: 1px solid var(--glass-border-subtle);
@@ -1227,8 +1177,6 @@
     --crm-nav-calendar-gradient: linear-gradient(145deg, #f87171 0%, #ef4444 100%);
     --crm-nav-calendar-shadow: 0 2px 8px rgba(239, 68, 68, 0.28);
 
-    --crm-daily-notes-cta-bg: #8f9cf6;
-    --crm-daily-notes-cta-hover: #7f8eec;
     --crm-button-primary-bg: var(--platform-btn-primary-bg);
     --crm-button-primary-hover: var(--platform-btn-primary-bg-hover);
     --crm-button-primary-text: var(--platform-btn-primary-text);
@@ -1248,7 +1196,7 @@
     --crm-summary-chip-orange-bg: rgba(255, 171, 120, 0.35);
     --crm-summary-chip-rose-bg: rgba(250, 176, 187, 0.38);
 
-    /* CRM note view (Figma light) */
+    /* CRM note view (светлая тема) */
     --crm-note-summary-bg: rgba(153, 166, 249, 0.2);
     --crm-note-tasks-bg: rgba(34, 34, 34, 0.05);
     --crm-note-related-violet-bg: rgba(153, 166, 249, 0.2);
@@ -1272,8 +1220,6 @@
     --documents-surface-muted: #eef8fc;
     --documents-stroke: rgba(100, 170, 215, 0.45);
     --documents-link-hover: #3585c4;
-    --documents-btn-shadow: 0 2px 14px rgba(70, 89, 184, 0.22);
-    --documents-btn-shadow-hover: 0 4px 20px rgba(70, 89, 184, 0.32);
     --documents-explorer-divider: rgba(15, 23, 42, 0.08);
     --documents-explorer-toolbar-bg: rgba(255, 255, 255, 0.85);
     --documents-empty-bg: rgba(238, 248, 252, 0.6);

@@ -121,7 +121,7 @@ export class DashboardServiceCard extends PlatformElement {
                 pointer-events: none;
                 background: linear-gradient(105deg,
                     transparent 38%,
-                    color-mix(in srgb, var(--text-inverse, #fff) 7%, transparent) 50%,
+                    color-mix(in srgb, var(--text-inverse) 7%, transparent) 50%,
                     transparent 62%);
                 transform: translateX(-130%);
             }

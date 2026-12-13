@@ -450,7 +450,9 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
                     ? html`<div class="transcription error">${this._playbackError}</div>`
                     : ''}
                 <div class="row">
-                    <button class="play-btn" type="button" @click=${this._togglePlay}>
+                    <button class="play-btn" type="button"
+                        aria-label=${this._isPlaying ? this.t('audio_player.pause') : this.t('audio_player.play')}
+                        @click=${this._togglePlay}>
                         ${this._isPlaying ? 'II' : '▶'}
                     </button>
                     <div class="wave-wrap">
@@ -461,6 +463,8 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
                         </div>
                         <input
                             type="range"
+                            aria-label=${this.t('audio_player.seek')}
+                            aria-valuetext=${formatDuration(current)}
                             min="0"
                             max=${duration > 0 ? duration : 0}
                             step="0.01"
@@ -468,7 +472,7 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
                             @input=${this._seek}
                         />
                         <div class="time-row">
-                            <span class="time">${formatDuration(current)} / ${formatDuration(duration)}</span>
+                            <span class="time">${formatDuration(current)} / ${formatDuration(Math.ceil(duration))}</span>
                         </div>
                     </div>
                     ${!transcribeDone

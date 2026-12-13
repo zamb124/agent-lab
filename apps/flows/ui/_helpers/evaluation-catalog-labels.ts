@@ -23,24 +23,24 @@ const EVALUATION_CATALOG_CATEGORIES = new Set([
     'pairwise',
 ]);
 
-function requireKnownValue(value: unknown, allowed: any, label: string) {
-    if (allowed.has(value)) {
+function requireKnownValue(value: unknown, allowed: ReadonlySet<string>, label: string) {
+    if (typeof value === 'string' && allowed.has(value)) {
         return value;
     }
     throw new Error(`${label}: unsupported value "${value}"`);
 }
 
-export function evaluationCatalogNameKey(evaluatorId: any) {
+export function evaluationCatalogNameKey(evaluatorId: string) {
     const value = requireKnownValue(evaluatorId, EVALUATION_CATALOG_IDS, 'evaluation catalog evaluator_id');
     return `evaluation.evaluator_catalog.${value}.name`;
 }
 
-export function evaluationCatalogDescriptionKey(evaluatorId: any) {
+export function evaluationCatalogDescriptionKey(evaluatorId: string) {
     const value = requireKnownValue(evaluatorId, EVALUATION_CATALOG_IDS, 'evaluation catalog evaluator_id');
     return `evaluation.evaluator_catalog.${value}.description`;
 }
 
-export function evaluationCatalogCategoryKey(category: any) {
+export function evaluationCatalogCategoryKey(category: string) {
     const value = requireKnownValue(category, EVALUATION_CATALOG_CATEGORIES, 'evaluation catalog category');
     return `evaluation.evaluator_catalog.categories.${value}`;
 }

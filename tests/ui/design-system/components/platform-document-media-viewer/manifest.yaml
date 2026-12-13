@@ -7,8 +7,9 @@ import: "@platform/lib/components/platform-document-media-viewer.js"
 variants:
   - id: default
     props:
-      kind: "Пример текста"
-      original-name: "Анна Смирнова"
+      original-name: "Звонок.mp3"
+      kind: audio
+      stream-url: "/static/core/assets/sounds/call-ringtone.mp3"
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -22,6 +22,12 @@ import { collectFactories } from '../events/factories/register.js';
 import { secretsVariablesResource } from '../events/resources/secrets-variables.resource.js';
 import { secretsVariablesResolveOp } from '../events/resources/secrets-variables-resolve.resource.js';
 import { secretsVariableVersionsLoadOp } from '../events/resources/secrets-variable-versions.resource.js';
+import { catalogsListOp, documentsListOp, documentsSearchOp } from '../events/resources/office-documents-browse.resource.js';
+import { platformFileCreateOp } from '../events/factories/platform-file-create.js';
+import { geoAddressNearestOp } from '../events/resources/geo-addresses.resource.js';
+import { buildPlatformAuxiliaryFileCreateSpecJson } from '../utils/file-create-spec.js';
+import type { PaletteItem } from '../components/platform-command-palette.js';
+import { syncSupportResolveOp } from '../events/resources/sync-support.resource.js';
 import { worktrackerWorkItemFactories } from '../events/resources/work-items.resource.js';
 import { createIconEffect } from '../events/effects/icon.effect.js';
 import { geoLayersOp, geoLayerFeaturesOp, geoMapSlice } from '../events/resources/geo-layers.resource.js';
@@ -100,6 +106,29 @@ function seedDemoState(bus: PlatformBusLike): void {
     bus.dispatch(PWA_EVENTS.DEPLOYMENT_VERSION_LOADED, { version: '2026.12.5-demo' }, { source: 'system' });
 }
 
+/** Данные и обработчики хоста, которые нельзя передать через JSON варианта. */
+export function createPreviewElement(tag: string): HTMLElement {
+    const element = document.createElement(tag);
+    if (tag === 'platform-command-palette') {
+        const items: PaletteItem[] = [
+            { id: 'documents', label: 'Документы', icon: 'file' },
+            { id: 'team', label: 'Команда', icon: 'user' },
+            { id: 'requests', label: 'Заявки', icon: 'inbox' },
+        ];
+        Object.assign(element, {
+            provider: async (query: string) => items.filter(({ label }) =>
+                label.toLowerCase().includes(query.trim().toLowerCase())),
+        });
+    }
+    if (tag === 'platform-file-picker-modal') {
+        Object.assign(element, {
+            uploadSpec: buildPlatformAuxiliaryFileCreateSpecJson({}),
+            onSelect: (file: unknown) => element.dispatchEvent(new CustomEvent('change', { detail: file })),
+        });
+    }
+    return element;
+}
+
 async function bootstrapUiKitRuntime(): Promise<void> {
     ensureBrandBootstrap();
     // Preview — хост-приложение уровня frontend: компоненты без явного namespace
@@ -110,6 +139,12 @@ async function bootstrapUiKitRuntime(): Promise<void> {
     // collectFactories даёт их slices/effects — bus строится с ними, как в приложении.
     const factories = [
         ...worktrackerWorkItemFactories,
+        syncSupportResolveOp,
+        catalogsListOp,
+        documentsListOp,
+        documentsSearchOp,
+        platformFileCreateOp,
+        geoAddressNearestOp,
         secretsVariablesResource,
         secretsVariablesResolveOp,
         secretsVariableVersionsLoadOp,

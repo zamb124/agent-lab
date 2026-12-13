@@ -460,6 +460,8 @@ export class FrontendApp extends PlatformApp {
         css`
             :host {
                 display: block;
+                height: auto;
+                overflow: visible;
                 width: 100%;
                 min-height: 100vh;
                 background: var(--bg-gradient);
@@ -470,11 +472,6 @@ export class FrontendApp extends PlatformApp {
                 width: 100%;
                 height: var(--app-vh, 100vh);
                 overflow: hidden;
-            }
-            .sidebar {
-                height: var(--app-vh, 100vh);
-                flex-shrink: 0;
-                background: transparent;
             }
             .main {
                 flex: 1;
@@ -556,7 +553,6 @@ export class FrontendApp extends PlatformApp {
         const landingPublic = !!routeKey && LANDING_ROUTE_KEYS.has(routeKey);
         this.toggleAttribute('landing', landingPublic);
         if (typeof document !== 'undefined' && document.documentElement) {
-            document.documentElement.classList.toggle('frontend-landing-public', landingPublic);
             if (landingPublic) {
                 document.documentElement.setAttribute('data-platform-theme-lock', 'dark');
             } else {
@@ -603,7 +599,6 @@ export class FrontendApp extends PlatformApp {
     override disconnectedCallback(): void {
         super.disconnectedCallback();
         if (typeof document !== 'undefined' && document.documentElement) {
-            document.documentElement.classList.remove('frontend-landing-public');
             document.documentElement.removeAttribute('data-platform-theme-lock');
         }
     }

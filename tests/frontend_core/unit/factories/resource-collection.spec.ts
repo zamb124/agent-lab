@@ -230,6 +230,19 @@ describe('createResourceCollection: reducer', () => {
 });
 
 describe('createResourceCollection: effect (HTTP)', () => {
+    it('discards a cached page on HTTP 403 and clears the code on a fresh request', async () => {
+        const r = createResourceCollection({ ...baseOpts(), listPreserveItemsOnRefresh: true });
+        const seeded = r.reducer(r.slice.initial, ev(r.events.LIST_LOADED, { items: [{ id: 'a' }], total: 1 }));
+        fetchMock.respondJson('GET', '/api/items?limit=200', { error_code: 'forbidden' }, 403);
+        const dispatched: DispatchedRecord[] = [];
+        await r.effect(ev(r.events.LIST_REQUESTED, null), buildCtx(() => ({}), dispatched));
+        const failure = dispatched.find(d => d.type === r.events.LIST_FAILED);
+        expect(failure).toBeTruthy();
+        const refused = r.reducer(seeded, ev(r.events.LIST_FAILED, failure?.payload));
+        expect(refused).toMatchObject({ listErrorCode: 'forbidden', items: [], byId: {}, listTotal: null });
+        expect(r.reducer(refused, ev(r.events.LIST_REQUESTED, null)).listErrorCode).toBeNull();
+    });
+
     it('LIST_REQUESTED → fetch GET → LIST_LOADED', async () => {
         const r = createResourceCollection(baseOpts());
         fetchMock.respondJson('GET', '/api/items?limit=200', { items: [{ id: 'a' }] });

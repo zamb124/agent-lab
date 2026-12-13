@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import TypeAlias
 
 from apps.flows.src.services.browser_client import BrowserClient
-from apps.flows.src.services.flow_schedule_client import FlowScheduleClient
 from apps.flows.src.services.flows_client import FlowsClient
 from apps.flows.src.services.google_workspace_client import GoogleWorkspaceClient
 from apps.flows.src.services.hitl_client import HitlClient
@@ -36,7 +35,7 @@ from core.worktracker.service import WorkItemService
 
 BuiltinToolClient: TypeAlias = (
     WorktrackerClient
-    | FlowScheduleClient
+    | ScheduleService
     | HitlClient
     | GoogleWorkspaceClient
     | FlowsClient
@@ -76,7 +75,7 @@ def builtin_tool_clients(
     """Собирает клиенты из уже выбранных process-сервисов."""
     return (
         WorktrackerClient(work_item_service),
-        FlowScheduleClient(schedule_service),
+        schedule_service,
         HitlClient(hitl_work_item_service),
         GoogleWorkspaceClient(
             oauth_service=oauth_service,

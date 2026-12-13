@@ -157,7 +157,7 @@ export class SyncMessageList extends PlatformElement {
             gap: 6px;
             padding: 8px 14px;
             background: var(--accent);
-            color: var(--text-inverse);
+            color: var(--text-on-accent);
             border: none;
             border-radius: var(--radius-full);
             font-size: var(--text-sm);

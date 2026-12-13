@@ -2,12 +2,19 @@
  * platform-rich-editor — блочный редактор: ввод, слои, меню блока, таблицы.
  */
 
-import { fixture, html, expect, oneEvent, elementUpdated, aTimeout } from '../helpers/render.js';
+import { fixture, html, expect, oneEvent, elementUpdated, aTimeout, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/platform-rich-editor.js';
-import {q, qs, qsa, type TestEl} from '../helpers/dom.js';
+import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
 
-function docWithText(text: any) {
+/** ProseMirror и CodeMirror загружаются динамически при первом открытии. */
+async function waitForEditor(el: TestEl) {
+    await waitUntil(() => el._view !== null || el._error !== '', 'Editor runtime loaded', { timeout: 15_000 });
+    expect(el._error, 'Editor initialization').to.equal('');
+    await elementUpdated(el);
+}
+
+function docWithText(text: string) {
     return {
         type: 'doc',
         content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
@@ -24,11 +31,7 @@ async function mountEditor(props: any = {}) {
             placeholder=${props.placeholder ?? ''}
         ></platform-rich-editor>
     `);
-    // Схема и бандл ProseMirror грузятся динамически.
-    for (let attempt = 0; attempt < 60 && el._view === null; attempt += 1) {
-        await aTimeout(20);
-    }
-    await elementUpdated(el);
+    await waitForEditor(el);
     return el;
 }
 
@@ -67,10 +70,7 @@ async function mountEditorInShadowRoot(props: any = {}) {
     const el = (document.createElement('platform-rich-editor') as TestEl);
     (el as TestEl).value = (props as TestEl).value ?? { type: 'doc', content: [{ type: 'paragraph' }] };
     root.appendChild(el);
-    for (let attempt = 0; attempt < 60 && el._view === null; attempt += 1) {
-        await aTimeout(20);
-    }
-    await elementUpdated(el);
+    await waitForEditor(el);
     return { root, el };
 }
 
@@ -91,7 +91,7 @@ describe('platform-rich-editor', () => {
         const el = await mountEditor({ value: docWithText('Привет') });
 
         expect(el._view).to.not.equal(null);
-        expect(qs(el!, '.pm-editor').textContent).to.contain('Привет');
+        expect(qs(el, '.pm-editor').textContent).to.contain('Привет');
     });
 
     it('правка документа эмитит change с новым содержимым', async () => {
@@ -660,10 +660,7 @@ describe('platform-rich-editor', () => {
             </div>
         `);
         const el = qs(scroller!, 'platform-rich-editor');
-        for (let attempt = 0; attempt < 60 && el._view === null; attempt += 1) {
-            await aTimeout(20);
-        }
-        await elementUpdated(el);
+        await waitForEditor(el);
 
         const outline = el.getOutline();
         expect(outline).to.have.length(2);
@@ -790,8 +787,14 @@ describe('platform-rich-editor', () => {
         await elementUpdated(el);
         expect(el._linkOpen).to.equal(true);
 
-        el._linkHref = 'https://example.com';
-        el._applyLink();
+        const field = qs(el, '[data-editor-link-form] platform-field');
+        await elementUpdated(field);
+        const control = qs(shadow(field), 'platform-field-string');
+        await elementUpdated(control);
+        const address = qs<HTMLInputElement>(shadow(control), 'input[type="url"]');
+        address.value = 'https://example.com';
+        address.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }));
+        qs(el, '[data-editor-link-apply]').click();
         await elementUpdated(el);
 
         const linked = (el as TestEl).value.content[0].content[0];

@@ -224,7 +224,7 @@ export class PlatformCompanyVariableEditorModal extends PlatformFormModal {
     }
 
     override renderHeader() {
-        return html`<h3>${this.t(this.variableKey ? 'editor.title_edit' : 'editor.title_create')}</h3>`;
+        return this.t(this.variableKey ? 'editor.title_edit' : 'editor.title_create');
     }
 
     _buildWritePayload(): Record<string, unknown> {

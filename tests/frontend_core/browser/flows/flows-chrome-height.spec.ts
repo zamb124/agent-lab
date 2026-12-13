@@ -17,11 +17,11 @@ import '../../../../apps/flows/ui/components/editor/flows-editor-header.js';
 import '../../../../apps/flows/ui/components/interface-editor/flows-interface-toolbar.js';
 import { interfaceEditorSlice } from '../../../../apps/flows/ui/events/resources/interface-editor.resource.js';
 import '../../../../apps/flows/ui/components/evaluation/flows-evaluation-run-toolbar.js';
-import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import {ensureTokensLoaded, q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
 
 const FACTORIES = [editorResource, flowsResource, flowUpdateOp, flowReloadFromBundleOp, branchRemoveOp, interfaceEditorSlice];
 
-function buttonHeight(platformButton: any) {
+function buttonHeight(platformButton: TestEl) {
     return qs(shadow(platformButton), 'button').getBoundingClientRect().height;
 }
 
@@ -112,11 +112,12 @@ describe('flows chrome height canon', () => {
         expect(qsa(el!, '[data-action="publish"]').length + qsa(shadow(el), '[data-action="publish"]').length).to.equal(1);
     });
 
-    it('evaluation run toolbar shell uses flows toolbar min-height token', async () => {
+    it('evaluation toolbar follows the shared control height', async () => {
+        await ensureTokensLoaded();
         bootstrapTestBus();
 
         const el = await fixture<TestEl>(html`
-            <div style="--flows-toolbar-shell-min-height: 48px;">
+            <div>
                 <flows-evaluation-run-toolbar
                     branch-id="base"
                     .selectedSuite=${{ suite_id: 's1', name: 'Suite' }}
@@ -134,7 +135,9 @@ describe('flows chrome height canon', () => {
         expect(toolbar).to.not.equal(null);
 
         const styles = getComputedStyle(toolbar)!;
-        expect(parseFloat(styles.minHeight)).to.be.closeTo(48, 2);
+        const height = styles.getPropertyValue('--control-height').trim();
+        expect(height).to.equal('44px');
+        expect(styles.minHeight).to.equal(height);
     });
 
     it('flow editor page registers the interface editor custom element', async function () {

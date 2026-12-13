@@ -20,6 +20,7 @@
  * Стадии досок сохраняются через template_update с body.crm_settings.pipeline_stage_presets.
  */
 
+import { boardColumn, detailPanel } from '../styles/crm-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
@@ -246,16 +247,7 @@ export class CRMTemplatesPage extends PlatformPage {
                 min-width: 0;
             }
 
-            .panel {
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-xl);
-                padding: var(--space-4);
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-3);
-                min-width: 0;
-            }
+            .panel { ${detailPanel} }
 
             .panel-header {
                 display: flex;
@@ -423,55 +415,13 @@ export class CRMTemplatesPage extends PlatformPage {
                 flex-wrap: wrap;
             }
 
-            .btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                gap: var(--space-2);
-                border-radius: var(--radius-md);
-                padding: var(--space-2) var(--space-4);
-                cursor: pointer;
-                font: inherit;
-                font-size: var(--text-sm);
-                font-weight: var(--font-medium);
-                border: 1px solid transparent;
-            }
 
-            .btn:disabled {
-                opacity: 0.5;
-                cursor: not-allowed;
-            }
 
-            .btn-primary {
-                background: var(--accent);
-                color: var(--platform-btn-primary-text);
-                border-color: var(--accent);
-            }
 
-            .btn-primary:hover:not(:disabled) {
-                filter: brightness(1.1);
-            }
 
-            .btn-soft {
-                background: var(--glass-solid-medium);
-                color: var(--text-primary);
-                border-color: var(--glass-border-subtle);
-            }
 
-            .btn-soft:hover:not(:disabled) {
-                border-color: var(--accent);
-            }
 
-            .btn-danger {
-                background: transparent;
-                color: var(--error);
-                border-color: var(--error);
-            }
 
-            .btn-danger:hover:not(:disabled) {
-                background: var(--error);
-                color: white;
-            }
 
             .types-grid {
                 display: grid;
@@ -543,15 +493,7 @@ export class CRMTemplatesPage extends PlatformPage {
                 min-width: 0;
             }
 
-            .task-board-board {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-2);
-                padding: var(--space-3);
-                border: 1px solid var(--crm-stroke);
-                border-radius: var(--radius-md);
-                background: var(--crm-surface-muted);
-            }
+            .task-board-board { ${boardColumn} }
             .task-board-board-head {
                 display: flex;
                 flex-direction: column;
@@ -1166,7 +1108,7 @@ export class CRMTemplatesPage extends PlatformPage {
                         ${this.t('templates_page.section_templates')}
                     </span>
                     <button
-                        class="btn ${this._showCreateForm ? 'btn-soft' : 'btn-primary'}"
+                        class="btn ${this._showCreateForm ? 'btn-secondary' : 'btn-primary'}"
                         type="button"
                         ?disabled=${this._creatingTemplate}
                         @click=${this._toggleCreateForm}
@@ -1414,7 +1356,7 @@ export class CRMTemplatesPage extends PlatformPage {
                     <span class="actions-row" style="flex-wrap: nowrap; align-items: center;">
                         <span class="chip">${this.t('templates_page.types_count', { count: String(types.length) })}</span>
                         <button
-                            class="btn btn-soft"
+                            class="btn btn-secondary"
                             type="button"
                             @click=${() => this.openModal('crm.entity_type_create_mode')}
                         >
@@ -1450,7 +1392,7 @@ export class CRMTemplatesPage extends PlatformPage {
                 ` : ''}
                 <div class="actions-row">
                     <button
-                        class="btn btn-soft"
+                        class="btn btn-secondary"
                         type="button"
                         @click=${() => this._editType(item)}
                     >
@@ -1480,7 +1422,7 @@ export class CRMTemplatesPage extends PlatformPage {
                 <div class="panel-header">
                     <span class="panel-title">
                         <button
-                            class="btn btn-soft panel-back"
+                            class="btn btn-secondary panel-back"
                             type="button"
                             title=${this.t('templates_page.back_to_types')}
                             aria-label=${this.t('templates_page.back_to_types')}
@@ -1493,7 +1435,7 @@ export class CRMTemplatesPage extends PlatformPage {
                     </span>
                     <span class="actions-row" style="flex-wrap: nowrap; align-items: center;">
                         <button
-                            class="btn btn-soft"
+                            class="btn btn-secondary"
                             type="button"
                             @click=${this._resetTypeDraft}
                         >

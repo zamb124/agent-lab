@@ -31,14 +31,14 @@ const labels = {
 };
 const T = flowsEn.interface_editor;
 
-function seedTranslations(bus: any) {
+function seedTranslations(bus: ReturnType<typeof bootstrapTestBus>) {
     const locale = bus.getState().i18n.locale;
     const previous = bus.getState().i18n.translations[locale] || {};
     bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale, bundle: { ...previous, flows: flowsEn } }, { source: 'system' });
     bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale, default_namespace: 'flows' }, { source: 'system' });
 }
 
-function pageWith(blocks: any) {
+function pageWith(blocks: FlowUiBlock[]) {
     return { page_id: 'main', title: 'Main', blocks };
 }
 
@@ -54,23 +54,24 @@ async function mountPanel(block: FlowUiBlock | null, { page = null, pages = null
     return element;
 }
 
-function fields(element: any) {
+function fields(element: TestEl) {
     return [...qsa(element.renderRoot, 'platform-field, platform-variable-input')];
 }
 
-function fieldByLabel(element: any, label: any) {
+function fieldByLabel(element: TestEl, label: string) {
     const match = fields(element).find((field) => field.label === label);
     if (!match) throw new Error(`no field labelled ${JSON.stringify(label)}`);
     return match;
 }
 
-function fieldChanged(element: any, field: any, value: any) {
+function fieldChanged(element: TestEl, field: TestEl | undefined, value: unknown) {
+    if (!field) throw new Error('Missing property field');
     const listened = oneEvent(element, 'property-change');
     field.dispatchEvent(new CustomEvent('change', { detail: { value }, bubbles: true, composed: true }));
     return listened.then((event) => (event as CustomEvent).detail);
 }
 
-function buttonByText(element: any, text: any) {
+function buttonByText(element: TestEl, text: string) {
     const match = [...qsa(element.renderRoot, 'platform-button')].find((button) => button.textContent.trim() === text);
     if (!match) throw new Error(`no button ${JSON.stringify(text)}`);
     return match;
@@ -79,7 +80,7 @@ function buttonByText(element: any, text: any) {
 describe('flows-interface-properties-panel', function () {
     this.timeout(20_000);
 
-    let fetchMock: any;
+    let fetchMock: ReturnType<typeof installFetchMock>;
 
     beforeEach(() => {
         resetPlatformState();
@@ -287,7 +288,7 @@ describe('flows-interface-properties-panel', function () {
         expect(qs(field!, '.sub-title span').textContent).to.equal(T.prop_image_url);
         expect(q(field!, 'img')).to.equal(null);
         expect(buttonByText(element, T.image_upload)).to.exist;
-        const input = qs(element.renderRoot, '[data-image-input]');
+        const input = qs(element.renderRoot, '[data-role="image-input"]');
         expect(input.getAttribute('accept')).to.equal('image/*');
 
         const png = new File([new Uint8Array([1, 2, 3])], 'logo.png', { type: 'image/png' });
@@ -307,16 +308,16 @@ describe('flows-interface-properties-panel', function () {
 
         let emitted = false;
         element.addEventListener('image-upload', () => { emitted = true; });
-        const toasts: any[] = [];
+        const toasts: unknown[] = [];
         getPlatformBus().subscribeType(CoreEvents.UI_TOAST_SHOW, (event) => { toasts.push(event.payload); });
         const txt = new File(['nope'], 'note.txt', { type: 'text/plain' });
         const bad = new DataTransfer();
         bad.items.add(txt);
-        const nextInput = qs(element.renderRoot, '[data-image-input]');
+        const nextInput = qs(element.renderRoot, '[data-role="image-input"]');
         nextInput.files = bad.files;
         nextInput.dispatchEvent(new Event('change', { bubbles: true }));
         expect(emitted).to.equal(false);
-        expect(toasts.some((payload) => typeof payload.i18n_key === 'string' && payload.i18n_key.endsWith('interface_editor.toast_image_type'))).to.equal(true);
+        expect(toasts.some((payload) => typeof payload === 'object' && payload !== null && 'i18n_key' in payload && typeof payload.i18n_key === 'string' && payload.i18n_key.endsWith('interface_editor.toast_image_type'))).to.equal(true);
     });
 
     it('picks horizontal and vertical align from icon buttons', async () => {

@@ -256,7 +256,6 @@ Python 3.14t free-threaded (`PYTHON_GIL=0`), FastAPI, Granian (uvicorn запр�
 | `code_search.mdc` | правило → граф → семантика → grep |
 | `scripts.mdc` | пакеты `scripts/`, реестр гейтов |
 | `sdk.mdc` | CLI `platform` |
-| `figma.mdc` | Figma через Desktop Bridge |
 | `namespace.mdc` | kind company_workspace/personal/technical |
 | `scopes.mdc` | триумвират user/agent/session артефактов исполнения |
 | `files.mdc` | chunked Files API; `file_id` |

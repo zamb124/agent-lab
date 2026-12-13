@@ -1,3 +1,5 @@
+import { evaluationLayout } from '../../styles/flows-shared.styles.js';
+import { rowMeta, rowTitle } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { panelShellStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
@@ -98,20 +100,12 @@ export class FlowsEvaluationResultsMatrix extends PlatformElement {
     declare matrix: Record<string, unknown> | null;
     declare selectedRunId: string;
     declare selectedCaseRunId: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         panelShellStyles,
         css`
-            :host {
-                display: flex;
-                flex: 1;
-                width: 100%;
-                min-width: 0;
-                min-height: 0;
-                color: var(--text-primary);
-            }
+            :host { ${evaluationLayout} }
 
             .content-panel {
                 background:
@@ -235,22 +229,10 @@ export class FlowsEvaluationResultsMatrix extends PlatformElement {
                 padding: 9px var(--space-3);
             }
 
-            .case-name {
-                color: var(--text-primary);
-                font-weight: var(--font-medium);
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
+            .case-name { ${rowTitle} }
 
             .case-meta,
-            .run-meta {
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
+            .run-meta { ${rowMeta} }
 
             .run-meta {
                 display: inline-flex;

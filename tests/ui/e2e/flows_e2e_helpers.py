@@ -447,7 +447,7 @@ async def flows_set_selected_llm_prompt(
                 nodeId = 'agent';
             } else {
                 const llmIds = Object.entries(nodes)
-                    .filter(([, node]) => node && typeof node === 'object' && node.type === 'llm_node')
+                    .filter(([, node]) => node && typeof node === 'object' && node.node_type === 'llm_node')
                     .map(([id]) => id);
                 if (llmIds.length === 1) {
                     nodeId = llmIds[0];
@@ -723,11 +723,7 @@ async def flows_chat_send_message(
 
 
 async def flows_chat_click_clear(page: Page) -> None:
-    clear_btn = (
-        page.locator("flows-chat-page platform-button")
-        .filter(has_text=re.compile(r"New screen|Новый экран"))
-        .first
-    )
+    clear_btn = page.locator('flows-chat-page platform-button[data-action="reset-context"]')
     await expect(clear_btn).to_be_visible(timeout=30_000)
     await clear_btn.locator("button").first.click()
 
@@ -852,7 +848,7 @@ async def flows_chat_create_share(
     share = root.locator("details.share").first
     await expect(share).to_be_visible(timeout=30_000)
     await share.locator("summary").click()
-    label = "View only" if permission == "viewer" else "Can write"
+    label = r"View only|Только просмотр" if permission == "viewer" else r"Can write|Может писать"
     async with page.expect_response(
         lambda response: (
             response.request.method == "POST"
@@ -862,9 +858,7 @@ async def flows_chat_create_share(
         timeout=60_000,
     ) as share_response_info:
         await (
-            share.locator("button")
-            .filter(has_text=re.compile(rf"^\s*{re.escape(label)}\s*$"))
-            .click()
+            share.get_by_role("button", name=re.compile(rf"^(?:{label})$")).click()
         )
     share_response = await share_response_info.value
     payload = await share_response.json()
@@ -872,7 +866,7 @@ async def flows_chat_create_share(
     if not isinstance(grant, dict) or not isinstance(grant.get("grant_id"), str):
         raise AssertionError(f"share create missing grant_id: {payload!r}")
     grant_id = grant["grant_id"]
-    link = share.locator('.share-result input[aria-label="Link"]')
+    link = share.locator(".share-result").get_by_role("textbox", name=re.compile(r"^(Link|Ссылка)$"))
     await expect(link).to_be_visible(timeout=60_000)
     share_url = await link.input_value()
     if not isinstance(share_url, str) or "/l/" not in share_url:
@@ -924,12 +918,11 @@ async def flows_interface_add_page(page: Page) -> None:
     )
 
 
-async def flows_interface_add_block(page: Page, label: str) -> None:
+async def flows_interface_add_block(page: Page, label: re.Pattern[str]) -> None:
     """Insert a block from the Add panel by its palette label; selection follows the new block."""
     editor = page.locator("flows-interface-editor").first
     item = (
-        editor.locator("flows-interface-add-panel article.item")
-        .filter(has_text=re.compile(rf"^\s*{re.escape(label)}\s*$"))
+        editor.locator("flows-interface-add-panel").get_by_role("button", name=label)
         .first
     )
     await expect(item).to_be_visible(timeout=15_000)
@@ -974,6 +967,7 @@ async def flows_switch_editor_workspace(page: Page, workspace: str) -> None:
         .get_by_role("button", name=label, exact=True)
     )
     await expect(tab).to_be_visible(timeout=30_000)
+    await flows_close_floating_panel(page)
     await tab.click()
     await expect(tab).to_have_attribute("data-active", "true", timeout=10_000)
 
@@ -998,12 +992,13 @@ async def flows_publish_editor(page: Page) -> None:
         return
     # Publish идёт через WS-команду (flows/flow_update, transport: 'ws') — HTTP PUT
     # в браузере не наблюдается. Ждём исчезновение бейджа «Draft/Черновик».
-    await button.evaluate("(el) => el.click()")
+    await inner.click()
     try:
         await expect(draft).to_be_hidden(timeout=15_000)
     except AssertionError as exc:
+        reason = await page.locator("flow-editor-page .publish-error").all_text_contents()
         raise AssertionError(
-            "flows_publish_editor: Draft badge still visible after publish click"
+            f"flows_publish_editor: Draft badge still visible after publish click {reason}"
         ) from exc
     await expect(inner).to_be_enabled(timeout=5_000)
 
@@ -1067,7 +1062,7 @@ async def flows_api_sync_mcp_server(
 async def flows_open_mcp_servers_modal(page: Page) -> Locator:
     home = page.locator("flows-home-page").first
     await expect(home).to_be_visible(timeout=30_000)
-    mcp_button = home.locator("platform-button").filter(has_text=re.compile(r"^\s*MCP\s*$", re.I))
+    mcp_button = home.locator('platform-button[aria-label="MCP"]')
     await expect(mcp_button.first).to_be_visible(timeout=30_000)
     await mcp_button.first.locator("button").first.click()
     modal = page.locator("flows-mcp-servers-modal").first
@@ -1288,7 +1283,7 @@ async def flows_canvas_node_ids_of_type(page: Page, node_type: str) -> list[str]
             const data = el._branchData();
             const nodes = data && data.nodes && typeof data.nodes === 'object' ? data.nodes : {};
             return Object.entries(nodes)
-                .filter(([, node]) => node && typeof node === 'object' && node.type === wantedType)
+                .filter(([, node]) => node && typeof node === 'object' && node.node_type === wantedType)
                 .map(([nodeId]) => nodeId);
         }
         """,
@@ -1421,7 +1416,7 @@ async def flows_drop_node(
                 const data = el._branchData();
                 const nodeId = `n_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
                 const base = {
-                    type: ctx.nodeType,
+                    node_type: ctx.nodeType,
                     name: ctx.nodeType,
                     pos_x: ctx.x - 140,
                     pos_y: ctx.y - 40,
@@ -1470,7 +1465,6 @@ async def flows_drop_node(
                         language: 'python',
                         invoke_kind: 'cli',
                     };
-                    delete node.type;
                 }
                 const nodes = { ...(data.nodes || {}), [nodeId]: node };
                 const next = { ...data, nodes };
@@ -1749,22 +1743,16 @@ async def flows_dismiss_blocking_overlays(page: Page) -> None:
 async def flows_close_floating_panel(page: Page) -> None:
     """Закрывает открытую floating-панель редактора ноды, если она перекрывает канву."""
     await flows_dismiss_blocking_overlays(page)
-    panel = page.locator("flows-floating-panel").first
-    if await panel.count() == 0:
-        return
-    if not await panel.is_visible():
-        return
-    close_button = panel.locator(
-        'platform-button[aria-label*="close" i], platform-button[aria-label*="Закрыть"]'
-    ).first
-    if await close_button.count() > 0:
-        await close_button.evaluate("(el) => el.click()")
-    else:
-        await page.keyboard.press("Escape")
-    try:
-        await expect(panel).to_be_hidden(timeout=5_000)
-    except AssertionError:
-        pass
+    panels = page.locator("flows-floating-panel[show-backdrop]")
+    while await panels.count():
+        panel = panels.first
+        node_id = await panel.get_attribute("panel-id")
+        close = panel.locator('[data-action="close-panel"] button')
+        await close.click(timeout=5_000)
+        if node_id:
+            await expect(page.locator(f'flows-floating-panel[panel-id="{node_id}"]')).to_have_count(0)
+        else:
+            await expect(panels).to_have_count(0)
 
 
 async def flows_wait_node_in_branch_data(
@@ -2508,19 +2496,11 @@ async def flows_open_triggers_modal(page: Page) -> Locator:
     return modal
 
 
-async def flows_open_sessions_modal(page: Page, flows_ui: AppUI) -> Locator:
-    _ = flows_ui
-    await page.evaluate(
-        """
-        () => {
-            const app = document.querySelector('flows-app');
-            if (!app || typeof app.openModal !== 'function') {
-                throw new Error('flows-app.openModal is unavailable');
-            }
-            app.openModal('flows.sessions', {});
-        }
-        """
-    )
+async def flows_open_sessions_modal(page: Page) -> Locator:
+    await flows_close_floating_panel(page)
+    await page.locator("flows-editor-header .overflow-btn-wrap platform-button button").click()
+    menu = page.locator(".flows-editor-header-menu-portal:not(.problems-flyout)")
+    await menu.get_by_role("button", name=re.compile(r"^(Сессии|Sessions)$")).click()
     modal = page.locator("flows-sessions-modal").first
     await expect(modal).to_be_visible(timeout=30_000)
     return modal
@@ -2611,7 +2591,8 @@ async def flows_open_logs_from_chat(page: Page) -> Locator:
     await btn.click()
     modal = page.locator("flows-logs-modal").first
     await expect(modal).to_be_visible(timeout=30_000)
-    await expect(modal.locator("platform-log-viewer").first).to_be_visible(timeout=5_000)
+    # Шесть попыток индексации включают сетевое время каждой выборки.
+    await expect(modal.locator("platform-log-viewer").first).to_be_visible(timeout=30_000)
     return modal
 
 
@@ -2692,18 +2673,7 @@ async def flows_create_branch(
     description: str = "",
 ) -> None:
     modal = await flows_open_branch_create_modal(page)
-    await modal.evaluate(
-        """
-        (el, payload) => {
-            el._branchId = payload.branchId;
-            el._name = payload.name;
-            el._description = payload.description;
-            el.isDirty = true;
-            if (typeof el.requestUpdate === 'function') el.requestUpdate();
-        }
-        """,
-        {"branchId": branch_id, "name": name, "description": description},
-    )
+    await flows_fill_identity(modal, name=name, description=description, identifier=branch_id)
     create_btn = (
         modal.locator("platform-button").filter(has_text=re.compile(r"Create|Создать")).first
     )
@@ -2730,6 +2700,7 @@ async def flows_select_branch_tab(page: Page, branch_label_pattern: str) -> None
     await expect(control).to_be_visible(timeout=30_000)
     tab = control.locator("button.segment").filter(has_text=re.compile(branch_label_pattern)).first
     await expect(tab).to_be_visible(timeout=30_000)
+    await flows_close_floating_panel(page)
     await tab.click()
     await expect(tab).to_have_attribute("data-active", "true", timeout=15_000)
 
@@ -2755,24 +2726,9 @@ async def flows_open_flow_edit_modal(page: Page) -> Locator:
 async def flows_open_flow_property_panel(page: Page) -> Locator:
     panel = page.locator("flows-flow-property-panel").first
     if not await panel.is_visible():
-        focus_toggle = page.get_by_role(
-            "button",
-            name=re.compile(r"Open flow limits and speech settings|Открыть.*лимит|реч", re.I),
-        ).first
-        if await focus_toggle.count() > 0 and await focus_toggle.is_visible():
-            # A node/property overlay can geometrically cover the sidebar after
-            # a preceding branch action. This is still the real user control;
-            # dispatch its native click without Playwright retrying for 30s.
-            await focus_toggle.evaluate("(el) => el.click()")
-        else:
-            await flows_e2e_ensure_canvas_layout(page)
-            toggle = (
-                page.locator("flows-node-types-sidebar .trigger-row")
-                .filter(has_text=re.compile(r"Limits and speech|Лимиты и речь"))
-                .first
-            )
-            await expect(toggle).to_be_visible(timeout=5_000)
-            await toggle.evaluate("(el) => el.click()")
+        await flows_close_floating_panel(page)
+        toggle = page.locator("flows-node-types-sidebar .trigger-row[aria-pressed]")
+        await toggle.click(timeout=5_000)
     await expect(panel).to_be_visible(timeout=5_000)
     return panel
 
@@ -2996,24 +2952,11 @@ async def flows_pick_first_library_card(page: Page, *, value: str = "") -> None:
 async def flows_library_picker_activate_row(page: Page, row: Locator) -> None:
     """Клик по строке/карточке: в batch-режиме — кнопка «добавить один», иначе сама строка."""
     picker = page.locator("flows-library-picker-modal").first
-    add_one = row.locator(
-        "platform-button.tag-tool-add-one, "
-        'platform-button[aria-label*="Add only"], '
-        'platform-button[aria-label*="Добавить только"], '
-        'platform-button[title*="Add only"], '
-        'platform-button[title*="Добавить только"]'
-    ).first
-    if await add_one.count() > 0 and await add_one.is_visible():
-        target = add_one.locator("button").first
-        if await target.count() == 0:
-            target = add_one
-        await target.click(force=True)
+    add_one = row.locator('platform-button[slot="action"] button')
+    if await add_one.count():
+        await add_one.click()
     else:
-        card_button = row.locator("article.picker-card").first
-        if await card_button.count() > 0:
-            await card_button.click(force=True)
-        else:
-            await row.click(force=True)
+        await row.click()
     await expect(picker).to_be_hidden(timeout=15_000)
 
 
@@ -3097,7 +3040,7 @@ async def flows_drop_resource_type(
                 const data = el._branchData();
                 const nodes = data && data.nodes && typeof data.nodes === 'object' ? data.nodes : {};
                 const resourceNodes = Object.entries(nodes)
-                    .filter(([, node]) => node && node.type === 'resource')
+                    .filter(([, node]) => node && node.node_type === 'resource')
                     .map(([id]) => id);
                 if (resourceNodes.length === 0) {
                     throw new Error('flows_drop_resource_type: _applyPaletteDrop created no resource node');
@@ -3115,7 +3058,7 @@ async def flows_drop_resource_type(
                         ...resources,
                         [rid]: {
                             ...prev,
-                            type: ctx.resourceType,
+                            resource_type: ctx.resourceType,
                             name: ctx.resourceName,
                             config: ctx.resourceConfig,
                         },
@@ -3193,20 +3136,10 @@ async def flows_triggers_click_create(page: Page) -> Locator:
 async def flows_trigger_editor_select_type(page: Page, trigger_type: str) -> None:
     editor = page.locator("flows-trigger-editor-modal").first
     await expect(editor).to_be_visible(timeout=15_000)
-    option = editor.locator(".trigger-type-option").filter(has=page.locator("platform-icon"))
-    type_labels = {
-        "telegram": re.compile(r"Telegram"),
-        "cron": re.compile(r"Cron|Расписан"),
-        "webhook": re.compile(r"Webhook"),
-        "email": re.compile(r"Почта|Email|Mail", re.I),
-        "platform_event": re.compile(r"Событие платформы|Platform event", re.I),
-    }
-    label = type_labels.get(trigger_type)
-    if label is None:
-        raise ValueError(f"Unsupported trigger type for UI picker: {trigger_type!r}")
-    target = option.filter(has_text=label).first
-    await expect(target).to_be_visible(timeout=15_000)
-    await target.click()
+    card = editor.locator(f'[data-field="type"] platform-picker-card[value="{trigger_type}"]')
+    button = card.get_by_role("button")
+    await button.click()
+    await expect(button).to_have_attribute("aria-pressed", "true")
 
 
 async def flows_trigger_editor_expect_sample_panel(page: Page) -> None:
@@ -3235,9 +3168,8 @@ async def flows_trigger_editor_fill_identity(
     name: str,
 ) -> None:
     editor = page.locator("flows-trigger-editor-modal").first
-    fields = editor.locator("platform-field")
-    await flows_set_platform_field(fields.nth(1), trigger_id)
-    await flows_set_platform_field(fields.nth(2), name)
+    await editor.locator('[data-field="id"] input:visible').fill(trigger_id)
+    await editor.locator('[data-field="name"] input:visible').fill(name)
 
 
 async def flows_trigger_editor_configure_webhook(
@@ -3359,7 +3291,7 @@ async def flows_trigger_editor_open_tab(page: Page, tab: str) -> None:
     await expect(control).to_be_visible(timeout=10_000)
     labels = {
         "config": re.compile(r"Configuration|Конфигурац", re.I),
-        "mapping": re.compile(r"Mapping|Маппинг", re.I),
+        "mapping": re.compile(r"Mapping|Сопоставление", re.I),
         "output": re.compile(r"Output|Вывод", re.I),
     }
     label = labels.get(tab)
@@ -4566,18 +4498,6 @@ async def flows_e2e_set_conversation_setting(
         )
 
 
-async def flows_e2e_set_show_skill_loads(
-    origin: str,
-    auth_token: str,
-    flow_id: str,
-    *,
-    enabled: bool,
-) -> None:
-    await flows_e2e_set_conversation_setting(
-        origin, auth_token, flow_id, "show_skill_loads", enabled
-    )
-
-
 async def flows_e2e_set_show_reflection(
     origin: str,
     auth_token: str,
@@ -4625,6 +4545,35 @@ async def flows_e2e_open_studio_skills_tools(page: Page) -> Locator:
     return studio
 
 
+async def flows_expect_agent_editor(page: Page, *, require_studio: bool = False) -> None:
+    """Проверить открытие шаблона с одним узлом в выбранном режиме редактора."""
+    studio = page.get_by_role(
+        "group", name=re.compile(r"^(Agent editor sections|Секции редактора агента)$", re.I)
+    ).first
+    canvas = page.locator("flows-flow-canvas").first
+    graph = canvas.locator("svg.canvas-host").first
+    await expect(studio.or_(graph).first).to_be_visible(timeout=30_000)
+    if await graph.is_visible():
+        await expect(canvas.locator("g.node")).to_have_count(1, timeout=30_000)
+        if require_studio:
+            await flows_e2e_switch_editor_layout(page, "agent")
+    if require_studio:
+        await expect(studio).to_be_visible(timeout=30_000)
+
+
+async def flows_fill_identity(
+    modal: Locator, *, name: str, description: str, identifier: str | None = None
+) -> None:
+    """Заполнить видимые поля мастера. Раскрыть ID только при заданном адресе."""
+    await modal.locator('[data-field="name"] input:visible').fill(name)
+    await modal.locator('[data-field="description"] textarea:visible').fill(description)
+    if identifier is not None:
+        toggle = modal.locator('[data-action="advanced"] button')
+        await toggle.click()
+        await modal.locator('[data-field="id"] input:visible').fill(identifier)
+        await toggle.click()
+
+
 async def flows_e2e_create_agent_from_react_template(
     page: Page,
     flows_ui: AppUI,
@@ -4644,22 +4593,9 @@ async def flows_e2e_create_agent_from_react_template(
     preset = modal.locator("platform-picker-card[value='react']").first
     await expect(preset).to_be_visible(timeout=15_000)
     await preset.click()
-    fields = modal.locator("platform-field")
-    await expect(fields.first).to_be_visible(timeout=15_000)
-    await flows_set_platform_field(fields.nth(0), flow_id)
-    if await fields.count() > 1:
-        await flows_set_platform_field(fields.nth(1), name)
-    if await fields.count() > 2:
-        await flows_set_platform_field(fields.nth(2), description)
+    await flows_fill_identity(modal, name=name, description=description, identifier=flow_id)
     await flows_click_platform_button(modal, "Создать", "Create", "Готово", "Done")
-    studio_sections = page.get_by_role("group", name=re.compile(r"Agent editor sections", re.I))
-    canvas = page.locator("flows-flow-canvas").first
-    try:
-        await expect(studio_sections.first).to_be_visible(timeout=15_000)
-    except AssertionError:
-        await expect(canvas.locator("svg.canvas-host")).to_be_visible(timeout=30_000)
-        await flows_e2e_switch_editor_layout(page, "agent")
-        await expect(studio_sections.first).to_be_visible(timeout=30_000)
+    await flows_expect_agent_editor(page, require_studio=True)
 
 
 async def flows_e2e_expect_agent_plan_block(

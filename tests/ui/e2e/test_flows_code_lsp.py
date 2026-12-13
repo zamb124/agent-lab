@@ -295,4 +295,7 @@ async def test_flows_code_editor_httpx_import_shows_diagnostic(
     await flows_set_code_node_source(page, _PYTHON_HTTPX)
     await flows_code_wait_lsp_ready(page, language="python")
     await flows_code_wait_diagnostic(page)
+    await expect(
+        page.locator("flows-code-editor .cm-lintRange-error").filter(has_text="httpx2").first
+    ).to_be_visible()
     await flows_code_assert_no_lsp_failed_toast(page)

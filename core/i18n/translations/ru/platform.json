@@ -95,6 +95,9 @@
         "toast_play_failed": "Озвучивание не удалось: {detail}"
     },
     "audio_player": {
+        "play": "Воспроизвести",
+        "pause": "Приостановить",
+        "seek": "Позиция воспроизведения",
         "no_speech": "В аудио нет речи",
         "transcribe_aria": "Расшифровать",
         "transcribe_failed": "Не удалось расшифровать аудио",
@@ -857,6 +860,7 @@
     },
     "platform_field": {
         "array_placeholder": "Введите значение и нажмите Enter",
+        "invalid_object": "Введите объект JSON в фигурных скобках.",
         "array_remove_value": "Удалить значение",
         "boolean_false": "Нет",
         "boolean_true": "Да",

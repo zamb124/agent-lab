@@ -316,14 +316,14 @@ extraReducer: (state, event) => (event.type === CRM_NOTE_UPDATED ? upsertItem(st
 ## 15. Визуал, shell, core-компоненты
 
 ```css
-/* плохо: копия Figma CSS-export */
+/* плохо: копия экспортированного CSS */
 .daily-summary { background: rgba(153, 166, 249, 0.2); border-radius: 16px; padding: 20px; }
 .tag-orange { background: #FF885C; }
 /* хорошо: semantic tokens */
 .daily-summary { background: var(--crm-summary-bg); border: 1px solid var(--crm-summary-stroke); border-radius: var(--radius-lg); padding: var(--space-5); }
 .tag-orange { background: var(--crm-note-related-orange-bg); }
 ```
-Детектор: `hex_colors`; п.23 — только flows UI. Карта Figma → токены — `references/design-standard.md`.
+Детектор: `hex_colors`; п.23 — только flows UI. Карта компонентов и токенов — `references/design-standard.md`.
 
 | Плохо | Хорошо | Детектор |
 |---|---|---|

@@ -340,10 +340,10 @@ export class CompanyStorageSettings extends PlatformElement {
                                 </platform-button>
                             </div>
                             ${this._rotateId === storageId ? html`
-                                <platform-field type="text" label=${this.t('settings_page.storages_access_key')}
+                                <platform-field mode="edit" type="string" label=${this.t('settings_page.storages_access_key')}
                                     .value=${this._rotateKey}
                                     @change=${(event: CustomEvent) => { this._rotateKey = event.detail.value; this.requestUpdate(); }}></platform-field>
-                                <platform-field type="password" label=${this.t('settings_page.storages_secret')}
+                                <platform-field mode="edit" type="string" input-type="password" label=${this.t('settings_page.storages_secret')}
                                     .value=${this._rotateSecret}
                                     @change=${(event: CustomEvent) => { this._rotateSecret = event.detail.value; this.requestUpdate(); }}></platform-field>
                                 <div class="actions">
@@ -356,7 +356,7 @@ export class CompanyStorageSettings extends PlatformElement {
                                 </div>
                             ` : nothing}
                             ${this._moveId === storageId ? html`
-                                <platform-field type="enum" label=${this.t('settings_page.storage_move')}
+                                <platform-field mode="edit" type="enum" label=${this.t('settings_page.storage_move')}
                                     .value=${this._moveTarget}
                                     .config=${{ values: options.filter((option) => option.value !== storageId) }}
                                     @change=${(event: CustomEvent) => { this._moveTarget = event.detail.value; this.requestUpdate(); }}></platform-field>
@@ -370,29 +370,29 @@ export class CompanyStorageSettings extends PlatformElement {
                 </section>
                 <section class="card">
                     <h3>${this.t('settings_page.storage_new')}</h3>
-                    <platform-field type="text" label=${this.t('settings_page.storages_name')}
+                    <platform-field mode="edit" type="string" label=${this.t('settings_page.storages_name')}
                         .value=${draft.name}
                         @change=${(event: CustomEvent) => this._form.setField('name', event.detail.value)}></platform-field>
-                    <platform-field type="enum" label=${this.t('settings_page.storage_provider')}
+                    <platform-field mode="edit" type="enum" label=${this.t('settings_page.storage_provider')}
                         .value=${draft.provider}
                         .config=${{ values: PROVIDERS }}
                         @change=${(event: CustomEvent) => this._form.setField('provider', event.detail.value)}></platform-field>
-                    <platform-field type="text" label=${this.t('settings_page.storages_endpoint')}
+                    <platform-field mode="edit" type="string" input-type="url" label=${this.t('settings_page.storages_endpoint')}
                         .value=${draft.endpoint_url}
                         @change=${(event: CustomEvent) => this._form.setField('endpoint_url', event.detail.value)}></platform-field>
-                    <platform-field type="text" label=${this.t('settings_page.storages_region')}
+                    <platform-field mode="edit" type="string" label=${this.t('settings_page.storages_region')}
                         .value=${draft.region_name}
                         @change=${(event: CustomEvent) => this._form.setField('region_name', event.detail.value)}></platform-field>
-                    <platform-field type="text" label=${this.t('settings_page.storages_bucket')}
+                    <platform-field mode="edit" type="string" label=${this.t('settings_page.storages_bucket')}
                         .value=${draft.bucket_name}
                         @change=${(event: CustomEvent) => this._form.setField('bucket_name', event.detail.value)}></platform-field>
-                    <platform-field type="text" label=${this.t('settings_page.storages_access_key')}
+                    <platform-field mode="edit" type="string" label=${this.t('settings_page.storages_access_key')}
                         .value=${draft.access_key_id}
                         @change=${(event: CustomEvent) => this._form.setField('access_key_id', event.detail.value)}></platform-field>
-                    <platform-field type="password" label=${this.t('settings_page.storages_secret')}
+                    <platform-field mode="edit" type="string" input-type="password" label=${this.t('settings_page.storages_secret')}
                         .value=${draft.secret_access_key}
                         @change=${(event: CustomEvent) => this._form.setField('secret_access_key', event.detail.value)}></platform-field>
-                    <platform-field type="boolean" label=${this.t('settings_page.storage_path_style')}
+                    <platform-field mode="edit" type="boolean" label=${this.t('settings_page.storage_path_style')}
                         .value=${draft.path_style}
                         @change=${(event: CustomEvent) => this._form.setField('path_style', event.detail.value)}></platform-field>
                     <div class="actions">
@@ -409,7 +409,7 @@ export class CompanyStorageSettings extends PlatformElement {
                 <h3>${this.t('settings_page.storage_routes')}</h3>
                 <p class="locked">${this.t('settings_page.storage_platform_locked')}</p>
                 ${ROUTE_KINDS.map((kind) => html`
-                    <platform-field
+                    <platform-field mode="edit"
                         type="enum"
                         label=${this.t(kind.labelKey)}
                         .value=${this._selected(routes, kind.id)}

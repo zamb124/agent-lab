@@ -7,11 +7,11 @@ import: "@platform/lib/components/fields/platform-field-object.js"
 variants:
   - id: default
     props:
+      mode: edit
+      aria-label: "Данные компании"
       value:
-      name: "ООО «Ромашка»"
-      inn: "7701234567"
-      city: "Москва"
-      mode: "default"
+        name: "ООО «Ромашка»"
+        city: "Москва"
     scenarios: [render]
 playwright:
   min_steps: 2

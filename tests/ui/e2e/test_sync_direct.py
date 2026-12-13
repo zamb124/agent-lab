@@ -139,7 +139,7 @@ async def test_user_opens_direct_dm_from_member_list(
 
     chat_list = ui_page_system.locator("sync-sidebar sync-chat-list").first
     await chat_list.locator(".search-scope-btn").nth(1).click()
-    search = chat_list.locator("input.sync-chat-list-search-input")
+    search = chat_list.locator("platform-modal-search-field.search-box input")
     await expect(search).to_be_visible()
     await search.fill(peer_display)
     await scenario.step(

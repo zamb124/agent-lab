@@ -5,6 +5,7 @@
  * Событие: ``block-add {type, columns}``.
  */
 
+import type { CatalogEntry } from '../../_helpers/interface-editor-domain.js';
 import { css, html, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { BLOCK_TYPE_MIME } from '@platform/lib/flow-ui/editor/drop-zones.js';
@@ -22,9 +23,8 @@ export class FlowsInterfaceAddPanel extends PlatformElement {
         catalog: { attribute: false },
         _query: { state: true },
     }
-    declare catalog: any;
+    declare catalog: readonly CatalogEntry[];
     declare _query: string;
-;
 
     static override styles: CSSResultGroup = [PlatformElement.styles, css`
         :host { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
@@ -50,7 +50,7 @@ export class FlowsInterfaceAddPanel extends PlatformElement {
     /** Элементы палитры: каждый блок грамматики, а ``columns`` — как «Колонки 2» и «Колонки 3». */
     _items() {
         const items = [];
-        for (const entry of (this.catalog as any)) {
+        for (const entry of this.catalog) {
             if (entry.type === 'columns') {
                 items.push({ key: 'columns-2', type: 'columns', columns: 2, group: entry.group, icon: entry.icon, label: this.t('interface_editor.palette_columns', { count: 2 }) });
                 items.push({ key: 'columns-3', type: 'columns', columns: 3, group: entry.group, icon: entry.icon, label: this.t('interface_editor.palette_columns', { count: 3 }) });
@@ -58,11 +58,11 @@ export class FlowsInterfaceAddPanel extends PlatformElement {
             }
             items.push({ key: entry.type, type: entry.type, columns: null, group: entry.group, icon: entry.icon, label: this.t(`interface_editor.block_${entry.type}`) });
         }
-        const query = (this._query.trim() as any).toLowerCase();
+        const query = this._query.trim().toLowerCase();
         return query === '' ? items : items.filter((item) => item.label.toLowerCase().includes(query) || item.type.includes(query));
     }
 
-    _onDragStart(event: DragEvent, item: any) {
+    _onDragStart(event: DragEvent, item: ReturnType<FlowsInterfaceAddPanel['_items']>[number]) {
         const transfer = event.dataTransfer;
         if (transfer === null) {
             throw new Error('flows-interface-add-panel: dataTransfer required');

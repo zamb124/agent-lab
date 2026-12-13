@@ -6,10 +6,11 @@
  *
  * Действия от base-node-editor:
  *   - 'change' { nodeId, patch } → updateBranchData(смёржить node)
- *   - 'delete-node' { nodeId } → bulk_delete + локальный removeNode
+ *   - 'delete-node' { nodeId } → удаление из черновика с отменой до публикации
  *   - 'duplicate-node' { nodeId } → клонирует node под новым id
  */
 
+import '@platform/lib/components/platform-empty-state.js';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -48,7 +49,6 @@ export class FlowsPropertyPanel extends PlatformElement {
     declare nodeId: string;
     declare focusMode: boolean;
     declare focusSection: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -74,9 +74,7 @@ export class FlowsPropertyPanel extends PlatformElement {
         `,
     ];
     private _editor: ControllerFor<'flows/editor'>;
-    private _bulkDelete: OpController;
     private _codeAgentCopyTree: OpController;
-    private _codeAgentDelete: OpController;
 
     constructor() {
         super();
@@ -86,9 +84,7 @@ export class FlowsPropertyPanel extends PlatformElement {
         this.focusMode = false;
         this.focusSection = 'prompt';
         this._editor = this.useOp('flows/editor');
-        this._bulkDelete = this.useOp('flows/editor_bulk_delete');
         this._codeAgentCopyTree = this.useOp('flows/code_agent_copy_tree');
-        this._codeAgentDelete = this.useOp('flows/code_agent_delete');
     }
 
     _onChange(e: CustomEvent) {
@@ -106,27 +102,13 @@ export class FlowsPropertyPanel extends PlatformElement {
         nodes[nodeId] = nextNode;
         const nextData = { ...skillsData, nodes };
         this._editor.updateBranchData({ data: nextData });
-        this._editor.setDirty({ dirty: true });
-        this._editor.pushHistory({ snapshot: nextData });
     }
 
-    async _onDeleteNode(e: CustomEvent) {
+    _onDeleteNode(e: CustomEvent) {
         const { nodeId } = isPlainObject(e.detail) ? e.detail : {};
         if (typeof nodeId !== 'string' || !nodeId) return;
         if (!this.flowId) return;
-        const skillsData = this._editor.state.branchData;
-        const node = nodeMap(skillsData)[nodeId];
-        if (isPlainObject(node) && node.node_type === 'code_agent') {
-            const catalogId = typeof node.catalog_id === 'string' ? node.catalog_id : '';
-            await this._codeAgentDelete.run({
-                flow_id: this.flowId,
-                node_id: nodeId,
-                branch_id: this.branchId,
-                catalog_id: catalogId,
-            });
-        }
-        await this._bulkDelete.run({ flow_id: this.flowId, node_ids: [nodeId] });
-        this._editor.removeNode({ nodeId });
+        this._editor.removeNodes({ nodeIds: [nodeId] });
     }
 
     _onDuplicateNode(e: CustomEvent) {
@@ -183,15 +165,12 @@ export class FlowsPropertyPanel extends PlatformElement {
                     const nextNodes = { ...latestNodes, [copyId]: { ...current, catalog_id: ensured.catalog_id } };
                     const nextLatest = { ...latestData, nodes: nextNodes };
                     this._editor.updateBranchData({ data: nextLatest });
-                    this._editor.setDirty({ dirty: true });
                 });
             }
         }
         const nextNodes = { ...nodes, [copyId]: copy };
         const nextData = { ...branchData, nodes: nextNodes };
         this._editor.updateBranchData({ data: nextData });
-        this._editor.setDirty({ dirty: true });
-        this._editor.pushHistory({ snapshot: nextData });
         this._editor.selectNode({ nodeId: copyId });
     }
 
@@ -235,7 +214,7 @@ export class FlowsPropertyPanel extends PlatformElement {
             : (typeof selectedNodeId === 'string' ? selectedNodeId : '');
         if (nodeId.length === 0) {
             return html`
-                <div style="padding: var(--space-3); color: var(--text-tertiary)">${this.t('property_panel.select_node')}</div>
+                <platform-empty-state compact title=${this.t('property_panel.select_node')}></platform-empty-state>
             `;
         }
         const branchData = this._editor.state.branchData;

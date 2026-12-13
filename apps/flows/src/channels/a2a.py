@@ -4,9 +4,9 @@ A2AChannel — реализация A2A Protocol 1.0 (protobuf / a2a-sdk 1.x).
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 from collections.abc import AsyncGenerator
+from datetime import UTC, datetime, timedelta
 from typing import override
 
 from a2a.helpers.proto_helpers import get_message_text
@@ -20,11 +20,13 @@ from a2a.types import (
     ListTasksRequest,
     ListTasksResponse,
     Message,
+    SendMessageConfiguration,
     SendMessageRequest,
     SubscribeToTaskRequest,
     Task,
     TaskArtifactUpdateEvent,
     TaskPushNotificationConfig,
+    TaskState,
     TaskStatusUpdateEvent,
 )
 
@@ -49,8 +51,9 @@ from apps.flows.src.files import (
 )
 from apps.flows.src.files.ssrf_fetch import fetch_public_url_bytes
 from apps.flows.src.flow_ui.action import ui_action_from_message
+from apps.flows.src.flow_ui.errors import FlowUIShareDenied
 from apps.flows.src.flow_ui.projection import assert_fields_outside_redacted
-from apps.flows.src.models.a2a_projection import A2ATaskEvent, A2ATaskProjection, task_from_row
+from apps.flows.src.models.a2a_projection import A2ATaskProjection, task_from_row
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.services.flow_ui_share_service import FlowUIShareService
 from apps.flows.src.services.handoff_orchestrator_service import HandoffOrchestratorService
@@ -59,11 +62,12 @@ from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.cancellation import CANCEL_KEY_TTL
 from apps.flows.src.state.interrupt import OperatorTaskInterrupt
 from apps.flows.src.streaming import Emitter
-from apps.flows.src.streaming.base import StreamEvent
-from apps.flows.src.streaming.subscriber import EventSubscriber, event_platform_sequence
+from apps.flows.src.streaming.base import StreamEvent, canceled_status
+from apps.flows.src.streaming.subscriber import EventSubscriber
 from apps.idle.tasks.task_names import TASK_SEND_TASK_UPDATE
 from core.a2a import (
-    is_interrupted_a2a_task_state,
+    A2AApplicationError,
+    A2AErrorCode,
     is_terminal_a2a_task_state,
     mapping_from_struct,
     struct_from_mapping,
@@ -73,8 +77,7 @@ from core.a2a.pending_call import PlatformA2APendingCall
 from core.authz.service import AuthzService
 from core.clients.a2a_client import A2AClient, A2AClientError
 from core.clients.redis_client import RedisClient
-from core.config.testing import is_testing
-from core.context import require_context, set_current_channel
+from core.context import require_context
 from core.files.create_spec import FileCreateSpec, FilePostCreate, FileSourceKind, FileSourceRef
 from core.files.file_ref import FileRef, file_id_from_download_url, stored_file_ref
 from core.files.registry import default_retention_for_source
@@ -104,33 +107,32 @@ def _task_needs_live_subscribe_tail(task: Task) -> bool:
     return not is_terminal_a2a_task_state(task.status.state)
 
 
-def _a2a_projection_is_parked(task: Task) -> bool:
-    """SendMessage / SendStreamingMessage: проекция уже terminal или interrupted."""
-    if not task.HasField("status"):
-        return False
-    state = task.status.state
-    return is_terminal_a2a_task_state(state) or is_interrupted_a2a_task_state(state)
+def _status_timestamp_after(params: ListTasksRequest) -> datetime | None:
+    if not params.HasField("status_timestamp_after"):
+        return None
+    timestamp = params.status_timestamp_after
+    instant = timestamp.ToDatetime(tzinfo=UTC)
+    # В PostgreSQL точность до микросекунд. Для нижней границы округляем вверх.
+    if timestamp.nanos % 1_000:
+        try:
+            instant += timedelta(microseconds=1)
+        except OverflowError as exc:
+            raise ValueError("statusTimestampAfter exceeds database precision") from exc
+    return instant
 
 
-def _projection_fingerprint(task: Task) -> tuple[int, int, str, str]:
-    state = int(task.status.state) if task.HasField("status") else -1
-    history_len = len(task.history)
-    last_history_id = task.history[-1].message_id if task.history else ""
-    status_message_id = ""
-    if task.HasField("status") and task.status.HasField("message"):
-        status_message_id = task.status.message.message_id
-    return (state, history_len, last_history_id, status_message_id)
+def _history_limit(params: SendMessageConfiguration | GetTaskRequest | ListTasksRequest) -> int | None:
+    if not params.HasField("history_length"):
+        return None
+    if params.history_length < 0:
+        raise ValueError("historyLength must be non-negative")
+    return params.history_length
 
 
-def _this_send_finished_in_process(prior: Task | None, current: Task) -> bool:
-    """Pub/Sub already dropped: return durable row only if THIS send parked it."""
-    if not _a2a_projection_is_parked(current):
-        return False
-    if prior is None:
-        return True
-    if not _a2a_projection_is_parked(prior):
-        return True
-    return _projection_fingerprint(prior) != _projection_fingerprint(current)
+def _limit_history(task: Task, limit: int | None) -> Task:
+    if limit is not None and len(task.history) > limit:
+        del task.history[:len(task.history) - limit]
+    return task
 
 
 def _message_metadata(params: SendMessageRequest) -> JsonObject | None:
@@ -156,13 +158,6 @@ def _stream_event_for_share_viewer(
     if isinstance(event, TaskArtifactUpdateEvent):
         return artifact_event_for_share_viewer(event, grant)
     return event
-
-
-def _should_return_immediately(params: SendMessageRequest) -> bool:
-    """A2A 1.0: SendMessageConfiguration.return_immediately (default false = blocking)."""
-    if not params.HasField("configuration"):
-        return False
-    return bool(params.configuration.return_immediately)
 
 
 class A2AChannel(BaseChannel):
@@ -223,7 +218,7 @@ class A2AChannel(BaseChannel):
         if grant_id is None:
             return None
         if self.context is None or self.context.active_company is None:
-            raise PermissionError("Flow UI share requires an active company")
+            raise FlowUIShareDenied("Flow UI share requires an active company")
         return await self._flow_ui_share_service.authorize(
             grant_id=grant_id,
             company_id=self.context.active_company.company_id,
@@ -249,7 +244,7 @@ class A2AChannel(BaseChannel):
         # Любое сообщение продолжает чужую сессию — нужен editor grant на её context_id.
         context_id = params.message.context_id.strip()
         if not context_id:
-            raise PermissionError("Shared sessions require message.context_id")
+            raise FlowUIShareDenied("Shared sessions require message.context_id")
         return await self._authorize_share(context_id=context_id, require_editor=True)
 
     def _task_access_scope(self) -> tuple[str, str]:
@@ -313,7 +308,7 @@ class A2AChannel(BaseChannel):
         )
         if self._share_grant_id() is not None:
             if not isinstance(share_context, str) or not share_context:
-                raise PermissionError("Flow UI share token has no context scope")
+                raise FlowUIShareDenied("Flow UI share token has no context scope")
             grant = await self._authorize_share(
                 context_id=share_context,
                 require_editor=False,
@@ -346,50 +341,26 @@ class A2AChannel(BaseChannel):
             raise RuntimeError(f"Durable A2A Task {task_id!r} was not materialized")
         return task
 
-    async def _prior_projection(self, task_id: str) -> Task | None:
-        return await self._load_projected_task(task_id)
-
-    async def _submitted_task_snapshot(
-        self, task_id: str, *, grant: FlowUIShareGrant | None
-    ) -> Task:
-        """Sequence-0 Task хода (SUBMITTED, history, без артефактов) для первого кадра стрима.
-
-        Доступ уже проверен ``_projected_task``; здесь только чтение ledger в scope компании.
-        """
-        company_id, _ = self._task_access_scope()
-        snapshot = await A2ATaskEvent.any_submitted_task(
-            company_id=company_id,
-            task_id=task_id,
-        )
-        if snapshot is None:
-            raise RuntimeError(f"Durable A2A Task {task_id!r} has no submitted snapshot")
-        return task_for_share_viewer(snapshot, grant)
-
     async def _share_grant_for_context(self, context_id: str) -> FlowUIShareGrant | None:
         if self._share_grant_id() is None:
             return None
         return await self._authorize_share(context_id=context_id, require_editor=False)
 
-    async def _latest_sequence(self, task_id: str) -> int:
-        company_id, _ = self._task_access_scope()
-        _, latest_sequence = await A2ATaskProjection.require_any_task_with_sequence(
-            company_id=company_id,
-            task_id=task_id,
-        )
-        return latest_sequence
-
-    async def _replay_durable_stream_events(
-        self, task_id: str, *, grant: FlowUIShareGrant | None, after_sequence: int = 0
+    async def _task_updates(
+        self, task_id: str, *, after_sequence: int, grant: FlowUIShareGrant | None,
+        honor_client_tools_wait: bool = False,
     ) -> AsyncGenerator[StreamEvent, None]:
-        """Yield lossless status/artifact updates from the durable A2A ledger."""
         company_id, _ = self._task_access_scope()
-        stored_events = await A2ATaskProjection.list_events_after_sequence_asc(
+        updates = EventSubscriber(self._redis_client).updates(
             company_id=company_id,
             task_id=task_id,
             after_sequence=after_sequence,
+            timeout=float(get_flows_settings().default_flow_timeout_seconds),
+            honor_client_tools_wait=honor_client_tools_wait,
         )
-        for stored in stored_events:
-            yield _stream_event_for_share_viewer(stored.event, grant)
+        async with contextlib.aclosing(updates):
+            async for event in updates:
+                yield _stream_event_for_share_viewer(event, grant)
 
     @override
     async def send_to_user(
@@ -426,7 +397,7 @@ class A2AChannel(BaseChannel):
     async def _handle_takeover_user_reply(
         self,
         prepared: PreparedTaskParams,
-    ) -> AsyncGenerator[TaskStatusUpdateEvent, None]:
+    ) -> Task:
         if self.context is None or self.context.active_company is None:
             raise ValueError("A2A takeover reply requires active_company in context")
         company_id = self.context.active_company.company_id
@@ -472,14 +443,7 @@ class A2AChannel(BaseChannel):
         parked_task = await self._projected_task(parked_task_id)
         if not parked_task.HasField("status"):
             raise ValueError("takeover user reply requires parked task status")
-        event = TaskStatusUpdateEvent(
-            task_id=parked_task.id,
-            context_id=parked_task.context_id,
-            status=parked_task.status,
-        )
-        if parked_task.HasField("metadata"):
-            event.metadata.CopyFrom(parked_task.metadata)
-        yield event
+        return parked_task
 
     async def _persist_incoming_a2a_files(self, message: Message) -> tuple[list[FileRef], str]:
         """Part.raw → S3; Part.url platform download → file_id; external url → SSRF-safe fetch."""
@@ -567,6 +531,7 @@ class A2AChannel(BaseChannel):
         params: SendMessageRequest,
         metadata: JsonObject | None,
         share_grant: FlowUIShareGrant | None,
+        files: list[FileRef] | None,
     ) -> PreparedTaskParams:
         message = params.message
         content = get_message_text(message)
@@ -585,11 +550,9 @@ class A2AChannel(BaseChannel):
 
         return await self._prepare_task_params(
             content=content,
-            context_id=message.context_id or None,
-            task_id=message.task_id or None,
             message=message,
             metadata=metadata,
-            files_data=files_data,
+            files_data=files_data if files is None else [*files_data, *files],
             ui_action=ui_action,
             share_grant=share_grant,
             client_tool_results=(
@@ -608,7 +571,7 @@ class A2AChannel(BaseChannel):
             if params.HasField("configuration") and params.configuration.HasField(
                 "task_push_notification_config"
             ):
-                raise PermissionError("Shared sessions cannot register push endpoints")
+                raise FlowUIShareDenied("Shared sessions cannot register push endpoints")
             return
         if not params.HasField("configuration"):
             return
@@ -622,214 +585,70 @@ class A2AChannel(BaseChannel):
             raise ValueError("SendMessageConfiguration.task_push_notification_config.url is required")
         _ = await set_push_config(push_cfg)
 
-    @override
+    async def submit_event(
+        self, params: SendMessageRequest, *, files: list[FileRef] | None, schedule_task_id: str | None,
+    ) -> Task:
+        """События платформы поступают с уже привязанными файлами и инициатором."""
+        if not params.configuration.return_immediately:
+            raise ValueError("Platform events require returnImmediately")
+        task, _ = await self._start_message(
+            params, _message_metadata(params), None, files=files, schedule_task_id=schedule_task_id,
+        )
+        return task
+
+    async def _start_message(
+        self, params: SendMessageRequest, metadata: JsonObject | None, grant: FlowUIShareGrant | None,
+        *, files: list[FileRef] | None = None, schedule_task_id: str | None = None,
+    ) -> tuple[Task, int | None]:
+        """Кадр хода и позиция, с которой читать его обновления."""
+        limit = _history_limit(params.configuration)
+        prepared = await self._prepare_a2a_params(params, metadata, grant, files)
+        task_id = prepared.task_id
+        await self._register_push_from_send_configuration(params, task_id=task_id)
+        if prepared.is_takeover_user_reply:
+            if schedule_task_id is not None:
+                raise ValueError("Scheduled message cannot reply to an operator takeover")
+            parked = await self._handle_takeover_user_reply(prepared)
+            return _limit_history(parked, limit), None
+
+        snapshot, sequence = await self._enqueue_task(prepared, schedule_task_id=schedule_task_id)
+        return _limit_history(task_for_share_viewer(snapshot, grant), limit), sequence
+
     async def on_message_send(
         self, params: SendMessageRequest, context: ChannelRequestContext = None
-    ) -> Task | Message:
-        set_current_channel(self)
-
+    ) -> Task:
         metadata = _message_metadata(params)
         grant = await self._authorize_message_or_permissions(params, context, metadata)
+        task, sequence = await self._start_message(params, metadata, grant)
+        if sequence is None or params.configuration.return_immediately:
+            return task
+        async for _ in self._task_updates(task.id, after_sequence=sequence, grant=grant):
+            pass
+        return _limit_history(await self._projected_task(task.id), _history_limit(params.configuration))
 
-        prepared = await self._prepare_a2a_params(params, metadata, grant)
-        await self._register_push_from_send_configuration(params, task_id=prepared.task_id)
-
-        if prepared.is_takeover_user_reply:
-            closing: TaskStatusUpdateEvent | None = None
-            async for event in self._handle_takeover_user_reply(prepared):
-                closing = event
-            if closing is None:
-                raise RuntimeError("takeover user reply produced no status event")
-            return await self._projected_task(closing.task_id)
-
-        if _should_return_immediately(params):
-            await self.create_task(prepared)
-            return await self._projected_task(prepared.task_id)
-
-        prior = await self._prior_projection(prepared.task_id)
-        timeout = 120.0 if is_testing() else 300.0
-        subscriber = EventSubscriber(self._redis_client)
-        ready_event = asyncio.Event()
-
-        async def collect_with_subscription() -> list[StreamEvent]:
-            return await subscriber.collect(
-                prepared.task_id, timeout=timeout, ready_event=ready_event
-            )
-
-        collect_task = asyncio.create_task(collect_with_subscription())
-        _ = await ready_event.wait()
-
-        logger.debug("flows.a2a.stream_subscribed", task_id=prepared.task_id)
-        await self.create_task(prepared)
-        projected = await self._projected_task(prepared.task_id)
-        if _this_send_finished_in_process(prior, projected):
-            # In-process enqueue (sync_tools) finishes while collect is blocked
-            # off the event loop: Pub/Sub drops, collect waits until pytest timeout.
-            # Durable projection is the source of truth — only for THIS send.
-            _ = collect_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await collect_task
-            return projected
-
-        events = await collect_task
-        logger.debug("flows.a2a.events_collected", task_id=prepared.task_id, count=len(events))
-        _ = events
-        return await self._projected_task(prepared.task_id)
-
-    @override
     async def on_message_stream(
         self, params: SendMessageRequest, context: ChannelRequestContext = None
     ) -> AsyncGenerator[Message | Task | TaskStatusUpdateEvent | TaskArtifactUpdateEvent, None]:
-        set_current_channel(self)
-
         metadata = _message_metadata(params)
         grant = await self._authorize_message_or_permissions(params, context, metadata)
-
-        prepared = await self._prepare_a2a_params(params, metadata, grant)
-        await self._register_push_from_send_configuration(params, task_id=prepared.task_id)
-
-        if prepared.is_takeover_user_reply:
-            async for event in self._handle_takeover_user_reply(prepared):
-                yield event
+        task, sequence = await self._start_message(params, metadata, grant)
+        yield task
+        if sequence is None:
             return
-        share_grant = await self._share_grant_for_context(prepared.context_id)
+        async with contextlib.aclosing(
+            self._task_updates(task.id, after_sequence=sequence, grant=grant)
+        ) as updates:
+            async for event in updates:
+                yield event
 
-        logger.info("flows.a2a.stream_subscribe", task_id=prepared.task_id)
-        # A2A 1.0: первый кадр SendStreamingMessage — сам Task, дальше только события с
-        # sequence > snapshot. Новый Task: snapshot sequence 0 (SUBMITTED, history с сообщением
-        # пользователя, без артефактов). Возобновляемый Task (resume после interrupt): прежняя
-        # проекция и события только этого хода. Так клиент собирает Task без дублей независимо
-        # от того, успел ли worker опубликовать события до отправки snapshot.
-        prior = await self._prior_projection(prepared.task_id)
-        snapshot_sequence = (
-            0 if prior is None else await self._latest_sequence(prepared.task_id)
-        )
-        subscriber = EventSubscriber(self._redis_client)
-        event_queue: asyncio.Queue[StreamEvent | None] = asyncio.Queue()
-        ready_event = asyncio.Event()
-
-        async def collect_events() -> None:
-            async for event in subscriber.subscribe(
-                prepared.task_id,
-                ready_event=ready_event,
-                after_sequence=snapshot_sequence,
-            ):
-                await event_queue.put(event)
-            await event_queue.put(None)
-
-        collect_task = asyncio.create_task(collect_events())
-        try:
-            logger.info("flows.on_message_stream.waiting.redis.subscription.ready")
-            _ = await ready_event.wait()
-            logger.info("flows.on_message_stream.redis.subscription.ready.creating")
-
-            await self.create_task(prepared)
-            projected = await self._projected_task(prepared.task_id)
-            if prior is not None:
-                # Resume-кадр обязан нести сообщение хода в history, как snapshot нового
-                # task: события стрима history не несут, и без этого клиент никогда не
-                # видит committed-форму сообщения возобновлённого хода.
-                first_frame = Task()
-                first_frame.CopyFrom(prior)
-                if not any(
-                    item.message_id == params.message.message_id for item in first_frame.history
-                ):
-                    first_frame.history.add().CopyFrom(params.message)
-            else:
-                first_frame = await self._submitted_task_snapshot(prepared.task_id, grant=share_grant)
-            yield first_frame
-            if _this_send_finished_in_process(prior, projected):
-                # In-process enqueue (sync_tools) finishes before the live
-                # listener reads Redis: Pub/Sub is not a queue and drops.
-                # Хвост — события ledger после snapshot, второй Task не отдаём.
-                _ = collect_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await collect_task
-                async for event in self._replay_durable_stream_events(
-                    prepared.task_id,
-                    grant=share_grant,
-                    after_sequence=snapshot_sequence,
-                ):
-                    yield event
-                return
-
-            while True:
-                event = await event_queue.get()
-                if event is None:
-                    break
-                yield _stream_event_for_share_viewer(event, share_grant)
-            await collect_task
-        finally:
-            if not collect_task.done():
-                _ = collect_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await collect_task
-
-    @override
     async def on_get_task(
         self, params: GetTaskRequest, context: ChannelRequestContext = None
     ) -> Task | None:
         _ = context
-        company_id, owner_user_id = self._task_access_scope()
-        share_context = (
-            self.context.metadata.get("flow_ui_share_context_id")
-            if self.context is not None
-            else None
-        )
-        if self._share_grant_id() is not None:
-            if not isinstance(share_context, str) or not share_context:
-                raise PermissionError("Flow UI share token has no context scope")
-            grant = await self._authorize_share(
-                context_id=share_context,
-                require_editor=False,
-            )
-            task = await A2ATaskProjection.any_task_for_context(
-                company_id=company_id,
-                flow_id=self.flow_id,
-                context_id=share_context,
-                task_id=params.id,
-            )
-            # GetTask/CancelTask id may be context_id (same contract as
-            # BaseChannel._resolve_session_id_for_a2a_lookup).
-            if task is None and params.id == share_context:
-                shared_tasks = await A2ATaskProjection.tasks_for_context_and_total_by_updated_at_desc(
-                    company_id=company_id,
-                    flow_id=self.flow_id,
-                    context_id=share_context,
-                    task_state=None,
-                    limit=1,
-                    offset=0,
-                )
-                task = task_from_row(shared_tasks.items[0]) if shared_tasks.items else None
-        else:
-            grant = None
-            task = await A2ATaskProjection.any_task_for_owner(
-                company_id=company_id,
-                owner_user_id=owner_user_id,
-                task_id=params.id,
-            )
-            if task is None:
-                task = await A2ATaskProjection.latest_task_for_context_by_updated_at_desc(
-                    company_id=company_id,
-                    owner_user_id=owner_user_id,
-                    flow_id=self.flow_id,
-                    context_id=params.id,
-                )
-            if task is None:
-                task = await self._load_hitl_parked_task(
-                    company_id=company_id,
-                    task_id=params.id,
-                )
-        if task is None:
-            return None
-        if params.history_length and task.history:
-            # protobuf repeated: truncate in place via slice copy
-            kept = list(task.history)[-params.history_length :]
-            del task.history[:]
-            task.history.extend(kept)
-        return task_for_share_viewer(task, grant)
+        limit = _history_limit(params)
+        task = await self._load_projected_task(params.id)
+        return _limit_history(task, limit) if task is not None else None
 
-    @override
     async def on_cancel_task(
         self, params: CancelTaskRequest, context: ChannelRequestContext = None
     ) -> Task | None:
@@ -845,13 +664,17 @@ class A2AChannel(BaseChannel):
                 require_editor=True,
             )
 
-        # Worker CancellationToken keys by task_id; params.id may be context_id.
+        if accessible.status.state == TaskState.TASK_STATE_CANCELED:
+            return accessible
+        if is_terminal_a2a_task_state(accessible.status.state):
+            raise A2AApplicationError(A2AErrorCode.TASK_NOT_CANCELABLE)
+        company_id, _ = self._task_access_scope()
         cancel_task_id = accessible.id
-        _ = await self._redis_client.set(
-            f"cancel:{cancel_task_id}", "1", ttl=CANCEL_KEY_TTL
+        session_id = await A2ATaskProjection.require_session_id(
+            company_id=company_id, task_id=cancel_task_id,
         )
-
-        task = await self._cancel_task_in_state(cancel_task_id)
+        _ = await self._redis_client.set(f"cancel:{cancel_task_id}", "1", ttl=CANCEL_KEY_TTL)
+        await self._cancel_task_in_state(session_id=session_id, task_id=cancel_task_id)
 
         # Propagate cancel к припаркованным remote A2A-детям (RemoteFlowNode,
         # CodeAgentNode): consume pending-строки + best-effort CancelTask на
@@ -865,106 +688,59 @@ class A2AChannel(BaseChannel):
                     child.base_url, child.a2a_task_id
                 )
 
-        if task:
-            company_id, _ = self._task_access_scope()
-            cancel_event = TaskStatusUpdateEvent(
-                task_id=task.id,
-                context_id=task.context_id,
-                status=task.status,
+        cancel_event = TaskStatusUpdateEvent(
+            task_id=accessible.id,
+            context_id=accessible.context_id,
+            status=canceled_status(cancel_task_id),
+        )
+        cancel_event.metadata.CopyFrom(
+            struct_from_mapping(
+                {"platformEventId": f"terminal:{accessible.id}:canceled"}
             )
-            cancel_event.metadata.CopyFrom(
-                struct_from_mapping(
-                    {"platformEventId": f"terminal:{task.id}:canceled"}
-                )
-            )
-            _ = await self._projection_service.publish(
-                company_id=company_id,
-                event=cancel_event,
-            )
-            _ = await enqueue(
-                TASK_SEND_TASK_UPDATE,
-                task.id,
-                task.context_id,
-                "canceled",
-                "Task cancelled",
-                True,
-                background_kind="a2a_task",
-            )
+        )
+        _ = await self._projection_service.publish(
+            company_id=company_id,
+            event=cancel_event,
+        )
+        _ = await enqueue(
+            TASK_SEND_TASK_UPDATE,
+            accessible.id,
+            accessible.context_id,
+            "canceled",
+            "Task cancelled",
+            True,
+            background_kind="a2a_task",
+        )
 
-            return await self._projected_task(task.id)
-        return None
+        return await self._projected_task(accessible.id)
 
-    @override
     async def on_subscribe_to_task(
         self,
         params: SubscribeToTaskRequest,
         context: ChannelRequestContext = None,
     ) -> AsyncGenerator[Message | Task | TaskStatusUpdateEvent | TaskArtifactUpdateEvent, None]:
-        """Snapshot Task (sequence S), then live Redis tail of events with sequence > S.
-
-        Подписка на Redis открывается до чтения snapshot: между snapshot и хвостом нет окна
-        потери, а события с sequence <= S уже учтены в snapshot и не отдаются повторно —
-        клиент собирает Task из snapshot и хвоста без дублей частей артефактов.
-        """
+        """Первый кадр и курсор читаются вместе, хвост начинается строго после него."""
         _ = context
-        set_current_channel(self)
         task = await self.on_get_task(GetTaskRequest(id=params.id))
         if task is None:
-            return
+            raise A2AApplicationError(A2AErrorCode.TASK_NOT_FOUND)
         if not _task_needs_live_subscribe_tail(task):
             yield task
             return
-
         grant = await self._share_grant_for_context(task.context_id)
         company_id, _ = self._task_access_scope()
-        timeout = (
-            120.0 if is_testing() else float(get_flows_settings().default_flow_timeout_seconds)
+        snapshot, sequence = await A2ATaskProjection.require_any_task_with_sequence(
+            company_id=company_id, task_id=task.id,
         )
-        subscriber = EventSubscriber(self._redis_client)
-        event_queue: asyncio.Queue[StreamEvent | None] = asyncio.Queue()
-        ready_event = asyncio.Event()
+        yield task_for_share_viewer(snapshot, grant)
+        if not _task_needs_live_subscribe_tail(snapshot):
+            return
+        async with contextlib.aclosing(self._task_updates(
+            task.id, after_sequence=sequence, grant=grant, honor_client_tools_wait=True,
+        )) as updates:
+            async for event in updates:
+                yield event
 
-        async def collect_events() -> None:
-            async for event in subscriber.subscribe(
-                task.id, timeout=timeout, ready_event=ready_event
-            ):
-                await event_queue.put(event)
-            await event_queue.put(None)
-
-        collect_task = asyncio.create_task(collect_events())
-        try:
-            _ = await ready_event.wait()
-            snapshot, snapshot_sequence = (
-                await A2ATaskProjection.require_any_task_with_sequence(
-                    company_id=company_id,
-                    task_id=task.id,
-                )
-            )
-            yield task_for_share_viewer(snapshot, grant)
-            if not _task_needs_live_subscribe_tail(snapshot):
-                return
-            logger.info(
-                "a2a.subscribe.live_tail",
-                task_id=task.id,
-                task_state=snapshot.status.state if snapshot.HasField("status") else None,
-                live_after_sequence=snapshot_sequence,
-                timeout_seconds=timeout,
-            )
-            while True:
-                event = await event_queue.get()
-                if event is None:
-                    break
-                sequence = event_platform_sequence(event)
-                if sequence is not None and sequence <= snapshot_sequence:
-                    continue
-                yield _stream_event_for_share_viewer(event, grant)
-        finally:
-            if not collect_task.done():
-                _ = collect_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await collect_task
-
-    @override
     async def on_list_tasks(
         self, params: ListTasksRequest, context: ChannelRequestContext = None
     ) -> ListTasksResponse:
@@ -984,9 +760,11 @@ class A2AChannel(BaseChannel):
             if offset < 0:
                 raise ValueError("page_token must be >= 0")
 
-        page_size = params.page_size if params.page_size > 0 else 50
-        if page_size > 200:
-            page_size = 200
+        history_limit = _history_limit(params)
+        status_after = _status_timestamp_after(params)
+        page_size = params.page_size if params.HasField("page_size") else 50
+        if not 1 <= page_size <= 100:
+            raise ValueError("pageSize must be between 1 and 100")
 
         if ctx.active_company is None:
             raise ValueError("ListTasks requires active_company")
@@ -994,31 +772,44 @@ class A2AChannel(BaseChannel):
         share_grant: FlowUIShareGrant | None = None
         if self._share_grant_id() is not None:
             if not isinstance(share_context, str) or not share_context:
-                raise PermissionError("Flow UI share token has no context scope")
+                raise FlowUIShareDenied("Flow UI share token has no context scope")
             if params.context_id and params.context_id != share_context:
-                raise PermissionError("ListTasks context is outside the share grant")
+                raise FlowUIShareDenied("ListTasks context is outside the share grant")
             share_grant = await self._authorize_share(
                 context_id=share_context,
                 require_editor=False,
             )
-            page = await A2ATaskProjection.tasks_for_context_and_total_by_updated_at_desc(
+            page = await A2ATaskProjection.tasks_for_context_and_total_by_created_at_asc(
                 company_id=ctx.active_company.company_id,
                 flow_id=self.flow_id,
                 context_id=share_context,
                 task_state=int(params.status) if params.status else None,
+                status_timestamp_after=status_after,
                 limit=page_size,
                 offset=offset,
             )
         else:
-            page = await A2ATaskProjection.tasks_and_total_by_updated_at_desc(
-                company_id=ctx.active_company.company_id,
-                owner_user_id=user_id,
-                flow_id=self.flow_id,
-                context_id=params.context_id or None,
-                task_state=int(params.status) if params.status else None,
-                limit=page_size,
-                offset=offset,
-            )
+            if params.context_id:
+                page = await A2ATaskProjection.tasks_for_owner_context_and_total_by_created_at_asc(
+                    company_id=ctx.active_company.company_id,
+                    owner_user_id=user_id,
+                    flow_id=self.flow_id,
+                    context_id=params.context_id,
+                    task_state=int(params.status) if params.status else None,
+                    status_timestamp_after=status_after,
+                    limit=page_size,
+                    offset=offset,
+                )
+            else:
+                page = await A2ATaskProjection.tasks_for_owner_and_total_by_updated_at_desc(
+                    company_id=ctx.active_company.company_id,
+                    owner_user_id=user_id,
+                    flow_id=self.flow_id,
+                    task_state=int(params.status) if params.status else None,
+                    status_timestamp_after=status_after,
+                    limit=page_size,
+                    offset=offset,
+                )
             context_id = params.context_id.strip() if params.context_id else ""
             if page.total == 0 and context_id:
                 parked = await self._operator_task_interrupt_state(
@@ -1026,11 +817,12 @@ class A2AChannel(BaseChannel):
                     context_id=context_id,
                 )
                 if parked is not None:
-                    page = await A2ATaskProjection.tasks_for_context_and_total_by_updated_at_desc(
+                    page = await A2ATaskProjection.tasks_for_context_and_total_by_created_at_asc(
                         company_id=ctx.active_company.company_id,
                         flow_id=self.flow_id,
                         context_id=context_id,
                         task_state=int(params.status) if params.status else None,
+                        status_timestamp_after=status_after,
                         limit=page_size,
                         offset=offset,
                     )
@@ -1046,29 +838,23 @@ class A2AChannel(BaseChannel):
         for task in tasks:
             if not params.include_artifacts and task.artifacts:
                 del task.artifacts[:]
-            if params.history_length and task.history:
-                kept = list(task.history)[-params.history_length :]
-                del task.history[:]
-                task.history.extend(kept)
-            response.tasks.append(task_for_share_viewer(task, share_grant))
+            response.tasks.append(_limit_history(task_for_share_viewer(task, share_grant), history_limit))
 
         next_offset = offset + len(tasks)
         if next_offset < total:
             response.next_page_token = str(next_offset)
         return response
 
-    @override
     async def on_create_task_push_notification_config(
         self, params: TaskPushNotificationConfig, context: ChannelRequestContext = None
     ) -> TaskPushNotificationConfig:
         _ = context
         if self._share_grant_id() is not None:
-            raise PermissionError("Shared sessions cannot manage push endpoints")
+            raise FlowUIShareDenied("Shared sessions cannot manage push endpoints")
         config = await set_push_config(params)
         logger.info("flows.a2a.push_config_set", task_id=params.task_id)
         return config
 
-    @override
     async def on_get_task_push_notification_config(
         self,
         params: GetTaskPushNotificationConfigRequest,
@@ -1076,12 +862,11 @@ class A2AChannel(BaseChannel):
     ) -> TaskPushNotificationConfig | None:
         _ = context
         if self._share_grant_id() is not None:
-            raise PermissionError("Shared sessions cannot manage push endpoints")
+            raise FlowUIShareDenied("Shared sessions cannot manage push endpoints")
         config = await get_push_config(params)
         logger.info("flows.a2a.push_config_get", task_id=params.task_id)
         return config
 
-    @override
     async def on_list_task_push_notification_configs(
         self,
         params: ListTaskPushNotificationConfigsRequest,
@@ -1089,12 +874,11 @@ class A2AChannel(BaseChannel):
     ) -> ListTaskPushNotificationConfigsResponse:
         _ = context
         if self._share_grant_id() is not None:
-            raise PermissionError("Shared sessions cannot manage push endpoints")
+            raise FlowUIShareDenied("Shared sessions cannot manage push endpoints")
         result = await list_push_configs(params)
         logger.info("flows.list.push.notification.configs.task", task_id=params.task_id, configs_count=len(result.configs))
         return result
 
-    @override
     async def on_delete_task_push_notification_config(
         self,
         params: DeleteTaskPushNotificationConfigRequest,
@@ -1102,7 +886,7 @@ class A2AChannel(BaseChannel):
     ) -> None:
         _ = context
         if self._share_grant_id() is not None:
-            raise PermissionError("Shared sessions cannot manage push endpoints")
+            raise FlowUIShareDenied("Shared sessions cannot manage push endpoints")
         await delete_push_config(params)
         logger.info(
             "flows.a2a.push_config_deleted",

@@ -114,7 +114,7 @@ export class ProductAgentsPage extends ProductLandingPage {
                 border: 1px solid var(--marketing-shot-border);
                 box-shadow:
                     var(--marketing-shot-shadow),
-                    0 0 6rem rgba(61, 220, 255, 0.14);
+                    0 0 6rem color-mix(in srgb, var(--marketing-cosmic-cyan) 14%, transparent);
             }
 
             .agents-hero-shot img {
@@ -179,7 +179,7 @@ export class ProductAgentsPage extends ProductLandingPage {
                 border: 1px solid var(--marketing-shot-border);
                 box-shadow:
                     var(--marketing-shot-shadow),
-                    0 0 5rem rgba(123, 92, 255, 0.16);
+                    0 0 5rem color-mix(in srgb, var(--marketing-cosmic-violet) 16%, transparent);
                 margin: 0 0 var(--space-10);
             }
 
@@ -292,7 +292,7 @@ export class ProductAgentsPage extends ProductLandingPage {
                 border: 1px solid var(--marketing-shot-border);
                 box-shadow:
                     var(--marketing-shot-shadow),
-                    0 0 4rem rgba(123, 92, 255, 0.18);
+                    0 0 4rem color-mix(in srgb, var(--marketing-cosmic-violet) 18%, transparent);
             }
 
             .agents-film-frame img {
@@ -355,9 +355,9 @@ export class ProductAgentsPage extends ProductLandingPage {
             }
 
             .agents-matrix-cell--studio {
-                background: rgba(61, 220, 255, 0.05);
-                border-left: 1px solid rgba(61, 220, 255, 0.28);
-                border-right: 1px solid rgba(61, 220, 255, 0.28);
+                background: color-mix(in srgb, var(--marketing-cosmic-cyan) 5%, transparent);
+                border-left: 1px solid color-mix(in srgb, var(--marketing-cosmic-cyan) 28%, transparent);
+                border-right: 1px solid color-mix(in srgb, var(--marketing-cosmic-cyan) 28%, transparent);
             }
 
             .agents-matrix-cell--studio-head {
@@ -377,15 +377,15 @@ export class ProductAgentsPage extends ProductLandingPage {
             }
 
             .agents-matrix-pill--yes {
-                background: rgba(61, 220, 255, 0.14);
+                background: color-mix(in srgb, var(--marketing-cosmic-cyan) 14%, transparent);
                 color: var(--marketing-cosmic-cyan);
-                border: 1px solid rgba(61, 220, 255, 0.35);
+                border: 1px solid color-mix(in srgb, var(--marketing-cosmic-cyan) 35%, transparent);
             }
 
             .agents-matrix-pill--partly {
-                background: rgba(123, 92, 255, 0.12);
+                background: color-mix(in srgb, var(--marketing-cosmic-violet) 12%, transparent);
                 color: var(--marketing-cosmic-violet);
-                border: 1px solid rgba(123, 92, 255, 0.32);
+                border: 1px solid color-mix(in srgb, var(--marketing-cosmic-violet) 32%, transparent);
             }
 
             .agents-matrix-pill--no {
@@ -423,7 +423,7 @@ export class ProductAgentsPage extends ProductLandingPage {
             }
 
             .agents-feature-card:hover {
-                border-color: rgba(61, 220, 255, 0.4);
+                border-color: color-mix(in srgb, var(--marketing-cosmic-cyan) 40%, transparent);
                 transform: translateY(-2px);
             }
 
@@ -506,9 +506,6 @@ export class ProductAgentsPage extends ProductLandingPage {
             .marketing-cta {
                 position: relative;
                 /* Кнопка на cyan-вуали — инверсия в тёмную для контраста. */
-                --platform-btn-primary-bg: var(--marketing-cosmic-bg);
-                --platform-btn-primary-bg-hover: color-mix(in srgb, var(--marketing-cosmic-bg) 82%, var(--accent));
-                --platform-btn-primary-text: var(--marketing-cosmic-text);
             }
 
             .marketing-cta::before {

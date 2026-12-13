@@ -3219,7 +3219,7 @@ class ExternalAPINode(BaseNode):
         )
 
         async def invoke() -> NodeRunResult:
-            client = ExternalAPIClient(timeout=api_cfg.timeout)
+            client = ExternalAPIClient()
             result = require_json_object(
                 await client.call(api_cfg, inputs, variables, state),
                 "external_api.response",

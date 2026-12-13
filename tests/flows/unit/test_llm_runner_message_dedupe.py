@@ -10,21 +10,21 @@ from apps.flows.src.runtime.runners.llm_runner import (
 )
 
 
-def test_user_message_already_in_task_matches_same_task_and_text() -> None:
+def test_user_message_already_in_task_matches_task_and_message_id() -> None:
     task_id = "task-1"
     messages = [
-        build_user_message("а что это ?", "n1", context_id="ctx", task_id=task_id),
+        build_user_message("а что это ?", "n1", context_id="ctx", task_id=task_id, message_id="m-1"),
         build_assistant_message("Mock LLM ответ", "n1", context_id="ctx", task_id=task_id),
     ]
-    assert _user_message_already_in_task(messages, "а что это ?", task_id) is True
-    assert _user_message_already_in_task(messages, "другое", task_id) is False
-    assert _user_message_already_in_task(messages, "а что это ?", "other-task") is False
+    assert _user_message_already_in_task(messages, task_id, "m-1") is True
+    assert _user_message_already_in_task(messages, task_id, "m-2") is False
+    assert _user_message_already_in_task(messages, "other-task", "m-1") is False
 
 
 def test_assistant_message_already_in_task_matches_last_agent_for_task() -> None:
     task_id = "task-1"
     messages = [
-        build_user_message("hi", "n1", context_id="ctx", task_id=task_id),
+        build_user_message("hi", "n1", context_id="ctx", task_id=task_id, message_id="m-1"),
         build_assistant_message("Mock LLM ответ", "n1", context_id="ctx", task_id=task_id),
     ]
     assert _assistant_message_already_in_task(messages, "Mock LLM ответ", task_id) is True

@@ -8,6 +8,7 @@ import pytest
 from taskiq import TaskiqMessage, TaskiqResult
 
 from apps.flows.src.models.flow_config import FlowConfig
+from apps.flows.src.models.flow_dispatch import FlowDispatch, FlowRun
 from apps.flows.src.observability.flow_timing import (
     maybe_record_flow_terminal,
     record_flow_task_enqueued,
@@ -120,7 +121,7 @@ async def test_flow_terminal_via_process_flow_task_in_worker_context(
     ctx = system_member_context.model_copy(update={"session_id": state.session_id})
     set_context(ctx)
 
-    _ = await process_flow_task(
+    dispatch = await FlowDispatch.stage(FlowRun(
         flow_id=flow_id,
         session_id=state.session_id,
         user_id=state.user_id,
@@ -128,7 +129,10 @@ async def test_flow_terminal_via_process_flow_task_in_worker_context(
         task_id=task_id,
         context_id=state.context_id,
         context_data=ctx.to_dict(),
-        di=di,
+        background_kind="flow_task",
+    ))
+    _ = await process_flow_task(
+        session_id=dispatch.session_id, dispatch_id=dispatch.dispatch_id, di=di,
     )
     await maybe_record_flow_terminal(
         di.redis_client,

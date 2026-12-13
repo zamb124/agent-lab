@@ -129,7 +129,7 @@ export class SyncNamespaceModal extends PlatformFormModal {
     }
 
     override renderHeader() {
-        return html`<h3>${this.t('namespace_settings.title')}</h3>`;
+        return this.t('namespace_settings.title');
     }
 
     override renderBody() {
@@ -150,7 +150,7 @@ export class SyncNamespaceModal extends PlatformFormModal {
                     <div class="label">${this.t('namespace_settings.transcribe_voice_messages_label')}</div>
                     <div class="desc">${this.t('namespace_settings.transcribe_voice_messages_desc')}</div>
                 </div>
-                <platform-switch
+                <platform-switch aria-label=${this.t('namespace_settings.transcribe_voice_messages_label')}
                     ?checked=${this._transcribe}
                     @change=${this._onTranscribeToggle}
                 ></platform-switch>
@@ -160,7 +160,7 @@ export class SyncNamespaceModal extends PlatformFormModal {
                     <div class="label">${this.t('namespace_settings.speech_to_chat_label')}</div>
                     <div class="desc">${this.t('namespace_settings.speech_to_chat_desc')}</div>
                 </div>
-                <platform-switch
+                <platform-switch aria-label=${this.t('namespace_settings.speech_to_chat_label')}
                     ?checked=${this._speechToChat}
                     @change=${this._onSpeechToChatToggle}
                 ></platform-switch>

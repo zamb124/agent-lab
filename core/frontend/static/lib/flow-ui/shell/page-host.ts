@@ -1,5 +1,6 @@
 import { LitElement, css, html } from 'lit';
 import '../components/platform-flow-ui.js';
+import { trackEmbedViewport } from './embed-viewport.js';
 
 /**
  * Full-viewport embed host for EmbedConfig.presentation=page.
@@ -37,9 +38,10 @@ export class FlowUIPageHost extends LitElement {
             z-index: 2147483000;
             display: block;
             width: 100vw;
-            height: 100dvh;
+            top: var(--embed-top, 0px);
+            height: var(--embed-height, 100dvh);
             background: var(--flow-ui-page-background, var(--bg-primary));
-            font-family: system-ui;
+            overscroll-behavior: contain;
         }
         platform-flow-ui {
             display: block;
@@ -51,6 +53,7 @@ export class FlowUIPageHost extends LitElement {
 
     constructor() {
         super();
+        trackEmbedViewport(this);
         this.config = {};
     }
 

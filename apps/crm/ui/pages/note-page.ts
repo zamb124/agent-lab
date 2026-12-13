@@ -22,6 +22,7 @@
  *   - `entity-open` { entityId} → toast (страница entity-detail в G/4).
  */
 
+import { centeredPageState } from '../styles/crm-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { CRMNamespacePage } from './crm-namespace-page.js';
 import { CoreEvents } from '@platform/lib/events/index.js';
@@ -102,17 +103,7 @@ export class CRMNotePage extends CRMNamespacePage {
                 overflow: hidden;
             }
 
-            .center {
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                justify-content: center;
-                gap: var(--space-3);
-                height: 100%;
-                color: var(--text-secondary);
-                text-align: center;
-                padding: var(--space-6);
-            }
+            .center { ${centeredPageState} }
             .center .icon { color: var(--text-tertiary); }
             .center h2 {
                 margin: 0;
@@ -163,7 +154,7 @@ export class CRMNotePage extends CRMNamespacePage {
             }
             .note-mobile-header-btn.active {
                 background: var(--accent);
-                color: var(--text-primary);
+                color: var(--text-on-accent);
             }
             @media (max-width: 767px) {
                 .note-mobile-header-wrap {

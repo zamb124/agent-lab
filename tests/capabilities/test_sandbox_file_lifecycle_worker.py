@@ -24,6 +24,7 @@ from core.files.reader.models import DEFAULT_VIRTUAL_PAGE_SIZE
 from core.types import JsonObject, JsonValue, model_json_object, require_json_object
 from core.utils.tokens import get_token_service
 from tests.capabilities.capability_language_helpers import fetch_manifest
+from tests.flows._flow_ui_session import a2a_send, text_message
 
 pytestmark = pytest.mark.timeout(300)
 
@@ -173,17 +174,12 @@ async def test_worker_mixed_graph_file_create_replace_and_company_denial(
             json=flow_payload,
         )
         assert created_flow.status_code == 200, created_flow.text
-        submit = await client.post(
-            "/flows/api/v1/tasks/submit",
-            headers=auth_headers_system,
-            json={
-                "flow_id": flow_id,
-                "session_id": session_id,
-                "content": "run file lifecycle",
-            },
+        task = await a2a_send(
+            client,
+            flow_id=flow_id,
+            message=text_message(context_id=session_id.split(":", 1)[1], text='run file lifecycle'),
+            auth_headers=auth_headers_system,
         )
-        assert submit.status_code == 200, submit.text
-        task = _response_object(submit)
         assert _string_field(_object_field(task, "status"), "state") == "TASK_STATE_COMPLETED"
         state_response = await client.get(
             "/flows/api/v1/tasks/state",
@@ -590,17 +586,12 @@ async def test_worker_typescript_replace_is_company_scoped_and_delete_removes_by
             json=flow_payload,
         )
         assert created_flow.status_code == 200, created_flow.text
-        submit = await client.post(
-            "/flows/api/v1/tasks/submit",
-            headers=auth_headers_system,
-            json={
-                "flow_id": flow_id,
-                "session_id": session_id,
-                "content": "run file scope",
-            },
+        task = await a2a_send(
+            client,
+            flow_id=flow_id,
+            message=text_message(context_id=session_id.split(":", 1)[1], text='run file scope'),
+            auth_headers=auth_headers_system,
         )
-        assert submit.status_code == 200, submit.text
-        task = _response_object(submit)
         assert _string_field(_object_field(task, "status"), "state") == "TASK_STATE_COMPLETED"
         state_response = await client.get(
             "/flows/api/v1/tasks/state",
@@ -689,17 +680,12 @@ async def test_worker_typescript_replace_is_company_scoped_and_delete_removes_by
             json=delete_flow,
         )
         assert created_delete_flow.status_code == 200, created_delete_flow.text
-        deleted = await client.post(
-            "/flows/api/v1/tasks/submit",
-            headers=auth_headers_system,
-            json={
-                "flow_id": delete_flow_id,
-                "session_id": delete_session,
-                "content": "delete file",
-            },
+        deleted_task = await a2a_send(
+            client,
+            flow_id=delete_flow_id,
+            message=text_message(context_id=delete_session.split(":", 1)[1], text='delete file'),
+            auth_headers=auth_headers_system,
         )
-        assert deleted.status_code == 200, deleted.text
-        deleted_task = _response_object(deleted)
         assert _string_field(_object_field(deleted_task, "status"), "state") == "TASK_STATE_COMPLETED"
         gone = await client.get(
             f"/flows/api/v1/files/download/{file_id}",
@@ -812,13 +798,12 @@ async def test_files_list_glob_grep_stay_inside_company(
             json=flow_payload,
         )
         assert created_flow.status_code == 200, created_flow.text
-        submit = await client.post(
-            "/flows/api/v1/tasks/submit",
-            headers=auth_headers_system,
-            json={"flow_id": flow_id, "session_id": session_id, "content": "search files"},
+        task = await a2a_send(
+            client,
+            flow_id=flow_id,
+            message=text_message(context_id=session_id.split(":", 1)[1], text='search files'),
+            auth_headers=auth_headers_system,
         )
-        assert submit.status_code == 200, submit.text
-        task = _response_object(submit)
         assert _string_field(_object_field(task, "status"), "state") == "TASK_STATE_COMPLETED"
         state_response = await client.get(
             "/flows/api/v1/tasks/state",
@@ -1251,13 +1236,12 @@ async def test_files_search_variations_on_every_language(
             json=flow_payload,
         )
         assert created_flow.status_code == 200, created_flow.text
-        submit = await client.post(
-            "/flows/api/v1/tasks/submit",
-            headers=auth_headers_system,
-            json={"flow_id": flow_id, "session_id": session_id, "content": "vary files"},
+        task = await a2a_send(
+            client,
+            flow_id=flow_id,
+            message=text_message(context_id=session_id.split(":", 1)[1], text='vary files'),
+            auth_headers=auth_headers_system,
         )
-        assert submit.status_code == 200, submit.text
-        task = _response_object(submit)
         assert _string_field(_object_field(task, "status"), "state") == "TASK_STATE_COMPLETED"
         state_response = await client.get(
             "/flows/api/v1/tasks/state",
@@ -1529,13 +1513,12 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
             json=flow_payload,
         )
         assert created_flow.status_code == 200, created_flow.text
-        submit = await client.post(
-            "/flows/api/v1/tasks/submit",
-            headers=auth_headers_system,
-            json={"flow_id": flow_id, "session_id": session_id, "content": "walk pages"},
+        task = await a2a_send(
+            client,
+            flow_id=flow_id,
+            message=text_message(context_id=session_id.split(":", 1)[1], text='walk pages'),
+            auth_headers=auth_headers_system,
         )
-        assert submit.status_code == 200, submit.text
-        task = _response_object(submit)
         assert _string_field(_object_field(task, "status"), "state") == "TASK_STATE_COMPLETED", task
         state_response = await client.get(
             "/flows/api/v1/tasks/state",

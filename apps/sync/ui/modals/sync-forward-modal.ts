@@ -123,7 +123,7 @@ export class SyncForwardModal extends PlatformModal {
     }
 
     override renderHeader() {
-        return html`<h3>${this.t('chat_view.forward_modal_title')}</h3>`;
+        return this.t('chat_view.forward_modal_title');
     }
 
     override renderBody() {

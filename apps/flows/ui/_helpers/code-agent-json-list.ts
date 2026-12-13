@@ -11,7 +11,7 @@
  * @param {string} text
  * @returns {JsonStringListParse}
  */
-export function parseJsonStringList(text: any) {
+export function parseJsonStringList(text: string) {
     if (typeof text !== 'string') {
         throw new Error('parseJsonStringList: text string required');
     }

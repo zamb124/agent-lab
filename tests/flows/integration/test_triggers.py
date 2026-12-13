@@ -15,6 +15,7 @@
 import pytest
 
 from apps.flows.src.models import FlowConfig, TriggerConfig, TriggerStatus, TriggerType
+from apps.flows.src.models.flow_dispatch import FlowDispatch, FlowRun
 from apps.flows.src.runtime.execution_context import execution_context_for
 from core.authz.company_sync import sync_company_member_roles
 from tests.flows.conftest import persist_owned_flow
@@ -584,14 +585,14 @@ class TestTriggersAPI:
         await FlowConfig.delete_by_flow_id(flow_id)
 
     @pytest.mark.asyncio
-    async def test_reregister_409_without_handler(self, app, client, di, unique_id):
+    async def test_reregister_cron_creates_active_schedule(self, app, client, di, unique_id):
         flow_id = f"api_test_{unique_id}"
         trigger = TriggerConfig(
             trigger_id="cron_t",
             name="C",
             type=TriggerType.CRON,
             enabled=True,
-            config={"expr": "0 0 * * *"},
+            config={"cron": "0 0 * * *"},
         )
         agent = FlowConfig(
             flow_id=flow_id,
@@ -602,7 +603,12 @@ class TestTriggersAPI:
         )
         await persist_owned_flow(di, agent)
         response = await client.post(f"/flows/api/v1/flows/{flow_id}/triggers/cron_t/reregister")
-        assert response.status_code == 409
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == "active"
+        updated = await FlowConfig.current_for_flow(flow_id)
+        assert updated.triggers["cron_t"].schedule_id
+        deleted = await client.delete(f"/flows/api/v1/flows/{flow_id}/triggers/cron_t")
+        assert deleted.status_code == 200, deleted.text
         await FlowConfig.delete_by_flow_id(flow_id)
 
     @pytest.mark.asyncio
@@ -811,7 +817,7 @@ class TestTelegramTriggerHandler:
         self, app, di, unique_id, mock_llm_with_queue
     ):
         """TelegramTriggerHandler проверяет allowed_users."""
-        from apps.flows.src.triggers import TriggerValidationError
+        from apps.flows.src.triggers.handlers.base import TriggerValidationError
         from apps.flows.src.triggers.handlers.telegram import TelegramTriggerHandler
 
         mock_llm_with_queue(["Response"])
@@ -848,7 +854,7 @@ class TestTelegramTriggerHandler:
     @pytest.mark.asyncio
     async def test_handler_validates_commands(self, app, di, unique_id, mock_llm_with_queue):
         """TelegramTriggerHandler проверяет commands."""
-        from apps.flows.src.triggers import TriggerValidationError
+        from apps.flows.src.triggers.handlers.base import TriggerValidationError
         from apps.flows.src.triggers.handlers.telegram import TelegramTriggerHandler
 
         mock_llm_with_queue(["Response"])
@@ -1466,9 +1472,9 @@ class TestOutputActionExecutor:
     @pytest.mark.asyncio
     async def test_resolve_mapping(self, di):
         """Резолвинг маппинга."""
-        from apps.flows.src.triggers import OutputActionExecutor
+        from apps.flows.src.triggers.output_actions import OutputActionExecutor
 
-        executor = OutputActionExecutor(channel_registry=di.channel_registry, mail_service=di.mail_service)
+        executor = OutputActionExecutor(channel_registry=di.node_constructor.channel_registry, mail_service=di.mail_service)
         state = {
             "response": "Hello world",
             "triggers": {"t1": {"payload": {}, "context": {"chat_id": 12345}}},
@@ -1501,7 +1507,7 @@ class TestChannelNode:
                 "action": "send_message",
                 "channel_config": {"bot_token": "test_token"},
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, channel_registry=di.channel_registry, mail_service=di.mail_service,
+            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, channel_registry=di.node_constructor.channel_registry, mail_service=di.mail_service,
         )
         assert node.channel == ChannelType.TELEGRAM
         assert node.action == "send_message"
@@ -1564,7 +1570,7 @@ class TestAgentWithChannelNode:
             ],
         )
         assert "send_reply" in agent.nodes
-        assert agent.nodes["send_reply"]["type"] == "channel"
+        assert agent.nodes["send_reply"]["node_type"] == "channel"
 
     @pytest.mark.asyncio
     async def test_create_channel_node_from_config(self, di):
@@ -2174,7 +2180,7 @@ class TestProcessTaskTriggerOutput:
             update={"session_id": session_id, "flow_id": flow_id, "channel": "telegram"}
         )
         set_context(ctx)
-        result = await process_flow_task(
+        dispatch = await FlowDispatch.stage(FlowRun(
             flow_id=flow_id,
             session_id=session_id,
             user_id="tg:1",
@@ -2186,7 +2192,10 @@ class TestProcessTaskTriggerOutput:
             metadata=metadata,
             is_resume=False,
             context_data=ctx.to_dict(),
-            di=di,
+            background_kind="flow_task",
+        ))
+        result = await process_flow_task(
+            session_id=dispatch.session_id, dispatch_id=dispatch.dispatch_id, di=di,
         )
         assert result.get("task_state") == "completed"
         tg_req = server.get_requests("telegram_send_message")
@@ -2244,9 +2253,10 @@ class TestProcessTaskTriggerOutput:
             update={"session_id": session_id, "flow_id": flow_id, "channel": "telegram"}
         )
         set_context(ctx)
-        await process_flow_task(
+        dispatch = await FlowDispatch.stage(FlowRun(
             flow_id=flow_id,
             session_id=session_id,
+            task_id=f"task-{session_id}",
             user_id="u1",
             content="a",
             branch_id="default",
@@ -2254,7 +2264,10 @@ class TestProcessTaskTriggerOutput:
             context_id=context_id,
             metadata=metadata,
             context_data=ctx.to_dict(),
-            di=di,
+            background_kind="flow_task",
+        ))
+        await process_flow_task(
+            session_id=dispatch.session_id, dispatch_id=dispatch.dispatch_id, di=di,
         )
         assert len(server.get_requests("telegram_send_message")) == 0
         set_context(mock_context)

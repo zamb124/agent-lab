@@ -8,7 +8,7 @@
  * ``platform-ui-origin``/``assistant-title``/``model-picker``; свойства ``initialDocument``, ``interactionPolicy``,
  * ``getRequestHeaders``, ``getExtraMetadataVariables``, ``getBreakpoints``, ``clientToolsHandler``; методы ``startNewContext``, ``cancelActiveTask``,
  * ``navigate``, ``applyA2AFrame``, ``createShare``, ``revokeShare``, ``stopVoice``, ``toggleVoiceSession``;
- * события ``flow-ui-ready``/``flow-ui-error``/``flow-ui-a2a-frame``/``flow-ui-submit-start``/``flow-ui-submit-end``/
+ * события ``flow-ui-opening``/``flow-ui-ready``/``flow-ui-error``/``flow-ui-a2a-frame``/``flow-ui-submit-start``/``flow-ui-submit-end``/
  * ``flow-ui-state-changed``/``flow-ui-navigation``/``flow-ui-file-progress``/``flow-ui-share-created``/
  * ``flow-ui-share-revoked``/``flow-ui-identity-changed``/``flow-ui-drawer-*``/``flow-ui-stop-voice``/
  * ``flow-ui-open-observability``/``browser-preview-open``.
@@ -60,6 +60,7 @@ import './flow-ui-conversation.js';
 import './flow-ui-error-boundary.js';
 import './flow-ui-turn-toasts.js';
 import './flow-ui-files-panel.js';
+import { renderWaitingBanner } from './flow-ui-waiting-banner.js';
 import './flow-ui-task-controls.js';
 import './flow-ui-share-menu.js';
 import './flow-ui-drawer-controls.js';
@@ -269,8 +270,12 @@ export class PlatformFlowUI extends LitElement {
 
     async _restart() {
         const generation = ++this._generation;
+        this._unsubscribeStore();
         this._dispose();
         if (generation !== this._generation || !this.isConnected) return;
+        // Поздние кадры и завершение загрузок предыдущего диалога остаются в его store.
+        this.store = new FlowUIStore();
+        this._unsubscribeStore = this.store.subscribe(() => this._onStoreChange());
         await this._start();
     }
 
@@ -328,6 +333,7 @@ export class PlatformFlowUI extends LitElement {
             client.on('error', (error) => this._emit('flow-ui-error', { error: error instanceof Error ? error : new Error(String(error)) }));
             this.client = client;
             this._status = 'loading';
+            this._emit('flow-ui-opening');
             if (hitl) {
                 this._hitl = new FlowUIHitlTransport({
                     workItemId: this.workItemId,
@@ -341,6 +347,7 @@ export class PlatformFlowUI extends LitElement {
             } else {
                 const trimmedContextId = this.contextId.trim();
                 await client.open({ contextId: trimmedContextId.length === 0 ? null : trimmedContextId, document: this.initialDocument });
+                if (client.disposed) return;
                 if (this.modelPicker) await this._loadModelOptions(client);
             }
             if (generation !== this._generation || this.client !== client) return;
@@ -367,6 +374,7 @@ export class PlatformFlowUI extends LitElement {
 
     private async _loadModelOptions(client: FlowUIClient) {
         const options = await client.listChatModels();
+        if (client.disposed) return;
         this._modelOptions = options;
         this._llmSelection = resolveLlmCatalogSelection(this.flowId, options);
     }
@@ -473,19 +481,29 @@ export class PlatformFlowUI extends LitElement {
             await this._hitl.send({ text, files });
             return;
         }
+        if (files.length === 0) {
+            await this._submit({ text });
+            return;
+        }
+        const client = this.client;
+        const contextId = this.contextId;
         const refs = await this._uploadFiles(files, '');
+        if (client !== this.client || contextId !== this.contextId) return;
         await this._submit({ text, files: fileSources(refs) });
     }
 
     private async _submit(message: FlowUiSendInput) {
         const client = this.client;
         if (!client) throw new Error('platform-flow-ui: client is not ready');
-        this._emit('flow-ui-submit-start', { contextId: client.contextId });
+        const contextId = client.contextId;
+        this._emit('flow-ui-submit-start', { contextId });
         let task = null;
         try {
             task = await client.send(message);
         } finally {
-            this._emit('flow-ui-submit-end', { contextId: client.contextId, taskId: task ? task.id : null });
+            if (this.client === client && client.contextId === contextId) {
+                this._emit('flow-ui-submit-end', { contextId, taskId: task ? task.id : null });
+            }
         }
     }
 
@@ -522,10 +540,10 @@ export class PlatformFlowUI extends LitElement {
         this._emit('flow-ui-navigation', { pageId });
     }
 
-    async startNewContext() {
+    async startNewContext(reservedId?: string) {
         if (!this.client) throw new Error('platform-flow-ui: client is not ready');
         stopStreamTtsPlayback();
-        const contextId = this.client.resetContext();
+        const contextId = this.client.resetContext(reservedId);
         this.contextId = contextId === null ? '' : contextId;
         this._emit('flow-ui-ready', { contextId });
         return contextId;
@@ -574,6 +592,16 @@ export class PlatformFlowUI extends LitElement {
         openFlowUIBrowserPreview(this, options);
     }
 
+    get sessionNavigation(): boolean {
+        return this.profile === 'spa' && this.display === 'page' && !this.embedId && !this.initialDocument;
+    }
+
+    get conversationPage(): boolean {
+        if (!this.store.document) return false;
+        const page = this.store.page(this.store.pageId);
+        return page !== null && pageFillsViewport(page);
+    }
+
     _chromeMode() {
         if (this.editing || this.initialDocument !== null || this.profile === 'editor_test' || this.profile === 'operator_handoff') return 'none';
         const document = this.store.document;
@@ -595,14 +623,7 @@ export class PlatformFlowUI extends LitElement {
         });
     }
 
-    /**
-     * Каноническая ссылка банка памяти в NetWorkle — только internal-профиль, у гостя embed CRM нет.
-     * CRM graph не имеет deep-link выбора namespace: query ``ns`` раньше молча игнорировался.
-     * Поэтому контракт здесь — существующий route конкретного пространства ``/crm/namespaces/:name``.
-     * Внутри платформенного SPA это root-relative URL; вне платформенного origin (desktop)
-     * хост обязан передать канонический ``platform-ui-origin``, и ссылка становится absolute URL
-     * платформы. Литерала адреса или угадывания origin здесь нет.
-     */
+    /** Ссылка на пространство CRM доступна внутри платформы. Desktop передаёт platform-ui-origin. */
     private _memoryNetworkleHref(): ((namespace: string) => string) | null {
         if (this.profile !== 'spa') return null;
         const origin = this.platformUiOrigin.trim().replace(/\/+$/, '');
@@ -621,7 +642,7 @@ export class PlatformFlowUI extends LitElement {
             ${memoryBanks.length > 0 ? html`<flow-ui-memory-brains .banks=${memoryBanks} .events=${memoryEvents} .active=${this.store.taskRunning === true} locale=${locale} .networkleHref=${this._memoryNetworkleHref()}></flow-ui-memory-brains>` : nothing}
             ${files.length > 0 ? html`<flow-ui-files-panel .files=${files} locale=${locale}></flow-ui-files-panel>` : nothing}
             ${this.effectiveReadonly && chromeMode === 'full' ? html`<span class="readonly-pill">${flowUIText(locale, 'read_only')}</span>` : nothing}
-            <flow-ui-task-controls .active=${this.store.taskCancellable} .canCancel=${this.capabilities.cancel === true && !this.effectiveReadonly} locale=${locale} @task-cancel=${() => this.cancelActiveTask()}></flow-ui-task-controls>
+            <flow-ui-task-controls .active=${this.store.taskCancellable} .waiting=${!this.store.taskRunning} .canCancel=${this.capabilities.cancel === true && !this.effectiveReadonly} locale=${locale} @task-cancel=${() => this.cancelActiveTask()}></flow-ui-task-controls>
             ${this.display === 'drawer' ? this._drawerControls(locale, share, true) : share}
         </div>`;
     }
@@ -632,23 +653,7 @@ export class PlatformFlowUI extends LitElement {
             @drawer-expand-toggle=${() => this._emit('flow-ui-drawer-expand-toggle', { expanded: !this.drawerExpanded })} @drawer-close=${() => this._emit('flow-ui-drawer-close')}>${content}</flow-ui-drawer-controls>`;
     }
 
-    private _waitingBanner(locale: string) {
-        const clientTools = this.clientToolsWaiting;
-        if (clientTools) {
-            const toolNames = [...new Set(clientTools.calls.map((call) => call.name.replace(/^local_/, '')))].join(', ');
-            return html`<div class="input-required-banner client-tools-waiting" role="status">
-                <svg class="client-tools-waiting-icon" viewBox="0 -960 960 960" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M120-200q-33 0-56.5-23.5T40-280v-440q0-33 23.5-56.5T120-800h720q33 0 56.5 23.5T920-720v440q0 33-23.5 56.5T840-200H600l40 80h40q17 0 28.5 11.5T720-80q0 17-11.5 28.5T680-40H280q-17 0-28.5-11.5T240-80q0-17 11.5-28.5T280-120h40l40-80H120Zm0-80h720v-440H120v440Zm0 0v-440 440Z"/></svg>
-                <span>${flowUIText(locale, 'client_tools_waiting')} — ${toolNames}</span>
-            </div>`;
-        }
-        const handoff = this.userHandoff;
-        if (!handoff) return nothing;
-        return html`<div class="input-required-banner" role="status">
-            ${handoff.workItemId ? html`<platform-work-item-badge work-item-id=${String(handoff.workItemId)} size="sm"></platform-work-item-badge>` : nothing}
-            <span>${flowUIText(locale, handoff.mode === 'takeover' ? 'hitl_banner_takeover' : 'hitl_banner_single_reply')}</span>
-        </div>`;
-    }
-
+    /** Отсчёт до дедлайна волны из metadata парковки; тикает раз в секунду, пока баннер awaiting. */
     /** Композер оператора, когда у интерфейса нет блока conversation. */
     private _hostComposer(locale: string, page: FlowUiPage | null) {
         if (this.profile !== 'operator_handoff' || this.effectiveReadonly || (page !== null && pageFillsViewport(page))) return nothing;
@@ -665,13 +670,13 @@ export class PlatformFlowUI extends LitElement {
         if (this._status === 'unavailable') {
             return nothing;
         }
-        if (this._status === 'error') {
-            const boundary = html`<flow-ui-error-boundary .error=${this._error} locale=${locale}></flow-ui-error-boundary>`;
-            if (this.display !== 'drawer') return boundary;
-            return html`<div class="shell" data-chrome="minimal"><header class="topbar"><div class="top-actions">${this._drawerControls(locale, nothing, false)}</div></header><main class="viewport">${boundary}</main></div>`;
-        }
         if (this._status !== 'ready' || !this.store.document) {
-            return html`<div class="skeleton" aria-busy="true" aria-label=${flowUIText(locale, 'loading_interface')}><div class="shimmer"></div><div class="shimmer"></div><div class="shimmer"></div></div>`;
+            const content = this._status === 'error'
+                ? html`<flow-ui-error-boundary .error=${this._error} locale=${locale}></flow-ui-error-boundary>`
+                : html`<div class="skeleton" aria-busy="true" aria-label=${flowUIText(locale, 'loading_interface')}><div class="shimmer"></div><div class="shimmer"></div><div class="shimmer"></div></div>`;
+            if (this.display !== 'drawer') return content;
+            this.setAttribute('data-chrome', 'minimal');
+            return html`<div class="shell"><header class="topbar"><div class="top-actions">${this._drawerControls(locale, nothing, false)}</div></header><main class="viewport">${content}</main></div>`;
         }
         const page = this.store.page(this.store.pageId);
         if (page === null) {
@@ -700,7 +705,7 @@ export class PlatformFlowUI extends LitElement {
                 ${topActions}
             </header>` : nothing}
             <main class="viewport">
-                ${this._waitingBanner(locale)}
+                ${renderWaitingBanner(locale, this.clientToolsWaiting, this.userHandoff)}
                 <flow-ui-page .host=${this} .page=${page} .selectedBlockId=${this.editing ? this.selectedBlockId : ''} ?editing=${this.editing} ?fluid=${fitDocument} ?show-title=${chromeMode !== 'full' && !pageFillsViewport(page)}></flow-ui-page>
                 ${this._hostComposer(locale, page)}
             </main>

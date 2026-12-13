@@ -23,7 +23,7 @@ describe('flows-canvas-context-menu', () => {
         const items = qsa(shadow(el), '.item');
         expect(items.length).to.be.greaterThan(2);
         const labels = Array.from(items).map((i) => i.textContent.trim()).join(' ');
-        expect(labels).to.satisfy((s: any) => s.length > 0);
+        expect(labels).to.satisfy((s: string[]) => s.length > 0);
     });
 
     it('background target рендерит add_sticky / fit_view / select_all', async () => {

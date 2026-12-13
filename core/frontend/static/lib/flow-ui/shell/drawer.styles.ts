@@ -6,7 +6,6 @@ export const flowUIDrawerStyles = css`
         :host {
             position: fixed;
             z-index: 2147483000;
-            font-family: system-ui;
         }
         :host([data-drawer-gestures='on']) {
             inset: 0;
@@ -149,7 +148,8 @@ export const flowUIDrawerStyles = css`
             left: 0;
             bottom: 0;
             width: 100vw;
-            height: 100dvh;
+            top: var(--embed-top, 0px);
+            height: var(--embed-height, 100dvh);
             max-width: none;
             max-height: none;
             border-radius: 0;
@@ -199,26 +199,18 @@ export const flowUIDrawerStyles = css`
         :host(:not([data-drawer-gestures='on'])) .resize-handle {
             display: none;
         }
-        @media (max-width: 520px) {
+        @media (max-width: 520px), (pointer: coarse) and (max-height: 520px) {
             :host { inset: auto 10px calc(10px + var(--drawer-bottom-inset, 0px)) 10px; pointer-events: none; }
+            :host([open]) .launcher, .resize-handle { display: none; }
             .panel {
                 position: fixed;
-                inset: 0;
+                inset: var(--embed-top, 0px) 0 auto;
                 width: 100vw;
-                height: 100dvh;
-                left: 0;
-                top: 0;
-                right: 0;
-                bottom: 0;
-                pointer-events: auto;
+                height: var(--embed-height, 100dvh);
+                border-radius: 0;
+                overscroll-behavior: contain;
             }
-            .launcher {
-                position: relative;
-                margin-left: auto;
-                display: grid;
-                pointer-events: auto;
-            }
-            .resize-handle { display: none; }
+            platform-flow-ui { border: none; border-radius: 0; }
         }
         @media (prefers-reduced-motion: reduce) {
             .panel { transition: none; }

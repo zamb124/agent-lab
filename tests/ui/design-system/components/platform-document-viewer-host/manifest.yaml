@@ -8,10 +8,12 @@ variants:
   - id: default
     props:
       openConfig:
-              handler: "text"
-              text:
-                text: "ДОГОВОР ПОСТАВКИ № 1042\n\n1. Предмет договора\nПоставщик обязуется передать, а Покупатель — принять и оплатить товар в ассортименте согласно Спецификации.\n\n2. Срок поставки\nПоставка осуществляется в течение 10 рабочих дней с момента подписания."
-              capabilities: {}
+        handler: text
+        original_name: "Договор поставки.txt"
+        text:
+          stream_url: "data:text/plain;charset=utf-8,Договор поставки № 1042%0A%0A1. Предмет договора%0AПоставщик обязуется передать товар по спецификации.%0A%0A2. Срок поставки%0AВ течение 10 рабочих дней с момента подписания."
+          content_type: "text/plain"
+        capabilities: {}
     scenarios: [render]
 playwright:
   min_steps: 2

@@ -22,7 +22,7 @@ class PermissionDeniedA2AError(BaseModel):
     Ошибка отсутствия прав доступа для A2A протокола.
 
     Используется для отказа в доступе к flow, branch или tool.
-    Код -32008 - кастомный код для permission denied.
+    Код -32050 - кастомный код для permission denied.
     """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
@@ -31,7 +31,7 @@ class PermissionDeniedA2AError(BaseModel):
         serialize_by_alias=True,
     )
 
-    code: Literal[-32008] = Field(default=-32008, description="Код ошибки")
+    code: Literal[-32050] = Field(default=-32050, description="Код ошибки")
     message: str = Field(default="Permission denied", description="Сообщение об ошибке")
     data: JsonObject | None = Field(
         default=None,

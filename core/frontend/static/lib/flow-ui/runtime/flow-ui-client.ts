@@ -5,6 +5,7 @@
  * Подписки: ``on('frame' | 'task' | 'ui' | 'state' | 'error', handler)`` → unsubscribe.
  */
 
+import { SessionCatalog } from './session-page.js';
 import { isPlainRecord } from '../../events/payload.js';
 import {
     buildClientToolResultsMessage,
@@ -33,6 +34,7 @@ import { STATE_ARTIFACT_ID } from '../../a2a/constants.js';
 import type { A2aFileSource, A2aUiActionInput } from '../../a2a/a2a-codec.js';
 import type { A2aAccumulatedTask } from '../../a2a/a2a-task-accumulator.js';
 import type { ApplyFrameResult, FlowUiDocument, FlowUiRecord } from './flow-ui-store.js';
+import { frameArtifactId, frameRecord, requireFrame, statusState } from './frame-readers.js';
 import { FlowUIStore } from './flow-ui-store.js';
 import { taskInterrupt } from './operator-handoff-from-task.js';
 
@@ -45,6 +47,15 @@ export interface ClientToolsInterruptWire {
     kind: 'client_tools';
     question: string;
     calls: ClientToolCallSpec[];
+    /**
+     * Фаза волны из ``metadata.platform_client_tools`` (I7): awaiting_device — живая
+     * проекция ждёт устройство; executing — устройство исполняет; closing — дедлайн
+     * закрывает волну синтетикой. События фаз durable, tail видит смену без reload.
+     */
+    phase: 'awaiting_device' | 'executing' | 'closing';
+    device: string | null;
+    /** ISO-дедлайн ожидания устройства из metadata парковки (UX-отсчёт, enforcement на сервере). */
+    deadlineAt: string | null;
 }
 
 /** Исполнитель клиентских инструментов внутри сессии (окно Linnex Agent, вкладка редактора flow). */
@@ -58,7 +69,7 @@ export interface ClientToolsHandler {
     deviceName: string | null;
     /** Имена client tools, которые клиент исполняет сам; уходят в `metadata.client_tools` хода. */
     clientToolNames?: readonly string[];
-    execute(interrupt: ClientToolsInterruptWire): Promise<ClientToolResultItem[]>;
+    execute(interrupt: ClientToolsInterruptWire, projectId: string | null): Promise<ClientToolResultItem[]>;
 }
 
 /** Модель каталога компании для пикера композера. */
@@ -109,37 +120,6 @@ export interface FlowUiSendInput {
     taskId?: string | null;
 }
 
-function frameRecord(value: unknown, label: string): FlowUiRecord | undefined {
-    if (value === undefined || value === null) return undefined;
-    if (!isPlainRecord(value)) {
-        throw new Error(`flow-ui: ${label} must be an object`);
-    }
-    return value;
-}
-
-function requireFrame(frame: unknown): FlowUiRecord {
-    if (!isPlainRecord(frame)) {
-        throw new Error('flow-ui: A2A frame must be an object');
-    }
-    return frame;
-}
-
-function statusState(status: unknown): unknown {
-    if (status === undefined || status === null) return undefined;
-    if (!isPlainRecord(status)) {
-        throw new Error('flow-ui: task status must be an object');
-    }
-    return status.state;
-}
-
-/** ``artifact.artifactId`` кадра artifactUpdate для сравнения со STATE_ARTIFACT_ID. */
-function frameArtifactId(frame: FlowUiRecord): unknown {
-    const result = frameRecord(frame.result, 'frame.result');
-    const update = result === undefined ? undefined : frameRecord(result.artifactUpdate, 'artifactUpdate');
-    const artifact = update === undefined ? undefined : frameRecord(update.artifact, 'artifact');
-    return artifact === undefined ? undefined : artifact.artifactId;
-}
-
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
     return new Promise((resolve, reject) => {
         if (signal.aborted) {
@@ -158,19 +138,6 @@ export class FlowUIClient {
     private readonly _clientTools: ClientToolsHandler | null;
     private readonly _getLlmSelection: () => LLMSelection | null;
     private readonly _maxClientToolRounds: number;
-    /**
-     * @param {{
-     *   baseUrl: string,
-     *   flowId?: string,
-     *   embedId?: string,
-     *   branchId?: string,
-     *   credentials?: RequestCredentials,
-     *   getHeaders?: () => Promise<Record<string, string>> | Record<string, string>,
-     *   getVariables?: () => Record<string, unknown> | null,
-     *   getBreakpoints?: () => Record<string, boolean> | null,
-     *   store?: FlowUIStore,
-     * }} options
-     */
     target: { baseUrl: string; flowId: string; embedId: string; branchId: string };
     endpoint: string;
     credentials: RequestCredentials;
@@ -246,7 +213,6 @@ export class FlowUIClient {
      * Interface с сервера (viewer, capabilities, look, документ); ``document`` — локальный
      * документ редактора поверх серверного. Существующий ``contextId`` — replay Tasks;
      * без него клиент создаёт новый: A2A принимает contextId от клиента.
-     * @param {{ contextId?: string | null, document?: object | null }} [options]
      */
     async open({ contextId = null, document = null }: { contextId?: string | null; document?: FlowUiDocument | null } = {}): Promise<FlowUIStore> {
         const hydrateExisting = typeof contextId === 'string' && contextId !== '';
@@ -262,15 +228,24 @@ export class FlowUIClient {
             throw error;
         }
         this.store.setInterface(await response.json());
+        if (this.disposed) return this.store;
         if (document !== null) this.store.setDocument(document);
         if (hydrateExisting) await this.hydrate();
         return this.store;
     }
 
-    /** ListTasks по контексту; незавершённый последний Task продолжает стримить через SubscribeToTask. */
+    /**
+     * ListTasks по контексту; незавершённый последний Task продолжает стримить через SubscribeToTask.
+     *
+     * Контракт I1: сервер возвращает Tasks контекста в порядке создания
+     * (created_at ASC, task_id ASC) — лента собирается в порядке ответа,
+     * `orderedTasks().at(-1)` после hydrate — последний хронологический ход.
+     * Клиент не пересортировывает: дубль task_id между страницами — ошибка протокола.
+     */
     async hydrate() {
         const contextId = this.store.contextId;
         if (contextId === null) throw new Error('flow-ui: hydrate requires contextId');
+        const seenTaskIds = new Set<string>();
         let pageToken = '';
         do {
             const frame = await sendA2ARequest({
@@ -279,6 +254,7 @@ export class FlowUIClient {
                 headers: await this._headers(),
                 credentials: this.credentials,
             });
+            if (this.disposed || contextId !== this.contextId) return;
             const result = frameRecord(frame.result, 'ListTasks result');
             if (result === undefined || !Array.isArray(result.tasks)) {
                 throw new Error('flow-ui: ListTasks result.tasks must be an array');
@@ -287,6 +263,11 @@ export class FlowUIClient {
                 if (!isPlainRecord(task)) {
                     throw new Error('flow-ui: ListTasks task must be an object');
                 }
+                const taskId = typeof task.id === 'string' ? task.id : '';
+                if (taskId === '' || seenTaskIds.has(taskId)) {
+                    throw new Error('flow-ui: ListTasks returned duplicate task');
+                }
+                seenTaskIds.add(taskId);
                 this.applyFrame({ result: { task } });
             }
             const nextPageToken = result.nextPageToken;
@@ -333,13 +314,11 @@ export class FlowUIClient {
         return applied;
     }
 
-    /**
-     * Ход пользователя: текст с файлами либо действие блока.
-     * @param {{ text?: string, files?: object[], action?: object | null, taskId?: string | null }} input
-     */
+    /** Ход пользователя — текст с файлами либо действие блока. */
     async send({ text = '', files = [], action = null, taskId = null }: FlowUiSendInput = {}): Promise<A2aAccumulatedTask | null> {
         if (this._streamAbort !== null) throw new Error('flow-ui: a turn is already streaming');
-        const message = buildUserMessage({ contextId: this.store.contextId, taskId, text, files, action });
+        const contextId = this.contextId;
+        const message = buildUserMessage({ contextId, taskId, text, files, action });
         const body = buildSendMessageBody(message, this._turnOptions());
         const abort = new AbortController();
         this._streamAbort = abort;
@@ -363,6 +342,7 @@ export class FlowUIClient {
                 },
             );
         } catch (error) {
+            if (this.contextId !== contextId) return null;
             this.store.setPending(null);
             if (!flowUIIsAbortError(error)) {
                 this.store.setError(error);
@@ -375,6 +355,7 @@ export class FlowUIClient {
                 this.store.setStreaming(false);
             }
         }
+        if (this.disposed || this.contextId !== contextId) return null;
         let task = this.store.task(this.store.activeTaskId);
         if (task && this._clientTools !== null && this._clientToolsInterruptOf(task) !== null) {
             task = await this._drainClientToolRounds(task, this._clientTools);
@@ -394,6 +375,10 @@ export class FlowUIClient {
             deviceName: this._clientTools === null ? null : this._clientTools.deviceName,
             clientTools: this._clientTools?.clientToolNames ?? null,
         };
+    }
+
+    get sessions() {
+        return new SessionCatalog(this.target, this.credentials, () => this._headers(), this.contextId);
     }
 
     /** Модели чата, доступные компании: провайдеры каталога и модели каждого провайдера. */
@@ -514,10 +499,16 @@ export class FlowUIClient {
                 node_id: spec.node_id,
             };
         });
+        const waveMeta = metadata === undefined ? undefined : frameRecord(metadata.platform_client_tools, 'platform_client_tools');
+        const phaseRaw = waveMeta?.phase;
+        const phase = phaseRaw === 'executing' || phaseRaw === 'closing' ? phaseRaw : 'awaiting_device';
         return {
             kind: 'client_tools',
             question: typeof body.question === 'string' ? body.question : '',
             calls,
+            phase,
+            device: typeof waveMeta?.device === 'string' && waveMeta.device !== '' ? waveMeta.device : null,
+            deadlineAt: typeof waveMeta?.deadline_at === 'string' && waveMeta.deadline_at !== '' ? waveMeta.deadline_at : null,
         };
     }
 
@@ -539,7 +530,7 @@ export class FlowUIClient {
      * client-tools. Взаимное исключение с pump'ом устройства (routing.rs) — атомарный
      * claim на сервере: кто первый взял, тот исполняет, второй видит отказ и отступает.
      */
-    private async _clientToolsClaimRequest(path: 'claim' | 'refresh' | 'release', taskId: string, deviceName: string): Promise<boolean> {
+    private async _clientToolsClaimRequest(path: 'claim' | 'refresh' | 'release', taskId: string, deviceName: string) {
         const base = this.target.baseUrl.replace(/\/+$/, '');
         const response = await fetch(`${base}/api/v1/client-tools/${path}`, {
             method: 'POST',
@@ -550,7 +541,8 @@ export class FlowUIClient {
         if (!response.ok) return false;
         const body: unknown = await response.json();
         if (!isPlainRecord(body)) return false;
-        if (path === 'claim') return body.granted === true;
+        if (path === 'claim') return body.granted === true && (body.project_id == null || typeof body.project_id === 'string')
+            ? { projectId: body.project_id ?? null } : false;
         if (path === 'refresh') return body.refreshed === true;
         return body.released === true;
     }
@@ -561,6 +553,7 @@ export class FlowUIClient {
     ): Promise<A2aAccumulatedTask | null> {
         let current = task;
         const deviceName = clientTools.deviceName;
+        const contextId = this.contextId;
         const taskId = this.store.activeTaskId;
         // Устройство-сессии claim'ит волну до исполнения: pump видит живой claim и не трогает
         // волну, а после гибели этого клиента подхватывает её как crash recovery. Heartbeat
@@ -594,12 +587,12 @@ export class FlowUIClient {
                     completed = true;
                     return current;
                 }
-                if (claimLost) return current;
-                const results = await clientTools.execute(interrupt);
+                if (claimLost || this.disposed || contextId !== this.contextId) return null;
+                const results = await clientTools.execute(interrupt, typeof claimed === 'object' ? claimed.projectId : null);
                 if (results.length === 0) {
                     throw new Error('flow-ui: client tools handler must resolve with non-empty results');
                 }
-                if (claimLost) return current;
+                if (claimLost || this.disposed || contextId !== this.contextId) return null;
                 current = await this._sendClientToolResults(results);
             }
             throw new Error(`flow-ui: client tool rounds exceeded limit ${this._maxClientToolRounds}`);
@@ -646,6 +639,7 @@ export class FlowUIClient {
                 this.store.setStreaming(false);
             }
         }
+        if (this.disposed || abort.signal.aborted) return null;
         const nextTask = this.store.task(this.store.activeTaskId);
         if (nextTask) this._tailIfOpen(nextTask);
         return nextTask;
@@ -667,10 +661,10 @@ export class FlowUIClient {
     }
 
     /** Новый contextId для того же интерфейса; все Tasks и локальные правки сбрасываются. */
-    resetContext() {
+    resetContext(contextId = createProtocolId('context')) {
         this.abortStream();
         this.stopTail();
-        this.store.resetContext(createProtocolId('context'));
+        this.store.resetContext(contextId);
         return this.store.contextId;
     }
 

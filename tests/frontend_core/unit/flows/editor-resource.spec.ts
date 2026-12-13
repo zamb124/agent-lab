@@ -4,7 +4,7 @@
  * extraReducer: flow_loaded / node_selected / panel_closed /
  * execution_panel_set / agent_execution_set /
  * active_tool_set / dirty_set / saving_set / preview_state_set /
- * history_pushed / history_undone / history_redone / history_cleared.
+ * branch_data_updated / history_undone / history_redone / history_cleared.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -14,6 +14,7 @@ import { resetFactories } from '../../helpers/factory-fixtures.js';
 import { buildBus } from '../../helpers/bus-fixtures.js';
 import { installFakeStorage } from '../../helpers/fake-storage.js';
 import { dig, digOr, prop } from '../../helpers/prop.js';
+import { buildFlowPublishBody } from '../../../../apps/flows/ui/_helpers/flows-resolvers.js';
 import { registerFactory } from '@platform/lib/events/factory-registry.js';
 
 let storage: ReturnType<typeof installFakeStorage>;
@@ -33,6 +34,28 @@ function build() {
 }
 
 describe('flows/editor extraReducer', () => {
+    it.each(['merge', 'replace'])('isolates branch resources and preserves %s semantics on publish', mode => {
+        const { bus, getState } = build();
+        const base = { shared: { resource_id: 'company' } };
+        const branch = { inbox: { resource_id: 'sales' } };
+        const flow = {
+            flow_id: 'demo', version: 'v1', name: 'Demo',
+            nodes: { main: { node_type: 'code' } }, edges: [], variables: { tax: { value: 20 } }, resources: base,
+            branches: { sales: {
+                name: 'Sales', resources: branch, resources_mode: mode,
+                nodes: { local: { node_type: 'code' } }, nodes_mode: mode, edges: [], edges_mode: mode,
+            } },
+        };
+        bus.dispatch('flows/editor/flow_loaded', { flow, branchId: 'sales' });
+        const state = getState().flowsEditor;
+        expect(dig(state, 'branchData', 'resources')).toEqual(mode === 'merge' ? { ...base, ...branch } : branch);
+        const saved = buildFlowPublishBody(state);
+        expect(saved?.resources).toEqual(base);
+        expect(dig(saved, 'branches', 'sales')).toMatchObject({
+            resources: branch, resources_mode: mode, variables: {}, nodes_mode: mode, edges_mode: mode,
+        });
+    });
+
     it('initial slice имеет дефолты', () => {
         const { getState } = build();
         const s = getState().flowsEditor;
@@ -41,6 +64,26 @@ describe('flows/editor extraReducer', () => {
         expect(s.canUndo).toBe(false);
         expect(s.canRedo).toBe(false);
         expect(s.historyStack).toEqual([]);
+    });
+
+    it('acknowledges only the submitted branch and keeps edits made during publish', () => {
+        const { bus, getState } = build();
+        bus.dispatch('flows/editor/flow_loaded', {
+            flow: { flow_id: 'demo', name: 'Demo', version: '1', nodes: {}, edges: [], variables: {} },
+            branchId: 'base',
+        });
+        bus.dispatch('flows/editor/dirty_set', { dirty: true });
+        bus.dispatch('flows/flow_update/succeeded', { flow_id: 'another', version: '2' });
+        expect(getState().flowsEditor.isDirty).toBe(true);
+        const ack = { flowId: 'demo', branchId: 'base', version: '2', dirty: false };
+        bus.dispatch('flows/editor/publish_confirmed', { ...ack, branchId: 'other' });
+        expect(getState().flowsEditor.isDirty).toBe(true);
+        expect(dig(getState().flowsEditor, 'flowConfig', 'version')).toBe('1');
+        bus.dispatch('flows/editor/publish_confirmed', { ...ack, dirty: true });
+        expect(getState().flowsEditor.isDirty).toBe(true);
+        expect(dig(getState().flowsEditor, 'flowConfig', 'version')).toBe('2');
+        bus.dispatch('flows/editor/publish_confirmed', { ...ack, version: '3' });
+        expect(getState().flowsEditor.isDirty).toBe(false);
     });
 
     it('flow_loaded заполняет flowConfig и branchData', () => {
@@ -94,9 +137,6 @@ describe('flows/editor extraReducer', () => {
             data: { nodes: { a: { node_type: 'code', code: 'user edit' } }, edges: [], variables: {} },
         });
         bus.dispatch('flows/editor/dirty_set', { dirty: true });
-        bus.dispatch('flows/editor/history_pushed', {
-            snapshot: { nodes: { a: { node_type: 'code', code: 'user edit' } }, edges: [], variables: {} },
-        });
 
         // push/refetch ресурса привозит серверную версию без правки
         bus.dispatch('flows/editor/flow_loaded', {
@@ -244,10 +284,10 @@ describe('flows/editor extraReducer', () => {
         expect(s.panelOpen).toBe(true);
     });
 
-    it('history_pushed/undone/redone', () => {
+    it('branch_data_updated/undone/redone', () => {
         const { bus, getState } = build();
-        bus.dispatch('flows/editor/history_pushed', { snapshot: { v: 1 } });
-        bus.dispatch('flows/editor/history_pushed', { snapshot: { v: 2 } });
+        bus.dispatch('flows/editor/branch_data_updated', { data: { v: 1 } });
+        bus.dispatch('flows/editor/branch_data_updated', { data: { v: 2 } });
         let s = getState().flowsEditor;
         expect(dig(s, 'historyStack', 'length')).toBe(2);
         expect(s.historyPosition).toBe(1);
@@ -265,9 +305,27 @@ describe('flows/editor extraReducer', () => {
         expect(s.canRedo).toBe(false);
     });
 
+    it('coalesces a drag, restores the start and discards redo after a different edit', () => {
+        const { bus, getState } = build();
+        const move = (x: number, preview = false) => bus.dispatch('flows/editor/branch_data_updated', {
+            data: { nodes: { a: { pos_x: x } }, edges: [], entry: 'a' }, preview,
+        });
+        move(10);
+        move(20, true);
+        move(30, true);
+        move(40);
+        expect(getState().flowsEditor.historyStack).toHaveLength(2);
+        bus.dispatch('flows/editor/history_undone', null);
+        expect(dig(getState().flowsEditor, 'branchData', 'nodes', 'a', 'pos_x')).toBe(10);
+        move(50);
+        bus.dispatch('flows/editor/history_redone', null);
+        expect(dig(getState().flowsEditor, 'branchData', 'nodes', 'a', 'pos_x')).toBe(50);
+        expect(getState().flowsEditor.canRedo).toBe(false);
+    });
+
     it('history_cleared чистит весь стек', () => {
         const { bus, getState } = build();
-        bus.dispatch('flows/editor/history_pushed', { snapshot: { v: 1 } });
+        bus.dispatch('flows/editor/branch_data_updated', { data: { v: 1 } });
         bus.dispatch('flows/editor/history_cleared', null);
         const s = getState().flowsEditor;
         expect(s.historyStack).toEqual([]);
@@ -634,7 +692,7 @@ describe('flows/editor extraReducer', () => {
         expect(getState().flowsEditor.contextMenu).toBeNull();
     });
 
-    it('node_deleted удаляет ноду + edges + чистит selection/breakpoints', () => {
+    it('nodes_removed удаляет ноду + edges + чистит selection/breakpoints', () => {
         const { bus, getState } = build();
         bus.dispatch('flows/editor/flow_loaded', {
             flow: {
@@ -652,13 +710,20 @@ describe('flows/editor extraReducer', () => {
         bus.dispatch('flows/editor/breakpoint_toggled', { nodeId: 'a' });
         bus.dispatch('flows/run/node_started', { node_id: 'a', task_id: 't1' });
         bus.dispatch('flows/run/node_failed', { node_id: 'a', task_id: 't1', error: 'x' });
-        bus.dispatch('flows/editor/node_deleted', { nodeId: 'a' });
+        bus.dispatch('flows/editor/nodes_removed', { nodeIds: ['a'] });
         const s = getState().flowsEditor;
         expect(digOr(s, 'branchData', 'nodes', 'a')).toBeUndefined();
         expect(dig(s, 'branchData', 'nodes', 'b')).toBeDefined();
         expect(dig(s, 'branchData', 'edges')).toEqual([]);
         expect(dig(s, 'branchData', 'entry')).toBeNull();
         expect(s.entryNodeId).toBeNull();
+        bus.dispatch('flows/editor/history_undone', null);
+        const restored = getState().flowsEditor;
+        expect(restored.entryNodeId).toBe('a');
+        expect(dig(restored, 'branchData', 'nodes', 'a')).toBeDefined();
+        expect(dig(restored, 'branchData', 'edges')).not.toEqual([]);
+        bus.dispatch('flows/editor/history_redone', null);
+        expect(digOr(getState().flowsEditor, 'branchData', 'nodes', 'a')).toBeUndefined();
         expect(s.selectedNodeId).toBeNull();
         expect(s.panelOpen).toBe(false);
         expect(s.breakpointNodeIds).toEqual([]);

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+from collections.abc import AsyncIterator
+
 import pytest
 import pytest_asyncio
 from playwright.async_api import Locator, Page
@@ -39,6 +42,8 @@ class UiKitPage:
         self._base_url = base_url.rstrip("/")
         self._component = ""
         self._variant = ""
+        self._errors: list[str] = []
+        page.on("pageerror", lambda error: self._errors.append(str(error)))
 
     async def load(self, component: str, variant: str) -> None:
         self._component = component
@@ -50,7 +55,8 @@ class UiKitPage:
             f"{self._base_url}/frontend/design-system/preview"
             f"?component={component}&variant={variant}"
         )
-        await self.page.goto(url, wait_until="domcontentloaded")
+        response = await self.page.goto(url, wait_until="domcontentloaded")
+        assert response and response.ok, (url, response and response.status)
         await self.page.locator('[data-testid="ui-kit-root"]').wait_for(state="attached", timeout=30_000)
 
     async def wait_rendered(self, timeout: int = 15_000) -> None:
@@ -81,6 +87,12 @@ class UiKitPage:
             timeout=timeout,
         )
 
+        await self.page.evaluate("document.fonts.ready")
+        self.assert_no_errors()
+
+    def assert_no_errors(self) -> None:
+        assert not self._errors, (self._component, self._variant, self._errors)
+
     @property
     def root_locator(self) -> Locator:
         if not self._component:
@@ -98,6 +110,9 @@ async def component_doc(request: pytest.FixtureRequest) -> ComponentDocRecorder:
 
 
 @pytest_asyncio.fixture
-async def ui_kit_page(page: Page, frontend_service) -> UiKitPage:
+async def ui_kit_page(page: Page, frontend_service) -> AsyncIterator[UiKitPage]:
     _ = frontend_service
-    return UiKitPage(page, base_url="http://localhost:9004")
+    port = int(os.getenv("UI_KIT_PREVIEW_PORT", "9004"))
+    preview = UiKitPage(page, base_url=f"http://localhost:{port}")
+    yield preview
+    preview.assert_no_errors()

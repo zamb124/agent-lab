@@ -5,22 +5,22 @@
 **Component:** `platform-field`  
 **Variant:** `default`
 
-## Шаг 1. Откройте вариант default
+## Шаг 1. Введите название
 
-Здесь компонент показан так, как он выглядит в приложении. Посмотрите на его состояние — это то, что увидит пользователь.
+При вводе подпись остаётся видимой над значением. Рамка показывает фокус.
 
 ![Step 1](platform-field--01-default-visible.png)
 
-## Шаг 2. Проверьте визуальный результат
+## Шаг 2. Проверьте подсказку об ошибке
 
-Снимок фиксирует, как компонент выглядит на самом деле — по нему удобно проверить, что всё на своих местах.
+Под полем отображается причина ошибки. Сообщение доступно программе экранного доступа.
 
 ![Step 2](platform-field--02-default-verified.png)
 
 ## Run tests locally
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-field/contract.spec.js
+npm run test:ui-components -- --files tests/ui/design-system/components/platform-field/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-field/playwright.spec.py -v
 make ui-doc
 ```

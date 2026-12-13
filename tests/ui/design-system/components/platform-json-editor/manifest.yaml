@@ -7,9 +7,9 @@ import: "@platform/lib/components/platform-json-editor.js"
 variants:
   - id: default
     props:
-      value: "Пример значения"
+      value: "{\n  \"status\": \"draft\",\n  \"items\": 3\n}"
       show-toolbar: true
-      min-height: 0
+      min-height: 180
     scenarios: [render]
 playwright:
   min_steps: 2

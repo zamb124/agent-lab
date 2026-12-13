@@ -1,3 +1,4 @@
+import type { NodeTestHandler, ResourceContext, RunDisplay, RunHost, RunRequest } from './node-test-run-registry.js';
 /**
  * Play для resource type=rag: поиск в namespace bind с query из slice.
  */
@@ -7,7 +8,7 @@ import { packSearchRequestOptions } from '@platform/lib/rag/pack_search_request_
 import { resolveResourceForPanel, pinnedResourceIds } from './flows-branch-resource.js';
 import { setTestRunRequestClientId } from './flows-test-run-gate.js';
 
-export function buildRagSearchPayload({ nodeId, query, nodeConfig, editorState, catalogItems }: any) {
+export function buildRagSearchPayload({ nodeId, query, nodeConfig, editorState, catalogItems }: ResourceContext & { nodeId: string; query: string; nodeConfig: unknown }) {
     if (typeof nodeId !== 'string' || nodeId.length === 0) {
         throw new Error('buildRagSearchPayload: nodeId required');
     }
@@ -15,7 +16,7 @@ export function buildRagSearchPayload({ nodeId, query, nodeConfig, editorState, 
         throw new Error('buildRagSearchPayload: query required');
     }
     const ids = pinnedResourceIds(nodeConfig);
-    if (ids.length !== 1) {
+    if (ids.length !== 1 || !ids[0]) {
         throw new Error(`buildRagSearchPayload: expected 1 pinned resource, got ${ids.length}`);
     }
     const resolved = resolveResourceForPanel(ids[0], editorState, catalogItems);
@@ -36,7 +37,7 @@ export function buildRagSearchPayload({ nodeId, query, nodeConfig, editorState, 
     if (typeof cfg.default_top_k !== 'number' || !Number.isFinite(cfg.default_top_k) || cfg.default_top_k < 1) {
         throw new Error('buildRagSearchPayload: default_top_k >= 1 required');
     }
-    const payload: any = {
+    const payload: Record<string, unknown> = {
         namespace_id: namespace,
         query: query.trim(),
         limit: Math.trunc(cfg.default_top_k),
@@ -51,9 +52,9 @@ export function buildRagSearchPayload({ nodeId, query, nodeConfig, editorState, 
 export const ragSearchTestRunHandler = {
     id: 'rag_search',
     opName: 'rag/search',
-    match: ({ nodeType, resourceType }: any) => nodeType === 'resource' && resourceType === 'rag',
-    busyOf: (op: any) => op.busy === true,
-    formatViewModel: ({ nodeTest, nodeId, t }: any) => {
+    match: ({ nodeType, resourceType }) => nodeType === 'resource' && resourceType === 'rag',
+    busyOf: (op) => op.busy === true,
+    formatViewModel: ({ nodeTest, nodeId, t }: Omit<RunDisplay, "op">) => {
         if (typeof nodeId !== 'string' || nodeId.length === 0) {
             throw new Error('ragSearchTestRunHandler: nodeId required');
         }
@@ -93,13 +94,14 @@ export const ragSearchTestRunHandler = {
         const count = lastResult.results.length;
         return {
             kind: 'ok',
-            lines: [t('rag_resource_editor.test_hits', { count: String(count) })],
+            lines: [t('rag_resource_editor.test_hits', { count })],
             durationMs: null,
             fullPayload: lastResult,
             canOpenFull: true,
         };
     },
-    run: async ({ host, op, requestClientId, matchCtx }: any) => {
+    run: async ({ host, op, requestClientId, matchCtx }: RunRequest<Pick<RunHost, "nodeId" | "nodeConfig" | "toast" | "_ragNodeTest">, ResourceContext>) => {
+        if (!host._ragNodeTest) throw new Error('ragSearchTestRunHandler: node test state required');
         const queryByNodeId = host._ragNodeTest.value.queryByNodeId;
         if (!isPlainObject(queryByNodeId)) {
             throw new Error('ragSearchTestRunHandler: queryByNodeId object required');
@@ -118,11 +120,8 @@ export const ragSearchTestRunHandler = {
             editorState: matchCtx.editorState,
             catalogItems: matchCtx.catalogItems,
         });
-        if (host._ragNodeTest === null || host._ragNodeTest === undefined || typeof host._ragNodeTest.bindSearch !== 'function') {
-            throw new Error('ragSearchTestRunHandler: bindSearch required');
-        }
         host._ragNodeTest.bindSearch({ nodeId: host.nodeId });
         setTestRunRequestClientId(requestClientId);
         await op.run(payload);
     },
-};
+} satisfies NodeTestHandler;

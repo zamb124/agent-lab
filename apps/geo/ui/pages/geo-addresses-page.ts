@@ -8,6 +8,7 @@
  * (бэкенд проверяет scope; UI лишь показывает кнопки).
  */
 
+import { mapBadge } from '../styles/geo-shared.styles.js';
 import { html, css } from 'lit';
 import type { PropertyDeclarations } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -333,16 +334,9 @@ export class GeoAddressesPage extends PlatformPage {
             td { color: var(--text-primary); border-top: 1px solid var(--glass-border-subtle); }
             .muted { color: var(--text-tertiary); }
             .actions { white-space: nowrap; text-align: right; }
-            .pill {
-                display: inline-block;
-                padding: 1px var(--space-2);
-                border-radius: var(--radius-full, 999px);
-                font-size: var(--text-xs);
-                background: var(--accent-subtle);
-                color: var(--accent);
-            }
+            .pill { ${mapBadge} }
             .pill.manual { background: var(--glass-solid-medium); color: var(--text-secondary); }
-            .pill.danger { background: color-mix(in srgb, var(--danger, #dc2626) 15%, transparent); color: var(--danger, #dc2626); }
+            .pill.danger { background: color-mix(in srgb, var(--error) 15%, transparent); color: var(--error); }
         `,
     ];
 }

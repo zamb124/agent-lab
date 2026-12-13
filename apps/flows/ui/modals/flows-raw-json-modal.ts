@@ -22,7 +22,6 @@ export class FlowsRawJsonModal extends PlatformModal {
     }
     declare value: Record<string, unknown> | null;
     declare downloadFileName: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,

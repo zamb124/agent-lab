@@ -26,7 +26,6 @@ export class FlowsSidebar extends PlatformElement {
     }
     declare collapsed: boolean;
     declare mobileOpen: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -84,7 +83,7 @@ export class FlowsSidebar extends PlatformElement {
         this.collapsed = readShellSidebarCollapsed();
         this.mobileOpen = false;
         this._routeKeySel = this.select((s) => {
-            const r = isPlainObject(s.router) && typeof (s as any).router.routeKey === 'string' ? (s as any).router.routeKey : '';
+            const r = isPlainObject(s.router) && typeof s.router.routeKey === 'string' ? s.router.routeKey : '';
             return r;
         });
     }

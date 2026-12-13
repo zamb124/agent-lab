@@ -1,8 +1,7 @@
 /**
  * platform-segmented-control — pill segmented selector (tabs / mode toggle).
  *
- * Items: { value, label?, icon?, iconSrc?, iconFallback?, colored?, title?, tone?, disabled?, indicator?, closable? }
- * iconSrc — прямой SVG/img asset (brand logos); при error → iconFallback text
+ * Items: { value, label?, icon?, colored?, title?, tone?, disabled?, indicator?, closable? }
  * colored — brand/logo SVG через <platform-icon colored> (без monochrome fill override)
  * tone ∈ success | warning | error | info | accent | accent-secondary | accent-tertiary
  * Events: change { value }, segment-close { value }
@@ -27,8 +26,6 @@ export interface SegmentItem {
     value: string;
     label: string;
     icon: string;
-    iconSrc: string;
-    iconFallback: string;
     colored: boolean;
     title: string;
     tone: string;
@@ -47,8 +44,6 @@ function _normalizeItem(item: Partial<SegmentItem> | null | undefined): SegmentI
     }
     const label = typeof item.label === 'string' ? item.label : '';
     const icon = typeof item.icon === 'string' ? item.icon : '';
-    const iconSrc = typeof item.iconSrc === 'string' ? item.iconSrc : '';
-    const iconFallback = typeof item.iconFallback === 'string' ? item.iconFallback : '';
     const title = typeof item.title === 'string' && item.title.length > 0
         ? item.title
         : (label.length > 0 ? label : value);
@@ -58,8 +53,6 @@ function _normalizeItem(item: Partial<SegmentItem> | null | undefined): SegmentI
         value,
         label,
         icon,
-        iconSrc,
-        iconFallback,
         colored: Boolean(item.colored),
         title,
         tone,
@@ -80,9 +73,8 @@ export class PlatformSegmentedControl extends PlatformElement {
         fullWidth: { type: Boolean, attribute: 'full-width', reflect: true },
         orientation: { type: String, reflect: true },
         ariaLabel: { type: String, attribute: 'aria-label' },
-        /** (item) => TemplateResult — кастомная иконка вместо platform-icon / iconSrc */
+        /** (item) => TemplateResult — кастомная иконка вместо platform-icon */
         renderIcon: { attribute: false },
-        _failedIconSrc: { state: true },
     };
     declare value: string;
     declare items: Array<Partial<SegmentItem> | null | undefined>;
@@ -92,7 +84,6 @@ export class PlatformSegmentedControl extends PlatformElement {
     declare orientation: string;
     declare ariaLabel: string;
     declare renderIcon: ((item: SegmentItem) => unknown) | null;
-    declare _failedIconSrc: ReadonlySet<string>;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -117,6 +108,10 @@ export class PlatformSegmentedControl extends PlatformElement {
                 max-width: 100%;
                 min-width: 0;
                 box-sizing: border-box;
+            }
+            :host(:not([orientation='vertical'])) .root {
+                overflow-x: auto;
+                overscroll-behavior-inline: contain;
             }
             :host([full-width]) .root {
                 width: 100%;
@@ -258,26 +253,6 @@ export class PlatformSegmentedControl extends PlatformElement {
                 overflow: hidden;
                 text-overflow: ellipsis;
             }
-            .segment-icon-img {
-                display: block;
-                width: 14px;
-                height: 14px;
-                object-fit: contain;
-                flex-shrink: 0;
-            }
-            .segment-icon-fallback {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                min-width: 14px;
-                height: 14px;
-                font-size: 9px;
-                font-weight: var(--font-bold);
-                letter-spacing: 0;
-                line-height: 1;
-                color: var(--text-primary);
-                white-space: nowrap;
-            }
             .indicator {
                 position: absolute;
                 top: 2px;
@@ -324,7 +299,6 @@ export class PlatformSegmentedControl extends PlatformElement {
         this.ariaLabel = '';
         this.renderIcon = null;
         /** @type {ReadonlySet<string>} */
-        this._failedIconSrc = new Set<string>();
     }
 
     _normalizedItems() {
@@ -351,34 +325,9 @@ export class PlatformSegmentedControl extends PlatformElement {
         this.emit('segment-close', { value: item.value });
     }
 
-    _onIconSrcError(iconSrc: string): void {
-        if (typeof iconSrc !== 'string' || iconSrc.length === 0) {
-            return;
-        }
-        if (this._failedIconSrc.has(iconSrc)) {
-            return;
-        }
-        const next = new Set(this._failedIconSrc);
-        next.add(iconSrc);
-        this._failedIconSrc = next;
-    }
-
     _renderSegmentIcon(item: SegmentItem): unknown {
         if (typeof this.renderIcon === 'function') {
             return this.renderIcon(item);
-        }
-        if (item.iconSrc.length > 0) {
-            if (this._failedIconSrc.has(item.iconSrc)) {
-                const fallback = item.iconFallback.length > 0 ? item.iconFallback : item.title;
-                return html`<span class="segment-icon-fallback">${fallback}</span>`;
-            }
-            return html`<img
-                class="segment-icon-img"
-                src=${item.iconSrc}
-                alt=""
-                draggable="false"
-                @error=${() => this._onIconSrcError(item.iconSrc)}
-            >`;
         }
         if (!item.icon) {
             return nothing;

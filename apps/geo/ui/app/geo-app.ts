@@ -138,19 +138,6 @@ export class GeoApp extends PlatformApp {
     static override styles = [
         PlatformApp.styles,
         css`
-            :host {
-                display: flex;
-                flex-direction: row;
-                width: var(--app-vw, 100vw);
-                height: var(--app-vh, 100vh);
-                overflow: hidden;
-                background: var(--bg-gradient);
-            }
-            .sidebar {
-                height: var(--app-vh, 100vh);
-                flex-shrink: 0;
-                background: transparent;
-            }
             .main {
                 flex: 1;
                 min-width: 0;

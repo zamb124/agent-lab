@@ -33,7 +33,7 @@ function bootstrap() {
     bootstrapTestBus({ slices: collected.slices, effects: collected.effects });
 }
 
-function jsonResponse(body: any) {
+function jsonResponse(body: unknown) {
     return new Response(JSON.stringify(body), {
         status: 200,
         headers: { 'content-type': 'application/json' },
@@ -41,8 +41,8 @@ function jsonResponse(body: any) {
 }
 
 describe('flows library picker tabs', () => {
-    let originalFetch: any;
-    let originalWsRequest: any;
+    let originalFetch: typeof window.fetch;
+    let originalWsRequest: typeof platformWs.request;
 
     beforeEach(async () => {
         originalFetch = window.fetch;
@@ -59,7 +59,7 @@ describe('flows library picker tabs', () => {
     });
 
     it('loads picker_category per active tab', async () => {
-        const requests: any[] = [];
+        const requests: unknown[] = [];
         window.fetch = async (url: RequestInfo | URL) => {
             const href = String(url);
             if (href.includes('/flows/api/v1/mcp/servers')) {
@@ -73,9 +73,9 @@ describe('flows library picker tabs', () => {
             }
             if (opts.type === 'flows/tools/list_all_requested') {
                 requests.push(opts.payload);
-                const limit = (opts.payload as Record<string, any>).limit;
+                const limit = (opts.payload as Record<string, unknown>).limit;
                 expect(limit).to.be.at.most(20);
-                expect((opts.payload as Record<string, any>).offset).to.equal(0);
+                expect((opts.payload as Record<string, unknown>).offset).to.equal(0);
                 return {
                     items: [],
                     total: 0,
@@ -93,11 +93,11 @@ describe('flows library picker tabs', () => {
         await modal.updateComplete;
         await aTimeout(0);
 
-        expect(requests.some((payload) => payload.picker_category === 'all')).to.equal(true);
+        expect(requests.some((payload) => typeof payload === 'object' && payload !== null && 'picker_category' in payload && payload.picker_category === 'all')).to.equal(true);
 
         modal._onToolCategoryTabChange('flow');
         await aTimeout(0);
-        expect(requests.some((payload) => payload.picker_category === 'flow')).to.equal(true);
+        expect(requests.some((payload) => typeof payload === 'object' && payload !== null && 'picker_category' in payload && payload.picker_category === 'flow')).to.equal(true);
     });
 
     it('shows inline error and retry on tools_all failure', async () => {
@@ -136,12 +136,12 @@ describe('flows library picker tabs', () => {
         const retryButton = qs(shadow(modal), '.lib-load-error platform-button');
         qs(shadow(retryButton), 'button').click();
         await waitUntil(
-            () => modal._pickModeRows().some((row: any) => row.tool_id === 'calculator'),
+            () => modal._pickModeRows().some((row: { tool_id: string }) => row.tool_id === 'calculator'),
             'picker rows after retry',
             { timeout: 3000 },
         );
 
-        expect(modal._pickModeRows().map((row: any) => row.tool_id)).to.include('calculator');
+        expect(modal._pickModeRows().map((row: { tool_id: string }) => row.tool_id)).to.include('calculator');
     });
 
     it('wraps MCP server tools in content-panel-body', async () => {
@@ -188,7 +188,7 @@ describe('flows library picker tabs', () => {
         `);
         modal._modalKind = 'flows.tool_picker';
         modal._modalId = 'picker-test';
-        modal.onPickBatch = (detail: any) => {
+        modal.onPickBatch = (detail: unknown) => {
             batchPayload = detail;
         };
         const host = await fixture<TestEl>(html`

@@ -46,6 +46,7 @@
     "title": "Проблема по строке"
   },
   "home": {
+    "camera_open": "Сканировать камерой",
     "camera_error": "Не удалось открыть камеру",
     "change_warehouse": "Сменить склад",
     "chip_resource": "Техника",
@@ -62,6 +63,7 @@
     "kind_product": "Товар",
     "kind_resource": "Техника",
     "kind_unknown": "Не распознано",
+    "manual_submit": "Подтвердить код",
     "manual_open": "Ввести код вручную",
     "manual_placeholder": "Введите код вручную",
     "no_warehouses": "Складов нет",

@@ -24,8 +24,45 @@ import {
     isAgentFocusEligible,
     resolveEditorLayout,
 } from '../../_helpers/flow-editor-layout.js';
-import type { FlowEditorSlice } from '../editor.types.js';
+import type { FlowEditorSlice, GraphSnapshot } from '../editor.types.js';
 const HISTORY_LIMIT = 50;
+
+function graphSnapshot(state: FlowEditorSlice): GraphSnapshot {
+    const { branchData, inheritedNodeIds, inheritedEdgeKeys } = state;
+    return { branchData, inheritedNodeIds, inheritedEdgeKeys };
+}
+
+function recordGraphEdit(state: FlowEditorSlice, before: GraphSnapshot, after: GraphSnapshot): FlowEditorSlice {
+    const stack = state.historyStack.slice(0, state.historyPosition + 1);
+    stack.push({ before, after });
+    if (stack.length > HISTORY_LIMIT) stack.shift();
+    return {
+        ...state, historyStack: stack, historyPosition: stack.length - 1,
+        pendingHistory: null, canUndo: true, canRedo: false,
+    };
+}
+
+function applyGraphSnapshot(state: FlowEditorSlice, snapshot: GraphSnapshot): FlowEditorSlice {
+    const data = snapshot.branchData;
+    const nodes = _isPlainObject(data?.nodes) ? data.nodes : {};
+    const exists = (id: string) => Object.hasOwn(nodes, id);
+    const keep = (record: Record<string, unknown>) => Object.fromEntries(Object.entries(record).filter(([id]) => exists(id)));
+    const selectedNodeId = state.selectedNodeId && exists(state.selectedNodeId) ? state.selectedNodeId : null;
+    const openNodePanelIds = state.openNodePanelIds.filter(exists);
+    return {
+        ...state, ...snapshot, isDirty: true, pendingHistory: null,
+        entryNodeId: typeof data?.entry === 'string' ? data.entry : null,
+        selectedNodeId, openNodePanelIds,
+        panelOpen: state.panelOpen && (openNodePanelIds.length > 0 || selectedNodeId !== null),
+        propertyPanelLayouts: keep(state.propertyPanelLayouts),
+        multiSelection: state.multiSelection.filter(exists),
+        breakpointNodeIds: state.breakpointNodeIds.filter(exists),
+        runningNodeIds: state.runningNodeIds.filter(exists),
+        completedNodeIds: state.completedNodeIds.filter(exists),
+        erroredNodes: keep(state.erroredNodes),
+        editorLayout: data && isAgentFocusEligible(data) ? state.editorLayout : EDITOR_LAYOUT_CANVAS,
+    };
+}
 const DEFAULT_VIEWBOX = Object.freeze({ x: 0, y: 0, w: 1600, h: 1000 });
 
 interface EditorRunSession {
@@ -224,6 +261,9 @@ function _buildEffectiveBranchData(flow: Record<string, unknown>, branchId: stri
     const nodesMode = _modeOf(branchCfg, 'nodes_mode', 'replace');
     const edgesMode = _modeOf(branchCfg, 'edges_mode', 'replace');
     const variablesMode = _modeOf(branchCfg, 'variables_mode', 'merge');
+    const resourcesMode = _modeOf(branchCfg, 'resources_mode', 'merge');
+    const localResources = _isPlainObject(branchCfg.resources) ? branchCfg.resources : {};
+    const effectiveResources = resourcesMode === 'merge' ? { ...resources, ...localResources } : localResources;
 
     const cfgNodes = _isPlainObject(branchCfg.nodes) ? branchCfg.nodes : null;
     const cfgEdges = Array.isArray(branchCfg.edges) ? branchCfg.edges : null;
@@ -293,7 +333,7 @@ function _buildEffectiveBranchData(flow: Record<string, unknown>, branchId: stri
             edges: effectiveEdges,
             entry: effectiveEntry,
             variables: effectiveVars,
-            resources: _deepClone(resources),
+            resources: _deepClone(effectiveResources),
         },
         inheritedNodeIds,
         inheritedEdgeKeys,
@@ -698,7 +738,7 @@ function _applyA2aMapped(state: FlowEditorSlice, payload: unknown) {
             taskId: nextTaskId !== null ? nextTaskId : session.taskId,
             taskPrimed: payload.taskPrimed,
         }),
-        agentExecutionRunning: payload.terminal ? false : next.agentExecutionRunning,
+        agentExecutionRunning: !payload.terminal && next.agentExecutionRunning === true,
     };
 }
 
@@ -737,6 +777,7 @@ export const editorResource = createAsyncOp({
         isSaving: false,
         publishedAt: null,
         historyStack: [],
+        pendingHistory: null,
         historyPosition: -1,
         canUndo: false,
         canRedo: false,
@@ -782,13 +823,12 @@ export const editorResource = createAsyncOp({
         EDITOR_LAYOUT_SET: 'editor_layout_set',
         NAME_SET: 'name_set',
         FLOW_CONFIG_PATCHED: 'flow_config_patched',
-        PUBLISHED_AT_SET: 'published_at_set',
+        PUBLISH_CONFIRMED: 'publish_confirmed',
         DIRTY_SET: 'dirty_set',
         SAVING_SET: 'saving_set',
         PREVIEW_STATE_SET: 'preview_state_set',
         DATAFLOW_SET: 'dataflow_set',
         DATAFLOW_OBSERVATION_RECORDED: 'dataflow_observation_recorded',
-        HISTORY_PUSHED: 'history_pushed',
         HISTORY_UNDONE: 'history_undone',
         HISTORY_REDONE: 'history_redone',
         HISTORY_CLEARED: 'history_cleared',
@@ -804,7 +844,7 @@ export const editorResource = createAsyncOp({
         STICKY_NOTE_UPDATED: 'sticky_note_updated',
         STICKY_NOTE_REMOVED: 'sticky_note_removed',
         BREAKPOINT_TOGGLED: 'breakpoint_toggled',
-        NODE_DELETED: 'node_deleted',
+        NODES_REMOVED: 'nodes_removed',
         PENDING_NODE_TOOL_CLEARED: 'pending_node_tool_cleared',
         NODE_RUN_RESULT_EXPAND_TOGGLED: 'node_run_result_expand_toggled',
         CANVAS_RUN_RESULTS_TOGGLED: 'canvas_run_results_toggled',
@@ -824,13 +864,12 @@ export const editorResource = createAsyncOp({
         setEditorLayout: 'editor_layout_set',
         setName: 'name_set',
         patchFlowConfig: 'flow_config_patched',
-        setPublishedAt: 'published_at_set',
+        confirmPublish: 'publish_confirmed',
         setDirty: 'dirty_set',
         setSaving: 'saving_set',
         setPreviewExecutionState: 'preview_state_set',
         setDataflow: 'dataflow_set',
         recordDataflowObservation: 'dataflow_observation_recorded',
-        pushHistory: 'history_pushed',
         undo: 'history_undone',
         redo: 'history_redone',
         clearHistory: 'history_cleared',
@@ -846,12 +885,12 @@ export const editorResource = createAsyncOp({
         updateStickyNote: 'sticky_note_updated',
         removeStickyNote: 'sticky_note_removed',
         toggleBreakpoint: 'breakpoint_toggled',
-        removeNode: 'node_deleted',
+        removeNodes: 'nodes_removed',
         clearPendingNodeTool: 'pending_node_tool_cleared',
         toggleNodeRunResultExpand: 'node_run_result_expand_toggled',
         toggleCanvasRunResults: 'canvas_run_results_toggled',
     },
-    extraReducer: (state: FlowEditorSlice, event) => {
+    extraReducer: (state: FlowEditorSlice, event): FlowEditorSlice => {
         const t = event.type;
         const p: Record<string, unknown> = {};
         if (_isPlainObject(event.payload)) {
@@ -887,7 +926,7 @@ export const editorResource = createAsyncOp({
             // не имеет права затирать несохранённые локальные правки — серверные
             // данные в этот момент всегда старше локальных. Без этого guard любой
             // item_loaded уничтожал весь ввод пользователя в редакторе.
-            const preserveLocalEdits = isSameFlow && s.isDirty === true
+            const preserveLocalEdits = isSameFlow && s.currentBranchId === requestedBranchId && s.isDirty === true
                 && _isPlainObject(s.branchData);
             const effectiveBranchData = preserveLocalEdits ? s.branchData : nextBranchData;
             const resolvedLayout = resolveEditorLayout(effectiveBranchData, nextFlowId, null);
@@ -912,16 +951,17 @@ export const editorResource = createAsyncOp({
             const loaded = {
                 ...state,
                 flowId: nextFlowId,
-                flowConfig: flow,
+                flowConfig: preserveLocalEdits ? s.flowConfig : flow,
                 branchData: effectiveBranchData,
                 currentBranchId: requestedBranchId,
                 inheritedNodeIds: preserveLocalEdits ? s.inheritedNodeIds : effective.inheritedNodeIds,
                 inheritedEdgeKeys: preserveLocalEdits ? s.inheritedEdgeKeys : effective.inheritedEdgeKeys,
-                previewExecutionState: p.previewExecutionState && typeof p.previewExecutionState === 'object' ? p.previewExecutionState : null,
+                previewExecutionState: _isPlainObject(p.previewExecutionState) ? p.previewExecutionState : null,
                 dataflow: null,
                 dataflowObservations: {},
                 agentExecutionRunning: false,
                 isDirty: preserveLocalEdits ? true : loadLayoutDirty,
+                pendingHistory: preserveLocalEdits ? s.pendingHistory : null,
                 historyStack: preserveLocalEdits && Array.isArray(s.historyStack) ? s.historyStack : [],
                 historyPosition: preserveLocalEdits && typeof s.historyPosition === 'number' ? s.historyPosition : -1,
                 canUndo: preserveLocalEdits ? s.canUndo === true : false,
@@ -956,7 +996,12 @@ export const editorResource = createAsyncOp({
         }
 
         if (t === 'flows/editor/branch_set') {
-            return { ...state, currentBranchId: typeof p.branchId === 'string' ? p.branchId : null };
+            const branchId = typeof p.branchId === 'string' ? p.branchId : null;
+            if (branchId === state.currentBranchId) return state;
+            return {
+                ...state, currentBranchId: branchId, historyStack: [], historyPosition: -1,
+                pendingHistory: null, canUndo: false, canRedo: false,
+            };
         }
 
         if (t === 'flows/editor/branch_data_updated') {
@@ -982,17 +1027,19 @@ export const editorResource = createAsyncOp({
             const nextEntry = typeof data.entry === 'string' && data.entry.length > 0
                 ? data.entry
                 : null;
-            const nextState = {
+            const nextState: FlowEditorSlice = {
                 ...state,
                 branchData: data,
                 entryNodeId: nextEntry,
                 inheritedNodeIds,
                 inheritedEdgeKeys,
+                editorLayout: isAgentFocusEligible(data) ? s.editorLayout : EDITOR_LAYOUT_CANVAS,
             };
-            if (!isAgentFocusEligible(data) && s.editorLayout !== EDITOR_LAYOUT_CANVAS) {
-                return { ...nextState, editorLayout: EDITOR_LAYOUT_CANVAS };
-            }
-            return nextState;
+            const before = state.pendingHistory ?? graphSnapshot(state);
+            // A drag previews many positions but commits just one edit on release.
+            if (p.preview === true) return { ...nextState, pendingHistory: before };
+            if (before.branchData === data) return state;
+            return recordGraphEdit({ ...nextState, isDirty: true }, before, graphSnapshot(nextState));
         }
 
         if (t === 'flows/editor/editor_layout_set') {
@@ -1066,13 +1113,13 @@ export const editorResource = createAsyncOp({
                     : {};
                 delete propertyPanelLayouts[targetNodeId];
                 const nextSelectedNodeId = s.selectedNodeId === targetNodeId
-                    ? (openNodePanelIds.length > 0 ? openNodePanelIds[openNodePanelIds.length - 1] : null)
+                    ? openNodePanelIds.at(-1)
                     : s.selectedNodeId;
                 return {
                     ...state,
                     openNodePanelIds,
                     propertyPanelLayouts,
-                    selectedNodeId: nextSelectedNodeId,
+                    selectedNodeId: nextSelectedNodeId === undefined ? null : nextSelectedNodeId,
                     panelOpen: openNodePanelIds.length > 0 || Boolean(s.selectedResourceId),
                     multiSelection: nextSelectedNodeId ? [nextSelectedNodeId] : [],
                     pendingNodeToolId: nextSelectedNodeId ? s.pendingNodeToolId : null,
@@ -1150,9 +1197,17 @@ export const editorResource = createAsyncOp({
             };
         }
 
-        if (t === 'flows/editor/published_at_set') {
-            const publishedAt = typeof p.publishedAt === 'string' ? p.publishedAt : null;
-            return { ...state, publishedAt };
+        if (t === 'flows/editor/publish_confirmed') {
+            if (s.flowId !== p.flowId || s.currentBranchId !== p.branchId) return state;
+            if (!s.flowConfig || typeof p.version !== 'string' || !p.version || typeof p.dirty !== 'boolean') {
+                throw new Error('flows/editor: invalid publish acknowledgement');
+            }
+            return {
+                ...state,
+                flowConfig: { ...s.flowConfig, version: p.version },
+                publishedAt: new Date(event.meta.ts).toISOString(),
+                isDirty: p.dirty,
+            };
         }
 
         if (t === 'flows/editor/dirty_set') {
@@ -1161,15 +1216,6 @@ export const editorResource = createAsyncOp({
 
         if (t === 'flows/editor/saving_set') {
             return { ...state, isSaving: Boolean(p.saving) };
-        }
-
-        if (t === 'flows/flow_update/succeeded') {
-            return {
-                ...state,
-                isDirty: false,
-                isSaving: false,
-                publishedAt: new Date().toISOString(),
-            };
         }
 
         if (t === 'flows/flow_reload_from_bundle/succeeded') {
@@ -1189,11 +1235,17 @@ export const editorResource = createAsyncOp({
         }
 
         if (t === 'flows/editor/preview_state_set') {
-            return { ...state, previewExecutionState: p.snapshot && typeof p.snapshot === 'object' ? p.snapshot : null };
+            if (p.snapshot !== null && !_isPlainObject(p.snapshot)) {
+                throw new Error('flows/editor: snapshot must be an object or null');
+            }
+            return { ...state, previewExecutionState: p.snapshot };
         }
 
         if (t === 'flows/editor/dataflow_set') {
-            return { ...state, dataflow: p.dataflow && typeof p.dataflow === 'object' ? p.dataflow : null };
+            if (p.dataflow !== null && !_isPlainObject(p.dataflow)) {
+                throw new Error('flows/editor: dataflow must be an object or null');
+            }
+            return { ...state, dataflow: p.dataflow };
         }
 
         if (t === 'flows/editor/dataflow_observation_recorded') {
@@ -1209,53 +1261,16 @@ export const editorResource = createAsyncOp({
             };
         }
 
-        if (t === 'flows/editor/history_pushed') {
-            const snapshot = p.snapshot;
-            if (!snapshot) return state;
-            const historyStack = state.historyStack;
-            const historyPosition = state.historyPosition;
-            if (!Array.isArray(historyStack) || typeof historyPosition !== 'number') {
-                throw new Error('flows/editor: history required');
-            }
-            const stack = historyStack.slice(0, historyPosition + 1);
-            stack.push(snapshot);
-            while (stack.length > HISTORY_LIMIT) stack.shift();
+        if (t === 'flows/editor/history_undone' || t === 'flows/editor/history_redone') {
+            const undo = t === 'flows/editor/history_undone';
+            const entry = state.historyStack[state.historyPosition + (undo ? 0 : 1)];
+            if (!entry) return state;
+            const position = state.historyPosition + (undo ? -1 : 1);
             return {
-                ...state,
-                historyStack: stack,
-                historyPosition: stack.length - 1,
-                canUndo: stack.length > 0,
-                canRedo: false,
-            };
-        }
-
-        if (t === 'flows/editor/history_undone') {
-            const historyPosition = state.historyPosition;
-            if (typeof historyPosition !== 'number') throw new Error('flows/editor: historyPosition required');
-            if (historyPosition < 0) return state;
-            const nextPosition = historyPosition - 1;
-            return {
-                ...state,
-                historyPosition: nextPosition,
-                canUndo: nextPosition >= 0,
-                canRedo: true,
-            };
-        }
-
-        if (t === 'flows/editor/history_redone') {
-            const historyStack = state.historyStack;
-            const historyPosition = state.historyPosition;
-            if (!Array.isArray(historyStack) || typeof historyPosition !== 'number') {
-                throw new Error('flows/editor: history required');
-            }
-            const max = historyStack.length - 1;
-            if (historyPosition >= max) return state;
-            const nextPosition = historyPosition + 1;
-            return {
-                ...state,
-                historyPosition: nextPosition,
-                canUndo: true,
-                canRedo: nextPosition < max,
+                ...applyGraphSnapshot(state, undo ? entry.before : entry.after),
+                historyPosition: position,
+                canUndo: position >= 0,
+                canRedo: position < state.historyStack.length - 1,
             };
         }
 
@@ -1263,6 +1278,7 @@ export const editorResource = createAsyncOp({
             return {
                 ...state,
                 historyStack: [],
+                pendingHistory: null,
                 historyPosition: -1,
                 canUndo: false,
                 canRedo: false,
@@ -1409,67 +1425,31 @@ export const editorResource = createAsyncOp({
             return { ...state, breakpointHitNodeId: null };
         }
 
-        if (t === 'flows/editor/node_deleted') {
-            const nodeId = p.nodeId;
-            if (typeof nodeId !== 'string' || nodeId.length === 0) return state;
-            if ((Array.isArray(s.inheritedNodeIds) ? s.inheritedNodeIds : []).includes(nodeId)) return state;
-            const data = s.branchData;
-            if (!data || typeof data !== 'object') return state;
-            const nodes = data.nodes && typeof data.nodes === 'object' ? data.nodes : {};
-            if (!(nodeId in nodes)) return state;
-            const nextNodes: Record<string, unknown> = {};
-            for (const [id, node] of Object.entries(nodes)) {
-                if (id !== nodeId) nextNodes[id] = node;
+        if (t === 'flows/editor/nodes_removed') {
+            const data = state.branchData;
+            if (!data || !_isPlainObject(data.nodes) || !Array.isArray(data.edges) || !Array.isArray(p.nodeIds)) return state;
+            const nodes = { ...data.nodes };
+            const removed = new Set<string>();
+            for (const id of p.nodeIds) {
+                if (typeof id !== 'string' || state.inheritedNodeIds.includes(id) || !Object.hasOwn(nodes, id)) continue;
+                removed.add(id);
+                delete nodes[id];
             }
-            const edges = Array.isArray(data.edges) ? data.edges : [];
-            const nextEdges = edges.filter((edge) => _isPlainObject(edge) && edge.from_node !== nodeId && edge.to_node !== nodeId);
-            const erroredCopy = { ...s.erroredNodes };
-            delete erroredCopy[nodeId];
-            return {
-                ...state,
-                branchData: { ...data, nodes: nextNodes, edges: nextEdges, entry: data.entry === nodeId ? null : data.entry },
-                selectedNodeId: s.selectedNodeId === nodeId ? null : s.selectedNodeId,
-                openNodePanelIds: (Array.isArray(s.openNodePanelIds) ? s.openNodePanelIds : [])
-                    .filter((id) => id !== nodeId),
-                propertyPanelLayouts: (() => {
-                    const layouts = _isPlainObject(s.propertyPanelLayouts)
-                        ? { ...s.propertyPanelLayouts }
-                        : {};
-                    delete layouts[nodeId];
-                    return layouts;
-                })(),
-                panelOpen: (Array.isArray(s.openNodePanelIds) ? s.openNodePanelIds : [])
-                    .filter((id) => id !== nodeId).length > 0
-                    || (s.selectedNodeId !== null && s.selectedNodeId !== nodeId),
-                multiSelection: _withoutId(state.multiSelection, nodeId),
-                breakpointNodeIds: _withoutId(s.breakpointNodeIds, nodeId),
-                runningNodeIds: _withoutId(s.runningNodeIds, nodeId),
-                completedNodeIds: _withoutId(s.completedNodeIds, nodeId),
-                erroredNodes: erroredCopy,
-                entryNodeId: s.entryNodeId === nodeId ? null : s.entryNodeId,
-                isDirty: true,
+            if (removed.size === 0) return state;
+            const keep = (id: unknown) => typeof id !== 'string' || !removed.has(id);
+            const edges = data.edges.filter(edge => _isPlainObject(edge) && keep(edge.from_node) && keep(edge.to_node));
+            const remainingKeys = new Set(edges.map(_edgeKey));
+            const before = graphSnapshot(state);
+            const after = {
+                ...before,
+                branchData: { ...data, nodes, edges, entry: keep(data.entry) ? data.entry : null },
+                inheritedEdgeKeys: state.inheritedEdgeKeys.filter(key => remainingKeys.has(key)),
             };
+            return recordGraphEdit(applyGraphSnapshot(state, after), before, after);
         }
 
         return state;
     },
-});
-
-/**
- * Массовое удаление нод и связанных рёбер.
- *
- * REST-зеркало: POST /flows/api/v1/flows/{flow_id}/nodes/bulk_delete
- * Транспорт ws; success триггерит reducer для очистки multiSelection и
- * перезагружает flow через `flows/flows`.
- */
-export const editorBulkDeleteOp = createAsyncOp({
-    name: 'flows/editor_bulk_delete',
-    transport: 'ws',
-    wsTimeoutMs: 15_000,
-    successToastKey: 'flows:canvas.toast.bulk_delete_success',
-    errorToastKey: 'flows:canvas.toast.bulk_delete_error',
-    commandType: 'flows/flows/nodes_bulk_delete_requested',
-    restMirror: { method: 'POST', path: '/flows/api/v1/flows/{flow_id}/nodes/bulk_delete' },
 });
 
 /**
@@ -1487,7 +1467,6 @@ export const stickyNoteUpsertOp = createAsyncOp({
 declare module '@platform/lib/events/factory-registry.js' {
     interface PlatformFactoryRegistry {
         'flows/editor': typeof editorResource;
-        'flows/editor_bulk_delete': typeof editorBulkDeleteOp;
         'flows/sticky_note_upsert': typeof stickyNoteUpsertOp;
     }
 }

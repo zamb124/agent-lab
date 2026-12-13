@@ -7,7 +7,8 @@ import: "@platform/lib/components/platform-document-image-viewer.js"
 variants:
   - id: default
     props:
-      original-name: "Анна Смирнова"
+      original-name: "Логотип документов.svg"
+      stream-url: "/static/core/assets/service_logos/documents_logo.svg"
     scenarios: [render]
 playwright:
   min_steps: 2

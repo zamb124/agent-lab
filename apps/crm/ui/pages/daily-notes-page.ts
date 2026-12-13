@@ -32,6 +32,9 @@
  * модалку.
  */
 
+import '@platform/lib/components/platform-modal-search-field.js';
+import '@platform/lib/components/platform-button.js';
+import { mobileHeaderAction, scoreBadge, scoreBar } from '../styles/crm-shared.styles.js';
 import { html, css } from 'lit';
 import { CRMNamespacePage } from './crm-namespace-page.js';
 import { CoreEvents } from '@platform/lib/events/index.js';
@@ -205,18 +208,12 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                 position: relative;
             }
 
-            .section-label {
-                color: var(--text-tertiary);
-                font-size: var(--text-sm);
-                margin-bottom: var(--space-1);
-            }
-
             .title {
                 display: flex;
                 align-items: center;
                 gap: var(--space-2);
-                font-size: 42px;
-                line-height: 1;
+                font-size: var(--text-3xl);
+                line-height: 1.2;
                 font-weight: 700;
                 color: var(--text-primary);
                 margin: 0;
@@ -250,55 +247,9 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                 gap: var(--space-2);
             }
 
-            .search-box {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: 0 var(--space-3);
-                border-radius: var(--radius-full);
-                border: 1px solid transparent;
-                background: var(--crm-surface-muted);
-                min-height: 44px;
-                width: 100%;
-            }
-
-            .search-input {
-                width: 100%;
-                border: none;
-                background: transparent;
-                color: var(--text-primary);
-                font-size: var(--text-base);
-                outline: none;
-            }
-
-            .date-input {
-                min-width: 180px;
-                --platform-date-picker-labeled-bg: var(--crm-surface-muted);
-                --platform-date-picker-labeled-border: transparent;
-                --platform-date-picker-labeled-height: 44px;
-                --platform-date-picker-labeled-padding: 0 var(--space-3);
-            }
-
-            .cta-btn {
-                min-height: 44px;
-                border: none;
-                border-radius: var(--radius-full);
-                background: var(--crm-daily-notes-cta-bg);
-                color: var(--platform-btn-primary-text);
-                font-size: var(--text-lg);
-                font-weight: 500;
-                padding: 0 var(--space-6);
-                cursor: pointer;
-                transition: background var(--motion-duration-micro);
-                white-space: nowrap;
-            }
-            .cta-btn:hover { background: var(--crm-daily-notes-cta-hover); }
-            .cta-btn:disabled { opacity: 0.7; cursor: not-allowed; }
-            .cta-btn-content {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-            }
+            .search-box { flex: 1; min-width: 0; }
+            .cta-btn { flex-shrink: 0; }
+            .date-input { min-width: 180px; }
 
             .toolbar-voice {
                 flex-shrink: 0;
@@ -657,21 +608,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                 display: none;
             }
 
-            .mobile-header-icon-btn {
-                width: 32px;
-                height: 32px;
-                flex-shrink: 0;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-md);
-                border: 1px solid var(--glass-border-medium);
-                background: var(--glass-solid-strong);
-                color: var(--text-primary);
-                cursor: pointer;
-                box-shadow: var(--glass-shadow-subtle);
-                padding: 0;
-            }
+            .mobile-header-icon-btn { ${mobileHeaderAction} }
             .mobile-header-icon-btn:hover {
                 background: var(--glass-solid-medium);
             }
@@ -702,15 +639,6 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                 width: 100%;
                 min-width: 0;
             }
-            .mobile-header-search-box {
-                flex: 1;
-                min-width: 0;
-                min-height: 40px;
-            }
-            .mobile-header-search-box .search-input {
-                min-width: 0;
-                flex: 1;
-            }
             .crm-mobile-date-picker-anchor {
                 position: fixed;
                 top: max(var(--space-2), var(--platform-safe-top));
@@ -737,7 +665,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
             @media (max-width: 767px) {
                 :host { padding: 0; }
                 .daily-notes-mobile-header-wrap { display: block; }
-                .section-label, .top-row { display: none; }
+                .top-row { display: none; }
                 .layout {
                     padding-left: max(var(--space-2), env(safe-area-inset-left, 0px));
                     padding-right: max(var(--space-2), env(safe-area-inset-right, 0px));
@@ -808,20 +736,9 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                 margin-bottom: 6px;
                 cursor: help;
             }
-            .score-bar {
-                position: absolute; left: 0; top: 0; height: 100%;
-                background: linear-gradient(90deg, var(--info), var(--accent-tertiary));
-                opacity: 0.25;
-            }
+            .score-bar { ${scoreBar} }
             .score-label { position: relative; z-index: 1; font-size: 10px; font-weight: 600; padding-left: 6px; }
-            .match-type-badge {
-                position: relative; z-index: 1;
-                font-size: 9px;
-                text-transform: uppercase;
-                color: var(--text-tertiary);
-                margin-left: auto;
-                padding-right: 6px;
-            }
+            .match-type-badge { ${scoreBadge} }
         `,
     ];
 
@@ -1119,12 +1036,8 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
         this.requestUpdate();
     }
 
-    _onSearchInput(event: Event) {
-        const target = event.target;
-        if (!(target instanceof HTMLInputElement)) {
-            throw new Error('daily notes: search input required');
-        }
-        this._query = target.value;
+    _onSearchInput(event: CustomEvent<{ value: string }>) {
+        this._query = event.detail.value;
         if (this._debounceTimer) clearTimeout(this._debounceTimer);
         const trimmed = this._query.trim();
         if (trimmed.length === 0) {
@@ -1688,22 +1601,13 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
     }
 
     _renderSearchBoxInner(includeSearchModeToggle = true) {
-        const toolbarInputStyle = includeSearchModeToggle
-            ? undefined
-            : 'flex:1;min-width:0;width:100%;box-sizing:border-box';
         return html`
-            <platform-icon name="search" size="14"></platform-icon>
-            <input
-                class="search-input"
-                type="text"
-                data-canon="search-as-you-type"
-                style=${toolbarInputStyle}
-                placeholder=${this.t('search.placeholder')}
-                .value=${this._query}
-                @input=${this._onSearchInput}
-            />
+            <platform-modal-search-field class="search-box" layout="fill"
+                .placeholder=${this.t('search.placeholder')} .value=${this._query}
+                @change=${this._onSearchInput}
+            >
             ${includeSearchModeToggle && this._query.trim().length > 0 ? html`
-                <div class="search-mode-toggle">
+                <div slot="suffix" class="search-mode-toggle">
                     ${SEARCH_MODES.map((mode) => html`
                         <button
                             type="button"
@@ -1713,6 +1617,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                     `)}
                 </div>
             ` : ''}
+            </platform-modal-search-field>
         `;
     }
 
@@ -1754,12 +1659,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                         >
                             <platform-icon name="close" size="16"></platform-icon>
                         </button>
-                        <label
-                            class="search-box mobile-header-search-box"
-                            style="display:flex;align-items:center;gap:var(--space-2);flex:1;min-width:0;width:100%;box-sizing:border-box"
-                        >
-                            ${this._renderSearchBoxInner(false)}
-                        </label>
+                        ${this._renderSearchBoxInner(false)}
                     </div>
                     <div slot="actions">
                         <button
@@ -1823,21 +1723,18 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
         const loading = this._notes.loading || this._searchLoading;
         return html`
             ${this._isMobile ? this._renderMobilePageHeader() : html`
-            <div class="section-label">${this.t('daily_notes_page.section_title')}</div>
             <div class="top-row">
                 <h1 class="title">
                     ${this.t('daily_notes_page.section_title')}
-                    <button class="title-settings" type="button" @click=${() => this.navigate('settings')}>
+                    <button class="title-settings" type="button" aria-label=${this.t('sidebar.nav.settings')}
+                            @click=${() => this.navigate('settings')}>
                         <platform-icon name="settings" size="18"></platform-icon>
                     </button>
                 </h1>
-                <label class="search-box">
-                    ${this._renderSearchBoxInner()}
-                </label>
+                ${this._renderSearchBoxInner()}
                 <div class="toolbar-actions">
                     <platform-date-picker
                         class="date-input"
-                        labeled
                         selection="range"
                         .value=${{ start: this._range().from, end: this._range().to }}
                         @change=${this._onDateRangeChange}
@@ -1847,16 +1744,9 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                             @transcribed=${this._onVoiceTranscribed}
                         ></platform-voice-dictation>
                     </div>
-                    <button class="cta-btn" type="button" ?disabled=${this._creatingNote} @click=${this._onCreateNote}>
-                        <span class="cta-btn-content">
-                            ${this._creatingNote
-                                ? html`<platform-spinner size="xs"></platform-spinner>`
-                                : ''}
-                            ${this._creatingNote
-                                ? this.t('daily_notes_page.add_note_creating')
-                                : this.t('daily_notes_page.add_note')}
-                        </span>
-                    </button>
+                    <platform-button class="cta-btn" density="compact" ?loading=${this._creatingNote} @click=${this._onCreateNote}>
+                        ${this._creatingNote ? this.t('daily_notes_page.add_note_creating') : this.t('daily_notes_page.add_note')}
+                    </platform-button>
                 </div>
             </div>
             `}

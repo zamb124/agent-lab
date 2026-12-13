@@ -721,6 +721,10 @@ async def _setup_resource_update(ctx: LiveCtx) -> JsonObject:
     return {"resource_id": _str_field(item, "resource_id"), "name": name, "description": name, "config": {}}
 
 
+async def _setup_client_tools_heartbeat(ctx: LiveCtx) -> JsonObject:
+    return {"device_name": f"live-device-{_token(ctx)}"}
+
+
 async def _setup_client_tools_missing(ctx: LiveCtx) -> JsonObject:
     return {"task_id": f"missing-live-client-tools-{_token(ctx)}", "device_name": "live-device"}
 
@@ -1854,6 +1858,9 @@ _CASES: dict[str, OpCase] = {
     # вызовом — сравнивается только успех.
     "flows/client_tools/pending_requested": _op(
         "GET", f"{_API}/client-tools/pending", "none", _empty, same=True, compare="succeeded_only",
+    ),
+    "flows/client_tools/heartbeat_requested": _op(
+        "POST", f"{_API}/client-tools/heartbeat", "body", _setup_client_tools_heartbeat, same=True,
     ),
     "flows/client_tools/claim_requested": _op(
         "POST", f"{_API}/client-tools/claim", "body", _setup_client_tools_missing, same=True,

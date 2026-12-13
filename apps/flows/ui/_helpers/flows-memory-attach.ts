@@ -72,7 +72,7 @@ export function memoryNamespaceForNode(nodeName: unknown): string {
     return `${base}-memory`;
 }
 
-function isMemoryResource(ref: unknown): boolean {
+function isMemoryResource(ref: unknown): ref is Record<string, unknown> {
     return isPlainObject(ref) && ref.resource_type === AGENT_MEMORY_RESOURCE_TYPE;
 }
 
@@ -98,7 +98,7 @@ export function nodeMemoryEntry(nodeConfig: unknown): { key: string; resource: R
     const resources = asObject(nodeConfig.resources);
     for (const [key, ref] of Object.entries(resources)) {
         if (isMemoryResource(ref)) {
-            return { key, resource: ref as Record<string, unknown> };
+            return { key, resource: ref };
         }
     }
     return null;
@@ -114,7 +114,7 @@ export function flowMemoryEntries(data: unknown): Array<{ key: string; resource:
     const out: Array<{ key: string; resource: Record<string, unknown> }> = [];
     for (const [key, ref] of Object.entries(asObject(data.resources))) {
         if (isMemoryResource(ref)) {
-            out.push({ key, resource: ref as Record<string, unknown> });
+            out.push({ key, resource: ref });
         }
     }
     return out;
@@ -300,4 +300,15 @@ export function detachMemoryFromNode(args: unknown): {
         nodes: { ...asObject(data.nodes), [nodeId]: nextNode },
     };
     return { data: nextData, detached: true };
+}
+
+/** Only a confirmed empty aggregate means an empty memory bank. */
+export function memoryCounts(result: unknown): Record<string, number> | null {
+    if (!isPlainObject(result) || !isPlainObject(result.by_type)) return null;
+    const counts: Record<string, number> = {};
+    for (const [kind, count] of Object.entries(result.by_type)) {
+        if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) return null;
+        counts[kind] = count;
+    }
+    return counts;
 }

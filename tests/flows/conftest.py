@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+import socket
 from collections.abc import AsyncIterator, Iterator
 from contextvars import ContextVar, Token
 
 import pytest
+from granian.constants import Interfaces
+from granian.server.embed import Server as GranianEmbedServer
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.models import BranchConfig, Edge, FlowConfig
@@ -13,6 +17,7 @@ from core.context import get_context, reset_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import User
 from tests.fixtures.ai_provider_defaults import make_test_company
+from tests.flows.fixtures.external_api.main import external_api_app
 
 _owned_flow_owner: ContextVar[str] = ContextVar("owned_flow_owner")
 
@@ -149,3 +154,35 @@ async def flow_with_skill_permission(di, unique_id) -> AsyncIterator[str]:
         await FlowConfig.delete_by_flow_id(flow_id)
     finally:
         reset_context(token)
+
+
+@pytest.fixture
+async def external_api_server():
+    """Запускает реальный HTTP сервер для external API (granian embed)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+
+    server = GranianEmbedServer(
+        external_api_app, interface=Interfaces.ASGI, address="127.0.0.1", port=port
+    )
+    server_task = asyncio.create_task(server.serve())
+
+    try:
+        async with asyncio.timeout(5):
+            while not server_task.done():
+                try:
+                    _, writer = await asyncio.open_connection("127.0.0.1", port)
+                except ConnectionRefusedError:
+                    await asyncio.sleep(0.05)
+                    continue
+                writer.close()
+                await writer.wait_closed()
+                break
+            else:
+                await server_task
+                raise RuntimeError("External API server stopped before startup")
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        server.stop()
+        await asyncio.wait_for(server_task, timeout=5)

@@ -139,17 +139,8 @@ export class FrontendBillingPage extends PlatformPage {
             }
             .progress.over > div { background: var(--error); }
 
-            .btn {
-                padding: var(--space-2) var(--space-4);
-                background: var(--accent); color: white; border: none;
-                border-radius: var(--radius-md); cursor: pointer;
-                font-size: var(--text-sm); font-weight: var(--font-medium);
-            }
-            .btn:hover { filter: brightness(1.1); }
-            .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-            .btn-ghost { background: transparent; color: var(--text-secondary); border: 1px solid var(--glass-border-subtle); }
             .btn-ghost[data-active="true"] {
-                color: white; background: var(--accent); border-color: var(--accent);
+                color: var(--text-on-accent); background: var(--accent); border-color: var(--accent);
             }
 
             .plan-row { display: flex; gap: var(--space-2); flex-wrap: wrap; }
@@ -182,7 +173,7 @@ export class FrontendBillingPage extends PlatformPage {
                 font-size: var(--text-xs);
             }
             .status-tag.success, .status-tag.completed { background: var(--success); color: white; }
-            .status-tag.pending { background: var(--accent); color: white; }
+            .status-tag.pending { background: var(--accent); color: var(--text-on-accent); }
             .status-tag.failed, .status-tag.error { background: var(--error); color: white; }
             .status-tag.cancelled { background: var(--text-tertiary); color: white; }
             .status-tag.refunded { background: var(--warning); color: white; }
@@ -493,7 +484,7 @@ export class FrontendBillingPage extends PlatformPage {
                 title=${this.t('frontend_console.page_title')}
                 subtitle=${this.t('frontend_console.balance_available')}
             >
-                <button slot="actions" class="btn" @click=${this._topup}>
+                <button slot="actions" class="btn btn-primary" @click=${this._topup}>
                     ${this.t('frontend_console.top_up')}
                 </button>
             </page-header>

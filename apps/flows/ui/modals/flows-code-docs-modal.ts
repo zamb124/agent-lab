@@ -12,7 +12,7 @@ import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-modal-search-field.js';
-import '@platform/lib/components/platform-empty-state.js';
+import { renderLoadError } from '@platform/lib/components/platform-empty-state.js';
 import '../components/common/flows-code-language-segment.js';
 import { markdownToHtml } from '@platform/lib/utils/markdown.js';
 import {
@@ -93,7 +93,6 @@ export class FlowsCodeDocsModal extends PlatformModal {
     declare language: string;
     declare documentationPerspective: string;
     declare _search: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
@@ -247,15 +246,9 @@ export class FlowsCodeDocsModal extends PlatformModal {
 
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
-        if (changed.has('open') && this.open) {
-            this._search = '';
-            void this._loadDocumentation();
-        }
-    }
-
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
-        if (this.open && (changed.has('language') || changed.has('documentationPerspective'))) {
+        if (!this.open) return;
+        if (changed.has('open')) this._search = '';
+        if (changed.has('open') || changed.has('language') || changed.has('documentationPerspective')) {
             void this._loadDocumentation();
         }
     }
@@ -332,6 +325,8 @@ export class FlowsCodeDocsModal extends PlatformModal {
         if (this._docsOp.busy) {
             return html`<platform-spinner></platform-spinner>`;
         }
+        if (this._docsOp.error) return renderLoadError(this.t('code_docs_modal.load_error'), this.t('flows_sidebar.retry'), this._loadDocumentation);
+        if (!this.open || result === null) return html`<platform-empty-state loading></platform-empty-state>`;
         const md = getDocsMarkdown(result);
         const htmlStr = markdownToHtml(md);
         const toc = buildTocFromMarkdown(md);

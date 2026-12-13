@@ -64,7 +64,9 @@ UI_CODE_AGENT_CONTRACTS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "apps/flows/ui/components/nodes/flows-code-agent-editor.ts",
         (
             'data-testid="code-agent-import-source"',
-            'data-testid="code-agent-file"',
+            "dataRole: 'code-agent-file'",
+            "dataRole: 'code-agent-folder'",
+            "renderFileInput({",
             'data-testid="code-agent-rebuild"',
             'data-testid="code-agent-logs"',
             'data-testid="code-agent-language"',
@@ -470,8 +472,40 @@ def _scan_durable_history_ui_contracts() -> list[Violation]:
     return violations
 
 
+def _scan_flow_dispatch() -> Iterable[Violation]:
+    worker = REPO_ROOT / "apps/flows/src/tasks/flow_tasks.py"
+    producer = REPO_ROOT / "apps/flows/src/tasks/dispatch.py"
+    for path in _iter_files(("apps/flows",), (".py",)):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and path != producer:
+                func = node.func
+                name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
+                if name in {"enqueue", "enqueue_dynamic"}:
+                    spec = node.args[0] if node.args else next(
+                        (kw.value for kw in node.keywords if kw.arg == "task"), None,
+                    )
+                    if (
+                        (isinstance(spec, ast.Name) and spec.id == "TASK_PROCESS_FLOW")
+                        or (isinstance(spec, ast.Attribute) and spec.attr == "TASK_PROCESS_FLOW")
+                        or (isinstance(spec, ast.Constant) and spec.value == "process_flow_task")
+                    ):
+                        yield Violation(path, node.lineno, "Запуск FLOWS только через транзакционную очередь.")
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                if node.func.attr == "process_task" and path != worker:
+                    yield Violation(path, node.lineno, "Только process_flow_task запускает канал. Вход через A2A.")
+            for _, statements in ast.iter_fields(node):
+                if not isinstance(statements, list) or len(statements) < 2:
+                    continue
+                for prev, curr in zip(statements, statements[1:]):
+                    if (isinstance(curr, (ast.Assign, ast.Expr)) and isinstance(curr.value, ast.Await)
+                            and isinstance(prev, type(curr)) and ast.dump(prev) == ast.dump(curr)):
+                        yield Violation(path, curr.lineno, "Два одинаковых await подряд. Проверьте двойное выполнение.")
+
+
 def collect_violations() -> list[Violation]:
     violations: list[Violation] = []
+    violations.extend(_scan_flow_dispatch())
     violations.extend(_scan_flow_from_config_contract())
     violations.extend(_scan_getattr_defaults())
     violations.extend(_scan_in_process_code_execution())

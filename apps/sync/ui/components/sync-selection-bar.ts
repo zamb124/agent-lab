@@ -39,20 +39,6 @@ export class SyncSelectionBar extends PlatformElement {
             font-size: var(--text-sm);
             font-weight: 500;
         }
-        .btn {
-            display: inline-flex;
-            align-items: center;
-            gap: var(--space-1);
-            padding: var(--space-1) var(--space-2);
-            background: transparent;
-            border: 1px solid var(--glass-border-medium);
-            border-radius: var(--radius-sm);
-            color: var(--text-primary);
-            cursor: pointer;
-            font-size: var(--text-sm);
-        }
-        .btn:hover { background: var(--glass-tint-medium); }
-        .btn.danger { color: var(--error); border-color: var(--error); }
     `;
     private _chatUi: ControllerFor<'sync/chat_ui'>;
     private _delete: OpController;
@@ -103,15 +89,15 @@ export class SyncSelectionBar extends PlatformElement {
         return html`
             <div class="row">
                 <div class="count">${this.t('chat_view.selected_count', { count })}</div>
-                <button class="btn" @click=${this._onForward} ?disabled=${count === 0}>
+                <platform-button density="compact" variant="ghost" @click=${this._onForward} ?disabled=${count === 0}>
                     <platform-icon name="forward" size="14"></platform-icon>
                     ${this.t('chat_view.forward')}
-                </button>
-                <button class="btn danger" @click=${this._onDelete} ?disabled=${count === 0}>
+                </platform-button>
+                <platform-button density="compact" variant="ghost-danger" @click=${this._onDelete} ?disabled=${count === 0}>
                     <platform-icon name="trash" size="14"></platform-icon>
                     ${this.t('chat_view.delete')}
-                </button>
-                <button class="btn" @click=${this._onCancel}>${this.t('chat_view.cancel')}</button>
+                </platform-button>
+                <platform-button density="compact" variant="ghost" @click=${this._onCancel}>${this.t('chat_view.cancel')}</platform-button>
             </div>
         `;
     }

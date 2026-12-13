@@ -11,6 +11,7 @@ from apps.flows.src.runtime.nodes import (
     code_agent_flows_llm_url,
 )
 from apps.realtime.services.bus_service import RealtimeBusService
+from apps.realtime.services.command_dispatcher import CommandDispatcher
 from core.clients.pravo import PravoClient, pravo_request_headers
 from core.config.models import (
     AuthConfig,
@@ -77,7 +78,8 @@ def test_code_agent_urls_come_from_server_section() -> None:
 
 
 def test_bus_keeps_command_deadline_from_realtime_section() -> None:
-    bus = RealtimeBusService(RealtimeConfig(command_deadline_seconds=12))
+    cfg = RealtimeConfig(command_deadline_seconds=12)
+    bus = RealtimeBusService(cfg, CommandDispatcher(cfg))
     assert bus.command_deadline_seconds == 12
 
 
@@ -89,7 +91,7 @@ def test_bus_rejects_non_positive_deadline() -> None:
         ValueError,
         match="realtime.command_deadline_seconds must be greater than 0.",
     ):
-        _ = RealtimeBusService(broken)
+        _ = RealtimeBusService(broken, CommandDispatcher(broken))
 
 
 def test_pravo_user_agent_uses_primary_brand() -> None:

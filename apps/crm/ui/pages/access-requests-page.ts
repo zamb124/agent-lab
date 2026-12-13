@@ -102,7 +102,7 @@ export class CRMAccessRequestsPage extends PlatformPage {
             }
             .chip.active {
                 background: var(--accent);
-                color: white;
+                color: var(--text-on-accent);
                 border-color: var(--accent);
             }
             .chip:hover:not(.active) {
@@ -210,20 +210,6 @@ export class CRMAccessRequestsPage extends PlatformPage {
                 gap: var(--space-2);
                 align-items: stretch;
             }
-            .btn {
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-                font-size: var(--text-sm);
-                font-weight: 500;
-                cursor: pointer;
-                border: 1px solid var(--crm-stroke);
-                background: var(--crm-surface);
-                color: var(--text-secondary);
-            }
-            .btn:hover:not(:disabled) {
-                background: var(--crm-surface-muted);
-                color: var(--text-primary);
-            }
             .btn-approve {
                 background: color-mix(in srgb, var(--success) 10%, transparent);
                 border-color: color-mix(in srgb, var(--success) 40%, transparent);
@@ -244,7 +230,6 @@ export class CRMAccessRequestsPage extends PlatformPage {
                 color: white;
                 border-color: var(--error);
             }
-            .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
             .page-subtitle-mobile {
                 display: none;

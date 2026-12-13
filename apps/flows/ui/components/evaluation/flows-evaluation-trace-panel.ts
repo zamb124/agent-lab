@@ -1,3 +1,5 @@
+import { evaluationHeading, evaluationLayout } from '../../styles/flows-shared.styles.js';
+import { rowMeta } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { panelShellStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
@@ -11,7 +13,7 @@ function asArray(value: unknown) {
     return Array.isArray(value) ? value : [];
 }
 
-function stringValue(record: any, field: any) {
+function stringValue(record: Record<string, unknown> | null, field: string) {
     if (!record || typeof record !== 'object') {
         return '';
     }
@@ -19,7 +21,7 @@ function stringValue(record: any, field: any) {
     return typeof value === 'string' ? value : '';
 }
 
-function numberOrNull(record: any, field: any) {
+function numberOrNull(record: Record<string, unknown> | null, field: string) {
     if (!record || typeof record !== 'object') {
         return null;
     }
@@ -43,22 +45,14 @@ export class FlowsEvaluationTracePanel extends PlatformElement {
     }
     declare trace: Record<string, unknown> | null;
     declare caseRun: Record<string, unknown> | null;
-    declare annotations: any[];
+    declare annotations: Record<string, unknown>[];
     declare busy: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         panelShellStyles,
         css`
-            :host {
-                display: flex;
-                flex: 1;
-                width: 100%;
-                min-width: 0;
-                min-height: 0;
-                color: var(--text-primary);
-            }
+            :host { ${evaluationLayout} }
 
             .title {
                 min-width: 0;
@@ -104,16 +98,7 @@ export class FlowsEvaluationTracePanel extends PlatformElement {
                 grid-column: 1 / -1;
             }
 
-            .section-title {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                font-weight: var(--font-semibold);
-                text-transform: uppercase;
-                letter-spacing: 0;
-            }
+            .section-title { ${evaluationHeading} }
 
             .span-list,
             .annotation-list {
@@ -154,14 +139,7 @@ export class FlowsEvaluationTracePanel extends PlatformElement {
             }
 
             .span-meta,
-            .annotation-meta {
-                min-width: 0;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-            }
+            .annotation-meta { ${rowMeta} }
 
             .duration {
                 color: var(--text-secondary);
@@ -241,7 +219,7 @@ export class FlowsEvaluationTracePanel extends PlatformElement {
                         <section class="section">
                             <div class="section-title"><platform-icon name="message-square-plus" size="14"></platform-icon>${this.t('evaluation.trace.annotations')}</div>
                             <div class="annotation-list">
-                                ${asArray(this.annotations).length > 0 ? asArray(this.annotations).map((annotation) => this._renderAnnotation(annotation)) : html`<div class="kv">${this.t('evaluation.trace.no_annotations')}</div>`}
+                                ${this.annotations.length > 0 ? this.annotations.map((annotation) => this._renderAnnotation(annotation)) : html`<div class="kv">${this.t('evaluation.trace.no_annotations')}</div>`}
                             </div>
                         </section>
                         <section class="section full">
@@ -258,7 +236,7 @@ export class FlowsEvaluationTracePanel extends PlatformElement {
         `;
     }
 
-    _renderSpan(span: any) {
+    _renderSpan(span: Record<string, unknown>) {
         const duration = numberOrNull(span, 'duration_ms');
         return html`
             <div class="span-row">
@@ -272,7 +250,7 @@ export class FlowsEvaluationTracePanel extends PlatformElement {
         `;
     }
 
-    _renderAnnotation(annotation: any) {
+    _renderAnnotation(annotation: Record<string, unknown>) {
         return html`
             <div class="annotation-row">
                 <div class="span-name">${stringValue(annotation, 'annotation_type')}</div>

@@ -226,40 +226,6 @@ export class FrontendCrawlReportPage extends PlatformPage {
                 color: var(--accent);
             }
 
-            .btn {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-4);
-                background: transparent;
-                color: var(--text-secondary);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
-                cursor: pointer;
-                font-size: var(--text-sm);
-            }
-            .btn:hover:not(:disabled) {
-                border-color: var(--accent);
-                color: var(--text-primary);
-            }
-            .btn.primary {
-                background: var(--accent);
-                color: white;
-                border-color: var(--accent);
-            }
-            .btn.primary:hover:not(:disabled) {
-                filter: brightness(1.05);
-                color: white;
-            }
-            .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-            .btn.danger:hover:not(:disabled) {
-                border-color: var(--error);
-                color: var(--error);
-            }
-            .btn-sm {
-                padding: var(--space-1) var(--space-2);
-                font-size: var(--text-xs);
-            }
             .confirm-text {
                 font-size: var(--text-xs);
                 color: var(--text-secondary);
@@ -332,7 +298,7 @@ export class FrontendCrawlReportPage extends PlatformPage {
                 background: var(--glass-solid-medium);
                 color: var(--text-secondary);
             }
-            .status-tag.running { background: var(--accent); color: white; }
+            .status-tag.running { background: var(--accent); color: var(--text-on-accent); }
             .status-tag.error, .status-tag.failed { background: var(--error); color: white; }
             .status-tag.indexed, .status-tag.completed { background: var(--success); color: white; }
             .status-tag.fetching, .status-tag.pending { background: var(--warning); color: white; }
@@ -881,13 +847,13 @@ export class FrontendCrawlReportPage extends PlatformPage {
     _renderFilters() {
         if (this._activeTab === 'domains') {
             return html`
-                <platform-field
+                <platform-field mode="edit"
                     class="field"
                     type="enum"
                     label=${this.t('crawl_report_page.filter_domain_status')}
                     .value=${this._domainStatusFilter}
-                    .enumConfig=${{ values: this._enumValues(DOMAIN_STATUS_VALUES) }}
-                    @value-changed=${this._onDomainStatusFilterChange}
+                    .config=${{ values: this._enumValues(DOMAIN_STATUS_VALUES) }}
+                    @change=${this._onDomainStatusFilterChange}
                 ></platform-field>
                 <platform-button
                     variant="primary"
@@ -901,49 +867,49 @@ export class FrontendCrawlReportPage extends PlatformPage {
         }
         if (this._activeTab === 'urls') {
             return html`
-                <platform-field
+                <platform-field mode="edit"
                     class="field"
                     type="enum"
                     label=${this.t('crawl_report_page.filter_url_status')}
                     .value=${this._urlStatusFilter}
-                    .enumConfig=${{ values: this._enumValues(URL_STATUS_VALUES) }}
-                    @value-changed=${this._onUrlStatusFilterChange}
+                    .config=${{ values: this._enumValues(URL_STATUS_VALUES) }}
+                    @change=${this._onUrlStatusFilterChange}
                 ></platform-field>
-                <platform-field
+                <platform-field mode="edit"
                     class="field"
                     type="enum"
                     label=${this.t('crawl_report_page.filter_content_type')}
                     .value=${this._urlContentTypeFilter}
-                    .enumConfig=${{ values: this._contentTypeFilterValues() }}
-                    @value-changed=${this._onUrlContentTypeFilterChange}
+                    .config=${{ values: this._contentTypeFilterValues() }}
+                    @change=${this._onUrlContentTypeFilterChange}
                 ></platform-field>
-                <platform-field
+                <platform-field mode="edit"
                     class="field"
                     type="enum"
                     label=${this.t('crawl_report_page.filter_primary_topic')}
                     .value=${this._urlPrimaryTopicFilter}
-                    .enumConfig=${{ values: this._primaryTopicFilterValues() }}
-                    @value-changed=${this._onUrlPrimaryTopicFilterChange}
+                    .config=${{ values: this._primaryTopicFilterValues() }}
+                    @change=${this._onUrlPrimaryTopicFilterChange}
                 ></platform-field>
-                <platform-field
+                <platform-field mode="edit"
                     class="field"
                     type="enum"
                     label=${this.t('crawl_report_page.filter_enriched_only')}
                     .value=${this._urlEnrichedOnlyFilter ? 'true' : ''}
-                    .enumConfig=${{
+                    .config=${{
                         values: [
                             { value: '', label: this.t('crawl_report_page.filter_all') },
                             { value: 'true', label: this.t('crawl_report_page.filter_enriched_only_yes') },
                         ],
                     }}
-                    @value-changed=${this._onUrlEnrichedOnlyFilterChange}
+                    @change=${this._onUrlEnrichedOnlyFilterChange}
                 ></platform-field>
-                <platform-field
+                <platform-field mode="edit"
                     class="field"
-                    type="query"
+                    type="string" input-type="search"
                     label=${this.t('crawl_report_page.filter_url_domain')}
                     .value=${this._urlDomainFilter}
-                    @value-changed=${this._onUrlDomainFilterChange}
+                    @change=${this._onUrlDomainFilterChange}
                 ></platform-field>
                 ${this._urlDomainFilter ? html`
                     <div class="filter-chip-row">
@@ -980,10 +946,10 @@ export class FrontendCrawlReportPage extends PlatformPage {
             return html`
                 <div class="actions-cell">
                     <span class="confirm-text">${this.t('crawl_report_page.confirm_delete_domain')}</span>
-                    <button type="button" class="btn btn-sm danger" @click=${() => this._confirmDeleteDomain(row)}>
+                    <button type="button" class="btn btn-danger sm" @click=${() => this._confirmDeleteDomain(row)}>
                         ${this.t('crawl_report_page.confirm_yes')}
                     </button>
-                    <button type="button" class="btn btn-sm" @click=${() => this._cancelDeleteDomain()}>
+                    <button type="button" class="btn btn-secondary sm" @click=${() => this._cancelDeleteDomain()}>
                         ${this.t('crawl_report_page.confirm_no')}
                     </button>
                 </div>
@@ -996,14 +962,14 @@ export class FrontendCrawlReportPage extends PlatformPage {
             <div class="actions-cell">
                 <button
                     type="button"
-                    class="btn primary btn-sm"
+                    class="btn btn-primary sm"
                     ?disabled=${this._runningDomainId === row.crawl_domain_id && this._domainRun.state.busy}
                     @click=${() => this._runDomain(row)}
                 >${this.t('crawl_report_page.run_domain')}</button>
-                <button type="button" class="btn btn-sm" @click=${() => this._openAddUrl(row)}>${this.t('crawl_report_page.add_url')}</button>
-                <button type="button" class="btn btn-sm" @click=${() => this._openEditDomain(row)}>${this.t('crawl_report_page.edit')}</button>
-                <button type="button" class="btn btn-sm" @click=${() => this._toggleDomainPause(row)}>${pauseLabel}</button>
-                <button type="button" class="btn btn-sm danger" @click=${() => this._requestDeleteDomain(row)}>${this.t('crawl_report_page.delete')}</button>
+                <button type="button" class="btn btn-secondary sm" @click=${() => this._openAddUrl(row)}>${this.t('crawl_report_page.add_url')}</button>
+                <button type="button" class="btn btn-secondary sm" @click=${() => this._openEditDomain(row)}>${this.t('crawl_report_page.edit')}</button>
+                <button type="button" class="btn btn-secondary sm" @click=${() => this._toggleDomainPause(row)}>${pauseLabel}</button>
+                <button type="button" class="btn btn-danger sm" @click=${() => this._requestDeleteDomain(row)}>${this.t('crawl_report_page.delete')}</button>
             </div>
         `;
     }
@@ -1096,10 +1062,10 @@ export class FrontendCrawlReportPage extends PlatformPage {
                             <td class="mono">${textOrDash(row.last_error)}</td>
                             <td>
                                 <div class="actions-cell">
-                                    <button type="button" class="btn btn-sm" @click=${() => this._openUrlDetail(row)}>
+                                    <button type="button" class="btn btn-secondary sm" @click=${() => this._openUrlDetail(row)}>
                                         ${this.t('crawl_report_page.view_url_detail')}
                                     </button>
-                                    <button type="button" class="btn btn-sm" @click=${() => this._recrawlUrl(row)}>
+                                    <button type="button" class="btn btn-secondary sm" @click=${() => this._recrawlUrl(row)}>
                                         ${this.t('crawl_report_page.recrawl_url')}
                                     </button>
                                 </div>
@@ -1189,13 +1155,13 @@ export class FrontendCrawlReportPage extends PlatformPage {
                 <section class="control-panel">
                     <div>
                         <div class="control-fields">
-                            <platform-field
+                            <platform-field mode="edit"
                                 class="field"
                                 type="enum"
                                 label=${this.t('crawl_report_page.profile')}
                                 .value=${this._profileId}
-                                .enumConfig=${{ values: this._profileOptions() }}
-                                @value-changed=${this._onProfileChange}
+                                .config=${{ values: this._profileOptions() }}
+                                @change=${this._onProfileChange}
                             ></platform-field>
                         </div>
                         ${indexName && indexId ? html`

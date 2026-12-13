@@ -23,6 +23,7 @@
  *   - `'page'`: полноэкранный мобильный режим.
  */
 
+import '@platform/lib/components/platform-modal-search-field.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
@@ -124,36 +125,6 @@ export class SyncChatList extends PlatformElement {
                 opacity: 0.5;
                 cursor: not-allowed;
             }
-
-            .search-box {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-3) var(--space-4);
-                min-height: var(--button-height);
-                background: var(--glass-tint-subtle);
-                border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-full);
-                color: var(--text-secondary);
-                box-sizing: border-box;
-                transition: border-color var(--motion-duration-micro), box-shadow var(--motion-duration-micro);
-            }
-            .search-box:focus-within {
-                border-color: var(--accent);
-                color: var(--accent);
-                box-shadow: 0 0 0 4px var(--accent-subtle);
-            }
-            .search-box input[data-canon='search-as-you-type'] {
-                flex: 1;
-                min-width: 0;
-                background: transparent;
-                border: none;
-                outline: none;
-                color: var(--text-primary);
-                font-size: var(--text-base);
-                line-height: 1.35;
-            }
-            .search-box input::placeholder { color: var(--text-tertiary); }
 
             .search-scope {
                 display: inline-flex;
@@ -369,12 +340,8 @@ export class SyncChatList extends PlatformElement {
         await this._startAdhocCallSession(channelId);
     }
 
-    _onSearchInput(e: Event) {
-        const target = e.target;
-        if (!(target instanceof HTMLInputElement)) {
-            throw new Error('sync-chat-list: search input required');
-        }
-        this._chatUi.setSidebarSearch({ query: target.value });
+    _onSearchInput(e: CustomEvent<{ value: string }>) {
+        this._chatUi.setSidebarSearch({ query: e.detail.value });
     }
 
     _onSearchScopeToggle(e: Event, kind: string) {
@@ -419,18 +386,15 @@ export class SyncChatList extends PlatformElement {
                         <platform-icon name="phone-plus" size="16"></platform-icon>
                     </button>
                 </div>
-                <div class="search-box">
-                    <platform-icon name="search" size="14"></platform-icon>
-                    <input
-                        class="sync-chat-list-search-input"
-                        type="text"
-                        data-canon="search-as-you-type"
-                        .value=${search}
-                        @input=${this._onSearchInput}
-                        placeholder=${this.t('sidebar.direct_search_placeholder')}
-                        aria-label=${this.t('sidebar.direct_search_aria')}
-                    />
+                <platform-modal-search-field
+                    class="search-box" layout="fill"
+                    .value=${search}
+                    @change=${this._onSearchInput}
+                    .placeholder=${this.t('sidebar.direct_search_placeholder')}
+                    .accessibleName=${this.t('sidebar.direct_search_aria')}
+                >
                     <div
+                        slot="suffix"
                         class="search-scope"
                         role="group"
                         aria-label=${this.t('sidebar.search_scope_group_aria')}
@@ -452,7 +416,7 @@ export class SyncChatList extends PlatformElement {
                             @click=${(ev: Event) => this._onSearchScopeToggle(ev, 'direct')}
                         ><platform-icon name="user" size="12"></platform-icon></button>
                     </div>
-                </div>
+                </platform-modal-search-field>
             </div>
         `;
     }

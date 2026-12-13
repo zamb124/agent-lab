@@ -21,14 +21,14 @@ const catalog = blockCatalog(schema);
 const labels = {
     tab: flowsEn.interface_editor.default_tab,
     option: flowsEn.interface_editor.default_option,
-    text: (type: any, property: any) => {
+    text: (type: string, property: string) => {
         const value = (flowsEn.interface_editor as Record<string, string>)[`default_text_${type}_${property}`];
         if (typeof value !== 'string') throw new Error(`missing i18n default_text_${type}_${property}`);
         return value;
     },
 };
 
-function interfaceResponse(document: any) {
+function interfaceResponse(document: Record<string, unknown>) {
     return {
         flow_id: 'flow-1',
         branch_id: 'default',
@@ -42,7 +42,7 @@ function interfaceResponse(document: any) {
 
 function allDefaultBlocks() {
     const page = { page_id: 'main', title: '', blocks: [] };
-    const blocks: any[] = [];
+    const blocks: FlowUiBlock[] = [];
     for (const entry of catalog) {
         const block = defaultBlock(entry, uniqueBlockId(page, entry.type), labels);
         (page.blocks as FlowUiBlock[]).push(block!);
@@ -51,18 +51,18 @@ function allDefaultBlocks() {
     return blocks;
 }
 
-function documentWith(blocks: any, extraPages = []) {
+function documentWith(blocks: FlowUiBlock[], extraPages = []) {
     return { start_page_id: 'main', pages: [{ page_id: 'main', title: 'Matrix', blocks }, ...extraPages] };
 }
 
-async function mount(document: any, { sampleState = {} } = {}) {
+async function mount(document: Record<string, unknown>, { sampleState = {} } = {}) {
     const element = await fixture<TestEl>(html`<platform-flow-ui editing .initialDocument=${document} .sampleState=${sampleState}></platform-flow-ui>`);
     await waitUntil(() => pageRenderRoot(element) !== null, 'page did not render', { timeout: 8000 });
     return element;
 }
 
 /** Рантайм без сети: ``GET .../interface`` отвечает документом, дальше state задаёт тест. */
-async function mountRuntime(document: any, state: any) {
+async function mountRuntime(document: Record<string, unknown>, state: Record<string, unknown>) {
     const fetchMock = installFetchMock();
     fetchMock.respondJson('GET', (url: string) => url.includes('/flows/api/v1/flow-1/interface'), interfaceResponse(document));
     const element = await fixture<TestEl>(html`<platform-flow-ui flow-id="flow-1" base-url="/flows"></platform-flow-ui>`);
@@ -72,7 +72,7 @@ async function mountRuntime(document: any, state: any) {
     return { element, fetchMock };
 }
 
-function renderedIds(element: any) {
+function renderedIds(element: TestEl) {
     return [...qsa(pageRenderRoot(element)!, '[data-block-id]')].map((node) => (node as TestEl).dataset.blockId);
 }
 
@@ -101,7 +101,7 @@ describe('flow-ui blocks matrix', function () {
         }
         // Блоки данных без sample state остаются выбираемыми на холсте через заглушку
         for (const type of ['chart', 'json_view', 'file_list', 'file_card']) {
-            const node = blockElement(element, blocks.find((block) => block.type === type).block_id);
+            const node = blockElement(element, blocks.find((block) => block.type === type)?.block_id);
             expect(qs(node!, '.fu-block-empty').textContent, type).to.contain(`The ${type} block is empty`);
         }
         expect(q(element.renderRoot, 'flow-ui-error-boundary')).to.equal(null);
@@ -109,7 +109,7 @@ describe('flow-ui blocks matrix', function () {
 
     it('renders every block type nested inside each container type', async () => {
         const leafEntries = catalog.filter((entry) => !CONTAINER_TYPES.includes(entry.type));
-        const containers: any[] = [];
+        const containers: FlowUiBlock[] = [];
         for (const containerType of CONTAINER_TYPES) {
             const container = defaultBlock(catalogEntry(catalog, containerType), `wrap-${containerType}`, labels);
             const children = leafEntries.map((entry) => defaultBlock(entry, `${containerType}-${entry.type}`, labels));
@@ -172,7 +172,7 @@ describe('flow-ui blocks matrix', function () {
     });
 
     it('runtime hides blocks by visible_when, keeps zero and false as values and blocks actions on missing required fields', async () => {
-        const submitted: any[] = [];
+        const submitted: unknown[] = [];
         const document = documentWith([
             { block_id: 'shown', type: 'text', visible_when: { path: 'flag' }, markdown: 'shown' },
             { block_id: 'hidden', type: 'text', visible_when: { path: 'other' }, markdown: 'hidden' },
@@ -186,7 +186,7 @@ describe('flow-ui blocks matrix', function () {
         ]);
         const { element, fetchMock } = await mountRuntime(document, { flag: true, count: 0 });
         // Отправка хода — A2A SendStreamingMessage; здесь фиксируем только собранный ui-action
-        element._submit = async (turn: any) => { submitted.push(turn); };
+        element._submit = async (turn: Record<string, unknown>) => { submitted.push(turn); };
         await waitUntil(() => blockElement(element, 'shown') !== null, 'runtime blocks did not render', { timeout: 8000 });
         expect(fetchMock.calls.map((call) => call.method)).to.deep.equal(['GET']);
         expect(blockElement(element, 'hidden')).to.equal(null);

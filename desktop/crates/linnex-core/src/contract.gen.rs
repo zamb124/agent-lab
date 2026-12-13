@@ -31,7 +31,20 @@ pub struct ClientToolClaimPayload {
 pub struct ClientToolClaimResponse {
     pub granted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claimed_by: Option<String>,
+}
+
+/// Presence-сигнал устройства: Desktop шлёт вместе с poll pending.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClientToolHeartbeatPayload {
+    pub device_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClientToolHeartbeatResponse {
+    pub ok: bool,
 }
 
 /// Исход вызова на машине пользователя.
@@ -60,6 +73,13 @@ pub struct ClientToolPendingItemList {
     pub items: Vec<ClientToolPendingItem>,
 }
 
+/// Чтение очереди. Только именованное устройство подтверждает готовность к исполнению.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ClientToolPendingPayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_name: Option<String>,
+}
+
 /// Parked client-tools волна, доступная для подхвата устройством владельца.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClientToolPendingRecord {
@@ -76,6 +96,11 @@ pub struct ClientToolPendingRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_name: Option<String>,
     pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClientToolRefreshResponse {
+    pub refreshed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

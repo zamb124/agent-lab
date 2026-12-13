@@ -3,6 +3,7 @@
  * `rag.default_provider` из slice `rag/providers`.
  */
 
+import { inlineHeading } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
@@ -45,14 +46,7 @@ export class ProviderSelector extends PlatformElement {
                 background: var(--accent-subtle);
                 color: var(--accent);
             }
-            .card-name {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                font-size: var(--text-sm);
-                font-weight: var(--font-semibold);
-                color: var(--text-primary);
-            }
+            .card-name { ${inlineHeading} }
             .card.active .card-name { color: var(--accent); }
             .badges { display: inline-flex; gap: var(--space-1); align-items: center; }
             .badge {
@@ -62,7 +56,7 @@ export class ProviderSelector extends PlatformElement {
                 background: var(--glass-solid-strong);
                 color: var(--text-tertiary);
             }
-            .badge.active { background: var(--accent); color: var(--platform-btn-primary-text); }
+            .badge.active { background: var(--accent); color: var(--text-on-accent); }
             .empty { color: var(--text-tertiary); font-size: var(--text-sm); }
         `,
     ];

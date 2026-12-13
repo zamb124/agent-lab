@@ -260,45 +260,11 @@ export class SchemaFieldBuilder extends PlatformElement {
                 margin-top: var(--space-1);
             }
 
-            .btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                gap: var(--space-2);
-                border-radius: var(--radius-md);
-                padding: var(--space-2) var(--space-4);
-                cursor: pointer;
-                font: inherit;
-                font-size: var(--text-sm);
-                font-weight: var(--font-medium);
-                border: 1px solid transparent;
-            }
 
-            .btn-soft {
-                background: var(--glass-solid-medium);
-                color: var(--text-primary);
-                border-color: var(--glass-border-subtle);
-            }
 
-            .btn-soft:hover:not(:disabled) {
-                border-color: var(--accent);
-            }
 
-            .btn-danger {
-                background: transparent;
-                color: var(--error);
-                border-color: var(--error);
-            }
 
-            .btn-danger:hover:not(:disabled) {
-                background: var(--error);
-                color: white;
-            }
 
-            .btn:disabled {
-                opacity: 0.5;
-                cursor: not-allowed;
-            }
 
             @media (max-width: 767px) {
                 .field-row {
@@ -475,7 +441,7 @@ export class SchemaFieldBuilder extends PlatformElement {
             </div>
             <div class="add-row">
                 <button
-                    class="btn btn-soft"
+                    class="btn btn-secondary"
                     type="button"
                     ?disabled=${this.disabled}
                     @click=${this._addRow}

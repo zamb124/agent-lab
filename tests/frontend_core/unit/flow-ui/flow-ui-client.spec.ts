@@ -414,7 +414,7 @@ describe('FlowUIClient.send', () => {
         ], init.signal, { hang: true });
         const client = await openClient(server);
         const turn = client.send({ text: 'slow' });
-        await flush();
+        await vi.waitFor(() => expect(client.store.task('t1')).not.toBeNull());
         expect(client.streaming).toBe(true);
         expect(client.store.streaming).toBe(true);
         expect(client.store.taskRunning).toBe(true);
@@ -630,7 +630,7 @@ describe('FlowUIClient client-tools claim choreography', () => {
         const order: string[] = [];
         server.handlers['client-tools/claim'] = () => {
             order.push('claim');
-            return claimResult(true);
+            return jsonResponse({ granted: true, claimed_by: 'dev-1', project_id: 'project-a' });
         };
         server.handlers['client-tools/release'] = () => {
             order.push('release');
@@ -639,9 +639,9 @@ describe('FlowUIClient client-tools claim choreography', () => {
         const executions: string[] = [];
         const clientTools = {
             deviceName: 'dev-1',
-            execute: async () => {
+            execute: async (_interrupt: unknown, projectId: string | null) => {
                 order.push('execute');
-                executions.push('c1');
+                executions.push(String(projectId));
                 return [{ tool_call_id: 'c1', result: 'done' }];
             },
         };
@@ -660,7 +660,7 @@ describe('FlowUIClient client-tools claim choreography', () => {
 
         // Claim строго до исполнения: взаимное исключение с pump'ом — серверный SET NX.
         expect(order.slice(0, 2)).toEqual(['claim', 'execute']);
-        expect(executions).toEqual(['c1']);
+        expect(executions).toEqual(['project-a']);
         const claimCalls = server.calls.filter((call) => typeof call.url === 'string' && call.url.includes('client-tools/claim'));
         expect(claimCalls).toHaveLength(1);
         // Результаты уехали вторым ходом в ту же задачу, волна завершена.

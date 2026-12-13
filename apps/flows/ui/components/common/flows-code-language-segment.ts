@@ -1,6 +1,6 @@
 /**
  * Сегмент выбора языка isolated code runners.
- * Brand-логотипы через iconSrc на platform-segmented-control (img + iconFallback).
+ * Логотипы сохраняют фирменные цвета через platform-icon в platform-segmented-control.
  */
 
 import { html, css } from 'lit';
@@ -24,7 +24,6 @@ export class FlowsCodeLanguageSegment extends PlatformElement {
     declare density: string;
     declare fullWidth: boolean;
     declare ariaLabel: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,

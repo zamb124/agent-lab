@@ -286,14 +286,15 @@ describe('voice rule kind badges', function () {
         `);
         seedFrontend();
         await openPronunciation();
+        const emptySelector = '.pron-card platform-empty-state:not([loading])';
         await waitUntil(
-            () => page().shadowRoot?.querySelector('platform-empty-state') instanceof HTMLElement,
+            () => page().shadowRoot?.querySelector(emptySelector) instanceof HTMLElement,
             'empty rules ready',
             { timeout: 4000 },
         );
         expect(page().shadowRoot?.querySelector('.tab-count')).to.equal(null);
         expect(page().shadowRoot?.querySelector('.rule-item')).to.equal(null);
-        const empty = page().shadowRoot?.querySelector('platform-empty-state');
+        const empty = page().shadowRoot?.querySelector(emptySelector);
         if (!(empty instanceof HTMLElement)) throw new Error('empty rules state required');
         expect(empty.getAttribute('title')).to.contain('No pronunciation rules');
         const card = empty.closest('.pron-card');

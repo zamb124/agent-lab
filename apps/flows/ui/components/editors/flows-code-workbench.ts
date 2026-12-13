@@ -27,11 +27,6 @@ import {
     mapStarterCodeForLanguage,
     starterCodeForLanguage,
 } from '../../_helpers/flows-code-languages.js';
-import {
-    backendStarterForLanguage,
-    isBackendStarterCode,
-    isBackendStarterSchema,
-} from '../../_helpers/flows-code-starters.js';
 import { panelShellStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 
@@ -40,6 +35,11 @@ const EMPTY_PARAMETERS_SCHEMA: Record<string, unknown> = Object.freeze({
     properties: {},
     required: [],
 });
+
+type WorkbenchChange =
+    | { type: 'language'; language: string; code?: string; parameters_schema?: unknown }
+    | { type: 'code'; value: string; parameters_schema?: unknown }
+    | { type: 'parameters_schema'; parameters_schema: unknown };
 
 export class FlowsCodeWorkbench extends PlatformElement {
     static i18nNamespace = 'flows';
@@ -74,17 +74,16 @@ export class FlowsCodeWorkbench extends PlatformElement {
     declare starterProfile: string;
     declare parametersSchema: Record<string, unknown>;
     declare documentationPerspective: string;
-    declare completionVariableKeys: any[];
+    declare completionVariableKeys: string[];
     declare completionFlowId: string;
     declare completionBranchId: string;
     declare scopeKey: string;
     declare _mainTab: string;
     declare _schemaInvalid: boolean;
     declare _schemaError: string;
-    declare _editorStateVarKeys: any[];
+    declare _editorStateVarKeys: string[];
     declare _codeValidationStatus: string;
     declare _codeValidationMessage: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -294,7 +293,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
 
     _validationPayload() {
         const code = typeof this.code === 'string' ? this.code : '';
-        const payload: any = {
+        const payload: Record<string, unknown> = {
             code,
             language: this._normalizedLanguage(),
             kind: this._validationKind(),
@@ -474,7 +473,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
                 const current = typeof this.code === 'string' ? this.code : '';
                 return current.length > 0 ? `${code}\n${current}` : code;
             })();
-        const detail: Record<string, unknown> = { type: 'code', value: nextCode };
+        const detail: WorkbenchChange = { type: 'code', value: nextCode };
         if (mergedSchema !== null) {
             detail.parameters_schema = mergedSchema;
         }
@@ -516,7 +515,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
         return base;
     }
 
-    _emitWorkbench(detail: any) {
+    _emitWorkbench(detail: WorkbenchChange) {
         if (!detail || typeof detail !== 'object' || !('type' in detail)) {
             throw new Error('flows-code-workbench: code-workbench-change detail');
         }
@@ -553,30 +552,17 @@ export class FlowsCodeWorkbench extends PlatformElement {
         });
     }
 
-    _emitLanguageChange(language: any) {
+    _emitLanguageChange(language: string) {
         const normalized = normalizeFlowCodeLanguage(language);
         const currentCode = typeof this.code === 'string' ? this.code : '';
-        const detail: any = { type: 'language', language: normalized };
+        const detail: WorkbenchChange = { type: 'language', language: normalized };
         const mapProfile = this.starterProfile === 'map';
         if (
             currentCode.trim().length === 0
             || isKnownStarterCode(currentCode)
             || isKnownMapStarterCode(currentCode)
-            || isBackendStarterCode(currentCode)
         ) {
-            const backendStarter = mapProfile ? null : backendStarterForLanguage(normalized);
-            detail.code = mapProfile
-                ? mapStarterCodeForLanguage(normalized)
-                : backendStarter !== null ? backendStarter.code : starterCodeForLanguage(normalized);
-            if (!mapProfile && backendStarter !== null) {
-                const schema = this._parametersSchemaObject();
-                const properties = isPlainObject(schema) && isPlainObject(schema.properties)
-                    ? schema.properties
-                    : {};
-                if (Object.keys(properties).length === 0 || isBackendStarterSchema(schema)) {
-                    detail.parameters_schema = backendStarter.parametersSchema;
-                }
-            }
+            detail.code = mapProfile ? mapStarterCodeForLanguage(normalized) : starterCodeForLanguage(normalized);
         }
         this._emitWorkbench(detail);
     }

@@ -1,0 +1,135 @@
+import { css, html, nothing } from 'lit';
+import { createRef } from 'lit/directives/ref.js';
+import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { formatFileSize } from '@platform/lib/utils/format-file-size.js';
+import { resolveFileIconKey } from '@platform/lib/utils/file-icons.js';
+import { fileListToPublicSearchFiles } from '../_helpers/public-search-files.js';
+import '@platform/lib/components/platform-icon.js';
+
+const SEARCH_MODES = [
+    { key: 'quick', icon: 'search', label: 'landing.search_page.mode_quick' },
+    { key: 'deep', icon: 'layers', label: 'landing.search_page.mode_deep' },
+    { key: 'research', icon: 'sparkle', label: 'landing.search_page.mode_research' },
+] as const;
+
+export type PublicSearchMode = typeof SEARCH_MODES[number]['key'];
+
+export const publicSearchStyles = css`
+    .search-shell:focus-within {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+    }
+    input[type='search'] {
+        min-width: 0;
+        height: 54px;
+        border: 0;
+        outline: none;
+        background: transparent;
+        font: 500 20px/1.25 var(--font-sans);
+        letter-spacing: 0;
+    }
+`;
+
+interface SearchForm {
+    query: string;
+    mode: string;
+    placeholder: string;
+    files: File[];
+    preparing?: boolean;
+    t: (key: string) => string;
+    onInput: (query: string) => void;
+    onMode: (mode: PublicSearchMode) => void;
+    onFiles: (files: File[]) => void;
+    onFileError: (message: string) => void;
+    onSubmit: (event: Event) => void;
+}
+
+export function renderPublicSearchForm(props: SearchForm) {
+    const { t, preparing = false } = props;
+    const inputRef = createRef<HTMLInputElement>();
+    function pickFiles(event: Event) {
+        if (!(event.target instanceof HTMLInputElement)) return;
+        try {
+            const files = fileListToPublicSearchFiles(event.target.files);
+            if (files.length > 0) props.onFiles([...props.files, ...files]);
+        } catch (error) {
+            props.onFileError(error instanceof Error ? error.message : String(error));
+        } finally {
+            event.target.value = '';
+        }
+    }
+    return html`
+        <form class="search-shell" @submit=${props.onSubmit}>
+            <div class="search-line">
+                <span class="search-icon"><platform-icon name="search" size="22"></platform-icon></span>
+                <input
+                    type="search"
+                    data-role="public-search-input"
+                    autocomplete="off"
+                    spellcheck="true"
+                    .value=${props.query}
+                    placeholder=${props.placeholder}
+                    aria-label=${t('landing.search_page.input_aria')}
+                    @input=${(event: Event) => { if (event.target instanceof HTMLInputElement) props.onInput(event.target.value); }}
+                />
+                <button class="send-button" type="submit" ?disabled=${preparing} aria-label=${t('landing.search_page.submit')}>
+                    <platform-icon name="send" size="18"></platform-icon>
+                </button>
+            </div>
+            <div class="tool-row">
+                <div class="mode-group" role="group" aria-label=${t('landing.search_page.mode_group')}>
+                    ${SEARCH_MODES.map((mode) => html`
+                        <button
+                            class="mode-chip"
+                            type="button"
+                            aria-pressed=${String(mode.key === props.mode)}
+                            @click=${() => props.onMode(mode.key)}
+                        >
+                            <platform-icon name=${mode.icon} size="15"></platform-icon>
+                            <span>${t(mode.label)}</span>
+                        </button>
+                    `)}
+                </div>
+                <div class="side-tools" aria-label=${t('landing.search_page.tools_group')}>
+                    ${renderFileInput({
+                        dataRole: 'public-search-files', inputRef, disabled: preparing,
+                        multiple: true,
+                        onChange: pickFiles,
+                    })}
+                    <button
+                        class="icon-tool"
+                        type="button"
+                        title=${t('landing.search_page.files_tool')}
+                        aria-label=${t('landing.search_page.files_tool')}
+                        ?disabled=${preparing}
+                        @click=${() => inputRef.value?.click()}
+                    >
+                        <platform-icon name="paperclip" size="17"></platform-icon>
+                    </button>
+                </div>
+            </div>
+            ${props.files.length === 0 ? nothing : html`
+                <div class="file-list" role="list" aria-label=${t('landing.search_page.selected_files')}>
+                    ${props.files.map((file, index) => html`
+                        <div class="file-chip" role="listitem">
+                            <platform-icon file-icon name=${resolveFileIconKey(file.name, file.type)} size="18"></platform-icon>
+                            <span class="file-label">
+                                <span class="file-name" title=${file.name}>${file.name}</span>
+                                <span class="file-size">${formatFileSize(file.size)}</span>
+                            </span>
+                            <button
+                                class="file-remove" ?disabled=${preparing}
+                                type="button"
+                                title=${t('landing.search_page.remove_file')}
+                                aria-label=${t('landing.search_page.remove_file') + ' ' + file.name}
+                                @click=${() => props.onFiles(props.files.filter((_, i) => i !== index))}
+                            >
+                                <platform-icon name="close" size="14"></platform-icon>
+                            </button>
+                        </div>
+                    `)}
+                </div>
+            `}
+        </form>
+    `;
+}

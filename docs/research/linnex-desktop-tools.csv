@@ -1,0 +1,266 @@
+﻿Инструмент,Каталог,Прямой владелец allowed-tools,Пример пути по depends_on от Lara,Определение @tool,"Упоминания в tests/ui/desktop/test_*.py (тело функции, подстрока)",Связанные сценарии
+agent_plan_get,flows,agent-planning,platform-workspace → agent-planning,apps/flows/tools/flows/agent_plan_tools.py:101,—,"DV07, PL14"
+agent_plan_write,flows,agent-planning,platform-workspace → agent-planning,apps/flows/tools/flows/agent_plan_tools.py:79,—,"DV07, PL14"
+ask_user,misc,—,—,apps/flows/tools/misc/agent_session_tools.py:121,—,PL01
+browser_duckduckgo_links,web,web-research,platform-workspace → web-research,apps/flows/tools/web/web_browser.py:167,—,BR01–03
+browser_duckduckgo_links_batch,web,web-research,platform-workspace → web-research,apps/flows/tools/web/web_browser.py:195,—,BR01–03
+browser_page_markdown,web,web-research,platform-workspace → web-research,apps/flows/tools/web/web_browser.py:221,—,BR01–03
+browser_page_snapshot,web,web-research,platform-workspace → web-research,apps/flows/tools/web/web_browser.py:266,—,BR01–03
+calculator,misc,—,—,apps/flows/tools/misc/math_tools.py:41,—,PL01
+cancel_scheduled_task,scheduling,work-tracking,networkle → work-items → work-tracking,apps/flows/tools/scheduling/scheduling.py:223,—,OR05–06
+create_file,files,document-workspace,networkle → document-workspace,apps/flows/tools/files/files.py:299,—,"LC05, PL02–03"
+create_viz,viz,diagrams-viz,documents-platform → diagrams-viz,apps/flows/tools/viz/viz.py:264,—,PL05
+crm_analyze_note_text,crm,crm-notes,networkle → crm-notes,apps/flows/tools/crm/crm_tools.py:159,—,PL07
+crm_apply_analysis_draft,crm,crm-notes,networkle → crm-notes,apps/flows/tools/crm/crm_tools.py:383,—,PL07
+crm_create_activity_task,crm,crm-entities,networkle → crm-entities,apps/flows/tools/crm/crm_tools.py:462,—,PL07
+crm_create_entity,crm,crm-entities,networkle → crm-entities,apps/flows/tools/crm/crm_tools.py:198,—,PL07
+crm_create_note,crm,crm-notes,networkle → crm-notes,apps/flows/tools/crm/crm_tools.py:81,—,PL07
+crm_create_note_and_analyze,crm,crm-notes,networkle → crm-notes,apps/flows/tools/crm/crm_tools.py:126,—,PL07
+crm_create_relationship,crm,crm-entities,networkle → crm-entities,apps/flows/tools/crm/crm_tools.py:228,—,PL07
+crm_daily_summary,crm,crm-entities,networkle → crm-entities,apps/flows/tools/crm/crm_tools.py:276,—,PL07
+crm_delete_entity,crm,crm-entities,networkle → crm-entities,apps/flows/tools/crm/crm_tools.py:336,—,PL07
+crm_delete_relationship,crm,crm-graph,networkle → crm-graph,apps/flows/tools/crm/crm_graph_tools.py:58,—,PL07
+crm_discard_analysis_draft,crm,crm-notes,networkle → crm-notes,apps/flows/tools/crm/crm_tools.py:397,—,PL07
+crm_dismiss_suggest,crm,crm-ops,networkle → crm-ops,apps/flows/tools/crm/crm_ops_tools.py:74,—,PL07
+crm_entity_related,crm,crm-graph,networkle → crm-graph,apps/flows/tools/crm/crm_graph_tools.py:92,—,PL07
+crm_get_entity,crm,"crm-entities, crm-notes",networkle → crm-entities | networkle → crm-notes,apps/flows/tools/crm/crm_tools.py:184,—,PL07
+crm_knowledge_import_status,crm,crm-ops,networkle → crm-ops,apps/flows/tools/crm/crm_ops_tools.py:95,—,PL07
+crm_list_activity_tasks,crm,crm-entities,networkle → crm-entities,apps/flows/tools/crm/crm_tools.py:497,—,PL07
+crm_list_entity_types,crm,"crm-entities, crm-notes",networkle → crm-entities | networkle → crm-notes,apps/flows/tools/crm/crm_tools.py:256,—,PL07
+crm_list_notes,crm,crm-notes,networkle → crm-notes,apps/flows/tools/crm/crm_tools.py:351,—,PL07
+crm_list_relationship_types,crm,crm-graph,networkle → crm-graph,apps/flows/tools/crm/crm_graph_tools.py:72,—,PL07
+crm_list_relationships,crm,crm-graph,networkle → crm-graph,apps/flows/tools/crm/crm_graph_tools.py:31,—,PL07
+crm_list_suggests,crm,crm-ops,networkle → crm-ops,apps/flows/tools/crm/crm_ops_tools.py:27,—,PL07
+crm_memory_recall,crm,—,—,apps/flows/tools/crm/crm_memory_tools.py:101,—,PL07
+crm_memory_reflect,crm,—,—,apps/flows/tools/crm/crm_memory_tools.py:138,—,PL07
+crm_memory_retain,crm,—,—,apps/flows/tools/crm/crm_memory_tools.py:70,—,PL07
+crm_merge_entities,crm,crm-entities,networkle → crm-entities,apps/flows/tools/crm/crm_tools.py:411,—,PL07
+crm_period_summary,crm,crm-entities,networkle → crm-entities,apps/flows/tools/crm/crm_tools.py:434,—,PL07
+crm_resolve_suggest,crm,crm-ops,networkle → crm-ops,apps/flows/tools/crm/crm_ops_tools.py:54,—,PL07
+crm_search_entities,crm,"crm-entities, crm-notes",networkle → crm-entities | networkle → crm-notes,apps/flows/tools/crm/crm_tools.py:51,—,PL07
+crm_shortest_path,crm,crm-graph,networkle → crm-graph,apps/flows/tools/crm/crm_graph_tools.py:119,—,PL07
+crm_update_entity,crm,crm-entities,networkle → crm-entities,apps/flows/tools/crm/crm_tools.py:301,—,PL07
+db_execute,datasources,—,—,apps/flows/tools/datasources/datasource_tools.py:77,—,PL11
+db_query,datasources,—,—,apps/flows/tools/datasources/datasource_tools.py:52,—,PL11
+db_schema,datasources,—,—,apps/flows/tools/datasources/datasource_tools.py:33,—,PL11
+delete_file,files,—,—,apps/flows/tools/files/files.py:586,—,"LC05, PL02–03"
+docs_prepare_context,knowledge,"knowledge-rag, docs-knowledge",documents-platform → knowledge-rag | docs-knowledge,apps/flows/tools/knowledge/documentation.py:240,—,ME09
+docs_search,knowledge,"knowledge-rag, docs-knowledge",documents-platform → knowledge-rag | docs-knowledge,apps/flows/tools/knowledge/documentation.py:218,—,ME09
+documents_add_catalog_member,documents,documents-catalog,documents-platform → documents-catalog,apps/flows/tools/documents/documents_catalog.py:212,—,PL02–05
+documents_append_text,documents,document-workspace,networkle → document-workspace,apps/flows/tools/documents/documents.py:248,—,PL02–05
+documents_catalog_rag_disable,documents,documents-catalog,documents-platform → documents-catalog,apps/flows/tools/documents/documents_catalog.py:348,—,PL02–05
+documents_catalog_rag_enable,documents,documents-catalog,documents-platform → documents-catalog,apps/flows/tools/documents/documents_catalog.py:331,—,PL02–05
+documents_catalog_rag_rebuild,documents,documents-catalog,documents-platform → documents-catalog,apps/flows/tools/documents/documents_catalog.py:365,—,PL02–05
+documents_catalog_rag_status,documents,documents-catalog,documents-platform → documents-catalog,apps/flows/tools/documents/documents_catalog.py:314,—,PL02–05
+documents_copy,documents,document-workspace,networkle → document-workspace,apps/flows/tools/documents/documents.py:395,—,PL02–05
+documents_create_catalog,documents,documents-catalog,documents-platform → documents-catalog,apps/flows/tools/documents/documents_catalog.py:143,—,PL02–05
+documents_create_empty,documents,document-workspace,networkle → document-workspace,apps/flows/tools/documents/documents.py:333,—,PL02–05
+documents_delete,documents,document-workspace,networkle → document-workspace,apps/flows/tools/documents/documents.py:417,—,PL02–05
+documents_find,documents,documents-catalog,documents-platform → documents-catalog,apps/flows/tools/documents/documents_catalog.py:64,—,PL02–05
+documents_get_access,documents,documents-catalog,documents-platform → documents-catalog,apps/flows/tools/documents/documents_catalog.py:232,—,PL02–05
+documents_get_link,documents,documents-catalog,documents-platform → documents-catalog,apps/flows/tools/documents/documents_catalog.py:122,—,PL02–05
+documents_list_catalog,documents,documents-catalog,documents-platform → documents-catalog,apps/flows/tools/documents/documents_catalog.py:46,—,PL02–05
+documents_list_catalog_members,documents,documents-catalog,documents-platform → documents-catalog,apps/flows/tools/documents/documents_catalog.py:195,—,PL02–05
+documents_list_deleted,documents,document-workspace,networkle → document-workspace,apps/flows/tools/documents/documents.py:434,—,PL02–05
+documents_move,documents,document-workspace,networkle → document-workspace,apps/flows/tools/documents/documents.py:378,—,PL02–05
+documents_open_file,documents,document-workspace,networkle → document-workspace,apps/flows/tools/documents/documents.py:160,—,PL02–05
+documents_patch_access,documents,documents-catalog,documents-platform → documents-catalog,apps/flows/tools/documents/documents_catalog.py:257,—,PL02–05
+documents_permanent_delete,documents,document-workspace,networkle → document-workspace,apps/flows/tools/documents/documents.py:465,—,PL02–05
+documents_read,documents,documents-catalog,documents-platform → documents-catalog,apps/flows/tools/documents/documents_catalog.py:94,—,PL02–05
+documents_rename,documents,document-workspace,networkle → document-workspace,apps/flows/tools/documents/documents.py:361,—,PL02–05
+documents_replace_text,documents,document-workspace,networkle → document-workspace,apps/flows/tools/documents/documents.py:203,—,PL02–05
+documents_restore,documents,document-workspace,networkle → document-workspace,apps/flows/tools/documents/documents.py:448,—,PL02–05
+documents_rotate_public_link,documents,documents-catalog,documents-platform → documents-catalog,apps/flows/tools/documents/documents_catalog.py:290,—,PL02–05
+documents_update_catalog,documents,documents-catalog,documents-platform → documents-catalog,apps/flows/tools/documents/documents_catalog.py:169,—,PL02–05
+documents_update_cells,documents,document-workspace,networkle → document-workspace,apps/flows/tools/documents/documents.py:289,—,PL02–05
+edit_file,files,—,—,apps/flows/tools/files/files.py:416,—,"LC05, PL02–03"
+export_viz,viz,diagrams-viz,documents-platform → diagrams-viz,apps/flows/tools/viz/viz.py:373,—,PL05
+files_locate_image_regions,files,—,—,apps/flows/tools/files/files.py:670,—,"LC05, PL02–03"
+files_materialize_image_regions,files,—,—,apps/flows/tools/files/files.py:714,—,"LC05, PL02–03"
+fill_docx_template,files,docx-templates,networkle → document-workspace → docx-templates,apps/flows/tools/files/docx_template.py:100,—,"LC05, PL02–03"
+final_answer,misc,—,—,apps/flows/tools/misc/agent_session_tools.py:186,"test_desktop_approval_expires_without_answer, test_desktop_sensitive_file_asks_even_in_allow_all, test_desktop_approval_deny_closes_turn, test_desktop_approve_always_stops_asking, test_desktop_turn_survives_invalid_tool_arguments, test_desktop_turn_survives_unknown_tool, test_desktop_turn_survives_local_tool_jail_error, test_desktop_local_tool_without_workspace_closes_turn, test_desktop_workspace_folder_deleted_closes_turn, test_desktop_reload_during_wave_keeps_state, test_desktop_companion_lara_memory_journey, test_desktop_turn_during_network_loss_does_not_hang, test_desktop_dispatch_survives_platform_outage, test_desktop_self_bound_wave_recovers_after_executor_death",PL01
+finish,misc,—,—,apps/flows/tools/misc/finish_tool.py:29,—,PL01
+flows_editor_focus_node,flows,flows-editor,flows-platform → flows-editor,apps/flows/tools/flows/editor_client_tools.py:86,—,"DV07, PL14"
+flows_editor_get_selection,flows,flows-editor,flows-platform → flows-editor,apps/flows/tools/flows/editor_client_tools.py:65,—,"DV07, PL14"
+flows_editor_highlight_dataflow,flows,flows-editor,flows-platform → flows-editor,apps/flows/tools/flows/editor_client_tools.py:109,—,"DV07, PL14"
+flows_get_node,flows,"flows-editor, code-node, llm-node-config, flows-node-edit",flows-platform → flows-editor | flows-platform → flows-code → code-node | flows-platform → flows-code → llm-node-config | flows-platform → flows-code → flows-node-edit,apps/flows/tools/flows/flows_editor_tools.py:174,—,"DV07, PL14"
+flows_list_nodes,flows,"flows-editor, code-node",flows-platform → flows-editor | flows-platform → flows-code → code-node,apps/flows/tools/flows/flows_editor_tools.py:196,—,"DV07, PL14"
+flows_patch_flow,flows,flows-editor,flows-platform → flows-editor,apps/flows/tools/flows/flows_editor_tools.py:292,—,"DV07, PL14"
+flows_patch_node,flows,"flows-editor, code-node, llm-node-config, flows-node-edit",flows-platform → flows-editor | flows-platform → flows-code → code-node | flows-platform → flows-code → llm-node-config | flows-platform → flows-code → flows-node-edit,apps/flows/tools/flows/flows_editor_tools.py:245,—,"DV07, PL14"
+flows_read_context,flows,flows-editor,flows-platform → flows-editor,apps/flows/tools/flows/flows_editor_tools.py:218,—,"DV07, PL14"
+format_text_markdown,text,document-workspace,networkle → document-workspace,apps/flows/tools/text/format_text_markdown.py:36,—,ME09
+gdocs_append_text,google_docs,—,—,apps/flows/tools/google_docs/google_docs.py:239,—,PL13
+gdocs_create_document,google_docs,—,—,apps/flows/tools/google_docs/google_docs.py:181,—,PL13
+gdocs_delete_range,google_docs,—,—,apps/flows/tools/google_docs/google_docs.py:317,—,PL13
+gdocs_find_replace,google_docs,—,—,apps/flows/tools/google_docs/google_docs.py:278,—,PL13
+gdocs_insert_text,google_docs,—,—,apps/flows/tools/google_docs/google_docs.py:258,—,PL13
+gdocs_read_document,google_docs,—,—,apps/flows/tools/google_docs/google_docs.py:221,—,PL13
+gdocs_share_document,google_docs,—,—,apps/flows/tools/google_docs/google_docs.py:337,—,PL13
+glob_files,files,—,—,apps/flows/tools/files/files.py:503,—,"LC05, PL02–03"
+grep_files,files,—,—,apps/flows/tools/files/files.py:547,—,"LC05, PL02–03"
+hitl_operator_task,misc,—,—,apps/flows/tools/misc/agent_session_tools.py:132,—,PL01
+images_edit,images,—,—,apps/flows/tools/images/images.py:186,—,PL13
+images_generate,images,—,—,apps/flows/tools/images/images.py:131,—,PL13
+index_search,web,web-research,platform-workspace → web-research,apps/flows/tools/web/index_search.py:47,—,BR01–03
+list_files,files,—,—,apps/flows/tools/files/files.py:464,—,"LC05, PL02–03"
+list_scheduled_tasks,scheduling,work-tracking,networkle → work-items → work-tracking,apps/flows/tools/scheduling/scheduling.py:204,—,OR05–06
+load_agent_skill,flows,—,—,apps/flows/tools/flows/agent_skill_tools.py:100,"test_desktop_dispatch_survives_platform_outage, test_desktop_self_bound_wave_recovers_after_executor_death","DV07, PL14"
+local_delete,workspace,desktop-workspace,desktop-workspace,apps/flows/tools/workspace/local_tools.py:491,—,LC01–05
+local_download_file,workspace,desktop-workspace,desktop-workspace,apps/flows/tools/workspace/local_tools.py:533,—,LC01–05
+local_edit,workspace,desktop-workspace,desktop-workspace,apps/flows/tools/workspace/local_tools.py:306,"test_desktop_companion_approval_flow, test_desktop_companion_local_execution, test_desktop_companion_device_routing, test_desktop_workspace_read_list_edit_types",LC01–05
+local_glob,workspace,desktop-workspace,desktop-workspace,apps/flows/tools/workspace/local_tools.py:335,test_desktop_workspace_read_list_edit_types,LC01–05
+local_grep,workspace,desktop-workspace,desktop-workspace,apps/flows/tools/workspace/local_tools.py:357,"test_desktop_workspace_read_list_edit_types, test_desktop_workspace_negative_paths",LC01–05
+local_list_dir,workspace,desktop-workspace,desktop-workspace,apps/flows/tools/workspace/local_tools.py:444,—,LC01–05
+local_mkdir,workspace,desktop-workspace,desktop-workspace,apps/flows/tools/workspace/local_tools.py:511,—,LC01–05
+local_move,workspace,desktop-workspace,desktop-workspace,apps/flows/tools/workspace/local_tools.py:468,—,LC01–05
+local_read,workspace,desktop-workspace,desktop-workspace,apps/flows/tools/workspace/local_tools.py:259,"test_desktop_sensitive_file_asks_even_in_allow_all, test_desktop_turn_survives_invalid_tool_arguments, test_desktop_turn_survives_local_tool_jail_error, test_desktop_companion_local_execution, test_desktop_companion_live_local_tool_roundtrip, test_desktop_workspace_read_list_edit_types, test_desktop_workspace_negative_paths, test_desktop_workspace_encodings_and_truncation",LC01–05
+local_shell,workspace,desktop-workspace,desktop-workspace,apps/flows/tools/workspace/local_tools.py:392,test_desktop_workspace_read_list_edit_types,LC01–05
+local_upload_file,workspace,desktop-workspace,desktop-workspace,apps/flows/tools/workspace/local_tools.py:423,—,LC01–05
+local_write,workspace,desktop-workspace,desktop-workspace,apps/flows/tools/workspace/local_tools.py:283,"test_desktop_approval_expires_without_answer, test_desktop_approval_deny_closes_turn, test_desktop_approve_always_stops_asking, test_desktop_local_tool_without_workspace_closes_turn, test_desktop_workspace_folder_deleted_closes_turn, test_desktop_cancel_turn_interrupts_wave, test_desktop_reload_during_wave_keeps_state, test_desktop_dispatch_survives_platform_outage, test_desktop_self_bound_wave_recovers_after_executor_death, test_desktop_workspace_read_list_edit_types, test_desktop_workspace_negative_paths",LC01–05
+mail_add_member,mail,—,—,apps/flows/tools/mail/mail_tools.py:566,—,PL10
+mail_connect_personal,mail,—,—,apps/flows/tools/mail/mail_tools.py:429,—,PL10
+mail_create_mailbox,mail,—,—,apps/flows/tools/mail/mail_tools.py:395,—,PL10
+mail_get_message,mail,—,—,apps/flows/tools/mail/mail_tools.py:675,—,PL10
+mail_get_thread,mail,—,—,apps/flows/tools/mail/mail_tools.py:696,—,PL10
+mail_healthcheck_binding,mail,—,—,apps/flows/tools/mail/mail_tools.py:517,—,PL10
+mail_list_bindings,mail,—,—,apps/flows/tools/mail/mail_tools.py:378,—,PL10
+mail_list_folders,mail,—,—,apps/flows/tools/mail/mail_tools.py:606,—,PL10
+mail_list_members,mail,—,—,apps/flows/tools/mail/mail_tools.py:548,—,PL10
+mail_list_messages,mail,—,—,apps/flows/tools/mail/mail_tools.py:623,—,PL10
+mail_move_message,mail,—,—,apps/flows/tools/mail/mail_tools.py:841,—,PL10
+mail_patch_binding,mail,—,—,apps/flows/tools/mail/mail_tools.py:463,—,PL10
+mail_remove_member,mail,—,—,apps/flows/tools/mail/mail_tools.py:588,—,PL10
+mail_save_draft,mail,—,—,apps/flows/tools/mail/mail_tools.py:780,—,PL10
+mail_search_messages,mail,—,—,apps/flows/tools/mail/mail_tools.py:648,—,PL10
+mail_send,mail,—,—,apps/flows/tools/mail/mail_tools.py:735,—,PL10
+mail_set_default_binding,mail,—,—,apps/flows/tools/mail/mail_tools.py:500,—,PL10
+mail_set_flags,mail,—,—,apps/flows/tools/mail/mail_tools.py:813,—,PL10
+mail_sync_now,mail,—,—,apps/flows/tools/mail/mail_tools.py:717,—,PL10
+pravo_catalog_search,knowledge,—,—,apps/flows/tools/knowledge/pravo.py:87,—,ME09
+pravo_document_rag_search,knowledge,—,—,apps/flows/tools/knowledge/pravo.py:106,—,ME09
+rag_add_text,knowledge,knowledge-rag,documents-platform → knowledge-rag,apps/flows/tools/knowledge/rag.py:88,—,ME09
+rag_create_namespace,knowledge,knowledge-rag,documents-platform → knowledge-rag,apps/flows/tools/knowledge/rag.py:72,—,ME09
+rag_search,knowledge,knowledge-rag,documents-platform → knowledge-rag,apps/flows/tools/knowledge/rag.py:122,—,ME09
+read_agent_skill_reference,flows,—,—,apps/flows/tools/flows/agent_skill_tools.py:148,—,"DV07, PL14"
+read_file,files,document-workspace,networkle → document-workspace,apps/flows/tools/files/files.py:189,—,"LC05, PL02–03"
+reason,misc,—,—,apps/flows/tools/misc/agent_session_tools.py:94,—,PL01
+replace_file,files,—,—,apps/flows/tools/files/files.py:363,—,"LC05, PL02–03"
+runet_search,web,—,—,apps/flows/tools/web/index_search.py:66,—,BR01–03
+sandbox_codegen,misc,—,—,apps/flows/tools/misc/sandbox_codegen.py:132,—,PL01
+schedule_cron_task,scheduling,work-tracking,networkle → work-items → work-tracking,apps/flows/tools/scheduling/scheduling.py:96,—,OR05–06
+schedule_interval_task,scheduling,work-tracking,networkle → work-items → work-tracking,apps/flows/tools/scheduling/scheduling.py:132,—,OR05–06
+schedule_one_time_task,scheduling,work-tracking,networkle → work-items → work-tracking,apps/flows/tools/scheduling/scheduling.py:168,—,OR05–06
+sheets_add_sheet,google_sheets,google-sheets,platform-workspace → google-sheets,apps/flows/tools/google_sheets/google_sheets.py:589,—,PL04
+sheets_append_rows,google_sheets,google-sheets,platform-workspace → google-sheets,apps/flows/tools/google_sheets/google_sheets.py:498,—,PL04
+sheets_batch_clear_values,google_sheets,google-sheets,platform-workspace → google-sheets,apps/flows/tools/google_sheets/google_sheets.py:543,—,PL04
+sheets_batch_get_values,google_sheets,google-sheets,platform-workspace → google-sheets,apps/flows/tools/google_sheets/google_sheets.py:414,—,PL04
+sheets_batch_update_values,google_sheets,google-sheets,platform-workspace → google-sheets,apps/flows/tools/google_sheets/google_sheets.py:465,—,PL04
+sheets_clear_values,google_sheets,google-sheets,platform-workspace → google-sheets,apps/flows/tools/google_sheets/google_sheets.py:525,—,PL04
+sheets_create_spreadsheet,google_sheets,google-sheets,platform-workspace → google-sheets,apps/flows/tools/google_sheets/google_sheets.py:333,—,PL04
+sheets_delete_sheet,google_sheets,google-sheets,platform-workspace → google-sheets,apps/flows/tools/google_sheets/google_sheets.py:626,—,PL04
+sheets_get_metadata,google_sheets,google-sheets,platform-workspace → google-sheets,apps/flows/tools/google_sheets/google_sheets.py:354,—,PL04
+sheets_get_values,google_sheets,google-sheets,platform-workspace → google-sheets,apps/flows/tools/google_sheets/google_sheets.py:391,—,PL04
+sheets_list_sheets,google_sheets,google-sheets,platform-workspace → google-sheets,apps/flows/tools/google_sheets/google_sheets.py:371,—,PL04
+sheets_rename_sheet,google_sheets,google-sheets,platform-workspace → google-sheets,apps/flows/tools/google_sheets/google_sheets.py:607,—,PL04
+sheets_share,google_sheets,google-sheets,platform-workspace → google-sheets,apps/flows/tools/google_sheets/google_sheets.py:564,—,PL04
+sheets_update_values,google_sheets,google-sheets,platform-workspace → google-sheets,apps/flows/tools/google_sheets/google_sheets.py:440,—,PL04
+state_set,flows,—,—,apps/flows/tools/flows/flow_ui_tools.py:117,—,"DV07, PL14"
+stock_barcode_resolve,stock,—,—,apps/flows/tools/stock/stock_tools.py:313,—,PL11
+stock_locations_list,stock,—,—,apps/flows/tools/stock/stock_tools.py:158,—,PL11
+stock_move_apply_decision,stock,—,—,apps/flows/tools/stock/stock_tools.py:331,—,PL11
+stock_products_create,stock,—,—,apps/flows/tools/stock/stock_tools.py:111,—,PL11
+stock_products_list,stock,—,—,apps/flows/tools/stock/stock_tools.py:93,—,PL11
+stock_quants_list,stock,—,—,apps/flows/tools/stock/stock_tools.py:65,—,PL11
+stock_transfers_assign,stock,—,—,apps/flows/tools/stock/stock_tools.py:261,—,PL11
+stock_transfers_cancel,stock,—,—,apps/flows/tools/stock/stock_tools.py:294,—,PL11
+stock_transfers_confirm,stock,—,—,apps/flows/tools/stock/stock_tools.py:244,—,PL11
+stock_transfers_create,stock,—,—,apps/flows/tools/stock/stock_tools.py:206,—,PL11
+stock_transfers_list,stock,—,—,apps/flows/tools/stock/stock_tools.py:175,—,PL11
+stock_transfers_validate,stock,—,—,apps/flows/tools/stock/stock_tools.py:279,—,PL11
+stock_valuation_layers_list,stock,—,—,apps/flows/tools/stock/stock_tools.py:374,—,PL11
+stock_valuation_product_value,stock,—,—,apps/flows/tools/stock/stock_tools.py:350,—,PL11
+stock_warehouse_pulse,stock,—,—,apps/flows/tools/stock/stock_tools.py:47,—,PL11
+summarize_text,text,document-workspace,networkle → document-workspace,apps/flows/tools/text/summarize_text.py:53,—,ME09
+sync_add_channel_member,sync,sync-channels,sync-platform → sync-channels,apps/flows/tools/sync/sync_channel_tools.py:147,—,PL09
+sync_channel_notification_settings,sync,sync-channels,sync-platform → sync-channels,apps/flows/tools/sync/sync_channel_tools.py:170,—,PL09
+sync_create_channel,sync,sync-channels,sync-platform → sync-channels,apps/flows/tools/sync/sync_channel_tools.py:95,—,PL09
+sync_create_thread,sync,sync-threads,sync-platform → sync-threads,apps/flows/tools/sync/sync_thread_tools.py:67,—,PL09
+sync_delete_message,sync,sync-messaging,sync-platform → sync-messaging,apps/flows/tools/sync/sync_tools.py:120,—,PL09
+sync_edit_message,sync,sync-messaging,sync-platform → sync-messaging,apps/flows/tools/sync/sync_tools.py:99,—,PL09
+sync_get_thread,sync,sync-threads,sync-platform → sync-threads,apps/flows/tools/sync/sync_thread_tools.py:48,—,PL09
+sync_list_channel_members,sync,sync-channels,sync-platform → sync-channels,apps/flows/tools/sync/sync_channel_tools.py:56,—,PL09
+sync_list_channels,sync,sync-channels,sync-platform → sync-channels,apps/flows/tools/sync/sync_channel_tools.py:35,—,PL09
+sync_list_messages,sync,sync-messaging,sync-platform → sync-messaging,apps/flows/tools/sync/sync_tools.py:43,—,PL09
+sync_list_thread_messages,sync,sync-threads,sync-platform → sync-threads,apps/flows/tools/sync/sync_thread_tools.py:92,—,PL09
+sync_list_threads,sync,sync-threads,sync-platform → sync-threads,apps/flows/tools/sync/sync_thread_tools.py:28,—,PL09
+sync_mark_channel_read,sync,sync-channels,sync-platform → sync-channels,apps/flows/tools/sync/sync_channel_tools.py:76,—,PL09
+sync_mark_message_read,sync,sync-messaging,sync-platform → sync-messaging,apps/flows/tools/sync/sync_tools.py:163,—,PL09
+sync_react_message,sync,sync-messaging,sync-platform → sync-messaging,apps/flows/tools/sync/sync_tools.py:141,—,PL09
+sync_send_message,sync,sync-messaging,sync-platform → sync-messaging,apps/flows/tools/sync/sync_tools.py:70,—,PL09
+sync_update_channel,sync,sync-channels,sync-platform → sync-channels,apps/flows/tools/sync/sync_channel_tools.py:124,—,PL09
+tables_create,tables,—,—,apps/flows/tools/tables/tables.py:117,—,PL11
+tables_delete_rows,tables,—,—,apps/flows/tools/tables/tables.py:277,—,PL11
+tables_insert,tables,—,—,apps/flows/tools/tables/tables.py:236,—,PL11
+tables_list,tables,—,—,apps/flows/tools/tables/tables.py:157,—,PL11
+tables_query,tables,—,—,apps/flows/tools/tables/tables.py:221,—,PL11
+tables_schema,tables,—,—,apps/flows/tools/tables/tables.py:175,—,PL11
+tables_update,tables,—,—,apps/flows/tools/tables/tables.py:256,—,PL11
+team_list_members,misc,team-directory,networkle → work-items → team-directory,apps/flows/tools/misc/team_tools.py:53,—,PL01
+team_resolve_user,misc,team-directory,networkle → work-items → team-directory,apps/flows/tools/misc/team_tools.py:70,—,PL01
+ui_navigate,flows,—,—,apps/flows/tools/flows/flow_ui_tools.py:101,—,"DV07, PL14"
+ui_render,flows,"crm-entities, flows-editor",networkle → crm-entities | flows-platform → flows-editor,apps/flows/tools/flows/flow_ui_tools.py:80,—,"DV07, PL14"
+update_viz,viz,diagrams-viz,documents-platform → diagrams-viz,apps/flows/tools/viz/viz.py:315,—,PL05
+viz_open_file,viz,diagrams-viz,documents-platform → diagrams-viz,apps/flows/tools/viz/viz.py:433,—,PL05
+web_search,web,web-research,platform-workspace → web-research,apps/flows/tools/web/index_search.py:115,—,BR01–03
+wiki_create_comment,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:400,—,PL06
+wiki_create_page,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:119,—,PL06
+wiki_delete_comment,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:443,—,PL06
+wiki_delete_page,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:265,—,PL06
+wiki_get_access,wiki,wiki-access,wiki-platform → wiki-access,apps/flows/tools/wiki/wiki_tools.py:458,—,PL06
+wiki_get_markdown,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:102,—,PL06
+wiki_get_page,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:86,—,PL06
+wiki_get_revision,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:362,—,PL06
+wiki_import_markdown,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:304,—,PL06
+wiki_list_backlinks,wiki,wiki-discovery,wiki-platform → wiki-discovery,apps/flows/tools/wiki/wiki_tools.py:595,—,PL06
+wiki_list_comments,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:388,—,PL06
+wiki_list_deleted,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:277,—,PL06
+wiki_list_namespaces,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:70,—,PL06
+wiki_list_revisions,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:344,—,PL06
+wiki_list_tree,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:54,—,PL06
+wiki_move_page,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:212,—,PL06
+wiki_move_page_namespace,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:240,—,PL06
+wiki_parse_markdown,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:332,—,PL06
+wiki_remove_member,wiki,wiki-access,wiki-platform → wiki-access,apps/flows/tools/wiki/wiki_tools.py:514,—,PL06
+wiki_resolve_comment,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:425,—,PL06
+wiki_restore_page,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:289,—,PL06
+wiki_restore_revision,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:376,—,PL06
+wiki_rotate_public_link,wiki,wiki-access,wiki-platform → wiki-access,apps/flows/tools/wiki/wiki_tools.py:535,—,PL06
+wiki_search,wiki,wiki-discovery,wiki-platform → wiki-discovery,apps/flows/tools/wiki/wiki_tools.py:561,—,PL06
+wiki_set_company_visible,wiki,wiki-access,wiki-platform → wiki-access,apps/flows/tools/wiki/wiki_tools.py:474,—,PL06
+wiki_set_member,wiki,wiki-access,wiki-platform → wiki-access,apps/flows/tools/wiki/wiki_tools.py:495,—,PL06
+wiki_update_markdown,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:149,—,PL06
+wiki_update_properties,wiki,wiki-pages,wiki-platform → wiki-pages,apps/flows/tools/wiki/wiki_tools.py:179,—,PL06
+work_board_create,worktracker,work-boards,worktracker-platform → work-boards,apps/flows/tools/worktracker/work_board_tools.py:158,—,PL08
+work_board_get,worktracker,work-boards,worktracker-platform → work-boards,apps/flows/tools/worktracker/work_board_tools.py:134,—,PL08
+work_board_list,worktracker,work-boards,worktracker-platform → work-boards,apps/flows/tools/worktracker/work_board_tools.py:110,—,PL08
+work_board_update,worktracker,work-boards,worktracker-platform → work-boards,apps/flows/tools/worktracker/work_board_tools.py:193,—,PL08
+work_item_add_comment,worktracker,work-items,networkle → work-items,apps/flows/tools/worktracker/work_item_tools.py:867,—,PL08
+work_item_assign,worktracker,work-items,networkle → work-items,apps/flows/tools/worktracker/work_item_tools.py:732,—,PL08
+work_item_cancel,worktracker,work-items,networkle → work-items,apps/flows/tools/worktracker/work_item_tools.py:838,—,PL08
+work_item_claim,worktracker,work-items,networkle → work-items,apps/flows/tools/worktracker/work_item_tools.py:813,—,PL08
+work_item_complete,worktracker,work-tracking,networkle → work-items → work-tracking,apps/flows/tools/worktracker/work_item_tools.py:481,—,PL08
+work_item_create,worktracker,work-tracking,networkle → work-items → work-tracking,apps/flows/tools/worktracker/work_item_tools.py:388,—,PL08
+work_item_get,worktracker,work-items,networkle → work-items,apps/flows/tools/worktracker/work_item_tools.py:635,—,PL08
+work_item_list,worktracker,work-tracking,networkle → work-items → work-tracking,apps/flows/tools/worktracker/work_item_tools.py:522,—,PL08
+work_item_list_comments,worktracker,work-items,networkle → work-items,apps/flows/tools/worktracker/work_item_tools.py:901,—,PL08
+work_item_list_mine,worktracker,work-tracking,networkle → work-items → work-tracking,apps/flows/tools/worktracker/work_item_tools.py:590,—,PL08
+work_item_mine_summary,worktracker,work-items,networkle → work-items,apps/flows/tools/worktracker/work_item_tools.py:660,—,PL08
+work_item_move,worktracker,work-items,networkle → work-items,apps/flows/tools/worktracker/work_item_tools.py:778,—,PL08
+work_item_update,worktracker,work-items,networkle → work-items,apps/flows/tools/worktracker/work_item_tools.py:687,—,PL08
+work_queue_add_member,worktracker,work-queues,worktracker-platform → work-queues,apps/flows/tools/worktracker/work_queue_tools.py:267,—,PL08
+work_queue_create,worktracker,work-queues,worktracker-platform → work-queues,apps/flows/tools/worktracker/work_queue_tools.py:162,—,PL08
+work_queue_get_by_slug,worktracker,work-queues,worktracker-platform → work-queues,apps/flows/tools/worktracker/work_queue_tools.py:136,—,PL08
+work_queue_list,worktracker,work-queues,worktracker-platform → work-queues,apps/flows/tools/worktracker/work_queue_tools.py:108,—,PL08
+work_queue_list_members,worktracker,work-queues,worktracker-platform → work-queues,apps/flows/tools/worktracker/work_queue_tools.py:233,—,PL08
+work_queue_remove_member,worktracker,work-queues,worktracker-platform → work-queues,apps/flows/tools/worktracker/work_queue_tools.py:307,—,PL08
+work_queue_update,worktracker,work-queues,worktracker-platform → work-queues,apps/flows/tools/worktracker/work_queue_tools.py:197,—,PL08

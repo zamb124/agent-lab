@@ -1,6 +1,6 @@
 /**
  * Библиотека стилей блоков Flow UI — один визуальный язык для страницы, ленты и холста редактора.
- * Только ``--flow-ui-*`` токены (``shell/tokens.css`` / литералы хоста); переходы — по конкретным свойствам.
+ * Только ``--flow-ui-*`` токены (``shell/tokens.css``); переходы — по конкретным свойствам.
  * ``.fu-prose`` — общая типографика Markdown: блок ``markdown`` и ответ агента в ленте.
  */
 
@@ -124,7 +124,7 @@ export const blockStyles = css`
     .fu-field > label, .fu-field > .label { font-size: var(--flow-ui-font-size-sm); font-weight: 550; color: var(--flow-ui-text-secondary); }
     .fu-field .req { color: var(--flow-ui-danger); margin-left: 2px; }
     .fu-field input:not([type='checkbox']):not([type='range']), .fu-field textarea, .fu-field select {
-        width: 100%; min-height: 42px; box-sizing: border-box; padding: 10px 14px; border-radius: var(--flow-ui-radius-md); border: 1px solid var(--flow-ui-border);
+        width: 100%; min-height: var(--flow-ui-control-height); box-sizing: border-box; padding: 9px 12px; border-radius: var(--flow-ui-control-radius); border: 1px solid var(--flow-ui-control-border);
         background: var(--flow-ui-input); color: var(--flow-ui-text); font: inherit; font-size: var(--flow-ui-font-size-body); line-height: 1.4; outline: none; transition: var(--flow-ui-transition);
     }
     .fu-field input::placeholder, .fu-field textarea::placeholder { color: var(--flow-ui-muted); }
@@ -150,19 +150,19 @@ export const blockStyles = css`
     .fu-upload ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; text-align: left; font-size: var(--flow-ui-font-size-xs); color: var(--flow-ui-text); }
 
     /* Кнопки и ссылки */
-    .fu-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 18px; border-radius: var(--flow-ui-radius-full); border: 1px solid transparent; font: inherit; font-size: 14px; font-weight: 600; line-height: 1; cursor: pointer; text-decoration: none; transition: var(--flow-ui-transition); }
+    .fu-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--flow-ui-control-height); padding: 0 16px; border-radius: var(--flow-ui-control-radius); border: 1px solid transparent; font: inherit; font-size: 14px; font-weight: 600; line-height: 1; cursor: pointer; text-decoration: none; transition: var(--flow-ui-transition); }
     .fu-button:disabled { opacity: .5; cursor: default; }
     .fu-button:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
     .fu-button:not(:disabled):active { transform: translateY(1px); }
-    .fu-button[data-variant='primary'] { background: var(--flow-ui-accent); color: var(--flow-ui-on-accent); }
-    .fu-button[data-variant='primary']:not(:disabled):hover { background: var(--flow-ui-accent-hover); }
+    .fu-button[data-variant='primary'] { background: var(--flow-ui-primary); color: var(--flow-ui-primary-text); }
+    .fu-button[data-variant='primary']:not(:disabled):hover { background: var(--flow-ui-primary-hover); }
     .fu-button[data-variant='primary'] img.fu-glyph { filter: var(--flow-ui-glyph-on-accent-filter); }
     .fu-button[data-variant='secondary'] { background: var(--flow-ui-card); color: var(--flow-ui-text); border-color: var(--flow-ui-border); }
     .fu-button[data-variant='secondary']:not(:disabled):hover { background: var(--flow-ui-surface-hover); }
     .fu-button[data-variant='ghost'] { background: transparent; color: var(--flow-ui-text); }
     .fu-button[data-variant='ghost']:not(:disabled):hover { background: var(--flow-ui-surface-hover); }
-    .fu-button[data-variant='danger'] { background: var(--flow-ui-danger); color: #fff; }
-    .fu-button[data-variant='danger']:not(:disabled):hover { filter: brightness(1.08); }
+    .fu-button[data-variant='danger'] { background: var(--flow-ui-danger-fill); color: var(--flow-ui-danger-text); }
+    .fu-button[data-variant='danger']:not(:disabled):hover { background: var(--flow-ui-danger-hover); }
     .fu-link { color: var(--flow-ui-accent); background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--flow-ui-accent) 40%, transparent); text-underline-offset: 3px; }
     .fu-link:hover { text-decoration-color: currentColor; }
     .fu-link:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); border-radius: 4px; }

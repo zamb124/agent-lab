@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+import re
 
 import pytest
 from playwright.async_api import Page, expect
@@ -681,3 +682,31 @@ async def test_flows_agent_focus_vs_canvas(
         ),
         focus=None,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+async def test_flows_graph_draft_survives_reload_without_publishing(
+    flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str
+) -> None:
+    page = ui_page_system
+    flow_id = flows_doc_flow_id("graph_draft", unique_id)
+    published = "Отвечай кратко."
+    await flows_api_create_flow(
+        flows_ui.origin, auth_token_system,
+        flows_llm_payload(flow_id, name=GREEN_GARDEN_AGENT_NAME, prompt=published),
+    )
+    await flows_open_editor(page, flows_ui, flow_id, layout="agent")
+    await flows_open_node_editor(page, "agent")
+    await flows_set_selected_llm_prompt(page, _PROMPT_V1)
+    await page.reload(wait_until="domcontentloaded")
+    notice = page.locator("flow-editor-page .draft-notice")
+    await expect(notice).to_contain_text(re.compile("Восстановили|Restored", re.I), timeout=30_000)
+    current = await flows_api_get_flow(flows_ui.origin, auth_token_system, flow_id)
+    assert current["nodes"]["agent"]["prompt"] == published
+    await flows_publish_editor(page)
+    saved = await flows_api_get_flow(flows_ui.origin, auth_token_system, flow_id)
+    assert "растений" in saved["nodes"]["agent"]["prompt"]
+    await page.reload(wait_until="domcontentloaded")
+    await expect(page.locator("flows-editor-header")).to_be_visible(timeout=30_000)
+    await expect(notice).to_have_count(0)

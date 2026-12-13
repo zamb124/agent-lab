@@ -64,3 +64,20 @@ async def write_authorization_model(
             "OpenFGA write_authorization_model missing authorization_model_id"
         )
     return model_id
+
+
+async def delete_store(*, api_url: str, store_id: str, api_token: str | None) -> bool:
+    """DeleteStore (OpenFGA 1.3+): True если удалён, False если уже нет (404)."""
+    url = f"{api_url.rstrip('/')}/stores/{store_id}"
+    try:
+        async with httpx2.AsyncClient(timeout=30.0) as client:
+            response = await client.delete(url, headers=_auth_headers(api_token))
+    except (httpx2.HTTPError, OSError, TypeError, ValueError) as exc:
+        raise AuthzUnavailable(f"OpenFGA delete_store failed: {exc}") from exc
+    if response.status_code == 404:
+        return False
+    try:
+        _ = response.raise_for_status()
+    except httpx2.HTTPError as exc:
+        raise AuthzUnavailable(f"OpenFGA delete_store failed: {exc}") from exc
+    return True

@@ -377,9 +377,9 @@ class DesktopBridge:
             case "get_device_name":
                 return self.shell_device_name
             case "get_workspace":
-                return await self.driver.call({"op": "workspace"})
+                return await self.driver.call({"op": "workspace", "project_id": args.get("projectId")})
             case "pick_workspace_folder":
-                return await self.driver.call({"op": "set_workspace", "path": str(self.workspace)})
+                return await self.driver.call({"op": "set_workspace", "path": str(self.workspace), "project_id": args.get("projectId")})
             case "get_permission_mode":
                 return self.permission_mode
             case "set_permission_mode":
@@ -391,6 +391,7 @@ class DesktopBridge:
                 async with self._wave_lock:
                     wave_call = {
                         "op": "wave",
+                        "project_id": args.get("projectId"),
                                 "flow_id": args["flowId"],
                                 "context_id": args["contextId"],
                                 "permission_mode": self.permission_mode,

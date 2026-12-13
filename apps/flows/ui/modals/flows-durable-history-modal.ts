@@ -12,7 +12,7 @@ import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-work-item-badge.js';
 import '@platform/lib/components/platform-spinner.js';
-import '@platform/lib/components/platform-empty-state.js';
+import { renderLoadError } from '@platform/lib/components/platform-empty-state.js';
 import '../components/editors/flows-code-editor.js';
 import { formatJsonPretty } from '@platform/lib/utils/json-format.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
@@ -249,7 +249,6 @@ export class FlowsDurableHistoryModal extends PlatformModal {
     declare _stateEditText: string;
     declare _lastCommandResult: Record<string, unknown> | null;
     declare _showOutcome: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
@@ -746,6 +745,7 @@ export class FlowsDurableHistoryModal extends PlatformModal {
             return;
         }
         const branchesResult = await this._branchesOp.run({ session_id: sessionId });
+        if (this._branchesOp.error) return;
         const branches = durableBranchArray(requireRecord(branchesResult, 'branches result').branches, 'branches');
         if (this._selectedBranchId.length === 0) {
             for (const branch of branches) {
@@ -1515,13 +1515,11 @@ export class FlowsDurableHistoryModal extends PlatformModal {
         if (sessionId.length === 0) {
             return html`<platform-empty-state icon="info" title=${this.t('durable_history_modal.session_required')}></platform-empty-state>`;
         }
-        const error = this._historyOp.error || this._branchesOp.error || this._stateAtOp.error || this._forkOp.error || this._rewindOp.error || this._retryOp.error || this._manualPatchOp.error;
+        if (this._branchesOp.busy || this._historyOp.busy) return html`<platform-empty-state loading></platform-empty-state>`;
+        if (this._branchesOp.error || this._historyOp.error) return renderLoadError(this.t('durable_history_modal.load_error'), this.t('flows_sidebar.retry'), this._loadAll);
+        const error = this._stateAtOp.error || this._forkOp.error || this._rewindOp.error || this._retryOp.error || this._manualPatchOp.error;
         if (error) {
             return html`<div class="durable-history-error">${String(error)}</div>`;
-        }
-        const events = this._historyEvents();
-        if (this._historyOp.busy && events.length === 0) {
-            return html`<platform-empty-state loading></platform-empty-state>`;
         }
         return html`
             <div class="durable-history-body">

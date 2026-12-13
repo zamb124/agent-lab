@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import final
 
 from apps.flows.src.durable_execution import DurableWorkflowRuntime
+from apps.flows.src.flow_ui.errors import FlowUIShareDenied
 from apps.flows.src.flow_ui.projection import validate_redacted_paths
 from apps.flows.src.services.flow_access_service import FlowAccessService
 from apps.flows.src.state import ExecutionState
@@ -40,7 +41,7 @@ def flow_ui_share_visitor_user_id(grant_id: str) -> str:
 
 def _assert_owner(state: ExecutionState, user_id: str) -> None:
     if user_id not in {state.user_id, state.initiator_user_id}:
-        raise PermissionError("Only the Flow UI session owner can manage share grants")
+        raise FlowUIShareDenied("Only the Flow UI session owner can manage share grants")
 
 
 @final
@@ -167,15 +168,15 @@ class FlowUIShareService:
     ) -> FlowUIShareGrant:
         grant = await FlowUIShareGrant.active_for_grant(grant_id)
         if grant is None:
-            raise PermissionError("Flow UI share grant is missing, expired or revoked")
+            raise FlowUIShareDenied("Flow UI share grant is missing, expired or revoked")
         if (
             grant.company_id != company_id
             or grant.flow_id != flow_id
             or grant.context_id != context_id
         ):
-            raise PermissionError("Flow UI share grant scope mismatch")
+            raise FlowUIShareDenied("Flow UI share grant scope mismatch")
         if require_editor and grant.permission != "editor":
-            raise PermissionError("Flow UI share grant is read-only")
+            raise FlowUIShareDenied("Flow UI share grant is read-only")
         subject_user_id = user_id if user_id is not None else "share_visitor"
         if require_editor:
             await self._authz.require_can_edit(
@@ -192,9 +193,9 @@ class FlowUIShareService:
             company_id=grant.company_id,
         )
         if state is None:
-            raise PermissionError("Shared Flow UI session no longer exists")
+            raise FlowUIShareDenied("Shared Flow UI session no longer exists")
         if state.branch_id != grant.branch_id:
-            raise PermissionError("Shared Flow UI durable identity no longer matches the grant")
+            raise FlowUIShareDenied("Shared Flow UI durable identity no longer matches the grant")
         return grant
 
     async def exchange(
@@ -205,7 +206,7 @@ class FlowUIShareService:
     ) -> FlowUIShareExchangeResponse:
         grant = await FlowUIShareGrant.active_for_grant(grant_id)
         if grant is None:
-            raise PermissionError("Flow UI share grant is missing, expired or revoked")
+            raise FlowUIShareDenied("Flow UI share grant is missing, expired or revoked")
         _ = await self.authorize(
             grant_id=grant_id,
             company_id=grant.company_id,

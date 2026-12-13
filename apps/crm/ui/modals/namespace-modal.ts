@@ -19,6 +19,9 @@
  *   - На SUCCEEDED — `namespacesResource.load()` + `closeAfterSave()`.
  */
 
+import '@platform/lib/components/platform-modal-search-field.js';
+import { clearSelection, emptyHint, grantIcon, metaRow, metadataPanel } from '../styles/crm-shared.styles.js';
+import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
 
@@ -206,30 +209,10 @@ export class CRMNamespaceModal extends PlatformFormModal {
                 flex-wrap: wrap;
             }
 
-            .empty-templates {
-                padding: var(--space-3);
-                text-align: center;
-                color: var(--text-tertiary);
-                border: 1px dashed var(--crm-stroke);
-                border-radius: var(--radius-md);
-            }
+            .empty-templates { ${emptyHint} }
 
-            .meta {
-                display: grid;
-                gap: var(--space-2);
-                padding: var(--space-3);
-                border: 1px solid var(--crm-stroke);
-                border-radius: var(--radius-md);
-                background: var(--crm-surface-muted);
-            }
-            .meta-row {
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-                gap: var(--space-2);
-                font-size: var(--text-xs);
-                color: var(--text-secondary);
-            }
+            .meta { ${metadataPanel} }
+            .meta-row { ${metaRow} }
             .meta-row strong { color: var(--text-primary); font-weight: 600; }
 
 
@@ -301,16 +284,7 @@ export class CRMNamespaceModal extends PlatformFormModal {
                 border-radius: var(--radius-md);
                 background: var(--crm-surface);
             }
-            .grant-icon {
-                width: 28px;
-                height: 28px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                background: var(--crm-selected-bg);
-                color: var(--accent);
-                border-radius: var(--radius-sm);
-            }
+            .grant-icon { ${grantIcon} }
             .grant-content { display: grid; gap: 2px; min-width: 0; }
             .grant-target {
                 font-size: var(--text-sm);
@@ -360,13 +334,7 @@ export class CRMNamespaceModal extends PlatformFormModal {
                 background: var(--crm-surface-muted);
                 margin-top: var(--space-3);
             }
-            .field-label {
-                font-size: var(--text-xs);
-                font-weight: 600;
-                color: var(--text-tertiary);
-                text-transform: uppercase;
-                letter-spacing: 0.04em;
-            }
+            .field-label { ${sectionCaption} }
             .subject-chips {
                 display: flex;
                 gap: var(--space-2);
@@ -418,17 +386,7 @@ export class CRMNamespaceModal extends PlatformFormModal {
             .role-chip.picked {
                 border-color: var(--accent);
                 background: var(--accent);
-                color: white;
-            }
-            .text-input, .date-input {
-                width: 100%;
-                padding: var(--space-2) var(--space-3);
-                border: 1px solid var(--crm-stroke);
-                border-radius: var(--radius-md);
-                background: var(--crm-surface);
-                color: var(--text-primary);
-                font-size: var(--text-sm);
-                box-sizing: border-box;
+                color: var(--text-on-accent);
             }
             .typeahead {
                 display: grid;
@@ -446,15 +404,7 @@ export class CRMNamespaceModal extends PlatformFormModal {
                 font-size: var(--text-sm);
                 width: fit-content;
             }
-            .clear-btn {
-                background: transparent;
-                border: none;
-                color: var(--text-tertiary);
-                cursor: pointer;
-                padding: 0;
-                display: inline-flex;
-                align-items: center;
-            }
+            .clear-btn { ${clearSelection} }
             .results {
                 display: grid;
                 gap: 2px;
@@ -680,14 +630,9 @@ export class CRMNamespaceModal extends PlatformFormModal {
         this._grantRole = role;
     }
 
-    _onUserQueryInput(e: Event) {
-        const input = e.target;
-        if (!(input instanceof HTMLInputElement)) {
-            throw new Error('namespace-modal: user query input required');
-        }
-        const value = input.value;
-        this._grantUserQuery = value;
-        this._teamSearch.search('users', value);
+    _onUserQueryInput(e: CustomEvent<{ value: string }>) {
+        this._grantUserQuery = e.detail.value;
+        this._teamSearch.search('users', e.detail.value);
     }
 
     _onUserPick(user: Record<string, unknown>) {
@@ -1352,14 +1297,12 @@ export class CRMNamespaceModal extends PlatformFormModal {
                             </span>
                         `
                         : html`
-                            <input
-                                type="text"
-                                class="text-input"
-                                data-canon="search-as-you-type"
+                            <platform-modal-search-field
+                                layout="fill"
                                 placeholder=${this.t('namespace_modal.grants_user_placeholder')}
                                 .value=${this._grantUserQuery}
-                                @input=${this._onUserQueryInput}
-                            />
+                                @change=${this._onUserQueryInput}
+                            ></platform-modal-search-field>
                             ${this._grantUserQuery.length >= 2
                                 ? html`
                                     <div class="results">

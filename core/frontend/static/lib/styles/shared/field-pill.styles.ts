@@ -28,179 +28,57 @@ export const fieldPillStyles = css`
         min-width: 0;
     }
 
-    /* fieldset — единственный элемент с настоящим разрывом бордера под legend
-       (floating label notch, как MUI OutlinedInput). Сам тег fieldset живёт
-       только внутри <platform-field-shell>; padding/layout — у .field-pill-body. */
-    fieldset.field-pill {
-        display: block;
-        margin: 0;
-        padding: 0;
-        min-inline-size: 0;
-        position: relative;
-        transition: var(--motion-transition-interactive);
+    .field-pill-caption {
+        display: flex;
+        align-items: center;
+        gap: var(--space-1);
+        margin-bottom: 6px;
+        overflow-wrap: anywhere;
     }
 
-    fieldset.field-pill[data-mode='edit']:hover:not(:focus-within):not(.field-pill--error) {
-        border-color: var(--border-default);
+    .field-pill-caption .field-pill-label {
+        color: var(--text-primary);
+        min-width: 0;
+    }
+
+    fieldset.field-pill {
+        margin: 0;
+        min-inline-size: 0;
+        justify-content: center;
+        transition: border-color var(--motion-duration-micro) var(--motion-ease-standard);
+    }
+
+    fieldset.field-pill[data-mode='edit']:not(.field-pill--textarea):not(.field-pill--embed) {
+        min-height: var(--control-min-height, var(--control-height));
+    }
+
+    fieldset.field-pill[data-mode='edit']:hover:not(.field-pill--disabled) {
+        border-color: var(--text-secondary);
     }
 
     fieldset.field-pill[data-mode='edit']:focus-within {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
         border-color: var(--accent);
-        box-shadow: var(--focus-ring);
     }
 
     fieldset.field-pill.field-pill--error,
-    fieldset.field-pill.field-pill--error:focus-within {
+    fieldset.field-pill.field-pill--error:hover {
         border-color: var(--error);
     }
 
-    fieldset.field-pill.field-pill--error:focus-within {
-        box-shadow: 0 0 0 3px var(--error-bg);
-    }
-
-    .field-pill-body {
-        display: flex;
-        flex-direction: column;
-        gap: var(--field-pill-gap);
-        padding: var(--field-pill-padding-y) var(--field-pill-padding-x);
-        min-width: 0;
-        box-sizing: border-box;
-    }
-
-    /* Невидимый legend — резервирует ширину разрыва бордера; ширина анимируется
-       max-width 0 → auto (label «раздвигает» бордер при взлёте). */
-    .field-pill-legend {
-        display: block;
-        float: none;
-        width: auto;
-        max-width: 0.01px;
-        margin: 0 0 0 calc(var(--field-pill-padding-x) - var(--field-pill-notch-gap));
-        padding: 0;
-        border: 0;
-        height: var(--field-pill-legend-h);
-        font-size: var(--field-pill-float-size);
-        font-weight: var(--field-pill-float-weight);
-        line-height: 1;
-        text-transform: uppercase;
-        letter-spacing: var(--field-pill-label-letter);
-        visibility: hidden;
-        white-space: nowrap;
-        overflow: hidden;
-        box-sizing: border-box;
-        transition: max-width var(--motion-duration-enter) var(--motion-ease-standard);
-    }
-
-    .field-pill-legend .field-pill-legend-text {
-        display: inline-block;
-        padding: 0 var(--field-pill-notch-gap);
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        vertical-align: top;
-    }
-
-    .field-pill-legend .field-pill-legend-hint {
-        display: inline-block;
-        width: var(--field-pill-float-hint-width, 20px);
-    }
-
-    fieldset.field-pill--float .field-pill-legend,
-    fieldset.field-pill:focus-within .field-pill-legend {
-        max-width: 100%;
-    }
-
-    /* Видимый label: resting — внутри control-main на месте текста (placeholder),
-       floated — на верхнем бордере. Позиционирование относительно control-main
-       (position: relative на нём) автоматически учитывает prefix-слот. */
-    .field-pill-float {
-        position: absolute;
-        z-index: 1;
-        left: 0;
-        top: 50%;
-        display: inline-flex;
-        align-items: center;
-        gap: var(--space-1);
-        max-width: 100%;
-        box-sizing: border-box;
-        font-size: var(--field-pill-input-size);
-        font-weight: var(--font-normal);
-        line-height: 1;
-        color: var(--field-pill-resting-color);
-        white-space: nowrap;
-        overflow: hidden;
-        pointer-events: none;
-        transform: translateY(-50%) scale(1);
-        transform-origin: left center;
-        transition:
-            top var(--motion-duration-enter) var(--motion-ease-standard),
-            transform var(--motion-duration-enter) var(--motion-ease-standard),
-            color var(--motion-duration-micro) var(--motion-ease-standard);
-    }
-
-    /* label внутри .field-pill-float наследует метрики контрола (placeholder-вид),
-       а не uppercase-микролейбл .field-pill-label — тот применяется во floated. */
-    .field-pill-float .field-pill-label {
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        font-size: inherit;
-        font-weight: inherit;
-        line-height: inherit;
-        text-transform: inherit;
-        letter-spacing: inherit;
-        color: inherit;
-    }
-
-    .field-pill-float platform-help-hint {
-        pointer-events: auto;
-        flex-shrink: 0;
-    }
-
-    /* textarea/object: resting-метка на первой строке, а не по центру высоты */
-    .field-pill--textarea .field-pill-float,
-    .field-pill--tags .field-pill-float {
-        top: calc(var(--field-pill-input-size) * var(--field-pill-input-line) / 2);
-    }
-
-    fieldset.field-pill--float .field-pill-float,
-    fieldset.field-pill:focus-within .field-pill-float {
-        top: calc(-1 * (var(--field-pill-padding-y) + var(--field-pill-legend-h) / 2));
-        transform: translateY(-50%)
-            scale(calc(var(--field-pill-float-size) / var(--field-pill-input-size)));
-        font-weight: var(--field-pill-float-weight);
-        text-transform: uppercase;
-        letter-spacing: var(--field-pill-label-letter);
-        color: var(--field-pill-float-color);
-        /* Свой непрозрачный фон под label: legend-notch режет бордер не во всех
-           движках — тогда линия проходит сквозь текст. Патч повторяет композит
-           пилюли (tint поверх surface) и всегда перекрывает бордер под текстом. */
-        padding: 0 var(--field-pill-notch-gap);
-        margin: 0 calc(-1 * var(--field-pill-notch-gap));
-        background: linear-gradient(var(--field-pill-bg), var(--field-pill-bg)), var(--bg-surface);
-        border-radius: var(--radius-sm);
-    }
-
-    fieldset.field-pill[data-mode='edit']:focus-within .field-pill-float {
-        color: var(--accent);
-    }
-
-    fieldset.field-pill--error .field-pill-float,
-    fieldset.field-pill--error:focus-within .field-pill-float {
-        color: var(--error);
-    }
-
-    fieldset.field-pill:disabled,
     fieldset.field-pill.field-pill--disabled {
-        opacity: var(--opacity-disabled);
+        background: var(--glass-tint-medium);
+        color: var(--text-disabled);
+        cursor: not-allowed;
     }
 
     .field-pill-message {
         margin-top: var(--space-1);
-        padding: 0 var(--field-pill-notch-gap);
-        padding-inline-start: var(--field-pill-padding-x);
-        font-size: var(--field-pill-float-size);
+        font-size: var(--text-xs);
         font-weight: var(--font-normal);
         line-height: var(--leading-normal);
+        overflow-wrap: anywhere;
         color: var(--error);
     }
 
@@ -237,7 +115,7 @@ export const fieldPillStyles = css`
         --field-pill-padding-x: var(--field-pill-compact-padding-x);
         --field-pill-radius: var(--field-pill-compact-radius);
         --field-pill-gap: var(--field-pill-compact-gap);
-        --field-pill-float-size: 11px;
+        --control-min-height: var(--control-height-compact);
         --field-pill-input-size: var(--field-pill-compact-input-size);
         --field-pill-input-weight: var(--field-pill-compact-input-weight);
         --field-pill-number-spin-width: 26px;
@@ -253,9 +131,18 @@ export const fieldPillStyles = css`
     .field-pill.field-pill--compact.field-pill--dense {
         --field-pill-padding-y: var(--field-pill-dense-padding-y);
         --field-pill-padding-x: var(--field-pill-dense-padding-x);
+        --field-pill-radius: var(--control-radius-dense);
+        --control-min-height: var(--control-height-dense);
         --field-pill-gap: 2px;
         --field-pill-number-spin-width: 24px;
         --field-pill-number-spin-height: var(--field-pill-dense-spin-height);
+    }
+
+    @media (pointer: coarse) {
+        fieldset.field-pill[data-mode='edit']:not(.field-pill--embed) {
+            min-height: max(var(--control-height), var(--control-min-height, 0px));
+            --field-pill-input-size: max(16px, 1rem);
+        }
     }
 
     .field-pill--tags .tags-row {
@@ -306,7 +193,6 @@ export const fieldPillStyles = css`
         font-size: var(--field-pill-label-size);
         line-height: var(--field-pill-label-line);
         font-weight: var(--field-pill-label-weight);
-        text-transform: uppercase;
         letter-spacing: var(--field-pill-label-letter);
         color: var(--field-pill-label-color);
     }
@@ -395,7 +281,7 @@ export const fieldPillStyles = css`
     .field-pill-textarea::placeholder,
     .form-input::placeholder,
     .form-textarea::placeholder {
-        color: var(--text-disabled);
+        color: var(--text-tertiary);
     }
 
     .field-pill-textarea,
@@ -575,30 +461,6 @@ export const fieldPillStyles = css`
     .field-pill-file-ref-remove:focus-visible {
         outline: 2px solid var(--accent);
         outline-offset: 1px;
-    }
-
-    .field-pill-file-refs-attach {
-        display: flex;
-        align-items: center;
-        gap: var(--space-2);
-    }
-
-    .field-pill-file-refs-attach-btn {
-        width: 36px;
-        height: 36px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        background: var(--glass-solid-medium);
-        border: 1px dashed var(--glass-border-medium);
-        border-radius: var(--radius-md);
-        color: var(--text-tertiary);
-        cursor: pointer;
-    }
-
-    .field-pill-file-refs-attach-btn:hover {
-        color: var(--accent);
-        border-color: var(--accent);
     }
 
     .form-input:disabled,

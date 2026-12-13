@@ -9,11 +9,7 @@ variants:
     props:
       open: true
       placement: "bottom-start"
-      anchor:
-              x: 120
-              y: 120
-              width: 140
-              height: 32
+      anchor: {left: 32, top: 92, width: 140, height: 32}
     content: "<div style=\"padding: 10px\">Действия с документом</div>"
     scenarios: [render]
 playwright:

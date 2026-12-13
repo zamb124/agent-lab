@@ -4,6 +4,8 @@
  * раскрывающиеся панели над списком.
  */
 
+import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { inlineAlert, sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import type { PropertyValues } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
@@ -342,7 +344,7 @@ export class ShopMenuPage extends PlatformPage {
             .import-stats .bad { color: var(--warning); }
             .import-groups { display: flex; flex-direction: column; gap: var(--space-5); }
             .import-groups > section { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-            .sec-title { font-size: var(--text-xs); font-weight: var(--font-semibold); color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.04em; }
+            .sec-title { ${sectionCaption} }
             .import-heading {
                 font-size: var(--text-lg); font-weight: var(--font-semibold);
                 color: var(--text-primary); line-height: 1.3;
@@ -396,17 +398,7 @@ export class ShopMenuPage extends PlatformPage {
                 font-size: var(--text-sm);
                 line-height: 1.4;
             }
-            .import-error {
-                display: flex;
-                align-items: flex-start;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-                background: color-mix(in srgb, var(--error) 14%, transparent);
-                color: var(--error);
-                font-size: var(--text-sm);
-                line-height: 1.35;
-            }
+            .import-error { ${inlineAlert} }
             .import-actions { display: flex; gap: var(--space-2); justify-content: flex-end; }
             button.bchip { cursor: pointer; font: inherit; }
             button.bchip.on {
@@ -1125,9 +1117,12 @@ export class ShopMenuPage extends PlatformPage {
                         }}>
                         ${this.t('menu.import_start')}
                     </platform-button>
-                    <input id="menu-import-files" type="file" multiple
-                        accept="image/*,application/pdf,.csv,.tsv,.xls,.xlsx,.doc,.docx"
-                        style="display:none" @change=${(event: Event) => this._startImport(event)}>
+                    ${renderFileInput({
+                        id: 'menu-import-files',
+                        accept: 'image/*,application/pdf,.csv,.tsv,.xls,.xlsx,.doc,.docx',
+                        multiple: true,
+                        onChange: this._startImport,
+                    })}
                     ${draft !== null && draft.items.length > 0 ? html`
                         <platform-button density="compact" variant="primary" ?loading=${this._importPublishOp.busy}
                             @click=${() => this._publishImport([])}>${this.t('menu.import_publish_all')} · ${draft.items.length}</platform-button>
@@ -1223,7 +1218,7 @@ export class ShopMenuPage extends PlatformPage {
                     ${p.description.trim() !== '' ? html`<div class="pdesc">${p.description}</div>` : nothing}
                 </div>
                 <span class="price">${this._money(p.price_minor)}</span>
-                <platform-switch
+                <platform-switch aria-label=${p.name + ' · ' + this.t('menu.col_available')}
                     size="sm"
                     title=${this.t('menu.col_available')}
                     ?checked=${p.is_available && !p.is_archived}
@@ -1239,8 +1234,10 @@ export class ShopMenuPage extends PlatformPage {
                         ?loading=${this._productReorderOp.busy} ?disabled=${index === total - 1}
                         @click=${() => this._move(p, 1)}
                     ><platform-icon name="chevron-down" size="14"></platform-icon></platform-button>
-                    <input type="file" accept="image/*" style="display:none"
-                        @change=${(e: Event) => this._uploadProductPhoto(p, e)}>
+                    ${renderFileInput({
+                        accept: 'image/*',
+                        onChange: (e: Event) => this._uploadProductPhoto(p, e),
+                    })}
                     <platform-button icon-only density="compact" variant="ghost" title=${this.t('menu.photo_pick')}
                         ?loading=${this._uploadOp.busy}
                         @click=${(e: Event) => ((e.currentTarget as HTMLElement).previousElementSibling as HTMLInputElement | null)?.click()}

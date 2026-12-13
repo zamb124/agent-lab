@@ -70,6 +70,7 @@ const INITIAL_SLICE = freeze({
     loading: false,
     refreshing: false,
     listTotal: null,
+    listErrorCode: null,
     error: null,
     busyIds: freeze({}),
     lastError: freeze({}),
@@ -138,6 +139,7 @@ export interface ResourceCollectionSlice<TItem = ResourceItem> {
     loading: boolean;
     refreshing: boolean;
     listTotal: number | null;
+    listErrorCode: string | null;
     error: string | null;
     busyIds: Readonly<Record<string, boolean>>;
     lastError: Readonly<Record<string, string | null>>;
@@ -418,6 +420,7 @@ export function createResourceCollection<
             byId: freeze(byId),
             loading: false,
             refreshing: false,
+            listErrorCode: null,
             error: null,
         };
         if (typeof listTotal === 'number') {
@@ -524,17 +527,24 @@ export function createResourceCollection<
             case events.LIST_REQUESTED: {
                 const lastListQuery = freeze({ payload: event.payload === undefined ? null : event.payload });
                 if (listPreserveItemsOnRefresh && state.items.length > 0) {
-                    return freeze({ ...state, refreshing: true, error: null, lastListQuery });
+                    return freeze({ ...state, refreshing: true, error: null, listErrorCode: null, lastListQuery });
                 }
-                return freeze({ ...state, loading: true, refreshing: false, error: null, lastListQuery });
+                return freeze({ ...state, loading: true, refreshing: false, error: null, listErrorCode: null, lastListQuery });
             }
             case events.LIST_LOADED: {
                 const page = listResponse(event.payload, `createResourceCollection(${name}): LIST_LOADED`);
                 const resolvedTotal = typeof page.total === 'number' ? page.total : undefined;
                 return _withItems(state, page.items, resolvedTotal);
             }
-            case events.LIST_FAILED:
-                return freeze({ ...state, loading: false, refreshing: false, error: _requireMessage(event, 'LIST_FAILED') });
+            case events.LIST_FAILED: {
+                const error = _requireMessage(event, 'LIST_FAILED');
+                const listErrorCode = isPlainRecord(event.payload) && typeof event.payload.error_code === 'string'
+                    ? event.payload.error_code : null;
+                // A refused read invalidates the cached list, including its index and total.
+                const snapshot = listErrorCode === 'forbidden'
+                    ? { items: freeze([]), byId: freeze({}), listTotal: null } : {};
+                return freeze({ ...state, ...snapshot, loading: false, refreshing: false, error, listErrorCode });
+            }
             case events.ITEM_LOADED:
                 return _withItem(state, _requireItem(event, 'ITEM_LOADED'));
             case events.CREATE_REQUESTED: {
@@ -736,7 +746,9 @@ export function createResourceCollection<
                     }, event, ctx);
                 } catch (err) {
                     if (!_isTransportError(err)) throw err;
-                    ctx.dispatch(events.LIST_FAILED, { message: err.message }, { causation_id: event.id, source: _transportSource() });
+                    const code = err instanceof WsTransportError ? err.code
+                        : err.status === 403 ? 'forbidden' : err.error_code;
+                    ctx.dispatch(events.LIST_FAILED, { message: err.message, error_code: code }, { causation_id: event.id, source: _transportSource() });
                     return;
                 }
                 const d = listResponse(data, `createResourceCollection(${name}): list response`);

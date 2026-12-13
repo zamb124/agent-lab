@@ -7,6 +7,7 @@ from apps.crm.tasks.task_names import (
     CRM_REEMBED_STALE_DOCUMENTS,
 )
 from apps.flows.src.tasks.task_names import (
+    TASK_CLIENT_TOOLS_DEADLINE_TICK,
     TASK_MCP_CATALOG_CRAWL,
     TASK_MCP_CATALOG_RESYNC_TOOLS,
     TASK_TOOL_TAG_GROUPS_DESCRIBE_TICK,
@@ -735,6 +736,14 @@ async def ensure_platform_schedules(
         interval_seconds=60,
         payload={},
         log_label="A2A pending calls sweep",
+    )
+    await _ensure_idle_interval_schedule(
+        scheduler_service=scheduler_service,
+        config_enabled=not is_testing(),
+        task_name=TASK_CLIENT_TOOLS_DEADLINE_TICK.name,
+        interval_seconds=30,
+        payload={},
+        log_label="Client tools deadline sweep",
     )
     await _ensure_calendar_schedule(
         scheduler_service=scheduler_service,

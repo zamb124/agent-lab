@@ -29,6 +29,7 @@
  *   - cancel
  */
 
+import { detailPanel, panelHeading } from '../styles/crm-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
@@ -80,16 +81,7 @@ export class CRMEntityTypeEditor extends PlatformElement {
         css`
             :host { display: block; }
 
-            .panel {
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-xl);
-                padding: var(--space-4);
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-3);
-                min-width: 0;
-            }
+            .panel { ${detailPanel} }
             .root-compact {
                 display: flex;
                 flex-direction: column;
@@ -102,13 +94,7 @@ export class CRMEntityTypeEditor extends PlatformElement {
                 justify-content: space-between;
                 gap: var(--space-2);
             }
-            .panel-title {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                font-weight: 600;
-                color: var(--text-primary);
-            }
+            .panel-title { ${panelHeading} }
 
             .grid-2 {
                 display: grid;
@@ -202,7 +188,7 @@ export class CRMEntityTypeEditor extends PlatformElement {
             }
             .ns-pill.active {
                 background: var(--accent);
-                color: white;
+                color: var(--text-on-accent);
                 border-color: var(--accent);
             }
 
@@ -224,38 +210,6 @@ export class CRMEntityTypeEditor extends PlatformElement {
                 gap: var(--space-2);
                 margin-top: var(--space-3);
             }
-            .btn {
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-                padding: var(--space-2) var(--space-4);
-                border-radius: var(--radius-md);
-                border: 1px solid var(--crm-stroke);
-                background: var(--crm-surface);
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-                cursor: pointer;
-            }
-            .btn:hover:not(:disabled) {
-                background: var(--crm-surface-muted);
-                color: var(--text-primary);
-            }
-            .btn-primary {
-                background: var(--accent);
-                color: white;
-                border-color: var(--accent);
-            }
-            .btn-primary:hover:not(:disabled) { filter: brightness(1.05); }
-            .btn-soft {
-                background: var(--glass-tint-medium);
-                color: var(--text-secondary);
-                border-color: transparent;
-            }
-            .btn-soft:hover:not(:disabled) {
-                background: var(--glass-tint-strong);
-                color: var(--text-primary);
-            }
-            .btn:disabled { opacity: 0.5; cursor: not-allowed; }
         `,
     ];
 
@@ -398,7 +352,7 @@ export class CRMEntityTypeEditor extends PlatformElement {
                         </span>
                         ${editing
                             ? html`
-                            <button class="btn btn-soft" type="button" @click=${() => this.emit('cancel')}>
+                            <button class="btn btn-secondary" type="button" @click=${() => this.emit('cancel')}>
                                 ${this.t('templates_page.btn_cancel')}
                             </button>
                         `

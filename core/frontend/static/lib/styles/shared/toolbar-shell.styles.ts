@@ -6,16 +6,35 @@ import { css } from 'lit';
 
 export const toolbarShellStyles = css`
     .toolbar-shell {
-        display: grid;
-        grid-template-columns: minmax(220px, 1fr) auto auto auto;
+        display: flex;
+        flex-wrap: wrap;
+        min-width: 0;
+        box-sizing: border-box;
         align-items: center;
         gap: var(--space-2);
-        min-height: var(--flows-toolbar-shell-min-height);
-        padding: 7px;
+        min-height: var(--control-height);
+        padding: var(--space-2);
         border: 1px solid color-mix(in srgb, var(--border-subtle), transparent 8%);
-        border-radius: 22px;
+        border-radius: var(--radius-xl);
         background: color-mix(in srgb, var(--bg-surface), transparent 4%);
-        box-shadow: 0 10px 30px color-mix(in srgb, var(--shadow-color), transparent 88%);
+        box-shadow: var(--glass-shadow-subtle);
+    }
+
+    .toolbar-shell > .toolbar-context {
+        flex: 1 1 13rem;
+        min-width: 0;
+    }
+    .toolbar-shell .toolbar-group {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-2);
+        min-width: 0;
+        max-width: 100%;
+    }
+    .toolbar-shell > .toolbar-actions {
+        margin-inline-start: auto;
+        justify-content: flex-end;
     }
 
     .toolbar-shell--flex {

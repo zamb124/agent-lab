@@ -53,28 +53,11 @@ export const worktrackerInspectorStyles = css`
     }
     .wt-inspector platform-field {
         width: 100%;
-        --field-pill-bg: transparent;
-        --field-pill-border: transparent;
-        --field-pill-padding-x: 0;
-        --field-pill-input-size: var(--text-sm);
-    }
-    .wt-inspector platform-field:focus-within {
-        --field-pill-bg: var(--glass-tint-subtle);
-        --field-pill-border: 1px solid var(--glass-border-subtle);
-        --field-pill-padding-x: var(--space-2);
     }
     worktracker-inspector-row platform-field {
         width: 100%;
-        --field-pill-bg: transparent;
-        --field-pill-border: transparent;
-        --field-pill-padding-x: 0;
-        --field-pill-input-size: var(--text-sm);
-        --field-pill-number-spin-height: 32px;
     }
     worktracker-inspector-row platform-field:focus-within {
-        --field-pill-bg: var(--glass-tint-subtle);
-        --field-pill-border: 1px solid var(--glass-border-subtle);
-        --field-pill-padding-x: var(--space-2);
     }
     .wt-inspector-toolbar {
         display: flex;

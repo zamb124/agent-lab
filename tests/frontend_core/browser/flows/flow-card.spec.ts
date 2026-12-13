@@ -28,8 +28,9 @@ describe('flow-card design tokens', () => {
         `);
         await elementUpdated(el);
 
-        const avatar = q(shadow(el), '.flow-avatar');
+        const avatar = q(shadow(el), '.catalog-cover');
         expect(avatar).to.not.equal(null);
+        expect(avatar!.textContent?.trim()).to.equal('DF');
         const background = avatar!.style.background;
         expect(background).to.include('var(--flows-cover-gradient-');
         expect(background).to.not.include('#');

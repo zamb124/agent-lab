@@ -54,7 +54,28 @@ class UiCanonRule:
     multiline: bool = False
 
 
+FIELD_RULE_IDS = frozenset({"raw_controls", "control_tokens", "field_contract"})
+STRICT_UI_RULE_IDS = FIELD_RULE_IDS | {"css_colors", "css_duplicates", "accent_contrast"}
+
+# Skip Lit event arrows and generic event arguments while scanning a start tag.
+_FIELD_ATTRS = r"(?:[^<>]|(?<==)>|<[\w\s{},:|.\[\]]+>)*?"
+_FIELD_TYPES = "string|text|number|integer|boolean|date|datetime|enum|array|object|external_refs"
+
+
+_ACCENT_BG = r"(?<![-\w])background(?:-color)?\s*:\s*var\(--accent\)(?=\s*[;}\x60])"
+_UNPAIRED_TEXT = r"(?<![-\w])color\s*:\s*(?:white|#fff(?:fff)?|var\(--(?:text-primary|text-inverse|platform-btn-primary-text)\))(?=\s*[;}\x60])"
+
+
 RULES: tuple[UiCanonRule, ...] = (
+    UiCanonRule(
+        "accent_contrast",
+        rf"(?i){_ACCENT_BG}[^{{}}\x60]*?{_UNPAIRED_TEXT}|{_UNPAIRED_TEXT}[^{{}}\x60]*?{_ACCENT_BG}",
+        ("apps", "lib"),
+        "hard",
+        "На фоне --accent использовать --text-on-accent",
+        multiline=True,
+        strip_comments=True,
+    ),
     UiCanonRule(
         "ui_js_files",
         r"\A",
@@ -129,22 +150,40 @@ RULES: tuple[UiCanonRule, ...] = (
     ),
     UiCanonRule(
         "raw_controls",
-        # Зеркало check_field_canon.sh: whitelist type=file|hidden|range|color|
-        # checkbox|radio|search и data-canon; иначе только <platform-field>.
-        # (?=[\s>/]) — чтобы <select-company-page> не совпадал с <select>.
-        r"<input(?=[\s>/])(?![^>]*\btype=[\"'](?:file|hidden|range|color|checkbox|radio|search)[\"'])(?![^>]*\bdata-canon=)[^>]*>"
-        r"|<textarea(?=[\s>/])(?![^>]*\bdata-canon=)[^>]*>"
-        r"|<select(?=[\s>/])(?![^>]*\bdata-canon=)[^>]*>",
+        rf"""(?i)<input(?=[\s>/])(?={_FIELD_ATTRS}\s\.?type\s*=\s*(?:["']file["']|file(?=[\s/>])))"""
+        rf"""|<input(?=[\s>/])(?!{_FIELD_ATTRS}\stype\s*=\s*["'](?:hidden|range|color|checkbox|radio|search)["'])"""
+        rf"""(?!{_FIELD_ATTRS}\sdata-canon=["'](?:composer|mention|inline-edit|combobox|scanner)["'])"""
+        rf"""|<textarea(?=[\s>/])(?!{_FIELD_ATTRS}\sdata-canon=["'](?:composer|mention|inline-edit|combobox)["'])"""
+        rf"""|<select(?=[\s>/])(?!{_FIELD_ATTRS}\sdata-canon=["']combobox["'])""",
         ("apps",),
         "hard",
         "<platform-field> — сырой тег только по whitelist ui_fields.mdc",
-        path_exclude=r"check_field_canon|/vendor/|native-app",
-        path_include=r"^apps/[^/]+/ui/(pages|modals|components)/",
+        multiline=True,
+    ),
+    UiCanonRule(
+        "control_tokens",
+        r"""user-scalable\s*=\s*no|maximum-scale\s*=\s*1(?:\.0)?\b|--(?:field-pill|platform-btn|platform-button|btn|button|control|platform-date-picker)-[\w-]+\s*:|\.setProperty\(\s*['"]--(?:field-pill|platform-btn|platform-button|btn|button|control|platform-date-picker)-""",
+        ("apps",),
+        "hard",
+        "Плотность и вариант задаёт UI Kit, ограничивать масштаб страницы запрещено",
+        multiline=True,
+    ),
+    UiCanonRule(
+        "field_contract",
+        rf"""<platform-switch(?=[\s>])(?!{_FIELD_ATTRS}\s(?:\.?label|aria-label|\.ariaLabel)\s*=)"""
+        rf"""|<platform-field(?=\s)(?:{_FIELD_ATTRS}\s(?:\.enumConfig|@value-changed)\s*="""
+        rf"""|{_FIELD_ATTRS}\s\.?type\s*=\s*["'](?!(?:{_FIELD_TYPES})["'])"""
+        rf"""|{_FIELD_ATTRS}\s\.?mode\s*=\s*["'](?!(?:edit|view)["'])"""
+        rf"""|{_FIELD_ATTRS}\sinput-type\s*=\s*["'](?!(?:text|email|password|url|tel|search)["'])"""
+        rf"""|(?!{_FIELD_ATTRS}\s\.?mode\s*=){_FIELD_ATTRS}\s@change\s*=)""",
+        ("apps", "lib"),
+        "hard",
+        "Для switch нужна подпись, для поля с @change нужен mode, вид строки задаётся input-type, выбор через .config",
         multiline=True,
     ),
     UiCanonRule(
         "manual_pill",
-        # Только контейнер pill: `field-pill`, `field-pill-float`, `field-pill--*`.
+        # В сервисах запрещён собственный контейнер поля.
         # Части внутри shell (field-pill-input, field-pill-file-ref-*, …) — легитимные shared-классы.
         r"""field-pill(?:-float\b|--[\w-]+|(?=[\s"'`}]))""",
         ("apps",),
@@ -168,6 +207,23 @@ RULES: tuple[UiCanonRule, ...] = (
         ("apps", "lib"),
         "hard",
         "EventBus/фабрики — window.dispatchEvent запрещён",
+    ),
+    UiCanonRule(
+        "css_duplicates",
+        r"\{([^{}]+)\}",
+        ("apps",),
+        "hard",
+        "Вынести повторяющийся блок оформления в общий стиль или компонент",
+        path_include=r"^apps/[^/]+/ui/",
+        multiline=True,
+    ),
+    UiCanonRule(
+        "css_colors",
+        r"#[\da-fA-F]{3,8}\b|rgba?\(\s*\d",
+        ("apps",),
+        "hard",
+        "CSS сервиса получает палитру из tokens.css",
+        multiline=True,
     ),
     UiCanonRule(
         "hex_colors",
@@ -413,8 +469,13 @@ def iter_findings(rule: UiCanonRule) -> list[tuple[Path, str, int, str]]:
     embed_ex = embed_closure() if rule.exempt_in_embed_closure else frozenset()
     content_re = re.compile(rule.pattern) if rule.kind == "content" else None
     findings: list[tuple[Path, str, int, str]] = []
+    owners: dict[str, tuple[str, int]] = {}
     for scope in rule.scopes:
-        for path in iter_scope_files(scope):
+        paths = iter_scope_files(scope)
+        if scope == "apps" and rule.rule_id in STRICT_UI_RULE_IDS:
+            for ext in ("html", "css"):
+                paths.extend(sorted(REPO_ROOT.glob(f"apps/*/ui/**/*.{ext}")))
+        for path in paths:
             rel = path.relative_to(REPO_ROOT).as_posix()
             if path_ex and path_ex.search(rel):
                 continue
@@ -432,7 +493,27 @@ def iter_findings(rule: UiCanonRule) -> list[tuple[Path, str, int, str]]:
                 continue
             # Файл-pragma: `// ui-canon: allow <rule_id>` — осознанное исключение
             # (легитимный кейс, задокументированный в коде).
-            if re.search(rf"ui-canon:\s*allow\s+{re.escape(rule.rule_id)}\b", raw_text):
+            if rule.rule_id not in STRICT_UI_RULE_IDS and re.search(rf"ui-canon:\s*allow\s+{re.escape(rule.rule_id)}\b", raw_text):
+                continue
+            if rule.rule_id in {"css_colors", "css_duplicates"}:
+                # Exclude non-style data, SVGs and canvas drawing code.
+                blocks = r"<style\b[^>]*>([\s\S]*?)</style>" if path.suffix == ".html" else r"\bcss\s*`([^`]*)`"
+                styles = [(0, raw_text)] if path.suffix == ".css" else [
+                    (block.start(1), block[1]) for block in re.finditer(blocks, raw_text)
+                ]
+                for start, style in styles:
+                    for match in content_re.finditer(style):
+                        if rule.rule_id == "css_colors":
+                            line = raw_text.count("\n", 0, start + match.start()) + 1
+                            findings.append((path, rel, line, match[0]))
+                            continue
+                        body = " ".join(match[1].split())
+                        if body.count(";") < 5 or not re.search(r"color:|border-radius:|background:|box-shadow:", body):
+                            continue
+                        line = raw_text.count("\n", 0, start + match.start()) + 1
+                        owner, first = owners.setdefault(body, (rel, line))
+                        if owner != rel:
+                            findings.append((path, rel, line, f"{owner}:{first} — {body[:100]}"))
                 continue
             if rule.strip_strings:
                 raw_text = blank_string_literals(raw_text)

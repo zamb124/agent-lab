@@ -11,14 +11,12 @@ import type { PlatformBusState } from '@platform/lib/events/bus-state.js';
 import type { SliceDef } from '@platform/lib/events/reducers/index.js';
 import { bootstrapTestBus } from '../browser/helpers/reset.js';
 import {
-    editorBulkDeleteOp,
     editorResource,
     stickyNoteUpsertOp,
 } from '../../../apps/flows/ui/events/resources/editor.resource.js';
 import { flowsDataTableCreateOp } from '../../../apps/flows/ui/events/resources/data-tables.resource.js';
 import {
     flowsCodeAgentCopyTreeOp,
-    flowsCodeAgentDeleteOp,
     flowsCodeAgentEnsureSourceOp,
 } from '../../../apps/flows/ui/events/resources/code-agent.resource.js';
 
@@ -28,12 +26,10 @@ import {
  */
 export const FLOW_CANVAS_FACTORIES = [
     editorResource,
-    editorBulkDeleteOp,
     stickyNoteUpsertOp,
     flowsDataTableCreateOp,
     flowsCodeAgentEnsureSourceOp,
     flowsCodeAgentCopyTreeOp,
-    flowsCodeAgentDeleteOp,
 ];
 
 export const SAMPLE_DATAFLOW_NODES = {

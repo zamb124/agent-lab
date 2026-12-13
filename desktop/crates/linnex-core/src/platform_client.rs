@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use crate::auth_store::Credentials;
 use crate::contract::{
     ClientToolClaimPayload, ClientToolClaimResponse, ClientToolPendingItemList,
-    ClientToolReleasePayload, ClientToolReleaseResponse, ClientToolResultItem,
-    ClientToolResultsMessage, LLMSelection, CLIENT_TOOL_RESULTS_MEDIA_TYPE,
+    ClientToolRefreshResponse, ClientToolReleasePayload, ClientToolReleaseResponse,
+    ClientToolResultItem, ClientToolResultsMessage, LLMSelection, CLIENT_TOOL_RESULTS_MEDIA_TYPE,
 };
 use crate::error::{CoreError, CoreResult};
 use crate::http;
@@ -605,9 +605,15 @@ impl PlatformApi {
         items_of(&page, "providers")
     }
 
-    pub async fn client_tools_pending(&self) -> CoreResult<ClientToolPendingItemList> {
-        self.rest_get(&format!("{FLOWS_API}/client-tools/pending"))
-            .await
+    pub async fn client_tools_pending(
+        &self,
+        device_name: &str,
+    ) -> CoreResult<ClientToolPendingItemList> {
+        self.rest_get(&format!(
+            "{FLOWS_API}/client-tools/pending?device_name={}",
+            urlencoding::encode(device_name)
+        ))
+        .await
     }
 
     pub async fn client_tools_claim(
@@ -618,6 +624,23 @@ impl PlatformApi {
         self.rest_post(
             &format!("{FLOWS_API}/client-tools/claim"),
             &ClientToolClaimPayload {
+                task_id: task_id.to_string(),
+                device_name: device_name.to_string(),
+            },
+        )
+        .await
+    }
+
+    /// Keep-alive владельца claim: lease продлевается, пока устройство исполняет волну
+    /// (approval может длиться дольше 600s lease). `refreshed=false` — claim потерян.
+    pub async fn client_tools_refresh(
+        &self,
+        task_id: &str,
+        device_name: &str,
+    ) -> CoreResult<ClientToolRefreshResponse> {
+        self.rest_post(
+            &format!("{FLOWS_API}/client-tools/refresh"),
+            &ClientToolReleasePayload {
                 task_id: task_id.to_string(),
                 device_name: device_name.to_string(),
             },
@@ -822,27 +845,67 @@ impl A2aClient {
             .collect()
     }
 
-    /// История разговора по task_id или context_id: (task_id, context_id, [(role, text)]).
-    pub async fn get_task_history(
+    /// Сообщения всех ходов контекста в хронологическом порядке и ID последней задачи.
+    pub async fn context_history(
         &self,
-        task_or_context_id: &str,
-    ) -> CoreResult<(String, String, Vec<(String, String)>)> {
-        let result = self
-            .rpc("GetTask", serde_json::json!({ "id": task_or_context_id }))
-            .await?;
-        let mut history = Vec::new();
-        if let Some(messages) = result.get("history").and_then(serde_json::Value::as_array) {
-            for message in messages {
-                if let Some(text) = extract_text(message.get("parts")) {
-                    history.push((required_str(message, "role", "GetTask message")?, text));
+        context_id: &str,
+    ) -> CoreResult<(Option<String>, Vec<(String, String)>)> {
+        const HISTORY_PER_TASK: u32 = 200;
+        const PAGE_SIZE: u32 = 100;
+        let mut stitched: Vec<(String, String)> = Vec::new();
+        let mut last_task_id: Option<String> = None;
+        let mut seen_tokens = std::collections::HashSet::new();
+        let mut page_token: Option<String> = None;
+        loop {
+            let mut params = serde_json::json!({
+                "contextId": context_id,
+                "pageSize": PAGE_SIZE,
+                "historyLength": HISTORY_PER_TASK,
+            });
+            if let Some(token) = page_token.as_deref() {
+                params["pageToken"] = serde_json::Value::String(token.to_string());
+            }
+            let result = self.rpc("ListTasks", params).await?;
+            let tasks = result
+                .get("tasks")
+                .and_then(serde_json::Value::as_array)
+                .ok_or_else(|| CoreError::MalformedResponse {
+                    operation: "ListTasks".into(),
+                    detail: "result without tasks".into(),
+                })?;
+            for task in tasks {
+                last_task_id = Some(required_str(task, "id", "ListTasks task")?);
+                if required_str(task, "contextId", "ListTasks task")? != context_id {
+                    return Err(CoreError::MalformedResponse {
+                        operation: "ListTasks".into(),
+                        detail: "task belongs to another context".into(),
+                    });
+                }
+                if let Some(messages) = task.get("history").and_then(serde_json::Value::as_array) {
+                    for message in messages {
+                        if let Some(text) = extract_text(message.get("parts")) {
+                            stitched
+                                .push((required_str(message, "role", "ListTasks message")?, text));
+                        }
+                    }
                 }
             }
+            let next = result
+                .get("nextPageToken")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            if next.is_empty() {
+                break;
+            }
+            if !seen_tokens.insert(next.to_string()) {
+                return Err(CoreError::MalformedResponse {
+                    operation: "ListTasks".into(),
+                    detail: "repeated nextPageToken".into(),
+                });
+            }
+            page_token = Some(next.to_string());
         }
-        Ok((
-            required_str(&result, "id", "GetTask")?,
-            required_str(&result, "contextId", "GetTask")?,
-            history,
-        ))
+        Ok((last_task_id, stitched))
     }
 }
 

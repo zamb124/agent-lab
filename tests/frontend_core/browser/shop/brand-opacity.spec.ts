@@ -1,3 +1,4 @@
+import { mockApiFetch } from '../helpers/fake-fetch.js';
 /**
  * Марка витрины: кнопки AI гаснут общей непрозрачностью без названия и на время загрузки.
  * Обложка и логотип при загрузке файла тоже не принимают клик.
@@ -97,11 +98,7 @@ describe('shop brand opacity', function () {
         resetPlatformState();
         setDefaultI18nNamespace('shop');
         platformWs.request = () => Promise.resolve({ call_id: 'call-1' });
-        const realFetch = window.fetch.bind(window);
-        window.fetch = () => new Promise(() => {});
-        restoreFetch = () => {
-            window.fetch = realFetch;
-        };
+        restoreFetch = mockApiFetch(() => new Promise(() => {}));
         bootstrapTestBus({
             factories: [platformFileCreateOp, shopUpdateOp, shopAiGenerateCoverOp, shopAiGenerateLogoOp],
         });

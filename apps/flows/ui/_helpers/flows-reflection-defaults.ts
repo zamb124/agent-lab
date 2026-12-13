@@ -21,9 +21,6 @@ export const REFLECTION_POLICY_PRESET_IDS = Object.freeze([
     'quality',
 ]);
 
-/** @deprecated use listReflectionExits(policy); kept for dual-port callers */
-export const REFLECTION_EXIT_PORTS = Object.freeze(['approved', 'blocked']);
-
 const REFLECTION_LLM_TEMPLATE = Object.freeze({
     provider: 'linnex_llm',
     model: 'auto',
@@ -239,49 +236,13 @@ export function buildReflectionExitEdge(fromNodeId: unknown, toNodeId: unknown, 
     };
 }
 
-/**
- * Infer reflection from_port from a simple validation.exit_id or legacy approved condition.
- * @param {unknown} condition
- * @param {Iterable<string>|null|undefined} allowedExitIds
- * @returns {string|null}
- */
 export function inferReflectionExitPortFromCondition(condition: unknown, allowedExitIds: readonly string[] | null = null) {
-    if (!isPlainRecord(condition)) {
+    if (!isPlainRecord(condition) || condition.type !== 'simple' || condition.operator !== '=='
+        || condition.variable !== 'validation.exit_id' || typeof condition.value !== 'string' || !condition.value) {
         return null;
     }
-    if (condition.type !== 'simple') {
-        return null;
-    }
-    if (condition.operator !== '==') {
-        return null;
-    }
-    const allowed = allowedExitIds == null
-        ? null
-        : new Set(Array.from(allowedExitIds));
-    if (condition.variable === 'validation.exit_id') {
-        if (typeof condition.value !== 'string' || condition.value.length === 0) {
-            return null;
-        }
-        if (allowed !== null && !allowed.has(condition.value)) {
-            return null;
-        }
-        return condition.value;
-    }
-    if (condition.variable === 'validation.approved') {
-        if (condition.value === true) {
-            if (allowed !== null && !allowed.has('approved')) {
-                return null;
-            }
-            return 'approved';
-        }
-        if (condition.value === false) {
-            if (allowed !== null && !allowed.has('blocked')) {
-                return null;
-            }
-            return 'blocked';
-        }
-    }
-    return null;
+    if (allowedExitIds !== null && !allowedExitIds.includes(condition.value)) return null;
+    return condition.value;
 }
 
 /**

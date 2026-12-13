@@ -101,20 +101,23 @@ pub fn get_device_name() -> String {
 }
 
 #[tauri::command]
-pub async fn get_workspace() -> Result<Option<WorkspaceInfo>, IpcError> {
-    Ok(prefs::workspace()?.map(|(info, _)| info))
+pub async fn get_workspace(project_id: Option<String>) -> Result<Option<WorkspaceInfo>, IpcError> {
+    Ok(prefs::workspace(project_id.as_deref())?.map(|(info, _)| info))
 }
 
 /// `None` — пользователь закрыл диалог без выбора.
 #[tauri::command]
-pub async fn pick_workspace_folder(app: AppHandle) -> Result<Option<WorkspaceInfo>, IpcError> {
+pub async fn pick_workspace_folder(
+    app: AppHandle,
+    project_id: Option<String>,
+) -> Result<Option<WorkspaceInfo>, IpcError> {
     let Some(picked) = app.dialog().file().blocking_pick_folder() else {
         return Ok(None);
     };
     let folder = picked
         .into_path()
         .map_err(|err| IpcError::internal(err.to_string()))?;
-    Ok(Some(prefs::set_workspace(&folder)?))
+    Ok(Some(prefs::set_workspace(&folder, project_id.as_deref())?))
 }
 
 #[tauri::command]
@@ -134,11 +137,12 @@ pub async fn execute_local_tools(
     app: AppHandle,
     flow_id: String,
     context_id: String,
+    project_id: Option<String>,
     calls: Vec<ClientToolCallSpec>,
 ) -> Result<Vec<ClientToolResultItem>, IpcError> {
     let session_id = format!("{flow_id}:{context_id}");
     let transfer = FileTransferClient::new(PlatformConnection::stored()?, flow_id, session_id)?;
-    let workspace = prefs::workspace()?;
+    let workspace = prefs::workspace(project_id.as_deref())?;
     let jail = workspace.as_ref().and_then(|(_, jail)| jail.as_ref());
     Ok(wave::execute_wave(&GuiHost::new(app), jail, Some(&transfer), &calls).await)
 }

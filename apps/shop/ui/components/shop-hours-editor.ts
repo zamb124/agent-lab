@@ -219,7 +219,7 @@ export class ShopHoursEditor extends PlatformElement {
                                         @change=${(e: CustomEvent<{ value?: unknown }>) => this._onTimeChange(index, 'close', e)}
                                     ></platform-field>
                                 </span>`}
-                        <platform-switch
+                        <platform-switch aria-label=${this.t(`settings.day_${index}`) + ' · ' + this.t('settings.day_toggle')}
                             size="sm"
                             ?checked=${!day.closed}
                             title=${this.t('settings.day_toggle')}

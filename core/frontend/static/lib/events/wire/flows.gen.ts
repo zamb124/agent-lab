@@ -585,6 +585,64 @@ export interface CapabilityManifest {
 export type ChannelType = "telegram" | "email" | "sms" | "webhook";
 
 /**
+ * ChatContext
+ */
+export interface ChatContext {
+    "context_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * ChatProjectInfo
+ */
+export interface ChatProjectInfo {
+    "project_id": string;
+    "name": string;
+    [key: string]: unknown;
+}
+
+/**
+ * ChatSessionRow
+ */
+export interface ChatSessionRow {
+    "session_id": string;
+    "context_id": string;
+    "flow_id": string;
+    "flow_name": string;
+    "branch_id": string;
+    "user_id": string;
+    "project_id": string | null;
+    "first_message": string | null;
+    "last_activity": string;
+    "snippet": string | null;
+    "match_task_id": string | null;
+    [key: string]: unknown;
+}
+
+/**
+ * ChatWorkspace
+ */
+export interface ChatWorkspace {
+    "projects": ChatProjectInfo[];
+    "active_project_id": string | null;
+    "sessions": OffsetPage_ChatSessionRow_;
+    [key: string]: unknown;
+}
+
+/**
+ * ChatWorkspacePayload
+ */
+export interface ChatWorkspacePayload {
+    "flow_id": string;
+    "branch_id"?: string | undefined;
+    "context_id": string;
+    "q"?: string | undefined;
+    "offset"?: number | undefined;
+    "limit"?: number | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * ChildWorkflowLifecyclePayload
  */
 export interface ChildWorkflowLifecyclePayload {
@@ -649,7 +707,24 @@ export interface ClientToolClaimPayload {
  */
 export interface ClientToolClaimResponse {
     "granted": boolean;
+    "project_id"?: string | null | undefined;
     "claimed_by"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * Presence-сигнал устройства: Desktop шлёт вместе с poll pending.
+ */
+export interface ClientToolHeartbeatPayload {
+    "device_name": string;
+    [key: string]: unknown;
+}
+
+/**
+ * ClientToolHeartbeatResponse
+ */
+export interface ClientToolHeartbeatResponse {
+    "ok": boolean;
     [key: string]: unknown;
 }
 
@@ -664,6 +739,14 @@ export type ClientToolOutcome = "ok" | "error" | "rejected" | "cancelled";
 export interface ClientToolPendingItem {
     "record": ClientToolPendingRecord;
     "claimed_by"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * Чтение очереди. Только именованное устройство подтверждает готовность к исполнению.
+ */
+export interface ClientToolPendingPayload {
+    "device_name"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -684,6 +767,14 @@ export interface ClientToolPendingRecord {
      */
     "device_name"?: string | null | undefined;
     "created_at": string;
+    [key: string]: unknown;
+}
+
+/**
+ * ClientToolRefreshResponse
+ */
+export interface ClientToolRefreshResponse {
+    "refreshed": boolean;
     [key: string]: unknown;
 }
 
@@ -1087,6 +1178,14 @@ export interface ConversationTurnAppendedEvent {
  * ConversationTurnRole
  */
 export type ConversationTurnRole = "user" | "operator" | "agent" | "system";
+
+/**
+ * CreateChatProjectPayload
+ */
+export interface CreateChatProjectPayload {
+    "name": string;
+    [key: string]: unknown;
+}
 
 /**
  * Публичная проекция credential для UI (без токенов).
@@ -3384,6 +3483,14 @@ export interface ExecutionState {
      * Результаты локальных инструментов текущего хода от клиентского моста (transient input)
      */
     "client_tool_results"?: ClientToolResultItem[] | null | undefined;
+    /**
+     * message_id входящего Message хода (ingress): runtime-копия user-сообщения в state.messages несёт тот же id, публичную историю Task пишет только канал
+     */
+    "turn_input_message_id"?: string | null | undefined;
+    /**
+     * Причина синтетического закрытия волны client tools хода (None — результаты клиента или текстовый перехват; 'deadline' — sweeper дедлайна)
+     */
+    "client_tools_close_reason"?: string | null | undefined;
     /**
      * Модель, выбранная пользователем в чате на этот ход (metadata.llm_selection)
      */
@@ -6958,6 +7065,17 @@ export interface OffsetPage_ToolTagGroup_ {
 }
 
 /**
+ * OffsetPage[ChatSessionRow]
+ */
+export interface OffsetPage_ChatSessionRow_ {
+    "items": ChatSessionRow[];
+    "total": number;
+    "limit": number;
+    "offset": number;
+    [key: string]: unknown;
+}
+
+/**
  * OperatorMessageRequest
  */
 export interface OperatorMessageRequest {
@@ -7668,6 +7786,15 @@ export interface Span {
     "resource_id"?: string | null | undefined;
     "attributes"?: Record<string, JsonValue> | undefined;
     "events"?: TraceSpanEvent[] | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * StartProjectChatPayload
+ */
+export interface StartProjectChatPayload {
+    "project_id": string;
+    "flow_id": string;
     [key: string]: unknown;
 }
 
@@ -8533,7 +8660,9 @@ export interface FlowsCommandMap {
     "flows/browser_preview/takeover_requested": { payload: BrowserPreviewTakeoverPayload; result: ControlHumanTakeoverResponse },
     "flows/browser_preview/text_requested": { payload: BrowserPreviewTextPayload; result: ControlOkResponse },
     "flows/client_tools/claim_requested": { payload: ClientToolClaimPayload; result: ClientToolClaimResponse },
-    "flows/client_tools/pending_requested": { payload: EmptyPayload; result: ListResponse_ClientToolPendingItem_ },
+    "flows/client_tools/heartbeat_requested": { payload: ClientToolHeartbeatPayload; result: ClientToolHeartbeatResponse },
+    "flows/client_tools/pending_requested": { payload: ClientToolPendingPayload; result: ListResponse_ClientToolPendingItem_ },
+    "flows/client_tools/refresh_requested": { payload: ClientToolReleasePayload; result: ClientToolRefreshResponse },
     "flows/client_tools/release_requested": { payload: ClientToolReleasePayload; result: ClientToolReleaseResponse },
     "flows/code/documentation_requested": { payload: CodeDocumentationPayload; result: CodeDocumentationResponse },
     "flows/code/editor_state_requested": { payload: CodeEditorStatePayload; result: Record<string, JsonValue> },
@@ -8705,10 +8834,13 @@ export interface FlowsCommandMap {
     "flows/resources/remove_requested": { payload: ResourceIdPayload; result: ResourceDeletedResponse },
     "flows/resources/update_requested": { payload: ResourceUpdatePayload; result: ResourceDefinition },
     "flows/schema/item_requested": { payload: EmptyPayload; result: FlowContractSchema },
+    "flows/sessions/create_project_requested": { payload: CreateChatProjectPayload; result: ChatProjectInfo },
     "flows/sessions/list_requested": { payload: SessionListPayload; result: OffsetPage_SessionConfig_ },
     "flows/sessions/remove_requested": { payload: SessionIdPayload; result: SessionDeletedResponse },
+    "flows/sessions/start_project_chat_requested": { payload: StartProjectChatPayload; result: ChatContext },
     "flows/sessions/state_requested": { payload: DurableSessionStatePayload; result: ExecutionState },
     "flows/sessions/state_update_requested": { payload: DurableSessionStateUpdatePayload; result: ExecutionState },
+    "flows/sessions/workspace_requested": { payload: ChatWorkspacePayload; result: ChatWorkspace },
     "flows/tool_runtime/call_requested": { payload: ToolRuntimeCallPayload; result: CapabilityCallResponse },
     "flows/tool_runtime/manifest_requested": { payload: ToolRuntimeManifestPayload; result: CapabilityManifest },
     "flows/tools/contract_requested": { payload: ToolsToolIdPayload; result: ToolDefinition },
@@ -8787,9 +8919,15 @@ export interface FlowsEventMap {
     "flows/client_tools/claim_failed": PlatformCommandEventPayload,
     "flows/client_tools/claim_requested": PlatformCommandEventPayload,
     "flows/client_tools/claim_succeeded": PlatformCommandEventPayload,
+    "flows/client_tools/heartbeat_failed": PlatformCommandEventPayload,
+    "flows/client_tools/heartbeat_requested": PlatformCommandEventPayload,
+    "flows/client_tools/heartbeat_succeeded": PlatformCommandEventPayload,
     "flows/client_tools/pending_failed": PlatformCommandEventPayload,
     "flows/client_tools/pending_requested": PlatformCommandEventPayload,
     "flows/client_tools/pending_succeeded": PlatformCommandEventPayload,
+    "flows/client_tools/refresh_failed": PlatformCommandEventPayload,
+    "flows/client_tools/refresh_requested": PlatformCommandEventPayload,
+    "flows/client_tools/refresh_succeeded": PlatformCommandEventPayload,
     "flows/client_tools/release_failed": PlatformCommandEventPayload,
     "flows/client_tools/release_requested": PlatformCommandEventPayload,
     "flows/client_tools/release_succeeded": PlatformCommandEventPayload,
@@ -9307,18 +9445,27 @@ export interface FlowsEventMap {
     "flows/schema/item_failed": PlatformCommandEventPayload,
     "flows/schema/item_requested": PlatformCommandEventPayload,
     "flows/schema/item_succeeded": PlatformCommandEventPayload,
+    "flows/sessions/create_project_failed": PlatformCommandEventPayload,
+    "flows/sessions/create_project_requested": PlatformCommandEventPayload,
+    "flows/sessions/create_project_succeeded": PlatformCommandEventPayload,
     "flows/sessions/list_failed": PlatformCommandEventPayload,
     "flows/sessions/list_requested": PlatformCommandEventPayload,
     "flows/sessions/list_succeeded": PlatformCommandEventPayload,
     "flows/sessions/remove_failed": PlatformCommandEventPayload,
     "flows/sessions/remove_requested": PlatformCommandEventPayload,
     "flows/sessions/remove_succeeded": PlatformCommandEventPayload,
+    "flows/sessions/start_project_chat_failed": PlatformCommandEventPayload,
+    "flows/sessions/start_project_chat_requested": PlatformCommandEventPayload,
+    "flows/sessions/start_project_chat_succeeded": PlatformCommandEventPayload,
     "flows/sessions/state_failed": PlatformCommandEventPayload,
     "flows/sessions/state_requested": PlatformCommandEventPayload,
     "flows/sessions/state_succeeded": PlatformCommandEventPayload,
     "flows/sessions/state_update_failed": PlatformCommandEventPayload,
     "flows/sessions/state_update_requested": PlatformCommandEventPayload,
     "flows/sessions/state_update_succeeded": PlatformCommandEventPayload,
+    "flows/sessions/workspace_failed": PlatformCommandEventPayload,
+    "flows/sessions/workspace_requested": PlatformCommandEventPayload,
+    "flows/sessions/workspace_succeeded": PlatformCommandEventPayload,
     "flows/tool_runtime/call_failed": PlatformCommandEventPayload,
     "flows/tool_runtime/call_requested": PlatformCommandEventPayload,
     "flows/tool_runtime/call_succeeded": PlatformCommandEventPayload,

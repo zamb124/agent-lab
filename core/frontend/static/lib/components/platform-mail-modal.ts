@@ -3995,7 +3995,7 @@ export class PlatformMailModal extends PlatformModal {
                         </div>
                     </div>
                     <input
-                        class="list-search"
+                        class="list-search" aria-label=${this.t('search_placeholder')}
                         type="search"
                         data-canon="search-as-you-type"
                         .value=${this._listQuery}
@@ -4383,7 +4383,7 @@ export class PlatformMailModal extends PlatformModal {
                 ${hasThread && !this._composeOpen ? html`
                     <div class="reply-bar">
                         <input
-                            class="reply-bar-input"
+                            class="reply-bar-input" aria-label=${this.t('reply_bar_hint')}
                             type="text"
                             data-canon="composer"
                             .value=${this._quickReplyText}

@@ -5,16 +5,15 @@ import {
 } from '../../../../apps/flows/ui/_helpers/flows-code-languages.js';
 
 describe('flowCodeLanguageSegmentItems', () => {
-    it('exposes iconSrc and iconFallback for every language', () => {
+    it('uses a colored UI Kit icon for every language', () => {
         const items = flowCodeLanguageSegmentItems({ iconOnly: true });
         expect(items).toHaveLength(FLOW_CODE_LANGUAGES.length);
         for (const [index, item] of items.entries()) {
             const meta = FLOW_CODE_LANGUAGES[index];
             expect(item.value).toBe(meta?.value);
-            expect(item.iconSrc).toBe(`/static/core/assets/icons/${meta?.icon}.svg`);
-            expect(item.iconFallback).toBe(meta?.shortLabel);
+            expect(item.icon).toBe(meta?.icon);
+            expect(item.colored).toBe(true);
             expect(item.title).toBe(meta?.label);
-            expect(item).not.toHaveProperty('icon');
             expect(item).not.toHaveProperty('label');
         }
     });

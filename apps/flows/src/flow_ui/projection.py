@@ -15,6 +15,7 @@ from typing import Annotated, TypeVar, cast, get_args, get_origin
 from pydantic import BaseModel
 from typing_extensions import TypeForm
 
+from apps.flows.src.flow_ui.errors import FlowUIShareDenied
 from apps.flows.src.flow_ui.html_bindings import html_bound_paths
 from apps.flows.src.state.mutation_policy import FROZEN_STATE_FIELDS
 from core.types import JsonObject, JsonValue
@@ -265,7 +266,7 @@ def assert_fields_outside_redacted(fields: Iterable[str], redacted_paths: list[s
                 or pointer.startswith(redacted + "/")
                 or redacted.startswith(pointer + "/")
             ):
-                raise PermissionError(
+                raise FlowUIShareDenied(
                     f"Flow UI share grant forbids client writes to redacted path {redacted!r}"
                 )
 

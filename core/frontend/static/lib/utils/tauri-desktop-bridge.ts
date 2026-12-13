@@ -75,12 +75,12 @@ export const desktopIpc = {
     login: () => invoke<Credentials>('login'),
     logout: () => invoke<void>('logout'),
     getDeviceName: () => invoke<string>('get_device_name'),
-    getWorkspace: () => invoke<WorkspaceInfo | null>('get_workspace'),
-    pickWorkspaceFolder: () => invoke<WorkspaceInfo | null>('pick_workspace_folder'),
+    getWorkspace: (projectId: string | null) => invoke<WorkspaceInfo | null>('get_workspace', { projectId }),
+    pickWorkspaceFolder: (projectId: string | null) => invoke<WorkspaceInfo | null>('pick_workspace_folder', { projectId }),
     getPermissionMode: () => invoke<PermissionMode>('get_permission_mode'),
     setPermissionMode: (mode: PermissionMode) => invoke<void>('set_permission_mode', { mode }),
-    executeLocalTools: (flowId: string, contextId: string, calls: ClientToolCallSpec[]) =>
-        invoke<ClientToolResultItem[]>('execute_local_tools', { flowId, contextId, calls }),
+    executeLocalTools: (flowId: string, contextId: string, calls: ClientToolCallSpec[], projectId: string | null) =>
+        invoke<ClientToolResultItem[]>('execute_local_tools', { flowId, contextId, calls, projectId }),
     resolveApproval: (toolCallId: string, decision: ApprovalDecision) =>
         invoke<void>('resolve_approval', { toolCallId, decision }),
     listAgents: () => invoke<FlowSummary[]>('list_agents'),

@@ -7,14 +7,13 @@ import: "@platform/lib/components/platform-variable-input.js"
 variants:
   - id: default
     props:
-      value: "Пример значения"
-      label: "Основные документы"
+      value: "Город доставки"
+      label: "Адрес"
       placeholder: "Введите значение"
       previewValues:
       name: "ООО «Ромашка»"
       inn: "7701234567"
       city: "Москва"
-      syntax: "Пример текста"
     scenarios: [render]
 playwright:
   min_steps: 2

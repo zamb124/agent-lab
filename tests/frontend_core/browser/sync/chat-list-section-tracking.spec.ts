@@ -3,6 +3,7 @@
  * пустой список, поиск, фильтр групп и мобильный режим.
  */
 
+import { searchControl } from '../helpers/dom.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState } from '../helpers/reset.js';
 import { bootstrapPlatformBus, collectFactories, getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
@@ -150,7 +151,7 @@ function subheader(): HTMLElement | null {
 }
 
 function searchInput(): HTMLInputElement {
-    const el = list().shadowRoot?.querySelector('.sync-chat-list-search-input');
+    const el = searchControl(list().shadowRoot?.querySelector('.search-box'));
     if (!(el instanceof HTMLInputElement)) throw new Error('chat search required');
     return el;
 }

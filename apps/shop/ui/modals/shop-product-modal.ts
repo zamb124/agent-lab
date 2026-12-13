@@ -5,6 +5,8 @@
  * описание с AI-автозаполнением, метки. Один экземпляр на create/edit.
  */
 
+import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import type { TemplateResult } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
@@ -153,7 +155,7 @@ export class ShopProductModal extends PlatformModal {
             .bchip.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
             .bchip svg { width: 13px; height: 13px; fill: currentColor; }
             .actions { display: flex; gap: var(--space-2); justify-content: flex-end; }
-            .sec-title { font-size: var(--text-xs); font-weight: var(--font-semibold); color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.04em; }
+            .sec-title { ${sectionCaption} }
             .nutri-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-2); }
             .ov-field { position: relative; }
             .ov-field > platform-catalog-source-badge { position: absolute; top: -9px; right: 0; z-index: 1; }
@@ -461,7 +463,11 @@ export class ShopProductModal extends PlatformModal {
                         </div>
                     </div>
                     <div class="photo-actions">
-                        <input id="photo-input" type="file" accept="image/*" style="display:none" @change=${(e: Event) => this._uploadPhoto(e)}>
+                        ${renderFileInput({
+                            id: 'photo-input',
+                            accept: 'image/*',
+                            onChange: this._uploadPhoto,
+                        })}
                         ${this._photoFileId !== ''
                             ? html`<platform-button density="compact" variant="accent" ?loading=${this._aiEnhanceOp.busy} @click=${() => this._enhancePhoto()}>
                                   <platform-icon name="sparkle" size="14"></platform-icon> ${this.t('menu.ai_enhance')}

@@ -197,8 +197,6 @@ export class OfficeCatalogMembersModal extends PlatformFormModal {
         return this.t('catalog_members_modal.header_generic');
     }
 
-    override renderSaveHeaderButton(): TemplateResult { return html``; }
-
     _renderMembers() {
         const items = this._activeMembers();
         if (this._members.busy && items.length === 0) {

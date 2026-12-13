@@ -1,3 +1,4 @@
+import { mockApiFetch } from '../helpers/fake-fetch.js';
 /**
  * Поле сообщения: отмена правки на общей непрозрачности, пока сохранение идёт.
  * Пустой черновик правки не оставляет полосу. Ответ на сообщение отмену не гасит.
@@ -63,6 +64,10 @@ function seedSync(): void {
 }
 
 async function shoot(el: HTMLElement, path: string): Promise<void> {
+    await waitUntil(() => {
+        const icons = shadow(el).querySelectorAll('platform-icon');
+        return icons.length > 0 && Array.from(icons).every((icon) => icon.shadowRoot?.querySelector('svg'));
+    }, 'composer SVG icons');
     const box = el.getBoundingClientRect();
     if (box.width < 280 || box.height < 64 || box.top < 0 || box.bottom > window.innerHeight) {
         throw new Error(`edit clip ${path} ${box.x},${box.y} ${box.width}x${box.height}`);
@@ -79,14 +84,13 @@ async function shoot(el: HTMLElement, path: string): Promise<void> {
 describe('composer edit cancel opacity', function () {
     this.timeout(20_000);
 
+    let restoreFetch = (): void => {};
+
     beforeEach(async () => {
         resetPlatformState();
         setDefaultI18nNamespace('sync');
         platformWs.request = () => new Promise(() => {});
-        window.fetch = async () => new Response(JSON.stringify({ items: [], total: 0 }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-        });
+        restoreFetch = mockApiFetch(async () => Response.json({ items: [], total: 0 }));
         bootstrapTestBus({
             factories: [
                 messagesSendOp,
@@ -105,6 +109,7 @@ describe('composer edit cancel opacity', function () {
     });
 
     afterEach(() => {
+        restoreFetch();
         platformWs.request = realRequest;
         fixtureCleanup();
     });
@@ -148,6 +153,17 @@ describe('composer edit cancel opacity', function () {
         const field = shadow(composerEl).querySelector('textarea');
         if (!(field instanceof HTMLTextAreaElement)) throw new Error('edit field required');
         expect(field.value).to.equal('Срок поставки корпуса');
+        const sample = document.createElement('span');
+        sample.style.color = 'var(--text-primary)';
+        sample.style.fontFamily = 'var(--font-sans)';
+        document.body.append(sample);
+        try {
+            expect(getComputedStyle(field).color).to.equal(getComputedStyle(sample).color);
+            expect(getComputedStyle(field).fontFamily).to.equal(getComputedStyle(sample).fontFamily);
+            expect(field.clientHeight).to.be.at.least(40);
+        } finally {
+            sample.remove();
+        }
         const cancel = cancelButton(composerEl);
         expect(cancel.disabled).to.equal(false);
         expect(cancel.getAttribute('title')).to.equal('Отмена');

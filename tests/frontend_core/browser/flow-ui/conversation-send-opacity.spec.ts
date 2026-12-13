@@ -6,9 +6,10 @@
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
-import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 import { blockElement } from '@platform/lib/flow-ui/editor/selection.js';
 import '@platform/lib/flow-ui/components/platform-flow-ui.js';
+import '@platform/lib/flow-ui/shell/drawer.js';
 
 const DISABLED_SHOT = '/tmp/conversation-send-disabled.png';
 const ENABLED_SHOT = '/tmp/conversation-send-enabled.png';
@@ -128,6 +129,74 @@ describe('conversation send disabled opacity', function () {
     afterEach(() => {
         restoreFetch();
         fixtureCleanup();
+    });
+
+    it('на телефоне клавиатура и launcher не закрывают отправку, закрытие остаётся сверху', async () => {
+        await setViewport({ width: 402, height: 795 });
+        const drawer = await fixture<TestEl>(html`
+            <flow-ui-drawer open .config=${{ flowId: 'flow-1', baseUrl: '/flows', profile: 'embed_public' }}></flow-ui-drawer>
+        `);
+        const host = qs(shadow(drawer), 'platform-flow-ui');
+        await waitUntil(() => host._status === 'ready' && !!blockElement(host, 'conversation')?.querySelector('flow-ui-conversation'), 'composer');
+        const root = conversationOf(host);
+        const field = composerField(root);
+        field.focus();
+        typeComposer(field, 'Мой вопрос');
+        await elementUpdated(root);
+        const viewport = window.visualViewport;
+        if (!viewport) throw new Error('visual viewport required');
+        try {
+            Object.defineProperties(viewport, {
+                height: { configurable: true, value: 460 },
+                offsetTop: { configurable: true, value: 30 },
+            });
+            viewport.dispatchEvent(new Event('resize'));
+            const launcher = qs(shadow(drawer), '.launcher');
+            expect(getComputedStyle(launcher).display).to.equal('none');
+            const send = sendButton(root);
+            const rect = send.getBoundingClientRect();
+            expect(rect.bottom).to.be.within(420, 490);
+            expect(rect.width).to.be.at.least(44);
+            const target = shadow(root).elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+            expect(target?.closest('button')).to.equal(send);
+            expect(parseFloat(getComputedStyle(field).fontSize)).to.be.at.least(16);
+            const controls = qs(shadow(host), 'flow-ui-drawer-controls');
+            const close = qs(shadow(controls), 'button:not([aria-pressed])');
+            expect(close.getBoundingClientRect().top).to.be.within(30, 60);
+            close.click();
+            await elementUpdated(drawer);
+            expect(drawer.open).to.equal(false);
+            expect(getComputedStyle(launcher).display).to.equal('grid');
+        } finally {
+            Reflect.deleteProperty(viewport, 'height');
+            Reflect.deleteProperty(viewport, 'offsetTop');
+            viewport.dispatchEvent(new Event('resize'));
+        }
+    });
+
+    it('сохраняет неотправленный черновик и не затирает новую реплику', async () => {
+        const host = await fixture<TestEl>(html`
+            <platform-flow-ui locale="ru" flow-id="flow-1" base-url="/flows" .initialDocument=${CHAT_DOCUMENT}></platform-flow-ui>
+        `);
+        await waitUntil(() => host._status === 'ready' && !!blockElement(host, 'conversation')?.querySelector('flow-ui-conversation'), 'composer');
+        const root = conversationOf(host);
+        const field = composerField(root);
+        const send = sendButton(root);
+        host.sendText = async () => { throw new Error('offline'); };
+        typeComposer(field, 'Мой вопрос');
+        await elementUpdated(root);
+        send.click();
+        await waitUntil(() => !!shadow(root).querySelector('[role="alert"]'), 'missing delivery error');
+        expect(field.value).to.equal('Мой вопрос');
+        host.sendText = async () => {
+            await elementUpdated(root);
+            typeComposer(field, 'Следующий вопрос');
+            throw new Error('offline');
+        };
+        send.click();
+        await elementUpdated(root);
+        await waitUntil(() => !!shadow(root).querySelector('[role="alert"]'), 'missing retry error');
+        expect(field.value).to.equal('Следующий вопрос');
     });
 
     it('пустая отправка берёт общую непрозрачность и не уходит', async () => {

@@ -333,7 +333,7 @@ class TestHandoffDepthWithoutMonkeypatch:
     @pytest.mark.asyncio
     async def test_l5_orchestrator_max_depth_raises(self, di, unique_id):
         """Превышение handoff_max_depth без monkeypatch — прямой контракт orchestrator."""
-        orchestrator = di.handoff_orchestrator_service
+        orchestrator = di.node_constructor.handoff_orchestrator_service
         max_depth = get_settings().handoff_max_depth
         state = workflow_state(
             flow_id=f"ht-depth-{unique_id}",

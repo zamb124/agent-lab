@@ -37,8 +37,8 @@ function bootstrap() {
 }
 
 describe('flows library picker code templates', () => {
-    let originalFetch: any;
-    let originalWsRequest: any;
+    let originalFetch: typeof window.fetch;
+    let originalWsRequest: typeof platformWs.request;
 
     beforeEach(() => {
         originalFetch = window.fetch;
@@ -59,8 +59,8 @@ describe('flows library picker code templates', () => {
         };
         platformWs.request = async (opts) => {
             if (opts.type === 'flows/code/parse_signature_requested') {
-                expect((opts.payload as Record<string, any>).func_name).to.equal(undefined);
-                expect((opts.payload as Record<string, any>).code).to.include('async def run');
+                expect((opts.payload as Record<string, unknown>).func_name).to.equal(undefined);
+                expect((opts.payload as Record<string, unknown>).code).to.include('async def run');
                 return {
                     success: true,
                     func_name: 'run',
@@ -88,7 +88,7 @@ describe('flows library picker code templates', () => {
         const modal = await fixture<TestEl>(html`<flows-library-picker-modal></flows-library-picker-modal>`);
         modal._modalId = 'test_modal';
         let committed = null;
-        modal.onCommit = (detail: any) => {
+        modal.onCommit = (detail: unknown) => {
             committed = detail;
         };
 
@@ -114,7 +114,7 @@ describe('flows library picker code templates', () => {
         const modal = await fixture<TestEl>(html`<flows-library-picker-modal></flows-library-picker-modal>`);
         modal._modalId = 'test_modal';
         let committed = null;
-        modal.onCommit = (detail: any) => {
+        modal.onCommit = (detail: unknown) => {
             committed = detail;
         };
 
@@ -135,7 +135,7 @@ describe('flows library picker code templates', () => {
         const modal = await fixture<TestEl>(html`<flows-tool-create-modal></flows-tool-create-modal>`);
         let created = null;
         modal._tools = {
-            create: (payload: any) => {
+            create: (payload: unknown) => {
                 created = payload;
             },
         };
@@ -159,7 +159,7 @@ describe('flows library picker code templates', () => {
         const modal = await fixture<TestEl>(html`<flows-library-picker-modal></flows-library-picker-modal>`);
         modal._modalId = 'test_modal';
         let committed = null;
-        modal.onCommit = (detail: any) => {
+        modal.onCommit = (detail: unknown) => {
             committed = detail;
         };
         const platformTool = {
@@ -195,7 +195,7 @@ describe('flows library picker code templates', () => {
         };
 
         modal._modalKind = 'flows.tool_picker';
-        expect(modal._pickModeRows().map((row: any) => row.tool_id)).to.include('browser_page_markdown');
+        expect(modal._pickModeRows().map((row: { tool_id: string }) => row.tool_id)).to.include('browser_page_markdown');
 
         modal.pickMode = 'code_node';
         modal._modalKind = 'flows.tool_picker';
@@ -203,7 +203,7 @@ describe('flows library picker code templates', () => {
         modal._pickerItemsByCategory = new Map([
             ['code', modal._toolsAll.lastResult.items],
         ]);
-        expect(modal._codeNodePickRows().map((row: any) => row.tool_id)).to.include('browser_page_markdown');
+        expect(modal._codeNodePickRows().map((row: { tool_id: string }) => row.tool_id)).to.include('browser_page_markdown');
 
         modal._commitTool(platformTool);
         await aTimeout(0);

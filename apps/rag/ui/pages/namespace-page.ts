@@ -8,6 +8,8 @@
  * `extraEffect` на `rag/document/status_updated`).
  */
 
+import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { resultCard } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import type { PropertyValues } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -83,18 +85,13 @@ export class NamespacePage extends PlatformPage {
             .subtitle { font-size: var(--text-base); color: var(--text-secondary); margin-top: var(--space-1); }
             .actions { display: flex; gap: var(--space-2); }
             .documents-list { flex: 1; display: flex; flex-direction: column; gap: var(--space-3); }
-            .document-card {
-                padding: var(--space-4); background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle); border-radius: var(--radius-lg);
-                transition: var(--motion-transition-interactive);
-            }
+            .document-card { ${resultCard} }
             .document-card:hover { background: var(--glass-solid-medium); border-color: var(--glass-border-medium); }
             .document-header { display: flex; justify-content: space-between; align-items: start; margin-bottom: var(--space-2); }
             .document-name { font-size: var(--text-base); font-weight: var(--font-semibold); color: var(--text-primary); }
             .document-meta { display: flex; gap: var(--space-4); font-size: var(--text-sm); color: var(--text-tertiary); }
             .document-actions { display: flex; gap: var(--space-2); }
             platform-empty-state { flex: 1; margin-top: var(--space-6); }
-            input[type="file"] { display: none; }
             .drop-zone {
                 margin-top: var(--space-6); padding: var(--space-12);
                 border: 2px dashed var(--glass-border-medium);
@@ -243,7 +240,10 @@ export class NamespacePage extends PlatformPage {
                 </div>
             </div>
 
-            <input type="file" @change=${(e: Event) => this._handleFileSelect(e)} accept=${ACCEPT_TYPES} />
+            ${renderFileInput({
+                accept: ACCEPT_TYPES,
+                onChange: this._handleFileSelect,
+            })}
 
             ${loading ? html`
                 <platform-empty-state loading></platform-empty-state>

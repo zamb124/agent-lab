@@ -19,12 +19,13 @@ The component provides the shared platform interface for button. The implementat
 
 ## Public contract
 
-- Public reactive properties: `variant`, `disabled`, `loading`, `type`, `density`, `iconOnly`, `block`, `ariaLabel`, `primary`, `accent`, `secondary`, `danger`, `ghost`.
+- Public reactive properties: `variant`, `disabled`, `loading`, `type`, `density`, `iconOnly`, `block`, `ariaLabel`, `expandedState`, `primary`, `accent`, `secondary`, `danger`, `ghost`.
 - The implementation emits no component-specific DOM events.
 - Significant rendered elements: `button`, `platform-spinner`.
 
 ## Variants and states
 
+- `disclosure` — set `aria-expanded` to the string `"true"` or `"false"` to expose the panel state on the native button. Omit this attribute for ordinary actions.
 - `default` — the manifest passes no properties; scenarios: `render`.
 
 Contract checks:
@@ -33,7 +34,7 @@ Contract checks:
 
 ## Keyboard and accessibility
 
-There is no component-specific `keydown` handler. The template uses a native `<button>`, so the browser provides Enter/Space activation and disabled behavior. Template accessibility is expressed through `aria-label`.
+There is no component-specific `keydown` handler. The template uses a native `<button>`, so the browser provides Enter/Space activation and disabled behavior. The native button receives `aria-label` and `aria-expanded`.
 
 ## Mobile
 
@@ -55,6 +56,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-button/contract.spec.js
+npm run test:ui-components -- --files tests/ui/design-system/components/platform-button/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-button/playwright.spec.py -v
 ```

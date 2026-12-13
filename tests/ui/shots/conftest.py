@@ -185,6 +185,7 @@ async def shot_desktop_companion(
         driver,
         host=frontend_ui.origin,
         workspace=workspace,
+        device_name=f"Linnex Desktop · {tmp_path.name}",
         approve_login=browser_login_approver(page),
     )
     try:

@@ -4,6 +4,7 @@
  *
  * Доступно только при активной компании system. 503 → unavailable state.
  */
+import { pageMessage } from '../../styles/frontend-shared.styles.js';
 import { html, css } from 'lit';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
@@ -120,18 +121,6 @@ export class FrontendTracingPage extends PlatformPage {
                 display: flex; gap: var(--space-2); justify-content: flex-end;
                 margin-bottom: var(--space-3);
             }
-            .btn {
-                padding: var(--space-2) var(--space-4);
-                background: transparent; color: var(--text-secondary);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md); cursor: pointer;
-                font-size: var(--text-sm);
-            }
-            .btn:hover { border-color: var(--accent); color: var(--text-primary); }
-            .btn.primary {
-                background: var(--accent); color: white; border-color: var(--accent);
-            }
-            .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
             .hint {
                 font-size: var(--text-xs);
@@ -160,13 +149,7 @@ export class FrontendTracingPage extends PlatformPage {
                 word-break: break-word;
             }
 
-            .state {
-                padding: var(--space-8) var(--space-6);
-                text-align: center;
-                background: var(--glass-solid-subtle);
-                border: 1px dashed var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-            }
+            .state { ${pageMessage} }
             .state.forbidden { border-color: var(--warning); }
             .state.unavailable { border-color: var(--warning); }
             .state.error { border-color: var(--error); }
@@ -498,7 +481,7 @@ export class FrontendTracingPage extends PlatformPage {
                         <div class="drawer-trace-title">${this.t('tracing_page.col_trace')}</div>
                         <div class="drawer-trace-id">${traceId}</div>
                     </div>
-                    <button class="btn" @click=${() => this._close()}>${this.t('tracing_page.close')}</button>
+                    <button class="btn btn-secondary" @click=${() => this._close()}>${this.t('tracing_page.close')}</button>
                 </div>
                 <div class="drawer-body">
                     ${loading
@@ -565,7 +548,7 @@ export class FrontendTracingPage extends PlatformPage {
                 ${this._renderTable(records)}
                 ${hasMore ? html`
                     <div class="footer-actions">
-                        <button class="btn" ?disabled=${loadingMore} @click=${() => this._spans.loadMore()}>
+                        <button class="btn btn-secondary" ?disabled=${loadingMore} @click=${() => this._spans.loadMore()}>
                             ${loadingMore ? html`<platform-spinner size="xs"></platform-spinner>` : this.t('tracing_page.load_more')}
                         </button>
                     </div>

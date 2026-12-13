@@ -5,6 +5,7 @@
  * Название документа — всегда original_name загружаемого файла.
  */
 
+import { renderFileInput } from '@platform/lib/components/file-input.js';
 import { html, css, nothing } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
@@ -101,7 +102,6 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
                 font-size: var(--text-sm);
                 color: var(--text-secondary);
             }
-            input[type="file"] { display: none; }
             .footer-actions {
                 display: flex;
                 gap: var(--space-3);
@@ -335,7 +335,10 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
     override renderBody() {
         return html`
             <form class="form-grid" @submit=${(e: SubmitEvent) => { e.preventDefault(); void this._performSave(); }}>
-                <input type="file" multiple @change=${this._onFileChange} />
+                ${renderFileInput({
+                    multiple: true,
+                    onChange: this._onFileChange,
+                })}
                 <div class="drop-zone ${this._dragOver ? 'drag-over' : ''}"
                      @click=${this._triggerFileInput}
                      @dragover=${this._onDragOver}

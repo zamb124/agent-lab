@@ -64,7 +64,7 @@ export class StockTsdCameraScanner extends PlatformElement {
             z-index: 1000;
             display: flex;
             flex-direction: column;
-            background: #000;
+            background: var(--media-ink);
         }
         video {
             flex: 1;
@@ -82,9 +82,9 @@ export class StockTsdCameraScanner extends PlatformElement {
         .reticle {
             width: min(70vw, 320px);
             height: min(40vh, 200px);
-            border: 3px solid var(--accent, #4f7cff);
+            border: 3px solid var(--accent);
             border-radius: 16px;
-            box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35);
+            box-shadow: 0 0 0 9999px var(--media-mask);
         }
         .close {
             position: absolute;
@@ -97,8 +97,8 @@ export class StockTsdCameraScanner extends PlatformElement {
             height: var(--tsd-touch-min, 56px);
             border: none;
             border-radius: 50%;
-            background: rgba(0, 0, 0, 0.55);
-            color: #fff;
+            background: var(--media-scrim);
+            color: var(--media-paper);
             cursor: pointer;
         }
         .error {
@@ -107,7 +107,7 @@ export class StockTsdCameraScanner extends PlatformElement {
             display: flex;
             align-items: center;
             justify-content: center;
-            color: #fff;
+            color: var(--media-paper);
             font-size: 18px;
             padding: 24px;
             text-align: center;

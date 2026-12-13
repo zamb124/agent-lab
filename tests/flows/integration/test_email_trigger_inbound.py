@@ -132,7 +132,7 @@ async def test_create_email_trigger_indexes_redis(
         flow_id=flow_id,
         name="Email Index",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
     )
     await persist_owned_flow(
         di,
@@ -197,7 +197,7 @@ async def test_dispatch_match_fires_completed_and_dedups(
         flow_id=flow_id,
         name="Email Fire",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
     )
     await persist_owned_flow(
         di,
@@ -291,7 +291,7 @@ async def test_dispatch_filter_mismatch_no_state(
         flow_id=flow_id,
         name="Email Filter",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
     )
     await persist_owned_flow(
         di,
@@ -376,7 +376,7 @@ async def test_sync_binding_new_mail_dispatches(
         flow_id=flow_id,
         name="Email Sync",
         entry="main",
-        nodes={"main": {"type": "llm_node", "prompt": "Echo: {content}"}},
+        nodes={"main": {"node_type": "llm_node", "prompt": "Echo: {content}"}},
     )
     await persist_owned_flow(
         di,

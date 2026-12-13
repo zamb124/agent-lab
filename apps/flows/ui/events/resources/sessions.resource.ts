@@ -25,7 +25,7 @@ export const sessionsResource = createResourceCollection({
         remove_error: 'flows:toast.session_remove_error',
     },
     listQuery: (payload) => {
-        const query: any = { limit: 200 };
+        const query: Record<string, string | number> = { limit: 200 };
         if (payload && typeof payload === 'object') {
             if (typeof payload.user_id === 'string' && payload.user_id.length > 0) {
                 query.user_id = payload.user_id;

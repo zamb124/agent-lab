@@ -220,6 +220,37 @@ export class ResourceController<S extends ResourceCollectionSlice<unknown> = Res
         }
         return this.bus.dispatch(this.resource.events.CREATE_REQUESTED, payload, { source: 'local' });
     }
+    /** Matches only the command issued here. Failure and a duplicate submit keep the form open. */
+    async createAndWait(payload: Record<string, unknown>): Promise<string | number | null> {
+        if (!this.resource.operations.includes('create')) {
+            throw new Error(`ResourceController(${this.resource.name}): create is not supported`);
+        }
+        const request = this.create(payload);
+        if (!request) return null;
+        const { events, idField } = this.resource;
+        return new Promise((resolve, reject) => {
+            const stop = () => {
+                offCreated();
+                offFailed();
+            };
+            const offCreated = this.bus.subscribeType(events.CREATED, event => {
+                if (event.meta.causation_id !== request.id) return;
+                stop();
+                const data = event.payload;
+                const id = isPlainRecord(data) && isPlainRecord(data.item) ? data.item[idField] : undefined;
+                if (typeof id !== 'string' && typeof id !== 'number') {
+                    reject(new Error(`ResourceController(${this.resource.name}): CREATED missing ${idField}`));
+                    return;
+                }
+                resolve(id);
+            });
+            const offFailed = this.bus.subscribeType(events.CREATE_FAILED, event => {
+                if (event.meta.causation_id !== request.id) return;
+                stop();
+                resolve(null);
+            });
+        });
+    }
     update(id: string | number, payload: Record<string, unknown>): PlatformEvent | null {
         if (!id) throw new Error(`ResourceController(${this.resource.name}).update: id required`);
         if (!payload || typeof payload !== 'object') {

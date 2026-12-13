@@ -26,7 +26,7 @@ export const SMS_PROVIDER_ICON_BASE = '/flows/static/assets/sms-providers';
  * @param {string} presetId
  * @returns {string}
  */
-export function smsProviderIconSrc(presetId: any) {
+export function smsProviderIconSrc(presetId: string) {
     if (typeof presetId !== 'string' || presetId.length === 0) {
         throw new Error('smsProviderIconSrc: presetId required');
     }
@@ -37,7 +37,7 @@ export function smsProviderIconSrc(presetId: any) {
  * @param {string} presetId
  * @returns {SmsPreset}
  */
-export function getSmsPreset(presetId: any) {
+export function getSmsPreset(presetId: string) {
     if (presetId === 'smsru') {
         return {
             preset_id: 'smsru',
@@ -134,7 +134,7 @@ export function listSmsPresets() {
  * @param {Record<string, unknown>} skeleton
  * @returns {boolean}
  */
-export function smsConfigMatchesPresetSkeleton(config: any, skeleton: any) {
+export function smsConfigMatchesPresetSkeleton(config: Record<string, unknown>, skeleton: Record<string, unknown>) {
     if (!config || typeof config !== 'object' || !skeleton || typeof skeleton !== 'object') {
         return false;
     }
@@ -152,7 +152,7 @@ export function smsConfigMatchesPresetSkeleton(config: any, skeleton: any) {
     if (JSON.stringify(cfgHeaders) !== JSON.stringify(skHeaders)) {
         return false;
     }
-    const normalizeBody = (raw: any) => {
+    const normalizeBody = (raw: unknown) => {
         if (typeof raw !== 'string') {
             if (raw === undefined || raw === null) return JSON.stringify({});
             return JSON.stringify(raw);

@@ -124,46 +124,11 @@ export class CRMRelationshipTypesPage extends PlatformPage {
                 flex-wrap: wrap;
             }
 
-            .btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                gap: var(--space-2);
-                border-radius: var(--radius-md);
-                padding: var(--space-2) var(--space-4);
-                cursor: pointer;
-                font: inherit;
-                font-size: var(--text-sm);
-                font-weight: var(--font-medium);
-                border: 1px solid transparent;
-                transition: background var(--motion-duration-micro),
-                            border-color var(--motion-duration-micro);
-            }
 
-            .btn-primary {
-                background: var(--accent);
-                color: var(--platform-btn-primary-text);
-                border-color: var(--accent);
-            }
 
-            .btn-primary:hover:not(:disabled) {
-                filter: brightness(0.95);
-            }
 
-            .btn-soft {
-                background: var(--glass-solid-medium);
-                color: var(--text-primary);
-                border-color: var(--glass-border-subtle);
-            }
 
-            .btn-soft:hover:not(:disabled) {
-                border-color: var(--accent);
-            }
 
-            .btn:disabled {
-                opacity: 0.5;
-                cursor: not-allowed;
-            }
 
             .palette {
                 display: flex;
@@ -250,9 +215,9 @@ export class CRMRelationshipTypesPage extends PlatformPage {
             }
 
             .badge.system {
-                background: rgba(255, 149, 0, 0.15);
+                background: var(--warning-bg);
                 color: var(--warning);
-                border-color: rgba(255, 149, 0, 0.3);
+                border-color: color-mix(in srgb, var(--warning) 30%, transparent);
             }
 
             @media (max-width: 767px) {
@@ -383,7 +348,6 @@ export class CRMRelationshipTypesPage extends PlatformPage {
                     ></platform-field>
                     <platform-field-shell
                         .label=${this.t('relationship_types_page.label_color')}
-                        floated
                         editable
                     >
                         <div class="palette">
@@ -411,7 +375,7 @@ export class CRMRelationshipTypesPage extends PlatformPage {
                             ? this.t('relationship_types_page.saving')
                             : this.t('relationship_types_page.create')}
                     </button>
-                    <button class="btn btn-soft" ?disabled=${this._saving} @click=${this._toggleForm}>
+                    <button class="btn btn-secondary" ?disabled=${this._saving} @click=${this._toggleForm}>
                         ${this.t('relationship_types_page.cancel')}
                     </button>
                 </div>

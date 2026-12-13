@@ -49,6 +49,8 @@ body {
     color: var(--text-primary);
     font-family: var(--font-sans);
     font-feature-settings: var(--font-feature-sans);
+    font-optical-sizing: auto;
+    font-kerning: normal;
     font-size: var(--text-base);
     line-height: var(--leading-normal);
     letter-spacing: var(--tracking-normal);

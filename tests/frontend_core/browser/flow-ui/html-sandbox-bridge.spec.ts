@@ -19,20 +19,20 @@ const ECHO_SRCDOC = '<!doctype html><html><body><script>'
     + '</script></body></html>';
 
 function recorder() {
-    const calls: { action: any[]; value: any[]; resize: any[]; error: any[]; openUrl: any[] } = { action: [], value: [], resize: [], error: [], openUrl: [] };
+    const calls: { action: unknown[]; value: unknown[]; resize: number[]; error: { message: string; stack: string }[]; openUrl: string[] } = { action: [], value: [], resize: [], error: [], openUrl: [] };
     return {
         calls,
         handlers: {
-            onAction: (name: any, payload: any) => calls.action.push({ name, payload }),
-            onValue: (value: any) => calls.value.push(value!),
-            onResize: (height: any) => calls.resize.push(height!),
-            onError: (error: any) => calls.error.push(error!),
-            onOpenUrl: (url: any) => calls.openUrl.push(url!),
+            onAction: (name: string, payload: unknown) => calls.action.push({ name, payload }),
+            onValue: (value: unknown) => calls.value.push(value!),
+            onResize: (height: number) => calls.resize.push(height!),
+            onError: (error: { message: string; stack: string }) => calls.error.push(error!),
+            onOpenUrl: (url: string) => calls.openUrl.push(url!),
         },
     };
 }
 
-const mounted: any[] = [];
+const mounted: HTMLIFrameElement[] = [];
 
 /** Слушатель ``load`` ставится до вставки в DOM: srcdoc может загрузиться раньше await fixture. */
 async function mountIframe() {
@@ -51,7 +51,8 @@ function nextTick() {
 }
 
 /** Просит iframe отправить хосту ``message`` от своего лица, как это делает ``flowUi``. */
-async function fromFrame(iframe: any, message: any) {
+async function fromFrame(iframe: HTMLIFrameElement, message: unknown) {
+    if (!iframe.contentWindow) throw new Error('No active frame');
     iframe.contentWindow.postMessage({ type: '__echo', message }, '*');
     await nextTick();
 }
@@ -59,7 +60,7 @@ async function fromFrame(iframe: any, message: any) {
 describe('HtmlSandboxBridge', function () {
     this.timeout(10_000);
 
-    let bridges: any[] = [];
+    let bridges: HtmlSandboxBridge[] = [];
 
     afterEach(() => {
         for (const bridge of bridges) bridge.dispose();
@@ -67,7 +68,7 @@ describe('HtmlSandboxBridge', function () {
         for (const iframe of mounted.splice(0)) iframe.remove();
     });
 
-    function attach(iframe: any, handlers: any) {
+    function attach(iframe: HTMLIFrameElement, handlers: ReturnType<typeof recorder>["handlers"]) {
         const bridge = new HtmlSandboxBridge({ iframe, ...handlers });
         bridges.push(bridge);
         return bridge;
@@ -79,7 +80,7 @@ describe('HtmlSandboxBridge', function () {
         expect(() => new HtmlSandboxBridge(null!)).to.throw(/requires iframe/);
         expect(() => new HtmlSandboxBridge({ iframe: document.body as unknown as HTMLIFrameElement, ...handlers })).to.throw(/requires iframe/);
         for (const name of Object.keys(handlers)) {
-            expect(() => new HtmlSandboxBridge({ iframe, ...handlers, [name]: null as any }), name).to.throw(new RegExp(`requires ${name}`));
+            expect(() => new HtmlSandboxBridge({ iframe, ...handlers, [name]: null }), name).to.throw(new RegExp(`requires ${name}`));
         }
     });
 

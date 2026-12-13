@@ -1,3 +1,4 @@
+import { rowMeta } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
@@ -56,7 +57,6 @@ export class FlowsEvaluationSuiteSidebar extends PlatformElement {
     declare selectedCaseId: string;
     declare activePanel: string;
     declare _query: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -177,14 +177,7 @@ export class FlowsEvaluationSuiteSidebar extends PlatformElement {
                 font-weight: var(--font-medium);
             }
 
-            .row-sub {
-                min-width: 0;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-            }
+            .row-sub { ${rowMeta} }
 
             .badge {
                 display: inline-flex;

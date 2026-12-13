@@ -110,11 +110,6 @@ export class PlatformFileViewerModal extends PlatformModal {
                 --modal-content-radius: 0;
             }
 
-            .modal::before,
-            .modal::after {
-                display: none;
-            }
-
             .modal-header {
                 position: fixed;
                 top: var(--file-viewer-header-top, max(12px, env(safe-area-inset-top, 0px)));

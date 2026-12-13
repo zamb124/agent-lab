@@ -7,9 +7,8 @@ import: "@platform/lib/components/variables/platform-variable-value-editor.js"
 variants:
   - id: default
     props:
-      value-kind: "Пример значения"
-      value: "Пример значения"
-      expression: "Пример текста"
+      value-kind: "static"
+      value: "Москва"
     scenarios: [render]
 playwright:
   min_steps: 2

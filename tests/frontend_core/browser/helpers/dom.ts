@@ -57,3 +57,9 @@ export function ensureTokensLoaded(): Promise<void> {
 export async function settleAnimations(el: Element): Promise<void> {
     await Promise.all(el.getAnimations().map((animation) => animation.finished));
 }
+
+/** Reach the native search input so tests exercise the same events as typing. */
+export function searchControl(host: Element | null | undefined): HTMLInputElement | null {
+    const field = host?.matches('platform-field') ? host : host?.shadowRoot?.querySelector('platform-field');
+    return field?.shadowRoot?.querySelector('platform-field-string')?.shadowRoot?.querySelector('input') ?? null;
+}

@@ -22,6 +22,30 @@ registerModalKind('platform.form_test', 'frontend-core-form-modal');
 describe('PlatformFormModal', () => {
     beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });
 
+    it('shows Save only for a form with a submit handler and unlocks after rejection', async () => {
+        const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+        getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, { kind: 'platform.form_test', props: {} });
+        await elementUpdated(stack);
+        const modal = qs<TestFormModal>(document, 'frontend-core-form-modal');
+        expect(shadow(modal).querySelector('platform-icon[name="save"]')).to.equal(null);
+        let attempts = 0;
+        modal.handleSubmit = async () => {
+            attempts++;
+            throw new Error('failed');
+        };
+        modal.requestUpdate();
+        await elementUpdated(modal);
+        expect(shadow(modal).querySelector('platform-icon[name="save"]')).to.exist;
+        const pending = modal._performSave();
+        await modal._performSave();
+        const failure = await pending.catch((error: unknown) => error);
+        expect(failure).to.be.instanceOf(Error);
+        expect(attempts).to.equal(1);
+        expect(modal.loading).to.equal(false);
+        modal.closeAfterSave();
+        await waitUntil(() => !modal.isConnected, 'closed');
+    });
+
     it('isDirty по умолчанию false; close() без isDirty закрывает', async () => {
         const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
         getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, { kind: 'platform.form_test', props: {} });

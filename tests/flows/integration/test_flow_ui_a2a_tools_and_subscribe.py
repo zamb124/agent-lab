@@ -398,6 +398,7 @@ async def test_subscribe_returns_terminal_snapshot_without_replaying_the_ledger(
             timeout=30,
         )
         assert missing.status_code == 200, missing.text
-        assert parse_sse_results(missing.text) == []
+        (frame,) = parse_sse_results(missing.text)
+        assert frame["error"]["code"] == -32001
     finally:
         await delete_flow(client, flow_id)

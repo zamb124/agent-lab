@@ -28,6 +28,7 @@
  *     если ещё не в allowed → namespace_update с расширенным списком.
  */
 
+import { boardColumn, detailPanel, metaRow, metadataPanel, panelHeading } from '../styles/crm-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
@@ -271,29 +272,14 @@ export class CRMNamespaceDetailPage extends PlatformPage {
                 min-width: 0;
             }
 
-            .panel {
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-xl);
-                padding: var(--space-4);
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-3);
-                min-width: 0;
-            }
+            .panel { ${detailPanel} }
             .panel-header {
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
                 gap: var(--space-2);
             }
-            .panel-title {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                font-weight: 600;
-                color: var(--text-primary);
-            }
+            .panel-title { ${panelHeading} }
             .field { display: grid; gap: var(--space-1); }
             .field-label {
                 font-size: var(--text-xs);
@@ -352,22 +338,8 @@ export class CRMNamespaceDetailPage extends PlatformPage {
                 min-width: 0;
             }
 
-            .meta {
-                display: grid;
-                gap: var(--space-2);
-                padding: var(--space-3);
-                border: 1px solid var(--crm-stroke);
-                border-radius: var(--radius-md);
-                background: var(--crm-surface-muted);
-            }
-            .meta-row {
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-                gap: var(--space-2);
-                font-size: var(--text-xs);
-                color: var(--text-secondary);
-            }
+            .meta { ${metadataPanel} }
+            .meta-row { ${metaRow} }
             .meta-row strong { color: var(--text-primary); font-weight: 600; }
 
             .types-grid {
@@ -401,47 +373,6 @@ export class CRMNamespaceDetailPage extends PlatformPage {
                 flex-wrap: wrap;
                 gap: var(--space-2);
             }
-            .btn {
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-                border: 1px solid var(--crm-stroke);
-                background: var(--crm-surface);
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-                cursor: pointer;
-            }
-            .btn:hover:not(:disabled) {
-                background: var(--crm-surface-muted);
-                color: var(--text-primary);
-            }
-            .btn-primary {
-                background: var(--accent);
-                color: white;
-                border-color: var(--accent);
-            }
-            .btn-primary:hover:not(:disabled) { filter: brightness(1.05); }
-            .btn-soft {
-                background: var(--glass-tint-medium);
-                color: var(--text-secondary);
-                border-color: transparent;
-            }
-            .btn-soft:hover:not(:disabled) {
-                background: var(--glass-tint-strong);
-                color: var(--text-primary);
-            }
-            .btn-danger {
-                background: transparent;
-                color: var(--error);
-                border-color: var(--error);
-            }
-            .btn-danger:hover:not(:disabled) {
-                background: var(--error);
-                color: white;
-            }
-            .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
             platform-empty-state { padding: var(--space-6); }
             .panel-title .panel-back {
@@ -453,15 +384,7 @@ export class CRMNamespaceDetailPage extends PlatformPage {
                 align-items: center;
                 justify-content: center;
             }
-            .task-board-board {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-2);
-                padding: var(--space-3);
-                border: 1px solid var(--crm-stroke);
-                border-radius: var(--radius-md);
-                background: var(--crm-surface-muted);
-            }
+            .task-board-board { ${boardColumn} }
             .task-board-board-head {
                 display: flex;
                 flex-direction: column;
@@ -1176,7 +1099,7 @@ export class CRMNamespaceDetailPage extends PlatformPage {
                 <p class="hint mono">${modeHint}</p>
                 <div class="actions-row">
                     <button
-                        class="btn btn-soft"
+                        class="btn btn-secondary"
                         type="button"
                         ?disabled=${this._sidebarMenuBusy}
                         @click=${this._onSidebarNavSnapshot}
@@ -1391,7 +1314,7 @@ export class CRMNamespaceDetailPage extends PlatformPage {
                             })}
                         </span>
                         <button
-                            class="btn btn-soft"
+                            class="btn btn-secondary"
                             type="button"
                             @click=${() => this.openModal('crm.entity_type_create_mode')}
                         >
@@ -1434,7 +1357,7 @@ export class CRMNamespaceDetailPage extends PlatformPage {
                 ${item.description ? html`<div class="hint">${item.description}</div>` : ''}
                 <div class="actions-row">
                     <button
-                        class="btn ${allowed ? 'btn-soft' : 'btn-primary'}"
+                        class="btn ${allowed ? 'btn-secondary' : 'btn-primary'}"
                         type="button"
                         title=${allNamespaces ? this.t('namespace_detail_page.type_all_namespaces_hint') : ''}
                         ?disabled=${this._savingAllowed || (locked && allowed) || allNamespaces}
@@ -1447,7 +1370,7 @@ export class CRMNamespaceDetailPage extends PlatformPage {
                             : this.t('namespace_detail_page.action_allow')}
                     </button>
                     <button
-                        class="btn btn-soft"
+                        class="btn btn-secondary"
                         type="button"
                         @click=${() => this._editType(item)}
                     >
@@ -1465,7 +1388,7 @@ export class CRMNamespaceDetailPage extends PlatformPage {
                 <div class="panel-header">
                     <span class="panel-title">
                         <button
-                            class="btn btn-soft panel-back"
+                            class="btn btn-secondary panel-back"
                             type="button"
                             title=${this.t('namespace_detail_page.back_to_types')}
                             aria-label=${this.t('namespace_detail_page.back_to_types')}
@@ -1478,7 +1401,7 @@ export class CRMNamespaceDetailPage extends PlatformPage {
                     </span>
                     <span class="actions-row" style="flex-wrap: nowrap; align-items: center;">
                         <button
-                            class="btn btn-soft"
+                            class="btn btn-secondary"
                             type="button"
                             @click=${this._onResetTypeDraft}
                         >

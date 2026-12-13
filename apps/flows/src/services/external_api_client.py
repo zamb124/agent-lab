@@ -1,7 +1,5 @@
 """ExternalAPIClient — HTTP клиент для вызова внешних API."""
 
-from urllib.parse import urlparse
-
 import httpx2
 
 from apps.flows.src.mapping import MappingResolver
@@ -21,9 +19,6 @@ from core.types import JsonObject, JsonValue, parse_json_value, require_json_obj
 
 logger = get_logger(__name__)
 
-PROXY_RETRY_STATUS_CODES = frozenset([401, 403])
-LOCAL_HOSTS = frozenset(["localhost", "127.0.0.1", "0.0.0.0", "::1"])
-
 
 class ExternalAPIClient:
     """
@@ -31,9 +26,6 @@ class ExternalAPIClient:
 
     Поддерживает резолвинг @var: переменных через VariablesService.
     """
-
-    def __init__(self, timeout: float = 30.0):
-        self.timeout: float = timeout
 
     async def call(
         self,
@@ -44,8 +36,6 @@ class ExternalAPIClient:
     ) -> JsonObject:
         """
         Выполняет вызов внешнего API.
-
-        Логика прокси: сначала без прокси, при 401/403 пробуем с прокси.
 
         Аргументы:
             config: Конфигурация API
@@ -92,54 +82,20 @@ class ExternalAPIClient:
                 "platform.external_api.method": config.method.value,
             },
         ):
-            response = await self._request_with_proxy_fallback(
-                timeout=config.timeout,
-                method=config.method.value,
-                url=url,
-                headers=headers,
-                json_body=json_body,
-                data_body=data_body,
-            )
+            request_kwargs: HttpRequestKwargs = {"headers": headers}
+            if json_body is not None:
+                request_kwargs["json"] = json_body
+            if data_body is not None:
+                request_kwargs["data"] = data_body
+            async with get_httpx_client(
+                timeout=config.timeout, strategy=ProxyStrategy.DIRECT_ONLY,
+            ) as client:
+                response = await client.request(config.method.value, url, **request_kwargs)
 
         if response.status_code >= 400:
             raise ExternalAPIError(f"HTTP {response.status_code}: {response.text}")
 
         return self._parse_response(config, response)
-
-    async def _request_with_proxy_fallback(
-        self,
-        timeout: float,
-        method: str,
-        url: str,
-        headers: dict[str, str],
-        json_body: JsonObject | None = None,
-        data_body: JsonObject | None = None,
-    ) -> httpx2.Response:
-        """
-        Выполняет запрос: сначала без прокси, при 401/403 - с прокси.
-        Для локальных хостов прокси не используется.
-        """
-        request_kwargs: HttpRequestKwargs = {"headers": headers}
-        if json_body is not None:
-            request_kwargs["json"] = json_body
-        if data_body is not None:
-            request_kwargs["data"] = data_body
-
-        async with get_httpx_client(timeout=timeout, strategy=ProxyStrategy.DIRECT_ONLY) as client:
-            response = await client.request(method, url, **request_kwargs)
-
-        if response.status_code in PROXY_RETRY_STATUS_CODES and not self._is_local_url(url):
-            logger.debug("flows.external_api.retry_proxy", status_code=response.status_code)
-            async with get_httpx_client(timeout=timeout, strategy=ProxyStrategy.PROXY_ONLY) as client:
-                response = await client.request(method, url, **request_kwargs)
-
-        return response
-
-    def _is_local_url(self, url: str) -> bool:
-        """Проверяет, является ли URL локальным."""
-        parsed = urlparse(url)
-        hostname = parsed.hostname or ""
-        return hostname in LOCAL_HOSTS
 
     def _resolve_url(
         self,

@@ -3,6 +3,8 @@
  * выделение → панель «Свойства», undo/redo, publish gate и событие ``interface-change``.
  */
 
+import { WsTransportError } from '@platform/lib/events/factories/_transport.js';
+import { acknowledgeDraft, readDraft, writeDraft } from '../../../../apps/flows/ui/components/interface-editor/interface-editor-drafts.js';
 import { elementUpdated, expect, fixture, fixtureCleanup, html, oneEvent, waitUntil } from '../helpers/render.js';
 import { bootstrapTestBus, resetPlatformState } from '../helpers/reset.js';
 import { installFetchMock } from '../helpers/fake-fetch.js';
@@ -12,6 +14,7 @@ import { blockElement } from '@platform/lib/flow-ui/editor/selection.js';
 import type { FlowUiDocument } from '../../../../apps/flows/ui/_helpers/interface-editor-domain.js';
 import flowsEn from '../../../../core/i18n/translations/en/flows.json' with { type: 'json' };
 import schema from '../../../fixtures/flow_ui/schema.json' with { type: 'json' };
+import type { InterfaceEditorUiSlice } from '../../../../apps/flows/ui/events/editor.types.js';
 import { interfaceEditorSlice } from '../../../../apps/flows/ui/events/resources/interface-editor.resource.js';
 import { editorResource } from '../../../../apps/flows/ui/events/resources/editor.resource.js';
 import { secretsVariablesResource } from '@platform/lib/events/resources/secrets-variables.resource.js';
@@ -29,18 +32,20 @@ const INTERFACE = {
     }],
 };
 
-function seedTranslations(bus: any) {
+function seedTranslations(bus: ReturnType<typeof bootstrapTestBus>) {
     const locale = bus.getState().i18n.locale;
     const previous = bus.getState().i18n.translations[locale] || {};
     bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale, bundle: { ...previous, flows: flowsEn } }, { source: 'system' });
     bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale, default_namespace: 'flows' }, { source: 'system' });
 }
 
-function editorState(): any {
-    return (getPlatformBus().getState() as Record<string, any>).flowsInterfaceEditor;
+function editorState() {
+    const state = getPlatformBus().getState().flowsInterfaceEditor as InterfaceEditorUiSlice;
+    if (!state.history || !state.documentKey || !state.problems) throw new Error('editor has no active document');
+    return { ...state, history: state.history, documentKey: state.documentKey, problems: state.problems };
 }
 
-function field(blockId: any, name: any, label: any, extra: any = {}) {
+function field(blockId: string, name: string, label: string, extra: Record<string, unknown> = {}) {
     return {
         block_id: blockId, type: 'text_input', visible_when: null, field: name, label,
         required: false, error_message: '', action: null, placeholder: '', default: '', pattern: '',
@@ -79,32 +84,33 @@ async function mountEditor(document: FlowUiDocument = INTERFACE) {
     return element;
 }
 
-async function showPalette(element: any) {
+async function showPalette(element: TestEl) {
     getPlatformBus().dispatch('flows/interface_editor/sidebar_tab_set', { tab: 'add' });
     await elementUpdated(element);
     await waitUntil(() => q(element.renderRoot, 'flows-interface-add-panel') !== null, 'palette did not open');
 }
 
-function paletteItem(element: any, type: any) {
+function paletteItem(element: TestEl, type: string) {
     const panel = qs(element.renderRoot, 'flows-interface-add-panel');
     const label = (flowsEn.interface_editor as Record<string, string>)[`block_${type}`];
     return [...qsa(panel.renderRoot, 'article.item')].find((item) => item.getAttribute('title') === label);
 }
 
-function paletteColumnsItem(element: any, count: any) {
+function paletteColumnsItem(element: TestEl, count: number) {
     const panel = qs(element.renderRoot, 'flows-interface-add-panel');
     const label = flowsEn.interface_editor.palette_columns.replace('{count}', String(count));
     return [...qsa(panel.renderRoot, 'article.item')].find((item) => item.getAttribute('title') === label);
 }
 
 describe('flows-interface-editor', () => {
-    let fetchMock: any;
-    let originalWsRequest: any;
+    let fetchMock: ReturnType<typeof installFetchMock>;
+    let originalWsRequest: typeof platformWs.request;
 
     beforeEach(() => {
         resetPlatformState();
         globalThis.localStorage.clear();
         const bus = bootstrapTestBus({ factories: [interfaceEditorSlice, editorResource, flowUiSchemaOp, flowUiAssistOp, secretsVariablesResource, platformFileCreateOp] });
+        bus.dispatch(CoreEvents.AUTH_USER_LOADED, { user: { company_id: 'orchard', user_id: 'author' } });
         seedTranslations(bus);
         originalWsRequest = platformWs.request;
         platformWs.request = async (opts) => {
@@ -140,9 +146,42 @@ describe('flows-interface-editor', () => {
         fixtureCleanup();
     });
 
+    it('moves focus between editable pages and leaves the menu keyboard controls alone', async () => {
+        const pages = ['one', 'two', 'three'].map(page_id => ({ page_id, title: page_id, blocks: [] }));
+        const selected: string[] = [];
+        const strip = await fixture<HTMLElement>(html`<flows-interface-pages-tabs
+            .document=${{ pages, start_page_id: 'one' }} .pageId=${'one'}
+            @page-select=${(event: CustomEvent<{ pageId: string }>) => selected.push(event.detail.pageId)}
+        ></flows-interface-pages-tabs>`);
+        const root = strip.shadowRoot!;
+        const tabs = root.querySelectorAll<HTMLElement>('[role="tab"]');
+        expect(Array.from(tabs, tab => tab.tabIndex)).to.deep.equal([0, -1, -1]);
+        const keydown = (key: string) => new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+        tabs.item(0).dispatchEvent(keydown('ArrowLeft'));
+        expect(root.activeElement).to.equal(tabs.item(2));
+        tabs.item(2).dispatchEvent(keydown('Home'));
+        tabs.item(0).dispatchEvent(keydown('ArrowRight'));
+        tabs.item(1).dispatchEvent(keydown('End'));
+        qs(tabs.item(2), '.kebab').dispatchEvent(keydown('Enter'));
+        expect(selected).to.deep.equal(['three', 'one', 'two', 'three']);
+    });
+
+    it('offers retry when schema loading fails and preserves the document', async () => {
+        const request = platformWs.request;
+        platformWs.request = async () => { throw new WsTransportError('offline', 'unavailable'); };
+        const el = await fixture<TestEl>(html`<flows-interface-editor
+            .interfaceConfig=${structuredClone(INTERFACE)} flowid="flow-1" branchid="default"
+        ></flows-interface-editor>`);
+        await waitUntil(() => q(el.renderRoot, '[data-action="retry-schema"]') !== null, 'retry');
+        platformWs.request = request;
+        qs(el.renderRoot, '[data-action="retry-schema"]').click();
+        await waitUntil(() => q(el.renderRoot, 'flows-interface-add-panel') !== null, 'loaded');
+        expect(editorState().history.present).to.deep.equal(INTERFACE);
+    });
+
     it('opens the published document, inserts a palette block on the canvas and selects it', async () => {
         const element = await mountEditor();
-        expect(editorState().documentKey).to.equal('flow-1:default');
+        expect(editorState().documentKey).to.equal(JSON.stringify(['orchard', 'author', 'flow-1', 'default']));
         expect(editorState().history.present).to.deep.equal(INTERFACE);
 
         paletteItem(element, 'text_input')!.click();
@@ -153,8 +192,8 @@ describe('flows-interface-editor', () => {
         const state = editorState();
         expect(state!.selectedBlockId).to.equal('text-input');
         expect(state!.sidebarTab).to.equal('properties');
-        expect(state!.history.present.pages[0].blocks.map((block: any) => block.block_id)).to.deep.equal(['title', 'text-input']);
-        expect(state!.history.present.pages[0].blocks[1]).to.include({ type: 'text_input', field: 'text_input' });
+        expect(state!.history.present.pages[0]!.blocks.map((block: { type: string; block_id: string }) => block.block_id)).to.deep.equal(['title', 'text-input']);
+        expect(state!.history.present.pages[0]!.blocks[1]).to.include({ type: 'text_input', field: 'text_input' });
         await waitUntil(() => q(element.renderRoot, 'flows-interface-properties-panel') !== null, 'properties panel did not open');
         await waitUntil(() => q(element.renderRoot, '.selection') !== null, 'selection chrome did not render');
     });
@@ -168,19 +207,27 @@ describe('flows-interface-editor', () => {
         element.undo();
         await elementUpdated(element);
         expect(editorState().history.present).to.deep.equal(INTERFACE);
+        expect(readDraft(editorState().documentKey)).to.deep.equal(INTERFACE);
         element.redo();
         await elementUpdated(element);
         expect(editorState().history.present.pages[0]!.blocks).to.have.length(2);
 
-        const drafts = JSON.parse(globalThis.localStorage.getItem(Object.keys(globalThis.localStorage).find((key) => key.includes('interface_drafts'))!)!);
-        expect(drafts['flow-1:default'].pages[0]!.blocks).to.have.length(2);
+        const key = editorState().documentKey;
+        const submitted = editorState().history.present;
+        expect(element.commitDraft()).to.equal(true);
+        expect(readDraft(key)).to.deep.equal(submitted);
+        writeDraft(key, INTERFACE);
+        acknowledgeDraft(key, submitted);
+        expect(readDraft(key)).to.deep.equal(INTERFACE);
+        acknowledgeDraft(key, INTERFACE);
+        expect(readDraft(key)).to.equal(null);
     });
 
     it('blocks publish while inputs have no action and publishes a valid draft', async () => {
         const element = await mountEditor();
         paletteItem(element, 'text_input')!.click();
         await elementUpdated(element);
-        await waitUntil(() => editorState().problems.some((problem: any) => problem.code === 'inputs_without_action'), 'publish gate did not report');
+        await waitUntil(() => editorState().problems.some((problem) => problem.code === 'inputs_without_action'), 'publish gate did not report');
         expect(q(element.renderRoot, '.problems')).to.equal(null);
         expect(element.commitDraft()).to.equal(false);
 
@@ -193,7 +240,7 @@ describe('flows-interface-editor', () => {
         const published = oneEvent(element, 'interface-change');
         expect(element.commitDraft()).to.equal(true);
         const { detail } = await published;
-        expect(detail.config.pages[0].blocks.map((block: any) => block.type)).to.deep.equal(['heading', 'text_input', 'button']);
+        expect(detail.config.pages[0]!.blocks.map((block: { type: string; block_id: string }) => block.type)).to.deep.equal(['heading', 'text_input', 'button']);
     });
 
     it('publishes an inserted html block with its source', async () => {
@@ -205,7 +252,7 @@ describe('flows-interface-editor', () => {
         const published = oneEvent(element, 'interface-change');
         expect(element.commitDraft()).to.equal(true);
         const { detail } = await published;
-        const inserted = detail.config.pages[0].blocks.find((block: any) => block.type === 'html');
+        const inserted = detail.config.pages[0]!.blocks.find((block: { type: string; block_id: string }) => block.type === 'html');
         expect(inserted.source).to.equal(flowsEn.interface_editor.default_text_html_source);
         expect(inserted.fields).to.deep.equal(['items']);
     });
@@ -217,16 +264,18 @@ describe('flows-interface-editor', () => {
         const canvas = qs(element.renderRoot, 'platform-flow-ui');
         await waitUntil(() => blockElement(canvas, 'html') !== null, 'html block did not render');
         await waitUntil(() => q(element.renderRoot, '.kebab') !== null, 'selection menu missing');
-        const opened: any[] = [];
-        element.openModal = (kind: any, props: any) => { opened.push({ kind, props }); };
+        const opened: { kind: string; props: Record<string, unknown> }[] = [];
+        element.openModal = (kind: string, props: Record<string, unknown>) => { opened.push({ kind, props }); };
         qs(element.renderRoot, '.kebab').click();
         await elementUpdated(element);
         qs(element.renderRoot, 'platform-menu').dispatchEvent(new CustomEvent('menu-select', { detail: { id: 'edit_html' }, bubbles: true, composed: true }));
-        expect(opened[0].kind).to.equal('flows.interface_html_editor');
-        expect(opened[0].props.source).to.equal(flowsEn.interface_editor.default_text_html_source);
-        opened[0].props.onApply('<p>from-menu</p>');
+        const dialog = opened[0];
+        if (!dialog || typeof dialog.props.onApply !== 'function') throw new Error('Missing editor action');
+        expect(dialog.kind).to.equal('flows.interface_html_editor');
+        expect(dialog.props.source).to.equal(flowsEn.interface_editor.default_text_html_source);
+        dialog.props.onApply('<p>from-menu</p>');
         await elementUpdated(element);
-        expect(editorState().history.present.pages[0].blocks.find((block: any) => block.type === 'html').source).to.equal('<p>from-menu</p>');
+        expect(editorState().history.present.pages[0]!.blocks.find((block: { type: string; block_id: string }) => block.type === 'html')?.source).to.equal('<p>from-menu</p>');
     });
 
     it('uploads an agent identity icon and writes the file URL into the draft', async () => {
@@ -235,19 +284,20 @@ describe('flows-interface-editor', () => {
         await elementUpdated(element);
         await waitUntil(() => q(element.renderRoot, 'flows-interface-properties-panel') !== null, 'properties did not open');
         const panel = q(element.renderRoot, 'flows-interface-properties-panel');
-        await waitUntil(() => q(panel!.renderRoot, '[data-image-input]') !== null, 'image picker missing');
-        const input = q(panel!.renderRoot, '[data-image-input]');
+        await waitUntil(() => q(panel!.renderRoot, '[data-role="image-input"]') !== null, 'image picker missing');
+        const input = q(panel!.renderRoot, '[data-role="image-input"]');
         const file = new File([new Uint8Array([1, 2, 3])], 'agent.png', { type: 'image/png' });
         const transfer = new DataTransfer();
         transfer.items.add(file);
         input!.files = transfer.files;
         input!.dispatchEvent(new Event('change', { bubbles: true }));
         await waitUntil(() => {
-            const identity = editorState().history.present.pages[0].blocks.find((block: any) => block.type === 'agent_identity');
+            const identity = editorState().history.present.pages[0]!.blocks.find((block: { type: string; block_id: string }) => block.type === 'agent_identity');
             return identity !== undefined && identity.image_url === 'https://files.test/agent.png';
         }, 'image_url was not committed');
-        const init = fetchMock.calls.find((call: any) => call.method === 'POST' && call.url.endsWith('/api/v1/files/uploads'));
+        const init = fetchMock.calls.find((call) => call.method === 'POST' && call.url.endsWith('/api/v1/files/uploads'));
         expect(init).to.exist;
+        if (typeof init?.init.body !== 'string') throw new Error('Missing upload request body');
         const body = JSON.parse(init.init.body);
         expect(body.spec.source_kind).to.equal('flow_asset');
         expect(body.spec.post_create.is_public).to.equal(true);
@@ -257,19 +307,20 @@ describe('flows-interface-editor', () => {
         const element = await mountEditor();
         paletteColumnsItem(element, 2)!.click();
         await elementUpdated(element);
-        await waitUntil(() => editorState().history.present.pages[0].blocks.some((block: any) => block.type === 'columns'), 'columns did not insert');
+        await waitUntil(() => editorState().history.present.pages[0]!.blocks.some((block: { type: string; block_id: string }) => block.type === 'columns'), 'columns did not insert');
         expect(editorState().selectedBlockId).to.equal('columns');
         expect(editorState().sidebarTab).to.equal('add');
         paletteItem(element, 'heading')!.click();
         await elementUpdated(element);
         await waitUntil(() => {
-            const columns = editorState().history.present.pages[0].blocks.find((block: any) => block.type === 'columns');
-            return columns !== undefined && columns.columns[0].blocks.some((block: any) => block.type === 'heading');
+            const columns = editorState().history.present.pages[0]!.blocks.find((block: { type: string; block_id: string }) => block.type === 'columns');
+            return Array.isArray(columns?.columns) && columns.columns[0].blocks.some((block: { type: string; block_id: string }) => block.type === 'heading');
         }, 'heading did not land in the first column');
-        const columns = editorState().history.present.pages[0].blocks.find((block: any) => block.type === 'columns');
-        expect(columns.columns[0].blocks.map((block: any) => block.block_id)).to.deep.equal(['heading']);
+        const columns = editorState().history.present.pages[0]!.blocks.find((block: { type: string; block_id: string }) => block.type === 'columns');
+        if (!Array.isArray(columns?.columns)) throw new Error('Missing column blocks');
+        expect(columns.columns[0].blocks.map((block: { type: string; block_id: string }) => block.block_id)).to.deep.equal(['heading']);
         expect(columns.columns[1].blocks).to.deep.equal([]);
-        expect(editorState().history.present.pages[0].blocks.map((block: any) => block.block_id)).to.deep.equal(['title', 'columns']);
+        expect(editorState().history.present.pages[0]!.blocks.map((block: { type: string; block_id: string }) => block.block_id)).to.deep.equal(['title', 'columns']);
     });
 
     it('opens a newly added page on the canvas without throwing', async () => {
@@ -281,11 +332,11 @@ describe('flows-interface-editor', () => {
         await waitUntil(() => canvas!.store.pageId === 'page-2', 'canvas did not follow page-2');
         expect(canvas!.getAttribute('page-id')).to.equal('page-2');
         expect(canvas!.store.page('page-2')).to.not.equal(null);
-        expect(editorState().history.present.pages[1].show_title).to.equal(false);
+        expect(editorState().history.present.pages[1]?.show_title).to.equal(false);
     });
 
     it('starts a live test chat with base-url when preview is on', async () => {
-        fetchMock.respondJson('GET', (url: any) => url.includes('/flows/api/v1/flow-1/interface'), {
+        fetchMock.respondJson('GET', (url: string) => url.includes('/flows/api/v1/flow-1/interface'), {
             flow_id: 'flow-1',
             branch_id: 'default',
             document: INTERFACE,
@@ -307,7 +358,7 @@ describe('flows-interface-editor', () => {
     });
 
     it('keeps an inserted html block visible in the live test frame', async () => {
-        fetchMock.respondJson('GET', (url: any) => url.includes('/flows/api/v1/flow-1/interface'), {
+        fetchMock.respondJson('GET', (url: string) => url.includes('/flows/api/v1/flow-1/interface'), {
             flow_id: 'flow-1',
             branch_id: 'default',
             document: INTERFACE,
@@ -332,7 +383,7 @@ describe('flows-interface-editor', () => {
         const box = host!.getBoundingClientRect();
         expect(box.top).to.be.at.least(frame.top - 2);
         expect(box.bottom).to.be.at.most(frame.bottom + 2);
-        expect(canvas.store.document.pages[0].blocks.some((block: any) => block.type === 'html')).to.equal(true);
+        expect(canvas.store.document.pages[0]!.blocks.some((block: { type: string; block_id: string }) => block.type === 'html')).to.equal(true);
     });
 
     it('grows the white frame with the form instead of clipping the last button', async () => {

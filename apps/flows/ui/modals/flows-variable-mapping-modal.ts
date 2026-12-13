@@ -44,7 +44,6 @@ export class FlowsVariableMappingModal extends PlatformModal {
     declare _targetParam: string;
     declare _createEdge: boolean;
     declare _hydrated: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
@@ -252,7 +251,7 @@ export class FlowsVariableMappingModal extends PlatformModal {
     }
 
     override renderFooter() {
-        const valid = (this._targetParam.trim() as any).length > 0 && this.targetNodeId && this.sourcePath;
+        const valid = this._targetParam.trim().length > 0 && this.targetNodeId && this.sourcePath;
         return html`
             <platform-button @click=${() => this.close()}>${this.t('common.action_cancel')}</platform-button>
             <platform-button variant="primary" ?disabled=${!valid} @click=${this._confirm}>
@@ -263,8 +262,8 @@ export class FlowsVariableMappingModal extends PlatformModal {
 
     _confirm() {
         const data = this._editor.state?.branchData;
-        const param = (this._targetParam.trim() as any);
-        if (!data || !this.targetNodeId || !param || !this.sourcePath) {
+        const param = this._targetParam.trim();
+        if (!isPlainObject(data) || !this.targetNodeId || !param || !this.sourcePath) {
             this.close();
             return;
         }
@@ -287,10 +286,8 @@ export class FlowsVariableMappingModal extends PlatformModal {
             }
         }
         const next = { ...data, nodes, edges };
-        (this._editor.updateBranchData({ data: next }) as any);
-        (this._editor.pushHistory({ snapshot: next }) as any);
-        (this._editor.setDirty({ dirty: true }) as any);
-        (this._editor.selectNode({ nodeId: this.targetNodeId }) as any);
+        this._editor.updateBranchData({ data: next });
+        this._editor.selectNode({ nodeId: this.targetNodeId });
         this.close();
     }
 }

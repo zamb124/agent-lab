@@ -1,2 +1,3 @@
-/** L1 contract — reuses legacy WTR spec until inlined. */
+/** Typed field and cross-component geometry. */
+import '../../../../frontend_core/browser/components/control-matrix.spec.js';
 import '../../../../frontend_core/browser/components/fields.spec.js';

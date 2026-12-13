@@ -4,8 +4,7 @@
 
 import uuid
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
 from a2a.helpers.proto_helpers import new_data_part, new_text_part
@@ -16,6 +15,7 @@ from a2a.types import (
     Role,
     TaskArtifactUpdateEvent,
     TaskState,
+    TaskStatus,
     TaskStatusUpdateEvent,
 )
 from google.protobuf.struct_pb2 import Struct
@@ -45,6 +45,7 @@ from core.ui_document.protocol import (
     FlowUIEvent,
     FlowUIRender,
 )
+from core.utils.time import utcnow
 
 if TYPE_CHECKING:
     from apps.flows.src.state import InterruptData
@@ -65,6 +66,18 @@ def _apply_struct_metadata(target: Struct, metadata: JsonObject) -> None:
     if not metadata:
         return
     target.CopyFrom(struct_from_mapping(metadata))
+
+
+def canceled_status(task_id: str) -> TaskStatus:
+    """CancelTask и воркер могут одновременно зафиксировать одну и ту же отмену."""
+    return make_task_status(
+        TaskState.TASK_STATE_CANCELED,
+        message=Message(
+            message_id=f"status:{task_id}:canceled",
+            role=Role.ROLE_AGENT,
+            parts=[Part(text="Task cancelled")],
+        ),
+    )
 
 
 class BaseEmitter(ABC):
@@ -340,6 +353,19 @@ class BaseEmitter(ABC):
             meta["platform_handoff_continue"] = True
         if is_oauth:
             meta["platform_oauth_continue"] = True
+        if interrupt.body.kind == InterruptKind.CLIENT_TOOLS:
+            # Live-статус волны (I7): парковка — ожидание устройства; executing/closing
+            # приходят отдельными событиями от claim/sweeper. SSE хода на парковке
+            # закрывается, браузер видит продолжение через SubscribeToTask.
+            # deadline_at — UX-приближение отсчёта баннера: enforcement идёт по строке
+            # client_tool_waves (parked_at+120s пишется в той же транзакции чуть позже),
+            # расхождение — секунды, для countdown достаточно.
+            meta["platform_client_tools"] = {
+                "phase": "awaiting_device",
+                "calls": len(interrupt.body.calls) if hasattr(interrupt.body, "calls") else 0,
+                "deadline_at": (utcnow() + timedelta(seconds=120)).isoformat(),
+            }
+            meta["platform_client_tools_continue"] = True
         event = TaskStatusUpdateEvent(
             task_id=self.state.task_id,
             context_id=self.state.context_id,
@@ -356,45 +382,25 @@ class BaseEmitter(ABC):
 
         await self._publish(event)
 
-    async def emit_input_required(
-        self,
-        response: str,
-        *,
-        handoff_continue: bool = False,
-        message_id: str | None = None,
-    ) -> None:
-        """Публикует input-required без interrupt-объекта (conversational park)."""
-        meta: JsonObject = {}
-        if handoff_continue:
-            meta["platform_handoff_continue"] = True
-        event = TaskStatusUpdateEvent(
-            task_id=self.state.task_id,
-            context_id=self.state.context_id,
-            status=make_task_status(
-                TaskState.TASK_STATE_INPUT_REQUIRED,
-                message=self._create_message(
-                    response,
-                    metadata=meta or None,
-                    message_id=message_id,
+    async def emit_input_required(self, response: str) -> None:
+        """Дочерний агент завершил ход. Следующая реплика создаст новую Task."""
+        await self._publish(
+            TaskStatusUpdateEvent(
+                task_id=self.state.task_id,
+                context_id=self.state.context_id,
+                status=make_task_status(
+                    TaskState.TASK_STATE_INPUT_REQUIRED,
+                    message=self._create_message(response),
                 ),
-            ),
+            )
         )
-        if meta:
-            _apply_struct_metadata(event.metadata, meta)
-        await self._publish(event)
 
     async def emit_cancelled(self) -> None:
         """Публикует событие отмены выполнения."""
         event = TaskStatusUpdateEvent(
             task_id=self.state.task_id,
             context_id=self.state.context_id,
-            status=make_task_status(
-                TaskState.TASK_STATE_CANCELED,
-                message=self._create_message(
-                    "Task cancelled",
-                    message_id=f"status:{self.state.task_id}:canceled",
-                ),
-            ),
+            status=canceled_status(self.state.task_id),
         )
         _apply_struct_metadata(
             event.metadata,
@@ -751,11 +757,10 @@ class BaseEmitter(ABC):
         )
         await self._publish(event)
 
+    @abstractmethod
     async def append_task_history(self, message: Message) -> None:
         """Дописывает сообщение сессии в history Task, который читает лента."""
-        raise NotImplementedError(
-            f"{type(self).__name__} does not record task history for {message.message_id}"
-        )
+        ...
 
     @abstractmethod
     async def _publish(self, event: StreamEvent) -> None:
@@ -763,34 +768,4 @@ class BaseEmitter(ABC):
         pass
 
 
-class BaseSubscriber(ABC):
-    """
-    Базовый класс для подписки на события.
-
-    Реализации:
-    - RedisSubscriber: подписка на Redis Pub/Sub
-    - InMemorySubscriber: чтение из памяти
-    """
-
-    @abstractmethod
-    def subscribe(
-        self,
-        task_id: str,
-        timeout: float = 300.0,
-    ) -> AsyncIterator[StreamEvent]:
-        """Подписывается на события задачи."""
-        raise NotImplementedError
-
-    async def collect(
-        self,
-        task_id: str,
-        timeout: float = 300.0,
-    ) -> list[StreamEvent]:
-        """Собирает все события до финального."""
-        events: list[StreamEvent] = []
-        async for event in self.subscribe(task_id, timeout):
-            events.append(event)
-        return events
-
-
-__all__ = ["BaseEmitter", "BaseSubscriber", "StreamEvent"]
+__all__ = ["BaseEmitter", "StreamEvent"]

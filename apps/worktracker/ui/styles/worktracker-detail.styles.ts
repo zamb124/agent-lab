@@ -42,37 +42,6 @@ export const worktrackerDetailContentStyles = css`
         color: var(--text-secondary);
         background: var(--glass-tint-medium);
     }
-    .wt-title-field {
-        width: 100%;
-        --field-pill-bg: transparent;
-        --field-pill-border: 1px solid transparent;
-        --field-pill-padding-y: var(--space-1);
-        --field-pill-padding-x: var(--space-2);
-        --field-pill-input-size: var(--worktracker-detail-title-size);
-        --field-pill-input-weight: var(--font-semibold);
-        --field-pill-input-line: 1.2;
-        border-radius: var(--radius-md);
-        transition: var(--motion-transition-interactive);
-    }
-    .wt-title-field:hover {
-        --field-pill-bg: var(--glass-tint-subtle);
-        --field-pill-border: 1px solid var(--glass-border-subtle);
-    }
-    .wt-title-field:focus-within {
-        --field-pill-border: 1px solid var(--accent);
-        --field-pill-bg: var(--glass-tint-subtle);
-        box-shadow: var(--focus-ring);
-    }
-    .layout-page .wt-title-field {
-        --field-pill-input-size: var(--text-3xl);
-        --field-pill-input-weight: var(--font-bold);
-        --field-pill-padding-y: var(--space-2);
-        --field-pill-padding-x: var(--space-3);
-        --field-pill-number-spin-height: 40px;
-    }
-    .layout-panel .wt-title-field {
-        --field-pill-number-spin-height: 32px;
-    }
     .layout-page .wt-desc-editor {
         --editor-min-height: 160px;
     }
@@ -165,15 +134,6 @@ export const worktrackerDetailContentStyles = css`
     .wt-composer-field {
         flex: 1;
         min-width: 0;
-        --field-pill-bg: transparent;
-        --field-pill-border: transparent;
-        --field-pill-number-spin-height: var(--worktracker-composer-min-height);
-        --field-pill-textarea-min-height: var(--worktracker-composer-min-height);
-        --field-pill-textarea-resize: none;
-    }
-    .wt-composer-field:focus-within {
-        --field-pill-border: transparent;
-        --field-pill-bg: transparent;
     }
     .wt-composer-send {
         flex-shrink: 0;

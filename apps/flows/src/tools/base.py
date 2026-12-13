@@ -267,7 +267,7 @@ class ExternalAPITool(BaseTool):
 
         variables = state.variables
 
-        client = ExternalAPIClient(timeout=self._timeout)
+        client = ExternalAPIClient()
         result = require_json_object(
             await client.call(api_config, args, variables, state),
             f"external_api.{self.api_id}.response",

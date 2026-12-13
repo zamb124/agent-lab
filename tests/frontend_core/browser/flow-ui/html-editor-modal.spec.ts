@@ -29,24 +29,24 @@ const SAMPLE_STATE = { title: 'Hello', order: { total: 42, currency: 'RUB' }, ta
 const LAYOUT_KEY = 'platform:flows:html_editor_layout';
 const PANELS_KEY = 'platform:flows:html_editor_panels';
 
-function seedTranslations(bus: any) {
+function seedTranslations(bus: ReturnType<typeof bootstrapTestBus>) {
     const locale = bus.getState().i18n.locale;
     const previous = bus.getState().i18n.translations[locale] || {};
     bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale, bundle: { ...previous, flows: flowsEn } }, { source: 'system' });
     bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale, default_namespace: 'flows' }, { source: 'system' });
 }
 
-async function openModal(props: any) {
+async function openModal(props: Record<string, unknown>) {
     const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
     getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, { kind: 'flows.interface_html_editor', props });
     await elementUpdated(stack);
     const modal = [...qsa(document!, 'flows-interface-html-editor-modal')].at(-1);
-    expect(modal, 'modal mounted').to.exist;
-    await waitUntil(() => q(modal!.renderRoot, '.workspace') !== null, 'modal body did not render', { timeout: 4000 });
+    if (!modal) throw new Error('Expected mounted modal');
+    await waitUntil(() => q(modal.renderRoot, '.workspace') !== null, 'modal body did not render', { timeout: 4000 });
     return modal;
 }
 
-async function clickSegment(control: any, valueOrLabel: any) {
+async function clickSegment(control: TestEl, valueOrLabel: string) {
     expect(control, `segmented control for ${valueOrLabel}`).to.exist;
     await elementUpdated(control);
     await waitUntil(
@@ -56,8 +56,8 @@ async function clickSegment(control: any, valueOrLabel: any) {
     );
     const root = shadow(control) || control.renderRoot;
     const items = Array.isArray(control.items) ? control.items : [];
-    const index = items.findIndex((item: any) => (
-        (item as TestEl).value === valueOrLabel || item.label === valueOrLabel || item.title === valueOrLabel
+    const index = items.findIndex((item: { value: string; label: string; title: string }) => (
+        item.value === valueOrLabel || item.label === valueOrLabel || item.title === valueOrLabel
     ));
     const buttons = [...qsa(root!, 'button.segment')];
     const byLabel = buttons.find((el) => {
@@ -65,16 +65,16 @@ async function clickSegment(control: any, valueOrLabel: any) {
         return el.getAttribute('aria-label') === valueOrLabel || el.title === valueOrLabel || text === valueOrLabel;
     });
     const button = byLabel || (index >= 0 ? buttons[index] : null);
-    expect(button, `segment ${valueOrLabel} values=${JSON.stringify(items.map((item: any) => (item as TestEl).value))}`).to.exist;
+    expect(button, `segment ${valueOrLabel} values=${JSON.stringify(items.map((item: { value: string }) => item.value))}`).to.exist;
     (button as TestEl).click();
 }
 
-async function clickInspectorTab(modal: any, valueOrLabel: any) {
+async function clickInspectorTab(modal: TestEl, valueOrLabel: string) {
     await clickSegment(qs(modal.renderRoot, '.inspector-tabs'), valueOrLabel);
     await elementUpdated(modal);
 }
 
-async function waitPreview(modal: any) {
+async function waitPreview(modal: TestEl) {
     const preview = qs(modal.renderRoot, 'flow-ui-html-block');
     expect(preview, 'preview block').to.exist;
     await waitUntil(() => preview._bridge !== null, 'sandbox bridge missing', { timeout: 4000 });
@@ -82,11 +82,12 @@ async function waitPreview(modal: any) {
     return preview;
 }
 
-function emitChange(element: any, value: any) {
+function emitChange(element: TestEl | undefined, value: unknown) {
+    if (!element) throw new Error('Missing preview field');
     element.dispatchEvent(new CustomEvent('change', { detail: { value }, bubbles: true, composed: true }));
 }
 
-function rectsOverlap(a: any, b: any) {
+function rectsOverlap(a: DOMRectReadOnly, b: DOMRectReadOnly) {
     return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
 }
 
@@ -109,9 +110,9 @@ describe('flows-interface-html-editor-modal', function () {
 
     it('opens the test state as the block projection with null placeholders for missing paths', async () => {
         const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: SAMPLE_STATE, statePaths: ['title'], onApply: () => {} });
-        expect(JSON.parse(modal!._stateText)).to.deep.equal({ items: null, title: 'Hello', order: { total: 42 } });
+        expect(JSON.parse(modal._stateText)).to.deep.equal({ items: null, title: 'Hello', order: { total: 42 } });
         await clickInspectorTab(modal, 'help');
-        const sheet = qs(modal!.renderRoot, '.sheet');
+        const sheet = qs(modal.renderRoot, '.sheet');
         const sections = [...qsa(sheet!, 'section')];
         const chips = sections.map((section) => [...qsa(section!, '.chips code')].map((code) => code.textContent));
         expect(chips[0]).to.deep.equal(['items', 'title', 'order.total']);
@@ -125,7 +126,7 @@ describe('flows-interface-html-editor-modal', function () {
 
     it('keeps preview tools on the stage and source tools on the source pane', async () => {
         const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: SAMPLE_STATE, statePaths: [], onApply: () => {} });
-        const root = modal!.renderRoot;
+        const root = modal.renderRoot;
         expect(q(root!, '.modal-header .viewport-control'), 'viewport not in header').to.equal(null);
         expect(q(root!, '.modal-header .snippets-trigger'), 'snippets not in header').to.equal(null);
         expect(q(root!, '.modal-header [data-reload]'), 'reload not in header').to.equal(null);
@@ -143,14 +144,14 @@ describe('flows-interface-html-editor-modal', function () {
 
     it('hides the inspector so preview and source take the freed height', async () => {
         const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: SAMPLE_STATE, statePaths: [], onApply: () => {} });
-        const workspace = qs(modal!.renderRoot, '.workspace');
+        const workspace = qs(modal.renderRoot, '.workspace');
         workspace.style.height = '640px';
         workspace.style.width = '960px';
         await elementUpdated(modal!);
-        const panes = qs(modal!.renderRoot, '.panes');
-        const inspector = qs(modal!.renderRoot, '.inspector');
+        const panes = qs(modal.renderRoot, '.panes');
+        const inspector = qs(modal.renderRoot, '.inspector');
         const before = panes.getBoundingClientRect().height;
-        qs(modal!.renderRoot, '[data-collapse="inspector"]').click();
+        qs(modal.renderRoot, '[data-collapse="inspector"]').click();
         await elementUpdated(modal!);
         expect(workspace.getAttribute('data-inspector')).to.equal('off');
         expect(getComputedStyle(inspector).display).to.equal('none');
@@ -160,56 +161,56 @@ describe('flows-interface-html-editor-modal', function () {
 
     it('hides the source pane so the preview fills the row', async () => {
         const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: SAMPLE_STATE, statePaths: [], onApply: () => {} });
-        const workspace = qs(modal!.renderRoot, '.workspace');
+        const workspace = qs(modal.renderRoot, '.workspace');
         workspace.style.height = '640px';
         workspace.style.width = '960px';
         await elementUpdated(modal!);
-        const source = qs(modal!.renderRoot, '.pane');
-        qs(modal!.renderRoot, '[data-collapse="source"]').click();
+        const source = qs(modal.renderRoot, '.pane');
+        qs(modal.renderRoot, '[data-collapse="source"]').click();
         await elementUpdated(modal!);
         expect(workspace.getAttribute('data-source')).to.equal('off');
         expect(getComputedStyle(source).display).to.equal('none');
-        const panesBox = qs(modal!.renderRoot, '.panes').getBoundingClientRect();
-        const previewBox = qs(modal!.renderRoot, '.preview-pane').getBoundingClientRect();
+        const panesBox = qs(modal.renderRoot, '.panes').getBoundingClientRect();
+        const previewBox = qs(modal.renderRoot, '.preview-pane').getBoundingClientRect();
         expect(Math.abs(previewBox.width - panesBox.width)).to.be.at.most(4);
         expect(previewBox.height).to.be.greaterThan(40);
-        expect(q(modal!.renderRoot, '.layout-control')).to.equal(null);
+        expect(q(modal.renderRoot, '.layout-control')).to.equal(null);
     });
 
     it('restores a hidden preview from the panel switcher', async () => {
         const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: SAMPLE_STATE, statePaths: [], onApply: () => {} });
-        qs(modal!.renderRoot, '[data-collapse="preview"]').click();
+        qs(modal.renderRoot, '[data-collapse="preview"]').click();
         await elementUpdated(modal!);
-        expect(qs(modal!.renderRoot, '.workspace').getAttribute('data-preview')).to.equal('off');
-        expect(getComputedStyle(qs(modal!.renderRoot, '.preview-pane')).display).to.equal('none');
-        qs(modal!.renderRoot, '.panel-switch [data-panel="preview"]').click();
+        expect(qs(modal.renderRoot, '.workspace').getAttribute('data-preview')).to.equal('off');
+        expect(getComputedStyle(qs(modal.renderRoot, '.preview-pane')).display).to.equal('none');
+        qs(modal.renderRoot, '.panel-switch [data-panel="preview"]').click();
         await elementUpdated(modal!);
-        expect(qs(modal!.renderRoot, '.workspace').getAttribute('data-preview')).to.equal('on');
-        expect(getComputedStyle(qs(modal!.renderRoot, '.preview-pane')).display).to.not.equal('none');
+        expect(qs(modal.renderRoot, '.workspace').getAttribute('data-preview')).to.equal('on');
+        expect(getComputedStyle(qs(modal.renderRoot, '.preview-pane')).display).to.not.equal('none');
     });
 
     it('keeps at least one panel visible', async () => {
         const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: SAMPLE_STATE, statePaths: [], onApply: () => {} });
-        qs(modal!.renderRoot, '.panel-switch [data-panel="preview"]').click();
+        qs(modal.renderRoot, '.panel-switch [data-panel="preview"]').click();
         await elementUpdated(modal!);
-        qs(modal!.renderRoot, '.panel-switch [data-panel="source"]').click();
+        qs(modal.renderRoot, '.panel-switch [data-panel="source"]').click();
         await elementUpdated(modal!);
-        const last = qs(modal!.renderRoot, '.panel-switch [data-panel="inspector"]');
+        const last = qs(modal.renderRoot, '.panel-switch [data-panel="inspector"]');
         expect(last.hasAttribute('disabled')).to.equal(true);
         (last as TestEl).click();
         await elementUpdated(modal!);
-        expect(qs(modal!.renderRoot, '.workspace').getAttribute('data-inspector')).to.equal('on');
-        expect(getComputedStyle(qs(modal!.renderRoot, '.inspector')).display).to.not.equal('none');
+        expect(qs(modal.renderRoot, '.workspace').getAttribute('data-inspector')).to.equal('on');
+        expect(getComputedStyle(qs(modal.renderRoot, '.inspector')).display).to.not.equal('none');
     });
 
     it('restores saved panel visibility when the editor opens', async () => {
         localStorage.setItem(PANELS_KEY, JSON.stringify({ preview: true, source: false, inspector: false }));
         const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: SAMPLE_STATE, statePaths: [], onApply: () => {} });
-        expect(qs(modal!.renderRoot, '.workspace').getAttribute('data-source')).to.equal('off');
-        expect(qs(modal!.renderRoot, '.workspace').getAttribute('data-inspector')).to.equal('off');
-        expect(getComputedStyle(qs(modal!.renderRoot, '.pane')).display).to.equal('none');
-        expect(getComputedStyle(qs(modal!.renderRoot, '.inspector')).display).to.equal('none');
-        expect(getComputedStyle(qs(modal!.renderRoot, '.preview-pane')).display).to.not.equal('none');
+        expect(qs(modal.renderRoot, '.workspace').getAttribute('data-source')).to.equal('off');
+        expect(qs(modal.renderRoot, '.workspace').getAttribute('data-inspector')).to.equal('off');
+        expect(getComputedStyle(qs(modal.renderRoot, '.pane')).display).to.equal('none');
+        expect(getComputedStyle(qs(modal.renderRoot, '.inspector')).display).to.equal('none');
+        expect(getComputedStyle(qs(modal.renderRoot, '.preview-pane')).display).to.not.equal('none');
     });
 
     it('clips the sandbox iframe so it does not paint over the inspector', async () => {
@@ -222,22 +223,22 @@ describe('flows-interface-html-editor-modal', function () {
             onApply: () => {},
         });
         await waitPreview(modal);
-        const workspace = qs(modal!.renderRoot, '.workspace');
+        const workspace = qs(modal.renderRoot, '.workspace');
         if (workspace.getBoundingClientRect().height < 200) {
             workspace.style.height = '640px';
             workspace.style.width = '960px';
         }
         await elementUpdated(modal!);
-        const stage = qs(modal!.renderRoot, '.stage');
-        const panes = qs(modal!.renderRoot, '.panes');
-        const inspector = qs(modal!.renderRoot, '.inspector');
-        const iframe = qs(qs(modal!.renderRoot, 'flow-ui-html-block').renderRoot, 'iframe');
+        const stage = qs(modal.renderRoot, '.stage');
+        const panes = qs(modal.renderRoot, '.panes');
+        const inspector = qs(modal.renderRoot, '.inspector');
+        const iframe = qs(qs(modal.renderRoot, 'flow-ui-html-block').renderRoot, 'iframe');
         expect(stage.getBoundingClientRect().height, 'stage has layout height').to.be.greaterThan(40);
         expect(inspector.getBoundingClientRect().height, 'inspector has layout height').to.be.greaterThan(40);
         expect(panes.getBoundingClientRect().bottom).to.be.at.most(inspector.getBoundingClientRect().top + 1);
         expect(rectsOverlap(panes.getBoundingClientRect(), inspector.getBoundingClientRect())).to.equal(false);
         expect(getComputedStyle(stage).overflow).to.equal('hidden');
-        expect(getComputedStyle(qs(modal!.renderRoot, '.stage .frame')).overflowY).to.match(/auto|scroll/);
+        expect(getComputedStyle(qs(modal.renderRoot, '.stage .frame')).overflowY).to.match(/auto|scroll/);
         expect(getComputedStyle(panes).overflow).to.equal('hidden');
         expect(getComputedStyle(inspector).overflow).to.equal('hidden');
         expect(Number.parseInt(getComputedStyle(inspector).zIndex, 10)).to.be.at.least(1);
@@ -260,13 +261,13 @@ describe('flows-interface-html-editor-modal', function () {
             onApply: () => {},
         });
         await waitPreview(modal);
-        const workspace = qs(modal!.renderRoot, '.workspace');
+        const workspace = qs(modal.renderRoot, '.workspace');
         if (workspace.getBoundingClientRect().height < 200) {
             workspace.style.height = '640px';
             workspace.style.width = '960px';
         }
         await elementUpdated(modal!);
-        const frame = qs(modal!.renderRoot, '.stage .frame');
+        const frame = qs(modal.renderRoot, '.stage .frame');
         expect(getComputedStyle(frame).overflowY).to.match(/auto|scroll/);
         await waitUntil(() => frame.scrollHeight > frame.clientHeight + 20, 'preview frame did not become scrollable', { timeout: 4000 });
         frame.scrollTop = 120;
@@ -275,9 +276,9 @@ describe('flows-interface-html-editor-modal', function () {
 
     it('sets the canvas frame width from the viewport control', async () => {
         const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: SAMPLE_STATE, statePaths: [], onApply: () => {} });
-        await clickSegment(qs(modal!.renderRoot, '.viewport-control'), 'mobile');
+        await clickSegment(qs(modal.renderRoot, '.viewport-control'), 'mobile');
         await elementUpdated(modal!);
-        expect(qs(modal!.renderRoot, '.stage').getAttribute('style')).to.contain(`${HTML_EDITOR_VIEWPORTS.mobile}px`);
+        expect(qs(modal.renderRoot, '.stage').getAttribute('style')).to.contain(`${HTML_EDITOR_VIEWPORTS.mobile}px`);
     });
 
     it('applies the light theme to the stage and pushes tokens into the sandbox', async () => {
@@ -285,22 +286,22 @@ describe('flows-interface-html-editor-modal', function () {
         const preview = await waitPreview(modal);
         let pushed = 0;
         const inner = preview.pushHost.bind(preview);
-        preview.pushHost = (...args: any[]) => {
+        preview.pushHost = (...args: unknown[]) => {
             pushed += 1;
             return inner(...args);
         };
-        await clickSegment(qs(modal!.renderRoot, '.theme-control'), 'light');
+        await clickSegment(qs(modal.renderRoot, '.theme-control'), 'light');
         await elementUpdated(modal!);
-        await waitUntil(() => qs(modal!.renderRoot, '.stage').getAttribute('data-theme') === 'light', 'stage theme did not switch');
+        await waitUntil(() => qs(modal.renderRoot, '.stage').getAttribute('data-theme') === 'light', 'stage theme did not switch');
         await waitUntil(() => pushed > 0, 'pushHost was not called after theme click');
-        expect(getComputedStyle(qs(modal!.renderRoot, '.stage')).getPropertyValue('--flow-ui-text').trim()).to.equal('#1c1f2e');
+        expect(getComputedStyle(qs(modal.renderRoot, '.stage')).getPropertyValue('--flow-ui-text').trim()).to.equal('#1c1f2e');
     });
 
     it('reloads the sandbox iframe from the preview toolbar', async () => {
         const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: SAMPLE_STATE, statePaths: [], onApply: () => {} });
         const preview = await waitPreview(modal);
         const seq = preview._reloadSeq;
-        qs(modal!.renderRoot, '[data-reload]').click();
+        qs(modal.renderRoot, '[data-reload]').click();
         await elementUpdated(modal!);
         expect(preview._reloadSeq).to.equal(seq + 1);
         await waitUntil(
@@ -312,26 +313,26 @@ describe('flows-interface-html-editor-modal', function () {
 
     it('stores the split layout from the source toolbar', async () => {
         const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: SAMPLE_STATE, statePaths: [], onApply: () => {} });
-        expect(qs(modal!.renderRoot, '.workspace').getAttribute('data-layout')).to.equal('preview');
-        await clickSegment(qs(modal!.renderRoot, '.layout-control'), 'split');
+        expect(qs(modal.renderRoot, '.workspace').getAttribute('data-layout')).to.equal('preview');
+        await clickSegment(qs(modal.renderRoot, '.layout-control'), 'split');
         await elementUpdated(modal!);
-        expect(qs(modal!.renderRoot, '.workspace').getAttribute('data-layout')).to.equal('split');
+        expect(qs(modal.renderRoot, '.workspace').getAttribute('data-layout')).to.equal('split');
         expect(localStorage.getItem(LAYOUT_KEY)).to.equal('split');
     });
 
     it('inserts a snippet from the popover at the caret and merges test-state', async () => {
         const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: SAMPLE_STATE, statePaths: [], onApply: () => {} });
-        const before = modal!._draft;
-        qs(modal!.renderRoot, '.snippets-trigger').click();
+        const before = modal._draft;
+        qs(modal.renderRoot, '.snippets-trigger').click();
         await elementUpdated(modal!);
-        await waitUntil(() => q(modal!.renderRoot, '.snippets-popover')?.matches(':popover-open'), 'snippets popover did not open');
-        qs(modal!.renderRoot, '.snippets [data-snippet="bind"]').click();
+        await waitUntil(() => q(modal.renderRoot, '.snippets-popover')?.matches(':popover-open'), 'snippets popover did not open');
+        qs(modal.renderRoot, '.snippets [data-snippet="bind"]').click();
         await elementUpdated(modal!);
-        expect(modal!._draft).to.contain(before);
-        expect(modal!._draft).to.contain('data-bind="title"');
-        expect(JSON.parse(modal!._stateText).title).to.equal('Order #1042');
-        expect(JSON.parse(modal!._stateText).order).to.deep.equal({ total: 42 });
-        expect(modal!._snippetsOpen).to.equal(false);
+        expect(modal._draft).to.contain(before);
+        expect(modal._draft).to.contain('data-bind="title"');
+        expect(JSON.parse(modal._stateText).title).to.equal('Order #1042');
+        expect(JSON.parse(modal._stateText).order).to.deep.equal({ total: 42 });
+        expect(modal._snippetsOpen).to.equal(false);
     });
 
     it('fills an empty preview from an overlay snippet card', async () => {
@@ -342,46 +343,46 @@ describe('flows-interface-html-editor-modal', function () {
             statePaths: [],
             onApply: () => {},
         });
-        const overlay = qs(modal!.renderRoot, '.overlay[data-kind="empty"]');
+        const overlay = qs(modal.renderRoot, '.overlay[data-kind="empty"]');
         expect(overlay, 'empty overlay').to.exist;
         qs(overlay!, '[data-snippet="bind"]').click();
         await elementUpdated(modal!);
-        expect(modal!._draft).to.contain('data-bind="title"');
-        expect(q(modal!.renderRoot, '.overlay[data-kind="empty"]')).to.equal(null);
+        expect(modal._draft).to.contain('data-bind="title"');
+        expect(q(modal.renderRoot, '.overlay[data-kind="empty"]')).to.equal(null);
     });
 
     it('replace-all writes the starter example; apply hands the draft back', async () => {
         let applied = null;
-        const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: {}, statePaths: [], onApply: (source: any) => { applied = source; } });
-        qs(modal!.renderRoot, '.source-toolbar [data-replace]').click();
+        const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: {}, statePaths: [], onApply: (source: string) => { applied = source; } });
+        qs(modal.renderRoot, '.source-toolbar [data-replace]').click();
         await elementUpdated(modal!);
-        expect(modal!._draft).to.equal(T.default_text_html_source);
-        expect(modal!._draft).to.contain('flowUi.onChange(').and.contain('flowUi.send(').and.contain('flowUi.setValue(').and.contain('data-bind=').and.contain('data-show=');
-        expect(JSON.parse(modal!._stateText)).to.deep.equal(JSON.parse(T.html_example_state));
-        qs(modal!.renderRoot, '.modal-actions platform-button[primary]').click();
+        expect(modal._draft).to.equal(T.default_text_html_source);
+        expect(modal._draft).to.contain('flowUi.onChange(').and.contain('flowUi.send(').and.contain('flowUi.setValue(').and.contain('data-bind=').and.contain('data-show=');
+        expect(JSON.parse(modal._stateText)).to.deep.equal(JSON.parse(T.html_example_state));
+        qs(modal.renderRoot, '.modal-actions platform-button[primary]').click();
         expect(applied).to.equal(T.default_text_html_source);
     });
 
     it('asks before replace-all when the draft is dirty', async () => {
         const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: {}, statePaths: [], onApply: () => {} });
-        emitChange(qs(modal!.renderRoot, 'platform-code-editor[data-html-source]'), `${BLOCK.source}\n<!-- dirty -->`);
+        emitChange(qs(modal.renderRoot, 'platform-code-editor[data-html-source]'), `${BLOCK.source}\n<!-- dirty -->`);
         await elementUpdated(modal!);
-        qs(modal!.renderRoot, '.source-toolbar [data-replace]').click();
+        qs(modal.renderRoot, '.source-toolbar [data-replace]').click();
         await elementUpdated(modal!);
-        expect(modal!._replaceConfirm).to.equal(true);
-        expect(modal!._draft).to.contain('<!-- dirty -->');
-        qs(modal!.renderRoot, '[data-replace-yes]').click();
+        expect(modal._replaceConfirm).to.equal(true);
+        expect(modal._draft).to.contain('<!-- dirty -->');
+        qs(modal.renderRoot, '[data-replace-yes]').click();
         await elementUpdated(modal!);
-        expect(modal!._draft).to.equal(T.default_text_html_source);
+        expect(modal._draft).to.equal(T.default_text_html_source);
     });
 
     it('updates the live preview after the source debounce', async () => {
         const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: SAMPLE_STATE, statePaths: [], onApply: () => {} });
         const preview = await waitPreview(modal);
-        const next = `${modal!._draft}\n<!-- live-marker -->`;
-        emitChange(qs(modal!.renderRoot, 'platform-code-editor[data-html-source]'), next);
-        expect(modal!._liveSource).to.not.contain('live-marker');
-        await waitUntil(() => modal!._liveSource.includes('live-marker'), 'live source did not debounce', { timeout: HTML_EDITOR_LIVE_MS + 800 });
+        const next = `${modal._draft}\n<!-- live-marker -->`;
+        emitChange(qs(modal.renderRoot, 'platform-code-editor[data-html-source]'), next);
+        expect(modal._liveSource).to.not.contain('live-marker');
+        await waitUntil(() => modal._liveSource.includes('live-marker'), 'live source did not debounce', { timeout: HTML_EDITOR_LIVE_MS + 800 });
         await elementUpdated(modal!);
         await waitUntil(
             () => (q(preview.renderRoot, 'iframe')?.srcdoc || '').includes('live-marker'),
@@ -393,41 +394,41 @@ describe('flows-interface-html-editor-modal', function () {
     it('switches inspector tabs from the segmented control', async () => {
         const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: SAMPLE_STATE, statePaths: [], onApply: () => {} });
         await clickInspectorTab(modal, 'events');
-        expect(qs(modal!.renderRoot, '.log'), 'events log').to.exist;
+        expect(qs(modal.renderRoot, '.log'), 'events log').to.exist;
         await clickInspectorTab(modal, 'help');
-        expect(qs(modal!.renderRoot, '.sheet'), 'help sheet').to.exist;
+        expect(qs(modal.renderRoot, '.sheet'), 'help sheet').to.exist;
         await clickInspectorTab(modal, 'state');
-        expect(qs(modal!.renderRoot, '.state-mode'), 'state mode').to.exist;
+        expect(qs(modal.renderRoot, '.state-mode'), 'state mode').to.exist;
     });
 
     it('writes a field change into the test state used by the preview', async () => {
         const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: SAMPLE_STATE, statePaths: [], onApply: () => {} });
-        const field = [...qsa(modal!.renderRoot, '.inspector platform-field')].find((item) => item.label === 'title');
+        const field = [...qsa(modal.renderRoot, '.inspector platform-field')].find((item) => item.label === 'title');
         expect(field, 'title field').to.exist;
         emitChange(field, 'Shipped');
         await elementUpdated(modal!);
-        expect(modal!._lastGoodState.title).to.equal('Shipped');
-        const preview = qs(modal!.renderRoot, 'flow-ui-html-block');
+        expect(modal._lastGoodState.title).to.equal('Shipped');
+        const preview = qs(modal.renderRoot, 'flow-ui-html-block');
         expect(preview.state.title).to.equal('Shipped');
     });
 
     it('keeps the last-good preview when the test state JSON is invalid and accepts a later valid object', async () => {
         const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: SAMPLE_STATE, statePaths: [], onApply: () => {} });
-        const preview = qs(modal!.renderRoot, '.stage flow-ui-html-block');
+        const preview = qs(modal.renderRoot, '.stage flow-ui-html-block');
         expect(preview, 'preview before invalid JSON').to.exist;
-        await clickSegment(qs(modal!.renderRoot, '.state-mode'), 'json');
+        await clickSegment(qs(modal.renderRoot, '.state-mode'), 'json');
         await elementUpdated(modal!);
-        const json = qs(modal!.renderRoot, '.inspector platform-code-editor');
+        const json = qs(modal.renderRoot, '.inspector platform-code-editor');
         emitChange(json, '{ not json');
         await elementUpdated(modal!);
-        expect(qs(modal!.renderRoot, '.stage flow-ui-html-block'), 'preview stays mounted').to.equal(preview);
-        expect(modal!._stateError).to.not.equal('');
-        expect(qs(modal!.renderRoot, '.badge').textContent).to.contain(T.html_state_invalid);
-        expect(modal!._lastGoodState).to.deep.equal({ items: null, title: 'Hello', order: { total: 42 } });
+        expect(qs(modal.renderRoot, '.stage flow-ui-html-block'), 'preview stays mounted').to.equal(preview);
+        expect(modal._stateError).to.not.equal('');
+        expect(qs(modal.renderRoot, '.badge').textContent).to.contain(T.html_state_invalid);
+        expect(modal._lastGoodState).to.deep.equal({ items: null, title: 'Hello', order: { total: 42 } });
         emitChange(json, JSON.stringify({ items: null, title: 'From JSON', order: { total: 42 } }));
         await elementUpdated(modal!);
-        expect(modal!._stateError).to.equal('');
-        expect(modal!._lastGoodState.title).to.equal('From JSON');
+        expect(modal._stateError).to.equal('');
+        expect(modal._lastGoodState.title).to.equal('From JSON');
     });
 
     it('logs sandbox send events and clears them from the events tab', async () => {
@@ -440,35 +441,35 @@ describe('flows-interface-html-editor-modal', function () {
             onApply: () => {},
         });
         await waitPreview(modal);
-        await waitUntil(() => modal!._log.some((entry: any) => entry.kind === 'action')!, 'send did not reach the editor log', { timeout: 4000 });
+        await waitUntil(() => modal._log.some((entry: { kind: string }) => entry.kind === 'action')!, 'send did not reach the editor log', { timeout: 4000 });
         await clickInspectorTab(modal, 'events');
-        expect(qs(modal!.renderRoot, '.log .entry[data-kind="action"]').textContent).to.contain('send("submit"');
-        qs(modal!.renderRoot, '[data-log-clear]').click();
+        expect(qs(modal.renderRoot, '.log .entry[data-kind="action"]').textContent).to.contain('send("submit"');
+        qs(modal.renderRoot, '[data-log-clear]').click();
         await elementUpdated(modal!);
-        expect(modal!._log).to.deep.equal([]);
-        expect(qs(modal!.renderRoot, '.log .empty')).to.exist;
+        expect(modal._log).to.deep.equal([]);
+        expect(qs(modal.renderRoot, '.log .empty')).to.exist;
     });
 
     it('inserts a theme token from the help chips into the source', async () => {
         const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: SAMPLE_STATE, statePaths: [], onApply: () => {} });
         await clickInspectorTab(modal, 'help');
-        qs(modal!.renderRoot, '[data-token="--flow-ui-accent"]').click();
+        qs(modal.renderRoot, '[data-token="--flow-ui-accent"]').click();
         await elementUpdated(modal!);
-        expect(modal!._draft).to.contain('var(--flow-ui-accent)');
+        expect(modal._draft).to.contain('var(--flow-ui-accent)');
     });
 
     it('marks Apply dirty, writes the draft, and leaves Cancel without applying', async () => {
         let applied = null;
-        const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: {}, statePaths: [], onApply: (source: any) => { applied = source; } });
-        emitChange(qs(modal!.renderRoot, 'platform-code-editor[data-html-source]'), `${BLOCK.source}\n<!-- applied -->`);
+        const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: {}, statePaths: [], onApply: (source: string) => { applied = source; } });
+        emitChange(qs(modal.renderRoot, 'platform-code-editor[data-html-source]'), `${BLOCK.source}\n<!-- applied -->`);
         await elementUpdated(modal!);
-        const apply = q(modal!.renderRoot, '.modal-actions platform-button[primary]');
+        const apply = q(modal.renderRoot, '.modal-actions platform-button[primary]');
         expect(q(apply!, '.dirty'), 'dirty marker').to.exist;
-        expect(typeof qs(modal!.renderRoot, 'platform-code-editor[data-html-source]').extensionsFactory).to.equal('function');
-        qs(modal!.renderRoot, '.modal-actions platform-button[ghost]').click();
+        expect(typeof qs(modal.renderRoot, 'platform-code-editor[data-html-source]').extensionsFactory).to.equal('function');
+        qs(modal.renderRoot, '.modal-actions platform-button[ghost]').click();
         expect(applied).to.equal(null);
 
-        const again = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: {}, statePaths: [], onApply: (source: any) => { applied = source; } });
+        const again = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: {}, statePaths: [], onApply: (source: string) => { applied = source; } });
         emitChange(qs(again!.renderRoot, 'platform-code-editor[data-html-source]'), `${BLOCK.source}\n<!-- applied -->`);
         await elementUpdated(again!);
         qs(again!.renderRoot, '.modal-actions platform-button[primary]').click();
@@ -477,9 +478,9 @@ describe('flows-interface-html-editor-modal', function () {
 
     it('disables Apply when the source is empty', async () => {
         const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: {}, statePaths: [], onApply: () => {} });
-        emitChange(qs(modal!.renderRoot, 'platform-code-editor[data-html-source]'), '');
+        emitChange(qs(modal.renderRoot, 'platform-code-editor[data-html-source]'), '');
         await elementUpdated(modal!);
-        const apply = qs(modal!.renderRoot, '.modal-actions platform-button[primary]');
+        const apply = qs(modal.renderRoot, '.modal-actions platform-button[primary]');
         expect(apply.hasAttribute('disabled')).to.equal(true);
         expect(apply.getAttribute('title')).to.equal(T.html_apply_empty);
     });
@@ -509,21 +510,21 @@ describe('flows-interface-html-editor-modal', function () {
         const preview = await waitPreview(modal);
         expect(qs(preview.renderRoot, 'iframe').srcdoc).to.contain('data-bind="title"');
         expect(qs(preview.renderRoot, 'iframe').srcdoc).to.contain('--flow-ui-text:');
-        expect(q(modal!.renderRoot, '.overlay[data-kind="empty"]')).to.equal(null);
+        expect(q(modal.renderRoot, '.overlay[data-kind="empty"]')).to.equal(null);
     });
 
     it('keeps the source and JSON editors writable', async () => {
         const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: SAMPLE_STATE, statePaths: [], onApply: () => {} });
-        const source = qs(modal!.renderRoot, 'platform-code-editor[data-html-source]');
+        const source = qs(modal.renderRoot, 'platform-code-editor[data-html-source]');
         expect(source.readonly, 'html source editor must be writable').to.equal(false);
-        await clickSegment(qs(modal!.renderRoot, '.state-mode'), 'json');
+        await clickSegment(qs(modal.renderRoot, '.state-mode'), 'json');
         await elementUpdated(modal!);
-        const json = qs(modal!.renderRoot, '.inspector platform-code-editor');
+        const json = qs(modal.renderRoot, '.inspector platform-code-editor');
         expect(json, 'json editor').to.exist;
         expect(json.readonly, 'json state editor must be writable').to.equal(false);
         source.insertAtCursor('<!-- typed -->');
         await elementUpdated(modal!);
-        expect(modal!._draft).to.contain('<!-- typed -->');
+        expect(modal._draft).to.contain('<!-- typed -->');
     });
 
     it('hydrates the code editor from block.source when the source prop is empty', async () => {
@@ -535,9 +536,9 @@ describe('flows-interface-html-editor-modal', function () {
             statePaths: [],
             onApply: () => {},
         });
-        expect(modal!._draft).to.equal(source);
-        expect(qs(modal!.renderRoot, 'platform-code-editor[data-html-source]').value).to.equal(source);
-        expect(q(modal!.renderRoot, '.overlay[data-kind="empty"]')).to.equal(null);
+        expect(modal._draft).to.equal(source);
+        expect(qs(modal.renderRoot, 'platform-code-editor[data-html-source]').value).to.equal(source);
+        expect(q(modal.renderRoot, '.overlay[data-kind="empty"]')).to.equal(null);
     });
 
     it('keeps a finished snippet in the code editor after the modal portals', async () => {
@@ -549,8 +550,8 @@ describe('flows-interface-html-editor-modal', function () {
             statePaths: [],
             onApply: () => {},
         });
-        expect(modal!.hasAttribute('data-portal')).to.equal(true);
-        expect(modal!._draft).to.equal(source);
-        expect(qs(modal!.renderRoot, 'platform-code-editor[data-html-source]').value).to.equal(source);
+        expect(modal.hasAttribute('data-portal')).to.equal(true);
+        expect(modal._draft).to.equal(source);
+        expect(qs(modal.renderRoot, 'platform-code-editor[data-html-source]').value).to.equal(source);
     });
 });

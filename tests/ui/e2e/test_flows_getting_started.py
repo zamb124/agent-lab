@@ -19,8 +19,9 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_click_platform_button,
     flows_doc_flow_id,
     flows_e2e_open_lara_chat,
+    flows_expect_agent_editor,
+    flows_fill_identity,
     flows_seed_mock_llm,
-    flows_set_platform_field,
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -78,27 +79,26 @@ async def test_flows_home_tour(
         screenshot_name="flows-home-opened",
         label_en="Open the Flows home page",
         details=(
-            "Перейдите в сервис Flows. В центре — приветственный блок и быстрые "
-            "действия, а слева каталог ваших агентов. Так вы сразу видите, с чего "
-            "начать работу."
+            "Откройте Flows. В центре — ваши агенты и кнопка создания. "
+            "Слева можно искать агента по имени. Рядом с созданием агента — сессии и задачи оператора."
         ),
         details_en=(
-            "Open Flows. The welcome block and quick actions are in the center; your "
-            "agent catalog is on the left."
+            "Open Flows to see your agents and the create button. Search by name on "
+            "the left. Sessions and operator tasks are next to the create button."
         ),
-        focus=page.locator("flows-home-page"),
+        focus=page.locator("flows-home-page .catalog-actions"),
     )
 
-    hero_actions = page.locator("flows-home-page .hero-actions").first
-    await expect(hero_actions).to_be_visible(timeout=15_000)
+    catalog_actions = page.locator("flows-home-page .catalog-actions").first
+    await expect(catalog_actions).to_be_visible(timeout=15_000)
     operator_button = (
-        hero_actions.locator("platform-button")
+        catalog_actions.locator("platform-button")
         .filter(has_text=re.compile(r"Оператор|Operator|HITL"))
         .first
     )
     await expect(operator_button).to_be_visible(timeout=15_000)
     sessions_button = (
-        hero_actions.locator("platform-button")
+        catalog_actions.locator("platform-button")
         .filter(has_text=re.compile(r"Сессии|Sessions"))
         .first
     )
@@ -148,18 +148,12 @@ async def test_flows_home_tour(
     catalog = page.locator("flows-catalog-list").first
     await expect(catalog).to_be_visible(timeout=30_000)
     search = catalog.locator("platform-modal-search-field").first
-    if await search.count() > 0:
-        await search.evaluate(
-            """
-            (el, value) => {
-                el.value = value;
-                if (typeof el.requestUpdate === 'function') el.requestUpdate();
-                el.dispatchEvent(new CustomEvent('change', { detail: { value }, bubbles: true, composed: true }));
-            }
-            """,
-            GREEN_GARDEN_AGENT_NAME,
-        )
-    card = catalog.locator("flow-card").filter(has_text=GREEN_GARDEN_AGENT_NAME).first
+    await search.locator("input").fill(GREEN_GARDEN_AGENT_NAME)
+    card = (
+        catalog.locator("flow-card")
+        .filter(has_text=flow_id)
+        .filter(has_text=GREEN_GARDEN_AGENT_NAME)
+    )
     await expect(card).to_be_visible(timeout=30_000)
     await card.scroll_into_view_if_needed()
     await scenario.step(
@@ -179,7 +173,9 @@ async def test_flows_home_tour(
         focus=card,
     )
 
-    await card.hover()
+    toggle = card.locator("[data-action='toggle-branches'] button")
+    await toggle.click()
+    await expect(toggle).to_have_attribute("aria-expanded", "true")
     editor_button = card.locator("[data-action='edit-flow']").first
     chat_button = card.locator("[data-action='open-chat']").first
     await expect(editor_button).to_be_visible(timeout=15_000)
@@ -190,15 +186,16 @@ async def test_flows_home_tour(
         screenshot_name="agent-card-actions",
         label_en="Reveal agent card actions",
         details=(
-            "Наведите курсор на карточку «Помощника Зелёного сада». Появятся кнопки "
-            "«Чат» и «Редактор» — чат для проверки агента, редактор для настройки графа."
+            "Нажмите стрелку справа от имени, чтобы увидеть ветки агента. "
+            "Карандаш открывает редактор, а имя агента — чат."
         ),
         details_en=(
-            "Hover over the agent card. Chat tests the agent; Editor configures its graph."
+            "Use the arrow to see the agent’s branches. The pencil opens the editor "
+            "and the agent’s name opens chat."
         ),
         focus=chat_button,
     )
-    await chat_button.click(force=True)
+    await chat_button.locator("button").click()
     await expect(page.locator("flows-chat-page platform-flow-ui")).to_be_visible(timeout=30_000)
     await scenario.step(
         "Откройте чат агента",
@@ -206,12 +203,12 @@ async def test_flows_home_tour(
         screenshot_name="agent-chat-opened",
         label_en="Open the agent chat",
         details=(
-            "Нажмите значок чата на карточке агента. Откроется диалог, в котором можно "
+            "Нажмите имя агента в карточке. Откроется диалог, в котором можно "
             "общаться с помощником как обычный покупатель. Это главный способ проверить "
             "агента в деле."
         ),
         details_en=(
-            "Click Chat on the card. The dialog lets you test the assistant as a customer."
+            "Click the agent’s name on the card. The dialog lets you test the assistant as a customer."
         ),
         focus=page.locator("flows-chat-page platform-flow-ui"),
     )
@@ -289,7 +286,7 @@ async def test_flows_create_first_agent(
             "On the Flows home, the agent catalog is on the left. Here you can not only "
             "search existing assistants but also create a new one."
         ),
-        focus=page.locator("flows-home-page"),
+        focus=page.locator("flows-home-page .catalog-actions"),
     )
 
     create_button = page.locator("flows-catalog-list [data-action='create-flow']").first
@@ -303,12 +300,12 @@ async def test_flows_create_first_agent(
         screenshot_name="create-wizard-templates",
         label_en="Choose an agent template",
         details=(
-            "Откроется мастер создания. Выберите шаблон обычного агента — он уже содержит "
-            "ноду ответа, поэтому агент сразу сможет отвечать покупателям."
+            "Выберите «Помощник в чате». В редакторе вы сможете указать, "
+            "как отвечать покупателям и какие инструменты использовать."
         ),
         details_en=(
-            "The creation wizard opens. Pick the plain agent template — it already "
-            "contains an answer node, so the agent can reply to customers immediately."
+            "Select Chat assistant. In the editor you can specify how to answer "
+            "customers and which tools the assistant can use."
         ),
         focus=modal,
     )
@@ -316,64 +313,44 @@ async def test_flows_create_first_agent(
     await expect(preset).to_be_visible(timeout=15_000)
     await preset.click()
 
-    fields = modal.locator("platform-field")
-    await expect(fields.first).to_be_visible(timeout=15_000)
-    # id / name / description — порядок полей в шаге ввода
-    flow_id = flows_doc_flow_id("green_garden", unique_id)
-    await flows_set_platform_field(fields.nth(0), flow_id)
-    if await fields.count() > 1:
-        await flows_set_platform_field(fields.nth(1), GREEN_GARDEN_AGENT_NAME)
-    if await fields.count() > 2:
-        await flows_set_platform_field(fields.nth(2), "Помощник интернет-магазина садовых товаров")
+    await flows_fill_identity(
+        modal,
+        name=GREEN_GARDEN_AGENT_NAME,
+        description="Помощник интернет-магазина садовых товаров",
+    )
     await scenario.step(
         "Заполните название и описание",
         page,
         screenshot_name="create-wizard-fields",
         label_en="Fill in name and description",
         details=(
-            "Укажите идентификатор, название «Помощник Зелёного сада» и короткое "
-            "описание. Идентификатор нужен системе, а название и описание увидят коллеги "
-            "в каталоге."
+            "Назовите агента «Помощник Зелёного сада» и опишите, чем он поможет. "
+            "Идентификатор создаётся автоматически. Изменить его можно в разделе "
+            "«Настроить идентификатор»."
         ),
         details_en=(
-            "Enter an identifier, the name Green Garden Assistant, and a short "
-            "description. The identifier is for the system, while the name and "
-            "description are what colleagues see in the catalog."
+            "Name the agent Green Garden Assistant and describe what it does. "
+            "An ID is generated automatically. Use Customize ID to change it."
         ),
-        focus=fields.first,
+        focus=modal.locator('[data-field="name"]'),
     )
 
     await flows_click_platform_button(modal, "Создать", "Create", "Готово", "Done")
-    studio_sections = page.get_by_role("group", name=re.compile(r"Agent editor sections", re.I))
-    canvas = page.locator("flows-flow-canvas").first
-    try:
-        await expect(studio_sections.first).to_be_visible(timeout=15_000)
-        opened_studio = True
-    except AssertionError:
-        opened_studio = False
-    if not opened_studio:
-        await expect(canvas.locator("svg.canvas-host")).to_be_visible(timeout=30_000)
-        await expect(canvas.locator("g.node")).to_have_count(1, timeout=30_000)
+    await flows_expect_agent_editor(page)
     await scenario.step(
         "Проверьте нового агента в редакторе",
         page,
         screenshot_name="new-agent-in-editor",
         label_en="Check the new agent in the editor",
         details=(
-            "**Демонстрация результата.** После создания вы попадаете в редактор: для "
-            "шаблона с одной LLM-нодой чаще открывается студия (промпт, модель, Skills и "
-            "tools в одном экране). Переключение на схему (канву) — в отдельной "
-            "инструкции про два режима редактора.\n\n"
-            "**Итог.** Теперь вы умеете создавать агента из шаблона и понимаете, какой "
-            "редактор открылся."
+            "Проверьте название агента. В студии задайте инструкции для ответов и выберите "
+            "модель. Если открылась схема, выберите единственный блок ответа. "
+            "Для первой проверки спросите агента, какие товары есть в магазине."
         ),
         details_en=(
-            "**Result demonstration.** After creation you land in the editor: a "
-            "single-LLM template usually opens Studio (prompt, model, Skills and tools "
-            "on one screen). Switching to the canvas graph is covered in the two editor "
-            "modes guide.\n\n"
-            "**Summary.** You can create an agent from a template and recognize which "
-            "editor opened."
+            "Check the agent name. In Studio, write the response instructions and select "
+            "a model. If the graph opens, select the single response block. "
+            "For a first test, ask the agent what the store sells."
         ),
         focus=None,
     )
@@ -430,7 +407,7 @@ async def test_flows_chat_with_lara(
             "Start from Flows home. From here open chat and launch the built-in Lara "
             "platform assistant."
         ),
-        focus=page.locator("flows-home-page"),
+        focus=page.locator("flows-home-page .catalog-actions"),
     )
 
     await flows_e2e_open_lara_chat(page, flows_ui)

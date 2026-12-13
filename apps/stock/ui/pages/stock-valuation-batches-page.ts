@@ -7,6 +7,7 @@
  * списываются первыми.
  */
 
+import { documentLink } from '../styles/stock-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
@@ -51,16 +52,7 @@ export class StockValuationBatchesPage extends PlatformPage {
             .muted { color: var(--text-tertiary); }
             .cell-main { display: flex; flex-direction: column; }
             .cell-sub { font-size: var(--text-xs); color: var(--text-tertiary); }
-            .doc-link {
-                border: none;
-                background: transparent;
-                color: var(--accent);
-                font: inherit;
-                font-size: var(--text-sm);
-                cursor: pointer;
-                padding: 0;
-                text-align: left;
-            }
+            .doc-link { ${documentLink} }
             .doc-link:hover { text-decoration: underline; }
             .progress {
                 display: flex;

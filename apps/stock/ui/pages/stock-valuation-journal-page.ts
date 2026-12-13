@@ -6,6 +6,7 @@
  * Корректировка записи — через модалку сторно (новый слой, история не правится).
  */
 
+import { documentLink } from '../styles/stock-shared.styles.js';
 import { html, css } from 'lit';
 import type { PropertyValues, TemplateResult } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -137,16 +138,7 @@ export class StockValuationJournalPage extends PlatformPage {
             .kind-badge.tone-in { background: var(--success-bg); color: var(--success); }
             .kind-badge.tone-out { background: var(--error-bg); color: var(--error); }
             .kind-badge.tone-adj { background: var(--info-bg); color: var(--info); }
-            .doc-link {
-                border: none;
-                background: transparent;
-                color: var(--accent);
-                font: inherit;
-                font-size: var(--text-sm);
-                cursor: pointer;
-                padding: 0;
-                text-align: left;
-            }
+            .doc-link { ${documentLink} }
             .doc-link:hover { text-decoration: underline; }
             .more {
                 display: flex;

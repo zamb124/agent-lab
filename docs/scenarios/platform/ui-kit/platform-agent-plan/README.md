@@ -20,7 +20,7 @@
 ## Run tests locally
 
 ```bash
-npm run test:ui-kit -- tests/ui/design-system/components/platform-agent-plan/contract.spec.js
+npm run test:ui-components -- --files tests/ui/design-system/components/platform-agent-plan/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-agent-plan/playwright.spec.py -v
 make ui-doc
 ```
