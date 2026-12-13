@@ -1,0 +1,13 @@
+name: diag-context
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: linnex-mac
+    steps:
+      - run: |
+          echo "server_url=[${{ github.server_url }}]"
+          echo "api_url=[${{ github.api_url }}]"
+          echo "ref=[${{ github.ref }}]"
