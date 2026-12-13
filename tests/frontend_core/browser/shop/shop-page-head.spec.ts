@@ -104,7 +104,7 @@ describe('shop-page-head: компонент', () => {
             <shop-page-head .shop=${PUBLISHED} shop-id="shop_test" section="Меню"></shop-page-head>
         `);
         await elementUpdated(el);
-        expect(shadow(el).querySelector('h1')!.textContent).to.contain('МОЙ МАГАЗ');
+        expect(shadow(el).querySelector('page-header')?.shadowRoot?.querySelector('h1')!.textContent).to.contain('МОЙ МАГАЗ');
         expect(shadow(el).querySelector('.section-label')!.textContent).to.contain('Меню');
         expect(shadow(el).querySelector('.status')!.textContent).to.contain('Опубликован');
         expect(crumbLabels(el)).to.deep.equal(['Магазины', 'МОЙ МАГАЗ', 'Меню']);
@@ -138,7 +138,7 @@ describe('shop-page-head: компонент', () => {
             <shop-page-head .shop=${null} shop-id="shop_test" section="Заказы"></shop-page-head>
         `);
         await elementUpdated(el);
-        expect(shadow(el).querySelector('h1')!.textContent).to.contain('Заказы');
+        expect(shadow(el).querySelector('page-header')?.shadowRoot?.querySelector('h1')!.textContent).to.contain('Заказы');
         expect(shadow(el).querySelector('.section-label')).to.equal(null);
         expect(crumbLabels(el)).to.deep.equal(['Магазины', 'Заказы']);
     });
@@ -178,7 +178,7 @@ describe('shop-page-head: интеграция на страницах', () => {
         const head = shadow(el).querySelector('shop-page-head') as TestEl;
         expect(head).to.exist;
         await elementUpdated(head);
-        expect(head.shadowRoot.querySelector('h1')!.textContent).to.contain('МОЙ МАГАЗ');
+        expect(head.shadowRoot.querySelector('page-header')?.shadowRoot?.querySelector('h1')!.textContent).to.contain('МОЙ МАГАЗ');
         expect(crumbLabels(head)).to.deep.equal(['Магазины', 'МОЙ МАГАЗ', 'Заказы']);
     });
 
@@ -190,7 +190,7 @@ describe('shop-page-head: интеграция на страницах', () => {
         const head = shadow(el).querySelector('shop-page-head') as TestEl;
         expect(head).to.exist;
         await elementUpdated(head);
-        expect(head.shadowRoot.querySelector('h1')!.textContent).to.contain('МОЙ МАГАЗ');
+        expect(head.shadowRoot.querySelector('page-header')?.shadowRoot?.querySelector('h1')!.textContent).to.contain('МОЙ МАГАЗ');
         expect(crumbLabels(head)).to.deep.equal(['Магазины', 'МОЙ МАГАЗ', 'Акции']);
     });
 

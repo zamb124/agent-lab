@@ -274,7 +274,7 @@ describe('shop-menu-page: контекст магазина', () => {
         const head = el.shadowRoot!.querySelector('shop-page-head') as HTMLElement & { shadowRoot: ShadowRoot };
         expect(head, 'shop-page-head').to.exist;
         await elementUpdated(head);
-        const h1 = head.shadowRoot.querySelector('h1');
+        const h1 = head.shadowRoot.querySelector('page-header')?.shadowRoot?.querySelector('h1');
         expect(h1?.textContent?.trim()).to.equal('МОЙ МАГАЗ');
         expect(head.shadowRoot.textContent).to.contain('moy-magaz');
         const breadcrumbs = head.shadowRoot.querySelector('platform-breadcrumbs') as HTMLElement & { shadowRoot: ShadowRoot };

@@ -93,7 +93,9 @@ export class OfficeFileToolbar extends PlatformElement {
                     width: var(--control-height-dense);
                     padding: 0;
                 }
-                .view-btn { width: var(--control-height-dense); }
+                .view-toggle {
+                    --documents-explorer-control-height: var(--page-header-action-size);
+                }
             }
         `,
     ];

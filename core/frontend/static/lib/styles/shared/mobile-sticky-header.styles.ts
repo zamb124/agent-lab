@@ -20,7 +20,7 @@ export const mobileStickyHeaderPageHeaderShellStyles = css`
         }
 
         .header {
-            min-height: var(--platform-mobile-sticky-header-row-min-height);
+            min-height: var(--page-header-action-size);
         }
     }
 `;

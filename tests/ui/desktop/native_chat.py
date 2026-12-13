@@ -70,6 +70,7 @@ async def open_native_chat(
 
 
 async def send_native_message(app: NativeApp, content: str) -> None:
+    await app.focus_window()
     async with asyncio.timeout(75):
         while not await app.driver.execute(FIND + """
             const input = find(document, 'textarea[data-canon="composer"]');

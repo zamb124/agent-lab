@@ -1661,7 +1661,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                         </button>
                         ${this._renderSearchBoxInner(false)}
                     </div>
-                    <button slot="actions"
+                    <button slot="actions" icon-only
                         type="button"
                         class="mobile-header-icon-btn"
                         ?disabled=${this._creatingNote}
@@ -1672,7 +1672,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                             ? html`<platform-spinner size="xs"></platform-spinner>`
                             : html`<platform-icon name="plus" size="18"></platform-icon>`}
                     </button>
-                    <button slot="actions"
+                    <button slot="actions" icon-only
                         type="button"
                         class="mobile-header-icon-btn ${this._mobileHeaderSearch ? 'active' : ''}"
                         @click=${this._toggleMobileHeaderSearch}
@@ -1680,7 +1680,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                     >
                         <platform-icon name="search" size="18"></platform-icon>
                     </button>
-                    <button slot="actions"
+                    <button slot="actions" icon-only
                         type="button"
                         class="mobile-header-icon-btn"
                         @click=${this._openMobileDateRange}
@@ -1688,7 +1688,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                     >
                         <platform-icon name="calendar" size="18"></platform-icon>
                     </button>
-                    <button slot="actions"
+                    <button slot="actions" icon-only
                         type="button"
                         class="mobile-header-icon-btn"
                         @click=${openCrmLaraAssistant}
@@ -1697,7 +1697,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                     >
                         <platform-icon name="sparkle" size="18"></platform-icon>
                     </button>
-                    <button slot="actions"
+                    <button slot="actions" icon-only
                         type="button"
                         class="mobile-header-icon-btn mobile-header-summary-btn"
                         @click=${() => { this._summaryOpen = true; }}

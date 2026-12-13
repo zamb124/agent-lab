@@ -54,7 +54,7 @@ alwaysApply: false
 - Размеры, радиусы и z-index — токены `--platform-bottom-nav-*`, `--platform-top-bar-*`, `--platform-bottom-sheet-*`; tap target ≥ `--platform-bottom-nav-tap-target`. Safe area — `viewport-fit=cover` (`PLATFORM_MOBILE_VIEWPORT_CONTENT`, `core/frontend/static/lib/utils/platform-viewport-meta.ts`) и токены `--platform-safe-*`; при видимой навигации `PlatformApp` один раз вычитает `--app-content-bottom-padding-mobile` из высоты рабочей области. Вложенные страницы занимают доступную высоту и не дублируют этот отступ.
 - При видимой навигации и отключённом перетаскивании кнопка ассистента занимает место в капсуле рядом с вкладками. Вкладки получают всю ширину, если ассистент недоступен. Конфигурацию вкладок, зависящую от контекста, возвращает `getBottomNavItems()`. Маршрут с обязательным параметром появляется вместе с этим параметром.
 - На ширине до 480px обычная модалка `GlassModal` раскрывается от нижнего края. Переход в полноэкранный режим сохраняет содержимое. Отдельный мобильный экземпляр формы запрещён.
-- `page-header` переносит действия по ширине своего контейнера. `platform-resizable-split` при ширине контейнера до 640px размещает боковую панель над основной и скрывает разделитель без изменения сохранённой ширины. Если панель доступна через sheet, сервис скрывает `::part(side)` и `::part(handle)` одновременно.
+- `platform-resizable-split` при ширине контейнера до 640px размещает боковую панель над основной и скрывает разделитель без изменения сохранённой ширины. Если панель доступна через sheet, сервис скрывает `::part(side)` и `::part(handle)` одновременно.
 - Проверка геометрии и переходов — `tests/ui/e2e/test_ui_audit_screenshots.py` и `tests/ui/e2e/test_mobile_navigation.py`.
 - Запрещены компоненты `*-mobile-app-header`, свой `<platform-bottom-nav>`, `<platform-top-bar>`, `<platform-bottom-sheet-stack>` в `apps/**` и `this.openSidebar()` вне sidebar-компонента.
 - Гамбургер в любой шапке и локальная навигация `position: fixed; bottom: 0` запрещены. `[без гейта]`
@@ -83,8 +83,10 @@ alwaysApply: false
 
 - Межкомпонентные команды слева и сверху идут через bus; `window.dispatchEvent`/`window.addEventListener` для `platform-sidebar-open`, `platform-sidebar-mobile-change`, `office-documents-list-reload` и `new CustomEvent('navigate')` запрещены.
 - Оболочка сайдбара — одна `<platform-service-sidebar>` (`core/frontend/static/lib/components/layout/platform-service-sidebar.ts`), иерархия пунктов — опционально `<platform-sidebar-nav-tree>`; состояние — `state.ui.sidebar`, его пишет `platform-sidebar`. Длинный список в default-слоте — flex-элемент со скроллом внутренней ленты; прозрачный sticky-хром поверх ленты запрещён. Колокольчик — `<platform-notification-manager slot="user-toolbar">` внутри `<platform-user>`.
-- Заголовок страницы — `<page-header>` (`core/frontend/static/lib/components/layout/page-header.ts`): слоты `leading`, `actions`, `toolbar-search`, `mobileToolbarMode` `title` | `search`; липкая полоса на мобиле — токены `--platform-mobile-sticky-header-*` и `core/frontend/static/lib/styles/shared/mobile-sticky-header.styles.ts`.
-- Breadcrumbs — `<platform-breadcrumbs>` (`core/frontend/static/lib/components/platform-breadcrumbs.ts`) на каждой неглавной странице каждого сервиса, кроме `sync`. `[без гейта]`
+- Шапка страницы во всех сервисах принадлежит Core UI Kit — `page-header` (`core/frontend/static/lib/components/layout/page-header.ts`). Сервис передаёт заголовок и исходные действия по приоритету. Отдельная мобильная шапка, локальный расчёт ширин и копии действий запрещены.
+- На телефоне сверху одна строка `platform-breadcrumbs` (`core/frontend/static/lib/components/platform-breadcrumbs.ts`) высотой 20 px без внешних полей, в том числе на корневых страницах и в Sync. Ниже в одном ряду заголовок и действия. Вторая цепочка рядом с шапкой запрещена.
+- В узком контейнере действия вместе с промежутками и кнопкой ⋮ занимают не более половины строки. `PageHeaderActions` (`core/frontend/static/lib/components/layout/page-header-actions.ts`) размещает остаток в `platform-popover`. Перенос на другую строку и горизонтальная прокрутка действий запрещены.
+- На телефоне текст заголовка 20 px, высота действий 32 px, кнопки-иконки и ⋮ квадратные. Боковые поля и промежутки секций по 8 px с учётом безопасной зоны. Размеры задаёт только `core/frontend/static/assets/css/tokens.css`. Повторный внешний отступ контента внутри острова запрещён.
 - Источник крошек — только slice `state.router`: `routes` (`{ key, path, parent? }` из `ROUTER_ROUTES_REGISTERED`, `createRouterEffect`), `routeKey` и `params` (`ROUTER_ROUTE_CHANGED`); цепочка — подъём по `parent`, подпись — `routes.<routeKey>`, динамический хвост — `current-label`; prop `.items` и локальная сборка крошек запрещены. `[без гейта]`
 - Вложенность внутри одного маршрута (дерево wiki, папки) — prop `.trail` из `{ label, routeKey, params }` между маршрутами и текущей подписью; неполный элемент — `throw`.
 - Клик по неактивной крошке — `ROUTER_NAVIGATE_REQUESTED` с path-params текущего маршрута, пересечёнными с `:param` целевого; `{}` — только без пересечения.
@@ -153,6 +155,8 @@ alwaysApply: false
 - Исключение: `core/frontend/static/lib/flow-ui/**` — standalone-рендерер Flow UI для внешнего embed-host, у `<platform-flow-ui>` `theme` — Lit property (исключение п.11 `scripts/gates/frontend/ui_canon.sh`) → `flow_ui.mdc`.
 
 ## Гейты
+
+- `scripts/gates/frontend/ui_canon_rules.py` (`page_header_layout`, `make lint-ts`) запрещает соседние крошки, локальные значения метрик и управление служебным слотом. `tests/frontend_core/browser/components/layout-page-header.spec.ts` проверяет меню, смену ширины и обработчики. `tests/ui/e2e/test_ui_audit_screenshots.py` проверяет геометрию на мобильных маршрутах.
 
 - `test_screen_selectors` в `tests/ui/e2e/test_ui_audit_screenshots.py` сверяет регистрации страниц, окон и нижних панелей с селекторами браузерных тестов. Наличие селектора — предварительная проверка. Для приёмки нужен видимый экран с содержимым и работающими действиями.
 

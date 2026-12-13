@@ -266,6 +266,7 @@
     --island-page-inset: clamp(var(--space-4), 2.5vw, var(--space-6));
     --page-section-gap: var(--island-page-inset);
     --page-card-gap: var(--space-3);
+    --page-header-action-size: var(--control-height-dense);
     --space-16: 4rem;
 
     /* Выключенная строка остаётся на месте, но читается слабее активной. */

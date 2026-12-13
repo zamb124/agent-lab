@@ -700,7 +700,7 @@ export class CRMNotePage extends CRMNamespacePage {
                     subtitle=""
                 >
                     ${showPanelActions ? html`
-                                <button slot="actions"
+                                <button slot="actions" icon-only
                                     type="button"
                                     class=${`note-mobile-header-btn ${this._mobileHeaderPanel === 'summary' ? 'active' : ''}`}
                                     title=${this.t('note_view.summary_title')}
@@ -709,7 +709,7 @@ export class CRMNotePage extends CRMNamespacePage {
                                 >
                                     <platform-icon name="ai" size="18" colored></platform-icon>
                                 </button>
-                                <button slot="actions"
+                                <button slot="actions" icon-only
                                     type="button"
                                     class=${`note-mobile-header-btn ${this._mobileHeaderPanel === 'neighbors' ? 'active' : ''}`}
                                     title=${this.t('entity_card.related_objects_section')}
@@ -718,7 +718,7 @@ export class CRMNotePage extends CRMNamespacePage {
                                 >
                                     <platform-icon name="folder" size="18"></platform-icon>
                                 </button>
-                                <button slot="actions"
+                                <button slot="actions" icon-only
                                     type="button"
                                     class=${`note-mobile-header-btn ${this._mobileHeaderPanel === 'graph' ? 'active' : ''}`}
                                     title=${this.t('note_view.graph_inline_title')}

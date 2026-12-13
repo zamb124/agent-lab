@@ -170,8 +170,6 @@ async def verify_native_reconciliation(
     app = await open_native_chat(frontend_ui.origin, page, flow_id, tmp_path, port)
     try:
         await send_native_message(app, BILLS + "\n\n" + BANK)
-        # The editor measures its surface on animation frames in the foreground WebView.
-        await app.focus_window()
         async with asyncio.timeout(75):
             while True:
                 file_id = await app.driver.execute(FIND + """

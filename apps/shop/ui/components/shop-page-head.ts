@@ -10,7 +10,7 @@
 import { html, css, nothing } from 'lit';
 import type { PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
+import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-icon.js';
 
@@ -55,21 +55,8 @@ export class ShopPageHead extends PlatformElement {
 
     static override styles = [
         PlatformElement.styles,
-        pageTitleStyles,
         css`
-            :host { display: block; margin-bottom: var(--space-6); }
-            .title-row {
-                display: flex;
-                align-items: center;
-                gap: var(--space-4);
-                flex-wrap: wrap;
-            }
-            h1.title {
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                min-width: 0;
-            }
+            :host { display: block; margin-bottom: var(--page-section-gap); }
             .section-label {
                 font-size: var(--text-sm);
                 font-weight: var(--font-medium);
@@ -91,25 +78,15 @@ export class ShopPageHead extends PlatformElement {
             }
             .storefront:hover { text-decoration: underline; }
             .meta {
+                flex-wrap: wrap;
                 display: flex;
                 align-items: center;
                 gap: var(--space-3);
                 min-width: 0;
             }
-            .actions {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                margin-left: auto;
-                flex-wrap: wrap;
-            }
-            .actions:empty { display: none; }
             .slug {
                 font-size: var(--text-xs);
                 color: var(--text-tertiary);
-            }
-            @media (max-width: 767px) {
-                .actions { margin-left: 0; width: 100%; }
             }
         `,
     ];
@@ -128,12 +105,13 @@ export class ShopPageHead extends PlatformElement {
             : [];
         const published = shop?.status === 'published';
         return html`
-            <platform-breadcrumbs
+            <page-header .title=${shop !== null ? shop.name : this.section}>
+                <platform-breadcrumbs slot="breadcrumbs"
                 .trail=${trail}
                 current-label=${this.section}
-            ></platform-breadcrumbs>
-            <div class="title-row">
-                <h1 class="title">${shop !== null ? shop.name : this.section}</h1>
+                ></platform-breadcrumbs>
+                <slot name="actions" slot="actions"></slot>
+            </page-header>
                 ${shop !== null
                     ? html`
                         <div class="meta">
@@ -154,8 +132,7 @@ export class ShopPageHead extends PlatformElement {
                                 : nothing}
                         </div>`
                     : nothing}
-                <div class="actions"><slot name="actions"></slot></div>
-            </div>
+
         `;
     }
 }

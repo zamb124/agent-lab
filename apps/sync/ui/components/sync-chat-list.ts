@@ -366,7 +366,7 @@ export class SyncChatList extends PlatformElement {
             : '';
         const scope = this._searchScope();
         const actions = html`
-                    <button slot="actions"
+                    <button slot="actions" icon-only
                         type="button"
                         class="header-action-btn"
                         @click=${this._onOpenNamespaceSettings}
@@ -375,7 +375,7 @@ export class SyncChatList extends PlatformElement {
                     >
                         <platform-icon name="settings" size="16"></platform-icon>
                     </button>
-                    <button slot="actions"
+                    <button slot="actions" icon-only
                         type="button"
                         class="header-action-btn"
                         @click=${this._onAdhocCall}

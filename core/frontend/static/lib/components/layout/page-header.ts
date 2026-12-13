@@ -110,8 +110,8 @@ export class PageHeader extends PlatformElement {
                 display: grid;
                 place-items: center;
                 flex: none;
-                width: var(--control-height-compact);
-                height: var(--control-height-compact);
+                width: var(--page-header-action-size);
+                height: var(--page-header-action-size);
                 padding: 0;
                 cursor: pointer;
                 color: var(--text-primary);
@@ -135,6 +135,29 @@ export class PageHeader extends PlatformElement {
                     align-items: center;
                 }
                 .header-left { gap: var(--space-1); }
+                .actions, .header-left {
+                    --control-height: var(--page-header-action-size);
+                    --control-height-compact: var(--page-header-action-size);
+                    --button-height: var(--page-header-action-size);
+                    --btn-padding: 0 var(--space-2);
+                    --btn-font-size: var(--text-sm);
+                    --platform-button-icon-radius: var(--radius-md);
+                }
+                /* В слоте приоритет внешнего CSS выше. Геометрию задаёт только шапка. */
+                .actions ::slotted(button), .actions ::slotted(platform-button) {
+                    box-sizing: border-box;
+                    height: var(--page-header-action-size) !important;
+                    min-height: var(--page-header-action-size) !important;
+                    padding-block: 0 !important;
+                    white-space: nowrap;
+                    --platform-button-icon-size: var(--page-header-action-size);
+                }
+                .actions > slot::slotted(platform-button) { max-width: none; }
+                .actions ::slotted([icon-only]) {
+                    width: var(--page-header-action-size) !important;
+                    min-width: var(--page-header-action-size) !important;
+                    padding: 0 !important;
+                }
                 .title {
                     overflow: hidden;
                     text-overflow: ellipsis;
@@ -253,7 +276,7 @@ export class PageHeader extends PlatformElement {
                         <button type="button" class="more" hidden aria-expanded="false"
                             aria-label=${this.t('menu.more_actions', {}, 'platform')}
                             @click=${this.toggleActions}>
-                            <platform-icon name="more-vertical" size="18"></platform-icon>
+                            <platform-icon name="more-vertical" size="16"></platform-icon>
                         </button>
                         <platform-popover trigger="manual" placement="bottom-end"
                             @popover-open=${() => this.setExpanded(true)}

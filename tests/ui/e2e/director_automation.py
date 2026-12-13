@@ -68,13 +68,14 @@ def _lara_client(di: FlowsDi) -> FlowsClient:
 async def prepare_review(
     di: FlowsDi, page: Page, url: str, flow_id: str, context_id: str, owner: UiTestUser,
 ) -> tuple[str, str]:
-    previous = set_context(_owner_context(owner))
+    context = _owner_context(owner)
+    previous = set_context(context)
     try:
         original, edited = await _report_edit(page, url)
         client = _lara_client(di)
         state = ExecutionState.create(
             task_id=f"edit-{flow_id}", context_id=context_id,
-            user_id=owner.user_id, session_id=f"lara:{context_id}",
+            user_id=context.user.user_id, session_id=f"lara:{context_id}",
         )
         for _index in range(2):
             result = await client.propose_node_patch(
@@ -167,7 +168,7 @@ async def _edit_report(
 
 async def _await_delivery(
     di: FlowsDi, company_id: str, flow_id: str, schedule_id: str, cron: str, automatic: bool,
-) -> str:
+) -> tuple[str, datetime]:
     scheduler = SchedulerClient(di.service_client)
     entry = await scheduler.get_schedule(schedule_id)
     assert entry.cron == cron and entry.timezone == _ZONE
@@ -199,7 +200,7 @@ async def _await_delivery(
         company_id=company_id, schedule_task_id=schedule_id, flow_id=flow_id, trigger_id="weekly", di=di,
     )
     assert repeat["status"] == "duplicate" and repeat["task_id"] == run_id
-    return run_id
+    return run_id, tick
 
 
 async def verify_scheduled_report(
@@ -207,15 +208,17 @@ async def verify_scheduled_report(
     *, automatic: bool = False,
 ) -> None:
     context = _owner_context(owner)
+    assert context.active_company
+    company_id = context.active_company.company_id
     previous = set_context(context)
     url = f"{flows_ui.origin}/flows/api/v1/flows/{flow_id}"
     table = None
     try:
         # A later edit also records its author. Check the installed copy first.
-        installer = await flow_owner_user(di.authz_service, company_id=owner.company_id, flow_id=flow_id)
-        assert installer.user_id == owner.user_id
+        installer = await flow_owner_user(di.authz_service, company_id=company_id, flow_id=flow_id)
+        assert installer.user_id == context.user.user_id
         if automatic:
-            await _edit_report(di, page, flow_id, url, owner.user_id)
+            await _edit_report(di, page, flow_id, url, context.user.user_id)
         else:
             context_id = f"review-{flow_id}"
             original, edited = await prepare_review(di, page, url, flow_id, context_id, owner)
@@ -251,7 +254,7 @@ async def verify_scheduled_report(
                     content_type="text/csv", expected_checksum=table.checksum,
                 )
                 assert revised.file_id == table.file_id
-            run_id = await _await_delivery(di, owner.company_id, flow_id, schedule_id, cron, automatic)
+            run_id, tick = await _await_delivery(di, company_id, flow_id, schedule_id, cron, automatic)
             await flows_open_chat_page(page, flows_ui, flow_id)
             await flows_chat_wait_ready(page)
             panel = page.locator("flow-ui-workspace")
@@ -260,7 +263,7 @@ async def verify_scheduled_report(
                 await toggle.click()
             session = panel.locator("button.session").first
             await expect(session).to_have_attribute(
-                "title", re.compile(r"^Отчёт директора · \d{4}-\d{2}-\d{2} \d{2}:\d{2}$"), timeout=20_000,
+                "title", f"Отчёт директора · {tick:%Y-%m-%d %H:%M}", timeout=20_000,
             )
             activity = await session.locator("time").get_attribute("datetime")
             assert activity and registered_after <= datetime.fromisoformat(activity) <= utcnow()

@@ -5,6 +5,7 @@
 # Использование:
 #   bash deploy/scripts/backup-postgres.sh                        # → $HOME/backups/platform/dump-<ts>.sql.gz
 #   bash deploy/scripts/backup-postgres.sh --out /tmp/dump.sql.gz # явный путь
+#   bash deploy/scripts/backup-postgres.sh --on-pvc              # перед миграцией, на томе рядом с PGDATA
 #   bash deploy/scripts/backup-postgres.sh --s3 s3://shvedzilla/backups/   # + загрузка в S3
 #
 # Безопасность:
@@ -22,9 +23,11 @@ K="$KUBECTL"
 
 OUT_PATH=""
 S3_PREFIX=""
+ON_PVC=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) OUT_PATH="$2"; shift 2 ;;
+    --on-pvc) ON_PVC=1; shift ;;
     --s3)  S3_PREFIX="$2"; shift 2 ;;
     -h|--help)
       sed -n '2,12p' "$0"
@@ -38,6 +41,38 @@ while [ $# -gt 0 ]; do
 done
 
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+if [ "$ON_PVC" = 1 ]; then
+  if [ -n "$OUT_PATH$S3_PREFIX" ]; then
+    log_error "--on-pvc несовместим с --out и --s3"
+    exit 1
+  fi
+  # Копия для отката миграции на том же PVC. Защита от потери тома требует внешней копии.
+  log_do "pg_dumpall на PVC postgres-0, проверка gzip и конца дампа"
+  $K exec -i -n "$PLATFORM_NS" postgres-0 -- bash -s -- "$TIMESTAMP" <<'BACKUP'
+set -euo pipefail
+umask 077
+volume=/var/lib/postgresql/data
+test "${PGDATA:-}" = "$volume/pgdata"
+mountpoint -q "$volume"
+mkdir -p "$volume/backups"
+cd "$volume/backups"
+exec 9>.lock
+flock -n 9
+file="dump-$1.sql.gz"
+test ! -e "$file"
+available=$(df -Pk . | awk 'NR==2 {print $4}')
+size=$(psql -XAt -U platform_user -d postgres -c 'SELECT sum(pg_database_size(datname))::bigint / 1024 FROM pg_database')
+(( available > size + 5242880 )) || { echo "Недостаточно места на PVC" >&2; exit 1; }
+tmp=$(mktemp .dump-XXXXXX)
+trap 'rm -f "$tmp"' EXIT
+pg_dumpall -U platform_user --clean --if-exists | gzip -1 > "$tmp"
+gzip -cd "$tmp" | tail -n 12 | grep -q 'PostgreSQL database cluster dump complete'
+mv "$tmp" "$file"
+du -h "$PWD/$file"
+sha256sum "$file"
+BACKUP
+  exit $?
+fi
 if [ -z "$OUT_PATH" ]; then
   # Дефолт — вне репозитория: дамп не должен попадать в git-дерево
   # даже случайно (repo_hygiene). Машина оператора — хозяин дампов.
@@ -57,12 +92,10 @@ fi
 log_do "kubectl exec postgres-0 -- pg_dumpall | gzip > $OUT_PATH"
 
 # Pipe через kubectl exec без TTY — критично, иначе бинарный gzip битый
-$K exec -n "$PLATFORM_NS" postgres-0 -- \
+if ! $K exec -n "$PLATFORM_NS" postgres-0 -- \
   bash -lc 'pg_dumpall -U platform_user --clean --if-exists' \
-  | gzip > "$OUT_PATH"
-
-if [ ! -s "$OUT_PATH" ]; then
-  log_error "Дамп пустой!"
+  | gzip > "$OUT_PATH" || [ ! -s "$OUT_PATH" ]; then
+  log_error "Не удалось получить полный дамп"
   rm -f "$OUT_PATH"
   exit 1
 fi

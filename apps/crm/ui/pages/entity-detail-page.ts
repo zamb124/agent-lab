@@ -162,18 +162,6 @@ export class CRMEntityDetailPage extends PlatformPage {
                 padding: 0 var(--space-4);
             }
 
-            .detail-header-actions {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                justify-content: flex-end;
-                gap: var(--space-2);
-            }
-            @media (max-width: 767px) {
-                .detail-header-actions {
-                    flex-wrap: nowrap;
-                }
-            }
             .page-subtitle-mobile {
                 flex-shrink: 0;
                 margin: 0 var(--space-4) var(--space-2);
@@ -955,12 +943,12 @@ export class CRMEntityDetailPage extends PlatformPage {
                         title=${entityLabel}
                         subtitle=${headerSubtitleForBar}
                     >
-                        <div slot="actions" class="detail-header-actions">
+                        ${this._renderDetailHeaderActions(entity, editingCard, isBusy)}
                             ${(() => {
                                 const stamp = this._scopeStamp(entity);
                                 return stamp !== null
                                     ? html`<span
-                                        class="scope-pill scope-pill-${stamp.scope}"
+                                        slot="actions" class="scope-pill scope-pill-${stamp.scope}"
                                         data-scope-stamp=${stamp.scope}
                                         title=${stamp.details.length > 0 ? stamp.details : this.t(`entity_detail_page.scope_${stamp.scope}`)}
                                     >
@@ -972,15 +960,13 @@ export class CRMEntityDetailPage extends PlatformPage {
                             ${entity.entity_type === 'task'
                                 && typeof entity.work_item_id === 'string'
                                 && entity.work_item_id.length > 0
-                                ? html`<platform-work-item-badge
+                                ? html`<platform-work-item-badge slot="actions"
                                     work-item-id=${entity.work_item_id}
                                     variant="chip"
                                     size="sm"
                                     interactive
                                 ></platform-work-item-badge>`
                                 : nothing}
-                            ${this._renderDetailHeaderActions(entity, editingCard, isBusy)}
-                        </div>
                     </page-header>
                 </div>
                 ${this._isMobile && !this.embedded
@@ -1100,7 +1086,7 @@ export class CRMEntityDetailPage extends PlatformPage {
         const selectedTypeId = this._detailTemplateSelectedTypeId(entity);
         const showInlinePencil = !this._templatePickerOpen || typesLoading;
         return html`
-            <div class="detail-template-inline">
+            <div slot="actions" class="detail-template-inline">
                 <span class="detail-template-label">${this.t('entity_card.object_template_label')}</span>
                 ${this._templatePickerOpen
                     ? html`
@@ -1164,7 +1150,7 @@ export class CRMEntityDetailPage extends PlatformPage {
         const compactToolbar = this.embedded || this._isMobile;
         if (compactToolbar && !editingCard) {
             return html`
-                    <button
+                    <button slot="actions" icon-only
                         type="button"
                         class="toolbar-icon-primary"
                         title=${this.t('entity_detail_page.action_edit')}
@@ -1173,7 +1159,7 @@ export class CRMEntityDetailPage extends PlatformPage {
                     >
                         <platform-icon name="edit" size="18"></platform-icon>
                     </button>
-                    <button
+                    <button slot="actions" icon-only
                         type="button"
                         class="toolbar-icon-muted"
                         title=${this.t('entity_detail_page.action_share')}
@@ -1182,7 +1168,7 @@ export class CRMEntityDetailPage extends PlatformPage {
                     >
                         <platform-icon name="share" size="18"></platform-icon>
                     </button>
-                    <button
+                    <button slot="actions" icon-only
                         type="button"
                         class="toolbar-icon-muted"
                         title=${this.t('entity_detail_page.action_access_request')}
@@ -1191,7 +1177,7 @@ export class CRMEntityDetailPage extends PlatformPage {
                     >
                         <platform-icon name="lock" size="18"></platform-icon>
                     </button>
-                    <button
+                    <button slot="actions" icon-only
                         type="button"
                         class="toolbar-icon-danger"
                         title=${this.t('entity_detail_page.action_delete')}
@@ -1206,7 +1192,7 @@ export class CRMEntityDetailPage extends PlatformPage {
         if (compactToolbar && editingCard) {
             return html`
                     ${this._isMobile ? nothing : this._renderEditTemplateBox(entity, isBusy)}
-                    <button
+                    <button slot="actions" icon-only
                         type="button"
                         class="toolbar-icon-muted"
                         title=${this.t('entity_modal.action_cancel')}
@@ -1215,7 +1201,7 @@ export class CRMEntityDetailPage extends PlatformPage {
                     >
                         <platform-icon name="close" size="18"></platform-icon>
                     </button>
-                    <button
+                    <button slot="actions" icon-only
                         type="button"
                         class="toolbar-icon-primary"
                         title=${this._editToolbarSubmitting
@@ -1231,7 +1217,7 @@ export class CRMEntityDetailPage extends PlatformPage {
                             ? html`<platform-spinner size="xs"></platform-spinner>`
                             : html`<platform-icon name="check" size="18"></platform-icon>`}
                     </button>
-                    <button
+                    <button slot="actions" icon-only
                         type="button"
                         class="toolbar-icon-danger"
                         title=${this.t('entity_card.delete_object_tooltip')}
@@ -1247,12 +1233,12 @@ export class CRMEntityDetailPage extends PlatformPage {
                     ${editingCard
                         ? this._renderEditTemplateBox(entity, isBusy)
                         : html`
-                            <button type="button" class="toolbar-pill toolbar-pill-primary" @click=${() => this._onEdit()}>
+                            <button slot="actions" type="button" class="toolbar-pill toolbar-pill-primary" @click=${() => this._onEdit()}>
                                 <platform-icon name="edit" size="14"></platform-icon>
                                 ${this.t('entity_detail_page.action_edit')}
                             </button>
                         `}
-                    <button
+                    <button slot="actions" icon-only
                         type="button"
                         class="toolbar-icon-muted"
                         title=${this.t('entity_detail_page.action_share')}
@@ -1261,7 +1247,7 @@ export class CRMEntityDetailPage extends PlatformPage {
                     >
                         <platform-icon name="share" size="18"></platform-icon>
                     </button>
-                    <button
+                    <button slot="actions" icon-only
                         type="button"
                         class="toolbar-icon-muted"
                         title=${this.t('entity_detail_page.action_access_request')}
@@ -1272,10 +1258,10 @@ export class CRMEntityDetailPage extends PlatformPage {
                     </button>
                     ${editingCard
                         ? html`
-                            <button type="button" class="toolbar-pill toolbar-pill-ghost" @click=${() => this._onToolbarCancelEdit()}>
+                            <button slot="actions" type="button" class="toolbar-pill toolbar-pill-ghost" @click=${() => this._onToolbarCancelEdit()}>
                                 ${this.t('entity_modal.action_cancel')}
                             </button>
-                            <button
+                            <button slot="actions"
                                 type="button"
                                 class="toolbar-pill toolbar-pill-primary"
                                 ?disabled=${this._editToolbarSaveDisabled}
@@ -1285,7 +1271,7 @@ export class CRMEntityDetailPage extends PlatformPage {
                                     ? this.t('entity_modal.action_saving')
                                     : this.t('entity_modal.action_save')}
                             </button>
-                            <button
+                            <button slot="actions" icon-only
                                 type="button"
                                 class="toolbar-icon-danger"
                                 title=${this.t('entity_card.delete_object_tooltip')}
@@ -1297,7 +1283,7 @@ export class CRMEntityDetailPage extends PlatformPage {
                             </button>
                         `
                         : html`
-                            <button
+                            <button slot="actions"
                                 type="button"
                                 class="toolbar-pill toolbar-pill-danger"
                                 @click=${() => this._onDelete()}

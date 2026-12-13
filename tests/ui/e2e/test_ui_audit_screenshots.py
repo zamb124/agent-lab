@@ -194,7 +194,8 @@ async def test_ui_audit_mobile(ui_mobile_page: Page, route: tuple[str, str, str]
             assert await controls.evaluate_all(
                 """buttons => buttons.length > 0 && buttons.every(button => {
                     const rect = button.getBoundingClientRect();
-                    return rect.left >= 0 && rect.right <= innerWidth && rect.height >= 40;
+                    const height = button.slot === 'actions' ? 32 : 40;
+                    return rect.left >= 0 && rect.right <= innerWidth && rect.height >= height;
                 })"""
             ), (url, width)
     if url.endswith("/search") and svc == "frontend":
@@ -205,6 +206,34 @@ async def test_ui_audit_mobile(ui_mobile_page: Page, route: tuple[str, str, str]
     await check_mobile_navigation(page)
 
 
+async def check_page_headers(page: Page) -> None:
+    """Проверяем фактическую геометрию в Shadow DOM на всех маршрутах галереи."""
+    headers = page.locator("page-header:visible")
+    issues = await headers.evaluate_all("""headers => headers.flatMap(host => {
+        const root = host.shadowRoot;
+        const row = root.querySelector('.header').getBoundingClientRect();
+        const group = root.querySelector('.actions').getBoundingClientRect();
+        const left = root.querySelector('.header-left').getBoundingClientRect();
+        const errors = [];
+        if (group.width > row.width / 2 + 0.5) errors.push(['budget', group.width, row.width]);
+        if (group.width && (left.right > group.left + 0.5 || group.right > row.right + 0.5 ||
+            Math.abs(left.y + left.height/2 - group.y - group.height/2) > 1)) errors.push('alignment');
+        const controls = [...root.querySelector('slot[name=actions]').assignedElements({flatten:true}),
+            root.querySelector('.more')];
+        for (const el of controls) {
+            const button = el.matches('platform-button') ? el.shadowRoot.querySelector('button') : el;
+            if (!button || !button.matches('button')) continue;
+            const box = button.getBoundingClientRect();
+            if (!box.width) continue;
+            if (Math.abs(box.height - 32) > 0.5 || box.right > row.right + 1 ||
+                (el.hasAttribute('icon-only') && Math.abs(box.width - 32) > 0.5))
+                errors.push([el.outerHTML.slice(0, 70), box.width, box.height]);
+        }
+        return errors;
+    })""")
+    assert not issues, (page.url, page.viewport_size, issues)
+
+
 async def check_mobile_navigation(page: Page) -> None:
     nav = page.locator("platform-bottom-nav")
     await expect(nav).to_be_visible()
@@ -212,6 +241,7 @@ async def check_mobile_navigation(page: Page) -> None:
         await page.set_viewport_size({"width": width, "height": height})
         await page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
         assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), page.url
+        await check_page_headers(page)
         panels = page.locator(
             "frontend-company-voice-providers-page .grid:visible, "
             "platform-company-variables-panel .layout:visible, "

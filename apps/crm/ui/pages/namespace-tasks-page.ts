@@ -1,3 +1,4 @@
+import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 /**
  * CRMNamespaceTasksPage — журнал системных TaskIQ-задач выбранного пространства.
  *
@@ -143,6 +144,7 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
 
     static override styles: CSSResultGroup = [
         CRMNamespacePage.styles,
+        responsiveTableStyles,
         css`
             :host {
                 display: flex;
@@ -165,6 +167,7 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
 
 
             .panel {
+                min-width: 0;
                 background: var(--glass-solid-subtle);
                 border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-xl);
@@ -182,7 +185,7 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
                     overflow-x: auto;
                     overscroll-behavior-inline: contain;
                 }
-                .filter-pill { flex: none; }
+                .filter-pill { flex: none; min-height: var(--page-header-action-size); }
             }
 
             .filters {
@@ -231,46 +234,6 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
             .reload-btn:disabled {
                 opacity: 0.5;
                 cursor: not-allowed;
-            }
-
-            .table-shell {
-                width: 100%;
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                background: var(--glass-solid-medium);
-                overflow: hidden;
-            }
-
-            table {
-                width: 100%;
-                border-collapse: collapse;
-                font-size: var(--text-sm);
-            }
-
-            thead th {
-                text-align: left;
-                padding: var(--space-3);
-                color: var(--text-secondary);
-                font-weight: var(--font-semibold);
-                font-size: var(--text-xs);
-                text-transform: uppercase;
-                letter-spacing: 0.04em;
-                border-bottom: 1px solid var(--glass-border-subtle);
-                background: var(--glass-solid-subtle);
-            }
-
-            tbody td {
-                padding: var(--space-3);
-                border-bottom: 1px solid var(--glass-border-subtle);
-                vertical-align: top;
-            }
-
-            tbody tr:last-child td {
-                border-bottom: none;
-            }
-
-            tbody tr:hover td {
-                background: var(--glass-solid-subtle);
             }
 
             .mono {
@@ -529,27 +492,27 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
                 title=${this.t('namespace_tasks_page.title')}
                 subtitle=${this.t('namespace_tasks_page.subtitle')}
             >
-            ${namespace !== null ? html`
+                ${namespace !== null ? html`
+                    <button slot="actions"
+                        type="button"
+                        class="reload-btn"
+                        @click=${() => this.openModal('crm.knowledge_import')}
+                    >
+                        <platform-icon name="cloud" size="14"></platform-icon>
+                        ${this.t('namespace_tasks_page.action_import')}
+                    </button>
+                ` : ''}
                 <button slot="actions"
                     type="button"
                     class="reload-btn"
-                    @click=${() => this.openModal('crm.knowledge_import')}
+                    ?disabled=${loading}
+                    @click=${() => this._loadTasks()}
                 >
-                    <platform-icon name="cloud" size="14"></platform-icon>
-                    ${this.t('namespace_tasks_page.action_import')}
+                    <platform-icon name="refresh" size="14"></platform-icon>
+                    ${loading
+                        ? html`<platform-spinner size="xs"></platform-spinner>`
+                        : this.t('namespace_tasks_page.refresh')}
                 </button>
-            ` : ''}
-            <button slot="actions"
-                type="button"
-                class="reload-btn"
-                ?disabled=${loading}
-                @click=${() => this._loadTasks()}
-            >
-                <platform-icon name="refresh" size="14"></platform-icon>
-                ${loading
-                    ? html`<platform-spinner size="xs"></platform-spinner>`
-                    : this.t('namespace_tasks_page.refresh')}
-            </button>
             </page-header>
             <div class="scroll">
                 ${this._renderTasksPanel(tasks, loading, namespace)}
@@ -561,15 +524,15 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
         return html`
             <div class="panel">
                 <div class="filters">
-                        ${TASK_TYPE_FILTERS.map((flt) => html`
-                            <button
-                                type="button"
-                                class="filter-pill ${this._typeFilter === flt.id ? 'active' : ''}"
-                                @click=${() => this._setTypeFilter(flt.id)}
-                            >
-                                ${this.t(flt.labelKey)}
-                            </button>
-                        `)}
+                    ${TASK_TYPE_FILTERS.map((flt) => html`
+                        <button
+                            type="button"
+                            class="filter-pill ${this._typeFilter === flt.id ? 'active' : ''}"
+                            @click=${() => this._setTypeFilter(flt.id)}
+                        >
+                            ${this.t(flt.labelKey)}
+                        </button>
+                    `)}
                 </div>
                 <div class="mono" style="color: var(--text-tertiary); font-size: var(--text-xs);">
                     ${namespace == null
@@ -585,8 +548,8 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
 
     _renderTable(tasks: readonly Record<string, unknown>[]): TemplateResult {
         return html`
-            <div class="table-shell">
-                <table>
+            <div class="records-table-scroll">
+                <table class="records-table">
                     <thead>
                         <tr>
                             <th>${this.t('namespace_tasks_page.col_created')}</th>
@@ -615,12 +578,12 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
         const opBusy = this._isAnyOpBusy();
         return html`
             <tr>
-                <td class="mono">${formatDateTime(task.created_at)}</td>
-                <td>
+                <td class="mono" data-label=${this.t('namespace_tasks_page.col_created')}>${formatDateTime(task.created_at)}</td>
+                <td data-label=${this.t('namespace_tasks_page.col_type')}>
                     <div>${this._typeLabel(task)}</div>
                     <div class="mono" style="color: var(--text-tertiary);">${task.task_id}</div>
                 </td>
-                <td>
+                <td data-label=${this.t('namespace_tasks_page.col_status')}>
                     <span class="status ${variant}">
                         ${this._statusLabel(task.status)}
                     </span>
@@ -631,7 +594,7 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
                         ? html`<div class="err">${task.error_message}</div>`
                         : ''}
                 </td>
-                <td>
+                <td data-label=${this.t('namespace_tasks_page.col_progress')}>
                     <div class="progress-bar">
                         <div style="width: ${Math.max(0, Math.min(100, pct))}%"></div>
                     </div>
@@ -639,7 +602,7 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
                         ${pct}% · ${task.stage || this.t('namespace_tasks_page.no_stage')}
                     </div>
                 </td>
-                <td>
+                <td class="record-controls">
                     <div class="actions">
                         ${showCancel ? html`
                             <button

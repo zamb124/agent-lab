@@ -5,6 +5,7 @@ import type { SelectController } from '@platform/lib/events/select-controller.js
 import { css, html, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/platform-breadcrumbs.js';
+import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 import { leaveChatWorkspace } from '@platform/lib/components/flow-ui-workspace.js';
@@ -44,27 +45,10 @@ export class ChatPage extends PlatformPage {
     static override styles: CSSResultGroup = [PlatformPage.styles, css`
         :host { flex: 1; min-width: 0; min-height: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
         .chat-topbar {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: var(--space-3);
-            min-height: 48px;
-            padding: var(--space-2) var(--island-page-inset);
+            padding: var(--space-1) var(--island-page-inset) 0;
+            margin-bottom: var(--space-1);
         }
-        .chat-topbar platform-breadcrumbs { min-width: 0; }
-        .actions { display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }
         platform-flow-ui { flex: 1 1 0; min-height: 0; }
-        @media (max-width: 767px) {
-            .chat-topbar { padding: var(--space-1) var(--island-page-inset); min-height: 40px; }
-            .chat-topbar .actions {
-                flex-shrink: 1;
-                min-width: 0;
-                gap: var(--space-1);
-                overflow-x: auto;
-                scrollbar-width: none;
-            }
-            .chat-topbar .actions::-webkit-scrollbar { display: none; }
-        }
     `];
     private _flows: ControllerFor<'flows/flows'>;
     private _companyId: SelectController<string>;
@@ -277,14 +261,13 @@ export class ChatPage extends PlatformPage {
             <flow-ui-workspace user-id=${this._userId.value}
                 .createSessionLabel=${action} .createSessionHint=${hint}
                 @flow-ui-session-select=${(event: CustomEvent<ChatSession>) => this._navigateToSession(event.detail.session_id, event.detail.flow_id, event.detail.branch_id)}>
-                <div class="chat-topbar" slot="toolbar">
-                    <platform-breadcrumbs
+                <page-header class="chat-topbar" slot="toolbar" .title=${this._flowDisplayName()}>
+                    <platform-breadcrumbs slot="breadcrumbs"
                         compact
                         current-label=${this._breadcrumbCurrentLabel()}
                         .trail=${this._breadcrumbTrail()}
                     ></platform-breadcrumbs>
-                    <div class="actions">
-                        <platform-button
+                        <platform-button slot="actions"
                             variant="ghost"
                             density="compact"
                             icon-only
@@ -295,13 +278,12 @@ export class ChatPage extends PlatformPage {
                         >
                             <platform-icon name="trace-timeline" size="15"></platform-icon>
                         </platform-button>
-                        <platform-button variant="secondary" density="compact" ?icon-only=${this._compactToolbar}
+                        <platform-button slot="actions" variant="secondary" density="compact" ?icon-only=${this._compactToolbar}
                             aria-label=${this.t('chat_page.interface_editor')} title=${this.t('chat_page.interface_editor')}
                             @click=${(event: Event) => leaveChatWorkspace(event, () => this._editor())}>
                             <platform-icon name="edit" size="15"></platform-icon>${this._compactToolbar ? nothing : ` ${this.t('chat_page.interface_editor')}`}
                         </platform-button>
-                    </div>
-                </div>
+                </page-header>
                 <platform-flow-ui
                     flow-id=${this.flowId}
                     branch-id=${this._branch()}

@@ -23,7 +23,7 @@ from playwright.async_api import FrameLocator, Page, expect
 from apps.flows.di import FlowsDi
 from core.types import parse_json_object
 from tests.ui.desktop.native_chat import FIND, open_native_chat, send_native_message
-from tests.ui.e2e.director_automation import verify_scheduled_report
+from tests.ui.e2e.director_automation import prepare_review, report_code, verify_scheduled_report
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_delete_flow,
     flows_chat_send_message,
@@ -797,7 +797,10 @@ async def verify_native_delivery(
     await expect(report).to_have_count(1)
     run_id = await report.get_attribute("data-task-id")
     assert run_id
-    title = await page.locator('button.session[aria-current="page"]').get_attribute("title")
+    active = page.locator('button.session[aria-current="page"]')
+    title = await active.get_attribute("title")
+    activity = await active.locator("time").get_attribute("datetime")
+    assert activity
     assert title
     links = report.locator("a.fu-file")
     ids: list[str] = []
@@ -821,11 +824,11 @@ async def verify_native_delivery(
                 const chat = find(document, 'platform-flow-ui');
                 if (chat?.getAttribute('context-id') !== arguments[0]) return false;
                 const active = find(document, 'button.session[aria-current="page"]');
-                if (active?.title !== arguments[2]) return false;
+                if (active?.title !== arguments[2] || active.querySelector('time')?.dateTime !== arguments[3]) return false;
                 const task = find(chat.shadowRoot, 'article.task[data-task-id]');
                 if (task?.dataset.taskId !== arguments[0]) return false;
                 return arguments[1].every(id => find(task, 'a.fu-file[data-file-id="' + id + '"]'));
-            """, [run_id, ids, title]):
+            """, [run_id, ids, title, activity]):
                 await asyncio.sleep(0.25)
         _ = (tmp_path / "delivery-desktop.png").write_bytes(await app.driver.screenshot())
     except TimeoutError:
@@ -845,3 +848,61 @@ async def test_director_delivery_on_clock(
     _ = scheduler_service
     await verify_scheduled_report(di, ui_page_system, flows_ui, director_flow, ui_user_system, SALES, automatic=True)
     await verify_native_delivery(frontend_ui, ui_page_system, director_flow, tmp_path, unused_tcp_port)
+
+
+@pytest.mark.usefixtures("native_window_slot")
+async def test_native_lara_review(
+    di: FlowsDi, ui_page_system: Page, flows_ui: AppUI, director_flow: str,
+    ui_user_system: UiTestUser, frontend_ui: AppUI, tmp_path: Path, unused_tcp_port: int,
+) -> None:
+    """Продолжить диалог Web, проверить отказ и применение правки из нативного окна."""
+    page = ui_page_system
+    await flows_open_chat_page(page, flows_ui, director_flow)
+    await flows_chat_wait_ready(page)
+    await flows_chat_send_message(page, SALES)
+    await expect(page.locator("a.fu-file")).to_have_count(3, timeout=60_000)
+    context_id = await page.locator("flows-chat-page platform-flow-ui").get_attribute("context-id")
+    assert context_id
+    url = f"{flows_ui.origin}/flows/api/v1/flows/{director_flow}"
+    original, edited = await prepare_review(di, page, url, director_flow, context_id, ui_user_system)
+    app = await open_native_chat(frontend_ui.origin, page, director_flow, tmp_path, unused_tcp_port)
+    try:
+        async with asyncio.timeout(50):
+            while not await app.driver.execute(FIND + """
+                const resume = find(document, 'button[data-action="resume-session"]');
+                if (!resume) return false;
+                resume.click();
+                return true;
+            """):
+                await asyncio.sleep(0.25)
+            for index, (choice, expected) in enumerate((("reject", original), ("apply", edited))):
+                while not await app.driver.execute(FIND + """
+                    const chat = find(document, 'platform-flow-ui');
+                    if (chat?.getAttribute('context-id') !== arguments[0]) return false;
+                    const button = find(chat.shadowRoot, 'button[data-action="' + arguments[1] + '_pending_action"]:enabled');
+                    if (!button) return false;
+                    button.scrollIntoView({block: 'center'});
+                    return true;
+                """, [context_id, choice]):
+                    await asyncio.sleep(0.25)
+                _ = (tmp_path / f"lara-{choice}.png").write_bytes(await app.driver.screenshot())
+                _ = await app.driver.execute(FIND + """
+                    const chat = find(document, 'platform-flow-ui');
+                    find(chat.shadowRoot, 'button[data-action="' + arguments[0] + '_pending_action"]:enabled').click();
+                """, [choice])
+                while not await app.driver.execute(FIND + """
+                    const chat = find(document, 'platform-flow-ui');
+                    const first = find(chat.shadowRoot, '[data-card="action_preview"]');
+                    if (!first) return false;
+                    const cards = first.getRootNode().querySelectorAll('[data-card="action_preview"]');
+                    const receipt = cards[arguments[0]]?.querySelector('[role="status"]');
+                    return receipt?.dataset.tone === arguments[1];
+                """, [index, "info" if choice == "reject" else "success"]):
+                    await asyncio.sleep(0.25)
+                assert await report_code(page, url) == expected
+            _ = (tmp_path / "lara-receipts.png").write_bytes(await app.driver.screenshot())
+    except TimeoutError:
+        _ = (tmp_path / "lara-timeout.png").write_bytes(await app.driver.screenshot())
+        raise
+    finally:
+        await app.close()

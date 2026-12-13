@@ -207,22 +207,23 @@ check_step_with_output \
 log_section "12) Loki / Tempo"
 check_step \
   "Loki ready" \
-  "[ \"$($K get pod loki-0 -n $PLATFORM_NS -o jsonpath='{.status.containerStatuses[0].ready}' 2>/dev/null)\" = 'true' ]"
+  "[ \"$($K get pod loki-0 -n "$PLATFORM_NS" -o jsonpath='{.status.containerStatuses[0].ready}' 2>/dev/null)\" = 'true' ]"
 check_step \
   "Tempo ready" \
-  "[ \"$($K get pod tempo-0 -n $PLATFORM_NS -o jsonpath='{.status.containerStatuses[0].ready}' 2>/dev/null)\" = 'true' ]"
+  "[ \"$($K get pod tempo-0 -n "$PLATFORM_NS" -o jsonpath='{.status.containerStatuses[0].ready}' 2>/dev/null)\" = 'true' ]"
 
 # 12b. TLS Certificate SAN покрывает все brand apex (in-cluster, без curl)
 log_section "12b) platform-tls Certificate dnsNames"
 CURRENT_CERT_DNS=$($K get certificate platform-tls -n "$PLATFORM_NS" \
   -o jsonpath='{.spec.dnsNames[*]}' 2>/dev/null || true)
 for apex in $PLATFORM_APEX_HOSTS; do
-  check_step \
-    "Certificate platform-tls dnsNames содержит ${apex}" \
-    "case ' ${CURRENT_CERT_DNS} ' in *' ${apex} '*) exit 0;; *) exit 1;; esac"
-  check_step \
-    "Certificate platform-tls dnsNames содержит *.${apex}" \
-    "case ' ${CURRENT_CERT_DNS} ' in *' *.${apex} '*) exit 0;; *) exit 1;; esac"
+  for dns_name in "$apex" "*.$apex"; do
+    if [[ " $CURRENT_CERT_DNS " == *" $dns_name "* ]]; then
+      log_ok "Certificate platform-tls dnsNames содержит $dns_name"
+    else
+      log_error "Certificate platform-tls dnsNames не содержит $dns_name"
+    fi
+  done
 done
 
 # 12c. Brand apex DNS указывает на кластер (CHECK_PUBLIC=1)

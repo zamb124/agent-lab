@@ -55,7 +55,7 @@ class UiCanonRule:
 
 
 FIELD_RULE_IDS = frozenset({"raw_controls", "control_tokens", "field_contract"})
-STRICT_UI_RULE_IDS = FIELD_RULE_IDS | {"css_colors", "css_duplicates", "accent_contrast"}
+STRICT_UI_RULE_IDS = FIELD_RULE_IDS | {"css_colors", "css_duplicates", "accent_contrast", "page_header_layout"}
 
 # Skip Lit event arrows and generic event arguments while scanning a start tag.
 _FIELD_ATTRS = r"(?:[^<>]|(?<==)>|<[\w\s{},:|.\[\]]+>)*?"
@@ -67,6 +67,18 @@ _UNPAIRED_TEXT = r"(?<![-\w])color\s*:\s*(?:white|#fff(?:fff)?|var\(--(?:text-pr
 
 
 RULES: tuple[UiCanonRule, ...] = (
+    UiCanonRule(
+        "page_header_layout",
+        r"""<platform-breadcrumbs\b[^>]*></platform-breadcrumbs>\s*(?:</div>\s*)?(?:<div[^>]*>\s*)?<page-header\b"""
+        r"""|<page-header\b[^>]*\bactions-overflow\s*="""
+        r"""|(?:--page-header-action-size|--island-page-inset|--page-section-gap|--page-card-gap)\s*:"""
+        r"""|\bslot=["']overflow["']""",
+        ("apps",),
+        "hard",
+        "Шапкой, крошками, переносом действий в меню и отступами страницы управляет Core UI Kit",
+        multiline=True,
+        strip_comments=True,
+    ),
     UiCanonRule(
         "accent_contrast",
         rf"(?i){_ACCENT_BG}[^{{}}\x60]*?{_UNPAIRED_TEXT}|{_UNPAIRED_TEXT}[^{{}}\x60]*?{_ACCENT_BG}",

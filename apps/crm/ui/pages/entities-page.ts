@@ -1840,7 +1840,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                         @change=${this._onSearchInput}
                     ></platform-modal-search-field>
                     </div>
-                    <button slot="actions"
+                    <button slot="actions" icon-only
                         type="button"
                         class="mobile-header-icon-btn"
                         @click=${this._onCreateEntity}
@@ -1848,7 +1848,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                     >
                         <platform-icon name="plus" size="18"></platform-icon>
                     </button>
-                    <button slot="actions"
+                    <button slot="actions" icon-only
                         type="button"
                         class="mobile-header-icon-btn ${this._mobileHeaderSearch ? 'active' : ''}"
                         @click=${this._toggleMobileHeaderSearch}
@@ -1856,7 +1856,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                     >
                         <platform-icon name="search" size="18"></platform-icon>
                     </button>
-                    <button slot="actions"
+                    <button slot="actions" icon-only
                         type="button"
                         class="mobile-header-icon-btn ${this._showFiltersPanel || this._hasExpandedFilters() ? 'active' : ''}"
                         title=${this.t('entity_filters.panel_title')}
@@ -1864,7 +1864,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                     >
                         <platform-icon name="adjustment" size="18"></platform-icon>
                     </button>
-                    <button slot="actions"
+                    <button slot="actions" icon-only
                         type="button"
                         class="mobile-header-icon-btn ${this._viewMode === 'table' ? 'active' : ''}"
                         title=${this.t('entities_page.view_table')}
@@ -1873,7 +1873,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                     >
                         <platform-icon name="${this._viewMode === 'table' ? 'apps' : 'list'}" size="18"></platform-icon>
                     </button>
-                    <button slot="actions"
+                    <button slot="actions" icon-only
                         type="button"
                         class="mobile-header-icon-btn"
                         @click=${openCrmLaraAssistant}
