@@ -51,7 +51,7 @@ import {
 import { CoreEvents } from '@platform/lib/events/contract.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
+import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-empty-state.js';
 import './graph-canvas.js';
 import './mindmap-canvas.js';
@@ -246,9 +246,9 @@ export class CRMGraphWorkspace extends PlatformElement {
                 overflow: hidden;
             }
 
-            .breadcrumbs-wrap {
+            .header-wrap {
                 flex-shrink: 0;
-                padding: var(--space-2) var(--space-3) 0;
+                padding: var(--island-page-inset) var(--island-page-inset) 0;
             }
 
             .canvas-stage {
@@ -1950,8 +1950,8 @@ export class CRMGraphWorkspace extends PlatformElement {
             && rid.length > 0;
 
         return html`
-            <div class="breadcrumbs-wrap">
-                <platform-breadcrumbs></platform-breadcrumbs>
+            <div class="header-wrap">
+                <page-header title=${this.t('routes.graph')}></page-header>
             </div>
             <div class="canvas-stage" @click=${this._onCanvasClick}>
                 ${this._canvasView === '3d'

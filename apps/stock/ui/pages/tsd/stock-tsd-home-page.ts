@@ -7,7 +7,8 @@
  */
 
 import { scannerRow } from '../../styles/stock-shared.styles.js';
-import { processIcon, manualScanStyles } from '../../styles/scanner.styles.js';
+import '@platform/lib/components/layout/page-header.js';
+import { manualScanStyles } from '../../styles/scanner.styles.js';
 import { html, css } from 'lit';
 import type { TemplateResult } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -112,8 +113,8 @@ export class StockTsdHomePage extends PlatformPage {
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-4);
-                padding: var(--space-3);
-                padding-top: max(var(--space-3), var(--platform-safe-top));
+                padding: var(--island-page-inset);
+                padding-top: max(var(--island-page-inset), var(--platform-safe-top));
                 padding-bottom: var(--space-3);
                 min-height: 100%;
                 box-sizing: border-box;
@@ -124,13 +125,7 @@ export class StockTsdHomePage extends PlatformPage {
                 margin-inline: auto;
                 width: 100%;
             }
-            .head {
-                display: flex;
-                align-items: center;
-                gap: var(--space-3);
-            }
-            .head-icon { ${processIcon} }
-            .head .head-btn {
+            .head-btn {
                 display: none;
                 margin-left: auto;
                 align-items: center;
@@ -147,19 +142,7 @@ export class StockTsdHomePage extends PlatformPage {
             /* Bottom-nav с профилем живёт до 767px — на десктопе его
                нет, иначе выход из сессии был бы недостижим. */
             @media (min-width: 768px) {
-                .head .head-btn { display: flex; }
-            }
-            h1 {
-                margin: 0;
-                font-size: var(--text-2xl);
-                font-weight: var(--font-bold);
-                color: var(--text-primary);
-                line-height: var(--leading-tight);
-            }
-            .sub {
-                margin: 0;
-                font-size: var(--text-sm);
-                color: var(--text-secondary);
+                .head-btn { display: flex; }
             }
             .warehouse-list {
                 display: flex;
@@ -1182,19 +1165,6 @@ export class StockTsdHomePage extends PlatformPage {
         }
         const selectedId = this._contextSel.value.warehouse_id;
         return html`
-            <div class="head">
-                <div class="head-icon"><platform-icon name="building" size="26"></platform-icon></div>
-                <div>
-                    <h1>${this.t('home.pick_warehouse')}</h1>
-                    <p class="sub">${this.t('home.pick_warehouse_hint')}</p>
-                </div>
-                <button
-                    class="head-btn"
-                    title=${this.t('bottom_nav.profile')}
-                    aria-label=${this.t('bottom_nav.profile')}
-                    @click=${() => this.openBottomSheet('platform.service_switcher', null)}
-                ><platform-icon name="user" size="22"></platform-icon></button>
-            </div>
             <div class="warehouse-list" role="listbox">
                 ${warehouses.map((warehouse) => {
                     const selected = warehouse.warehouse_id === selectedId;
@@ -1541,24 +1511,11 @@ export class StockTsdHomePage extends PlatformPage {
         }
     }
 
-    private _renderReady(warehouseName: string, context: StockTsdContextState): TemplateResult {
+    private _renderReady(context: StockTsdContextState): TemplateResult {
         const session = this._sessionSel.value;
         const running = session.context !== null;
         return html`
             ${running ? '' : html`
-                <div class="head">
-                    <div class="head-icon"><platform-icon name="building" size="26"></platform-icon></div>
-                    <div>
-                        <h1>${warehouseName}</h1>
-                        <p class="sub">${this.t('home.warehouse_active')}</p>
-                    </div>
-                    <button
-                        class="head-btn"
-                        title=${this.t('bottom_nav.profile')}
-                        aria-label=${this.t('bottom_nav.profile')}
-                        @click=${() => this.openBottomSheet('platform.service_switcher', null)}
-                    ><platform-icon name="user" size="22"></platform-icon></button>
-                </div>
                 ${this._renderContextChips(context)}
             `}
             ${this._renderOutbox()}
@@ -1601,11 +1558,23 @@ export class StockTsdHomePage extends PlatformPage {
 
     override render(): TemplateResult {
         const context = this._contextSel.value;
+        const picking = context.warehouse_id === '';
         return html`
             <div class="wrap">
-                ${context.warehouse_id === ''
-                    ? this._renderPicker()
-                    : this._renderReady(context.warehouse_name, context)}
+                ${picking || this._sessionSel.value.context === null ? html`
+                    <page-header
+                        title=${picking ? this.t('home.pick_warehouse') : context.warehouse_name}
+                        subtitle=${this.t(picking ? 'home.pick_warehouse_hint' : 'home.warehouse_active')}
+                    >
+                        <button slot="actions" icon-only
+                            class="head-btn"
+                            title=${this.t('bottom_nav.profile')}
+                            aria-label=${this.t('bottom_nav.profile')}
+                            @click=${() => this.openBottomSheet('platform.service_switcher', null)}
+                        ><platform-icon name="user" size="22"></platform-icon></button>
+                    </page-header>
+                ` : ''}
+                ${picking ? this._renderPicker() : this._renderReady(context)}
             </div>
             ${this._flash !== '' ? html`<div class="flash ${this._flash}"></div>` : ''}
         `;

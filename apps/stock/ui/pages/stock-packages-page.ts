@@ -17,7 +17,7 @@ import '@platform/lib/components/platform-searchable-combobox.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-button.js';
-import { stockPageStyles } from '../styles/stock-page.styles.js';
+import { stockPageStyles, stockSplitPageStyles } from '../styles/stock-page.styles.js';
 
 export class StockPackagesPage extends PlatformPage {
     static override properties = {
@@ -36,8 +36,8 @@ export class StockPackagesPage extends PlatformPage {
     static override styles = [
         PlatformPage.styles,
         stockPageStyles,
+        stockSplitPageStyles,
         css`
-            :host { display: block; height: 100%; overflow: hidden; }
             .pkg { ${selectableRow} }
             .pkg:hover { background: var(--bg-secondary); }
             .pkg.active { background: var(--accent-subtle); font-weight: var(--font-medium); }
@@ -142,21 +142,12 @@ export class StockPackagesPage extends PlatformPage {
 
     private _renderMain() {
         if (this._selectedId === '') return html`<platform-empty-state icon="box" title=${this.t('packages.select_hint')}></platform-empty-state>`;
-        const c = this._containerItems().find((x) => x.location_id === this._selectedId);
         const { quants, nested } = this._contents();
         const locOptions = this._locations.items.filter(isPlainRecord)
             .map((r) => r as unknown as StockLocation)
             .filter((l) => l.usage === 'view' || l.usage === 'bin')
             .map((l) => ({ value: l.location_id, label: l.complete_name || l.name }));
         return html`
-            <page-header
-                title=${c?.name ?? this._selectedId}
-                subtitle=${`${this.t('packages.current_location')}: ${this._locationName(c?.parent_id)}`}
-            >
-                <platform-button slot="actions" variant="secondary" density="compact" @click=${() => { this._moveOpen = !this._moveOpen; }}>
-                    <platform-icon name="truck" size="14"></platform-icon> ${this.t('packages.move')}
-                </platform-button>
-            </page-header>
             ${this._moveOpen ? html`
                 <div class="move-bar">
                     <platform-searchable-combobox density="dense"
@@ -192,7 +183,18 @@ export class StockPackagesPage extends PlatformPage {
     }
 
     override render() {
+        const c = this._containerItems().find((x) => x.location_id === this._selectedId);
         return html`
+            <page-header
+                title=${c?.name ?? (this._selectedId || this.t('routes.stock_packages'))}
+                subtitle=${this._selectedId ? `${this.t('packages.current_location')}: ${this._locationName(c?.parent_id)}` : ''}
+            >
+                ${this._selectedId !== '' ? html`
+                    <platform-button slot="actions" variant="secondary" density="compact" @click=${() => { this._moveOpen = !this._moveOpen; }}>
+                        <platform-icon name="truck" size="14"></platform-icon> ${this.t('packages.move')}
+                    </platform-button>
+                ` : ''}
+            </page-header>
             <platform-resizable-split storage-key="packages" storage-scope="stock" min-size="220" max-size="420">
                 <div class="side" slot="side">${this._renderSide()}</div>
                 <div class="main">${this._renderMain()}</div>

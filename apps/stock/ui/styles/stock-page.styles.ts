@@ -9,6 +9,12 @@
 
 import { css } from 'lit';
 
+export const stockSplitPageStyles = css`
+    :host { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+    page-header { margin: var(--island-page-inset) var(--island-page-inset) 0; }
+    platform-resizable-split { flex: 1; min-height: 0; height: auto; }
+`;
+
 export const stockPageStyles = css`
     :host { display: block; height: 100%; overflow-y: auto; }
 

@@ -21,7 +21,7 @@ import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/fields/platform-field.js';
-import { stockPageStyles } from '../styles/stock-page.styles.js';
+import { stockPageStyles, stockSplitPageStyles } from '../styles/stock-page.styles.js';
 
 export class StockInventoryPage extends PlatformPage {
     static override properties = {
@@ -38,8 +38,8 @@ export class StockInventoryPage extends PlatformPage {
     static override styles = [
         PlatformPage.styles,
         stockPageStyles,
+        stockSplitPageStyles,
         css`
-            :host { display: block; height: 100%; overflow: hidden; }
             .due { ${selectableRow} }
             .due:hover { background: var(--bg-secondary); }
             .due.active { background: var(--accent-subtle); font-weight: var(--font-medium); }
@@ -178,18 +178,9 @@ export class StockInventoryPage extends PlatformPage {
         `;
     }
 
-    private _renderMain() {
+    private _renderMain(quants: StockQuant[]) {
         if (this._selectedId === '') return html`<platform-empty-state icon="calendar" title=${this.t('inventory.select_hint')}></platform-empty-state>`;
-        const quants = this._quantsFor();
         return html`
-            <page-header
-                title=${this.t('inventory.title')}
-            >
-                <platform-button slot="actions" variant="primary" density="compact" ?disabled=${quants.length === 0}
-                    ?loading=${this._applyOp.busy} @click=${() => this._applyAll()}>
-                    <platform-icon name="check" size="14"></platform-icon> ${this.t('inventory.apply')}
-                </platform-button>
-            </page-header>
             ${quants.length === 0
                 ? html`<platform-empty-state title=${this.t('explorer.empty_contents')}></platform-empty-state>`
                 : html`<div class="table-card"><div class="scroll"><table><thead><tr>
@@ -225,10 +216,19 @@ export class StockInventoryPage extends PlatformPage {
     }
 
     override render() {
+        const quants = this._quantsFor();
         return html`
+            <page-header title=${this.t('inventory.title')}>
+                ${this._selectedId !== '' ? html`
+                    <platform-button slot="actions" variant="primary" density="compact" ?disabled=${quants.length === 0}
+                        ?loading=${this._applyOp.busy} @click=${() => this._applyAll()}>
+                        <platform-icon name="check" size="14"></platform-icon> ${this.t('inventory.apply')}
+                    </platform-button>
+                ` : ''}
+            </page-header>
             <platform-resizable-split storage-key="inventory" storage-scope="stock" min-size="240" max-size="420">
                 <div class="side" slot="side">${this._renderSide()}</div>
-                <div class="main">${this._renderMain()}</div>
+                <div class="main">${this._renderMain(quants)}</div>
             </platform-resizable-split>
         `;
     }

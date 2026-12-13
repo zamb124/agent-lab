@@ -16,7 +16,7 @@ import {
     buildLocationTree, filterTree, subtreeIds, usageIcon,
 } from '../_helpers/stock-location-tree.js';
 import { StockLocationModal } from '../modals/stock-location-modal.js';
-import { stockPageStyles } from '../styles/stock-page.styles.js';
+import { stockPageStyles, stockSplitPageStyles } from '../styles/stock-page.styles.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-tree.js';
 import '@platform/lib/components/platform-resizable-split.js';
@@ -42,8 +42,8 @@ export class StockLocationsPage extends PlatformPage {
     static override styles = [
         PlatformPage.styles,
         stockPageStyles,
+        stockSplitPageStyles,
         css`
-            :host { display: block; height: 100%; overflow: hidden; }
             .tree-scroll { min-height: 0; flex: 1; overflow-y: auto; }
             .badges { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-3); }
             .badge { ${stockBadge} }
@@ -253,22 +253,13 @@ export class StockLocationsPage extends PlatformPage {
         `;
     }
 
-    private _renderDetail() {
-        const loc = this._location(this.locationId);
+    private _renderDetail(loc: StockLocation | null) {
         if (loc === null) {
             return html`<platform-empty-state icon="layers" title=${this.t('explorer.select_hint')}></platform-empty-state>`;
         }
         const quants = this._quantsFor(loc);
         const tab = this._tab;
         return html`
-            <page-header title=${loc.name} subtitle=${loc.complete_name}>
-                <platform-button slot="actions" variant="secondary" density="compact"
-                    @click=${() => this.openModal(StockLocationModal, { locationId: loc.location_id })}
-                ><platform-icon name="edit" size="14"></platform-icon> ${this.t('explorer.edit')}</platform-button>
-                <platform-button slot="actions" variant="primary" density="compact"
-                    @click=${() => this.openModal(StockLocationModal, { parentId: loc.location_id })}
-                ><platform-icon name="plus" size="14"></platform-icon> ${this.t('explorer.create_child')}</platform-button>
-            </page-header>
             <div class="badges">
                 <span class="badge">${this._usageLabel(loc.usage)}</span>
                 ${loc.putaway_blocked ? html`<span class="badge warn">${this.t('explorer.blocked_putaway')}</span>` : ''}
@@ -298,10 +289,21 @@ export class StockLocationsPage extends PlatformPage {
     }
 
     override render() {
+        const loc = this._location(this.locationId);
         return html`
+            <page-header title=${loc?.name ?? this.t('routes.stock_locations')} subtitle=${loc?.complete_name ?? ''}>
+                ${loc ? html`
+                    <platform-button slot="actions" variant="secondary" density="compact"
+                        @click=${() => this.openModal(StockLocationModal, { locationId: loc.location_id })}
+                    ><platform-icon name="edit" size="14"></platform-icon> ${this.t('explorer.edit')}</platform-button>
+                    <platform-button slot="actions" variant="primary" density="compact"
+                        @click=${() => this.openModal(StockLocationModal, { parentId: loc.location_id })}
+                    ><platform-icon name="plus" size="14"></platform-icon> ${this.t('explorer.create_child')}</platform-button>
+                ` : ''}
+            </page-header>
             <platform-resizable-split storage-key="locations" storage-scope="stock" min-size="240" max-size="520">
                 <div class="side" slot="side">${this._renderSide()}</div>
-                <div class="main">${this._renderDetail()}</div>
+                <div class="main">${this._renderDetail(loc)}</div>
             </platform-resizable-split>
         `;
     }

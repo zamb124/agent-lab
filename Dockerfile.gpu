@@ -21,7 +21,7 @@ RUN n=0; until npm ci --registry "${NPM_REGISTRY}" --replace-registry-host=npmjs
       sleep $((n * 15)); \
     done
 COPY tsconfig.json tsconfig.base.json ./
-COPY scripts/build/ui.ts ./scripts/build/ui.ts
+COPY scripts/build/*.ts ./scripts/build/
 COPY core/frontend/static ./core/frontend/static
 COPY core/i18n/translations ./core/i18n/translations
 COPY tests/ ./tests/
