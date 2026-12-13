@@ -471,7 +471,7 @@
         "invite_rotate": "Перевыпустить ссылку (старая перестанет работать)",
         "invite_whitelist_label": "Разрешённые компании",
         "invite_whitelist_placeholder": "subdomain компании через запятую",
-        "invite_whitelist_hint": "Пусто — вступить может любая компания. Иначе — только перечисленные subdomain."
+        "invite_whitelist_hint": "Пусто — вступить может любая компания. Иначе — только перечисленные домены."
     },
     "namespace_settings": {
         "title": "Sync-настройки пространства",

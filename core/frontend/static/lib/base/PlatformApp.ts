@@ -54,6 +54,7 @@ import {
     worktrackerWorkItemFactories,
     createWorktrackerWorkItemCountsAuthEffect,
 } from '../events/resources/work-items.resource.js';
+import { syncSupportResolveOp } from '../events/resources/sync-support.resource.js';
 import { setDefaultI18nNamespace } from '../utils/i18n-namespace.js';
 import { prefersReducedMotion } from '../utils/motion.js';
 import { resolveVoiceHttpOrigin } from '../voice/voice-http-origin.js';
@@ -272,6 +273,9 @@ export class PlatformApp extends PlatformElement {
         }
         const factories: CollectableFactory[] = [
             ...collectableFactories(worktrackerWorkItemFactories, 'worktrackerWorkItemFactories'),
+            // platform-user живёт во всех shell: его support-op проволочен core-уровнем,
+            // иначе effect не подписан и run() виснет молча (продакшн-баг клика «Поддержка»).
+            syncSupportResolveOp,
             ...(Array.isArray(ctor.factories) ? ctor.factories : []),
         ];
         const factorySlices: Record<string, SliceDef> = {};

@@ -291,19 +291,22 @@ async def test_office_rejects_single_shot_files_upload(office_client, auth_heade
 
 
 @pytest.mark.asyncio
-async def test_office_chunked_files_upload(office_client, auth_headers_system) -> None:
+async def test_office_chunked_files_upload(office_client, auth_headers_system, unique_id: str) -> None:
     require_s3_configured()
+    # Имя уникально: document-library дедуплицирует имена суффиксом " (2)",
+    # а shared БД хранит файлы прошлых прогонов.
+    name = f"office-{unique_id}.txt"
     response = await chunked_upload_file(
         office_client,
         auth_headers_system,
         content=b"office chunked upload",
-        original_name="office.txt",
+        original_name=name,
         content_type="text/plain",
         spec_json=office_document_upload_spec_json(),
         files_api_prefix=OFFICE_FILES_API_PREFIX,
     )
     assert response.status_code == 200, response.text
     payload = response.json()
-    assert payload["original_name"] == "office.txt"
+    assert payload["original_name"] == name
     assert payload["file_id"]
     assert payload["url"].startswith("/documents/api/v1/files/download/")

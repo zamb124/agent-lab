@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator, Awaitable, Callable
+
 import pytest
 import pytest_asyncio
 from playwright.async_api import Browser, BrowserContext, Page, async_playwright
@@ -242,6 +244,28 @@ async def ui_page_company2_member(_browser_session: Browser, auth_token_company2
     page, ctx = await _authenticated_page(_browser_session, auth_token_company2_user2)
     yield page
     await _close_browser_context(ctx)
+
+
+@pytest_asyncio.fixture
+async def ui_authenticated_page_factory(
+    _browser_session: Browser,
+) -> AsyncIterator[Callable[[str], Awaitable[Page]]]:
+    """Фабрика аутентифицированных страниц для ad-hoc пользователей.
+
+    Кросс-компанейские сценарии создают User в рантайме — готовых token-фикстур
+    для них нет. Каждая страница живёт в собственном контексте браузера;
+    контексты закрываются на teardown фабрики.
+    """
+    contexts: list[BrowserContext] = []
+
+    async def make_page(token: str) -> Page:
+        page, context = await _authenticated_page(_browser_session, token)
+        contexts.append(context)
+        return page
+
+    yield make_page
+    for context in contexts:
+        await _close_browser_context(context)
 
 
 @pytest_asyncio.fixture

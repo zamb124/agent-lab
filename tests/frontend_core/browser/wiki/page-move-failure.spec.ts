@@ -5,6 +5,7 @@
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { syncSupportResolveOp } from '@platform/lib/events/resources/sync-support.resource.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -113,7 +114,7 @@ describe('wiki page move failure', function () {
             return Promise.reject(new WsTransportError(`unexpected command ${opts.type}`, 'unavailable'));
         };
         bootstrapTestBus({
-            factories: [wikiPagesResource, wikiNamespacesResource, wikiPageCreateOp, wikiPageMoveOp, wikiPageMoveNamespaceOp, wikiPageDeleteOp],
+            factories: [syncSupportResolveOp, wikiPagesResource, wikiNamespacesResource, wikiPageCreateOp, wikiPageMoveOp, wikiPageMoveNamespaceOp, wikiPageDeleteOp],
         });
         seedWikiTranslations();
         await loadTokens();

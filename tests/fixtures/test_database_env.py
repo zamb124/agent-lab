@@ -136,7 +136,10 @@ def load_openfga_test_env_overlay() -> dict[str, str]:
 
 
 TEST_DATABASE_ENV: dict[str, str] = {
-    "SERVER__PLATFORM_PUBLIC_BASE_URL": "http://system.lvh.me:9004",
+    # Apex-форма как в проде (linnex.io): короткие ссылки и invite-join — company-neutral
+    # ground, иначе subdomain-host резолвит чужую компанию и 403 ломает кросс-компанейский
+    # вход ещё до рендера карточки (company_resolver membership enforcement).
+    "SERVER__PLATFORM_PUBLIC_BASE_URL": "http://lvh.me:9004",
     "DATABASE__POOL_MAX_CONNECTIONS": "2",
     # Параллельный старт ~30 процессов стека штормит PG accept: дефолтные 30s
     # на слабой машине не хватает медленнейшему сервису (litserve импортирует torch).

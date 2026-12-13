@@ -29,7 +29,6 @@ from core.types import SqlParameterValue
 _GEN = 990_000_001
 _FIXTURE = Path(__file__).parent / "fixtures" / "micro.osm"
 
-pytestmark = pytest.mark.xdist_group("geo")
 
 # Сетка 2x3: колонки ~62м, ряды ~111м на широте 55.75.
 _NODES = {
@@ -104,8 +103,15 @@ async def _clean_coverage_registry() -> None:
 
 
 @pytest.fixture(scope="module", autouse=True)
-async def _geo_seed():
-    """Поколение _GEN: детерминированный граф и справочник адресов."""
+async def _geo_seed(worker_id: str):
+    """Поколение _GEN: детерминированный граф и справочник адресов.
+
+    Module-seed исполняется в каждом xdist-воркере: поколение сдвигается
+    по индексу воркера, иначе параллельные DELETE+INSERT одних строк гоняются.
+    """
+    global _GEN
+    if worker_id != "master":
+        _GEN = _GEN + int(worker_id[2:]) * 1000
     for table in (
         "geo_road_edges",
         "geo_road_vertices",

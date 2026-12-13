@@ -5,6 +5,7 @@
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { syncSupportResolveOp } from '@platform/lib/events/resources/sync-support.resource.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
@@ -163,7 +164,7 @@ describe('wiki page delete failure', function () {
             }
             return Promise.reject(new WsTransportError(`unexpected command ${opts.type}`, 'unavailable'));
         };
-        bootstrapTestBus({ factories: WikiApp.factories });
+        bootstrapTestBus({ factories: [syncSupportResolveOp, ...WikiApp.factories] });
         seedWikiTranslations();
         await loadTokens();
         await setViewport({ width: 900, height: 720 });

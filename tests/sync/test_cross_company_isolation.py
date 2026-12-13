@@ -58,6 +58,33 @@ async def _deny_matrix(
         json={"channel_id": channel_id, "typing": True, "thread_id": None},
     )
     await expect_deny("read mark", "post", f"/sync/api/v1/channels/{channel_id}/read")
+    await expect_deny("invite read", "get", f"/sync/api/v1/channels/{channel_id}/invite")
+    await expect_deny(
+        "invite update",
+        "put",
+        f"/sync/api/v1/channels/{channel_id}/invite",
+        json={"invite_enabled": True, "allowed_subdomains": [], "rotate": False},
+    )
+    await expect_deny(
+        "company-grants read", "get", f"/sync/api/v1/channels/{channel_id}/company-grants"
+    )
+    await expect_deny(
+        "company-grants update",
+        "put",
+        f"/sync/api/v1/channels/{channel_id}/company-grants",
+        json={"subdomains": []},
+    )
+    await expect_deny(
+        "pin add",
+        "post",
+        f"/sync/api/v1/channels/{channel_id}/pins",
+        json={"channel_id": channel_id, "message_id": "nonexistent", "action": "add"},
+    )
+    await expect_deny(
+        "transcribe",
+        "post",
+        f"/sync/api/v1/channels/{channel_id}/messages/nonexistent/transcribe",
+    )
     return violations
 
 

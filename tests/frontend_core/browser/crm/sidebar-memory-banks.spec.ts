@@ -10,6 +10,7 @@
 
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { syncSupportResolveOp } from '@platform/lib/events/resources/sync-support.resource.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
@@ -65,7 +66,7 @@ describe('crm sidebar memory banks section', function () {
             }
             return Promise.resolve({});
         };
-        bootstrapTestBus({ factories: [namespacesResource, entityTypesResource] });
+        bootstrapTestBus({ factories: [syncSupportResolveOp, namespacesResource, entityTypesResource] });
         seedCrm();
         await ensureTokensLoaded();
         await setViewport({ width: 1100, height: 900 });

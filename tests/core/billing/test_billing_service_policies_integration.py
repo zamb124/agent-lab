@@ -84,9 +84,14 @@ async def test_can_use_resource_insufficient_balance(frontend_di, unique_id, sys
     await Company.set(company)
     user = await User.get(system_user_id)
     assert user is not None
+    # Глобальный platform price-catalog в shared БД перекрывает статик-прайс
+    # конструктора (merge static → platform DB → company DB): компания-уровень
+    # — единственный детерминированный слой под параллельным прогоном.
+    await BillingResourcePrice.replace_catalog(cid, {"llm": {"*": 9999.0}})
     ok, reason = await billing.can_use_resource(user, company, "llm:any", quantity=1)
     assert ok is False
     assert "Недостаточно" in reason or "недостаточно" in reason
+    await BillingResourcePrice.replace_catalog(cid, {})
 
 
 @pytest.mark.asyncio

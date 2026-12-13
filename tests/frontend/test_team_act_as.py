@@ -72,9 +72,20 @@ async def test_members_badge_fields(
     frontend_client, employee_with_curator, auth_headers_system, system_user2_id
 ):
     _flow_id, emp_id = employee_with_curator
-    resp = await frontend_client.get("/frontend/api/team/members", headers=auth_headers_system)
-    assert resp.status_code == 200, resp.text
-    by_id = {m["user_id"]: m for m in resp.json()["items"]}
+    # Roster system разрастается тестовыми пользователями: одна страница не
+    # покрывает всех членов — собираем все страницы по контракту OffsetPage.
+    by_id: dict = {}
+    offset = 0
+    while True:
+        resp = await frontend_client.get(
+            "/frontend/api/team/members", headers=auth_headers_system, params={"limit": 200, "offset": offset}
+        )
+        assert resp.status_code == 200, resp.text
+        page = resp.json()
+        by_id.update({m["user_id"]: m for m in page["items"]})
+        offset += len(page["items"])
+        if offset >= page["total"] or not page["items"]:
+            break
     assert emp_id in by_id
     emp = by_id[emp_id]
     assert emp["is_flow_employee"] is True

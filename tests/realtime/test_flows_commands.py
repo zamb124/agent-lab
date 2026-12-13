@@ -1863,6 +1863,10 @@ _CASES: dict[str, OpCase] = {
         "POST", f"{_API}/client-tools/release", "body", _setup_client_tools_missing, same=True,
         expect="failed",
     ),
+    "flows/client_tools/refresh_requested": _op(
+        "POST", f"{_API}/client-tools/refresh", "body", _setup_client_tools_missing, same=True,
+        expect="failed",
+    ),
     "flows/sessions/list_requested": _op(
         "GET", f"{_API}/sessions/", "query", _setup_sessions_list, same=True,
     ),

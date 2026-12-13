@@ -15,6 +15,7 @@ from typing import Any
 import httpx2
 import pytest
 
+from core.config.models import ServerConfig
 from core.integrations.models import IntegrationCredential, IntegrationProvider
 from core.integrations.oauth_service import OAuthService, OAuthTokenRefreshError
 from core.integrations.providers.amocrm import parse_amocrm_subdomain_from_referer
@@ -130,9 +131,14 @@ def fake_storage() -> FakeStorage:
 
 
 @pytest.fixture()
-def oauth_service(app: object, fake_storage) -> OAuthService:
+def server_config() -> ServerConfig:
+    return ServerConfig()
+
+
+@pytest.fixture()
+def oauth_service(app: object, fake_storage, server_config: ServerConfig) -> OAuthService:
     _ = app
-    return OAuthService(redis=fake_storage)
+    return OAuthService(redis=fake_storage, server_config=server_config)
 
 
 class TestIntegrationCredential:
@@ -417,13 +423,13 @@ class TestOAuthService:
         self,
         oauth_service: OAuthService,
         fake_storage: FakeStorage,
+        server_config: ServerConfig,
         unique_id: str,
         monkeypatch,
     ) -> None:
         """Callback смонтирован как /{server.name}/api/v1/integrations/... (см. core.app.factory)."""
         from urllib.parse import parse_qs, urlparse
 
-        from core.config import get_settings
 
         _patch_auth_config(monkeypatch)
 
@@ -436,7 +442,7 @@ class TestOAuthService:
         )
 
         redirect_uri = parse_qs(urlparse(url).query)["redirect_uri"][0]
-        segment = get_settings().server.name
+        segment = server_config.name
         assert f"/{segment}/api/v1/integrations/oauth/callback" in redirect_uri
 
     @pytest.mark.asyncio

@@ -471,7 +471,7 @@
         "invite_rotate": "Rotate link (the old one stops working)",
         "invite_whitelist_label": "Allowed companies",
         "invite_whitelist_placeholder": "company subdomains, comma-separated",
-        "invite_whitelist_hint": "Empty — any company may join. Otherwise only the listed subdomains."
+        "invite_whitelist_hint": "Empty — any company may join. Otherwise only the listed domains."
     },
     "namespace_settings": {
         "title": "Namespace sync settings",

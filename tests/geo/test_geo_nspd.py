@@ -28,7 +28,7 @@ from apps.geo.services.nspd_crawl_service import NspdClient, NspdCrawlService
 from core.http import get_httpx_client
 
 _EMULATOR = "http://127.0.0.1:18102"
-_GEN = 990_000_020
+_GEN = 990_000_021
 _REGION = "nspd_e2e"
 
 pytestmark = pytest.mark.xdist_group("geo")

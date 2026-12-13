@@ -310,7 +310,9 @@ async def _setup_badges_unbind(ctx: LiveCtx) -> JsonObject:
 
 async def _setup_team_list(ctx: LiveCtx) -> JsonObject:
     ctx.marker = ctx.principal.user_id
-    return {}
+    # Roster system растёт от накопленных тестовых пользователей: дефолтная
+    # страница 200 отрезает поздние ключи jsonb — запрашиваем максимум контракта.
+    return {"limit": 1000, "offset": 0}
 
 
 async def _setup_team_update(ctx: LiveCtx) -> JsonObject:
@@ -704,7 +706,7 @@ _CASES: dict[str, OpCase] = {
         principal="throwaway",
     ),
     "frontend/team/list_requested": OpCase(
-        RestMirror("GET", f"{_API}/team/members", "none"), _setup_team_list, True, "marker_row", marker_key="user_id"
+        RestMirror("GET", f"{_API}/team/members", "query"), _setup_team_list, True, "marker_row", marker_key="user_id"
     ),
     "frontend/team/update_requested": OpCase(
         RestMirror("PATCH", f"{_API}/team/members/{{user_id}}", "body_minus_path"),

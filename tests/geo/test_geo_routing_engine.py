@@ -29,9 +29,7 @@ from apps.geo.services.geo_routing_service import GeoRoutingService
 from apps.geo.services.routing.engine import GeoRoutingEngine
 from core.errors.boundary import PlatformUnavailableError
 
-pytestmark = pytest.mark.xdist_group("geo")
-
-_GEN = 990_000_001
+_GEN = 990_000_003
 _USER = "test-admin"
 
 # Сетка 2x3 + изолированная пара (9,10) в радиусе snap, но не связанная с
@@ -50,14 +48,14 @@ _NODES = {
 # (src, dst, car_f, car_r, osm_way_id)
 # way 3 (1→4) дешевле (5s) — прямой маршрут идёт через него, иначе 30-40s.
 _EDGES = [
-    (1, 2, 10, 10, 1),
-    (2, 3, 10, -1, 2),   # oneway car
-    (1, 4, 5, 5, 3),
-    (4, 5, 10, 10, 4),
-    (2, 5, 10, 10, 5),
-    (5, 6, 10, 10, 6),
-    (6, 3, 10, 10, 7),
-    (9, 10, 10, 10, 9),
+    (1, 2, 10, 10, 1001),
+    (2, 3, 10, -1, 1002),   # oneway car
+    (1, 4, 5, 5, 1003),
+    (4, 5, 10, 10, 1004),
+    (2, 5, 10, 10, 1005),
+    (5, 6, 10, 10, 1006),
+    (6, 3, 10, 10, 1007),
+    (9, 10, 10, 10, 1009),
 ]
 
 
@@ -72,8 +70,15 @@ def _test_generation(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture(scope="module", autouse=True)
-async def _engine_seed():
-    """Поколение _GEN: асимметричный car-граф + изолированная компонента."""
+async def _engine_seed(worker_id: str):
+    """Поколение _GEN: асимметричный car-граф + изолированная компонента.
+
+    Module-seed исполняется в каждом xdist-воркере: поколение сдвигается
+    по индексу воркера, иначе параллельные DELETE+INSERT одних строк гоняются.
+    """
+    global _GEN
+    if worker_id != "master":
+        _GEN = _GEN + int(worker_id[2:]) * 1000
     for table in (
         "geo_road_edges",
         "geo_road_vertices",
@@ -84,8 +89,10 @@ async def _engine_seed():
         _ = await execute_raw(
             f"DELETE FROM {table} WHERE generation = $1", [_GEN], using="geo"
         )
-    for table in ("geo_edge_overrides", "geo_suppressions"):
-        _ = await execute_raw(f"DELETE FROM {table}", using="geo")
+    # Overlay-таблицы глобальны (без поколения): чистим только свои ключи —
+    # wipe-all ломает параллельные geo-модули (testing.mdc: shared state архитектурно).
+    _ = await execute_raw("DELETE FROM geo_edge_overrides WHERE osm_way_id = 1003", using="geo")
+    _ = await execute_raw("DELETE FROM geo_suppressions WHERE osm_id = 3", using="geo")
     _ = await execute_raw(
         """
         INSERT INTO geo_road_vertices (node_id, lat, lng, generation)
@@ -166,7 +173,7 @@ async def test_close_way_reroutes_without_reimport(
     assert direct.duration_s == pytest.approx(25.0)
 
     await admin.close_way(
-        osm_way_id=3, modes=["car"], reason="ремонт", user_id=_USER
+        osm_way_id=1003, modes=["car"], reason="ремонт", user_id=_USER
     )
     try:
         detour = await routing.calculate(
@@ -175,12 +182,12 @@ async def test_close_way_reroutes_without_reimport(
         )
         assert detour.duration_s == pytest.approx(30.0)
     finally:
-        await admin.open_way(osm_way_id=3)
+        await admin.open_way(osm_way_id=1003)
         # open_way снимает оверлей; живые costs лечит следующее поколение —
         # тест сам возвращает их, чтобы не портить граф соседним тестам.
         _ = await execute_raw(
             "UPDATE geo_road_edges SET car_cost = 5, car_reverse_cost = 5"
-            + " WHERE generation = $1 AND osm_way_id = 3",
+            + " WHERE generation = $1 AND osm_way_id = 1003",
             [_GEN],
             using="geo",
         )
@@ -201,7 +208,7 @@ async def test_only_turn_scoped_to_from_way(
         INSERT INTO geo_turn_restrictions
             (osm_relation_id, from_way, to_way, via_node, restriction,
              region, generation, created_at)
-        VALUES (9901, 4, 5, 5, 'only_right_turn', 'test', $1, now())
+        VALUES (9901, 1004, 1005, 5, 'only_right_turn', 'test', $1, now())
         """,
         [_GEN],
         using="geo",

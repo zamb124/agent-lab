@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from core.clients.redis_client import RedisClient, RedisOperationError
 from core.config import get_settings
+from core.config.models import ServerConfig
 from core.http.client import get_httpx_client
 from core.integrations.guided_integration_error import OAuthErrorLocale
 from core.integrations.models import (
@@ -68,8 +69,12 @@ class OAuthService:
     - refresh_token() — принудительный refresh
     """
 
-    def __init__(self, redis: RedisClient) -> None:
+    def __init__(self, redis: RedisClient, server_config: ServerConfig) -> None:
         self._redis: RedisClient = redis
+        # ServerConfig через DI, не global get_settings(): в service_processes
+        # одного pytest-процесса кэш-синглтон get_settings() принадлежит первому
+        # поднявшемуся сервису — имя сегмента callback чужое остальным.
+        self._server_config: ServerConfig = server_config
 
     def get_provider_config(
         self,
@@ -160,8 +165,7 @@ class OAuthService:
                 brand_host=brand_host,
                 return_origin=return_origin,
             )
-            settings = get_settings()
-            public_segment = settings.server.name
+            public_segment = self._server_config.name
             redirect_uri = f"{origin}/{public_segment}/api/v1/integrations/oauth/callback"
 
         state_token = secrets.token_urlsafe(32)

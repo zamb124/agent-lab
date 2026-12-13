@@ -217,11 +217,18 @@ async def test_embedding_category_uses_embedding_tariff_bucket(
     await Company.set(company)
     fresh = await Company.get(cid)
     assert fresh is not None
+    # Глобальный platform price-catalog в shared БД перекрывает статик-прайс
+    # конструктора (merge static → platform DB → company DB): компания-уровень
+    # — единственный детерминированный слой под параллельным прогоном.
+    await BillingResourcePrice.replace_catalog(
+        cid, {"embedding": {"*": 0.003, "text-embedding-3-small": 0.002}}
+    )
     m = _free_embedding_mult()
     assert await billing.get_resource_cost_for_company(fresh, "embedding:*") == pytest.approx(0.003 * m)
     assert await billing.get_resource_cost_for_company(fresh, "embedding:text-embedding-3-small") == pytest.approx(
         0.002 * m
     )
+    await BillingResourcePrice.replace_catalog(cid, {})
 
 
 @pytest.mark.asyncio

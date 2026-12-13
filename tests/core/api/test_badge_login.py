@@ -309,11 +309,12 @@ class TestBadgeLoginRest:
         assert resp.json()["error_code"] == "badge_company_required"
 
     async def test_login_badge_of_other_company_then_not_found(
-        self, frontend_client: AsyncClient, frontend_di, unique_id: str
+        self, frontend_client: AsyncClient, frontend_di, unique_id: str, auth_token_company2: str
     ) -> None:
         """Бейдж system на поддомене company2 — badge_not_found: индекс
         бейджей строго тенантный, утечки между компаниями нет."""
         _ = frontend_di
+        _ = auth_token_company2  # company2 с subdomain гарантирован фикстурой, не порядком прогона
         _ = await UserBadge.bind(
             company_id=_COMPANY, code=f"XCO-{unique_id}", user_id=_member_uid(unique_id)
         )

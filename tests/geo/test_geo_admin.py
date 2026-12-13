@@ -23,11 +23,20 @@ from apps.geo.services.osm_import_service import OsmImportService
 from apps.geo.services.routing.engine import GeoRoutingEngine
 from core.types import SqlParameterValue
 
-_GEN = 990_000_001
-_NEW_GEN = 990_000_002
+_GEN = 990_000_004
+_NEW_GEN = 990_000_005
 _USER = "test-admin"
 
-pytestmark = pytest.mark.xdist_group("geo")
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _worker_generation(worker_id: str):
+    """Поколение сдвигается по индексу xdist-воркера: module-scope исполняется
+    в каждом воркере, параллельные сиды одних строк иначе гоняются."""
+    global _GEN, _NEW_GEN
+    if worker_id != "master":
+        _GEN = _GEN + int(worker_id[2:]) * 1000
+        _NEW_GEN = _NEW_GEN + int(worker_id[2:]) * 1000
 
 
 @pytest.fixture(autouse=True)
@@ -42,15 +51,27 @@ def _test_generation(monkeypatch: pytest.MonkeyPatch):
 @pytest.fixture(autouse=True)
 async def _clean_overlays():
     """Оверлеи и manual-строки чисты на старте каждого теста."""
-    for table in (
-        "geo_address_overrides",
-        "geo_address_enrich",
-        "geo_suppressions",
-        "geo_edge_overrides",
-    ):
-        _ = await execute_raw(f"DELETE FROM {table}", using="geo")
+    # Overlay-таблицы глобальны (без поколения): чистим только ключи своих
+    # синтетических сущностей — wipe-all ломает параллельные geo-модули
+    # (testing.mdc: shared state чинится архитектурно, сериализация запрещена).
     _ = await execute_raw(
-        "DELETE FROM geo_addresses WHERE generation IN (0, $1)", [_NEW_GEN],
+        "DELETE FROM geo_address_overrides WHERE osm_id IN (9001, 9002)", using="geo"
+    )
+    _ = await execute_raw(
+        "DELETE FROM geo_address_enrich WHERE osm_id IN (9001, 9002)", using="geo"
+    )
+    _ = await execute_raw(
+        "DELETE FROM geo_suppressions WHERE osm_id IN (555, 777, 9001, 9002)", using="geo"
+    )
+    _ = await execute_raw(
+        "DELETE FROM geo_edge_overrides WHERE osm_way_id = 777", using="geo"
+    )
+    _ = await execute_raw(
+        "DELETE FROM geo_addresses WHERE generation = $1", [_NEW_GEN],
+        using="geo",
+    )
+    _ = await execute_raw(
+        "DELETE FROM geo_addresses WHERE osm_type = 'manual' AND display_name LIKE 'Ручной адрес%'",
         using="geo",
     )
     _ = await execute_raw(
@@ -127,7 +148,8 @@ async def test_manual_address_create_update_remove(admin: GeoAdminService) -> No
         osm_type="manual", osm_id=hit.osm_id, reason="тест", user_id=_USER
     )
     rows: list[dict[str, SqlParameterValue]] = await execute_raw(
-        "SELECT count(*) AS c FROM geo_addresses WHERE osm_type = 'manual'",
+        "SELECT count(*) AS c FROM geo_addresses WHERE osm_type = 'manual' AND osm_id = $1",
+        [hit.osm_id],
         using="geo",
     )
     assert int(str(rows[0]["c"])) == 0
@@ -168,8 +190,8 @@ async def test_osm_remove_is_tombstone_and_revert_restores(
         osm_type=osm_type, osm_id=osm_id, reason="ошибочный", user_id=_USER
     )
     rows: list[dict[str, SqlParameterValue]] = await execute_raw(
-        "SELECT count(*) AS c FROM geo_addresses WHERE osm_id = $1",
-        [osm_id],
+        "SELECT count(*) AS c FROM geo_addresses WHERE osm_id = $1 AND generation = $2",
+        [osm_id, _GEN],
         using="geo",
     )
     assert int(str(rows[0]["c"])) == 0

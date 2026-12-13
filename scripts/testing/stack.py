@@ -1235,8 +1235,19 @@ def cmd_up() -> int:
 
         # Сид каталога flows и reconcile stale-задач CRM — после readiness:
         # обе части ходят по HTTP в secrets/realtime/MCP-peers стека.
+        # Retry: сразу после mass-spawn loopback на macOS теряет SYN под нагрузкой
+        # (accept-очереди granian переполнены boot-трафиком) — первый HTTP-вызов сида
+        # падает ConnectError даже при LOCAL_CONNECT_ATTEMPTS. Сид идемпотентен (upsert).
         print("test_stack: сид каталога flows + reconcile stale-задач после readiness...")
-        if not _seed_shared_stack_services("after", timeout=600):
+        seed_ok = False
+        for seed_attempt in range(3):
+            if _seed_shared_stack_services("after", timeout=600):
+                seed_ok = True
+                break
+            if seed_attempt < 2:
+                print(f"test_stack: service_seed retry {seed_attempt + 2}/3 через 5s...", file=sys.stderr)
+                time.sleep(5)
+        if not seed_ok:
             _terminate_started()
             return 1
 

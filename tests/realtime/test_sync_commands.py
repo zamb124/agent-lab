@@ -297,6 +297,44 @@ async def _setup_channels_typing(ctx: LiveCtx) -> JsonObject:
     return {"channel_id": channel_id, "typing": True, "thread_id": None}
 
 
+async def _setup_channel_invites_update(ctx: LiveCtx) -> JsonObject:
+    channel_id = await _create_topic(ctx)
+    return {
+        "channel_id": channel_id,
+        "body": {"invite_enabled": True, "allowed_subdomains": [], "rotate": False},
+    }
+
+
+async def _setup_channel_grants_update(ctx: LiveCtx) -> JsonObject:
+    channel_id = await _create_topic(ctx)
+    return {"channel_id": channel_id, "body": {"subdomains": []}}
+
+
+async def _setup_invite_link_token(ctx: LiveCtx) -> JsonObject:
+    """Включённая ссылка-приглашение topic-канала: GET создаёт строку, токен — из БД."""
+    from apps.sync.models.channel_invite import SyncChannelInvite
+
+    channel_id = await _create_topic(ctx)
+    got = await ctx.client.get(
+        f"{_API}/channels/{channel_id}/invite",
+        headers=ctx.headers,
+    )
+    _ = await _expect_json(got, ok=(200,), label="get invite settings")
+    invite = await SyncChannelInvite.for_channel(channel_id)
+    if invite is None:
+        raise AssertionError("invite row must exist after GET invite settings")
+    return {"link_token": invite.link_token}
+
+
+async def _setup_company_init(ctx: LiveCtx) -> JsonObject:
+    return {"company_id": _COMPANY_ID, "company_name": f"Co{ctx.unique_id}"}
+
+
+async def _setup_empty(ctx: LiveCtx) -> JsonObject:
+    _ = ctx
+    return {}
+
+
 async def _setup_channels_notify(ctx: LiveCtx) -> JsonObject:
     channel_id = await _create_topic(ctx)
     return {"channel_id": channel_id, "notifications_muted": True}
@@ -636,6 +674,38 @@ async def _setup_namespaces_update(ctx: LiveCtx) -> JsonObject:
 
 
 _CASES: dict[str, OpCase] = {
+    "sync/support/resolve_requested": _op(
+        "POST", f"{_API}/support/resolve", "none", _setup_empty, same=True,
+    ),
+    "sync/company/init_requested": _op(
+        "POST", f"{_API}/internal/company/init", "body", _setup_company_init, same=True,
+    ),
+    "sync/channel_invites/get_requested": _op(
+        "GET", f"{_API}/channels/{{channel_id}}/invite", "none", _setup_channel_id, same=True,
+    ),
+    "sync/channel_invites/update_requested": _op(
+        "PUT",
+        f"{_API}/channels/{{channel_id}}/invite",
+        "body_field",
+        _setup_channel_invites_update,
+        same=True,
+    ),
+    "sync/channel_invites/preview_requested": _op(
+        "GET", f"{_API}/channel-invites/{{link_token}}/preview", "none", _setup_invite_link_token, same=True,
+    ),
+    "sync/channel_invites/join_requested": _op(
+        "POST", f"{_API}/channel-invites/{{link_token}}/join", "none", _setup_invite_link_token, same=True,
+    ),
+    "sync/channel_company_grants/list_requested": _op(
+        "GET", f"{_API}/channels/{{channel_id}}/company-grants", "none", _setup_channel_id, same=True,
+    ),
+    "sync/channel_company_grants/update_requested": _op(
+        "PUT",
+        f"{_API}/channels/{{channel_id}}/company-grants",
+        "body_field",
+        _setup_channel_grants_update,
+        same=True,
+    ),
     "sync/channels/list_requested": _op(
         "GET", f"{_API}/channels/", "query", _setup_channels_list,
         same=True, compare="marker_row",

@@ -154,13 +154,22 @@ async def test_company_members_lists_company_from_shared_storage(
         if user is None:
             raise AssertionError(f"system user must exist: {system_user_id}")
 
-        response = await office_client.get(
-            "/documents/api/v1/company-members",
-            headers=auth_headers_system,
-        )
-        assert response.status_code == 200
-        payload = response.json()
-        rows = payload["items"]
+        # Roster system разрастается тестовыми пользователями: одна страница
+        # не покрывает всех — собираем все страницы по контракту OffsetPage.
+        rows = []
+        offset = 0
+        while True:
+            response = await office_client.get(
+                "/documents/api/v1/company-members",
+                headers=auth_headers_system,
+                params={"limit": 200, "offset": offset},
+            )
+            assert response.status_code == 200
+            payload = response.json()
+            rows.extend(payload["items"])
+            offset += len(payload["items"])
+            if offset >= payload["total"] or not payload["items"]:
+                break
         assert isinstance(rows, list)
         member_ids = {row["user_id"] for row in rows}
         if system_user_id in member_ids:

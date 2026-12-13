@@ -4,6 +4,7 @@
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { syncSupportResolveOp } from '@platform/lib/events/resources/sync-support.resource.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
@@ -27,7 +28,7 @@ import '../../../../apps/office/ui/pages/documents-explorer-page.js';
 import '../../../../apps/office/ui/components/office-sidebar.js';
 import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
 
-const FACTORIES = [
+const FACTORIES = [syncSupportResolveOp, 
     integrationStatusOp,
     namespacesResource,
     catalogsResource,
