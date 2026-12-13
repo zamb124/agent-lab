@@ -8,7 +8,7 @@
 
 ## Step 1. The agent reads your files
 
-Reading files inside the workspace folder needs no approval: the agent opens a report, spreadsheet or code in place, without uploading it. The folder in the header is the boundary: nothing outside it is reachable.
+Reading files inside the workspace folder needs no approval: the agent opens a report, spreadsheet or code in place, without uploading it. The folder below the composer is the boundary: nothing outside it is reachable.
 
 ![The agent reads your files](desktop-companion-local-execution--01-01-agent-reads-files.png)
 
@@ -28,7 +28,7 @@ Allow applies only this diff. The next file change stops again and shows its own
 
 The edit landed in the real file and the agent got an exact description of the change. An attempt to leave the workspace folder is rejected by the app core and returned to the agent as an error.
 
-**Result demonstration.** The edit is already in the file on disk, and the header still shows only the workspace folder.
+**Result demonstration.** The edit is already in the file on disk, and the workspace appears below the composer.
 
 **Summary.** The agent works with files in place and only inside the chosen folder.
 

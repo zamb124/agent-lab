@@ -4,6 +4,7 @@
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
+import { documentLabel } from './document-viewer-labels.js';
 import type { SelectController } from '../events/select-controller.js';
 import { formatFileSize } from '../utils/format-file-size.js';
 
@@ -90,17 +91,17 @@ export class PlatformDocumentBinaryViewer extends PlatformElement {
     override render(): TemplateResult {
         const downloadUrl = this.downloadUrl;
         if (typeof downloadUrl !== 'string' || downloadUrl.length === 0) {
-            return html`<div class="state">${this.t('document_viewer.missing_download_url')}</div>`;
+            return html`<div class="state">${documentLabel(this, 'missing_download_url')}</div>`;
         }
         const locale = this._localeSel.value;
         const sizeLabel = formatFileSize(this.fileSize);
-        const typeLabel = this.contentType || this.t('document_viewer.unknown_type');
+        const typeLabel = this.contentType || documentLabel(this, 'unknown_type');
         return html`
             <div class="panel">
                 <div class="name">${this.originalName}</div>
                 <div class="meta">${typeLabel} · ${sizeLabel}</div>
                 <a class="download-link" href=${downloadUrl} download=${this.originalName}>
-                    ${this.t('document_viewer.download')}
+                    ${documentLabel(this, 'download')}
                 </a>
             </div>
         `;

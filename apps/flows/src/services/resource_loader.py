@@ -126,7 +126,7 @@ class ResourceLoader:
                 resource_id=tool_id,
             )
 
-        return await self.tool_registry.create_tool(config)
+        return await self.tool_registry.materialize(config)
 
     async def _instantiate_node(self, node_class: type[BaseNode], config: NodeConfig) -> BaseNode:
         """

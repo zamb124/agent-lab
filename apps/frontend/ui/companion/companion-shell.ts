@@ -6,14 +6,22 @@
 
 import '@platform/lib/components/fields/platform-field.js';
 import { rowMeta } from '@platform/lib/styles/shared/records.styles.js';
-import { css, html, nothing, type PropertyDeclarations, type TemplateResult } from 'lit';
+import { css, html, nothing, type PropertyDeclarations, type PropertyValues, type TemplateResult } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
-import '@platform/lib/components/flow-ui-workspace.js';
+import { localApprovalStyles, renderLocalApproval } from '@platform/lib/components/flow-ui-local-approval.js';
+import { leaveChatWorkspace } from '@platform/lib/components/flow-ui-workspace.js';
+import '@platform/lib/components/flow-ui-assistant-create.js';
+import type { AssistantCreateRequest } from '@platform/lib/events/wire/flows.gen.js';
+import { flowUIMediaSrc } from '@platform/lib/flow-ui/runtime/agent-identity-image.js';
+import { chatProfileKey } from '@platform/lib/flow-ui/runtime/llm-selection.js';
+import { flowUIText } from '@platform/lib/flow-ui/utils/text.js';
+import { createCompanyAssistant } from '@platform/lib/flow-ui/runtime/create-assistant.js';
 import type { ChatSession } from '@platform/lib/flow-ui/runtime/session-page.js';
 import { flowUIGlyph } from '@platform/lib/flow-ui/utils/glyph.js';
 import { BRAND_LOGO_PATH } from '@platform/lib/flow-ui/shell/brand-logo.js';
-import type { ClientToolsHandler, ClientToolsInterruptWire } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
+import type { ClientToolsHandler } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
+import type { ClientToolsInterruptWire } from '@platform/lib/flow-ui/runtime/client-tools-interrupt.js';
 import { resolveInitialUiLocale } from '@platform/lib/utils/i18n-initial-locale.js';
 import { storageGet, storageGetJson, storageRemove, storageSet, storageSetJson } from '@platform/lib/utils/platform-storage.js';
 import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
@@ -28,6 +36,7 @@ import {
     type FlowSummary,
     type PermissionMode,
     type WorkspaceInfo,
+    type RepositoryAction,
 } from '@platform/lib/utils/tauri-desktop-bridge.js';
 import desktopEn from '../../../../core/i18n/translations/en/desktop.json' with { type: 'json' };
 import desktopRu from '../../../../core/i18n/translations/ru/desktop.json' with { type: 'json' };
@@ -51,15 +60,13 @@ const MOON_ICON = html`<svg viewBox="0 -960 960 960" aria-hidden="true"><path fi
  *  луна перекрывает край солнца — единый глиф, а не два разрозненных. */
 const SYSTEM_ICON = html`<svg viewBox="0 -960 960 960" aria-hidden="true"><svg x="-60" y="-960" width="620" height="620" viewBox="0 -960 960 960"><path fill="var(--warning)" d="M565-395q35-35 35-85t-35-85q-35-35-85-35t-85 35q-35 35-35 85t35 85q35 35 85 35t85-35Zm-226.5 56.5Q280-397 280-480t58.5-141.5Q397-680 480-680t141.5 58.5Q680-563 680-480t-58.5 141.5Q563-280 480-280t-141.5-58.5ZM200-440H40v-80h160v80Zm720 0H760v-80h160v80ZM440-760v-160h80v160h-80Zm0 720v-160h80v160h-80ZM256-650l-101-97 57-59 96 100-52 56Zm492 496-97-101 53-55 101 97-57 59Zm-98-550 97-101 59 57-100 96-56-52ZM154-212l101-97 55 53-97 101-59-57Zm326-268Z"/></svg><svg x="400" y="-580" width="600" height="600" viewBox="0 -960 960 960"><path fill="var(--accent)" d="M480-120q-150 0-255-105T120-480q0-150 105-255t255-105q14 0 27.5 1t26.5 3q-41 29-65.5 75.5T444-660q0 90 63 153t153 63q55 0 101-24.5t75-65.5q2 13 3 26.5t1 27.5q0 150-105 255T480-120Zm0-80q88 0 158-48.5T740-375q-20 5-40 8t-40 3q-123 0-209.5-86.5T364-660q0-20 3-40t8-40q-78 32-126.5 102T200-480q0 116 82 198t198 82Zm-10-270Z"/></svg></svg>`;
 
-const AGENT_STORAGE_KEY = platformStorageKey('frontend', 'companion.agent');
 const THEME_STORAGE_KEY = platformStorageKey('frontend', 'companion.theme');
 /** Ручной выбор темы окна; отсутствие ключа — следовать системе. */
 type ThemeMode = 'system' | 'light' | 'dark';
 /** Lara — ассистент платформы по умолчанию, пока пользователь не выбрал другого агента. */
 const DEFAULT_AGENT_ID = 'lara';
 
-/** Контексты диалогов durable per (пользователь, агент): перезагрузка окна продолжает тот же разговор.
- *  Пары «user/flow» живут внутри JSON-карты: схема ключа platformStorageKey не допускает дефисы слагов. */
+/** Ключ карты включает сервер, компанию, пользователя и тип сохранённого выбора. */
 const CONTEXTS_STORAGE_KEY = platformStorageKey('frontend', 'companion.contexts');
 
 function readContextMap(): Record<string, string> {
@@ -72,11 +79,7 @@ function readContextMap(): Record<string, string> {
     return map;
 }
 
-type ShellPhase = 'loading' | 'error' | 'login' | 'picker' | 'chat';
-
-function errorText(error: unknown): string {
-    return desktopErrorText(error);
-}
+type ShellPhase = 'loading' | 'error' | 'login' | 'picker' | 'create' | 'chat';
 
 export class CompanionShell extends PlatformElement {
     static override properties: PropertyDeclarations = {
@@ -113,6 +116,7 @@ export class CompanionShell extends PlatformElement {
     declare private _installedVersion: string;
     declare private _themeMode: ThemeMode;
     private readonly _locale: 'ru' | 'en';
+    private _workspaceRequest = 0;
     private _branchId = 'default';
     private _projectId: string | null | undefined;
     private _clientTools: ClientToolsHandler | null = null;
@@ -216,6 +220,8 @@ export class CompanionShell extends PlatformElement {
         .cta:disabled { opacity: 0.6; cursor: default; }
         .error { color: var(--error); font-size: var(--text-sm); max-width: 420px; overflow-wrap: anywhere; }
         .pickerhead { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-4) var(--space-2); }
+        .assistant-editor { overflow-y: auto; padding: var(--space-5); }
+        .pickerrow { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
         .pickertitle { font-size: var(--text-lg); font-weight: var(--font-semibold); }
         .cards { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) var(--space-4) var(--space-4); overflow-y: auto; }
         .empty { padding: var(--space-6) var(--space-2); text-align: center; color: var(--text-tertiary); font-size: var(--text-sm); }
@@ -234,31 +240,7 @@ export class CompanionShell extends PlatformElement {
         .agent .meta { min-width: 0; }
         .agent .name { font-weight: var(--font-semibold); font-size: var(--text-sm); }
         .agent .desc { ${rowMeta} }
-        .approval {
-            position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
-            padding: var(--space-4); background: color-mix(in srgb, var(--bg-primary) 70%, transparent);
-        }
-        .card {
-            width: 100%; max-width: 560px; max-height: 80vh; overflow-y: auto;
-            padding: var(--space-5); border-radius: var(--radius-xl);
-            border: 1px solid var(--border-default); background: var(--bg-elevated);
-        }
-        .card h3 { margin: 0 0 var(--space-2); font-size: var(--text-lg); }
-        .card .tool { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--text-secondary); }
-        .card pre {
-            margin: var(--space-3) 0 0; padding: var(--space-3); border-radius: var(--radius-md);
-            background: var(--bg-secondary); font-family: var(--font-mono); font-size: var(--text-xs);
-            white-space: pre-wrap; overflow-wrap: anywhere;
-        }
-        .row { display: flex; gap: var(--space-2); margin-top: var(--space-4); }
-        .row button { flex: 1; border-radius: var(--radius-md); padding: var(--space-2); cursor: pointer; }
-        .allow { border: none; background: var(--accent); color: var(--text-on-accent); font-weight: var(--font-semibold); }
-        .deny { border: 1px solid var(--error-border); background: var(--error-bg); color: var(--error); }
-        .always {
-            width: 100%; margin-top: var(--space-2); padding: var(--space-2); cursor: pointer;
-            border: 1px dashed var(--border-default); border-radius: var(--radius-md); background: none;
-            color: var(--text-secondary); font-size: var(--text-xs);
-        }
+        ${localApprovalStyles}
     `;
 
     override connectedCallback() {
@@ -316,20 +298,25 @@ export class CompanionShell extends PlatformElement {
         try {
             this._unlisten.push(
                 await desktopEvents.onApprovalRequest((request) => { this._approvals = [...this._approvals, request]; }),
-                await desktopEvents.onApprovalExpired((toolCallId) => {
-                    this._approvals = this._approvals.filter((request) => request.tool_call_id !== toolCallId);
+                await desktopEvents.onApprovalExpired((approvalId) => {
+                    this._approvals = this._approvals.filter((request) => request.approval_id !== approvalId);
                 }),
-                await desktopEvents.onPermissionMode((mode) => { this._permissionMode = mode; }),
+                await desktopEvents.onPermissionMode(() => {
+                    const project = this._projectId;
+                    if (project !== undefined) void this._act(() => this._refreshMode(project, this._workspaceRequest));
+                }),
                 await desktopEvents.onUpdateInstalled((version) => { this._installedVersion = version; }),
                 await desktopEvents.onSessionExpired(() => { this._expelToLogin(); }),
             );
             await desktopIpc.setTrayLabels(this._text('tray_open'), this._text('tray_quit'));
             this._clientTools = {
                 deviceName: await desktopIpc.getDeviceName(),
-                execute: (interrupt, projectId) => this._executeLocalTools(interrupt, projectId),
+                leaseScope: () => this._key('local_leases'),
+                workspaceRevision: () => this._workspace?.revision ?? 'unbound',
+                execute: (interrupt, projectId, taskId) => this._executeLocalTools(interrupt, projectId, taskId),
             };
         } catch (error) {
-            this._fatal = errorText(error);
+            this._fatal = desktopErrorText(error);
             this._phase = 'error';
             return;
         }
@@ -340,7 +327,6 @@ export class CompanionShell extends PlatformElement {
     private async _bootstrap() {
         this._phase = 'loading';
         try {
-            this._permissionMode = await desktopIpc.getPermissionMode();
             this._credentials = await desktopIpc.getSession();
             if (this._credentials === null) {
                 this._phase = 'login';
@@ -352,7 +338,7 @@ export class CompanionShell extends PlatformElement {
                 this._expelToLogin();
                 return;
             }
-            this._fatal = errorText(error);
+            this._fatal = desktopErrorText(error);
             this._phase = 'error';
         }
     }
@@ -365,8 +351,8 @@ export class CompanionShell extends PlatformElement {
             .filter((agent) => !agent.hidden)
             .sort((left, right) => left.name.localeCompare(right.name, this._locale));
         const known = new Set(this._agents.map((agent) => agent.flow_id));
-        const lastPick = storageGet(AGENT_STORAGE_KEY);
-        if (lastPick !== null && known.has(lastPick)) this._openAgent(lastPick);
+        const lastPick = readContextMap()[this._key()];
+        if (lastPick && known.has(lastPick)) this._openAgent(lastPick);
         else if (known.has(DEFAULT_AGENT_ID)) this._openAgent(DEFAULT_AGENT_ID);
         else this._phase = 'picker';
     }
@@ -381,16 +367,26 @@ export class CompanionShell extends PlatformElement {
                 this._expelToLogin();
                 return;
             }
-            this._notice = errorText(error);
+            this._notice = desktopErrorKind(error) === 'login' ? this._text('login_retry') : desktopErrorText(error);
         }
     }
 
-    /**
-     * Сессия мертва (401 любой операции или проактивное событие фона) — единственная
-     * реакция окна: повторный вход с объяснением. Контекст чата переживает вход —
-     * contextId лежит в localStorage, история вернётся после логина.
-     */
+    /** При смене профиля закрываем и ожидающие подтверждения, и текущий чат. */
+    private _clearProfile(): void {
+        this._workspaceRequest++;
+        this._credentials = null;
+        this._approvals = [];
+        this._permissionMode = 'ask';
+        this._activeFlowId = '';
+        this._branchId = 'default';
+        this._contextId = '';
+        this._workspace = null;
+        this._projectId = undefined;
+        this._agents = [];
+    }
+
     private _expelToLogin(): void {
+        this._clearProfile();
         this._sessionExpired = true;
         this._notice = '';
         this._loginBusy = false;
@@ -416,41 +412,77 @@ export class CompanionShell extends PlatformElement {
     private async _logout() {
         await this._act(async () => {
             await desktopIpc.logout();
-            this._credentials = null;
+            this._clearProfile();
             this._sessionExpired = false;
-            this._activeFlowId = '';
-            this._agents = [];
             this._phase = 'login';
         });
     }
 
+    private async _refreshMode(projectId: string | null, request: number) {
+        const mode = await desktopIpc.getPermissionMode(projectId);
+        if (request === this._workspaceRequest) this._permissionMode = mode;
+    }
+
+    private _acceptWorkspace(info: WorkspaceInfo) {
+        if (typeof info?.workspace_folder !== 'string' || !info.workspace_folder
+            || typeof info.revision !== 'string' || !info.revision) {
+            this._workspace = null;
+            this._permissionMode = 'ask';
+            throw new Error(this._text('folder_retry'));
+        }
+        this._workspace = info;
+    }
+
+    private async _repository(workspace: WorkspaceInfo, action: RepositoryAction) {
+        const project = this._projectId;
+        if (project === undefined || workspace !== this._workspace) throw new Error('Workspace changed');
+        const request = ++this._workspaceRequest;
+        const review = await desktopIpc.repository(project, workspace.revision, action);
+        if (request !== this._workspaceRequest || workspace !== this._workspace) throw new Error('Workspace changed');
+        this._acceptWorkspace(review.workspace);
+        if (review.workspace.revision !== workspace.revision) {
+            this._permissionMode = 'ask';
+            await this._refreshMode(project, request);
+        }
+        return review;
+    }
+
     private async _loadWorkspace(projectId: string | null | undefined, pick = false) {
+        const request = ++this._workspaceRequest;
         if (!pick) {
             this._projectId = projectId;
             this._workspace = null;
+            this._permissionMode = 'ask';
         }
         if (projectId === undefined) return;
         await this._act(async () => {
             const info = pick ? await desktopIpc.pickWorkspaceFolder(projectId) : await desktopIpc.getWorkspace(projectId);
-            if (info && projectId === this._projectId) this._workspace = info;
+            if (request !== this._workspaceRequest || (pick && info === null)) return;
+            if (info !== null) this._acceptWorkspace(info);
+            await this._refreshMode(projectId, request);
         });
     }
 
-    private _openAgent(flowId: string) {
-        this._workspace = null;
-        this._projectId = undefined;
-        this._activeFlowId = flowId;
-        this._contextId = this._persistedContextId();
-        this._branchId = readContextMap()[`branch/${this._credentials?.account.user_id}/${flowId}`] ?? 'default';
-        storageSet(AGENT_STORAGE_KEY, flowId);
-        this._phase = 'chat';
+    private _key(...parts: string[]): string {
+        const profile = this._credentials;
+        if (!profile) throw new Error('companion: missing profile');
+        return chatProfileKey(profile.host, profile.account.company_id, profile.account.user_id, ...parts);
     }
 
-    /** Сохранённый контекст диалога активного агента; пустая строка — клиент создаст новый. */
-    private _persistedContextId(): string {
-        const credentials = this._credentials;
-        if (credentials === null || this._activeFlowId === '') return '';
-        return readContextMap()[`${credentials.account.user_id}/${this._activeFlowId}`] ?? '';
+    private _rememberAgent() {
+        const map = readContextMap();
+        map[this._key()] = this._activeFlowId;
+        storageSetJson(CONTEXTS_STORAGE_KEY, map);
+    }
+
+    private _openAgent(flowId: string) {
+        void this._loadWorkspace(undefined);
+        this._activeFlowId = flowId;
+        const map = readContextMap();
+        this._branchId = map[this._key(flowId)] || 'default';
+        this._contextId = map[this._key(flowId, this._branchId)] ?? '';
+        this._rememberAgent();
+        this._phase = 'chat';
     }
 
     /** Первый кадр чата несёт фактический contextId — фиксируем его для перезапуска окна. */
@@ -462,8 +494,8 @@ export class CompanionShell extends PlatformElement {
         if (source instanceof PlatformFlowUI && source.flowId !== this._activeFlowId) return;
         this._contextId = contextId;
         const map = readContextMap();
-        map[`${credentials.account.user_id}/${this._activeFlowId}`] = contextId;
-        map[`branch/${credentials.account.user_id}/${this._activeFlowId}`] = this._branchId;
+        map[this._key(this._activeFlowId)] = this._branchId;
+        map[this._key(this._activeFlowId, this._branchId)] = contextId;
         storageSetJson(CONTEXTS_STORAGE_KEY, map);
     }
 
@@ -472,7 +504,7 @@ export class CompanionShell extends PlatformElement {
         const workspace = this._workspace;
         if (workspace === null) return null;
         const variables: Record<string, unknown> = {
-            workspace_folder: workspace.workspace_folder,
+            workspace_folder: '.',
             os_platform: workspace.os_platform,
             default_shell: workspace.default_shell,
             workspace_has_agents_md: workspace.workspace_has_agents_md,
@@ -482,21 +514,24 @@ export class CompanionShell extends PlatformElement {
     }
 
     /** Волна открытого чата исполняется ядром; без папки инструменты вернут агенту ошибку сами. */
-    private async _executeLocalTools(interrupt: ClientToolsInterruptWire, projectId: string | null) {
+    private async _executeLocalTools(interrupt: ClientToolsInterruptWire, projectId: string | null, taskId?: string | null) {
         const chat = this.renderRoot.querySelector('platform-flow-ui');
-        if (!(chat instanceof PlatformFlowUI) || chat.contextId === '') throw new Error('companion: chat context is not open');
-        return desktopIpc.executeLocalTools(this._activeFlowId, chat.contextId, interrupt.calls, projectId);
+        if (!taskId || !(chat instanceof PlatformFlowUI) || chat.contextId === '') throw new Error('companion: chat context is not open');
+        return desktopIpc.executeLocalTools(this._activeFlowId, chat.contextId, interrupt.calls, projectId, taskId);
     }
 
     private async _resolveApproval(request: ApprovalRequest, decision: ApprovalDecision) {
         this._approvals = this._approvals.filter((pending) => pending !== request);
-        await this._act(() => desktopIpc.resolveApproval(request.tool_call_id, decision));
+        await this._act(() => desktopIpc.resolveApproval(request.approval_id, decision));
     }
 
-    private async _resetPermissionMode() {
+    private async _setPermissionMode(mode: PermissionMode) {
         await this._act(async () => {
-            await desktopIpc.setPermissionMode('ask');
-            this._permissionMode = 'ask';
+            const project = this._projectId;
+            if (project === undefined) return;
+            const request = this._workspaceRequest;
+            await desktopIpc.setPermissionMode(mode, project);
+            if (request === this._workspaceRequest) this._permissionMode = mode;
         });
     }
 
@@ -521,7 +556,27 @@ export class CompanionShell extends PlatformElement {
         </div>`;
     }
 
+    private _renderCreate(): TemplateResult {
+        const credentials = this._credentials;
+        if (!credentials) throw new Error('companion: profile required');
+        return html`<div class="assistant-editor">
+            <flow-ui-assistant-create locale=${this._locale}
+                .createAssistant=${async (payload: AssistantCreateRequest) => {
+                    const agent = await createCompanyAssistant(credentials.host, credentials.account.api_key, payload);
+                    if (credentials !== this._credentials) return null;
+                    this._agents = [agent, ...this._agents];
+                    this._agentFilter = '';
+                    return agent.flow_id;
+                }}
+                @assistant-cancel=${() => { this._phase = 'picker'; }}
+                @assistant-created=${(event: CustomEvent<string>) => this._openAgent(event.detail)}
+            ></flow-ui-assistant-create>
+        </div>`;
+    }
+
     private _renderPicker(): TemplateResult {
+        const credentials = this._credentials;
+        if (credentials === null) throw new Error('companion: picker requires a session');
         const query = this._agentFilter.trim().toLowerCase();
         const visible = query === ''
             ? this._agents
@@ -529,7 +584,13 @@ export class CompanionShell extends PlatformElement {
                 || (agent.description !== null && agent.description.toLowerCase().includes(query)));
         return html`
             <div class="pickerhead">
-                <div class="pickertitle">${this._text('picker_title')}</div>
+                <div class="pickerrow">
+                    <div class="pickertitle">${this._text('picker_title')}</div>
+                    <platform-button variant="secondary" density="compact" data-action="new-assistant"
+                        @click=${() => { this._phase = 'create'; }}>
+                        ${flowUIGlyph('plus', 16)}${flowUIText(this._locale, 'assistant_new')}
+                    </platform-button>
+                </div>
                 <platform-field class="search" mode="edit" input-type="search" pill-density="compact"
                     .placeholder=${this._text('picker_search')} .value=${this._agentFilter}
                     @change=${(event: CustomEvent<{ value: string }>) => { this._agentFilter = event.detail.value; }}
@@ -543,7 +604,7 @@ export class CompanionShell extends PlatformElement {
                     <button class="agent" @click=${() => this._openAgent(agent.flow_id)}>
                         <span class="avatar">${agent.store_card_image_url === null
                             ? agent.name.slice(0, 1).toUpperCase()
-                            : html`<img src=${agent.store_card_image_url} alt="" />`}</span>
+                            : html`<img src=${flowUIMediaSrc(credentials.host, agent.store_card_image_url)} alt="" />`}</span>
                         <span class="meta">
                             <div class="name">${agent.name}</div>
                             ${agent.description === null ? nothing : html`<div class="desc">${agent.description}</div>`}
@@ -563,6 +624,17 @@ export class CompanionShell extends PlatformElement {
                     folder: workspace === null ? null : workspace.workspace_folder,
                     branch: workspace === null ? null : workspace.git_branch,
                     pick: () => this._loadWorkspace(this._projectId, true),
+                    repository: workspace?.has_git
+                        ? (action: RepositoryAction) => this._repository(workspace, action) : undefined,
+                    access: {
+                        title: this._text('mode_title'),
+                        options: (['ask', 'auto_edit', 'allow_all'] as const).map(mode => ({
+                            label: this._text(`mode_${mode}_badge`),
+                            hint: this._text(`mode_${mode}_hint`),
+                            active: mode === this._permissionMode,
+                            select: () => this._setPermissionMode(mode),
+                        })),
+                    },
                 }}
                 @flow-ui-project-change=${(event: CustomEvent<{ projectId?: string | null }>) => this._loadWorkspace(event.detail.projectId)}
                 @flow-ui-session-select=${(event: CustomEvent<ChatSession>) => {
@@ -570,16 +642,16 @@ export class CompanionShell extends PlatformElement {
                     this._activeFlowId = item.flow_id;
                     this._branchId = item.branch_id;
                     this._contextId = item.context_id;
-                    storageSet(AGENT_STORAGE_KEY, item.flow_id);
+                    this._rememberAgent();
                 }}>
                 <div class="bar" slot="toolbar">
                     <button class="chip agent-switch" aria-label=${this._text('chat_agents_button')}
-                        title=${this._text('chat_agents_button')} @click=${() => { this._phase = 'picker'; }}>
+                        title=${this._text('chat_agents_button')} @click=${(event: Event) => leaveChatWorkspace(event, () => { this._phase = 'picker'; })}>
                         <span>${agent?.name ?? this._activeFlowId}</span>${flowUIGlyph('chevron-down', 15)}
                     </button>
                     ${this._renderThemeToggle()}
                     <button class="chip logout" title=${this._text('logout')} aria-label=${this._text('logout')}
-                        @click=${() => void this._logout()}>${flowUIGlyph('logout', 18)}</button>
+                        @click=${(event: Event) => leaveChatWorkspace(event, () => void this._logout())}>${flowUIGlyph('logout', 18)}</button>
                 </div>
                 <div class="account" slot="account">
                     <img src=${BRAND_LOGO_PATH} alt="">
@@ -597,6 +669,7 @@ export class CompanionShell extends PlatformElement {
                     platform-ui-origin=${credentials.host}
                     context-id=${this._contextId}
                     company-id=${credentials.account.company_id}
+                    user-id=${credentials.account.user_id}
                     model-picker
                     .getRequestHeaders=${() => ({ Authorization: `Bearer ${credentials.account.api_key}` })}
                     .getExtraMetadataVariables=${() => this._flowVariables()}
@@ -606,25 +679,23 @@ export class CompanionShell extends PlatformElement {
             </flow-ui-workspace>`;
     }
 
-    private _renderApproval(): TemplateResult | typeof nothing {
+    protected override updated(changed: PropertyValues) {
+        super.updated(changed);
+        if (!changed.has('_approvals')) return;
+        const previous = changed.get('_approvals') as ApprovalRequest[] | undefined;
+        const dialog = this.renderRoot.querySelector<HTMLDialogElement>('dialog.approval');
+        if (!dialog || previous?.[0] === this._approvals[0]) return;
+        if (!dialog.open) dialog.showModal();
+        dialog.scrollTop = 0;
+        dialog.querySelector<HTMLButtonElement>('.deny')?.focus({ preventScroll: true });
+    }
+
+    private _renderApproval() {
         const request = this._approvals[0];
         if (request === undefined) return nothing;
-        const command = request.arguments.command;
-        return html`<div class="approval"><div class="card">
-            <h3>${this._text('approval_title')}</h3>
-            <div class="tool">${request.name}</div>
-            ${request.preview !== null
-                ? html`<pre>${request.preview.unified_diff}</pre>`
-                : typeof command === 'string'
-                    ? html`<pre>${command}</pre>`
-                    : html`<pre>${JSON.stringify(request.arguments, null, 2)}</pre>`}
-            <div class="row">
-                <button class="allow" @click=${() => void this._resolveApproval(request, 'approve')}>${this._text('approval_allow')}</button>
-                <button class="deny" @click=${() => void this._resolveApproval(request, 'reject')}>${this._text('approval_deny')}</button>
-            </div>
-            <button class="always" title=${this._text('approval_always_hint')}
-                @click=${() => void this._resolveApproval(request, 'approve_always')}>${this._text('approval_allow_always')}</button>
-        </div></div>`;
+        const agent = this._agents.find(item => item.flow_id === request.origin?.flow_id);
+        return renderLocalApproval(request, this._locale, agent?.name,
+            decision => void this._resolveApproval(request, decision));
     }
 
     override render(): TemplateResult {
@@ -633,9 +704,9 @@ export class CompanionShell extends PlatformElement {
                 <span>${this._text('update_ready', { version: this._installedVersion })}</span>
                 <button class="chip" @click=${() => void this._act(() => desktopIpc.restartApp())}>${this._text('update_restart')}</button>
             </div>` : nothing}
-            ${this._permissionMode === 'allow_all' ? html`<button class="banner mode" title=${this._text('mode_allow_all_hint')}
-                @click=${() => void this._resetPermissionMode()}><span>${this._text('mode_allow_all_badge')}</span></button>` : nothing}
-            ${this._notice !== '' ? html`<div class="banner notice">
+            ${this._permissionMode === 'allow_all' ? html`<button class="banner mode" title=${this._text('mode_reset')}
+                @click=${() => void this._setPermissionMode('ask')}><span>${this._text('mode_allow_all_badge')}</span></button>` : nothing}
+            ${this._notice !== '' ? html`<div class="banner notice" role="alert">
                 <span>${this._notice}</span>
                 <button class="chip" @click=${() => { this._notice = ''; }}>${this._text('notice_dismiss')}</button>
             </div>` : nothing}
@@ -643,6 +714,7 @@ export class CompanionShell extends PlatformElement {
                 ${this._phase === 'loading' ? html`<div class="center"><p class="sub">${this._text('loading')}</p></div>` : nothing}
                 ${this._phase === 'error' ? this._renderError() : nothing}
                 ${this._phase === 'login' ? this._renderLogin() : nothing}
+                ${this._phase === 'create' ? this._renderCreate() : nothing}
                 ${this._phase === 'picker' ? this._renderPicker() : nothing}
                 ${this._phase === 'chat' ? this._renderChat() : nothing}
             </div>

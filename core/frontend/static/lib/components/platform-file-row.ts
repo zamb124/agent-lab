@@ -8,6 +8,7 @@
 
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import { fileTableLayout } from '../styles/shared/file-table.styles.js';
 import { PlatformElement } from '../platform-element/index.js';
 import { resolveFileIconKey } from '../utils/file-icons.js';
 import { formatFileSize } from '../utils/format-file-size.js';
@@ -76,17 +77,14 @@ export class PlatformFileRow extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        fileTableLayout,
         css`
             :host {
+                container: file-list / inline-size;
                 display: block;
             }
             .row {
-                display: grid;
-                grid-template-columns: var(--platform-file-row-columns, 2rem minmax(10rem, 1fr) 6rem 8rem 7rem 8rem 6rem 2.5rem);
-                gap: var(--space-3);
-                align-items: center;
                 min-height: var(--documents-explorer-table-row-height);
-                padding: 0 var(--space-3);
                 border-bottom: 1px solid var(--glass-border-subtle);
                 background: transparent;
                 transition: var(--motion-transition-interactive);
@@ -170,14 +168,6 @@ export class PlatformFileRow extends PlatformElement {
             .actions {
                 display: flex;
                 justify-content: flex-end;
-            }
-            @media (max-width: 767px) {
-                .row {
-                    grid-template-columns: var(--platform-file-row-columns-mobile, 2rem 1fr 2.5rem);
-                }
-                .cell-hide-mobile {
-                    display: none;
-                }
             }
         `,
     ];

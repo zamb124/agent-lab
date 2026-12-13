@@ -5,16 +5,29 @@ import { repeat } from 'lit/directives/repeat.js';
 import './platform-button.js';
 import './fields/platform-field.js';
 import { deepFindFocusable } from './fields/platform-field-shell.js';
-import type { ChatProject, ChatSession } from '../flow-ui/runtime/session-page.js';
+import type { ConversationDrafts } from '../flow-ui/components/flow-ui-conversation.js';
+import type { ChatProject, ChatSession, ProjectChange } from '../flow-ui/runtime/session-page.js';
 import { flowUIGlyph } from '../flow-ui/utils/glyph.js';
 import { flowUIText, resolveFlowUILocale } from '../flow-ui/utils/text.js';
 import { PlatformFlowUI } from '../flow-ui/components/platform-flow-ui.js';
+import { WorkspaceRepository, type ReviewRepository } from './flow-ui-workspace-repository.js';
+import { WorkspaceDocument } from './flow-ui-workspace-document.js';
 import { workspaceStyles } from './flow-ui-workspace.styles.js';
 
 export interface LocalWorkspace {
     folder: string | null;
     branch: string | null;
     pick: () => Promise<void>;
+    repository?: ReviewRepository;
+    access?: {
+        title: string;
+        options: ReadonlyArray<{
+            label: string;
+            hint: string;
+            active: boolean;
+            select: () => Promise<void>;
+        }>;
+    };
 }
 
 export class FlowUiWorkspace extends PlatformElement {
@@ -25,6 +38,7 @@ export class FlowUiWorkspace extends PlatformElement {
         locale: { type: String },
         workspace: { attribute: false },
         _visible: { state: true }, _compact: { state: true },
+        _browse: { state: true }, _actions: { state: true }, _move: { state: true },
         _projects: { state: true }, _projectId: { state: true }, _draft: { state: true },
         _saving: { state: true }, _projectError: { state: true }, _waiting: { state: true },
         _items: { state: true }, _query: { state: true },
@@ -51,12 +65,26 @@ export class FlowUiWorkspace extends PlatformElement {
     declare private _saving: AbortController | null;
     declare private _projectError: boolean;
     declare private _waiting: boolean;
+    declare private _browse: string | null | undefined;
+    declare private _actions: ChatProject | null;
+    declare private _move: ChatSession | null;
+    private _rename: ChatProject | null = null;
+
+    private get _listedProject() {
+        return this._browse === undefined ? this._projectId : this._browse;
+    }
+
     private _timer?: number;
     private _total = 0;
-    private _destination: ChatSession | null = null;
+    private _destination: { item: ChatSession; query: string; owner: string } | null = null;
     private _next: number | null = null;
     private _scope = '';
+    private readonly _drafts = new Map<string, ConversationDrafts>();
+    private _draftOwner = '';
     private readonly _observer = new ResizeObserver(() => this._resize());
+
+    private readonly _repository = new WorkspaceRepository(this);
+    private readonly _document = new WorkspaceDocument(this);
 
     constructor() {
         super();
@@ -66,6 +94,8 @@ export class FlowUiWorkspace extends PlatformElement {
         this._visible = false;
         this._compact = true;
         this._projects = [];
+        this._actions = null;
+        this._move = null;
         this._draft = null;
         this._saving = null;
         this._projectError = false;
@@ -86,12 +116,16 @@ export class FlowUiWorkspace extends PlatformElement {
     }
 
     override disconnectedCallback() {
+        this._repository.reset();
+        this._document.reset();
         this._observer.disconnect();
         window.clearTimeout(this._timer);
         this._saving?.abort();
         this._request?.abort();
         this._request = null;
         this._scope = '';
+        this._drafts.clear();
+        this._destination = null;
         this.removeEventListener('keydown', this._keys);
         super.disconnectedCallback();
     }
@@ -106,7 +140,7 @@ export class FlowUiWorkspace extends PlatformElement {
         const compact = this.clientWidth < 900;
         if (compact === this._compact) return;
         this._compact = compact;
-        this._visible = !compact;
+        this._visible = !compact && !this._document.visible;
     }
 
     protected override updated(changed: PropertyValues) {
@@ -121,6 +155,7 @@ export class FlowUiWorkspace extends PlatformElement {
     }
 
     private _openScope() {
+        this._repository.reset();
         window.clearTimeout(this._timer);
         this._waiting = false;
         this._active = '';
@@ -132,6 +167,10 @@ export class FlowUiWorkspace extends PlatformElement {
         this._projectError = false;
         this._items = [];
         this._query = '';
+        this._browse = undefined;
+        this._actions = null;
+        this._move = null;
+        this._rename = null;
         this._next = null;
         this._failedAt = null;
         this._activate();
@@ -142,6 +181,16 @@ export class FlowUiWorkspace extends PlatformElement {
         const client = chat.client;
         if (!client) return;
         const scope = JSON.stringify([this.userId, chat.companyId, client.target.baseUrl, client.target.flowId, client.target.branchId]);
+        const owner = JSON.stringify([this.userId, chat.companyId, client.target.baseUrl]);
+        if (owner !== this._draftOwner) {
+            this._drafts.clear();
+            this._draftOwner = owner;
+        }
+        if (this.userId && chat.sessionNavigation) {
+            const drafts: ConversationDrafts = this._drafts.get(scope) ?? new Map();
+            this._drafts.set(scope, drafts);
+            chat.conversationDrafts = drafts;
+        } else chat.conversationDrafts = undefined;
         if (this._scope !== scope) this._projects = [];
         this._scope = scope;
         this._openScope();
@@ -151,7 +200,11 @@ export class FlowUiWorkspace extends PlatformElement {
     }
 
     private _search(value: string) {
+        this._destination = null;
         this._query = value;
+        this._actions = null;
+        this._move = null;
+        this._rename = null;
         this._draft = null;
         this._request?.abort();
         this._request = null;
@@ -167,7 +220,18 @@ export class FlowUiWorkspace extends PlatformElement {
         }, 230);
     }
 
-    private async _start(projectId: string | null, name?: string) {
+    /** Run navigation only while the original chat still owns the document. */
+    async leaveAfterSave(leave: () => void | Promise<void>) {
+        const client = this._chat.client;
+        if (this._document.visible && !await this._document.close(false)) return;
+        if (this.isConnected && this._chat.client === client) await leave();
+    }
+
+    private _start(projectId: string | null, name?: string) {
+        return this.leaveAfterSave(() => this._createContext(projectId, name));
+    }
+
+    private async _createContext(projectId: string | null, name?: string) {
         const client = this._chat.client;
         if (!client || this._saving || !this._active) return;
         const request = new AbortController();
@@ -183,8 +247,7 @@ export class FlowUiWorkspace extends PlatformElement {
             }
             const id = projectId === null ? undefined : await client.sessions.projectContext(projectId, request.signal);
             if (request.signal.aborted || this._chat.client !== client) return;
-            const browsing = !name && projectId !== this._projectId;
-            if (this._compact && !browsing) void this._toggle(false);
+            if (this._compact) void this._toggle(false);
             await this._chat.startNewContext(id);
         } catch {
             if (!request.signal.aborted) this._projectError = true;
@@ -201,7 +264,7 @@ export class FlowUiWorkspace extends PlatformElement {
         this._request = request;
         this._failedAt = null;
         try {
-            const page = await client.sessions.listSessions(this.userId, this._query.trim(), offset, request.signal);
+            const page = await client.sessions.listSessions(this.userId, this._query.trim(), offset, request.signal, this._browse);
             if (request.signal.aborted) return;
             const rows = new Map((offset === 0 ? [] : this._items).map(row => [row.session_id, row]));
             for (const row of page.items) rows.set(row.session_id, row);
@@ -233,7 +296,13 @@ export class FlowUiWorkspace extends PlatformElement {
     }
 
     private readonly _keys = (event: KeyboardEvent) => {
-        if (event.isComposing) return;
+        if (event.isComposing || this.renderRoot.querySelector('dialog[open]')) return;
+        if (this._document.visible && event.key === 'Escape' && !event.defaultPrevented) {
+            event.preventDefault();
+            void this._document.close();
+            return;
+        }
+        if (this._document.coversChat(this._compact)) return;
         if ((event.metaKey || event.ctrlKey) && event.code === 'KeyK' && !event.altKey && !event.shiftKey) {
             event.stopPropagation();
             event.preventDefault();
@@ -245,8 +314,13 @@ export class FlowUiWorkspace extends PlatformElement {
         if (!panel || !event.composedPath().includes(panel)) return;
         if (event.key === 'Escape') {
             event.preventDefault();
-            if (this._draft !== null) this._draft = null;
-            else if (this._query !== '') this._search('');
+            if (this._draft !== null) {
+                this._draft = null;
+                this._rename = null;
+            } else if (this._move || this._actions) {
+                this._move = null;
+                this._actions = null;
+            } else if (this._query !== '') this._search('');
             else void this._toggle(false);
         }
         if (this._draft !== null) {
@@ -271,43 +345,112 @@ export class FlowUiWorkspace extends PlatformElement {
     };
 
     private _revealResult() {
-        const item = this._destination;
+        const target = this._destination;
         this._destination = null;
-        if (!item?.match_task_id || item.user_id !== this.userId || item.flow_id !== this._chat.flowId
-            || item.context_id !== this._active) return;
+        if (!target || target.owner !== this._draftOwner) return;
+        const { item, query } = target;
+        if (item.user_id !== this.userId || item.flow_id !== this._chat.flowId
+            || item.branch_id !== this._chat.client?.target.branchId || item.context_id !== this._active) return;
+        this._query = query;
+        if (!item.match_task_id) return;
         this._chat.store.revealTaskId = item.match_task_id;
         this._chat.store.emitChange();
     }
 
     private _select(item: ChatSession) {
-        this._destination = item;
-        if (this._compact) void this._toggle(false);
-        if (item.context_id === this._active && item.flow_id === this._chat.flowId) {
-            this._revealResult();
-            if (this._query) this._search('');
-            return;
+        const current = item.context_id === this._active && item.flow_id === this._chat.flowId
+            && item.branch_id === this._chat.client?.target.branchId;
+        const open = () => {
+            this._destination = { item, query: this._query, owner: this._draftOwner };
+            if (this._compact) void this._toggle(false);
+            if (current) this._revealResult();
+            else this.dispatchEvent(new CustomEvent('flow-ui-session-select', { detail: item }));
+        };
+        if (current) open();
+        else void this.leaveAfterSave(open);
+    }
+
+    private _browseProject(id: string | null) {
+        this._browse = id === this._projectId ? undefined : id;
+        this._projectError = false;
+        this._items = [];
+        this._search('');
+    }
+
+    private async _change(change: ProjectChange) {
+        const client = this._chat.client;
+        if (!client || this._saving) return;
+        const request = new AbortController();
+        this._saving = request;
+        this._projectError = false;
+        try {
+            await client.sessions.changeProject(change, request.signal);
+            if (request.signal.aborted || client !== this._chat.client) return;
+            this._draft = null;
+            this._browse = undefined;
+            this._search('');
+        } catch {
+            if (!request.signal.aborted) {
+                this._projectError = true;
+                this._actions = null;
+                this._move = null;
+                this._draft = null;
+                this._rename = null;
+                await this._load(0);
+            }
+        } finally {
+            if (request === this._saving) this._saving = null;
         }
-        this.dispatchEvent(new CustomEvent('flow-ui-session-select', { detail: item }));
     }
 
     private _save() {
         const name = this._draft?.trim();
-        if (name && name.length <= 100) void this._start(null, name);
+        if (!name || name.length > 100) return;
+        const target = this._rename;
+        if (target?.revision) void this._change({ action: 'rename', project_id: target.project_id, revision: target.revision, name });
+        else void this._start(null, name);
     }
 
     private _projectList(locale: string) {
         const labelFor = (key: string) => flowUIText(locale, key);
         const disabled = !!this._saving || !this._active || (this._projectId === undefined && !!this._request);
-        const row = (id: string | null, name: string) => html`<button class="project"
-            title=${name} aria-pressed=${this._projectId === id} ?disabled=${disabled}
-            @click=${() => { if (this._projectId !== id) void this._start(id); }}>
-            ${flowUIGlyph('folder', 17)}<span dir="auto">${name}</span>
-            ${this._projectId === id ? html`<i class="dot"></i>` : nothing}
-        </button>`;
+        const row = (project: ChatProject | null) => {
+            const id = project?.project_id ?? null;
+            const name = project?.name ?? labelFor('project_none');
+            const open = !!project && this._actions?.project_id === id;
+            const revision = project?.revision;
+            return html`<div class="entry"><button class="project"
+                title=${name} aria-pressed=${this._listedProject === id} ?disabled=${disabled}
+                @click=${() => this._browseProject(id)}>
+                ${flowUIGlyph('folder', 17)}<span dir="auto">${name}</span>
+                ${this._projectId === id ? html`<i class="dot"></i>` : nothing}
+            </button>
+            ${project && revision ? html`<button class="options" aria-expanded=${open} ?disabled=${disabled}
+                aria-label=${labelFor('project_actions') + ' · ' + name}
+                @click=${() => { this._actions = open ? null : project; this._move = null; this._draft = this._rename = null; }}>…</button>` : nothing}
+            </div>
+            ${project && open && revision ? html`<div class="actions">
+                ${!project.archived ? html`<button class="rename" @click=${async () => {
+                    this._rename = project;
+                    this._actions = null;
+                    this._draft = name;
+                    await this.updateComplete;
+                    this._focusField('.name');
+                }}>${labelFor('project_rename')}</button>` : nothing}
+                <button class="archive" ?disabled=${disabled} @click=${() => this._change({
+                    action: project.archived ? 'restore' : 'archive', project_id: project.project_id, revision,
+                })}>${labelFor(project.archived ? 'project_restore' : 'project_archive')}</button>
+            </div>` : nothing}`;
+        };
+        const archive = this._projects.filter(project => project.archived);
+        const saveLabel = labelFor(this._rename ? 'project_save' : 'project_create');
         return html`<div class="projects">
             <div class="group"><h3>${labelFor('projects')}</h3>
                 <button class="add" aria-label=${labelFor('project_new')} title=${labelFor('project_new')} ?disabled=${disabled}
                     @click=${async () => {
+                        this._rename = null;
+                        this._actions = null;
+                        this._move = null;
                         this._draft = '';
                         await this.updateComplete;
                         requestAnimationFrame(() => this._focusField('.name'));
@@ -317,12 +460,13 @@ export class FlowUiWorkspace extends PlatformElement {
                 <platform-field class="name" mode="edit" input-type="text" pill-density="compact"
                     .value=${this._draft} .placeholder=${labelFor('project_name')}
                     @change=${(event: CustomEvent<{value: string}>) => { this._draft = event.detail.value; }}></platform-field>
-                <button class="save" aria-label=${labelFor('project_create')} ?disabled=${disabled || !this._draft.trim() || this._draft.trim().length > 100}
+                <button class="save" aria-label=${saveLabel} ?disabled=${disabled || !this._draft.trim() || this._draft.trim().length > 100}
                     @click=${this._save}>${flowUIGlyph('check')}</button>
                 <button aria-label=${labelFor('project_cancel')} @click=${() => { this._draft = null; }}>${flowUIGlyph('close')}</button>
             </div>`}
-            ${this._projects.map(project => row(project.project_id, project.name))}
-            ${row(null, labelFor('project_none'))}
+            ${this._projects.filter(project => !project.archived).map(row)}
+            ${row(null)}
+            ${archive.length ? html`<details><summary>${labelFor('project_archived')} · ${archive.length}</summary>${archive.map(row)}</details>` : nothing}
         </div>`;
     }
 
@@ -360,7 +504,9 @@ export class FlowUiWorkspace extends PlatformElement {
                     const date = typeof item.last_activity === 'string' ? new Date(item.last_activity) : null;
                     const project = this._projects.find(p => p.project_id === item.project_id);
                     const source = [project?.name ?? labelFor('project_none'), item.flow_name, item.branch_id === 'default' ? '' : item.branch_id].filter(Boolean).join(' · ');
-                    return html`<button class="session" title=${title}
+                    const targets = this._projects.filter(p => p.revision && !p.archived && p.project_id !== item.project_id);
+                    const moving = this._move?.session_id === item.session_id;
+                    return html`<div class="entry"><button class="session" title=${title}
                         aria-current=${item.context_id === this._active && item.flow_id === this._chat.flowId ? 'page' : nothing}
                         @click=${() => this._select(item)}>
                         <span>${this._highlight(title, query)}</span>
@@ -368,7 +514,18 @@ export class FlowUiWorkspace extends PlatformElement {
                         ${query && item.snippet ? html`<span class="excerpt">${this._highlight(item.snippet, query)}</span>` : nothing}
                         ${query || item.flow_id !== this._chat.flowId || item.branch_id !== this._chat.client?.target.branchId
                             ? html`<span class="source">${source}</span>` : nothing}
-                    </button>`;
+                    </button>
+                    ${targets.length ? html`<button class="options move" aria-expanded=${moving}
+                        aria-label=${labelFor('project_move') + ' · ' + title}
+                        @click=${() => { this._move = moving ? null : item; this._actions = null; this._draft = this._rename = null; }}>…</button>` : nothing}
+                    </div>
+                    ${moving ? html`<div class="actions">
+                        <small>${labelFor('project_move_hint')}</small>
+                        ${targets.map(p => html`<button ?disabled=${!!this._saving} @click=${() => p.revision && this._change({
+                            action: 'move', flow_id: item.flow_id, context_id: item.context_id,
+                            previous_project_id: item.project_id, project_id: p.project_id, revision: p.revision,
+                        })}>${flowUIGlyph('folder', 15)} ${p.name}</button>`)}
+                    </div>` : nothing}`;
                 })}`)}
             ${failed !== null ? html`<p role="alert">${labelFor('sessions_error')}</p>
                 <button class="more" @click=${() => this._load(failed)}>${labelFor('sessions_retry')}</button>`
@@ -388,6 +545,32 @@ export class FlowUiWorkspace extends PlatformElement {
         }
     }
 
+    private _access({ folder, access }: LocalWorkspace) {
+        const active = access?.options.find(option => option.active);
+        if (!folder || !access || !active) return nothing;
+        const project = this._projects.find(item => item.project_id === this._projectId);
+        return html`<button class="access" aria-haspopup="dialog" title=${active.hint}
+            aria-label=${access.title + ' · ' + active.label} ?disabled=${this._picking}
+            @click=${() => this.renderRoot.querySelector<HTMLDialogElement>('.access-panel')?.showModal()}>
+            <span>${active.label}</span>${flowUIGlyph('chevron-down', 14)}
+        </button>
+        <dialog class="access-panel" aria-labelledby="access-heading">
+            <div class="group"><h2 id="access-heading">${access.title}</h2>
+                <button aria-label=${flowUIText(resolveFlowUILocale(this.locale), 'project_cancel')}
+                    @click=${(e: Event) => (e.currentTarget as HTMLElement).closest('dialog')?.close()}>${flowUIGlyph('close')}</button>
+            </div>
+            <p dir="auto">${project ? project.name + ' · ' : nothing}${folder}</p>
+            ${access.options.map(option => html`<button aria-pressed=${option.active}
+                @click=${(e: Event) => {
+                    (e.currentTarget as HTMLElement).closest('dialog')?.close();
+                    if (!option.active) void option.select();
+                }}>
+                <span>${option.label}<small>${option.hint}</small></span>
+                ${option.active ? flowUIGlyph('check') : nothing}
+            </button>`)}
+        </dialog>`;
+    }
+
     private _folder(locale: string, workspace: LocalWorkspace) {
         const { folder, branch } = workspace;
         const labelFor = (key: string) => flowUIText(locale, key);
@@ -401,28 +584,43 @@ export class FlowUiWorkspace extends PlatformElement {
                 ${flowUIGlyph('folder')}<span dir="auto">${this._picking ? labelFor('workspace_choose_pending') : name === '' ? folder : name}</span>
                 ${flowUIGlyph('chevron-down', 14)}
             </button>
-            ${branch === null ? nothing : html`<span class="branch" title=${branch}>${flowUIGlyph('git-branch', 14)}<span>${branch}</span></span>`}
+            ${this._access(workspace)}
+            ${workspace.repository ? this._repository.render(locale, branch, workspace.repository)
+                : branch === null ? nothing : html`<span class="branch" title=${branch}>${flowUIGlyph('git-branch', 14)}<span>${branch}</span></span>`}
         </div>`;
+    }
+
+    private _recentConversation() {
+        if (!this._active || this._query || this._browse !== undefined || this._document.visible
+            || this._failedAt !== null || this._request || this._saving) return null;
+        const chat = this._chat;
+        if (!chat.sessionNavigation || chat.store.taskRunning || chat.store.orderedTasks().length) return null;
+        return this._items.find(row => row.context_id !== this._active && row.user_id === this.userId
+            && row.flow_id === chat.flowId && row.branch_id === chat.client?.target.branchId
+            && row.project_id === this._projectId && row.first_message?.trim());
     }
 
     override render() {
         const locale = resolveFlowUILocale(this.locale);
+        const recent = this._recentConversation();
         const labelFor = (key: string) => flowUIText(locale, key);
-        const overlay = this._compact && this._visible;
+        const covered = this._document.coversChat(this._compact);
+        const overlay = !covered && this._compact && this._visible;
         const current = this._projects.find(project => project.project_id === this._projectId);
         const toggle = html`<button class="toggle" aria-expanded=${this._visible}
             aria-label=${labelFor(this._visible ? 'sessions_close' : 'sessions_open')}
             title=${labelFor(this._visible ? 'sessions_close' : 'sessions_open')}
             @click=${() => this._toggle(!this._visible)}>${flowUIGlyph('panel-left', 18)}</button>`;
         const label = this.createSessionLabel === undefined ? labelFor('sessions_new') : this.createSessionLabel;
+        const listed = this._projects.find(project => project.project_id === this._listedProject);
         const create = html`<platform-button data-action="reset-context" variant=${this._visible ? 'secondary' : 'ghost'}
             ?block=${this._visible} density=${this._visible ? 'default' : 'compact'}
             ?icon-only=${!this._visible} aria-label=${label} title=${this.createSessionHint === undefined ? label : this.createSessionHint}
-            ?disabled=${!this._active || !!this._saving || this._projectId === undefined}
-            @click=${() => { if (this._projectId !== undefined) void this._start(this._projectId); }}>${flowUIGlyph('plus', 17)}${this._visible ? label : nothing}</platform-button>`;
+            ?disabled=${!this._active || !!this._saving || this._projectId === undefined || !!listed?.archived}
+            @click=${() => { if (this._listedProject !== undefined) void this._start(this._listedProject); }}>${flowUIGlyph('plus', 17)}${this._visible ? label : nothing}</platform-button>`;
         return html`
             ${overlay ? html`<div class="shade" @click=${() => this._toggle(false)}></div>` : nothing}
-            ${this._visible ? html`<aside class=${overlay ? 'overlay' : ''} aria-label=${labelFor('sessions_title')}>
+            ${this._visible ? html`<aside ?inert=${covered} class=${overlay ? 'overlay' : ''} aria-label=${labelFor('sessions_title')}>
                 <div class="heading">${toggle}<h2>${labelFor('sessions_title')}</h2>
                     <button title=${labelFor('sessions_refresh')} aria-label=${labelFor('sessions_refresh')} ?disabled=${this._request !== null || !this._active}
                         @click=${() => this._load(0)}>${flowUIGlyph('refresh')}</button>
@@ -433,22 +631,42 @@ export class FlowUiWorkspace extends PlatformElement {
                     @change=${(event: CustomEvent<{value: string}>) => { this._search(event.detail.value); }}>
                     <span slot="prefix">${flowUIGlyph('search', 16)}</span>
                 </platform-field>
-                ${this._projectError ? html`<p role="alert">${labelFor('project_error')}</p>` : nothing}
+                ${this._projectError ? html`<p role="alert">${labelFor('project_conflict')}</p>` : nothing}
                 ${this._query.trim() ? nothing : this._projectList(locale)}
                 ${this._list(locale)}
                 <slot name="account"></slot>
             </aside>` : nothing}
-            <section ?inert=${overlay}>
+            <section ?inert=${overlay || covered}>
                 <header>${this._visible ? nothing : html`${toggle}${create}`}<slot name="toolbar"></slot></header>
-                ${!this._visible && current ? html`<button class="current-project" @click=${() => this._toggle(true)}>
+                ${(!this._visible || this._browse !== undefined) && current ? html`<button class="current-project" @click=${() => this._toggle(true)}>
                     ${flowUIGlyph('folder', 15)}<span dir="auto">${current.name}</span>${flowUIGlyph('chevron-down', 13)}
                 </button>` : nothing}
-                <slot @flow-ui-opening=${() => { this._openScope(); this._projects = []; }}
+                ${recent ? html`<button class="resume-session" data-action="resume-session"
+                    @click=${() => this._select(recent)}>
+                    ${flowUIGlyph('rotate-ccw', 16)}
+                    <strong>${labelFor('sessions_resume')}</strong>
+                    <span dir="auto">${recent.first_message}</span>
+                    ${flowUIGlyph('chevron-right', 15)}
+                </button>` : nothing}
+                <slot @flow-ui-submit-start=${() => this.requestUpdate()}
+                    @platform-document-request=${(event: CustomEvent<unknown>) => {
+                        if (!this._compact && !this._document.visible) this._toggle(false);
+                        void this._document.open(event, this._chat.client);
+                    }}
+                    @flow-ui-opening=${() => { this._document.reset(); this._openScope(); this._projects = []; }}
                     @flow-ui-ready=${this._ready}
-                    @flow-ui-submit-end=${() => { if (this._visible) void this._load(0); }}></slot>
+                    @flow-ui-submit-end=${() => { this.requestUpdate(); if (this._visible) void this._load(0); }}></slot>
                 ${this.workspace === null || this._projectId === undefined ? nothing : this._folder(locale, this.workspace)}
-            </section>`;
+            </section>
+            ${this._document.render(this._compact)}`;
     }
 }
 
 customElements.define('flow-ui-workspace', FlowUiWorkspace);
+
+/** Toolbar actions are supplied through a slot by the signed-in host. */
+export function leaveChatWorkspace(event: Event, leave: () => void) {
+    const workspace = event.composedPath().find(node => node instanceof FlowUiWorkspace);
+    if (!workspace) throw new Error('flow-ui-workspace: toolbar must belong to a workspace');
+    return workspace.leaveAfterSave(leave);
+}

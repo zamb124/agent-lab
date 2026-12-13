@@ -47,11 +47,15 @@ alwaysApply: false
 
 ### Mobile shell
 
-- На `≤767px` навигация — `<platform-bottom-nav>` (`core/frontend/static/lib/components/layout/platform-bottom-nav.ts`, капсула на 4–5 табов), sheets и опциональный `<platform-top-bar>` (`core/frontend/static/lib/components/layout/platform-top-bar.ts`); десктопный sidebar (`≥768px`) на мобиле скрыт. Все три рендерит только `PlatformApp.render()`.
+- На `≤767px` навигация — `<platform-bottom-nav>` (`core/frontend/static/lib/components/layout/platform-bottom-nav.ts`, капсула на 2–5 вкладок), sheets и опциональный `<platform-top-bar>` (`core/frontend/static/lib/components/layout/platform-top-bar.ts`); десктопный sidebar (`≥768px`) на мобиле скрыт. Все три рендерит только `PlatformApp.render()`.
 - Конфигурация — статические поля наследника `PlatformApp`: `bottomNavItems` (элемент — `key`, `icon`, `labelKey: 'bottom_nav.<key>'`, ровно одно из `routeKey` и `sheet`, `badge?`), `bottomNavHideOnRoutes`, `topBarEnabled` (по умолчанию `false`), `topBarHideOnRoutes`.
 - Активный таб — первый ключ цепочки «маршрут → `parent`», совпавший с `routeKey` таба; таб только с `sheet` по маршруту не активен. Top-bar: back при `parent` у маршрута, заголовок — `routes.<routeKey>`, edge-swipe назад.
 - Профиль и меню — sheet `platform.service_switcher` (`core/frontend/static/lib/components/sheets/platform-service-switcher-sheet.ts`): пользователь и смена компании, launcher сервисов, консольные ссылки, уведомления, тема, logout; открывается табом `{ sheet: 'platform.service_switcher' }`.
-- Размеры, радиусы и z-index — токены `--platform-bottom-nav-*`, `--platform-top-bar-*`, `--platform-bottom-sheet-*`; tap target ≥ `--platform-bottom-nav-tap-target`. Safe area — `viewport-fit=cover` (`PLATFORM_MOBILE_VIEWPORT_CONTENT`, `core/frontend/static/lib/utils/platform-viewport-meta.ts`) и токены `--platform-safe-*`; нижний отступ контента — `<platform-island safe-bottom>` или `var(--app-content-bottom-padding-mobile)`.
+- Размеры, радиусы и z-index — токены `--platform-bottom-nav-*`, `--platform-top-bar-*`, `--platform-bottom-sheet-*`; tap target ≥ `--platform-bottom-nav-tap-target`. Safe area — `viewport-fit=cover` (`PLATFORM_MOBILE_VIEWPORT_CONTENT`, `core/frontend/static/lib/utils/platform-viewport-meta.ts`) и токены `--platform-safe-*`; при видимой навигации `PlatformApp` один раз вычитает `--app-content-bottom-padding-mobile` из высоты рабочей области. Вложенные страницы занимают доступную высоту и не дублируют этот отступ.
+- При видимой навигации и отключённом перетаскивании кнопка ассистента занимает место в капсуле рядом с вкладками. Вкладки получают всю ширину, если ассистент недоступен. Конфигурацию вкладок, зависящую от контекста, возвращает `getBottomNavItems()`. Маршрут с обязательным параметром появляется вместе с этим параметром.
+- На ширине до 480px обычная модалка `GlassModal` раскрывается от нижнего края. Переход в полноэкранный режим сохраняет содержимое. Отдельный мобильный экземпляр формы запрещён.
+- `page-header` переносит действия по ширине своего контейнера. `platform-resizable-split` при ширине контейнера до 640px размещает боковую панель над основной и скрывает разделитель без изменения сохранённой ширины. Если панель доступна через sheet, сервис скрывает `::part(side)` и `::part(handle)` одновременно.
+- Проверка геометрии и переходов — `tests/ui/e2e/test_ui_audit_screenshots.py` и `tests/ui/e2e/test_mobile_navigation.py`.
 - Запрещены компоненты `*-mobile-app-header`, свой `<platform-bottom-nav>`, `<platform-top-bar>`, `<platform-bottom-sheet-stack>` в `apps/**` и `this.openSidebar()` вне sidebar-компонента.
 - Гамбургер в любой шапке и локальная навигация `position: fixed; bottom: 0` запрещены. `[без гейта]`
 
@@ -96,6 +100,7 @@ alwaysApply: false
 
 ### Один компонент на задачу
 
+- Новая страница, модалка и нижняя панель получают браузерный тест. Открой экран в штатной оболочке, проверь видимый контент и доступность действий. У диалога проверь закрытие и отсутствие перекрытий с навигацией и ассистентом. Скрытый узел в DOM и кадр во время загрузки не подтверждают покрытие. `[без гейта]`
 - Сервис задаёт данные, порядок и раскладку. Вариант общего контрола реализует ядро вместе с состояниями, примером UIKDS и проверкой. Копия примитива под локальным именем запрещена. `[без гейта]`
 - В сервисах запрещены локальные объявления `--btn-*`, `--button-*`, `--platform-btn-*`, `--platform-button-*` и `--control-*`. Плотность и вариант действия задаются публичным API.
 - Ссылка ведёт по адресу, кнопка запускает действие. Иконка без текста имеет доступное имя. Занятость блокирует повторную отправку и сохраняет ширину команды. `[без гейта]`
@@ -148,6 +153,8 @@ alwaysApply: false
 - Исключение: `core/frontend/static/lib/flow-ui/**` — standalone-рендерер Flow UI для внешнего embed-host, у `<platform-flow-ui>` `theme` — Lit property (исключение п.11 `scripts/gates/frontend/ui_canon.sh`) → `flow_ui.mdc`.
 
 ## Гейты
+
+- `test_screen_selectors` в `tests/ui/e2e/test_ui_audit_screenshots.py` сверяет регистрации страниц, окон и нижних панелей с селекторами браузерных тестов. Наличие селектора — предварительная проверка. Для приёмки нужен видимый экран с содержимым и работающими действиями.
 
 - `scripts/gates/frontend/ui_kit_canon.py` — `css_duplicates` запрещает повтор визуального блока из пяти и более объявлений в разных файлах сервисов. Общие стили живут в UI Kit, доменные — в одном модуле сервиса.
 

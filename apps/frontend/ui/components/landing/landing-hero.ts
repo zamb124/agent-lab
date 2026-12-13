@@ -47,28 +47,25 @@ export class LandingHero extends PlatformElement {
                 max-width: 1440px;
                 width: 100%;
                 margin: 0 auto;
-                padding: 0;
                 box-sizing: border-box;
-                display: flex;
+                display: grid;
+                grid-template-columns: 1fr minmax(0, min(60vw, 760px)) 1fr;
+                grid-template-areas: "title title title" "left search right" ". actions .";
+                align-content: center;
                 align-items: center;
-                justify-content: center;
-                min-height: calc(var(--app-vh, 100vh) - 71px);
+                gap: clamp(var(--space-3), 3vh, var(--space-6));
+                min-height: calc(var(--app-vh, 100vh) - 90px);
+                padding: var(--space-4) var(--island-page-inset)
+                    calc(var(--space-4) + var(--landing-consent-space, 0px));
                 position: relative;
             }
 
-            .hero-subtitle {
-                display: none;
-            }
-
             .hero-title {
-                position: absolute;
-                top: 34%;
-                left: 50%;
-                transform: translate(-50%, -50%);
+                grid-area: title;
                 font-family: var(--font-display);
                 letter-spacing: 0.02em;
                 font-weight: 500;
-                font-size: clamp(3.5rem, 11vw, 9.5rem);
+                font-size: min(16vw, clamp(6rem, 50dvh - 15rem, 23dvh), 15rem);
                 line-height: 1;
                 text-align: center;
                 color: var(--marketing-cosmic-text);
@@ -80,18 +77,11 @@ export class LandingHero extends PlatformElement {
                 text-shadow: 0 0 60px color-mix(in srgb, var(--marketing-cosmic-cyan) 25%, transparent);
             }
 
-            .hero-image-wrapper {
-                display: none;
-            }
-
             .search-shell {
-                position: absolute;
-                left: 50%;
-                top: clamp(480px, calc(var(--app-vh, 100vh) - 260px), 660px);
-                bottom: auto;
-                transform: translateX(-50%);
+                grid-area: search;
+                position: relative;
                 z-index: 24;
-                width: min(760px, calc(100% - 40px));
+                width: 100%;
                 border-radius: var(--radius-xl);
                 padding: 10px;
                 box-sizing: border-box;
@@ -235,7 +225,6 @@ export class LandingHero extends PlatformElement {
                 color: var(--marketing-cosmic-muted);
             }
 
-
             .file-list {
                 display: flex;
                 flex: 1 1 auto;
@@ -302,47 +291,30 @@ export class LandingHero extends PlatformElement {
                 background: var(--marketing-cosmic-glass-strong);
             }
 
-            .hero-text-left {
-                position: absolute;
-                bottom: 235px;
-                left: 50px;
+            .hero-text-left, .hero-text-right {
+                margin: 0;
                 font-family: var(--font-mono);
-                font-size: 14px;
+                font-size: clamp(var(--text-sm), 1.25vw, var(--text-xl));
                 line-height: 1.5;
                 letter-spacing: 0.04em;
                 text-transform: uppercase;
                 color: var(--marketing-cosmic-label);
-                max-width: 240px;
+                text-wrap: balance;
+                overflow-wrap: anywhere;
                 z-index: 3;
             }
 
-            .hero-text-right {
-                position: absolute;
-                bottom: 235px;
-                right: 50px;
-                font-family: var(--font-mono);
-                font-size: 14px;
-                line-height: 1.5;
-                letter-spacing: 0.04em;
-                text-transform: uppercase;
-                color: var(--marketing-cosmic-label);
-                max-width: 240px;
-                text-align: right;
-                z-index: 3;
-            }
+            .hero-text-left { grid-area: left; }
+            .hero-text-right { grid-area: right; text-align: right; }
 
             .hero-cta-row {
-                position: absolute;
-                bottom: 38px;
-                left: 50%;
-                transform: translateX(-50%);
+                grid-area: actions;
                 display: flex;
                 flex-wrap: wrap;
                 align-items: center;
                 justify-content: center;
                 gap: 12px;
                 z-index: 11;
-                max-width: calc(100% - 32px);
             }
 
             .hero-cta {
@@ -371,7 +343,7 @@ export class LandingHero extends PlatformElement {
             }
 
             .hero-cta-secondary {
-                background: transparent;
+                background: var(--marketing-cosmic-panel-bg);
                 color: var(--marketing-cosmic-cyan);
                 display: inline-flex;
                 align-items: center;
@@ -379,41 +351,36 @@ export class LandingHero extends PlatformElement {
             }
 
             .hero-cta-secondary:hover {
-                background: color-mix(in srgb, var(--marketing-cosmic-cyan) 14%, transparent);
+                background: color-mix(in srgb, var(--marketing-cosmic-cyan) 14%, var(--marketing-cosmic-bg));
                 border-color: var(--marketing-cosmic-cyan);
                 color: var(--marketing-cosmic-text);
             }
-            
+
+            @media (max-width: 1199px) {
+                .hero-container {
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                    grid-template-areas: "title title" "search search" "actions actions" "left right";
+                    max-width: 808px;
+                }
+                .hero-scroll-hint { display: none; }
+            }
+
             @media (max-width: 768px) {
-                .hero-subtitle {
-                    position: static;
-                    transform: none;
-                    margin: 16px auto 0;
-                    pointer-events: auto;
+                .hero-container {
+                    display: flex;
+                    flex-direction: column;
+                    gap: var(--space-3);
+                    justify-content: center;
                 }
 
                 .hero-title {
-                    position: static;
-                    transform: none;
                     font-size: min(80px, calc((100vw - 32px) / 5.2));
                     line-height: 1.05;
-                    max-width: calc(100% - 16px);
-                    box-sizing: border-box;
-                }
-            
-                .hero-image-wrapper {
-                    max-width: 350px;
                 }
 
                 .search-shell {
-                    position: static;
-                    transform: none;
-                    width: 100%;
-                    max-width: none;
-                    order: 2;
-                    border-radius: 24px;
-                    padding: 8px;
-                    margin: 12px 0 0;
+                    border-radius: var(--radius-xl);
+                    padding: var(--space-2);
                 }
 
                 .search-line {
@@ -426,39 +393,18 @@ export class LandingHero extends PlatformElement {
                     font-size: 17px;
                 }
 
-                .tool-row {
-                    align-items: stretch;
-                    flex-direction: column;
-                }
-
-                .mode-group {
-                    overflow-x: auto;
-                    padding-bottom: 2px;
-                }
-
-                .side-tools {
-                    justify-content: flex-start;
-                }
-
-                .file-name {
-                    max-width: 180px;
-                }
-                
                 .hero-text-left,
                 .hero-text-right {
-                    position: static;
-                    max-width: 100%;
+                    order: 1;
                     text-align: center;
-                    margin: 20px;
-                    font-size: 18px;
+                    color: var(--marketing-cosmic-text);
+                    font-size: var(--text-ui);
+                    text-shadow: 0 1px 4px var(--marketing-cosmic-bg);
                 }
-            
+
                 .hero-cta-row {
-                    position: static;
-                    transform: none;
-                    margin: 20px auto;
                     flex-direction: column;
-                    width: min(100%, calc(100vw - 32px));
+                    width: 100%;
                 }
 
                 .hero-cta {
@@ -468,34 +414,11 @@ export class LandingHero extends PlatformElement {
                     box-sizing: border-box;
                     padding: 12px 16px;
                 }
-                
+
                 .hero-cta:hover {
                     transform: translateY(-2px);
                 }
-                
-                .hero-container {
-                    flex-direction: column;
-                    justify-content: center;
-                    padding: 24px 12px;
-                }
 
-                .hero-title {
-                    order: 1;
-                }
-
-                .hero-subtitle {
-                    order: 3;
-                }
-
-                .hero-image-wrapper {
-                    order: 4;
-                }
-
-                .hero-text-left { order: 5; }
-                .hero-cta-row { order: 6; }
-                .hero-text-right { order: 7; }
-
-                :host-context(html[data-keyboard-visual='1']) .hero-image-wrapper,
                 :host-context(html[data-keyboard-visual='1']) .hero-text-left,
                 :host-context(html[data-keyboard-visual='1']) .hero-text-right,
                 :host-context(html[data-keyboard-visual='1']) .hero-cta-row {
@@ -505,10 +428,6 @@ export class LandingHero extends PlatformElement {
                 :host-context(html[data-keyboard-visual='1']) .hero-title {
                     font-size: min(48px, calc((100vw - 24px) / 5.2));
                     margin-bottom: 4px;
-                }
-
-                :host-context(html[data-keyboard-visual='1']) .hero-subtitle {
-                    display: none;
                 }
 
                 :host-context(html[data-keyboard-visual='1']) .search-shell {
@@ -522,94 +441,7 @@ export class LandingHero extends PlatformElement {
                     padding-bottom: 12px;
                 }
             }
-            
-            @media (min-width: 769px) and (max-width: 1439px) {
-                .hero-subtitle {
-                    top: 62%;
-                }
 
-                .hero-title {
-                    font-size: min(200px, calc((100vw - 64px) / 5.2));
-                    line-height: 1.1;
-                }
-                
-                .hero-image-wrapper {
-                    max-width: 800px;
-                }
-                
-                .hero-text-left {
-                    left: 30px;
-                    bottom: 225px;
-                    font-size: 20px;
-                    max-width: 220px;
-                }
-                
-                .hero-text-right {
-                    right: 30px;
-                    bottom: 225px;
-                    font-size: 20px;
-                    max-width: 220px;
-                }
-                
-                .search-shell {
-                    top: clamp(500px, calc(var(--app-vh, 100vh) - 220px), 620px);
-                    bottom: auto;
-                }
-
-                .hero-cta-row {
-                    bottom: 36px;
-                }
-
-                .hero-cta {
-                    font-size: 16px;
-                    padding: 14px 32px;
-                }
-            }
-            
-            @media (min-width: 1440px) {
-                .hero-subtitle {
-                    top: 60%;
-                    font-size: clamp(16px, 1.6vw, 22px);
-                    max-width: 800px;
-                }
-
-                .hero-title {
-                    font-size: clamp(200px, 15vw, 320px);
-                    line-height: 1.1;
-                }
-                
-                .hero-image-wrapper {
-                    max-width: min(900px, 65vw);
-                }
-                
-                .hero-text-left {
-                    left: 48px;
-                    bottom: 235px;
-                    font-size: 22px;
-                    max-width: 270px;
-                }
-                
-                .hero-text-right {
-                    right: 48px;
-                    bottom: 235px;
-                    font-size: 22px;
-                    max-width: 270px;
-                }
-                
-                .search-shell {
-                    top: clamp(520px, calc(var(--app-vh, 100vh) - 230px), 660px);
-                    bottom: auto;
-                }
-
-                .hero-cta-row {
-                    bottom: 40px;
-                }
-
-                .hero-cta {
-                    font-size: 18px;
-                    padding: 14px 28px;
-                }
-            }
         `
     ];
 
@@ -622,7 +454,6 @@ export class LandingHero extends PlatformElement {
         this._releaseSearchInputViewport = null;
     }
     private _releaseSearchInputViewport: (() => void) | null = null;
-
 
     override firstUpdated(changedProperties: PropertyValues<this>): void {
         super.firstUpdated(changedProperties);
@@ -697,26 +528,21 @@ export class LandingHero extends PlatformElement {
         return html`
             <div class="hero-container">
                 <h1 class="hero-title"><scramble-text .text=${heroWordmark}></scramble-text></h1>
-                <p class="hero-subtitle">${t('hero.subtitle')}</p>
 
                 ${this._renderSearch()}
 
-                <p class="hero-text-left">
-                    ${unsafeHTML(t('hero.trust_process'))}
-                        </p>
+                <p class="hero-text-left">${unsafeHTML(t('hero.trust_process'))}</p>
 
-                        <div class="hero-cta-row">
-                            <button type="button" class="hero-cta" @click=${this._handleCTA}>
-                                ${t('hero.start_button')}
-                            </button>
-                            <a href="/products/linnex-agent" class="hero-cta hero-cta-secondary">
-                                ${t('hero.download_agent')}
-                            </a>
-                        </div>
+                <div class="hero-cta-row">
+                    <button type="button" class="hero-cta" @click=${this._handleCTA}>
+                        ${t('hero.start_button')}
+                    </button>
+                    <a href="/products/linnex-agent" class="hero-cta hero-cta-secondary">
+                        ${t('hero.download_agent')}
+                    </a>
+                </div>
 
-                <p class="hero-text-right">
-                    ${unsafeHTML(t('hero.evolution'))}
-                        </p>
+                <p class="hero-text-right">${unsafeHTML(t('hero.evolution'))}</p>
 
                 <span class="hero-scroll-hint">${t('cosmic.scroll_hint')}</span>
             </div>

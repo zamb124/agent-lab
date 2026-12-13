@@ -15,34 +15,25 @@ import pytest
 from PIL import Image
 
 from tests.ui.desktop.native import start_native_app
-from tests.ui.desktop.webdriver import WebDriver, WebDriverElement
 from tests.ui.harness import AppUI
 
-
-async def _wait_element(driver: WebDriver, selector: str, timeout: float = 30.0) -> WebDriverElement:
-    """Окно рендерит companion не мгновенно: poll до появления элемента в DOM."""
-    deadline = asyncio.get_running_loop().time() + timeout
-    while True:
-        try:
-            return await driver.find(selector)
-        except Exception:
-            if asyncio.get_running_loop().time() > deadline:
-                raise
-            await asyncio.sleep(0.5)
+pytestmark = pytest.mark.usefixtures("native_window_slot")
 
 
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(180)
-async def test_native_window_opens_and_shows_login(frontend_ui: AppUI, tmp_path: Path) -> None:
+async def test_native_window_opens_and_shows_login(
+    frontend_ui: AppUI, tmp_path: Path, unused_tcp_port: int,
+) -> None:
     """Окно открывается против тестового стека: companion-shell в DOM, экран входа виден.
 
     Инвариант первого запуска: без credentials — форма входа, а не пустое окно
     и не crash. Скриншот из настоящего WKWebView — доказательство для осмотра.
     """
-    app = await start_native_app(frontend_ui.origin, tmp_path)
+    app = await start_native_app(frontend_ui.origin, tmp_path, port=unused_tcp_port)
     try:
-        shell = await _wait_element(app.driver, "companion-shell")
+        shell = await app.driver.find("companion-shell")
         assert await shell.visible(), "companion-shell не виден в настоящем окне"
         # WKWebView может вернуть однотонный PNG уже после появления shell в DOM.
         async with asyncio.timeout(30):
@@ -67,7 +58,9 @@ async def test_native_window_opens_and_shows_login(frontend_ui: AppUI, tmp_path:
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(180)
-async def test_native_close_hides_to_tray_and_second_instance_forwards(frontend_ui: AppUI, tmp_path: Path) -> None:
+async def test_native_close_hides_to_tray_and_second_instance_forwards(
+    frontend_ui: AppUI, tmp_path: Path, unused_tcp_port: int,
+) -> None:
     """Инвариант 6 desktop.mdc: закрытие прячет в трей, второй запуск — то же окно.
 
     Сквозная проверка на настоящем окне: close-запрос через WebDriver проходит
@@ -80,9 +73,9 @@ async def test_native_close_hides_to_tray_and_second_instance_forwards(frontend_
 
     from tests.ui.desktop.native import BINARY
 
-    app = await start_native_app(frontend_ui.origin, tmp_path)
+    app = await start_native_app(frontend_ui.origin, tmp_path, port=unused_tcp_port)
     try:
-        shell = await _wait_element(app.driver, "companion-shell")
+        shell = await app.driver.find("companion-shell")
         assert await shell.visible(), "companion-shell не виден до закрытия"
 
         # Close-запрос — production-путь: CloseRequested handler прячет окно в трей.
@@ -104,6 +97,7 @@ async def test_native_close_hides_to_tray_and_second_instance_forwards(frontend_
         env = {
             **os.environ,
             "LINNEX_HOST": frontend_ui.origin,
+            "TAURI_WEBDRIVER_PORT": str(unused_tcp_port),
             "LINNEX_CONFIG_DIR": str(tmp_path / "native-config-2"),
             "LINNEX_CREDENTIALS_FILE": str(tmp_path / "native-config-2" / "credentials.json"),
             "HTTP_PROXY": "",

@@ -8,7 +8,7 @@
  * (бэкенд проверяет scope; UI лишь показывает кнопки).
  */
 
-import { mapBadge } from '../styles/geo-shared.styles.js';
+import { geoDirectoryStyles } from '../styles/geo-shared.styles.js';
 import { html, css } from 'lit';
 import type { PropertyDeclarations } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -26,7 +26,6 @@ import type {
     GeoOverrideItem,
 } from '@platform/lib/events/wire/geo.gen.js';
 import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -162,7 +161,7 @@ export class GeoAddressesPage extends PlatformPage {
                     ${this.t('addresses.add')}
                 </platform-button>
             </div>
-            <table>
+            <table class="records-table">
                 <thead>
                     <tr>
                         <th>${this.t('addresses.col_address')}</th>
@@ -183,17 +182,17 @@ export class GeoAddressesPage extends PlatformPage {
                         : this._items.map(
                               (a) => html`
                                   <tr>
-                                      <td>
+                                      <td data-label=${this.t('addresses.col_address')}><div>
                                           <strong>${a.display_name}</strong>
                                           <div class="muted">
                                               ${[a.city, a.street, a.housenumber, a.postcode]
                                                   .filter(Boolean)
                                                   .join(', ')}
                                           </div>
-                                      </td>
-                                      <td><span class="pill ${a.osm_type === 'manual' ? 'manual' : ''}">${a.osm_type}</span></td>
-                                      <td class="muted">${a.lat.toFixed(5)}, ${a.lng.toFixed(5)}</td>
-                                      <td class="actions">
+                                      </div></td>
+                                      <td data-label=${this.t('addresses.col_source')}><span class="pill ${a.osm_type === 'manual' ? 'manual' : ''}">${a.osm_type}</span></td>
+                                      <td class="muted" data-label=${this.t('addresses.col_coords')}>${a.lat.toFixed(5)}, ${a.lng.toFixed(5)}</td>
+                                      <td class="record-controls actions">
                                           <platform-button
                                               density="compact"
                                               variant="ghost"
@@ -223,7 +222,7 @@ export class GeoAddressesPage extends PlatformPage {
     private _renderAudit() {
         const items = this._overridesCtl.lastResult?.items ?? [];
         return html`
-            <table>
+            <table class="records-table">
                 <thead>
                     <tr>
                         <th>${this.t('audit.col_kind')}</th>
@@ -240,16 +239,16 @@ export class GeoAddressesPage extends PlatformPage {
                         : items.map(
                               (o) => html`
                                   <tr>
-                                      <td>
+                                      <td data-label=${this.t('audit.col_kind')}>
                                           <span class="pill ${o.suppressed ? 'danger' : ''}">
                                               ${this.t(`audit.kind_${o.kind}`)}
                                           </span>
                                       </td>
-                                      <td><strong>${o.entity}</strong> <span class="muted">#${o.osm_id}</span></td>
-                                      <td>${o.reason || '—'}</td>
-                                      <td class="muted">${o.updated_by}</td>
-                                      <td class="muted">${o.updated_at.slice(0, 16).replace('T', ' ')}</td>
-                                      <td class="actions">
+                                      <td data-label=${this.t('audit.col_object')}><div><strong>${o.entity}</strong> <span class="muted">#${o.osm_id}</span></div></td>
+                                      <td data-label=${this.t('audit.col_reason')}>${o.reason || '—'}</td>
+                                      <td class="muted" data-label=${this.t('audit.col_actor')}>${o.updated_by}</td>
+                                      <td class="muted" data-label=${this.t('audit.col_when')}>${o.updated_at.slice(0, 16).replace('T', ' ')}</td>
+                                      <td class="record-controls actions">
                                           <platform-button
                                               density="compact"
                                               variant="ghost"
@@ -272,9 +271,6 @@ export class GeoAddressesPage extends PlatformPage {
 
     override render() {
         return html`
-            <div class="breadcrumbs-wrap">
-                <platform-breadcrumbs></platform-breadcrumbs>
-            </div>
             <page-header
                 title=${this.t('addresses.header_title')}
             ></page-header>
@@ -296,11 +292,11 @@ export class GeoAddressesPage extends PlatformPage {
 
     static override styles = [
         PlatformPage.styles,
+        geoDirectoryStyles,
         css`
-            :host { display: flex; flex-direction: column; height: 100%; overflow-y: auto; }
-            .breadcrumbs-wrap { flex-shrink: 0; margin-bottom: var(--space-3); }
             .tabs { display: flex; gap: var(--space-2); margin-bottom: var(--space-3); }
             .tab {
+                min-height: var(--platform-bottom-nav-tap-target);
                 padding: var(--space-2) var(--space-4);
                 border-radius: var(--radius-md);
                 border: 1px solid var(--glass-border-subtle);
@@ -315,26 +311,14 @@ export class GeoAddressesPage extends PlatformPage {
                 color: var(--accent);
                 font-weight: var(--font-semibold);
             }
-            .card {
-                padding: var(--space-5);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-            }
             .toolbar {
+                flex-wrap: wrap;
                 display: flex;
                 align-items: flex-end;
                 gap: var(--space-3);
                 margin-bottom: var(--space-4);
             }
-            .search-box { flex: 1; max-width: 480px; }
-            table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-            th, td { text-align: left; padding: var(--space-2) var(--space-3); vertical-align: top; }
-            th { color: var(--text-tertiary); font-weight: var(--font-medium); font-size: var(--text-xs); text-transform: uppercase; }
-            td { color: var(--text-primary); border-top: 1px solid var(--glass-border-subtle); }
-            .muted { color: var(--text-tertiary); }
-            .actions { white-space: nowrap; text-align: right; }
-            .pill { ${mapBadge} }
+            .search-box { flex: 1 1 14rem; min-width: 0; max-width: 480px; }
             .pill.manual { background: var(--glass-solid-medium); color: var(--text-secondary); }
             .pill.danger { background: color-mix(in srgb, var(--error) 15%, transparent); color: var(--error); }
         `,

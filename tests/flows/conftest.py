@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator, Iterator
 from contextvars import ContextVar, Token
 
 import pytest
+from aiohttp import web
 from granian.constants import Interfaces
 from granian.server.embed import Server as GranianEmbedServer
 
@@ -17,6 +18,7 @@ from core.context import get_context, reset_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import User
 from tests.fixtures.ai_provider_defaults import make_test_company
+from tests.fixtures.aiohttp_ephemeral import ephemeral_web_server
 from tests.flows.fixtures.external_api.main import external_api_app
 
 _owned_flow_owner: ContextVar[str] = ContextVar("owned_flow_owner")
@@ -186,3 +188,83 @@ async def external_api_server():
     finally:
         server.stop()
         await asyncio.wait_for(server_task, timeout=5)
+
+
+@pytest.fixture
+async def remote_flow_server():
+    """A2A 1.0 сервер с назначением id, push и чтением Task."""
+    public = {"base": "http://127.0.0.1:0"}
+    received: list[dict] = []
+    submitted = asyncio.Event()
+    received_headers: list[dict] = []
+    terminal: dict = {}
+    immediate = asyncio.Event()
+    lookups: list[dict] = []
+
+    async def handle_agent_card(request):
+        return web.json_response({
+            "name": "Test Remote Agent",
+            "description": "Test remote A2A 1.0 agent",
+            "supportedInterfaces": [
+                {
+                    "url": public["base"],
+                    "protocolBinding": "JSONRPC",
+                    "protocolVersion": "1.0",
+                }
+            ],
+            "capabilities": {"streaming": False, "pushNotifications": True},
+            "defaultInputModes": ["text"],
+            "defaultOutputModes": ["text"],
+            "skills": [],
+            "branches": [{"id": "default", "name": "Default"}],
+        })
+
+    async def handle_send_task(request):
+        data = await request.json()
+        assert request.headers["A2A-Version"] == "1.0"
+        if data["method"] == "GetTask":
+            assert data["params"]["id"] == terminal["id"]
+            lookups.append(dict(request.headers))
+            return web.json_response({"jsonrpc": "2.0", "id": data["id"], "result": terminal})
+        assert data["method"] == "SendMessage"
+        assert "taskId" not in data["params"]["message"]
+        received.append(data)
+        submitted.set()
+        received_headers.append(dict(request.headers))
+        if immediate.is_set():
+            return web.json_response({
+                "jsonrpc": "2.0", "id": data["id"],
+                "result": {"task": {
+                    **terminal,
+                    "id": "remote-" + data["params"]["message"]["messageId"],
+                    "contextId": data["params"]["message"]["contextId"],
+                }},
+            })
+        return web.json_response({
+            "jsonrpc": "2.0",
+            "id": data["id"],
+            "result": {
+                "task": {
+                    "id": "remote-" + data["params"]["message"]["messageId"],
+                    "contextId": data["params"]["message"]["contextId"],
+                    "status": {"state": "TASK_STATE_SUBMITTED"},
+                    "artifacts": [],
+                },
+            },
+        })
+
+    app = web.Application()
+    app.router.add_get("/.well-known/agent-card.json", handle_agent_card)
+    app.router.add_post("/", handle_send_task)
+
+    async with ephemeral_web_server(app) as base_url:
+        public["base"] = base_url
+        yield {
+            "url": base_url,
+            "received": received,
+            "headers": received_headers,
+            "submitted": submitted,
+            "terminal": terminal,
+            "immediate": immediate,
+            "lookups": lookups,
+        }

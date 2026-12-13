@@ -6,12 +6,11 @@ import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { worktrackerKanbanStyles } from '../styles/worktracker-kanban.styles.js';
 import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
+import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '../components/worktracker-work-item-card.js';
 import '../components/worktracker-icon-action.js';
 import '../components/worktracker-board-picker.js';
-import '../components/worktracker-page-header.js';
 import { reorderByInsertIndex } from '@platform/lib/utils/reorder-by-insert-index.js';
 import type { PropertyValues } from 'lit';
 import type { PlatformEvent } from '@platform/lib/events/contract.js';
@@ -105,12 +104,6 @@ export class WorktrackerBoardPage extends PlatformPage {
         worktrackerKanbanStyles,
         css`
             :host { display: flex; flex-direction: column; min-height: 0; flex: 1; width: 100%; }
-            .toolbar-actions {
-                display: flex;
-                align-items: center;
-                gap: var(--space-1);
-                flex-shrink: 0;
-            }
             .column-insert {
                 flex: 0 0 12px;
                 align-self: stretch;
@@ -531,12 +524,11 @@ export class WorktrackerBoardPage extends PlatformPage {
         const hasBoard = board && Array.isArray(board.columns) && board.columns.length > 0;
 
         return html`
-            <platform-breadcrumbs></platform-breadcrumbs>
-            <div class="wt-board-toolbar">
                 ${this._moveOp.error === null
                     ? ''
                     : html`<p class="move-error" role="alert">${this._moveOp.error}</p>`}
-                <worktracker-board-picker
+            <page-header>
+                <worktracker-board-picker slot="title"
                     .boards=${boards}
                     active-board-id=${this._activeBoardId}
                     ?loading=${this._boards.loading}
@@ -549,27 +541,24 @@ export class WorktrackerBoardPage extends PlatformPage {
                     }}
                     @create-board=${() => this._openCreateBoard()}
                 ></worktracker-board-picker>
-                <div class="wt-board-toolbar-spacer"></div>
-                <div class="toolbar-actions">
-                    <worktracker-icon-action
+                    <worktracker-icon-action slot="actions"
                         icon="plus"
                         .title=${this.t('board_page.create_task')}
                         ?disabled=${!this._activeBoardId}
                         @action=${() => this._openCreateTask()}
                     ></worktracker-icon-action>
-                    <worktracker-icon-action
+                    <worktracker-icon-action slot="actions"
                         icon="layers"
                         .title=${this.t('board_page.create_board')}
                         @action=${() => this._openCreateBoard()}
                     ></worktracker-icon-action>
-                    <worktracker-icon-action
+                    <worktracker-icon-action slot="actions"
                         icon="settings"
                         .title=${this.t('board_page.settings')}
                         ?disabled=${!this._activeBoardId}
                         @action=${() => this._openBoardSettings()}
                     ></worktracker-icon-action>
-                </div>
-            </div>
+            </page-header>
             ${hasBoard ? (() => {
                 const columns = this._sortedColumns(board.columns);
                 return html`

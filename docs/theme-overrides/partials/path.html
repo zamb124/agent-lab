@@ -1,0 +1,17 @@
+{% if page and page.url and page.url != "." %}
+  <nav class="md-path" aria-label="{{ lang.t('nav') }}">
+    <ol class="md-path__list">
+      <li class="md-path__item">
+        <a class="md-path__link" href="{{ nav.homepage.url | url }}">{{ config.extra.nav_docs_title }}</a>
+      </li>
+      {% for section in page.ancestors | reverse %}
+        {% set first = section.children | first %}
+        {% if first.is_index and first.url != page.url %}
+          <li class="md-path__item">
+            <a class="md-path__link" href="{{ first.url | url }}">{{ section.title }}</a>
+          </li>
+        {% endif %}
+      {% endfor %}
+    </ol>
+  </nav>
+{% endif %}

@@ -9,6 +9,7 @@ from apps.office.api.bff import router as bff_router
 from apps.office.config import OfficeSettings, get_office_settings
 from apps.office.di import OfficeDi
 from apps.office.realtime.command_router import OFFICE_OPERATIONS
+from core.a2a.client_tools import LINNEX_AGENT_WEBVIEW_ORIGINS
 from core.app import create_service_app
 from core.app.health_payload import build_health_payload
 from core.app.spa import mount_service_spa
@@ -30,6 +31,7 @@ app = create_service_app(
     OfficeSettings,
     OfficeDi,
     database="office_url",
+    cors_origins=list(LINNEX_AGENT_WEBVIEW_ORIGINS),
     operations=OFFICE_OPERATIONS,
     lifecycle=(recipe(log_office_startup),),
     services_spa_index=Path(__file__).parent / "ui" / "index.html",

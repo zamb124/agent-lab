@@ -16,14 +16,13 @@ from apps.flows.realtime.client_tool_operations import (
     op_flows_client_tools_release,
 )
 from apps.flows.src.models.client_tool_dispatch import (
-    ClientToolClaimPayload,
     ClientToolClaimResponse,
     ClientToolHeartbeatPayload,
     ClientToolHeartbeatResponse,
+    ClientToolLeasePayload,
     ClientToolPendingItem,
     ClientToolPendingPayload,
     ClientToolRefreshResponse,
-    ClientToolReleasePayload,
     ClientToolReleaseResponse,
 )
 from core.context import require_context
@@ -42,7 +41,7 @@ async def list_pending(di: Di, device_name: str | None = None) -> ListResponse[C
 
 
 @router.post("/claim", response_model=ClientToolClaimResponse)
-async def claim_task(payload: ClientToolClaimPayload, di: Di) -> ClientToolClaimResponse:
+async def claim_task(payload: ClientToolLeasePayload, di: Di) -> ClientToolClaimResponse:
     return await op_flows_client_tools_claim(
         payload,
         user=require_context().user,
@@ -51,7 +50,7 @@ async def claim_task(payload: ClientToolClaimPayload, di: Di) -> ClientToolClaim
 
 
 @router.post("/release", response_model=ClientToolReleaseResponse)
-async def release_task(payload: ClientToolReleasePayload, di: Di) -> ClientToolReleaseResponse:
+async def release_task(payload: ClientToolLeasePayload, di: Di) -> ClientToolReleaseResponse:
     return await op_flows_client_tools_release(
         payload,
         user=require_context().user,
@@ -60,7 +59,7 @@ async def release_task(payload: ClientToolReleasePayload, di: Di) -> ClientToolR
 
 
 @router.post("/refresh", response_model=ClientToolRefreshResponse)
-async def refresh_task(payload: ClientToolReleasePayload, di: Di) -> ClientToolRefreshResponse:
+async def refresh_task(payload: ClientToolLeasePayload, di: Di) -> ClientToolRefreshResponse:
     return await op_flows_client_tools_refresh(
         payload,
         user=require_context().user,

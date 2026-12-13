@@ -197,6 +197,12 @@ export class FlowsNodeRunResultModal extends PlatformModal {
                 border-bottom: 1px solid var(--border-subtle);
                 flex-shrink: 0;
             }
+            @media (max-width: 920px) {
+                .workspace { flex-direction: column; overflow: auto; }
+                .runs-rail { flex: 0 0 112px; }
+                .fields-pane { flex: 0 0 clamp(136px, 22dvh, 224px); }
+                .viewer-pane { flex: 1 0 200px; }
+            }
             .error-text {
                 margin: 0;
                 padding: var(--space-4);
@@ -259,16 +265,18 @@ export class FlowsNodeRunResultModal extends PlatformModal {
         return this.t(key, vars);
     }
 
-    _requireResults(): unknown[] {
+    private _nodeRuns(): unknown[] | null {
         if (typeof this.nodeId !== 'string' || this.nodeId.length === 0) {
             throw new Error('flows-node-run-result-modal: nodeId is required');
         }
         const resultsMap = this._editor.state.nodeRunResults;
-        if (!isPlainObject(resultsMap)) {
-            throw new Error(`flows-node-run-result-modal: no runs for node ${this.nodeId}`);
-        }
-        const results = resultsMap[this.nodeId];
-        if (!Array.isArray(results) || results.length === 0) {
+        const results = isPlainObject(resultsMap) ? resultsMap[this.nodeId] : null;
+        return Array.isArray(results) && results.length > 0 ? results : null;
+    }
+
+    _requireResults(): unknown[] {
+        const results = this._nodeRuns();
+        if (!results) {
             throw new Error(`flows-node-run-result-modal: no runs for node ${this.nodeId}`);
         }
         return results;
@@ -346,9 +354,14 @@ export class FlowsNodeRunResultModal extends PlatformModal {
         if (typeof this.nodeId !== 'string' || this.nodeId.length === 0) {
             return;
         }
-        const results = this._requireResults();
         const forceInit = changed.has('nodeId') || changed.has('runIndex');
-        this._syncRuns(results, forceInit === true);
+        // Сброс запуска при открытом инспекторе инвалидирует выбор. Нельзя
+        // подменять его одноимённым узлом из следующей сессии.
+        if (!forceInit && this._resultsLength > 0 && (this._selectedRunIndex === null || !this._nodeRuns())) {
+            this._selectedRunIndex = null;
+            return;
+        }
+        this._syncRuns(this._requireResults(), forceInit);
     }
 
     /**
@@ -476,6 +489,7 @@ export class FlowsNodeRunResultModal extends PlatformModal {
     }
 
     override renderHeaderActions() {
+        if (this._selectedRunIndex === null) return html``;
         return html`
             <platform-button
                 variant="ghost"
@@ -669,10 +683,10 @@ export class FlowsNodeRunResultModal extends PlatformModal {
         if (typeof this.nodeId !== 'string' || this.nodeId.length === 0) {
             return html``;
         }
-        const results = this._requireResults();
         if (this._selectedRunIndex === null) {
-            return html``;
+            return html`<platform-empty-state title=${this.t('node_run_result_modal.cleared')}></platform-empty-state>`;
         }
+        const results = this._requireResults();
         const result = findNodeRunResult(results, this._selectedRunIndex);
         const runLabel = this.t('node_run_result_modal.run_label', {
             n: String(this._runPosition(results) + 1),

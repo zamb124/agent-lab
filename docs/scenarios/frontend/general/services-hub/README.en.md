@@ -1,10 +1,10 @@
 # Services hub: open another product
 
-**Purpose:** complete “Services hub: open another product” confidently in the interface.
+**Purpose:** the catalog of all platform services — quick access to any product from one screen.
 
-**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.
+**Problems solved:** no need to remember addresses — all products are shown as a showcase with icons and names; jumping to the needed service takes one click.
 
-**Result:** “Services hub: open another product” is complete and confirmed on the final screen.
+**Result:** you can open any platform service from the catalog.
 
 ## Step 1. Open the services hub
 

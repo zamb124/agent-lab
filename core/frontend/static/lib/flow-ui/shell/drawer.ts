@@ -344,7 +344,12 @@ export class FlowUIDrawer extends LitElement {
         }
     }
 
+    private _hasLauncher(): boolean {
+        return this.config.showLauncher !== false && !this._unavailable;
+    }
+
     _syncHostAttributes() {
+        this.toggleAttribute('with-launcher', this._hasLauncher());
         const position = this._launcherPosition();
         if (this.getAttribute('data-embed-position') !== position) {
             this.setAttribute('data-embed-position', position);
@@ -390,7 +395,7 @@ export class FlowUIDrawer extends LitElement {
     }
 
     private _launcherInlineEndInsetPx(): number {
-        if (this.config?.showLauncher === false || this._unavailable === true) return 0;
+        if (!this._hasLauncher()) return 0;
         const vp = this._readViewport();
         if (this._gesturesEnabled() !== true) {
             // CSS-режим: хост пришит к нижней кромке, launcher у её правого
@@ -606,11 +611,12 @@ export class FlowUIDrawer extends LitElement {
                 title=${flowUIText(locale, 'resize_aria')}
                 @pointerdown=${this._onResizePointerDown}
             ></button>`
-            : nothing}</div>${c.showLauncher === false || this._unavailable === true
+            : nothing}</div>${!this._hasLauncher()
             ? html``
             : html`<button
                 type="button"
                 class="launcher"
+                part="launcher"
                 style=${gesturesOn && cluster !== null ? this._clusterStyle('launcher') : ''}
                 aria-label=${this.open ? 'Close assistant' : 'Open assistant'}
                 @pointerdown=${this._onLauncherPointerDown}

@@ -34,9 +34,9 @@ Flows (`apps/flows`, порт 8001, база `platform_agents`) — владел
 ### Ноды
 
 1. `llm_node` — LLM + tools (ReAct); элемент `tools[]` — `tool_id` или dict с `type` из `NodeType`, исполнение через `ToolRegistry.materialize`; tools одного шага выполняются параллельно; `react_role` — `standard`/`reason`/`exit`.
-2. `remote_flow` — A2A 1.0 к внешнему endpoint: только URL + Skill ID (`branch_id` → `metadata.branch`) + `metadata_template`; без `flow_id` реестра и `sandbox_guest_id`. `code_agent` — дерево исходников в Документах + контейнер фермы → `sandbox.mdc`. `flow` — вложенный flow (`flow_id` + `branch_id`). `map` — durable fan-out по массиву: `input_mapping.items` обязан resolve'иться в JSON array, inline `code` получает args `item`/`index` плюс shared inputs; каждый item — отдельная durable activity с deterministic identity, `max_concurrency` ограничивает partition, `failure_policy` — `fail_fast`/`collect_errors`, `side_effect_policy` — канонический ledger policy; второй runtime/scheduler и ephemeral fan-out без ledger запрещены.
+2. Вход разрешает ветку через `FlowConfig.execution_branch`. Неизвестная ветка отклоняется. `remote_flow` — A2A 1.0 к внешнему endpoint: только URL + Skill ID (`branch_id` → `metadata.branch`) + `metadata_template`; без `flow_id` реестра и `sandbox_guest_id`. `code_agent` — дерево исходников в Документах + контейнер фермы → `sandbox.mdc`. `flow` — вложенный flow (`flow_id` + `branch_id`). `map` — durable fan-out по массиву: `input_mapping.items` обязан resolve'иться в JSON array, inline `code` получает args `item`/`index` плюс shared inputs; каждый item — отдельная durable activity с deterministic identity, `max_concurrency` ограничивает partition, `failure_policy` — `fail_fast`/`collect_errors`, `side_effect_policy` — канонический ledger policy; второй runtime/scheduler и ephemeral fan-out без ledger запрещены.
 3. `datasource` — живая БД, `connector_id` обязателен → `datasources.mdc`. `hitl_node` — задача оператору → `worktracker.mdc`. `reflection` — typed critic gate без side effects. `resource` — pass-through ресурса на графе.
-4. `reflection`: алгоритм блока один — `evaluate_reflection_gate`, затем first-match `select_reflection_exit` → `state.validation.exit_id` (`apps/flows/src/reflection.py`); у ноды N out-портов из `critic_policy.exits` (`Edge.from_port = exit_id`); `FlowValidator` требует ребро на каждый exit и `guaranteed` target во `incoming_state`.
+4. `reflection`: алгоритм блока один — `evaluate_reflection_gate`, затем first-match `select_reflection_exit` → `state.validation.exit_id` (`apps/flows/src/reflection.py`); у ноды N out-портов из `critic_policy.exits` (`Edge.from_port = exit_id`); `FlowValidator` требует ребро на каждый exit и `guaranteed` target во `incoming_state`. Условие ребра не меняет порт.
 5. `files` на ноде — элементы формы `state.files` (`original_name`, `url` обязательны); `collect_flow_node_files` (`apps/flows/src/state/node_files.py`) собирает их в `state.files` только при создании `ExecutionState`, на resume — нет.
 
 ### Маппинги и переменные
@@ -64,6 +64,7 @@ Flows (`apps/flows`, порт 8001, база `platform_agents`) — владел
 2. Маршрут через шлюз — префикс `<slug>:` в `model` (slug из `core.ai.providers`); `defaults.llm` в `apps/flows/registry.yaml` содержит явный `provider`.
 3. `extra_request_body`/`extra_request_headers` мержатся последними поверх собранного runtime (включая `Authorization`); значения заголовков поддерживают `@var:`; чувствительные заголовки маскируются в логах.
 4. BYOK (непустые `api_key`/`base_url` ноды или ресурса): pre-flight баланса не выполняется, billing resource — `llm:byok` → `billing.mdc`. Контекст `llm_node` собирает context layer → `ai_models.mdc`.
+5. Для `structured_output=true` обязательна `output_schema`. До передачи результата в граф `parse_structured_output` проверяет JSON и схему. Невалидный ответ или `null` завершает узел с ошибкой. Тесты — `tests/flows/unit/test_structured_output_contract.py`.
 
 ### Триггеры
 
@@ -72,18 +73,20 @@ Flows (`apps/flows`, порт 8001, база `platform_agents`) — владел
 3. Webhook — `/flows/api/v1/triggers/{telegram|webhook}/{flow_id}/{trigger_id}`, всегда async (HTTP 202 `{status, task_id, context_id, session_id}`); URL строит `resolve_flows_webhook_public_base_url_from_context` по `Host`; смена apex — `POST .../triggers/{trigger_id}/reregister`.
 4. `platform_event` — consumer group `flows` (`PlatformEventConsumerService` во `flows_worker`) → `dispatch_platform_event_triggers`; identity — `meta.actor_user_id` или владелец flow из OpenFGA; `task_id`/`context_id` = `uuid5(event_id + trigger_id)`; синтетический `user_id` с `:` запрещён → `events.mdc`.
 5. `email` — индекс `flows:email_triggers:{mailbox_binding_id}`, постановка `dispatch_email_triggers` из синхронизации почты → `mail.mdc`.
+6. `cron` запускается от владельца flow. Заголовок в личной истории берётся из `scheduled_title` метаданных сообщения. Он содержит название триггера и локальное время интервала. `initial_content` остаётся входом агента.
 
 ### Bundles
 
 1. `apps/flows/bundles/<id>/flow.yaml` (или `flow.json`; одновременно оба — ошибка) → `FlowConfig.source == "file"`; `find_bundle_flow_config`/`read_bundle_flow_config` и инлайн `prompt`/`code`/`output_schema_file` живут в `flows_loader.py`; CLI держит свою копию в `platform_sdk.bundle` → `sdk.mdc`; `POST .../reload-from-bundle` (`FlowReloadFromBundleRequest`: `flow_id`, опционально `bundle_id`/`name`/`description`) → `FlowsLoader.reload_flow_bundle` — тот же путь, что `company/init`; `bundle_id` пуст — каталог = `flow_id`; иначе установка под другим `flow_id` (`source=api`, зависимости без remap); перезапись — `can_edit`, установка каталожного bundle — член компании с dual-write; нет tuples и нет каталога — 403.
 2. `depends_on_flow_ids` ставит зависимости до зависимого flow; `FlowsLoader` инлайнит `prompt` (`prompts/*.md`), `code` (`code/*`), `output_schema_file`, `store_card_image` (→ S3, `store_card_image_url`). `function: module.func` остаётся шагом `FlowsLoader`.
 3. `PUT /flows/{flow_id}` без `base_version` перезаписывает текущую версию (`FlowWriteService.replace_current`). Переданный и не совпавший `base_version` — `flow_version_conflict`.
+4. Владелец новой копии под другим `flow_id` — установивший её пользователь компании. Повторная загрузка копии сохраняет владельцев из OpenFGA. У системных записей реестра и их зависимостей владелец `system`.
 
 ### Evaluation Lab
 
 1. `apps/flows/src/evaluation/`; ledger `evaluation_run_events.sequence` — `MAX+1` под `SELECT … FOR UPDATE` на `evaluation_runs` в той же транзакции.
 2. Вход turn — `EvaluationInput` (`text`, `inline_code` через `RemoteSandboxRunner`, `node` — только `node_id`); tester вызывается один раз на turn; конец теста — список `turns` (+ `max_turns`).
-3. Судья и tester — `llm_node` в `FlowConfig` с `store.evaluation_role` (`judge`/`tester`); рубрика — `evaluation_rubrics` с immutable версиями; своя таблица судей и новый check type вместо `llm_judge` запрещены; evaluation-ноды не соединяются рёбрами (`FlowValidator`); вызов судьи — structured tool с `tool_choice`, fail-closed. Таблицы — `EvaluationRubric`, `EvaluationSuite`, `EvaluationRun`, `EvaluationCase`, `EvaluationMonitor` (`apps/flows/src/models/`).
+3. `llm_judge` требует `judge_node_id`. Inline-конфигурации и глобальный поиск по ID запрещены. Судья и tester — `llm_node` в `FlowConfig` с `store.evaluation_role` (`judge`/`tester`); рубрика — `evaluation_rubrics` с immutable версиями; своя таблица судей и новый check type вместо `llm_judge` запрещены; evaluation-ноды не соединяются рёбрами (`FlowValidator`); вызов судьи — structured tool с `tool_choice`, fail-closed. Таблицы — `EvaluationRubric`, `EvaluationSuite`, `EvaluationRun`, `EvaluationCase`, `EvaluationMonitor` (`apps/flows/src/models/`).
 
 ### Гостевой preview
 
@@ -106,6 +109,8 @@ Flows (`apps/flows`, порт 8001, база `platform_agents`) — владел
 4. HITL в редакторе — очереди из `worktracker/work_queues`; подстановка в полях — только `@state:`/`@var:`.
 5. Dataflow inspect (`POST /flows/dataflow/inspect`): chips канвы downstream-ноды — только `input_mapping` + `required_inputs` + `reads`; дамп всего `incoming_state` запрещён.
 6. Каталог `flows/flows` загружает один раз оболочка `flows-app` после выбора компании. Список, поиск и главная используют `visibleFlows` и `catalogStatus`. Пустой список подтверждает только успешный ответ. Сбой обновления сохраняет карточки и даёт повторить запрос.
+
+7. Маршрут `flow_canvas` хранит черновик в текущей вкладке с разделением по компании, пользователю и ID. Пустой граф имеет ноль узлов и связей, без точки входа. В каталог агент попадает только через создание валидного Flow. [без гейта]
 
 ## Исключения
 

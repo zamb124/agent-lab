@@ -2,11 +2,12 @@
  * Страница login — public-маршрут /login.
  *
  * Открывает auth-modal через openModal helper; модалка отрисовывается
- * глобальным platform-modal-stack поверх пустой страницы.
+ * глобальным platform-modal-stack. Отмена входа возвращает на главную.
  */
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/auth-modal.js';
+import { CoreEvents } from '@platform/lib/events/contract.js';
 import type {CSSResultGroup, TemplateResult} from 'lit';
 
 export class LoginPage extends PlatformPage {
@@ -21,6 +22,16 @@ export class LoginPage extends PlatformPage {
             }
         `,
     ];
+
+    constructor() {
+        super();
+        const loginClosed = this.select((state) => state.router.routeKey === 'login' && state.modals.stack.length === 0);
+        this.useEvent(CoreEvents.UI_MODAL_CLOSED, () => {
+            if (loginClosed.value) {
+                this.navigate('landing', {}, { replace: true, search: '' });
+            }
+        });
+    }
 
     /**
      * Путь для OAuth return_path из ?redirect_uri= (тот же origin, только path+search).

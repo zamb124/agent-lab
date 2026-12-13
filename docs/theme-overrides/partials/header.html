@@ -1,108 +1,39 @@
-{% set class = "md-header" %}
-{% if "navigation.tabs.sticky" in features %}
-  {% set class = class ~ " md-header--shadow md-header--lifted" %}
-{% elif "navigation.tabs" not in features %}
-  {% set class = class ~ " md-header--shadow" %}
-{% endif %}
-{% set platform_root = config.extra.homepage | d("/", true) %}
-{% set platform_home_title = config.extra.platform_home_title | d("") %}
-{% set docs_home = nav.homepage.url | d(".", true) %}
-{% set ask_ai_title = config.extra.ask_ai_title | d("Ask AI", true) %}
-{% set ask_ai_aria_label = config.extra.ask_ai_aria_label | d(ask_ai_title, true) %}
-{% set llms_title = config.extra.llms_title | d("LLMs.txt", true) %}
-{% set nav_docs_title = config.extra.nav_docs_title | d("Documentation", true) %}
-{% set nav_quickstart_title = config.extra.nav_quickstart_title | d("Quickstart", true) %}
-{% set nav_api_title = config.extra.nav_api_title | d("API Reference", true) %}
-{% set nav_instructions_title = config.extra.nav_instructions_title | d("Instructions", true) %}
-{% set nav_start_here_title = config.extra.nav_start_here_title | d("Start here", true) %}
-<header class="{{ class }}" data-md-component="header">
+<header class="md-header" data-md-component="header">
   <nav class="md-header__inner md-grid" aria-label="{{ lang.t('header') }}">
-    <a href="{{ docs_home | url }}" title="{{ config.site_name | e }}" class="md-header__button md-logo docs-brand-logo" aria-label="{{ config.site_name }}" data-md-component="logo">
-      <img
-        class="logo-wordmark"
-        src="/static/core/assets/service_logos/linnex_test.png"
-        alt="{{ config.site_name }}"
-      >
-    </a>
-    <label class="md-header__button md-icon" for="__drawer" aria-label="{{ lang.t('nav') }}">
-      {% set icon = config.theme.icon.menu or "material/menu" %}
-      {% include ".icons/" ~ icon ~ ".svg" %}
+    <label class="md-header__button md-icon" for="__drawer" aria-label="{{ lang.t('nav') }}" tabindex="0" role="button">
+      {% include ".icons/material/menu.svg" %}
     </label>
-    {% if platform_home_title %}
-      <a
-        href="{{ platform_root | url }}"
-        class="md-header__button md-icon docs-platform-home"
-        title="{{ platform_home_title }}"
-        aria-label="{{ platform_home_title }}"
-      >
-        {% include ".icons/material/home-outline.svg" %}
-      </a>
-    {% endif %}
-    <div class="md-header__title" data-md-component="header-title">
-      <div class="md-header__ellipsis">
-        <div class="md-header__topic">
-          <span class="md-ellipsis">
-            {{ config.site_name }}
-          </span>
-        </div>
-        <div class="md-header__topic" data-md-component="header-topic">
-          <span class="md-ellipsis">
-            {% if page.meta and page.meta.title %}
-              {{ page.meta.title }}
-            {% else %}
-              {{ page.title }}
-            {% endif %}
-          </span>
-        </div>
-      </div>
+    <a href="{{ nav.homepage.url | d(".", true) | url }}" class="docs-brand" aria-label="{{ config.extra.nav_docs_title }} · {{ config.site_name }}" data-md-component="logo">
+      <img src="{{ config.theme.logo | url }}" width="32" height="36" alt="">
+      {{ config.site_name }}<span>Docs</span>
+    </a>
+    <div class="md-header__title" data-md-component="header-title" hidden>
+      <div class="md-header__topic" data-md-component="header-topic">{{ page.title }}</div>
     </div>
-    <nav class="docs-top-nav" aria-label="Documentation sections">
-      <a href="{{ docs_home | url }}">{{ nav_docs_title }}</a>
-      <a href="{{ 'start-here/' | url }}">{{ nav_start_here_title }}</a>
-      <a href="{{ 'quickstart/' | url }}">{{ nav_quickstart_title }}</a>
-      <a href="{{ 'api/' | url }}">{{ nav_api_title }}</a>
-      <a href="{{ 'scenarios/' | url }}">{{ nav_instructions_title }}</a>
-    </nav>
-    {% if config.theme.palette %}
-      {% if not config.theme.palette is mapping %}
-        {% include "partials/palette.html" %}
-      {% endif %}
+    <div class="docs-top-nav">
+      <a href="{{ 'start-here/' | url }}" {% if page.url == 'start-here/' %}aria-current="page"{% endif %}>{{ config.extra.nav_start_here_title }}</a>
+      <a href="{{ 'scenarios/' | url }}" {% if page.url and 'scenarios/' in page.url %}aria-current="location"{% endif %}>{{ config.extra.nav_instructions_title }}</a>
+      <a href="{{ 'api/' | url }}" {% if page.url and ('api/' in page.url or page.url == 'quickstart/') %}aria-current="location"{% endif %}>API</a>
+    </div>
+    {% if "search" in config.plugins %}
+      <label class="md-header__button md-icon" for="__search" aria-label="{{ lang.t('search') }}" tabindex="0" role="button">
+        {% include ".icons/material/magnify.svg" %}
+      </label>
+      {% include "partials/search.html" %}
     {% endif %}
-    {% if not config.theme.palette is mapping %}
+    <button type="button" class="docs-ask-ai" aria-label="{{ config.extra.ask_ai_aria_label }}" data-docs-ask-ai>
+      {% include ".icons/octicons/sparkles-fill-16.svg" %}
+      <span>{{ config.extra.ask_ai_title }}</span>
+    </button>
+    {% if config.theme.palette and not config.theme.palette is mapping %}
+      {% include "partials/palette.html" %}
       {% include "partials/javascripts/palette.html" %}
     {% endif %}
-    {% if config.extra.alternate %}
-      {% include "partials/alternate.html" %}
-    {% endif %}
-    <a class="docs-llms-link" href="{{ 'llms.txt' | url }}">{{ llms_title }}</a>
-    {% if "search" in config.plugins %}
-      {% set search = config.plugins["search"] | attr("config") %}
-      {% if search.enabled %}
-        <button type="button" class="docs-ask-ai" aria-label="{{ ask_ai_aria_label }}" data-docs-ask-ai>
-          <span>{{ ask_ai_title }}</span>
-          {% include ".icons/octicons/sparkles-fill-16.svg" %}
-        </button>
+    {% for alt in config.extra.languages %}
+      {% if alt.lang != config.theme.language %}
+        <a class="docs-lang" href="{{ alt.link }}{{ page.url }}" hreflang="{{ alt.lang }}" aria-label="{{ alt.name }}">{{ alt.lang | upper }}</a>
       {% endif %}
-    {% endif %}
-    {% if "search" in config.plugins %}
-      {% set search = config.plugins["search"] | attr("config") %}
-      {% if search.enabled %}
-        <label class="md-header__button md-icon" for="__search" aria-label="{{ lang.t('search') }}">
-          {% set icon = config.theme.icon.search or "material/magnify" %}
-          {% include ".icons/" ~ icon ~ ".svg" %}
-        </label>
-        {% include "partials/search.html" %}
-      {% endif %}
-    {% endif %}
-    <div class="md-header__source">
-      {% if config.repo_url %}
-        {% include "partials/source.html" %}
-      {% endif %}
-    </div>
+    {% endfor %}
+    <a class="docs-platform" href="{{ config.extra.homepage }}">{{ config.extra.platform_home_title }} {% include ".icons/octicons/arrow-up-right-16.svg" %}</a>
   </nav>
-  {% if "navigation.tabs.sticky" in features %}
-    {% if "navigation.tabs" in features %}
-      {% include "partials/tabs.html" %}
-    {% endif %}
-  {% endif %}
 </header>

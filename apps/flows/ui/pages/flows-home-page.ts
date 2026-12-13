@@ -178,11 +178,6 @@ export class FlowsHomePage extends PlatformPage {
             page-header {
                 flex-shrink: 0;
             }
-            .header-actions {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-            }
             .catalog-actions {
                 justify-content: flex-start;
                 margin-bottom: var(--space-3);
@@ -300,7 +295,7 @@ export class FlowsHomePage extends PlatformPage {
                     grid-column: 1 / -1;
                 }
                 .home-scroll {
-                    padding: var(--space-3);
+                    padding-inline: var(--island-page-inset);
                     padding-bottom: max(var(--space-6), env(safe-area-inset-bottom, 0px));
                 }
             }
@@ -448,34 +443,32 @@ export class FlowsHomePage extends PlatformPage {
 
     _renderHeaderActions() {
         return html`
-            <div class="header-actions" slot="actions">
-                ${this._isMobile
-                    ? html`
-                        <platform-button
-                            variant="ghost"
-                            icon-only
-                            density="dense"
-                            aria-label=${this.t('flows_home.mobile_open_catalog')}
-                            @click=${() => this._openMobileCatalog()}
-                        >
-                            <platform-icon name="list" size="16"></platform-icon>
-                        </platform-button>
-                    `
-                    : ''}
-                <platform-help-hint
-                    .label=${this.t('flows_home.header_help_label')}
-                    .summary=${this.t('flows_home.header_help_summary')}
-                    .details=${this.t('flows_home.header_help_details')}
-                    .docHref=${'/documentation/scenarios/flows/flows-home-tour/'}
-                    .docLabel=${this.t('help_hints.open_scenario')}
-                ></platform-help-hint>
-            </div>
+            ${this._isMobile
+                ? html`
+                    <platform-button slot="actions"
+                        variant="ghost"
+                        icon-only
+                        density="dense"
+                        aria-label=${this.t('flows_home.mobile_open_catalog')}
+                        @click=${() => this._openMobileCatalog()}
+                    >
+                        <platform-icon name="list" size="16"></platform-icon>
+                    </platform-button>
+                `
+                : ''}
+            <platform-help-hint slot="actions"
+                .label=${this.t('flows_home.header_help_label')}
+                .summary=${this.t('flows_home.header_help_summary')}
+                .details=${this.t('flows_home.header_help_details')}
+                .docHref=${'/documentation/scenarios/flows/flows-home-tour/'}
+                .docLabel=${this.t('help_hints.open_scenario')}
+            ></platform-help-hint>
         `;
     }
 
     _renderMobileCatalog() {
         return html`
-            <page-header title=${this.t('flows_home.mobile_catalog_title')}>
+            <page-header full-bleed title=${this.t('flows_home.mobile_catalog_title')}>
                 <platform-button
                     slot="leading"
                     variant="ghost"
@@ -831,7 +824,7 @@ export class FlowsHomePage extends PlatformPage {
         const stats = this._flowStats();
         const status = catalogStatus(this._flows, stats.flowCount);
         return html`
-            <page-header title=${this.t('flows_home.page_title')}>
+            <page-header full-bleed title=${this.t('flows_home.page_title')}>
                 ${this._renderHeaderActions()}
             </page-header>
             <div class="home-scroll">

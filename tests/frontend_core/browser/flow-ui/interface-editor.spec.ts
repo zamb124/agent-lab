@@ -3,6 +3,7 @@
  * выделение → панель «Свойства», undo/redo, publish gate и событие ``interface-change``.
  */
 
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { WsTransportError } from '@platform/lib/events/factories/_transport.js';
 import { acknowledgeDraft, readDraft, writeDraft } from '../../../../apps/flows/ui/components/interface-editor/interface-editor-drafts.js';
 import { elementUpdated, expect, fixture, fixtureCleanup, html, oneEvent, waitUntil } from '../helpers/render.js';
@@ -21,7 +22,7 @@ import { secretsVariablesResource } from '@platform/lib/events/resources/secrets
 import { flowUiAssistOp, flowUiSchemaOp } from '../../../../apps/flows/ui/events/resources/flow-ui.resource.js';
 import '../../../../apps/flows/ui/components/interface-editor/flows-interface-editor.js';
 import '../../../../apps/flows/ui/components/interface-editor/flows-interface-toolbar.js';
-import {q, qs, qsa, type TestEl} from '../helpers/dom.js';
+import { ensureTokensLoaded, q, qs, qsa, type TestEl } from '../helpers/dom.js';
 
 const INTERFACE = {
     start_page_id: 'main',
@@ -177,6 +178,18 @@ describe('flows-interface-editor', () => {
         qs(el.renderRoot, '[data-action="retry-schema"]').click();
         await waitUntil(() => q(el.renderRoot, 'flows-interface-add-panel') !== null, 'loaded');
         expect(editorState().history.present).to.deep.equal(INTERFACE);
+    });
+
+    it('shows the block palette with readable actions next to the preview', async () => {
+        await ensureTokensLoaded();
+        await setViewport({ width: 1310, height: 790 });
+        const editor = await mountEditor();
+        const panel = qs(editor.renderRoot, 'flows-interface-add-panel');
+        const items = qsa(panel.renderRoot, 'article.item');
+        expect(items.length).to.be.greaterThan(0);
+        expect(items.every(item => item.title.trim().length > 0)).to.equal(true);
+        expect(panel.scrollWidth).to.equal(panel.clientWidth);
+        await executeServerCommand('review-screenshot', { path: '/tmp/linnex-interface-palette.png' });
     });
 
     it('opens the published document, inserts a palette block on the canvas and selects it', async () => {

@@ -73,7 +73,7 @@ describe('flows editor client tools', () => {
     it('get_selection returns live selection state as JSON', async () => {
         const { editor } = fakeEditor(editorState());
         const handler = createFlowsEditorClientTools(editor, { flowId: 'flow-1', branchId: 'base' });
-        const results = await handler.execute(interruptOf([{ name: 'flows_editor_get_selection' }]), null);
+        const results = await handler.execute(interruptOf([{ name: 'flows_editor_get_selection' }]), null, 'task-1');
         expect(results).toHaveLength(1);
         expect(results[0]!.outcome).toBe('ok');
         expect(JSON.parse(String(results[0]!.output))).toEqual({
@@ -88,7 +88,7 @@ describe('flows editor client tools', () => {
     it('focus_node selects the node and centers the viewBox on it', async () => {
         const { editor, calls } = fakeEditor(editorState());
         const handler = createFlowsEditorClientTools(editor, { flowId: 'flow-1', branchId: 'base' });
-        const results = await handler.execute(interruptOf([{ name: 'flows_editor_focus_node', arguments: { node_id: 'n2' } }]), null);
+        const results = await handler.execute(interruptOf([{ name: 'flows_editor_focus_node', arguments: { node_id: 'n2' } }]), null, 'task-1');
         expect(results[0]!.outcome).toBe('ok');
         expect(calls[0]).toEqual({ op: 'selectNode', args: { nodeId: 'n2' } });
         expect(calls[1]).toEqual({
@@ -100,7 +100,7 @@ describe('flows editor client tools', () => {
     it('focus_node on a missing node is an error result, not a throw', async () => {
         const { editor, calls } = fakeEditor(editorState());
         const handler = createFlowsEditorClientTools(editor, { flowId: 'flow-1', branchId: 'base' });
-        const results = await handler.execute(interruptOf([{ name: 'flows_editor_focus_node', arguments: { node_id: 'nope' } }]), null);
+        const results = await handler.execute(interruptOf([{ name: 'flows_editor_focus_node', arguments: { node_id: 'nope' } }]), null, 'task-1');
         expect(results[0]!.outcome).toBe('error');
         expect(String(results[0]!.output)).toContain('nope');
         expect(calls).toHaveLength(0);
@@ -109,7 +109,7 @@ describe('flows editor client tools', () => {
     it('highlight_dataflow multi-selects node with upstream and downstream neighbors', async () => {
         const { editor, calls } = fakeEditor(editorState());
         const handler = createFlowsEditorClientTools(editor, { flowId: 'flow-1', branchId: 'base' });
-        const results = await handler.execute(interruptOf([{ name: 'flows_editor_highlight_dataflow', arguments: { node_id: 'n1' } }]), null);
+        const results = await handler.execute(interruptOf([{ name: 'flows_editor_highlight_dataflow', arguments: { node_id: 'n1' } }]), null, 'task-1');
         expect(results[0]!.outcome).toBe('ok');
         expect(calls[0]).toEqual({ op: 'setMultiSelection', args: { nodeIds: ['n1', 'n3', 'n2'] } });
         expect(JSON.parse(String(results[0]!.output))).toEqual({ node_id: 'n1', upstream: ['n3'], downstream: ['n2'] });
@@ -121,7 +121,7 @@ describe('flows editor client tools', () => {
         const results = await handler.execute(interruptOf([
             { name: 'local_command', arguments: {} },
             { name: 'flows_editor_focus_node', arguments: {} },
-        ]), null);
+        ]), null, 'task-1');
         expect(results).toHaveLength(2);
         expect(results[0]!.outcome).toBe('error');
         expect(results[0]!.tool_call_id).toBe('tc-0');

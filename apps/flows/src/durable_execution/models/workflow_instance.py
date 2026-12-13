@@ -9,7 +9,11 @@ from uuid import uuid4
 from oxyde import Field as DbField
 from oxyde import Index, atomic
 
-from apps.flows.src.durable_execution.hashing import hash_state_json, projection_json
+from apps.flows.src.durable_execution.hashing import (
+    canonical_json,
+    hash_state_json,
+    projection_json,
+)
 from apps.flows.src.durable_execution.models.contracts import (
     BranchTransitionPayload,
     ExecutionBranchReason,
@@ -78,15 +82,6 @@ class WorkflowInstance(PlatformModel):
     latest_snapshot_id: str | None = DbField(default=None)
     last_event_at: datetime | None = DbField(default=None)
 
-
-
-    @staticmethod
-    def _delta_json(delta: ExecutionStateDelta) -> JsonObject:
-        return require_json_object(
-            delta.model_dump(mode="json", exclude_none=False),
-            "WorkflowEvent.state_delta",
-        )
-
     @staticmethod
     def _workflow_event_record(row: WorkflowEvent) -> WorkflowEventRecord:
         payload = parse_workflow_event_payload(
@@ -100,7 +95,7 @@ class WorkflowInstance(PlatformModel):
             sequence=row.sequence,
             event_type=row.event_type,
             payload=payload,
-            state_delta=ExecutionStateDelta.model_validate(row.state_delta),
+            state_delta=ExecutionStateDelta.model_validate_json(row.state_delta),
             prev_state_hash=row.prev_state_hash,
             next_state_hash=row.next_state_hash,
             created_at=row.created_at.isoformat(),
@@ -320,101 +315,6 @@ class WorkflowInstance(PlatformModel):
             )
 
     @classmethod
-    async def append_state_transition(
-        cls,
-        *,
-        company_id: str,
-        session_id: str,
-        event_type: WorkflowEventType,
-        payload: WorkflowEventPayload,
-        state_delta: ExecutionStateDelta,
-        state_json: JsonObject,
-        status: WorkflowStatus,
-        snapshot: bool,
-        causation_id: str | None = None,
-        correlation_id: str | None = None,
-        expected_head_sequence: int | None = None,
-        expected_execution_branch_id: str | None = None,
-    ) -> WorkflowAppendResult:
-        """Append one canonical event and update workflow head atomically."""
-        state_hash = hash_state_json(state_json)
-        event_id = str(uuid4())
-        snapshot_id = str(uuid4()) if snapshot else None
-
-        async with atomic(using="flows"):
-            instance = await cls._locked_instance(company_id, session_id)
-            now = utcnow()
-            if instance is None:
-                if expected_head_sequence is not None or expected_execution_branch_id is not None:
-                    raise WorkflowConcurrencyError(
-                        f"Workflow {session_id!r} does not exist for expected append"
-                    )
-                instance, _started_branch_id = await cls._start_instance(
-                    company_id=company_id,
-                    session_id=session_id,
-                    state_json=state_json,
-                    now=now,
-                )
-
-            instance._validate_append(
-                state_json, expected_execution_branch_id, expected_head_sequence
-            )
-            execution_branch_id = instance.active_execution_branch_id
-            prev_hash = instance.head_state_hash
-            sequence = instance.head_sequence + 1
-            _ = await WorkflowEvent.objects.create(
-                instance=WorkflowEvent(
-                    event_id=event_id,
-                    company_id=company_id,
-                    session_id=session_id,
-                    execution_branch_id=execution_branch_id,
-                    sequence=sequence,
-                    event_type=event_type,
-                    payload=workflow_event_payload_json(payload),
-                    state_delta=cls._delta_json(state_delta),
-                    prev_state_hash=prev_hash,
-                    next_state_hash=state_hash,
-                    causation_id=causation_id,
-                    correlation_id=correlation_id,
-                    created_at=now,
-                )
-            )
-            if snapshot_id is not None:
-                _ = await WorkflowSnapshot.objects.create(
-                    instance=WorkflowSnapshot(
-                        snapshot_id=snapshot_id,
-                        company_id=company_id,
-                        session_id=session_id,
-                        execution_branch_id=execution_branch_id,
-                        sequence=sequence,
-                        state_json=state_json,
-                        state_hash=state_hash,
-                        created_at=now,
-                    )
-                )
-            instance.head_sequence = sequence
-            instance.head_state_hash = state_hash
-            if snapshot_id is not None:
-                instance.latest_snapshot_id = snapshot_id
-            instance.status = status
-            instance.flow_id = cls._flow_id_from_session_id(session_id)
-            instance.context_id = cls._context_id_from_state(state_json, session_id)
-            instance.task_id = cls._string_or_none(state_json.get("task_id"))
-            instance.user_id = cls._string_or_none(state_json.get("user_id"))
-            instance.flow_branch_id = cls._string_or_none(state_json.get("branch_id"))
-            instance.last_event_at = now
-            instance.updated_at = now
-            _ = await instance.save()
-
-        return WorkflowAppendResult(
-            event_id=event_id,
-            execution_branch_id=execution_branch_id,
-            sequence=sequence,
-            state_hash=state_hash,
-            snapshot_id=snapshot_id,
-        )
-
-    @classmethod
     async def append_state_transitions(
         cls,
         *,
@@ -468,7 +368,7 @@ class WorkflowInstance(PlatformModel):
                         sequence=sequence,
                         event_type=item.event_type,
                         payload=workflow_event_payload_json(item.payload),
-                        state_delta=cls._delta_json(item.state_delta),
+                        state_delta=item.state_delta.model_dump_json(),
                         prev_state_hash=prev_hash,
                         next_state_hash=state_hash,
                         causation_id=item.causation_id,
@@ -484,7 +384,7 @@ class WorkflowInstance(PlatformModel):
                             session_id=session_id,
                             execution_branch_id=execution_branch_id,
                             sequence=sequence,
-                            state_json=item.state_json,
+                            state_json=canonical_json(item.state_json),
                             state_hash=state_hash,
                             created_at=now,
                         )
@@ -522,7 +422,6 @@ class WorkflowInstance(PlatformModel):
             instance.last_event_at = now
             instance.updated_at = now
             _ = await instance.save()
-
 
         return results
 
@@ -633,7 +532,7 @@ class WorkflowInstance(PlatformModel):
                     session_id=session_id,
                     execution_branch_id=branch_id,
                     sequence=source_sequence,
-                    state_json=base_state_json,
+                    state_json=canonical_json(base_state_json),
                     state_hash=base_state_hash,
                     created_at=now,
                 )
@@ -647,7 +546,7 @@ class WorkflowInstance(PlatformModel):
                     sequence=event_sequence,
                     event_type=event_type,
                     payload=workflow_event_payload_json(event_payload),
-                    state_delta=cls._delta_json(delta),
+                    state_delta=delta.model_dump_json(),
                     prev_state_hash=base_state_hash,
                     next_state_hash=next_state_hash,
                     created_at=now,
@@ -713,7 +612,13 @@ class WorkflowInstance(PlatformModel):
         state: ExecutionState | None = None
         start_sequence = 0
         if snapshot is not None:
-            state = ExecutionState.model_validate(snapshot.state_json)
+            state = ExecutionState.model_validate_json(snapshot.state_json)
+            snapshot_hash = hash_state_json(projection_json(state))
+            if snapshot_hash != snapshot.state_hash:
+                raise WorkflowProjectionMismatchError(
+                    session_id=session_id, expected_hash=snapshot.state_hash,
+                    computed_hash=snapshot_hash,
+                )
             start_sequence = snapshot.sequence
         events = await WorkflowEvent.list_after_through_sequence_asc(
             company_id=company_id,
@@ -723,7 +628,7 @@ class WorkflowInstance(PlatformModel):
             through_sequence=sequence,
         )
         for event in events:
-            delta = ExecutionStateDelta.model_validate(event.state_delta)
+            delta = ExecutionStateDelta.model_validate_json(event.state_delta)
             state = apply_state_delta(state, delta)
             state_hash = hash_state_json(
                 projection_json(state)

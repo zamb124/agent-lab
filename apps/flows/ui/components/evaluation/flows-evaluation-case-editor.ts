@@ -582,12 +582,8 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
         }));
     }
 
-    _llmNodeEnumConfig(preferRole: string) {
-        const nodes = this._llmNodes();
-        const preferred = preferRole
-            ? nodes.filter((node) => node.evaluation_role === preferRole)
-            : nodes;
-        const source = preferred.length > 0 ? preferred : nodes;
+    _llmNodeEnumConfig(role: 'judge' | 'tester') {
+        const source = this._llmNodes().filter((node) => node.evaluation_role === role);
         const values = source.map((node) => ({
             value: node.node_id,
             label: node.name,
@@ -963,7 +959,7 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
                 this.toast('evaluation.toast.tester_node_required', { type: 'error' });
                 return null;
             }
-            return { type: 'node', node_id: nodeId, node: null };
+            return { type: 'node', node_id: nodeId };
         }
         throw new Error(`FlowsEvaluationCaseEditor: unsupported input type ${turn.inputType}`);
     }
@@ -1049,7 +1045,6 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
                 type: 'llm_judge',
                 rubric_version_id: rubricVersionId,
                 judge_node_id: judgeNodeId,
-                judge_node: null,
             };
         }
         if (turn.checkType === 'builtin_metric') {
@@ -1061,7 +1056,6 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
                 reference: turn.reference,
                 threshold: null,
                 judge_node_id: null,
-                judge_node: null,
             };
         }
         if (turn.checkType === 'code') {

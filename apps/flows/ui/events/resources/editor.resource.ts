@@ -1024,12 +1024,15 @@ export const editorResource = createAsyncOp({
                 if (!nextEdgeByKey.has(key)) return false;
                 return _stableStringify(prevEdgeByKey.get(key)) === _stableStringify(nextEdgeByKey.get(key));
             });
+            const ids = Object.keys(nextNodes);
+            const firstStep = Object.keys(prevNodes).length === 0 && ids.length === 1 && typeof ids[0] === 'string'
+                ? ids[0] : null;
             const nextEntry = typeof data.entry === 'string' && data.entry.length > 0
                 ? data.entry
-                : null;
+                : firstStep;
             const nextState: FlowEditorSlice = {
                 ...state,
-                branchData: data,
+                branchData: firstStep && !data.entry ? { ...data, entry: nextEntry } : data,
                 entryNodeId: nextEntry,
                 inheritedNodeIds,
                 inheritedEdgeKeys,

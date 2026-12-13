@@ -1328,9 +1328,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         const subcatalogCount = detailsCatalog ? this._subcatalogCount(detailsCatalog.catalog_id as string) : 0;
 
         return html`
-            <div class="explorer-banner">
-                <office-integration-banner></office-integration-banner>
-            </div>
+            <office-integration-banner></office-integration-banner>
             ${this._dragOver ? html`
                 <div class="drop-overlay">
                     <div class="drop-overlay-inner">
@@ -1349,10 +1347,6 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                     </div>
                 ` : html`
                     <div class="main-pane">
-                        <button class="btn mobile-catalog-btn" type="button" @click=${this._openMobileCatalogPicker}>
-                            <platform-icon name="folder" size="16"></platform-icon>
-                            ${this._pageTitle()}
-                        </button>
                         <div class="main-toolbar">
                             <office-file-toolbar
                                 page-title=${this._pageTitle()}
@@ -1370,7 +1364,13 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                                 @create-empty=${this._openCreateEmpty}
                                 @refresh=${() => { this._lastLoadKey = ''; this._maybeReloadDocs(); }}
                                 @breadcrumb-navigate=${this._onBreadcrumbNavigate}
-                            ></office-file-toolbar>
+                            >
+                                <button slot="catalog" class="btn mobile-catalog-btn" type="button"
+                                    aria-label=${this.t('explorer.catalogPickerTitle')} @click=${this._openMobileCatalogPicker}>
+                                    <platform-icon name="folder" size="18"></platform-icon>
+                                    <platform-icon name="chevron-down" size="14"></platform-icon>
+                                </button>
+                            </office-file-toolbar>
                         </div>
                         <div class="main-content">
                             ${this._renderUploadJobs()}

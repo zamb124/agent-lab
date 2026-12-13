@@ -264,6 +264,15 @@ export class PlatformMapEl extends PlatformElement {
     declare _tilted: boolean;
     declare _panelCollapsed: boolean;
 
+    private _compactPanel = false;
+    private readonly _panelSize = new ResizeObserver(([entry]) => {
+        if (!entry || entry.contentRect.width === 0) return;
+        const compact = entry.contentRect.width < 640;
+        if (compact === this._compactPanel) return;
+        this._compactPanel = compact;
+        this._panelCollapsed = compact;
+    });
+
     private _el: HTMLDivElement | null = null;
     private _map: PlatformMap | null = null;
     private _maplibre: MapLibreModule | null = null;
@@ -376,6 +385,7 @@ export class PlatformMapEl extends PlatformElement {
 
     override connectedCallback(): void {
         super.connectedCallback();
+        if (this.config.addressesPanel) this._panelSize.observe(this);
         if (this._layersFetch) {
             this._mapCtl = this.useSlice('geo/map');
             this._featuresOp = this.useOp('geo/layer_features');
@@ -764,6 +774,7 @@ export class PlatformMapEl extends PlatformElement {
         return html`
             <div class="pm-panel${this._panelCollapsed ? ' collapsed' : ''}">
                 <platform-zone-address-panel
+                    .collapsed=${this._panelCollapsed}
                     .zone=${panel.zone ?? null}
                     .title=${panel.title ?? this.t('map.addresses_title')}
                     .addressesOpName=${'geo/addresses_in_zone'}
@@ -2754,6 +2765,7 @@ export class PlatformMapEl extends PlatformElement {
 
     override disconnectedCallback(): void {
         super.disconnectedCallback();
+        this._panelSize.disconnect();
         if (this._refreshTimer !== null) window.clearTimeout(this._refreshTimer);
         if (this._suggestTimer !== null) window.clearTimeout(this._suggestTimer);
         document.removeEventListener('fullscreenchange', this._onFullscreenChange);
@@ -2790,6 +2802,7 @@ export class PlatformMapEl extends PlatformElement {
             border-radius: var(--platform-map-radius, var(--radius-lg));
         }
         .pm-wrap {
+            container-type: inline-size;
             position: relative;
             width: 100%;
             height: 100%;
@@ -2812,6 +2825,14 @@ export class PlatformMapEl extends PlatformElement {
             z-index: 5;
             pointer-events: none;
         }
+        .pm-wrap:has(.pm-route-chip) .pm-controls { bottom: 76px; }
+        .pm-controls:has(.pm-ctrl:nth-child(n+3)) {
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            pointer-events: auto;
+            scrollbar-width: thin;
+        }
+        .pm-controls > .pm-ctrl { flex-shrink: 0; }
         .pm-controls > * {
             pointer-events: auto;
         }
@@ -2935,10 +2956,17 @@ export class PlatformMapEl extends PlatformElement {
             z-index: 6;
             display: flex;
         }
-        .pm-panel.collapsed { width: 48px; }
+        .pm-panel.collapsed { width: 44px; height: fit-content; }
+        .pm-panel:not(.collapsed) { bottom: 76px; }
+        .pm-panel:has(~ .pm-minimap):not(.collapsed) { bottom: 134px; }
+        .pm-wrap:has(.pm-panel:not(.collapsed)) .pm-stats { left: 324px; bottom: 78px; }
+        .pm-wrap:has(.pm-route-chip) .maplibregl-ctrl-bottom-left { bottom: 68px; }
         .pm-panel platform-zone-address-panel {
             flex: 1;
             min-height: 0;
+            border-radius: var(--radius-md);
+            box-shadow: var(--glass-shadow-subtle);
+            overflow: hidden;
         }
         .pm-hint {
             font-size: var(--text-xs);
@@ -3159,6 +3187,18 @@ export class PlatformMapEl extends PlatformElement {
         .pm-search.with-panel {
             left: 324px;
             width: min(320px, calc(100% - 464px));
+        }
+        .pm-search.with-panel:has(~ .pm-panel.collapsed) {
+            left: 72px;
+            width: min(320px, calc(100% - 150px));
+        }
+        @container (max-width: 639px) {
+            .pm-panel { width: min(300px, calc(100% - 80px)); bottom: 76px; z-index: 7; }
+            .pm-panel:has(~ .pm-minimap):not(.collapsed) { bottom: 76px; }
+            .pm-wrap:has(.pm-panel:not(.collapsed)) .pm-stats { display: none; }
+            .pm-search.with-panel:has(~ .pm-panel:not(.collapsed)) { display: none; }
+            .pm-wrap .pm-minimap { display: none; }
+            .pm-wrap .pm-route-chip { max-width: calc(100% - 20px); box-sizing: border-box; overflow-x: auto; }
         }
         .pm-search-input {
             width: 100%;

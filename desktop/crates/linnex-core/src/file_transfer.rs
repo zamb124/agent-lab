@@ -2,10 +2,11 @@
 //! Контракт — `files.mdc`: POST `uploads` → PUT `uploads/{id}/parts/{n}` → POST `uploads/{id}/complete`,
 //! GET `download/{file_id}`. Файл попадает в файлы сессии flow.
 
+use std::io::Write;
 use std::path::Path;
 
+use crate::sha256_hex;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::contract::{ext_to_mime, FileRef};
 use crate::http;
@@ -83,13 +84,6 @@ fn chunk_plan(file_size: u64, chunk_size: u64) -> Result<Vec<(u32, u64, u64)>, T
     Ok(plan)
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
 fn content_type(path: &Path) -> &'static str {
     match path.extension().and_then(|extension| extension.to_str()) {
         Some(extension) => ext_to_mime(&format!(".{extension}")),
@@ -153,6 +147,7 @@ impl FileTransferClient {
         jail: &WorkspaceJail,
         path: &str,
         sensitive_confirmed: bool,
+        approved_hash: &str,
     ) -> Result<FileRef, TransferError> {
         let resolved = jail.check_file_access(path, true, sensitive_confirmed)?;
         if !resolved.is_file() {
@@ -165,6 +160,12 @@ impl FileTransferClient {
                 TransferError::Platform(format!("file name is not valid unicode: {path}"))
             })?;
         let bytes = tokio::fs::read(&resolved).await?;
+        let content_sha256_hex = sha256_hex(&bytes);
+        if content_sha256_hex != approved_hash {
+            return Err(TransferError::Platform(
+                "file changed during upload approval".into(),
+            ));
+        }
         let init: InitUploadResult = self
             .send(
                 self.http.post(self.url("uploads")).json(&InitUploadBody {
@@ -172,7 +173,7 @@ impl FileTransferClient {
                     original_name,
                     content_type: content_type(&resolved),
                     file_size: bytes.len() as u64,
-                    content_sha256_hex: sha256_hex(&bytes),
+                    content_sha256_hex,
                 }),
                 "files upload init",
             )
@@ -237,7 +238,16 @@ impl FileTransferClient {
         if let Some(parent) = target.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
-        tokio::fs::write(&target, &bytes).await?;
+        tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+            let parent = target.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+            let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+            staged.write_all(&bytes)?;
+            staged.as_file().sync_all()?;
+            staged.persist_noclobber(target).map_err(|err| err.error)?;
+            Ok(())
+        })
+        .await
+        .map_err(std::io::Error::other)??;
         Ok(())
     }
 }
@@ -350,12 +360,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn changed_upload_is_rejected_before_network() {
+        let mock = start_mock(false);
+        let (_dir, jail) = workspace();
+        std::fs::write(jail.root().join("hello.txt"), b"new bytes").unwrap();
+        let error = client(&mock.base)
+            .upload_file(&jail, "hello.txt", true, &sha256_hex(b"old bytes"))
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("file changed"));
+        assert!(mock.received.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
     async fn upload_sends_init_parts_complete() {
         let mock = start_mock(false);
         let (_dir, jail) = workspace();
         std::fs::write(jail.root().join("hello.txt"), b"0123456789").unwrap();
         let file_ref = client(&mock.base)
-            .upload_file(&jail, "hello.txt", false)
+            .upload_file(&jail, "hello.txt", false, &sha256_hex(b"0123456789"))
             .await
             .unwrap();
         assert_eq!(file_ref.file_id.as_deref(), Some("file-1"));
@@ -378,7 +401,7 @@ mod tests {
         let (_dir, jail) = workspace();
         std::fs::write(jail.root().join("hello.txt"), b"0123456789").unwrap();
         let err = client(&mock.base)
-            .upload_file(&jail, "hello.txt", false)
+            .upload_file(&jail, "hello.txt", false, &sha256_hex(b"0123456789"))
             .await
             .unwrap_err();
         assert!(err.to_string().contains("500"), "{err}");
@@ -403,12 +426,25 @@ mod tests {
             std::fs::read(jail.root().join("out/result.bin")).unwrap(),
             b"downloaded-bytes"
         );
+        let path = jail.root().join("out/result.bin");
+        std::fs::write(&path, b"user changes").unwrap();
+        let conflict = transfer
+            .download_file(&jail, "file-1", "out/result.bin", false)
+            .await;
+        assert!(
+            matches!(conflict, Err(TransferError::Io(err)) if err.kind() == std::io::ErrorKind::AlreadyExists)
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"user changes");
+        assert_eq!(
+            std::fs::read_dir(jail.root().join("out")).unwrap().count(),
+            1
+        );
         assert!(transfer
             .download_file(&jail, "file-1", "../evil.bin", false)
             .await
             .is_err());
         assert!(transfer
-            .upload_file(&jail, "../etc/passwd", false)
+            .upload_file(&jail, "../etc/passwd", false, "")
             .await
             .is_err());
     }

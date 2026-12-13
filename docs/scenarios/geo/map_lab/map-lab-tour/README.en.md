@@ -1,6 +1,10 @@
 # Geo map: markers, zones and ruler
 
-The «Map» section shows every platform-map capability on a live example: point clusters, a highlighted zone, a route, reachability rings and a distance ruler.
+**Purpose:** learn the working Geo map tools.
+
+**Problems solved:** you learn to read markers, zones, and routes, measure distance, and expand dense point groups.
+
+**Result:** you can inspect map objects and measure distances.
 
 ## Step 1. Open «Map» in the Geo menu
 
@@ -8,16 +12,24 @@ The «Map» section is a showcase of the company geo capabilities. The map immed
 
 ![Open «Map» in the Geo menu](map-lab-tour--01-map-lab-overview.png)
 
-## Step 2. Measure a distance with the ruler
+## Step 2. Inspect the compact map preview
+
+A compact preview sits to the right of the main map. It shows how the same mapping widget looks when embedded in another page.
+
+![Inspect the compact map preview](map-lab-tour--02-map-preview.png)
+
+## Step 3. Measure a distance with the ruler
 
 Click the ruler button on the map toolbar and click two points — a line with the distance in meters or kilometers appears between them. Each next click extends the polyline, and pressing the button again finishes the measurement.
 
-![Measure a distance with the ruler](map-lab-tour--02-map-lab-ruler.png)
+![Measure a distance with the ruler](map-lab-tour--03-map-lab-ruler.png)
 
-## Step 3. Expand a point cluster
+## Step 4. Expand a point cluster
 
 When many points are close together, the map groups them into a round badge with a count. Clicking it zooms in — and each point becomes visible separately. Clustering works the same way in every service that has a map.
 
+**Result demonstration.** After the click, the cluster expands and individual points become available for selection.
+
 **Summary.** The Geo map can show markers and clusters, highlighted zones, routes and reachability rings, and the ruler measures distance right on the map.
 
-![Expand a point cluster](map-lab-tour--03-map-lab-cluster.png)
+![Expand a point cluster](map-lab-tour--04-map-lab-cluster.png)

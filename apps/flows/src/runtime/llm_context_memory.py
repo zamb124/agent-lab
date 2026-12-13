@@ -292,26 +292,32 @@ def build_state_messages_memory_close_decision(
     )
 
 
+class MemoryCapturePlacement(StrictBaseModel):
+    """Единый адрес записи заметки и факта опыта."""
+
+    namespace: str = Field(..., min_length=1)
+    stamp: dict[str, str] = Field(..., min_length=1)
+
+
 async def write_runtime_memory_close(
     *,
     crm_client: CrmClient,
-    namespace: str,
+    placement: MemoryCapturePlacement,
     decision: RuntimeMemoryCloseDecision,
     session_id: str,
     node_id: str,
-    scope_stamp: dict[str, str] | None = None,
 ) -> RuntimeMemoryWriteResult:
     """Retain закрытого префикса в названное пространство. Сбой — исключение, не пустой результат."""
     response = await crm_client.retain_memory(
         {
-            "namespace": namespace,
+            "namespace": placement.namespace,
             "content": decision.content,
             "idempotency_key": decision.idempotency_key,
             "title": f"LLM window {session_id}",
             "metadata": {
                 # scope-штамп первым: явные технические ключи записи ниже
                 # перекрывают совпадения — session_id записи всегда честный
-                **(scope_stamp or {}),
+                **placement.stamp,
                 "session_id": session_id,
                 "node_id": node_id,
                 "source": "llm_context_window",
@@ -464,11 +470,10 @@ def build_state_experience_decision(
 async def write_runtime_experience_fact(
     *,
     crm_client: CrmClient,
-    namespace: str,
+    placement: MemoryCapturePlacement,
     decision: RuntimeExperienceDecision,
     session_id: str,
     node_id: str,
-    scope_stamp: dict[str, str] | None = None,
 ) -> str:
     """Experience-факт в названное пространство каноническим create_entity + рёбра к затронутым.
 
@@ -478,12 +483,12 @@ async def write_runtime_experience_fact(
     entity = await crm_client.create_entity(
         entity_type="fact",
         name=decision.content.split("\n", 1)[0][:200],
-        namespace=namespace,
+        namespace=placement.namespace,
         description=decision.content,
         attributes={
             "kind": "experience",
             "source": "llm_turn_journal",
-            **(scope_stamp or {}),
+            **placement.stamp,
             "session_id": session_id,
             "node_id": node_id,
             "experience_key": decision.experience_key,
@@ -503,25 +508,11 @@ async def write_runtime_experience_fact(
             source_entity_id=entity_id,
             target_entity_id=target_id,
             relationship_type="related_to",
-            namespace=namespace,
+            namespace=placement.namespace,
             weight=1.0,
             confidence=1.0,
         )
     return entity_id
-
-
-class MemoryCapturePlacement(StrictBaseModel):
-    """Резолв capture-маршрута памяти: куда писать retain и какой scope-штамп ставить.
-
-    Собирается один раз при подготовке ноды (namespace existence — I/O), дальше
-    write-path чистый: runner просто пишет в placement.namespace со штампом.
-    """
-
-    namespace: str = Field(..., min_length=1)
-    stamp: dict[str, str] = Field(default_factory=dict)
-    requested_scope: str = Field(..., min_length=1)
-    effective_scope: str = Field(..., min_length=1)
-    fallback_reason: str | None = Field(default=None)
 
 
 def flow_id_from_session_id(session_id: str) -> str | None:
@@ -538,75 +529,23 @@ def build_memory_capture_placement(
     session_id: str,
     initiator_user_id: str | None,
     personal_namespace_available: bool,
-) -> MemoryCapturePlacement:
-    """Pure-резолв capture-маршрута по capture_scope конфига (scopes.mdc триумвират).
-
-    - agent: банк агента, штамп scope=agent — общая память, как прежде;
-    - session: банк агента, штамп scope=session + session_id — вечно, но recall
-      фильтрует внутри своей сессии;
-    - user: personal namespace собеседника user-{initiator}, штамп scope=user +
-      subject_user_id — сквозная память о человеке через все его сессии.
-
-    Fallback в банк агента — честный, не тихий: нет собеседника-человека (cron/A2A)
-    или его personal namespace не provisioned (внешний гость) — память не теряется,
-    но пишется в банк со штампом scope=agent и причиной в capture_fallback_reason.
-    """
-    bank = config.namespace.strip()
-    if bank == "":
+) -> MemoryCapturePlacement | None:
+    """Для личной памяти без адресата запись пропускается."""
+    namespace = config.namespace.strip()
+    if not namespace:
         raise ValueError("memory bank namespace is required")
     flow_id = flow_id_from_session_id(session_id)
-    requested = config.capture_scope
-
-    if requested == "session":
-        artifact = build_artifact_scope(
-            ScopeDimension.SESSION,
-            session_id=session_id,
-            flow_id=flow_id,
-        )
-        return MemoryCapturePlacement(
-            namespace=bank,
-            stamp=scope_stamp_attributes(artifact),
-            requested_scope=requested,
-            effective_scope=ScopeDimension.SESSION.value,
-        )
-
-    if requested == "user":
-        fallback: str | None = None
-        if initiator_user_id is None or initiator_user_id.strip() == "":
-            fallback = "no_initiator"
-        elif not personal_namespace_available:
-            fallback = "no_personal_namespace"
-        if fallback is None:
-            assert initiator_user_id is not None
-            artifact = build_artifact_scope(
-                ScopeDimension.USER,
-                subject_user_id=initiator_user_id,
-                flow_id=flow_id,
-            )
-            return MemoryCapturePlacement(
-                namespace=personal_namespace_name(initiator_user_id),
-                stamp=scope_stamp_attributes(artifact),
-                requested_scope=requested,
-                effective_scope=ScopeDimension.USER.value,
-            )
-        artifact = build_artifact_scope(ScopeDimension.AGENT, flow_id=flow_id)
-        stamp = scope_stamp_attributes(artifact)
-        stamp["capture_fallback_reason"] = fallback
-        return MemoryCapturePlacement(
-            namespace=bank,
-            stamp=stamp,
-            requested_scope=requested,
-            effective_scope=ScopeDimension.AGENT.value,
-            fallback_reason=fallback,
-        )
-
-    artifact = build_artifact_scope(ScopeDimension.AGENT, flow_id=flow_id)
-    return MemoryCapturePlacement(
-        namespace=bank,
-        stamp=scope_stamp_attributes(artifact),
-        requested_scope=requested,
-        effective_scope=ScopeDimension.AGENT.value,
-    )
+    scope = ScopeDimension(config.capture_scope)
+    if scope == ScopeDimension.USER:
+        if not personal_namespace_available or initiator_user_id is None or not initiator_user_id.strip():
+            return None
+        namespace = personal_namespace_name(initiator_user_id)
+        artifact = build_artifact_scope(scope, subject_user_id=initiator_user_id, flow_id=flow_id)
+    elif scope == ScopeDimension.SESSION:
+        artifact = build_artifact_scope(scope, session_id=session_id, flow_id=flow_id)
+    else:
+        artifact = build_artifact_scope(scope, flow_id=flow_id)
+    return MemoryCapturePlacement(namespace=namespace, stamp=scope_stamp_attributes(artifact))
 
 
 __all__ = [

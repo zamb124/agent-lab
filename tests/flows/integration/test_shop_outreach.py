@@ -119,13 +119,13 @@ async def _seed_company_with_mailbox(
 
 @pytest_asyncio.fixture()
 async def outreach_env(di, unique_id: str):
-    """company+user+connection(→GreenMail)+binding 'sales'+seeded bundle."""
+    """company+user+connection(→GreenMail)+отдельный ящик отправителя+seeded bundle."""
     company, user, binding = await _seed_company_with_mailbox(
         di,
         company_id=f"so_{unique_id}",
         user_id=f"so_user_{unique_id}",
         unique_id=unique_id,
-        local_part="sales",
+        local_part=f"sales{unique_id}",
         password="test-pass-outreach",
     )
     _ = await load_flows_to_db(
@@ -149,7 +149,7 @@ async def test_dry_run_renders_preview_and_creates_crm_entity(
     app, di, outreach_env, mock_llm_with_queue, unique_id: str, recipient_mailbox
 ) -> None:
     """send_enabled=false: лид попадает в CRM, письмо рендерится, отправки нет."""
-    _binding, _company_id, user_id = outreach_env
+    binding, _company_id, user_id = outreach_env
     rcpt_email, rcpt_password = recipient_mailbox
     mock_llm_with_queue(["Итог: 1 лид, отправка выключена."])
     flow = await di.flow_factory.get_flow(
@@ -164,7 +164,7 @@ async def test_dry_run_renders_preview_and_creates_crm_entity(
         variables={
             "send_enabled": False,
             "test_recipient": rcpt_email,
-            "sender_local_part": "sales",
+            "sender_local_part": binding.email_address.partition("@")[0],
             "sender_display_name": "Platform Sales",
             "crm_namespace": "default",
         },
@@ -225,7 +225,7 @@ async def test_send_batch_sends_via_mail_send_tool(
         variables={
             "send_enabled": True,
             "test_recipient": rcpt_email,
-            "sender_local_part": "sales",
+            "sender_local_part": binding.email_address.partition("@")[0],
             "sender_display_name": "Platform Sales",
             "crm_namespace": "default",
         },
@@ -234,7 +234,7 @@ async def test_send_batch_sends_via_mail_send_tool(
 
     stats = _stats(result)
     assert stats["send_enabled"] is True
-    assert stats["sent"] == 1
+    assert stats["sent"] == 1, result.get("send_results")
     assert stats["failed"] == 0
 
     send_results = result.get("send_results")
@@ -283,15 +283,15 @@ async def test_cross_tenant_send_denied_over_real_tool_runtime(
     """Компания B запускает тот же flow с sender_local_part ящика компании A:
     mail_send в granian-процессе резолвит binding только внутри B → отказ до SMTP.
     """
-    _binding_a, _company_a_id, _user_a = outreach_env
+    binding_a, _company_a_id, _user_a = outreach_env
     rcpt_email, rcpt_password = recipient_mailbox
-    # Компания B: свой ящик 'ops', НО flow просит 'sales' — есть только у A.
+    # У компании B свой ящик. Для вызова ниже берём адрес компании A.
     _company_b, user_b, _binding_b = await _seed_company_with_mailbox(
         di,
         company_id=f"soB_{unique_id}",
         user_id=f"soB_user_{unique_id}",
         unique_id=f"{unique_id}b",
-        local_part="ops",
+        local_part=f"ops{unique_id}",
         password="test-pass-tenant-b",
     )
     # Bundles сидятся per-company по активному контексту — после seed контекст = B.
@@ -312,7 +312,7 @@ async def test_cross_tenant_send_denied_over_real_tool_runtime(
         variables={
             "send_enabled": True,
             "test_recipient": rcpt_email,
-            "sender_local_part": "sales",
+            "sender_local_part": binding_a.email_address.partition("@")[0],
             "sender_display_name": "Platform Sales",
             "crm_namespace": "default",
         },

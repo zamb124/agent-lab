@@ -574,7 +574,7 @@ describe('crm daily notes analyze entry point', function () {
 
         const text = humanText();
         // Заголовок объясняет ЧТО, подсказка объясняет ЧТО ДЕЛАТЬ — обе части
-        expect(text).to.include('Widen the date range');
+        expect(text).to.include('Change the date range or search your notes.');
 
         // Никаких призрачных карточек: ни одной заметки в ленте пустого банка
         const cards = page.shadowRoot.querySelectorAll('.note-card, crm-note-card-view');

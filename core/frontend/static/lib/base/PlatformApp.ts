@@ -235,10 +235,53 @@ export class PlatformApp extends PlatformElement {
                 overflow: hidden;
                 background: var(--bg-gradient);
             }
+            /* Встроенный ассистент остаётся под диалогами и нижними панелями.
+               Внешний виджет сохраняет собственный слой на чужих сайтах. */
+            flow-ui-drawer {
+                z-index: var(--z-fixed);
+            }
             .sidebar {
                 height: var(--app-vh, 100vh);
                 flex-shrink: 0;
                 background: var(--bg-secondary);
+            }
+            .route-frame, .route-body {
+                display: contents;
+            }
+            @media (max-width: 767px) {
+                .route-frame:has(~ platform-bottom-nav:not([hidden])) {
+                    display: flex;
+                    flex-direction: column;
+                    width: 100%;
+                    height: calc(var(--app-vh, 100dvh) - var(--app-content-bottom-padding-mobile));
+                    min-height: 0;
+                    min-width: 0;
+                }
+                .route-frame:has(~ platform-bottom-nav:not([hidden])) > .route-body {
+                    --app-vh: 100%;
+                    display: flex;
+                    flex: 1;
+                    min-height: 0;
+                    min-width: 0;
+                }
+                .route-frame > platform-top-bar {
+                    flex-shrink: 0;
+                }
+                flow-ui-drawer[with-launcher][data-drawer-gestures='off'] + platform-bottom-nav {
+                    --nav-accessory: calc(var(--platform-bottom-nav-tap-target) + var(--space-1));
+                }
+                flow-ui-drawer[data-drawer-gestures='off']:not([open]):has(+ platform-bottom-nav:not([hidden])) {
+                    inset: auto
+                        calc(max(var(--platform-safe-right), var(--platform-bottom-nav-inset)) + var(--space-2))
+                        calc(var(--platform-safe-bottom) + var(--platform-bottom-nav-inset)
+                            + (var(--platform-bottom-nav-height) - var(--platform-bottom-nav-tap-target)) / 2)
+                        auto;
+                }
+                flow-ui-drawer[data-drawer-gestures='off']:has(+ platform-bottom-nav:not([hidden]))::part(launcher) {
+                    width: var(--platform-bottom-nav-tap-target);
+                    height: var(--platform-bottom-nav-tap-target);
+                    box-shadow: var(--glass-shadow-subtle);
+                }
             }
             .loading-container {
                 box-sizing: border-box;
@@ -638,10 +681,10 @@ export class PlatformApp extends PlatformElement {
             : [];
         const hideTopBar = routeKey !== null && topBarHideOnRoutes.includes(routeKey);
         return html`
-            ${topBarEnabled && !hideTopBar
-                ? html`<platform-top-bar></platform-top-bar>`
-                : ''}
-            ${this.renderRoute(routeKey, params)}
+            <div class="route-frame">
+                ${topBarEnabled && !hideTopBar ? html`<platform-top-bar></platform-top-bar>` : nothing}
+                <div class="route-body">${this.renderRoute(routeKey, params)}</div>
+            </div>
             ${this._renderPlatformAssistant(auth, routeKey, params)}
             ${bottomNavItems.length > 0
                 ? html`

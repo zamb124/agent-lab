@@ -1,27 +1,12 @@
-/**
- * PageHeader — in-flow заголовок страницы.
- *
- * Использование:
- * <page-header title="Заголовок" subtitle="Подзаголовок">
- *     <button type="button" slot="leading" class="page-header-leading-btn"></button>
- *     <button slot="actions">Кнопка</button>
- * </page-header>
- *
- * На узких экранах: одна строка в липкой полосе — только заголовок (ellipsis),
- * без subtitle (длинный текст выносится в тело страницы). Режим
- * mobileToolbarMode="search" заменяет блок заголовка на слот toolbar-search.
- *
- * Mobile shell 2026: гамбургер удалён, первичная навигация — `platform-bottom-nav`,
- * глобальная шапка — `platform-top-bar`. `page-header` остаётся как in-flow
- * заголовок страницы для контекстных actions и подписей. Атрибут `hide-mobile-menu`
- * сохранён как no-op для обратной совместимости и будет удалён позже.
- */
-import { html, css } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import { html, css, nothing } from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 import { mobileStickyHeaderPageHeaderShellStyles } from '../../styles/shared/mobile-sticky-header.styles.js';
 import { pageTitleStyles } from '../../styles/shared/page-title.styles.js';
 import '../platform-icon.js';
+import '../platform-breadcrumbs.js';
+import { PlatformPopover } from '../platform-popover.js';
+import { PageHeaderActions } from './page-header-actions.js';
 
 export class PageHeader extends PlatformElement {
     static override properties: PropertyDeclarations = {
@@ -29,30 +14,13 @@ export class PageHeader extends PlatformElement {
         subtitle: { type: String },
         /** На mobile: "title" — только заголовок; "search" — слот toolbar-search */
         mobileToolbarMode: { type: String },
-        /**
-         * На mobile у `.actions` по умолчанию `overflow-x: auto` (много кнопок).
-         * `visible` — не обрезать по вертикали/вне контейнера (выпадающие меню в slot actions).
-         */
-        actionsOverflow: { type: String, attribute: 'actions-overflow' },
-        /**
-         * @deprecated Mobile shell 2026: гамбургер удалён, атрибут оставлен как no-op
-         * для постепенной миграции pages/modals. Используйте `platform-top-bar`.
-         */
-        hideMobileMenu: { type: Boolean, attribute: 'hide-mobile-menu' },
-        /** Компактный двухрядный режим, когда сам хедер уже мобильного брейкпоинта
-            (планшет с сайдбаром, узкая панель), независимо от вьюпорта. */
-        narrow: { type: Boolean, reflect: true },
-        _isMobile: { state: true },
+        breadcrumbLabel: { type: String, attribute: 'breadcrumb-label' },
     };
     declare title: string;
     declare subtitle: string;
     declare mobileToolbarMode: string;
-    declare actionsOverflow: string;
-    declare hideMobileMenu: boolean;
-    declare narrow: boolean;
-    declare _isMobile: boolean;
-
-    private _resizeObserver: ResizeObserver | null = null;
+    declare breadcrumbLabel: string;
+    private readonly actions = new PageHeaderActions(this);
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -61,21 +29,21 @@ export class PageHeader extends PlatformElement {
         css`
             :host {
                 display: block;
-                margin-bottom: var(--space-6);
+                container: page-header / inline-size;
+                min-width: 0;
+                margin-bottom: var(--page-section-gap);
+                flex-shrink: 0;
             }
 
             .header {
-                display: flex;
-                align-items: flex-start;
-                justify-content: space-between;
-                gap: var(--space-4);
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) auto auto;
+                align-items: start;
             }
-
             .header-left {
                 display: flex;
-                align-items: flex-start;
-                gap: var(--space-3);
-                flex: 1;
+                align-items: center;
+                gap: var(--space-2);
                 min-width: 0;
             }
 
@@ -108,111 +76,103 @@ export class PageHeader extends PlatformElement {
             .toolbar-search-host {
                 flex: 1;
                 min-width: 0;
-                display: flex;
+                display: none;
                 align-items: center;
             }
 
             .subtitle {
+                grid-column: 1;
                 font-size: var(--text-base);
                 color: var(--text-secondary);
-                margin-top: var(--space-1);
+                margin: var(--space-1) 0 0;
+                max-width: 66ch;
+                line-height: var(--leading-normal);
+                text-wrap: pretty;
             }
 
+            ::slotted([slot="tools"]) {
+                grid-area: 1 / 2;
+                width: clamp(12rem, 26cqi, 28rem);
+                align-self: center;
+                margin-inline-start: var(--space-3);
+                min-width: 0;
+            }
             .actions {
+                grid-area: 1 / 3 / 3;
                 display: flex;
                 align-items: center;
                 gap: var(--space-2);
-                flex-shrink: 0;
+                margin-inline-start: var(--space-3);
             }
-
-            /* Хедер уже мобильного брейкпоинта (планшет + сайдбар, узкая панель):
-               та же двухрядная раскладка, что и на mobile-вьюпорте. */
-            :host([narrow]) .header,
-            :host([narrow]) .header-left {
-                align-items: center;
+            .actions[hidden], .more[hidden] { display: none; }
+            .actions > slot::slotted(*) { flex: none; }
+            .more {
+                display: grid;
+                place-items: center;
+                flex: none;
+                width: var(--control-height-compact);
+                height: var(--control-height-compact);
+                padding: 0;
+                cursor: pointer;
+                color: var(--text-primary);
+                background: var(--glass-solid-subtle);
+                border: 1px solid var(--glass-border-medium);
+                border-radius: var(--radius-md);
             }
-
-            :host([narrow]) .header {
+            .more:hover, .more[aria-expanded="true"] { background: var(--glass-solid-medium); }
+            .overflow {
+                max-width: calc(100vw - 2 * var(--space-4));
+                display: flex;
                 flex-wrap: wrap;
-                gap: var(--space-1);
+                align-items: center;
+                gap: var(--space-2);
+                padding: var(--space-2);
             }
-
-            :host([narrow]) .header-left {
-                flex-basis: auto;
-            }
-
-            :host([narrow]) ::slotted(.page-header-leading-btn) {
-                margin-top: 0;
-            }
-
-            :host([narrow]) .title {
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
-            }
-
-            :host([narrow]) .actions {
-                gap: var(--space-1);
-                overflow-x: auto;
-                flex: 1 1 100%;
-                min-width: 0;
-                justify-content: flex-end;
-                -webkit-overflow-scrolling: touch;
-                scrollbar-width: none;
-            }
-
-            :host([narrow]) .actions[data-overflow='visible'] {
-                overflow: visible;
-            }
-
-            :host([narrow]) .actions::-webkit-scrollbar {
-                display: none;
-            }
-
-            @media (max-width: 767px) {
-                :host {
-                    margin-bottom: var(--space-2);
-                }
-
-                .header,
-                .header-left {
+            .overflow ::slotted(*) { max-width: 100%; }
+            @container page-header (max-width: 767px) {
+                .header {
+                    grid-template-columns: minmax(0, 1fr) fit-content(50%);
                     align-items: center;
                 }
-
-                .header-left {
-                    flex-basis: auto;
-                }
-
-                ::slotted(.page-header-leading-btn) {
-                    margin-top: 0;
-                }
-
+                .header-left { gap: var(--space-1); }
                 .title {
-                    white-space: nowrap;
                     overflow: hidden;
                     text-overflow: ellipsis;
+                    white-space: nowrap;
                 }
-
+                ::slotted(.page-header-leading-btn) {
+                    margin-top: 0;
+                    width: var(--control-height-compact);
+                    height: var(--control-height-compact);
+                }
+                ::slotted([slot="tools"]) {
+                    grid-area: 2 / 1 / 3 / -1;
+                    width: auto;
+                    margin: var(--space-1) 0 0;
+                }
                 .actions {
                     gap: var(--space-1);
-                    overflow-x: auto;
-                    flex: 1 1 100%;
-                    min-width: 0;
-                    justify-content: flex-end;
-                    -webkit-overflow-scrolling: touch;
-                    scrollbar-width: none;
+                    grid-area: 1 / 2;
+                    --action-share: 0.5;
+                    margin-inline-start: var(--space-1);
                 }
-
-                .actions[data-overflow='visible'] {
-                    overflow: visible;
+                .subtitle {
+                    grid-column: 1 / -1;
+                    max-width: 100%;
+                    font-size: var(--text-sm);
+                    line-height: 1.35;
                 }
-
-                .actions::-webkit-scrollbar {
+            }
+            @media (max-width: 767px) {
+                .title { font-size: var(--text-xl); }
+                .title-section:has(+ .toolbar-search-host) {
                     display: none;
                 }
 
-                /* Слот между бургером и actions: без display:contents у <slot> flex-элемент
-                   часто получает нулевую ширину — поле поиска не видно. */
+                .toolbar-search-host {
+                    display: flex;
+                }
+
                 .toolbar-search-host slot {
                     display: contents;
                 }
@@ -229,11 +189,6 @@ export class PageHeader extends PlatformElement {
                 }
             }
 
-            /* Светлая тема */
-            :host-context([data-theme="light"]) .header-wrap {
-                background: rgba(255, 255, 255, 0.92);
-                border-bottom-color: rgba(15, 23, 42, 0.08);
-            }
         `,
     ];
 
@@ -242,70 +197,81 @@ export class PageHeader extends PlatformElement {
         this.title = '';
         this.subtitle = '';
         this.mobileToolbarMode = 'title';
-        this.actionsOverflow = 'auto';
-        this.hideMobileMenu = false;
-        this.narrow = false;
-        this._isMobile = false;
+        this.breadcrumbLabel = '';
     }
 
     override connectedCallback(): void {
         super.connectedCallback();
-        this._checkMobile();
-        this._resizeObserver = new ResizeObserver(() => {
-            requestAnimationFrame(() => {
-                if (!this.isConnected) return;
-                this._checkMobile();
-            });
+        void this.updateComplete.then(() => {
+            if (!this.isConnected) return;
+            const row = this.renderRoot.querySelector<HTMLElement>('.header');
+            const group = this.renderRoot.querySelector<HTMLElement>('.actions');
+            const trigger = this.renderRoot.querySelector<HTMLButtonElement>('.more');
+            if (row && group && trigger) this.actions.connect(row, group, trigger);
         });
-        this._resizeObserver.observe(this);
     }
 
     override disconnectedCallback(): void {
+        this.actions.disconnect();
         super.disconnectedCallback();
-        if (this._resizeObserver) {
-            this._resizeObserver.disconnect();
-            this._resizeObserver = null;
-        }
     }
 
-    _checkMobile() {
-        this._isMobile = window.innerWidth <= 767;
-        const hostWidth = this.offsetWidth;
-        this.narrow = hostWidth > 0 && hostWidth <= 767;
+    private toggleActions(event: MouseEvent): void {
+        const anchor = event.currentTarget;
+        if (anchor instanceof HTMLElement) this.renderRoot.querySelector<PlatformPopover>('platform-popover')?.toggle(anchor);
     }
 
-    _renderTitleBlock() {
-        if (this._isMobile && this.mobileToolbarMode === 'search') {
-            return html`
-                <div class="toolbar-search-host">
-                    <slot name="toolbar-search"></slot>
-                </div>
-            `;
+    private setExpanded(open: boolean): void {
+        const trigger = this.renderRoot.querySelector<HTMLButtonElement>('.more');
+        trigger?.setAttribute('aria-expanded', String(open));
+        if (open) {
+            this.querySelector<HTMLElement>(':scope > :is([slot="overflow"], [slot="more"]):not([disabled])')?.focus();
         }
-        const showSubtitle = Boolean(this.subtitle) && !(this._isMobile && this.mobileToolbarMode === 'title');
-        return html`
-            <div class="title-section">
-                <h1 class="title">${this.title}</h1>
-                ${showSubtitle ? html`<p class="subtitle">${this.subtitle}</p>` : ''}
-            </div>
-        `;
     }
 
     override render(): TemplateResult {
         return html`
             <div class="header-wrap">
-            <div class="header">
-                <div class="header-left">
-                    <slot name="leading"></slot>
-                    ${this._renderTitleBlock()}
+                <slot name="breadcrumbs">
+                    <platform-breadcrumbs .currentLabel=${this.breadcrumbLabel}></platform-breadcrumbs>
+                </slot>
+                <div class="header">
+                    <div class="header-left">
+                        <slot name="leading"></slot>
+                        <div class="title-section">
+                            <slot name="title"><h1 class="title">${this.title}</h1></slot>
+                        </div>
+                        ${this.mobileToolbarMode === 'search' ? html`
+                            <div class="toolbar-search-host">
+                                <slot name="toolbar-search"></slot>
+                            </div>
+                        ` : nothing}
+                    </div>
+                    <slot name="tools"></slot>
+                    <div class="actions">
+                        <slot name="actions"></slot>
+                        <button type="button" class="more" hidden aria-expanded="false"
+                            aria-label=${this.t('menu.more_actions', {}, 'platform')}
+                            @click=${this.toggleActions}>
+                            <platform-icon name="more-vertical" size="18"></platform-icon>
+                        </button>
+                        <platform-popover trigger="manual" placement="bottom-end"
+                            @popover-open=${() => this.setExpanded(true)}
+                            @popover-close=${() => this.setExpanded(false)}
+                            @popover-dismiss=${(event: CustomEvent<{ reason: string }>) => {
+                                if (event.detail.reason === 'escape') this.renderRoot.querySelector<HTMLButtonElement>('.more')?.focus();
+                            }}
+                            @click=${(event: MouseEvent) => {
+                                if (event.currentTarget instanceof PlatformPopover) event.currentTarget.hide();
+                            }}>
+                            <div class="overflow">
+                                <slot name="overflow"></slot>
+                                <slot name="more"></slot>
+                            </div>
+                        </platform-popover>
+                    </div>
+                    ${this.subtitle ? html`<p class="subtitle">${this.subtitle}</p>` : nothing}
                 </div>
-                <div
-                    class="actions"
-                    data-overflow=${this.actionsOverflow === 'visible' ? 'visible' : 'auto'}
-                >
-                    <slot name="actions"></slot>
-                </div>
-            </div>
             </div>
         `;
     }

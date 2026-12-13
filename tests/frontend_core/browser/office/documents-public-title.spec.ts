@@ -9,9 +9,8 @@ import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '../../../../apps/office/ui/pages/office-public-preview-page.js';
-import { type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/documents-public-title.png';
 const TITLE = 'Договор';
 const TOKEN = 'share-1';
@@ -50,22 +49,6 @@ const publicCatalogBindingOpenOp = createAsyncOp({
     },
 });
 
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
-
 function titleEl(selector: string): HTMLElement | null {
     const host = document.querySelector(selector);
     if (!(host instanceof HTMLElement) || host.shadowRoot === null) return null;
@@ -96,7 +79,7 @@ describe('documents public title', function () {
         bootstrapTestBus({
             factories: [publicResolveOp, publicOpenOp, publicCatalogItemsOp, publicCatalogBindingOpenOp],
         });
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 1400, height: 700 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

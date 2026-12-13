@@ -3,6 +3,7 @@
  * быстрые действия (меню, вид, заказы, открыть витрину).
  */
 
+import '@platform/lib/components/layout/page-header.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
@@ -39,11 +40,9 @@ export class ShopHomePage extends PlatformPage {
         css`
             :host { display: block; height: 100%; overflow-y: auto; }
             .wrap { padding: var(--island-page-inset); }
-            h1 { margin: 0 0 var(--space-1); font-size: var(--text-2xl); color: var(--text-primary); }
-            .sub { color: var(--text-tertiary); font-size: var(--text-sm); margin-bottom: var(--space-5); }
             .grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+                grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
                 gap: var(--space-4);
             }
             .card {
@@ -90,8 +89,6 @@ export class ShopHomePage extends PlatformPage {
                 padding: 1px var(--space-2);
                 white-space: nowrap;
             }
-            .page-head { display: flex; align-items: baseline; gap: var(--space-3); }
-            .page-head h1 { flex: 1; }
             .publish-cta {
                 border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
                 background: color-mix(in srgb, var(--accent) 8%, transparent);
@@ -190,13 +187,11 @@ export class ShopHomePage extends PlatformPage {
         const items = this._shops.items;
         return html`
             <div class="wrap">
-                <div class="page-head">
-                    <h1>${this.t('home.title')}</h1>
-                    <platform-button density="compact" variant="secondary" ?loading=${this._demosOp.busy} @click=${() => this._seedDemos()}>
+                <page-header .title=${this.t('home.title')} .subtitle=${this.t('home.subtitle')}>
+                    <platform-button slot="actions" density="compact" variant="secondary" ?loading=${this._demosOp.busy} @click=${() => this._seedDemos()}>
                         <platform-icon name="sparkle" size="14"></platform-icon> ${this.t('home.demos_add')}
                     </platform-button>
-                </div>
-                <div class="sub">${this.t('home.subtitle')}</div>
+                </page-header>
                 ${this._shops.loading && items.length === 0
                     ? html`<platform-empty-state loading></platform-empty-state>`
                     : html`

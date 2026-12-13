@@ -15,29 +15,12 @@ import {
 import '@platform/lib/components/layout/platform-island.js';
 import '../../../../apps/provider_litserve/ui/pages/litserve-models-page.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
-import { type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
 const UPDATED_AT = '2026-11-20T09:30:00.000Z';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/litserve-models-label-tracking.png';
 const realFetch = window.fetch;
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedLitserve() {
     const bus = getPlatformBus();
@@ -83,7 +66,7 @@ describe('litserve models label tracking', function () {
         };
         bootstrapTestBus({ factories: [linnexModelsResource, linnexModelRetryOp] });
         seedLitserve();
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 1280, height: 900 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

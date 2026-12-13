@@ -12,7 +12,7 @@ import type { OpControllerOf } from '@platform/lib/base/use-resource.js';
 import type { geoImportStatusOp } from '@platform/lib/events/resources/geo-coverage.resource.js';
 import '@platform/lib/components/platform-map.js';
 import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
+import '@platform/lib/components/platform-button.js';
 
 export class GeoOverviewPage extends PlatformPage {
     static i18nNamespace = 'geo';
@@ -28,7 +28,6 @@ export class GeoOverviewPage extends PlatformPage {
         PlatformPage.styles,
         css`
             :host { display: flex; flex-direction: column; height: 100%; }
-            .breadcrumbs-wrap { flex-shrink: 0; margin-bottom: var(--space-3); }
             .map-wrap {
                 position: relative;
                 flex: 1;
@@ -73,12 +72,13 @@ export class GeoOverviewPage extends PlatformPage {
     override render() {
         const status = this._statusCtl.lastResult;
         return html`
-            <div class="breadcrumbs-wrap">
-                <platform-breadcrumbs></platform-breadcrumbs>
-            </div>
             <page-header
                 title=${this.t('overview.header_title')}
-            ></page-header>
+            >
+                <platform-button slot="actions" variant="secondary" @click=${() => this.navigate('map_lab')}>
+                    ${this.t('routes.map_lab')}
+                </platform-button>
+            </page-header>
             <div class="map-wrap">
             <platform-map
                 .config=${{

@@ -227,15 +227,8 @@ class FlowsClient:
         preview_data = action.preview
         node_before = preview_data.get("node_before")
         node_after = preview_data.get("node_after")
-        preview_payload: JsonObject = {
-            "action": action_payload,
-            "patch_kind": "node",
-            "flow_id": flow_id,
-            "branch_id": resolved_branch_id,
-            "node_id": node_id,
-            "changes": patch,
-            "open_editor": True,
-        }
+        step_name = require_json_object(node_before, "node_before").get("name")
+        step_title = step_name if isinstance(step_name, str) and step_name else node_id
         apply_button = require_json_object(
             {
                 "action_id": "flows.node.patch.apply",
@@ -267,13 +260,12 @@ class FlowsClient:
             ],
             "flows.node.preview.blocks",
         )
-        preview_payload["blocks"] = preview_blocks
         _ = show_action_preview(
             state,
             card_id=f"flows-node-preview-{action.pending_action_id}",
-            title=f"Изменение ноды {node_id}",
-            summary="Черновик готов. Подтвердите применение.",
-            parameters=preview_payload,
+            title=f"Шаг «{step_title}»",
+            summary="Проверьте изменения перед сохранением.",
+            parameters={"changes": patch},
             apply_action="apply_pending_action",
             apply_payload={
                 "pending_action_id": action.pending_action_id,
@@ -393,13 +385,6 @@ class FlowsClient:
         preview_data = action.preview
         flow_before = preview_data.get("flow_before")
         flow_after = preview_data.get("flow_after")
-        preview_payload: JsonObject = {
-            "action": action_payload,
-            "patch_kind": "flow",
-            "flow_id": flow_id,
-            "flow_changes": patch,
-            "open_editor": True,
-        }
         apply_button = require_json_object(
             {
                 "action_id": "flows.flow.patch.apply",
@@ -424,13 +409,12 @@ class FlowsClient:
             ],
             "flows.flow.preview.blocks",
         )
-        preview_payload["blocks"] = preview_blocks
         _ = show_action_preview(
             state,
             card_id=f"flows-flow-preview-{action.pending_action_id}",
-            title=f"Изменение flow {flow_id}",
-            summary="Черновик готов. Подтвердите применение.",
-            parameters=preview_payload,
+            title=f"Настройки агента «{flow_id}»",
+            summary="Проверьте изменения перед сохранением.",
+            parameters={"flow_changes": patch},
             apply_action="apply_pending_action",
             apply_payload={"pending_action_id": action.pending_action_id, "flow_id": flow_id},
             apply_label="Применить изменение",

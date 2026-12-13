@@ -1,10 +1,10 @@
 # Create another company
 
-**Purpose:** complete “Create another company” confidently in the interface.
+**Purpose:** create another company — for a second business, project or testing, without leaving your account.
 
-**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.
+**Problems solved:** creation takes one field — just the name; the new company appears in the switcher at once, and you enter it with one click.
 
-**Result:** “Create another company” is complete and confirmed on the final screen.
+**Result:** the company is created and available in the company switcher.
 
 ## Step 1. Open the account menu and the company list
 

@@ -21,9 +21,11 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 
+from core.a2a.continuation import consume_outcome
 from core.a2a.pending_call import PlatformA2APendingCall
 from core.a2a.push_callback import a2a_push_callback_url, mint_callback_token
-from core.a2a.task_json import extract_text_from_parts_json, extract_text_from_task_json
+from core.a2a.task_json import extract_text_from_parts_json, task_response_text
+from core.a2a.task_states import A2A_OPEN_TASK_STATES
 from core.clients.a2a_client import A2AClient, A2AClientError
 from core.internal_context_headers import build_internal_context_headers
 from core.logging import get_logger
@@ -110,6 +112,7 @@ async def submit_a2a_call(
     context_id: str | None = None,
     branch_id: str = "default",
     a2a_task_id: str | None = None,
+    server_assigns_task_id: bool = False,
     parts: Sequence[JsonObject] | None = None,
     metadata: JsonObject | None = None,
     headers: dict[str, str] | None = None,
@@ -126,8 +129,13 @@ async def submit_a2a_call(
     """
     if deadline_seconds <= 0:
         raise ValueError("deadline_seconds must be > 0")
-    resolved_task_id = a2a_task_id or str(uuid.uuid4())
+    if server_assigns_task_id and a2a_task_id is not None:
+        raise ValueError("External task creation cannot specify a task id")
     token, token_hash = mint_callback_token()
+    resolved_task_id = (
+        PlatformA2APendingCall.registration_id(token_hash)
+        if server_assigns_task_id else a2a_task_id or str(uuid.uuid4())
+    )
     jitter = 1.0 + secrets.randbelow(100) / 100.0 * _DEADLINE_JITTER_RATIO
     deadline_at = datetime.now(timezone.utc) + timedelta(
         seconds=deadline_seconds * jitter
@@ -157,7 +165,8 @@ async def submit_a2a_call(
         content,
         session_id=context_id,
         branch_id=branch_id,
-        task_id=resolved_task_id,
+        external=server_assigns_task_id,
+        task_id=None if server_assigns_task_id else resolved_task_id,
         parts=parts,
         metadata=metadata,
         headers=headers,
@@ -176,8 +185,14 @@ async def submit_a2a_call(
             remote_task_id=remote_task_id,
         )
         row = await PlatformA2APendingCall.relink_task_id(
-            resolved_task_id, remote_task_id
+            resolved_task_id, remote_task_id, token_hash=token_hash
         )
+        if row is None:
+            raise A2AClientError("A2A submission and callback disagree on task id")
+    if submitted.status not in A2A_OPEN_TASK_STATES:
+        consumed = await consume_outcome(remote_task_id, submitted.status, {"task": submitted.task})
+        if consumed is not None:
+            return consumed
     return row
 
 
@@ -197,10 +212,7 @@ def a2a_task_outcome(task_obj: JsonObject, a2a_state: str) -> JsonObject:
         if isinstance(artifacts_value, list)
         else []
     )
-    try:
-        response_text = extract_text_from_task_json(task_obj)
-    except ValueError:
-        response_text = ""
+    response_text = task_response_text(task_obj) or ""
     if a2a_state != "completed":
         error_text = a2a_state
         status_obj = task_obj.get("status")
@@ -234,6 +246,7 @@ async def a2a_fetch_terminal_result(
     company_id: str,
     user_id: str,
     headers: dict[str, str] | None = None,
+    external: bool = False,
 ):
     """GetTask финального результата для continuation-задачи.
 
@@ -241,12 +254,14 @@ async def a2a_fetch_terminal_result(
     ``GetTask`` под свежей подписью internal-контекста владельца вызова.
     """
     request_headers = dict(headers or {})
-    request_headers.update(
-        build_internal_context_headers(company_id=company_id, user_id=user_id)
-    )
+    if not external:
+        request_headers.update(
+            build_internal_context_headers(company_id=company_id, user_id=user_id)
+        )
     return await a2a_client.get_task(
         base_url,
         a2a_task_id,
+        external=external,
         headers=request_headers,
         timeout=30.0,
     )

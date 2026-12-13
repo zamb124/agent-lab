@@ -405,6 +405,7 @@ export function conversationTurn(task: FlowUiTask, settings: FlowUiSettings, loc
     const status = taskStatus(task);
     const state = typeof status?.state === 'string' ? status.state : 'TASK_STATE_SUBMITTED';
     const settled = isSettledTaskState(state);
+    const error = taskErrorText(task, settings, locale);
     const responseArtifact = artifactsOf(task).find((artifact) => artifact.name === RESPONSE_ARTIFACT_NAME);
     const interrupt = taskInterrupt(task);
     let text = taskText(task, RESPONSE_ARTIFACT_NAME);
@@ -419,14 +420,16 @@ export function conversationTurn(task: FlowUiTask, settings: FlowUiSettings, loc
         settled,
         user: userMessageOfTask(task),
         entries: conversationLog(task),
-        activity: taskActivity(task, settings, locale),
+        activity: taskActivity(task, settings, locale).filter(
+            item => item.kind !== 'error' || item.label !== error,
+        ),
         cards: taskCards(task),
         reasoning: settings.show_reasoning === true ? taskText(task, REASONING_ARTIFACT_NAME) : '',
         text,
         author: responseArtifact ? authorOf(responseArtifact) : null,
         dialogue: taskDialogue(task),
         interrupt: interruptWithoutEcho(interrupt, text),
-        error: taskErrorText(task, settings, locale),
+        error,
     };
 }
 

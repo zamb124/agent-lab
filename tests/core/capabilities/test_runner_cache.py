@@ -3,10 +3,10 @@
 import pytest
 
 from core.capabilities.runner_cache import (
-    sandbox_lsp_cache_root,
     node_sandbox_modules_root,
     python_sandbox_site_root,
     sandbox_exec_repo_root,
+    sandbox_lsp_cache_root,
 )
 from core.config import get_settings
 from core.config.base import BaseSettings
@@ -22,9 +22,15 @@ def test_lsp_cache_root_default_is_repo_cache() -> None:
     previous = settings.lsp_cache
     settings.lsp_cache = "  "
     try:
-        assert sandbox_lsp_cache_root() == sandbox_exec_repo_root() / ".cache"
+        assert sandbox_lsp_cache_root() == sandbox_exec_repo_root() / ".sandbox-cache"
     finally:
         settings.lsp_cache = previous
+
+
+def test_python_sandbox_site_survives_docs_clean() -> None:
+    assert python_sandbox_site_root() == (
+        sandbox_exec_repo_root() / ".sandbox-cache" / "sandbox-python-site"
+    )
 
 
 def test_python_sandbox_site_uses_configured_dir() -> None:
@@ -43,7 +49,7 @@ def test_node_sandbox_modules_default_suffix() -> None:
     settings.node_sandbox_modules = ""
     try:
         assert node_sandbox_modules_root() == (
-            sandbox_exec_repo_root() / ".cache" / "sandbox-node-modules"
+            sandbox_exec_repo_root() / ".sandbox-cache" / "sandbox-node-modules"
         )
     finally:
         settings.node_sandbox_modules = previous

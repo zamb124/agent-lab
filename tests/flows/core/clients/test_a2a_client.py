@@ -90,7 +90,7 @@ class TestA2AClient:
 
         async def handle_error(request):
             return web.json_response(
-                {"jsonrpc": "2.0", "error": {"code": -32600, "message": "Bad request"}},
+                {"jsonrpc": "2.0", "id": (await request.json())["id"], "error": {"code": -32600, "message": "Bad request"}},
                 status=200
             )
 
@@ -163,10 +163,12 @@ class TestA2AClient:
                 "jsonrpc": "2.0",
                 "id": data["id"],
                 "result": {
-                    "id": "task-async-1",
-                    "contextId": "ctx-1",
-                    "status": {"state": "TASK_STATE_SUBMITTED"},
-                    "artifacts": [],
+                    "task": {
+                        "id": "task-async-1",
+                        "contextId": "ctx-1",
+                        "status": {"state": "TASK_STATE_SUBMITTED"},
+                        "artifacts": [],
+                    },
                 },
             })
 
@@ -226,7 +228,9 @@ class TestA2AClient:
     def test_parse_a2a_response_failed_uses_nested_message(self):
         client = A2AClient()
         raw = {
+            "jsonrpc": "2.0", "id": "1",
             "result": {
+                "id": "task", "contextId": "ctx",
                 "status": {
                     "state": "TASK_STATE_FAILED",
                     "message": {
@@ -238,4 +242,30 @@ class TestA2AClient:
             },
         }
         with pytest.raises(A2AClientError, match="stream stalled"):
-            client._parse_a2a_response(require_json_object(raw, "raw"))
+            client._parse_a2a_response(require_json_object(raw, "raw"), method="GetTask", request_id="1")
+
+
+@pytest.mark.parametrize("variant", ["flat", "ambiguous", "wrong_id", "wrong_version", "missing_result"])
+@pytest.mark.asyncio
+async def test_invalid_send_message_response_is_rejected(variant):
+    async def handle_rpc(request):
+        data = await request.json()
+        task = {"id": "task", "contextId": "ctx", "status": {"state": "TASK_STATE_COMPLETED"}}
+        response = {"jsonrpc": "2.0", "id": data["id"], "result": {"task": task}}
+        if variant == "flat":
+            response["result"] = task
+        elif variant == "ambiguous":
+            response["result"] = {"task": task, "message": {}}
+        elif variant == "wrong_id":
+            response["id"] = "another"
+        elif variant == "wrong_version":
+            response["jsonrpc"] = "1.0"
+        elif variant == "missing_result":
+            del response["result"]
+        return web.json_response(response)
+
+    app = web.Application()
+    app.router.add_post("/", handle_rpc)
+    async with ephemeral_web_server(app) as base_url:
+        with pytest.raises(A2AClientError):
+            await A2AClient().submit_task(base_url, "hello")

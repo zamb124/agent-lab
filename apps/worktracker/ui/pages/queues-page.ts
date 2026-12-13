@@ -6,9 +6,7 @@ import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
 import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
-import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
 import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -30,7 +28,6 @@ export class WorktrackerQueuesPage extends PlatformPage {
     static override styles = [
         PlatformPage.styles,
         buttonStyles,
-        pageTitleStyles,
         css`
             :host {
                 display: flex;
@@ -159,9 +156,7 @@ export class WorktrackerQueuesPage extends PlatformPage {
     override render() {
         const queues = this._queues.items;
         return html`
-            <platform-breadcrumbs></platform-breadcrumbs>
-            <page-header actions-overflow="visible">
-                <span slot="leading" class="title">${this.t('queues_page.title')}</span>
+            <page-header .title=${this.t('queues_page.title')}>
                 <worktracker-icon-action
                     slot="actions"
                     icon="plus"

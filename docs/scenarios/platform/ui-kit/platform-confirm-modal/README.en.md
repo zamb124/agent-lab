@@ -11,9 +11,9 @@ The component is shown exactly as it appears in the application. Look at its sta
 
 ![Step 1](platform-confirm-modal--01-default-visible.png)
 
-## Step 2. Verify the visual result
+## Step 2. Enter the link address
 
-The screenshot captures how the component actually looks — use it to check that everything is in place.
+Edit the address before confirming.
 
 ![Step 2](platform-confirm-modal--02-default-verified.png)
 

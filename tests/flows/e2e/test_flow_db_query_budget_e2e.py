@@ -36,7 +36,7 @@ def _msg(text_value: str, context_id: str) -> dict[str, Any]:
 
 def _task_from_json_rpc(data: dict[str, Any]) -> dict[str, Any]:
     assert "error" not in data, data.get("error")
-    task = data.get("result")
+    task = data["result"]["task"]
     assert isinstance(task, dict)
     return task
 

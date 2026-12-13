@@ -20,7 +20,7 @@
 
 ## Шаг 3. Добавьте переменные и обновите промпт
 
-Создайте переменную greeting и впишите в промпт адрес support@zeleniy-sad.ru и секрет @var:telegram_bot_token_8478060d. Так контакты меняются без правки всего текста.
+Создайте переменную greeting и впишите в промпт адрес support@zeleniy-sad.ru и секрет @var:telegram_bot_token_c63c99b5. Так контакты меняются без правки всего текста.
 
 ![Добавьте переменные и обновите промпт](parameters-and-secrets--03-prompt-with-variables.png)
 

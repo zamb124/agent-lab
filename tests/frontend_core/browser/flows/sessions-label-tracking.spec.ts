@@ -13,27 +13,10 @@ import { sessionsResource } from '../../../../apps/flows/ui/events/resources/ses
 import { flowsResource } from '../../../../apps/flows/ui/events/resources/flows.resource.js';
 import '@platform/lib/components/platform-modal-stack.js';
 import '../../../../apps/flows/ui/modals/flows-sessions-modal.js';
-import { type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/sessions-label-tracking.png';
 const realRequest = platformWs.request;
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedFlows() {
     const bus = getPlatformBus();
@@ -90,7 +73,7 @@ describe('sessions label tracking', function () {
         };
         bootstrapTestBus({ factories: [sessionsResource, flowsResource] });
         seedFlows();
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 1400, height: 980 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

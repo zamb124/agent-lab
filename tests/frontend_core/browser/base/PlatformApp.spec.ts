@@ -3,6 +3,8 @@
  * defaultI18nNamespace.
  */
 
+import { installFetchMock } from '../helpers/fake-fetch.js';
+import { setViewport } from '@web/test-runner-commands';
 import { html as litHtml } from 'lit';
 import { fixture, html, expect, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState } from '../helpers/reset.js';
@@ -19,7 +21,7 @@ import { LinnexModelsApp } from '../../../../apps/provider_litserve/ui/app/litse
 import { RagApp } from '../../../../apps/rag/ui/app/rag-app.js';
 import { SyncApp } from '../../../../apps/sync/ui/app/sync-app.js';
 import { WorktrackerApp } from '../../../../apps/worktracker/ui/app/worktracker-app.js';
-import {q, qs, shadow, type TestEl} from '../helpers/dom.js';
+import { ensureTokensLoaded, q, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 const PLATFORM_ASSISTANT_BRANCH_MATRIX = Object.freeze([
     { serviceId: 'frontend', branchId: 'console', app: FrontendApp },
@@ -144,6 +146,61 @@ describe('PlatformApp: render', () => {
         expect(lara).to.exist;
         expect(lara.config.branchId).to.equal('console');
         expect(lara.config.companyId).to.equal('c1');
+    });
+
+    it('на телефоне лента, пять вкладок и ассистент занимают разные области', async () => {
+        await ensureTokensLoaded();
+        const viewport = { width: window.innerWidth, height: window.innerHeight };
+        class App extends PlatformApp {
+            static defaultI18nNamespace = 'platform';
+            static platformAssistant = { serviceId: 'frontend', branchId: 'console', showLauncher: true };
+            static bottomNavItems = FrontendApp.bottomNavItems;
+            override getBaseUrl() { return '/frontend'; }
+            override getRoutes() { return []; }
+            override renderRoute() { return litHtml`<div class="main">route</div>`; }
+        }
+        customElements.define('frontend-core-mobile-app', App);
+        const api = installFetchMock();
+        api.respondJson('GET', '/frontend/api/auth/me', {
+            user_id: 'u1', name: 'A', company_id: 'c1', email: 'a@example.test', avatar_url: '', can_admin: false,
+        });
+        try {
+            await setViewport({ width: 320, height: 640 });
+            const app = await fixture<TestEl>(html`<frontend-core-mobile-app></frontend-core-mobile-app>`);
+            getPlatformBus().dispatch(CoreEvents.AUTH_USER_LOADED, {
+                user: { user_id: 'u1', name: 'A', company_id: 'c1' },
+            });
+            await elementUpdated(app);
+            const root = shadow(app);
+            const nav = qs(root, 'platform-bottom-nav');
+            const drawer = qs(root, 'flow-ui-drawer');
+            const launcher = qs(shadow(drawer), '.launcher');
+            const tabs = shadow(nav).querySelectorAll('button');
+            expect(tabs.length).to.equal(5);
+            const bar = nav.getBoundingClientRect();
+            const button = launcher.getBoundingClientRect();
+            expect(qs(root, '.main').getBoundingClientRect().bottom).to.be.at.most(bar.top);
+            expect(button.top).to.be.at.least(bar.top);
+            expect(button.bottom).to.be.at.most(bar.bottom);
+            for (const tab of tabs) {
+                const rect = tab.getBoundingClientRect();
+                expect(rect.width).to.be.at.least(48);
+                expect(rect.height).to.be.at.least(48);
+                expect(rect.right).to.be.at.most(button.left);
+            }
+            const lastTab = tabs.item(tabs.length - 1);
+            const before = lastTab.getBoundingClientRect().right;
+            qs(shadow(drawer), 'platform-flow-ui').dispatchEvent(new Event('flow-ui-unavailable'));
+            await elementUpdated(drawer);
+            expect(launcher.isConnected).to.equal(false);
+            expect(lastTab.getBoundingClientRect().right).to.be.greaterThan(before);
+            await setViewport({ width: 1024, height: 768 });
+            expect(nav.getClientRects().length).to.equal(0);
+            expect(qs(root, '.main').getBoundingClientRect().height).to.equal(innerHeight);
+        } finally {
+            api.uninstall();
+            await setViewport(viewport);
+        }
     });
 
     it('не монтирует Lara на маршруте, исключённом route policy', async () => {

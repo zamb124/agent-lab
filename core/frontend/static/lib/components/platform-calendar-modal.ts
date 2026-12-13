@@ -754,27 +754,24 @@ export class PlatformCalendarModal extends PlatformModal {
             }
 
             .toolbar--compact {
-                gap: var(--space-2);
+                --calendar-toolbar-control-size: var(--control-height);
+                gap: var(--space-1);
+                padding: var(--space-2) max(var(--space-1), var(--platform-safe-right)) var(--space-2) var(--space-1);
             }
 
-            .toolbar--compact .toolbar-left {
-                flex: 1 1 auto;
-                justify-content: center;
+            .toolbar--compact .toolbar-left,
+            .calendar-header-date-nav {
+                display: flex;
                 align-items: center;
-                gap: var(--space-2);
-                padding-left: max(var(--space-2), calc(env(safe-area-inset-left, 0px) + 10px));
-                box-sizing: border-box;
-            }
-
-            .toolbar--compact .toolbar-left .btn-icon {
-                touch-action: manipulation;
-                flex-shrink: 0;
+                justify-content: center;
+                gap: var(--space-1);
+                flex: 1;
+                min-width: 0;
             }
 
             .toolbar--compact .toolbar-right {
-                flex: 0 0 auto;
-                align-items: center;
-                padding-right: max(var(--space-2), env(safe-area-inset-right, 0px));
+                flex-shrink: 0;
+                gap: var(--space-1);
             }
 
             .toolbar--compact .view-segment {
@@ -789,7 +786,10 @@ export class PlatformCalendarModal extends PlatformModal {
                 border: 1px solid var(--glass-border-subtle);
                 background: var(--glass-solid-medium);
                 border-radius: var(--radius-full);
-                padding: 8px 14px;
+                padding: var(--space-1) var(--space-2);
+                min-height: var(--calendar-toolbar-control-size);
+                min-width: 0;
+                text-wrap: balance;
                 font-size: var(--text-sm);
                 font-weight: var(--font-medium);
                 color: var(--text-primary);
@@ -1032,46 +1032,6 @@ export class PlatformCalendarModal extends PlatformModal {
                 font-size: var(--text-sm);
                 color: var(--text-tertiary);
                 pointer-events: none;
-            }
-
-            :host([open]) .modal .modal-header--calendar-compact {
-                display: flex;
-                flex-wrap: nowrap;
-                align-items: center;
-                gap: 6px;
-            }
-
-            :host([open]) .modal .modal-header--calendar-compact .calendar-modal-title {
-                flex: 0 1 auto;
-                min-width: 0;
-                font-size: var(--text-base);
-            }
-
-            :host([open]) .modal .modal-header--calendar-compact .calendar-header-date-nav {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                gap: 4px;
-                flex: 1 1 auto;
-                min-width: 0;
-            }
-
-            :host([open]) .modal .modal-header--calendar-compact .calendar-header-date-nav .period-date-btn {
-                max-width: min(160px, 46vw);
-                padding: 6px 10px;
-                font-size: var(--text-xs);
-            }
-
-            :host([open]) .modal .modal-header--calendar-compact .calendar-header-date-nav .btn-icon {
-                width: 30px;
-                height: 30px;
-                min-width: 30px;
-                min-height: 30px;
-            }
-
-            :host([open]) .modal .modal-header--calendar-compact .header-buttons {
-                flex: 0 0 auto;
-                margin-left: auto;
             }
 
             .week-grid {
@@ -2432,7 +2392,6 @@ export class PlatformCalendarModal extends PlatformModal {
         this._integrationsMenuOpen = false;
         this._integrationModalProvider = null;
         this._activeIntegrationId = null;
-        this._isCompactLayout = window.matchMedia('(max-width: 767px)').matches;
         if (this._isCompactLayout) {
             this._view = 'day';
         }
@@ -2524,6 +2483,17 @@ export class PlatformCalendarModal extends PlatformModal {
 
     override connectedCallback(): void {
         super.connectedCallback();
+        const compact = window.matchMedia('(max-width: 767px)');
+        this._isCompactLayout = compact.matches;
+        this.useDomEvent(compact, 'change', () => {
+            this._isCompactLayout = compact.matches;
+            if (!this.open) return;
+            this._dateSheetOpen = false;
+            if (compact.matches && this._view !== 'day') {
+                this._view = 'day';
+                this._reload();
+            }
+        });
         this.useEvent(CALENDAR_EVENTS.EVENTS_LOAD_FAILED, (e) => {
             this.toast('err_load_events', { type: 'error', vars: { message: calendarFailureMessage(e) } });
         });

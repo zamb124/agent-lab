@@ -73,11 +73,11 @@ class FlowFactory:
     ) -> RuntimeFlowProtocol | None:
         """
         Загружает flow из БД и создаёт Flow.
-        Применяет skill overrides если указан branch_id.
+        Применяет настройки выбранной ветки.
 
         Аргументы:
             flow_id: ID flow
-            branch_id: ID skill (по умолчанию "default")
+            branch_id: ID ветки (по умолчанию "default")
             config_version: версия из flows_versions; None = последняя запись в flows
 
         Возвращает:
@@ -101,10 +101,10 @@ class FlowFactory:
         config_version: str | None = None,
     ) -> tuple[ResourceMapInput, ResourceMapInput | None]:
         """
-        Ресурсы уровня flow и skill из БД (без inline state.flow_config).
+        Ресурсы уровня flow и ветки из БД (без inline state.flow_config).
 
         Возвращает:
-            (flow_resources, skill_resources или None)
+            (flow_resources, branch_resources или None)
         """
         config = await self.get_flow_config_snapshot(flow_id, config_version)
         if config is None:
@@ -114,7 +114,7 @@ class FlowFactory:
                 )
             return {}, None
 
-        branch = config.branches.get(branch_id)
+        branch = config.execution_branch(branch_id)
         base = self._resource_map_to_plain(config.resources) if branch_inherits_resources(branch) else {}
         overrides = self._resource_map_to_plain(branch.resources) if branch and branch.resources else None
         return base, overrides
@@ -125,7 +125,7 @@ class FlowFactory:
         branch_id: str,
         config_version: str | None = None,
     ) -> dict[str, FlowNodeRuntimeConfig]:
-        """Ноды графа после применения skill (для evaluation и отладки)."""
+        """Ноды графа после применения ветки (для evaluation и отладки)."""
         config = await self.get_flow_config_snapshot(flow_id, config_version)
         if config is None:
             if config_version:
@@ -145,7 +145,7 @@ class FlowFactory:
         config_version: str | None = None,
     ) -> JsonObject:
         """
-        Словарь resolved variables для flow+skill — тот же, что попадает в ``Flow.variables``
+        Словарь resolved variables для flow и ветки — тот же, что попадает в ``Flow.variables``
         (после ``apply_branch`` и ``_resolve_variables``), без сборки графа.
         """
         config = await self.get_flow_config_snapshot(flow_id, config_version)
@@ -172,7 +172,7 @@ class FlowFactory:
 
         Аргументы:
             config: FlowConfig из БД
-            branch_id: ID skill для применения
+            branch_id: ID ветки для применения
 
         Возвращает:
             Flow
@@ -197,25 +197,11 @@ class FlowFactory:
 
         resolved_variables = await self._resolve_variables(effective["variables"])
 
-        edges = [
-            {
-                "from_node": e.from_node,
-                "to_node": e.to_node,
-                "condition": (
-                    e.condition.model_dump(mode="json") if e.condition is not None else None
-                ),
-                "from_port": e.from_port,
-                "contributes_to_join": e.contributes_to_join,
-            }
-            for e in effective["edges"]
-        ]
-
-        # Полный inline конфиг
         config_dict = require_json_object(config.model_dump(mode="json"), "flow_config")
         config_dict["resolved_variables"] = resolved_variables
         config_dict["entry"] = entry
         config_dict["nodes"] = effective["nodes"]
-        config_dict["edges"] = edges
+        config_dict["edges"] = [edge.model_dump(mode="json") for edge in effective["edges"]]
         config_dict["interface"] = config.interface_for_branch(branch_id).model_dump(mode="json")
 
         return await Flow.from_config(
@@ -250,25 +236,14 @@ class FlowFactory:
         Возвращает:
             Dict с effective конфигом (entry, nodes, edges, variables)
         """
-        # Извлекаем значения из FlowVariableConfig объектов
-        variables_dict: JsonObject = {}
-        for key, value in config.variables.items():
-            variables_dict[key] = value.value
-
+        branch = config.execution_branch(branch_id)
         result: EffectiveFlowConfig = {
             "entry": config.entry,
-            "nodes": branch_nodes(config.nodes, config.branches.get(branch_id)),
+            "nodes": branch_nodes(config.nodes, branch),
             "edges": list(config.edges),
-            "variables": variables_dict,
+            "variables": {key: variable.value for key, variable in config.variables.items()},
         }
-
-        if not config.branches:
-            return result
-
-        branch = config.branches.get(branch_id)
         if branch is None:
-            if branch_id != "default":
-                logger.warning("flows.factory.branch_missing", branch_id=branch_id, flow_id=config.flow_id)
             return result
 
         # Точка входа (всегда replace)
@@ -295,17 +270,17 @@ class FlowFactory:
 
         return result
 
-    def _merge_edges(self, base_edges: list[Edge], skill_edges: list[Edge]) -> None:
+    def _merge_edges(self, base_edges: list[Edge], branch_edges: list[Edge]) -> None:
         """
-        Мержит skill edges в base edges.
+        Объединяет рёбра ветки с базовыми.
         Edges с той же парой (from_node, to_node) заменяются, новые добавляются.
         """
-        skill_edge_pairs = {(e.from_node, e.to_node) for e in skill_edges}
+        skill_edge_pairs = {(e.from_node, e.to_node) for e in branch_edges}
 
         filtered = [e for e in base_edges if (e.from_node, e.to_node) not in skill_edge_pairs]
         base_edges.clear()
         base_edges.extend(filtered)
-        base_edges.extend(skill_edges)
+        base_edges.extend(branch_edges)
 
     async def _resolve_variables(self, variables: JsonObject) -> JsonObject:
         """
@@ -384,7 +359,7 @@ class FlowFactory:
 
         Аргументы:
             config: FlowConfig
-            branch_id: ID skill (по умолчанию "default")
+            branch_id: ID ветки (по умолчанию "default")
 
         Возвращает:
             Flow

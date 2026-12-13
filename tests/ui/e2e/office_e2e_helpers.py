@@ -106,7 +106,7 @@ async def office_e2e_open_with_namespace(
     await sync_e2e_expect_ws_open(page)
     try:
         await sync_e2e_expect_namespace(page, namespace, timeout=5_000)
-    except PlaywrightError:
+    except (PlaywrightError, AssertionError):
         await sync_e2e_select_namespace(page, namespace)
     return namespace
 
@@ -292,7 +292,7 @@ async def _office_e2e_hide_flow_ui_drawer(page: Page) -> None:
 
 async def office_e2e_refresh_documents(page: Page) -> None:
     toolbar = office_e2e_toolbar(page)
-    overflow = toolbar.locator("button.btn-icon-only").first
+    overflow = toolbar.locator("page-header button.more").first
     await expect(overflow).to_be_visible(timeout=10_000)
     await _office_e2e_hide_flow_ui_drawer(page)
     await overflow.click()

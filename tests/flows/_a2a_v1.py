@@ -106,10 +106,10 @@ async def a2a_wait_task_completed(
     poll_interval_seconds: float = A2A_GET_TASK_POLL_INTERVAL_SECONDS,
 ) -> dict[str, Any]:
     """Poll GetTask after returnImmediately SendMessage until COMPLETED."""
-    task = a2a_task(data)
+    task = a2a_task(data)["task"]
     if a2a_task_state(task) not in A2A_OPEN_STATES:
         assert a2a_task_state(task) == "TASK_STATE_COMPLETED", data
-        return data
+        return task
     task_id = task.get("id")
     assert isinstance(task_id, str) and task_id, data
     deadline = time.monotonic() + poll_seconds
@@ -125,7 +125,7 @@ async def a2a_wait_task_completed(
         polled = a2a_task(last)
         if a2a_task_state(polled) not in A2A_OPEN_STATES:
             assert a2a_task_state(polled) == "TASK_STATE_COMPLETED", last
-            return last
+            return polled
         await asyncio.sleep(poll_interval_seconds)
     raise AssertionError(
         f"A2A task {task_id} did not complete within {poll_seconds}s: {last}"

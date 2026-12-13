@@ -41,7 +41,6 @@ export const blockStyles = css`
     svg.fu-glyph { display: block; flex: none; fill: none; stroke: currentColor; }
 
     /* Раскладка */
-    .fu-section { display: grid; gap: var(--flow-ui-space-3); }
     .fu-section > h3 { margin: 0 0 2px; font-size: var(--flow-ui-font-size-xs); font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--flow-ui-muted); }
     .fu-columns { display: grid; gap: var(--flow-ui-space-4); grid-template-columns: var(--fu-columns, 1fr); }
     @media (max-width: 640px) { .fu-columns { grid-template-columns: 1fr; } }
@@ -70,13 +69,10 @@ export const blockStyles = css`
         display: grid; place-items: center; min-height: 64px; padding: 16px 10px;
         color: var(--flow-ui-muted); font-size: var(--flow-ui-font-size-xs); text-align: center; pointer-events: none;
     }
-    .fu-tabs { display: grid; gap: var(--flow-ui-space-3); }
     .fu-tabs > nav { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--flow-ui-radius-full); background: var(--flow-ui-surface); justify-self: start; max-width: 100%; overflow: auto; scrollbar-width: none; }
     .fu-tabs > nav button { border: 0; border-radius: var(--flow-ui-radius-full); padding: 6px 14px; background: transparent; color: var(--flow-ui-muted); font: inherit; font-size: var(--flow-ui-font-size-sm); font-weight: 550; white-space: nowrap; cursor: pointer; transition: var(--flow-ui-transition); }
     .fu-tabs > nav button:hover { color: var(--flow-ui-text); }
     .fu-tabs > nav button[aria-selected='true'] { color: var(--flow-ui-text); background: var(--flow-ui-panel-strong); box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
-    .fu-tabs > nav button:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
-    .fu-tab-panel { display: grid; gap: var(--flow-ui-space-3); }
 
     /* Типографика */
     .fu-heading { margin: 0; color: var(--flow-ui-heading); line-height: var(--flow-ui-line-height-tight); letter-spacing: -.015em; overflow-wrap: anywhere; }
@@ -90,7 +86,6 @@ export const blockStyles = css`
     .fu-prose li, .fu-markdown li { margin: .28em 0; } .fu-prose li > p, .fu-markdown li > p { margin: 0; }
     .fu-prose strong, .fu-markdown strong { font-weight: 650; }
     .fu-prose a, .fu-markdown a { color: var(--flow-ui-accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--flow-ui-accent) 40%, transparent); text-underline-offset: 3px; }
-    .fu-prose a:hover, .fu-markdown a:hover { text-decoration-color: currentColor; }
     .fu-prose code, .fu-markdown code { font-family: var(--font-mono); font-size: .9em; padding: .12em .4em; border-radius: 6px; background: var(--flow-ui-code-bg); }
     .fu-prose pre, .fu-markdown pre { margin: .6em 0 1em; padding: 12px 14px; border-radius: var(--flow-ui-radius-md); background: var(--flow-ui-code-bg); overflow: auto; line-height: 1.55; }
     .fu-prose pre code, .fu-markdown pre code { padding: 0; border-radius: 0; background: transparent; font-size: var(--flow-ui-font-size-mono); }
@@ -152,7 +147,6 @@ export const blockStyles = css`
     /* Кнопки и ссылки */
     .fu-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--flow-ui-control-height); padding: 0 16px; border-radius: var(--flow-ui-control-radius); border: 1px solid transparent; font: inherit; font-size: 14px; font-weight: 600; line-height: 1; cursor: pointer; text-decoration: none; transition: var(--flow-ui-transition); }
     .fu-button:disabled { opacity: .5; cursor: default; }
-    .fu-button:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
     .fu-button:not(:disabled):active { transform: translateY(1px); }
     .fu-button[data-variant='primary'] { background: var(--flow-ui-primary); color: var(--flow-ui-primary-text); }
     .fu-button[data-variant='primary']:not(:disabled):hover { background: var(--flow-ui-primary-hover); }
@@ -164,7 +158,7 @@ export const blockStyles = css`
     .fu-button[data-variant='danger'] { background: var(--flow-ui-danger-fill); color: var(--flow-ui-danger-text); }
     .fu-button[data-variant='danger']:not(:disabled):hover { background: var(--flow-ui-danger-hover); }
     .fu-link { color: var(--flow-ui-accent); background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--flow-ui-accent) 40%, transparent); text-underline-offset: 3px; }
-    .fu-link:hover { text-decoration-color: currentColor; }
+    .fu-prose a:hover, .fu-markdown a:hover, .fu-link:hover { text-decoration-color: currentColor; }
     .fu-link:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); border-radius: 4px; }
 
     /* Данные */
@@ -185,6 +179,10 @@ export const blockStyles = css`
     .fu-card .head > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .fu-card .sub, .fu-card p { margin: 0; font-size: var(--flow-ui-font-size-sm); line-height: 1.5; color: var(--flow-ui-text-secondary); overflow-wrap: anywhere; }
     .fu-card dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 4px 0 0; font-size: var(--flow-ui-font-size-xs); }
+    .fu-card[data-card="action_preview"] { grid-template-columns: minmax(0, 1fr); }
+    .fu-card[data-card="action_preview"] dl { grid-template-columns: fit-content(35%) minmax(0, 1fr); overflow-wrap: anywhere; }
+    .fu-card[data-card="action_preview"] summary { cursor: pointer; color: var(--flow-ui-text); }
+    .fu-card[data-card="action_preview"] pre { max-height: 18rem; overflow: auto; }
     .fu-card dt { color: var(--flow-ui-muted); } .fu-card dd { margin: 0; color: var(--flow-ui-text); overflow-wrap: anywhere; }
     .fu-file { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--flow-ui-border); border-radius: var(--flow-ui-radius-md); background: var(--flow-ui-card); color: var(--flow-ui-text); text-decoration: none; transition: var(--flow-ui-transition); }
     .fu-file:hover { background: var(--flow-ui-surface-hover); }
@@ -203,7 +201,7 @@ export const blockStyles = css`
     .fu-identity .title { font-weight: 650; font-size: var(--flow-ui-font-size-body); letter-spacing: -.01em; color: var(--flow-ui-heading); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .fu-avatar { display: inline-flex; align-items: center; gap: 10px; color: var(--flow-ui-text); }
     .fu-avatar .initials { width: 40px; height: 40px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--flow-ui-accent-muted); color: var(--flow-ui-accent); font-weight: 700; font-size: var(--flow-ui-font-size-sm); }
-    .fu-slot { display: grid; gap: var(--flow-ui-space-3); }
+    .fu-section, .fu-tabs, .fu-tab-panel, .fu-slot { display: grid; gap: var(--flow-ui-space-3); }
     .fu-slot > .title { font-size: var(--flow-ui-font-size-xs); font-weight: 650; color: var(--flow-ui-muted); text-transform: uppercase; letter-spacing: .06em; }
     .fu-slot-empty { padding: 18px; border: 1px dashed var(--flow-ui-border); border-radius: var(--flow-ui-radius-lg); color: var(--flow-ui-muted); font-size: var(--flow-ui-font-size-sm); text-align: center; }
     .fu-chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -276,7 +274,7 @@ export const blockStyles = css`
     .fu-prompts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
     .fu-prompts button { padding: 9px 16px; border-radius: var(--flow-ui-radius-full); border: 1px solid var(--flow-ui-border); background: var(--flow-ui-card); color: var(--flow-ui-text); font: inherit; font-size: var(--flow-ui-font-size-sm); line-height: 1.4; text-align: left; cursor: pointer; transition: var(--flow-ui-transition); }
     .fu-prompts button:hover:not(:disabled) { background: var(--flow-ui-surface-hover); border-color: color-mix(in srgb, var(--flow-ui-text) 20%, var(--flow-ui-border)); }
-    .fu-prompts button:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
+    .fu-tabs > nav button:focus-visible, .fu-button:focus-visible, .fu-prompts button:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
     .fu-prompts button:disabled { opacity: .55; cursor: default; }
     .fu-preview img { width: 100%; border-radius: var(--flow-ui-radius-md); border: 1px solid var(--flow-ui-border); }
     .fu-reflection { padding: 10px 14px; border-left: 3px solid var(--flow-ui-accent); background: var(--flow-ui-accent-muted); border-radius: 0 var(--flow-ui-radius-md) var(--flow-ui-radius-md) 0; color: var(--flow-ui-text); font-size: var(--flow-ui-font-size-sm); line-height: 1.5; }

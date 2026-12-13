@@ -22,9 +22,12 @@ _gate: ToolAuthzGate | None = None
 def bound_tool_authz_gate(authz_service: AuthzService) -> Iterator[None]:
     """Lifecycle процесса flows: gate проверяет права тула через OpenFGA на время жизни DI."""
     global _gate
+    previous = _gate
     _gate = _authz_gate(authz_service)
-    yield
-    _gate = None
+    try:
+        yield
+    finally:
+        _gate = previous
 
 
 def _authz_gate(authz: AuthzService) -> ToolAuthzGate:
@@ -63,6 +66,13 @@ def _authz_gate(authz: AuthzService) -> ToolAuthzGate:
     return check
 
 
+def permission_groups(permission: Sequence[str] | None) -> tuple[str, ...]:
+    """A single group name and a list of group names use the same execution gate."""
+    if isinstance(permission, str):
+        return (permission,)
+    return tuple(permission or ())
+
+
 async def check_tool_permission(
     permission: Sequence[str] | None,
     user_id: str,
@@ -71,4 +81,4 @@ async def check_tool_permission(
     """None = allow; иначе сообщение об ошибке для агента."""
     if _gate is None:
         raise RuntimeError("tool authz gate is not bound")
-    return await _gate(permission, user_id, tool_name)
+    return await _gate(permission_groups(permission), user_id, tool_name)

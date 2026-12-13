@@ -33,6 +33,7 @@ from tests.fixtures.mcp_registry_stub import build_registry_server_item
 from tests.flows.integration.mcp_catalog_helpers import (
     build_verified_catalog_entry,
     cleanup_catalog_and_server,
+    list_server_tools,
     mcp_catalog_settings,
     persist_catalog_entry,
     write_allowlist_yaml,
@@ -75,7 +76,6 @@ async def test_allowlist_yaml_loads_auth_template_from_real_file(tmp_path: Path)
 async def test_crawl_skips_stdio_and_http_only_remotes(
     local_mcp_registry_stub,
     unique_id: str,
-    di,
 ) -> None:
     """
     Crawl не создаёт catalog entries для stdio/npm и non-HTTPS remotes.
@@ -111,7 +111,7 @@ async def test_crawl_skips_stdio_and_http_only_remotes(
         max_verify_per_crawl=10,
         auto_provision="disabled",
     ):
-        stats = await crawl_mcp_registry(di=di)
+        stats = await crawl_mcp_registry()
 
     assert stats.fetched == 1
     assert stats.upserted == 1
@@ -138,7 +138,6 @@ async def test_crawl_skips_stdio_and_http_only_remotes(
 async def test_crawl_deprecates_catalog_entries_missing_from_registry(
     local_mcp_registry_stub,
     unique_id: str,
-    di,
 ) -> None:
     """Запись, исчезнувшая из registry snapshot, помечается `is_deprecated=true`."""
     registry_base_url, state = local_mcp_registry_stub
@@ -155,7 +154,7 @@ async def test_crawl_deprecates_catalog_entries_missing_from_registry(
         max_verify_per_crawl=0,
         auto_provision="disabled",
     ):
-        stats = await crawl_mcp_registry(di=di)
+        stats = await crawl_mcp_registry()
 
     assert stats.deprecated == 1
     stored = await MCPCatalogEntry.get(catalog_id)
@@ -169,7 +168,6 @@ async def test_crawl_deprecates_catalog_entries_missing_from_registry(
 async def test_crawl_preserves_verify_status_when_upstream_unchanged(
     local_mcp_registry_stub,
     unique_id: str,
-    di,
 ) -> None:
     """Повторный crawl с тем же upstream не сбрасывает verified статус."""
     registry_base_url, state = local_mcp_registry_stub
@@ -201,7 +199,7 @@ async def test_crawl_preserves_verify_status_when_upstream_unchanged(
         max_verify_per_crawl=5,
         auto_provision="disabled",
     ):
-        stats = await crawl_mcp_registry(di=di)
+        stats = await crawl_mcp_registry()
 
     assert stats.fetched == 1
     assert stats.upserted == 1
@@ -221,7 +219,6 @@ async def test_crawl_applies_allowlist_auth_template_to_catalog_entry(
     local_mcp_registry_stub,
     tmp_path: Path,
     unique_id: str,
-    di,
 ) -> None:
     """Crawl мержит allowlist yaml в catalog entry до verify."""
     registry_base_url, state = local_mcp_registry_stub
@@ -258,7 +255,7 @@ async def test_crawl_applies_allowlist_auth_template_to_catalog_entry(
         max_verify_per_crawl=0,
         auto_provision="disabled",
     ):
-        stats = await crawl_mcp_registry(di=di)
+        stats = await crawl_mcp_registry()
 
     assert stats.fetched == 1
     assert stats.upserted == 1
@@ -287,7 +284,9 @@ async def test_provision_all_verified_adds_server_with_full_http_contract(
     _ = await persist_catalog_entry(entry=entry)
 
     with mcp_catalog_settings(auto_provision="all_verified"):
-        stats = await provision_mcp_catalog_for_company(di=di)
+        stats = await provision_mcp_catalog_for_company(
+            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+        )
 
     assert stats.added == 1
     assert stats.sync_ok == 1
@@ -312,10 +311,7 @@ async def test_provision_all_verified_adds_server_with_full_http_contract(
     assert len(body["cached_tools"]) == 1
     assert body["last_sync_at"] is not None
 
-    tools_response = await client.get("/flows/api/v1/tools/all?picker_category=mcp")
-    assert tools_response.status_code == 200
-    all_tools = tools_response.json()["items"]
-    mcp_tools = [tool for tool in all_tools if tool.get("mcp_server_id") == server_id]
+    mcp_tools = await list_server_tools(client, server_id)
     assert len(mcp_tools) == 1
     assert mcp_tools[0]["tool_id"] == body["cached_tools"][0]
     assert mcp_tools[0]["parameters_schema"]["type"] == "object"
@@ -346,7 +342,9 @@ async def test_provision_approved_only_skips_unapproved_entry(
     _ = await persist_catalog_entry(entry=entry)
 
     with mcp_catalog_settings(auto_provision="approved_only"):
-        stats = await provision_mcp_catalog_for_company(di=di)
+        stats = await provision_mcp_catalog_for_company(
+            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+        )
 
     assert stats.added == 0
     assert stats.updated == 0
@@ -395,7 +393,9 @@ async def test_provision_approved_only_provisions_platform_approved_entry(
     ):
         allowlist = load_mcp_catalog_allowlist()
         assert catalog_id in allowlist
-        stats = await provision_mcp_catalog_for_company(di=di)
+        stats = await provision_mcp_catalog_for_company(
+            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+        )
 
     assert stats.added == 1
     get_response = await client.get(f"/flows/api/v1/mcp/servers/{server_id}")
@@ -426,14 +426,18 @@ async def test_provision_updates_unlocked_server_when_catalog_snapshot_changes(
     _ = await persist_catalog_entry(entry=entry)
 
     with mcp_catalog_settings(auto_provision="all_verified"):
-        first_stats = await provision_mcp_catalog_for_company(di=di)
+        first_stats = await provision_mcp_catalog_for_company(
+            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+        )
         assert first_stats.added == 1
 
         updated_entry = entry.model_copy(update={"title": f"Updated Title {unique_id}"})
         updated_entry.catalog_snapshot_hash = updated_entry.recompute_snapshot_hash()
         _ = await persist_catalog_entry(entry=updated_entry)
 
-        second_stats = await provision_mcp_catalog_for_company(di=di)
+        second_stats = await provision_mcp_catalog_for_company(
+            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+        )
 
     assert second_stats.updated == 1
     get_response = await client.get(f"/flows/api/v1/mcp/servers/{server_id}")
@@ -462,7 +466,9 @@ async def test_provision_skips_override_locked_server(
     _ = await persist_catalog_entry(entry=entry)
 
     with mcp_catalog_settings(auto_provision="all_verified"):
-        _ = await provision_mcp_catalog_for_company(di=di)
+        _ = await provision_mcp_catalog_for_company(
+            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+        )
 
     put_response = await client.put(
         f"/flows/api/v1/mcp/servers/{server_id}",
@@ -479,7 +485,9 @@ async def test_provision_skips_override_locked_server(
     _ = await persist_catalog_entry(entry=updated_entry)
 
     with mcp_catalog_settings(auto_provision="all_verified"):
-        stats = await provision_mcp_catalog_for_company(di=di)
+        stats = await provision_mcp_catalog_for_company(
+            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+        )
 
     assert stats.skipped_locked == 1
 
@@ -511,14 +519,18 @@ async def test_provision_deprecates_active_catalog_server_when_entry_removed_fro
     _ = await persist_catalog_entry(entry=entry)
 
     with mcp_catalog_settings(auto_provision="all_verified"):
-        _ = await provision_mcp_catalog_for_company(di=di)
+        _ = await provision_mcp_catalog_for_company(
+            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+        )
 
     deprecated_entry = entry.model_copy(update={"is_deprecated": True})
     deprecated_entry.catalog_snapshot_hash = deprecated_entry.recompute_snapshot_hash()
     _ = await persist_catalog_entry(entry=deprecated_entry)
 
     with mcp_catalog_settings(auto_provision="all_verified"):
-        stats = await provision_mcp_catalog_for_company(di=di)
+        stats = await provision_mcp_catalog_for_company(
+            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+        )
 
     assert stats.deprecated == 1
 
@@ -557,7 +569,9 @@ async def test_provision_does_not_touch_manual_server(
     assert manual_before["source"] == "manual"
 
     with mcp_catalog_settings(auto_provision="all_verified"):
-        _ = await provision_mcp_catalog_for_company(di=di)
+        _ = await provision_mcp_catalog_for_company(
+            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+        )
 
     get_response = await client.get(f"/flows/api/v1/mcp/servers/{manual_server_id}")
     assert get_response.status_code == 200
@@ -598,7 +612,9 @@ async def test_reset_catalog_defaults_restores_snapshot_and_resyncs_tools(
     )
 
     with mcp_catalog_settings(auto_provision="all_verified"):
-        _ = await provision_mcp_catalog_for_company(di=di)
+        _ = await provision_mcp_catalog_for_company(
+            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+        )
 
     put_response = await client.put(
         f"/flows/api/v1/mcp/servers/{server_id}",
@@ -679,14 +695,18 @@ async def test_resync_catalog_tools_for_company_refreshes_cached_tools(
     _ = await persist_catalog_entry(entry=entry)
 
     with mcp_catalog_settings(auto_provision="all_verified"):
-        _ = await provision_mcp_catalog_for_company(di=di)
+        _ = await provision_mcp_catalog_for_company(
+            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+        )
 
     before = await MCPServerConfig.get(MCPServerConfig.server_row_id_for_active_company(server_id))
     assert before is not None
     assert len(before.cached_tools) == 1
     before_sync_at = before.last_sync_at
 
-    sync_ok, _sync_failed = await resync_catalog_tools_for_company(di=di)
+    sync_ok, _sync_failed = await resync_catalog_tools_for_company(
+        variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+    )
     assert sync_ok >= 1
 
     after = await MCPServerConfig.get(MCPServerConfig.server_row_id_for_active_company(server_id))
@@ -718,7 +738,7 @@ async def test_mcp_catalog_provision_companies_task_aggregates_stats(
 
     with mcp_catalog_settings(auto_provision="all_verified", enabled=True):
         result = await mcp_catalog_provision_companies_task(
-            schedule_task_id=f"test-{unique_id}",
+            di=di, schedule_task_id=f"test-{unique_id}",
             company_id="system",
         )
 
@@ -750,8 +770,10 @@ async def test_mcp_catalog_auto_provision_disabled_is_noop(
     _ = await persist_catalog_entry(entry=entry)
 
     with mcp_catalog_settings(auto_provision="disabled"):
-        stats = await provision_mcp_catalog_for_company(di=di)
-        task_result = await mcp_catalog_provision_companies_task(schedule_task_id=f"disabled-{unique_id}")
+        stats = await provision_mcp_catalog_for_company(
+            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+        )
+        task_result = await mcp_catalog_provision_companies_task(di=di, schedule_task_id=f"disabled-{unique_id}")
 
     assert stats.added == 0
     assert stats.updated == 0
@@ -797,7 +819,9 @@ async def test_provision_does_not_deactivate_opt_in_installed_server(
     _ = await persist_catalog_entry(entry=deprecated_entry)
 
     with mcp_catalog_settings(auto_provision="approved_only"):
-        stats = await provision_mcp_catalog_for_company(di=di)
+        stats = await provision_mcp_catalog_for_company(
+            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+        )
 
     assert stats.deprecated == 0
     get_response = await client.get(f"/flows/api/v1/mcp/servers/{server_id}")
@@ -847,12 +871,7 @@ async def test_mcp_catalog_store_list_install_uninstall_api(
     )
     assert list_after_install.json()["items"][0]["installed"] is True
 
-    tools_response = await client.get("/flows/api/v1/tools/all?picker_category=mcp")
-    mcp_tools = [
-        tool
-        for tool in tools_response.json()["items"]
-        if tool.get("mcp_server_id") == server_id
-    ]
+    mcp_tools = await list_server_tools(client, server_id)
     assert len(mcp_tools) == 1
 
     uninstall_response = await client.delete(f"/flows/api/v1/mcp/catalog/{catalog_id}/install")
@@ -861,12 +880,7 @@ async def test_mcp_catalog_store_list_install_uninstall_api(
     get_response = await client.get(f"/flows/api/v1/mcp/servers/{server_id}")
     assert get_response.status_code == 404
 
-    tools_after = await client.get("/flows/api/v1/tools/all?picker_category=mcp")
-    mcp_tools_after = [
-        tool
-        for tool in tools_after.json()["items"]
-        if tool.get("mcp_server_id") == server_id
-    ]
+    mcp_tools_after = await list_server_tools(client, server_id)
     assert len(mcp_tools_after) == 0
 
     _ = await MCPCatalogEntry.delete_by_id(catalog_id)
@@ -962,7 +976,7 @@ async def test_auto_provisioned_catalog_entry_allows_store_uninstall(
     unique_id: str,
     di,
 ) -> None:
-    """Даже legacy auto-tier catalog сервер снимается через MCP Store uninstall."""
+    """MCP Store uninstall удаляет сервер каталога уровня auto."""
     catalog_id = f"auto_tier_{unique_id}"
     server_id = server_id_from_catalog_id(catalog_id)
     entry = build_verified_catalog_entry(
@@ -973,7 +987,9 @@ async def test_auto_provisioned_catalog_entry_allows_store_uninstall(
     _ = await persist_catalog_entry(entry=entry)
 
     with mcp_catalog_settings(auto_provision="approved_only"):
-        _ = await provision_mcp_catalog_for_company(di=di)
+        _ = await provision_mcp_catalog_for_company(
+            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+        )
 
     stored = await MCPServerConfig.get(MCPServerConfig.server_row_id_for_active_company(server_id))
     assert stored is not None

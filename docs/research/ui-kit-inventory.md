@@ -9,19 +9,19 @@
 
 | Сервис | Файлы TS | platform-field | Оболочка | Поиск | Нативный ввод | platform-button | button | Пустое состояние |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| [crm](../../apps/crm/ui) | 101 | 78 | 2 | 6 | 13 | 12 | 257 | 75 |
-| [flows](../../apps/flows/ui) | 203 | 264 | 1 | 15 | 2 | 326 | 0 | 94 |
-| [frontend](../../apps/frontend/ui) | 132 | 151 | 1 | 0 | 6 | 30 | 176 | 80 |
-| [geo](../../apps/geo/ui) | 12 | 11 | 0 | 0 | 0 | 11 | 16 | 0 |
-| [office](../../apps/office/ui) | 43 | 8 | 0 | 0 | 0 | 2 | 83 | 11 |
+| [crm](../../apps/crm/ui) | 101 | 78 | 2 | 6 | 13 | 13 | 256 | 77 |
+| [flows](../../apps/flows/ui) | 203 | 265 | 1 | 15 | 2 | 328 | 0 | 93 |
+| [frontend](../../apps/frontend/ui) | 131 | 151 | 1 | 0 | 6 | 31 | 173 | 80 |
+| [geo](../../apps/geo/ui) | 12 | 11 | 0 | 0 | 0 | 12 | 16 | 0 |
+| [office](../../apps/office/ui) | 43 | 8 | 0 | 0 | 0 | 2 | 83 | 13 |
 | [provider_litserve](../../apps/provider_litserve/ui) | 6 | 3 | 0 | 0 | 0 | 0 | 4 | 2 |
 | [rag](../../apps/rag/ui) | 12 | 3 | 0 | 0 | 0 | 0 | 7 | 8 |
 | [shop](../../apps/shop/ui) | 20 | 81 | 0 | 0 | 1 | 81 | 45 | 11 |
-| [stock](../../apps/stock/ui) | 44 | 35 | 0 | 4 | 5 | 27 | 54 | 27 |
-| [sync](../../apps/sync/ui) | 56 | 16 | 0 | 1 | 4 | 28 | 65 | 10 |
-| [wiki](../../apps/wiki/ui) | 19 | 5 | 0 | 2 | 2 | 15 | 17 | 11 |
+| [stock](../../apps/stock/ui) | 44 | 35 | 0 | 4 | 5 | 27 | 54 | 31 |
+| [sync](../../apps/sync/ui) | 56 | 16 | 0 | 1 | 4 | 28 | 65 | 11 |
+| [wiki](../../apps/wiki/ui) | 19 | 5 | 0 | 2 | 2 | 15 | 17 | 13 |
 | [worktracker](../../apps/worktracker/ui) | 39 | 16 | 0 | 0 | 0 | 1 | 30 | 14 |
-| **Всего** | 687 | 671 | 4 | 28 | 33 | 533 | 754 | 343 |
+| **Всего** | 686 | 672 | 4 | 28 | 33 | 538 | 750 | 353 |
 
 <a id="api"></a>
 ## B. Контракт полей
@@ -77,18 +77,18 @@
 | 24 | flows | flows-rag-resource-editor.ts | [renderFileInput · 710](../../apps/flows/ui/components/resources/flows-rag-resource-editor.ts#L710) | Сценарий |
 | 25 | flows | flows-agent-skill-import-modal.ts | [renderFileInput · 264](../../apps/flows/ui/modals/flows-agent-skill-import-modal.ts#L264) | Сценарий |
 | 26 | flows | flows-flow-edit-modal.ts | [renderFileInput · 135](../../apps/flows/ui/modals/flows-flow-edit-modal.ts#L135) | Сценарий |
-| 27 | frontend | landing-hero.ts | [search · 65](../../apps/frontend/ui/components/public-search-form.ts#L65) | Шаблон |
-| 28 | frontend | landing-hero.ts | [renderFileInput · 94](../../apps/frontend/ui/components/public-search-form.ts#L94) | Шаблон |
+| 27 | frontend | landing-hero.ts | [search · 99](../../apps/frontend/ui/components/public-search-form.ts#L99) | Шаблон |
+| 28 | frontend | landing-hero.ts | [renderFileInput · 128](../../apps/frontend/ui/components/public-search-form.ts#L128) | Шаблон |
 | 29 | frontend | landing-roi-calculator.ts | [range · 162](../../apps/frontend/ui/components/landing/landing-roi-calculator.ts#L162) | Шаблон |
 | 30 | frontend | landing-roi-calculator.ts | [range · 178](../../apps/frontend/ui/components/landing/landing-roi-calculator.ts#L178) | Шаблон |
 | 31 | frontend | create-embed-modal.ts | [radio · 476](../../apps/frontend/ui/modals/create-embed-modal.ts#L476) | Шаблон |
 | 32 | frontend | create-embed-modal.ts | [color · 752](../../apps/frontend/ui/modals/create-embed-modal.ts#L752) | Шаблон |
 | 33 | frontend | system-access-modal.ts | [radio · 65](../../apps/frontend/ui/modals/system-access-modal.ts#L65) | Шаблон |
-| 34 | frontend | billing-admin-page.ts | [platform-field · 2209](../../apps/frontend/ui/pages/admin/billing-admin-page.ts#L2209) | Шаблон |
-| 35 | frontend | search-page.ts | [search · 65](../../apps/frontend/ui/components/public-search-form.ts#L65) | Шаблон |
-| 36 | frontend | search-page.ts | [renderFileInput · 94](../../apps/frontend/ui/components/public-search-form.ts#L94) | Шаблон |
+| 34 | frontend | billing-admin-page.ts | [platform-field · 2189](../../apps/frontend/ui/pages/admin/billing-admin-page.ts#L2189) | Шаблон |
+| 35 | frontend | search-page.ts | [search · 99](../../apps/frontend/ui/components/public-search-form.ts#L99) | Шаблон |
+| 36 | frontend | search-page.ts | [renderFileInput · 128](../../apps/frontend/ui/components/public-search-form.ts#L128) | Шаблон |
 | 37 | office | document-upload-modal.ts | [renderFileInput · 338](../../apps/office/ui/modals/document-upload-modal.ts#L338) | Шаблон |
-| 38 | rag | namespace-page.ts | [renderFileInput · 243](../../apps/rag/ui/pages/namespace-page.ts#L243) | Сценарий |
+| 38 | rag | namespace-page.ts | [renderFileInput · 230](../../apps/rag/ui/pages/namespace-page.ts#L230) | Сценарий |
 | 39 | shop | shop-brand-editor.ts | [renderFileInput · 200](../../apps/shop/ui/components/shop-brand-editor.ts#L200) | Сценарий |
 | 40 | shop | shop-brand-editor.ts | [renderFileInput · 205](../../apps/shop/ui/components/shop-brand-editor.ts#L205) | Сценарий |
 | 41 | shop | shop-category-tree.ts | [inline-edit · 620](../../apps/shop/ui/components/shop-category-tree.ts#L620) | Сценарий |
@@ -99,8 +99,8 @@
 | 46 | shop | shop-menu-page.ts | [renderFileInput · 1120](../../apps/shop/ui/pages/shop-menu-page.ts#L1120) | Сценарий |
 | 47 | shop | shop-menu-page.ts | [renderFileInput · 1237](../../apps/shop/ui/pages/shop-menu-page.ts#L1237) | Сценарий |
 | 48 | stock | stock-moves-page.ts | [checkbox · 133](../../apps/stock/ui/pages/stock-moves-page.ts#L133) | Сценарий |
-| 49 | stock | stock-settings-pages.ts | [checkbox · 246](../../apps/stock/ui/pages/stock-settings-pages.ts#L246) | Шаблон |
-| 50 | stock | stock-settings-pages.ts | [checkbox · 1022](../../apps/stock/ui/pages/stock-settings-pages.ts#L1022) | Шаблон |
+| 49 | stock | stock-settings-pages.ts | [checkbox · 253](../../apps/stock/ui/pages/stock-settings-pages.ts#L253) | Шаблон |
+| 50 | stock | stock-settings-pages.ts | [checkbox · 1029](../../apps/stock/ui/pages/stock-settings-pages.ts#L1029) | Шаблон |
 | 51 | stock | stock-stock-report-page.ts | [checkbox · 180](../../apps/stock/ui/pages/stock-stock-report-page.ts#L180) | Сценарий |
 | 52 | stock | stock-tsd-home-page.ts | [scanner · 25](../../apps/stock/ui/pages/tsd/scan/manual-scan.ts#L25) | Шаблон |
 | 53 | stock | stock-tsd-login-page.ts | [scanner · 25](../../apps/stock/ui/pages/tsd/scan/manual-scan.ts#L25) | Сценарий |
@@ -111,10 +111,10 @@
 | 58 | sync | sync-message-composer.ts | [composer · 922](../../apps/sync/ui/components/sync-message-composer.ts#L922) | Сценарий |
 | 59 | sync | sync-call-overlay-modal.ts | [composer · 2591](../../apps/sync/ui/modals/sync-call-overlay-modal.ts#L2591) | Шаблон |
 | 60 | sync | sync-channel-create-modal.ts | [checkbox · 225](../../apps/sync/ui/modals/sync-channel-create-modal.ts#L225) | Шаблон |
-| 61 | sync | sync-channel-edit-modal.ts | [renderFileInput · 481](../../apps/sync/ui/modals/sync-channel-edit-modal.ts#L481) | Сценарий |
+| 61 | sync | sync-channel-edit-modal.ts | [renderFileInput · 489](../../apps/sync/ui/modals/sync-channel-edit-modal.ts#L489) | Сценарий |
 | 62 | wiki | wiki-page-panel.ts | [composer · 608](../../apps/wiki/ui/components/wiki-page-panel.ts#L608) | Сценарий |
-| 63 | wiki | wiki-page-view.ts | [inline-edit · 1141](../../apps/wiki/ui/pages/wiki-page-view.ts#L1141) | Сценарий |
-| 64 | wiki | wiki-page-view.ts | [renderFileInput · 1172](../../apps/wiki/ui/pages/wiki-page-view.ts#L1172) | Сценарий |
+| 63 | wiki | wiki-page-view.ts | [inline-edit · 1139](../../apps/wiki/ui/pages/wiki-page-view.ts#L1139) | Сценарий |
+| 64 | wiki | wiki-page-view.ts | [renderFileInput · 1170](../../apps/wiki/ui/pages/wiki-page-view.ts#L1170) | Сценарий |
 
 <a id="css"></a>
 ## E. Повторяющиеся стили
@@ -145,7 +145,7 @@
 | [RAG](../../docs/scenarios/rag/search/semantic-search-demo/semantic-search-demo--01-search-query.png) | Запрос над большим пустым пространством, кнопка ниже по высоте | Выровнять действия и различить до поиска и ноль совпадений |
 | [Витрина](../../docs/scenarios/shop/getting-started/storefront-tour/storefront-tour--02-product-options-sheet.png) | Брендовый цвет опций, шага количества и CTA | Сохранить идентичность, различать выбор и действие |
 | [Склад](../../docs/scenarios/stock/getting-started/stock-overview/stock-overview--02-stock-products.png) | Одна строка под шапкой таблицы, компактные подписи | Длинное имя, 100 строк, выравнивание цен, работа с клавиатуры |
-| [Sync](../../docs/scenarios/sync/chat/send-message-in-channel/send-message-in-channel--01-channel-selected-chat-opened.png) | Поиск, активный диалог, пустая лента, строка отправки | Видимость автора, черновика, управления вложениями и фокуса |
+| [Sync](../../docs/scenarios/sync/chat/send-message-in-channel/send-message-in-channel--01-channel-chat-opened.png) | Поиск, активный диалог, пустая лента, строка отправки | Видимость автора, черновика, управления вложениями и фокуса |
 | [Wiki](../../docs/scenarios/wiki/getting-started/wiki-complete-guide/wiki-complete-guide--01-wiki-tree.png) | Две пустые зоны дерева и страницы | Один основной путь создать страницу, доступные действия дерева |
 | [Задачи](../../docs/scenarios/worktracker/general/my-tasks/my-tasks--01-my-tasks-list.png) | Небольшие строки с тенями и повтор подписей раздела | Общий список, статусы, счётчик и быстрые действия без дублирования заголовка |
 | [Companion](../../docs/scenarios/desktop/getting-started/desktop-companion-first-run/desktop-companion-first-run--02-02-chat-without-workspace.png) | Сжатая шапка и широкая область чата | Изменение размера окна, перенос длинного пути, ввод без мыши |

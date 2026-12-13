@@ -169,6 +169,7 @@ def _read_file_capability_kwargs(args: ReadFileArgs, file_ids: list[str]) -> Jso
 
 @tool(
     name="read_file",
+    effects=["read"],
     description=(
         "Читает вложения из state.files по списку имён names. "
         "Результат страниц — markdown с якорями вложенного content. "
@@ -291,6 +292,8 @@ async def read_file(
 
 @tool(
     name="create_file",
+    effects=["create"],
+    confirmation_floor="preview",
     description=_CREATE_FILE_TOOL_DESCRIPTION,
     tags=["files"],
     parameters_model=CreateFileArgs,
@@ -355,6 +358,8 @@ class DeleteFileArgs(BaseModel):
 
 @tool(
     name="replace_file",
+    effects=["update"],
+    confirmation_floor="approval",
     description="Заменяет байты файла в хранилище, сохраняя file_id. Доступ проверяется у запускающего пользователя.",
     tags=["files"],
     parameters_model=ReplaceFileArgs,
@@ -405,6 +410,8 @@ class EditFileArgs(BaseModel):
 
 @tool(
     name="edit_file",
+    effects=["update"],
+    confirmation_floor="preview",
     description=(
         "Заменяет точный фрагмент в UTF-8 файле и сохраняет тот же file_id. "
         "Несколько вхождений без replace_all — ошибка."
@@ -454,6 +461,7 @@ class ListFilesArgs(BaseModel):
 
 @tool(
     name="list_files",
+    effects=["read"],
     description=(
         "Список живых файлов компании, которые пользователь может читать. Чужие компании не видны."
     ),
@@ -495,6 +503,7 @@ class GlobFilesArgs(BaseModel):
 
 @tool(
     name="glob_files",
+    effects=["read"],
     description="Имена файлов компании по шаблону fnmatch. Доступны только файлы, которые пользователь может читать.",
     tags=["files"],
     parameters_model=GlobFilesArgs,
@@ -536,6 +545,7 @@ class GrepFilesArgs(BaseModel):
 
 @tool(
     name="grep_files",
+    effects=["read"],
     description=(
         "Ищет подстроку в UTF-8 файлах компании не больше 1 МБ. "
         "glob ограничивает имена шаблоном fnmatch. Видны только файлы, которые пользователь может читать."
@@ -578,6 +588,8 @@ async def grep_files(
 
 @tool(
     name="delete_file",
+    effects=["delete"],
+    confirmation_floor="approval",
     description="Удаляет файл из хранилища. Чужой компании и пользователю без доступа к компании файла отказ.",
     tags=["files"],
     parameters_model=DeleteFileArgs,

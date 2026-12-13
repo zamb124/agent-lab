@@ -429,6 +429,42 @@ export class FlowsCodeExamplesModal extends PlatformModal {
                 justify-content: center;
                 min-height: 40vh;
             }
+            .modal-content:has(.examples-layout) {
+                container: examples / inline-size;
+            }
+            @container examples (max-width: 54rem) {
+                .examples-layout {
+                    grid-template-columns: minmax(0, 1fr);
+                    grid-template-rows: auto clamp(12rem, 28dvh, 18rem) auto;
+                    max-height: none;
+                }
+                .examples-categories {
+                    flex-direction: row;
+                    padding: var(--space-1);
+                    border-radius: var(--radius-md);
+                }
+                .examples-category {
+                    flex: none;
+                    width: auto;
+                    min-height: var(--platform-bottom-nav-tap-target);
+                }
+                .examples-list-col,
+                .examples-detail {
+                    min-width: 0;
+                    border-inline-start: none;
+                    border-bottom: 1px solid var(--border-subtle);
+                }
+                .examples-card {
+                    flex-shrink: 0;
+                }
+                .examples-detail-title-row,
+                .examples-detail-actions {
+                    flex-wrap: wrap;
+                }
+                .examples-detail-code {
+                    min-height: clamp(14rem, 36dvh, 25rem);
+                }
+            }
         `,
     ];
     private _templatesOp: OpController;

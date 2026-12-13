@@ -44,6 +44,7 @@ class ScheduleService:
             schedule_type=schedule_type,
             content_type=payload.content_type,
             cron=task.cron,
+            timezone=task.timezone,
             interval_minutes=int(task.interval_seconds / 60) if task.interval_seconds else None,
             run_at=task.run_at,
             content=payload.content,
@@ -68,6 +69,7 @@ class ScheduleService:
         tool_args: JsonObject | None,
         description: str | None = None,
         cron: str | None = None,
+        timezone: str = "UTC",
         interval_seconds: int | None = None,
         run_at: datetime.datetime | None = None,
     ) -> ScheduledTaskInfo:
@@ -86,6 +88,7 @@ class ScheduleService:
             queue_name=TASK_EXECUTE_SCHEDULED.queue,
             schedule_type=schedule_type,
             cron=cron,
+            timezone=timezone,
             interval_seconds=interval_seconds,
             run_at=run_at,
             payload=parse_json_object(
@@ -102,6 +105,7 @@ class ScheduleService:
         session_id: str,
         user_id: str,
         cron: str,
+        timezone: str,
         content_type: ContentType,
         content: str,
         tool_args: JsonObject | None = None,
@@ -115,6 +119,7 @@ class ScheduleService:
             session_id: ID сессии
             user_id: ID пользователя
             cron: Cron выражение (например "0 10 * * *")
+            timezone: Часовой пояс IANA для календарного времени запуска
             content_type: Тип контента (message/tool_call)
             content: Сообщение или имя tool
             tool_args: Аргументы для tool_call
@@ -133,6 +138,7 @@ class ScheduleService:
             tool_args=tool_args,
             description=description,
             cron=cron,
+            timezone=timezone,
         )
         logger.info(
             "flows.scheduled.cron.task.created.scheduler",

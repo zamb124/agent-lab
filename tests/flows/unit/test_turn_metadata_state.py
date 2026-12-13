@@ -21,6 +21,7 @@ def test_turn_fields_survive_ledger_delta_roundtrip() -> None:
     turn = before.runtime_copy()
     turn.llm_selection = LLMSelection(provider="custom:corp", model="corp-chat")
     turn.device_name = "ide-1"
+    turn.workspace_revision = "unbound"
 
     restored = apply_state_delta(before, build_state_delta(before, turn))
 
@@ -29,11 +30,14 @@ def test_turn_fields_survive_ledger_delta_roundtrip() -> None:
         "ide-1",
     )
 
+    assert restored.workspace_revision == "unbound"
     next_turn = restored.runtime_copy()
+    next_turn.workspace_revision = None
     next_turn.llm_selection = None
     next_turn.device_name = None
     cleared = apply_state_delta(restored, build_state_delta(restored, next_turn))
 
+    assert cleared.workspace_revision is None
     assert (cleared.llm_selection, cleared.device_name) == (None, None)
 
 
@@ -50,6 +54,7 @@ def test_turn_selection_assigned_as_json_is_typed() -> None:
     [
         ("llm_selection", LLMSelection(provider="custom:corp", model="corp-chat")),
         ("device_name", "intruder"),
+        ("workspace_revision", "unbound"),
     ],
 )
 def test_user_code_cannot_assign_turn_fields(field: str, value: LLMSelection | str) -> None:

@@ -5,6 +5,7 @@
 
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
+import '@platform/lib/components/layout/page-header.js';
 import '../components/dashboard/dashboard-hero.js';
 import '../components/dashboard/dashboard-stat-strip.js';
 import '../components/dashboard/dashboard-services-grid.js';
@@ -20,7 +21,6 @@ export class DashboardPage extends PlatformPage {
             :host {
                 display: flex;
                 flex-direction: column;
-                padding: var(--space-4);
             }
             section { margin-bottom: var(--space-8); }
             section:last-child { margin-bottom: 0; }
@@ -31,11 +31,7 @@ export class DashboardPage extends PlatformPage {
                 .section--quick { order: 4; }
             }
             @media (max-width: 767px) {
-                :host {
-                    padding: var(--space-3);
-                    padding-bottom: var(--app-content-bottom-padding-mobile);
-                }
-                section { margin-bottom: var(--space-6); }
+                section { margin-bottom: var(--page-section-gap); }
                 .section--services { order: 1; }
                 .section--hero { order: 2; }
                 .section--stats { order: 3; }
@@ -46,6 +42,7 @@ export class DashboardPage extends PlatformPage {
 
     override render(): TemplateResult {
         return html`
+            <page-header title=${this.t('routes.dashboard')}></page-header>
             <section class="section--hero"><dashboard-hero></dashboard-hero></section>
             <section class="section--stats"><dashboard-stat-strip></dashboard-stat-strip></section>
             <section class="section--services"><dashboard-services-grid></dashboard-services-grid></section>

@@ -97,7 +97,10 @@ async def test_successful_turn_writes_experience_fact_to_memory_bank(
             image_gen=get_settings().image_gen,
         )
         runner = await node.get_runner(state)
-        assert runner.memory_namespace == namespace
+        placement = runner.memory_capture_placement
+        assert placement is not None
+        assert placement.stamp["scope"] == "agent"
+        assert placement.namespace == namespace
 
         # канонический durable-контур ноды: ledger-события + attach context (run_node harness)
         superstep_event = await di.workflow_runtime.record_state_event(

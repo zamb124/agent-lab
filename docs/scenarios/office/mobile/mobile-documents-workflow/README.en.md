@@ -26,6 +26,8 @@ On the phone catalogs open in the same tree, adapted for touch: large rows, swip
 
 ## Step 4. Editor hides bottom nav
 
-When the editor is open, the bottom navigation hides — the whole screen is given to the document. The bar returns by itself once the editor closes.
+**Result demonstration.** When the editor is open, the bottom navigation hides — the whole screen is given to the document. The bar returns by itself once the editor closes.
+
+**Summary.** Close the editor to return to the file list on your phone.
 
 ![Editor hides bottom nav](mobile-documents-workflow--04-editor-hides-bottom-nav.png)

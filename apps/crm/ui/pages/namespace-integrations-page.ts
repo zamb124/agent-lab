@@ -9,7 +9,6 @@ import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-switch.js';
 import '@platform/lib/components/platform-cron-field.js';
@@ -87,27 +86,12 @@ export class CRMNamespaceIntegrationsPage extends PlatformPage {
                 min-height: 0;
                 overflow: hidden;
             }
-            .breadcrumbs-wrap {
-                flex-shrink: 0;
-                padding: 0;
-                margin-top: var(--space-2);
-                margin-bottom: var(--space-2);
-            }
             .header-wrap { flex-shrink: 0; padding: 0; }
             .scroll {
                 flex: 1;
                 min-height: 0;
                 overflow-y: auto;
                 padding: 0;
-            }
-            @media (max-width: 767px) {
-                :host {
-                    box-sizing: border-box;
-                    padding-top: var(--island-page-inset-compact);
-                    padding-bottom: var(--island-page-inset-compact);
-                    padding-left: max(var(--island-page-inset-compact), env(safe-area-inset-left, 0px));
-                    padding-right: max(var(--island-page-inset-compact), env(safe-area-inset-right, 0px));
-                }
             }
             .panel {
                 background: var(--glass-solid-subtle);
@@ -581,11 +565,8 @@ export class CRMNamespaceIntegrationsPage extends PlatformPage {
         const namespaceLabel = namespaceName === undefined || namespaceName === null ? '' : String(namespaceName);
 
         return html`
-            <div class="breadcrumbs-wrap">
-                <platform-breadcrumbs current-label=${this.t('integrations_page.breadcrumb_tail')}></platform-breadcrumbs>
-            </div>
             <div class="header-wrap">
-                <page-header
+                <page-header breadcrumb-label=${this.t('integrations_page.breadcrumb_tail')}
                     title=${this.t('integrations_page.title')}
                     subtitle=${this.t('integrations_page.subtitle', { name: namespaceLabel })}
                 ></page-header>

@@ -5,7 +5,7 @@ import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
 const GRAPH_KEY = platformStorageKey('flows', 'graph_draft');
 
 type Graph = Record<string, unknown>;
-type Recovered = { status: 'missing' } | { status: 'conflict' } | { status: 'ready'; data: Graph; excludedSecrets: boolean };
+type Recovered = { status: 'missing' } | { status: 'conflict' } | { status: 'ready'; data: Graph; name: string; excludedSecrets: boolean };
 
 export function readGraphDraft(id: string, version: string, server: Graph): Recovered {
     const saved = readTabDocument(GRAPH_KEY, id);
@@ -24,11 +24,11 @@ export function readGraphDraft(id: string, version: string, server: Graph): Reco
             variables[key] = server.variables[key];
         }
     }
-    return { status: 'ready', data: { ...saved.data, variables }, excludedSecrets: saved.secretKeys.length > 0 };
+    return { status: 'ready', name: typeof saved.name === 'string' ? saved.name : '', data: { ...saved.data, variables }, excludedSecrets: saved.secretKeys.length > 0 };
 }
 
 /** Only graph fields. Never cache the response, execution input or preview snapshot. */
-export function writeGraphDraft(id: string, version: string, graph: Graph): void {
+export function writeGraphDraft(id: string, version: string, graph: Graph, name = ''): void {
     if (!version) throw new Error('flows/editor: graph version required');
     const { nodes, edges, entry, variables, resources } = graph;
     if (!isPlainRecord(variables)) throw new Error('flows/editor: graph variables required');
@@ -40,7 +40,7 @@ export function writeGraphDraft(id: string, version: string, graph: Graph): void
             delete visible[name];
         }
     }
-    writeTabDocument(GRAPH_KEY, id, { version, secretKeys, data: { nodes, edges, entry, variables: visible, resources } });
+    writeTabDocument(GRAPH_KEY, id, { version, name, secretKeys, data: { nodes, edges, entry, variables: visible, resources } });
 }
 
 export function clearGraphDraft(id: string): void {

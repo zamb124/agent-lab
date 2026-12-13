@@ -36,18 +36,13 @@ async def _prepare_clean_page(page: Page) -> None:
 
 
 async def _dismiss_cookie_banner(page: Page) -> None:
-    """Честный клик «OK» по баннеру согласия на cookies, если он отрендерился.
-
-    ``dispatch_event`` — баннер может оказаться под auth-модалкой (страница
-    /login), где обычный click блокируется оверлеем: обработчик Lit @click
-    при этом срабатывает по-настоящему.
-    """
+    """Закрыть видимый баннер тем же действием, что и пользователь."""
     cookie_panel = page.locator("cookie-consent-banner .panel")
     try:
         await cookie_panel.wait_for(state="visible", timeout=10000)
     except PlaywrightTimeoutError:
         return
-    await page.locator("cookie-consent-banner .cosmic-btn--primary").dispatch_event("click")
+    await page.locator("cookie-consent-banner .cosmic-btn--primary").click()
     await expect(cookie_panel).not_to_be_visible(timeout=30000)
 
 
@@ -1174,9 +1169,9 @@ async def test_frontend_sign_in(
     page = ui_page_anonymous
     await _prepare_clean_page(page)
     _ = await page.goto(f"{frontend_ui.origin}/login", wait_until="domcontentloaded")
-    await _dismiss_cookie_banner(page)
     auth_modal = page.locator("auth-modal")
     await expect(auth_modal).to_be_visible(timeout=30000)
+    await expect(page.locator("cookie-consent-banner .panel")).to_be_hidden()
     await expect(
         auth_modal.locator(".provider-button:not(.provider-button--skeleton)").first
     ).to_be_visible(timeout=30000)

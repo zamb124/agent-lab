@@ -1,0 +1,208 @@
+flow_id: invoice_reconciliation
+name: Сверка счетов и оплат
+description: Сопоставляет две таблицы по номеру счёта и валюте. Отмечает частичные оплаты, переплаты, повторы и платежи без счёта. Не меняет проводки.
+tags: [finance, reports]
+permission: []
+entry: reconcile
+nodes:
+  reconcile:
+    node_type: code
+    name: Сопоставить счета и платежи
+    language: python
+    entrypoint: run
+    code: |
+      import base64
+      import csv
+      import io
+      import re
+      from collections import Counter
+      from decimal import Decimal
+      from openpyxl import Workbook
+      from openpyxl.styles import Font, PatternFill
+
+      GUIDE = (
+          "Приложите два CSV в UTF-8 или вставьте две таблицы через пустую строку. "
+          "Столбцы можно переставить. В суммах укажите до двух знаков после запятой. "
+          "Поддерживаются RUB, USD и EUR. Пример для копирования\n\n"
+          "~~~\nсчёт;валюта;сумма\nA-01;RUB;800,50\n\nплатёж;счёт;валюта;сумма\nP-1;A-01;RUB;600,00\n~~~"
+      )
+
+
+      def parse(text, label):
+          lines = text.strip().lstrip("\ufeff").splitlines()
+          if not lines:
+              raise ValueError(f"{label} пуста.")
+          sep = "\t" if "\t" in lines[0] else ";" if ";" in lines[0] else ","
+          reader = csv.reader(lines, delimiter=sep, strict=True)
+          keys = [key.strip().lower().replace("ё", "е") for key in next(reader)]
+          required = {"счет", "валюта", "сумма"}
+          bank = "платеж" in keys
+          if bank:
+              required.add("платеж")
+          if set(keys) != required or len(keys) != len(required):
+              raise ValueError(f"{label}. Проверьте заголовки столбцов.\n\n" + GUIDE)
+          rows = []
+          for line in reader:
+              if not line:
+                  continue
+              where = f"{label}, строка {reader.line_num}."
+              if len(line) != len(keys):
+                  raise ValueError(where + " Число столбцов отличается от заголовка.")
+              row = dict(zip(keys, (value.strip() for value in line)))
+              for key in ("платеж", "счет") if bank else ("счет",):
+                  if key == "счет" and bank and not row[key]:
+                      continue
+                  if not re.fullmatch(r"[\w][\w ./-]{0,79}", row[key]):
+                      raise ValueError(f"{where} Проверьте идентификатор в столбце «{key}».")
+              currency = row["валюта"].upper()
+              if currency not in {"RUB", "USD", "EUR"}:
+                  raise ValueError(where + " Укажите RUB, USD или EUR.")
+              raw = row["сумма"].replace(",", ".")
+              if not re.fullmatch(r"[0-9]{1,10}(\.[0-9]{1,2})?", raw) or Decimal(raw) <= 0:
+                  raise ValueError(where + " Нужна положительная сумма с точностью до копейки.")
+              rows.append((reader.line_num, row.get("платеж"), row["счет"], currency, int(Decimal(raw) * 100)))
+              if len(rows) > 1000:
+                  raise ValueError(f"{label}. Разделите реестр на части до 1 000 записей.")
+          if not rows:
+              raise ValueError(f"{label}. Под заголовком нет данных.")
+          return bank, rows
+
+
+      def reconcile(bills, bank):
+          accounts = {}
+          for line, _, number, currency, amount in bills:
+              accounts.setdefault(number, []).append((line, currency, amount))
+          transfers = Counter(row[1] for row in bank)
+          paid = Counter()
+          review = set()
+          payments = []
+          for line, transfer, number, currency, amount in bank:
+              matches = accounts.get(number, [])
+              unique = len(matches) == 1
+              if transfers[transfer] > 1:
+                  status = "Повтор номера платежа"
+              elif not matches:
+                  status = "Счёт не найден"
+              elif not unique:
+                  status = "Несколько счетов"
+              elif matches[0][1] != currency:
+                  status = "Разные валюты"
+              else:
+                  status = "Сопоставлено"
+                  paid[number] += amount
+              if status != "Сопоставлено":
+                  review.add(number)
+              bill_rows = ", ".join(str(match[0]) for match in matches)
+              payments.append([transfer, status, number, amount / 100, currency,
+                               matches[0][1] if unique else None, matches[0][2] / 100 if unique else None,
+                               line, bill_rows])
+          invoices = []
+          for line, _, number, currency, amount in bills:
+              received = paid[number]
+              balance = amount - received
+              if len(accounts[number]) > 1:
+                  status = "Повтор номера счёта"
+              elif number in review:
+                  status = "Проверить платежи"
+              elif balance < 0:
+                  status = "Переплата"
+              elif balance == 0:
+                  status = "Оплачено"
+              elif received:
+                  status = "Частично"
+              else:
+                  status = "Без оплаты"
+              invoices.append([number, status, currency, amount / 100, received / 100,
+                               balance / 100 if len(accounts[number]) == 1 else None, line])
+          return invoices, payments
+
+
+      def table(sheet, header, rows, amounts):
+          sheet.append(header)
+          for row in rows:
+              sheet.append(row)
+          sheet.freeze_panes = "C2"
+          sheet.auto_filter.ref = sheet.dimensions
+          for column in sheet.columns:
+              minimum = 15 if column[0].column in amounts else 10
+              sheet.column_dimensions[column[0].column_letter].width = min(48, max(minimum, max(len(str(c.value)) for c in column) + 4))
+              column[0].font = Font(color="FFFFFF", bold=True)
+              column[0].fill = PatternFill("solid", fgColor="242B52")
+              for cell in column[1:]:
+                  if cell.column in amounts:
+                      cell.number_format = '#,##0.00'
+                  if cell.column == 2:
+                      ok = cell.value in ("Сопоставлено", "Оплачено")
+                      cell.fill = PatternFill("solid", fgColor="D5F5E7" if ok else "FFF0CE")
+
+
+      async def run(args, state):
+          refs = state.get("files") or []
+          content, attached, metadata = (state.get("content") or "").partition("\n[FILE]\n")
+          if attached:
+              urls = set(re.findall(r"^url: (.+)$", metadata, re.MULTILINE))
+              inputs = [item for item in refs if item.get("url") in urls]
+              if len(urls) != 2 or len(inputs) != 2:
+                  return {"response": "Приложите ровно два файла, счета и выписку."}
+              sources = []
+              for item in inputs:
+                  if item["file_size"] > 262144 or not item["original_name"].lower().endswith(".csv"):
+                      return {"response": "Нужны два файла CSV до 256 КБ каждый."}
+                  stored = await files.get_bytes(file_id=item["file_id"])
+                  try:
+                      sources.append(base64.b64decode(stored["content_base64"]).decode("utf-8-sig"))
+                  except UnicodeDecodeError:
+                      return {"response": "Сохраните обе таблицы в UTF-8."}
+          else:
+              sources = re.split(r"\n[ \t\r]*\n+", content.strip())
+              if len(sources) != 2:
+                  return {"response": GUIDE}
+          try:
+              parsed = dict(parse(text, f"Таблица {i}") for i, text in enumerate(sources, 1))
+          except csv.Error:
+              return {"response": "Проверьте кавычки и разделители.\n\n" + GUIDE}
+          except ValueError as exc:
+              return {"response": str(exc)}
+          if len(parsed) != 2:
+              return {"response": "В одной из таблиц нужен дополнительный столбец «платёж»."}
+          invoices, payments = reconcile(parsed[False], parsed[True])
+          book = Workbook()
+          book.active.title = "Счета"
+          table(book.active, ["Счёт", "Статус", "Валюта", "Сумма", "Зачтено", "Остаток", "Строка"], invoices, (4, 5, 6))
+          table(book.create_sheet("Платежи"), ["Платёж", "Статус", "Счёт", "Оплата", "Валюта оплаты",
+                "Валюта счёта", "Сумма счёта", "Строка выписки", "Строки счетов"], payments, (4, 7))
+          buffer = io.BytesIO()
+          book.save(buffer)
+          result = await files.create(content=base64.b64encode(buffer.getvalue()).decode("ascii"),
+                                      original_name="Сверка.xlsx", content_mode="base64")
+          counts = Counter(row[1] for row in invoices)
+          disputed = [row for row in payments if row[1] != "Сопоставлено"]
+          lines = [f"**Счетов проверено · {len(invoices)}**", ""]
+          lines.extend(f"- {status} · {count}" for status, count in counts.items())
+          lines.extend(["", f"Платежей без зачёта · {len(disputed)} из {len(payments)}."])
+          for row in disputed[:5]:
+              detail = f" · {row[4]} вместо {row[5]}" if row[1] == "Разные валюты" else ""
+              lines.append(f"- Строка {row[7]} · {row[0]} · {row[1]}{detail}")
+          lines.extend(["", "В Excel откройте лист «Платежи» и отфильтруйте по номеру счёта. Проводки не изменены."])
+          await ui.render(slot_id="conversation", blocks=[
+              {"type": "file_card", "block_id": "reconciliation", "file_id": result["file_id"]},
+          ])
+          return {"files": refs + [result], "response": "\n".join(lines)}
+edges:
+  - from_node: reconcile
+    to_node: null
+branches: {}
+interface:
+  start_page_id: ledger
+  pages:
+    - page_id: ledger
+      title: Сверка
+      show_title: false
+      blocks:
+        - type: conversation
+          block_id: conversation
+          settings:
+            greeting: "Проверю счета и выписку без изменения проводок. Пришлите два CSV или вставьте две таблицы через пустую строку. Отдельно покажу дубли, разные валюты и платежи без счёта."
+            placeholder: "Счета и выписка"
+            suggested_prompts:
+              - Покажи пример таблиц

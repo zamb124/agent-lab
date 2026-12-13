@@ -20,7 +20,10 @@ from pydantic import ValidationError
 from apps.flows.src.durable_execution import DurableWorkflowRuntime
 from apps.flows.src.events import FLOWS_HITL_TURN_APPENDED
 from apps.flows.src.services.employee_inbox_service import EmployeeInboxService
-from apps.flows.src.services.hitl_work_item_service import HitlWorkItemService
+from apps.flows.src.services.hitl_work_item_service import (
+    WORK_ITEM_COMPLETED_BINDING_PATH,
+    HitlWorkItemService,
+)
 from apps.flows.src.triggers.executor import TriggerExecutor
 from apps.flows.src.triggers.handlers.platform_event import (
     dispatch_platform_event_triggers,
@@ -38,7 +41,12 @@ from core.worktracker.events import (
     WorkItemAssignedEventPayload,
     WorkItemEventPayload,
 )
-from core.worktracker.models import UsersAssignment, WorkItemHookEvent, WorkItemResolution
+from core.worktracker.models import (
+    UsersAssignment,
+    WorkItemHookEvent,
+    WorkItemKind,
+    WorkItemResolution,
+)
 
 logger = get_logger(__name__)
 
@@ -252,12 +260,11 @@ class PlatformEventConsumerService:
                 f"work item completed payload is invalid: {event.event_id}"
             ) from exc
         item = payload.work_item
-        completed_hooks = item.hooks_for(WorkItemHookEvent.COMPLETED)
-        if not completed_hooks:
+        if item.kind != WorkItemKind.OPERATOR_HANDOFF:
             return
         resolution = item.resolution if item.resolution is not None else WorkItemResolution()
-        for hook in completed_hooks:
-            if not hook.binding:
+        for hook in item.hooks_for(WorkItemHookEvent.COMPLETED):
+            if hook.service != FLOWS_PLATFORM_EVENTS_GROUP or hook.path != WORK_ITEM_COMPLETED_BINDING_PATH:
                 continue
             await self._hitl_work_item_service.resume_from_completion(
                 work_item_id=item.work_item_id,

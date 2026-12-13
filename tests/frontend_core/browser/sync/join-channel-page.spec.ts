@@ -11,9 +11,8 @@ import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
 import syncEn from '../../../../core/i18n/translations/en/sync.json' with { type: 'json' };
 import '../../../../apps/sync/ui/pages/sync-join-channel-page.js';
-import { type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/join-channel-page.png';
 const TOKEN = 'invitetoken123';
 
@@ -49,22 +48,6 @@ const inviteJoinOp = createAsyncOp({
         return { channel_id: 'ch-invite' };
     },
 });
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedSync() {
     const bus = getPlatformBus();
@@ -103,7 +86,7 @@ describe('join channel page', function () {
         });
         seedSync();
         getPlatformBus().dispatch(CoreEvents.AUTH_ASSUMED_ANONYMOUS, {}, { source: 'system' });
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 1400, height: 800 });
         document.body.style.margin = '0';
     });

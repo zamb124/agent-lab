@@ -20,13 +20,17 @@ Click claim on the task card. The chat shows the input field and send button —
 
 ## Step 3. Send a reply to the customer
 
-Type your message and send. It appears in the task chat as an operator reply — no separate window and no copying from another service.
+**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+
+**Summary.** This stage is complete; continue to the next action in the guide.
 
 ![Send a reply to the customer](hitl-embedded-operator-chat--03-operator-reply-sent.png)
 
 ## Step 4. Verify the reply in the customer chat
 
 **Result demonstration.** Return to the customer agent chat: your operator reply is already visible. The customer receives the message immediately, without waiting for the task to close.
+
+**Result demonstration.** The completed result is visible on screen.
 
 **Summary.** You can now use the embedded chat on an HITL task: read full history, reply with the same composer as in Flows, and see the result in the customer chat in real time.
 

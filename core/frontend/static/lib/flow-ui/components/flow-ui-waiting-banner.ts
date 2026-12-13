@@ -1,6 +1,6 @@
 /** Ожидание исполнителя в диалоге. Отсчёт перерисовывает только своё значение. */
 import { LitElement, html, nothing } from 'lit';
-import type { ClientToolsInterruptWire } from '../runtime/flow-ui-client.js';
+import type { ClientToolsInterruptWire } from '../runtime/client-tools-interrupt.js';
 import type { OperatorHandoff } from '../runtime/operator-handoff-from-task.js';
 import { flowUIText } from '../utils/text.js';
 

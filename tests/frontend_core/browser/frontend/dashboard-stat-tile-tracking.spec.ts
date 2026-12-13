@@ -16,28 +16,11 @@ import {
 import { servicesStatusLoadOp } from '../../../../apps/frontend/ui/events/resources/services-status.resource.js';
 import '@platform/lib/components/layout/platform-island.js';
 import '../../../../apps/frontend/ui/components/dashboard/dashboard-stat-strip.js';
-import { type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/dashboard-stat-tile-tracking.png';
 const realRequest = platformWs.request;
 const realFetch = window.fetch;
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedFrontend() {
     const bus = getPlatformBus();
@@ -92,7 +75,7 @@ describe('dashboard stat tile tracking', function () {
             factories: [billingSubscriptionLoadOp, billingUsageLoadOp, servicesStatusLoadOp],
         });
         seedFrontend();
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 1280, height: 480 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

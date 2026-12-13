@@ -1,10 +1,10 @@
 # Company settings: name, budget and connections
 
-**Purpose:** complete “Company settings: name, budget and connections” confidently in the interface.
+**Purpose:** configure the company — name, AI budget, connected providers and integrations in one place.
 
-**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.
+**Problems solved:** all settings are organized in tabs — no need to hunt across services; AI provider state is visible at once: what is connected and ready.
 
-**Result:** “Company settings: name, budget and connections” is complete and confirmed on the final screen.
+**Result:** settings reviewed and understood, the company is ready to work.
 
 ## Step 1. Open Settings
 

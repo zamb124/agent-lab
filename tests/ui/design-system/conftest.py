@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import os
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import pytest
 import pytest_asyncio
-from playwright.async_api import Locator, Page
+from playwright.async_api import Locator, Page, ViewportSize
 
 from tests.ui.design_system_doc import ComponentDocRecorder
+from tests.ui.doc_publication import stage_guide
 
 
-def _variant_viewport(component: str, variant: str) -> dict[str, int] | None:
+def _variant_viewport(component: str, variant: str) -> ViewportSize | None:
     """Viewport варианта из manifest.yaml: mobile-only компоненты (top-bar,
     bottom-nav) видны только в узком viewport — это их документированное состояние.
     """
@@ -102,11 +104,11 @@ class UiKitPage:
         return self.page.locator(self._component)
 
 
-@pytest_asyncio.fixture
-async def component_doc(request: pytest.FixtureRequest) -> ComponentDocRecorder:
+@pytest.fixture
+def component_doc(request: pytest.FixtureRequest, tmp_path: Path) -> ComponentDocRecorder:
     rec = ComponentDocRecorder.from_pytest_node(request.node)
-    yield rec
-    rec.finalize()
+    stage_guide(request.node, tmp_path, rec)
+    return rec
 
 
 @pytest_asyncio.fixture

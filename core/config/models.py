@@ -2377,15 +2377,15 @@ class SandboxExecConfig(BaseModel):
     )
     lsp_cache: str = Field(
         default="",
-        description="Корень кэша language server. Пусто — <repo>/.cache.",
+        description="Корень кэша language server. Пусто — <repo>/.sandbox-cache.",
     )
     python_sandbox_site: str = Field(
         default="",
-        description="Target site-packages Python sandbox. Пусто — <repo>/.cache/sandbox-python-site.",
+        description="Target site-packages Python sandbox. Пусто — <repo>/.sandbox-cache/sandbox-python-site.",
     )
     node_sandbox_modules: str = Field(
         default="",
-        description="Prefix npm-пакетов Node sandbox. Пусто — <repo>/.cache/sandbox-node-modules.",
+        description="Prefix npm-пакетов Node sandbox. Пусто — <repo>/.sandbox-cache/sandbox-node-modules.",
     )
     runtime_dir: str = Field(
         default="",

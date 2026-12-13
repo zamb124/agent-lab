@@ -18,27 +18,11 @@ import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '../../../../apps/wiki/ui/pages/wiki-search-page.js';
 import '../../../../apps/rag/ui/pages/namespace-page.js';
-import { type TestEl } from '../helpers/dom.js';
+import { metrics, titleOf } from '../helpers/page-header.js';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/page-title-pages.png';
 const realRequest = platformWs.request;
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedBundles() {
     const bus = getPlatformBus();
@@ -53,21 +37,6 @@ function seedBundles() {
         { locale: 'en', default_namespace: 'wiki' },
         { source: 'system' },
     );
-}
-
-function titleOf(selector: string): HTMLElement {
-    const host = document.querySelector(selector);
-    if (!(host instanceof HTMLElement) || host.shadowRoot === null) {
-        throw new Error(`${selector} required`);
-    }
-    const title = host.shadowRoot.querySelector('.title');
-    if (!(title instanceof HTMLElement)) throw new Error(`${selector} title required`);
-    return title;
-}
-
-function metrics(node: HTMLElement) {
-    const style = getComputedStyle(node);
-    return { size: style.fontSize, weight: style.fontWeight, tracking: style.letterSpacing };
 }
 
 describe('workspace page titles', function () {
@@ -89,7 +58,7 @@ describe('workspace page titles', function () {
             factories: [wikiSearchOp, namespacesResource, documentsResource, documentUploadOp, documentRemoveOp],
         });
         seedBundles();
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 2600, height: 900 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

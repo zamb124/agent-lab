@@ -21,15 +21,9 @@ from apps.flows.src.models.hitl_schemas import HitlHandoffCommand
 from apps.flows.src.runtime.a2a_messages import build_user_message
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import HandoffMode
-from apps.flows.tools.worktracker.work_item_tools import (
-    work_item_complete,
-    work_item_create,
-    work_item_list,
-)
 from core.files.file_ref import FileRef
 from core.identity.flow_employee import flow_employee_user_id
 from core.variables.models import normalize_variables_map
-from core.worktracker.access_service import WorkQueueAccessService
 from core.worktracker.models import (
     TERMINAL_WORK_ITEM_STATES,
     BoardColumn,
@@ -48,7 +42,6 @@ from core.worktracker.models import (
     WorkItemResolution,
     WorkItemState,
 )
-from core.worktracker.service import WorkItemService
 from tests.fixtures.flow_employee_test_helpers import (
     cleanup_flow_employee_for_tests,
     provision_flow_employee_for_tests,
@@ -72,7 +65,7 @@ async def test_create_work_item_persists_defaults(app, di, unique_id):
     assert item.blocking is False
     assert isinstance(item.assignment, UnassignedAssignment)
 
-    fetched = await svc.get("system", item.work_item_id)
+    fetched = await WorkItem.require_in_company("system", item.work_item_id)
     assert fetched.work_item_id == item.work_item_id
     assert fetched.title == f"task-{unique_id}"
 
@@ -260,8 +253,8 @@ async def test_list_filters_by_state_and_kind(app, di, unique_id):
     )
     await svc.complete(company_id="system", work_item_id=b.work_item_id)
 
-    open_items = await svc.list("system", namespace=ns, state=WorkItemState.OPEN)
-    done_items = await svc.list("system", namespace=ns, state=WorkItemState.DONE)
+    open_items = await WorkItem.list_created_desc("system", namespace=ns, state=WorkItemState.OPEN)
+    done_items = await WorkItem.list_created_desc("system", namespace=ns, state=WorkItemState.DONE)
     open_ids = {i.work_item_id for i in open_items}
     done_ids = {i.work_item_id for i in done_items}
     assert a.work_item_id in open_ids
@@ -362,7 +355,9 @@ async def test_hitl_single_reply_complete_requires_resolution(app, di, unique_id
     completed = await di.work_item_service.complete(
         company_id="system",
         work_item_id=work_item_id,
-        resolution=WorkItemResolution(text="ответ оператора"),
+        resolution=WorkItemResolution(
+            text="ответ оператора", resolved_by=UserActor(user_id="test_user"),
+        ),
     )
     assert completed.work_item.state is WorkItemState.DONE
 
@@ -594,6 +589,7 @@ async def test_hitl_operator_chat_rejects_unauthorized_and_non_takeover_send(
 async def test_agent_tool_creates_self_assigned_job(app, di, unique_id):
     flow_id = f"agent_{unique_id}"
     await provision_flow_employee_for_tests(
+        di=di,
         flow_id=flow_id,
         curator_user_id=f"cur_{unique_id}",
     )
@@ -604,7 +600,7 @@ async def test_agent_tool_creates_self_assigned_job(app, di, unique_id):
             user_id="test_user",
             session_id=f"{flow_id}:c-{unique_id}",
         )
-        created = await work_item_create.run(
+        created = await (await di.tool_registry.materialize({"tool_id": "work_item_create"})).run(
             {
                 "title": f"job-{unique_id}",
                 "description": "self job",
@@ -621,15 +617,15 @@ async def test_agent_tool_creates_self_assigned_job(app, di, unique_id):
         assert isinstance(item.assignment, UsersAssignment)
         assert item.assignment.user_ids == [flow_employee_user_id(flow_id)]
 
-        listed = await work_item_list.run({"state_filter": "open"}, state)
+        listed = await (await di.tool_registry.materialize({"tool_id": "work_item_list"})).run({"state_filter": "open"}, state)
         assert any(row["work_item_id"] == work_item_id for row in listed["items"])
 
-        done = await work_item_complete.run(
+        done = await (await di.tool_registry.materialize({"tool_id": "work_item_complete"})).run(
             {"work_item_id": work_item_id, "resolution_text": "finished"}, state
         )
         assert done["state"] == WorkItemState.DONE.value
     finally:
-        await cleanup_flow_employee_for_tests(flow_id=flow_id)
+        await cleanup_flow_employee_for_tests(di=di, flow_id=flow_id)
 
 
 async def test_agent_tool_queue_assignment_requires_existing_queue(app, di, unique_id):
@@ -641,7 +637,7 @@ async def test_agent_tool_queue_assignment_requires_existing_queue(app, di, uniq
         session_id=f"{flow_id}:c2-{unique_id}",
     )
     with pytest.raises(ValueError):
-        await work_item_create.run(
+        await (await di.tool_registry.materialize({"tool_id": "work_item_create"})).run(
             {
                 "title": f"q-job-{unique_id}",
                 "assignee_type": "queue",
@@ -708,7 +704,7 @@ async def test_crm_task_work_item_visible_in_namespace_list(app, di, unique_id):
         assignment=UsersAssignment(user_ids=["test_user"]),
         links=[CrmEntityLink(entity_id=crm_entity.entity_id)],
     )
-    items = await svc.list("system", namespace=crm_entity.namespace, kind=WorkItemKind.CRM_ACTIVITY)
+    items = await WorkItem.list_created_desc("system", namespace=crm_entity.namespace, kind=WorkItemKind.CRM_ACTIVITY)
     assert any(i.work_item_id == work_item.work_item_id for i in items)
 
 
@@ -719,6 +715,7 @@ async def test_reassign_between_user_agent_queue(app, di, unique_id):
     """Любая задача переназначается на человека/агента/очередь в любой момент."""
     agent_flow_id = f"flow_{unique_id}"
     await provision_flow_employee_for_tests(
+        di=di,
         flow_id=agent_flow_id,
         curator_user_id=f"cur_{unique_id}",
     )
@@ -751,7 +748,7 @@ async def test_reassign_between_user_agent_queue(app, di, unique_id):
         )
         assert isinstance(to_queue.assignment, QueueAssignment)
     finally:
-        await cleanup_flow_employee_for_tests(flow_id=agent_flow_id)
+        await cleanup_flow_employee_for_tests(di=di, flow_id=agent_flow_id)
 
 
 async def test_reassign_terminal_raises(app, di, unique_id):
@@ -789,18 +786,15 @@ async def test_cancel_and_reject_terminal_states(app, di, unique_id):
 
 
 async def test_hooks_metadata_persisted_without_http_dispatch(app, di, unique_id):
-    """hooks хранят binding для bus-потребителей; HTTP dispatcher удалён."""
+    """Хуки хранят данные подписчиков шины событий."""
     agent_flow_id = f"flow_{unique_id}"
     await provision_flow_employee_for_tests(
+        di=di,
         flow_id=agent_flow_id,
         curator_user_id=f"cur_{unique_id}",
     )
     try:
-        svc = WorkItemService(
-            repository=di.worktracker_repository,
-            queue_access=WorkQueueAccessService(di.authz_service),
-            authz=di.authz_service,
-        )
+        svc = di.work_item_service
         hooks = [
             WorkItemHook(
                 event=WorkItemHookEvent.COMPLETED,
@@ -817,17 +811,17 @@ async def test_hooks_metadata_persisted_without_http_dispatch(app, di, unique_id
             assignment=UsersAssignment(user_ids=[flow_employee_user_id(agent_flow_id)]),
             hooks=hooks,
         )
-        loaded = await svc.get("system", item.work_item_id)
+        loaded = await WorkItem.require_in_company("system", item.work_item_id)
         completed = loaded.hooks_for(WorkItemHookEvent.COMPLETED)
         assert len(completed) == 1
         assert completed[0].binding["probe"] == unique_id
         assert completed[0].path == "platform:events"
 
         _ = await svc.complete(company_id="system", work_item_id=item.work_item_id)
-        done = await svc.get("system", item.work_item_id)
+        done = await WorkItem.require_in_company("system", item.work_item_id)
         assert done.state in TERMINAL_WORK_ITEM_STATES
     finally:
-        await cleanup_flow_employee_for_tests(flow_id=agent_flow_id)
+        await cleanup_flow_employee_for_tests(di=di, flow_id=agent_flow_id)
 
 
 async def test_work_item_attachments_variables_comment_files_roundtrip(app, di, unique_id):
@@ -867,7 +861,7 @@ async def test_work_item_attachments_variables_comment_files_roundtrip(app, di, 
     assert completion.work_item.resolution is not None
     assert completion.work_item.resolution.files[0].file_id == file_ref.file_id
 
-    fetched = await svc.get("system", item.work_item_id)
+    fetched = await WorkItem.require_in_company("system", item.work_item_id)
     assert fetched.attachments[0].file_id == file_ref.file_id
     assert fetched.variables["tier"].value == "gold"
 
@@ -879,6 +873,7 @@ async def test_reassign_publishes_assigned_bus_event(
 
     agent_flow_id = f"flow_{unique_id}"
     await provision_flow_employee_for_tests(
+        di=di,
         flow_id=agent_flow_id,
         curator_user_id=f"cur_{unique_id}",
     )
@@ -904,4 +899,4 @@ async def test_reassign_publishes_assigned_bus_event(
         ]
         assert matched, "ожидалось worktracker/work_item/assigned после reassign"
     finally:
-        await cleanup_flow_employee_for_tests(flow_id=agent_flow_id)
+        await cleanup_flow_employee_for_tests(di=di, flow_id=agent_flow_id)

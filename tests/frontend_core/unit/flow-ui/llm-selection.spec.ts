@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { installFakeStorage } from '../../helpers/fake-storage.js';
 
 import {
+    chatProfileKey,
     persistLlmSelection,
     resolveLlmCatalogSelection,
     storedLlmSelection,
@@ -27,6 +28,16 @@ describe('llm-selection per-agent', () => {
 
     afterEach(() => {
         storage.uninstall();
+    });
+
+    it('изолирует выбор одного агента по серверу, пользователю и компании', () => {
+        persistLlmSelection(chatProfileKey('a/', 'co', 'me', 'lara'), GPT);
+        expect(resolveLlmCatalogSelection(chatProfileKey('a', 'co', 'me', 'lara'), OPTIONS)).to.deep.equal(GPT);
+        for (const key of [
+            chatProfileKey('b', 'co', 'me', 'lara'), chatProfileKey('a', 'other', 'me', 'lara'),
+            chatProfileKey('a', 'co', 'other', 'lara'), chatProfileKey('a', 'co', '', 'lara'),
+        ]) expect(resolveLlmCatalogSelection(key, OPTIONS)).to.equal(null);
+        expect(chatProfileKey('a', 'co', '', 'lara')).to.equal('');
     });
 
     it('выбор независим между агентами: смена одного не трогает другого', () => {

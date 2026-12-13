@@ -403,20 +403,18 @@ def builtin_metric_check(
         "reference": reference,
         "threshold": threshold,
         "judge_node_id": judge_node_id,
-        "judge_node": None,
     }
 
 
 def judge_check(
     rubric_version_id: str,
     *,
-    judge_node_id: str | None = "eval_judge",
+    judge_node_id: str = "eval_judge",
 ) -> dict[str, object]:
     return {
         "type": "llm_judge",
         "rubric_version_id": rubric_version_id,
         "judge_node_id": judge_node_id,
-        "judge_node": None,
     }
 
 
@@ -440,14 +438,12 @@ def inline_code_turn(
 def node_input_turn(
     checks: Sequence[Mapping[str, object]],
     *,
-    node_id: str | None = None,
-    node: Mapping[str, object] | None = None,
+    node_id: str,
 ) -> dict[str, object]:
     return {
         "input": {
             "type": "node",
             "node_id": node_id,
-            "node": dict(node) if node is not None else None,
         },
         "checks": list(checks),
     }
@@ -511,12 +507,10 @@ def assert_case_stores_ids_only(case: EvaluationCase) -> None:
     for turn in case.turns:
         input_payload = turn.input
         if input_payload.type == "node":
-            assert input_payload.node_id is not None
-            assert input_payload.node is None
+            assert set(input_payload.model_dump()) == {"type", "node_id"}
         for check in turn.checks:
             if check.type == "llm_judge":
-                assert check.judge_node is None
-                assert check.judge_node_id is not None
+                assert set(check.model_dump()) == {"type", "rubric_version_id", "judge_node_id"}
 
 
 def assert_case_run_state(

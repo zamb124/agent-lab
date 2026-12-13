@@ -38,6 +38,8 @@ Results are sorted by relevance — the best matching document first. Each shows
 
 ## Step 6. Document opened from search result
 
-The document opened straight from the search results — no need to go to the catalog and look for it manually. The path from query to file takes two clicks.
+**Result demonstration.** The document opened straight from the search results — no need to go to the catalog and look for it manually. The path from query to file takes two clicks.
+
+**Summary.** Compare the open document with the excerpt in the search results.
 
 ![Document opened from search result](catalog-rag-and-semantic-search--06-document-opened-from-search-result.png)

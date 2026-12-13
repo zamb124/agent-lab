@@ -94,33 +94,6 @@ def _reflection_exit_ids(node_cfg: JsonObject) -> frozenset[str]:
     return frozenset(exit_ids)
 
 
-def _infer_reflection_exit_port(
-    condition: JsonValue | None,
-    *,
-    allowed_exit_ids: frozenset[str],
-) -> str | None:
-    """Сопоставляет simple condition с exit_id (validation.exit_id или approved)."""
-    if not isinstance(condition, dict):
-        return None
-    if condition.get("type") != "simple":
-        return None
-    if condition.get("operator") != "==":
-        return None
-    variable = condition.get("variable")
-    value = condition.get("value")
-    if variable == "validation.exit_id":
-        if isinstance(value, str) and value in allowed_exit_ids:
-            return value
-        return None
-    if variable == "validation.approved":
-        if value is True and "approved" in allowed_exit_ids:
-            return "approved"
-        if value is False and "blocked" in allowed_exit_ids:
-            return "blocked"
-        return None
-    return None
-
-
 class ValidationSeverity(str, Enum):
     ERROR = "error"
     WARNING = "warning"
@@ -295,20 +268,6 @@ class FlowValidator:
                         message="Edge from_port must be a non-empty string when set",
                         details={"edge": edge},
                     )
-                elif from_node and from_node in node_ids:
-                    source_cfg = nodes.get(from_node) or {}
-                    if source_cfg.get("node_type") == "reflection":
-                        allowed = _reflection_exit_ids(source_cfg)
-                        if from_port not in allowed:
-                            result.add_error(
-                                code="edge_from_port_unknown",
-                                message=(
-                                    f"Reflection edge from_port must be one of "
-                                    f"{sorted(allowed)}, got {from_port!r}"
-                                ),
-                                node_id=from_node,
-                                details={"edge": edge, "allowed_ports": sorted(allowed)},
-                            )
 
         self._check_reflection_exit_coverage(nodes, edges, result)
 
@@ -399,15 +358,30 @@ class FlowValidator:
                     continue
                 has_outgoing = True
                 port = edge.get("from_port")
-                if isinstance(port, str) and port in allowed:
-                    covered.add(port)
+                if not isinstance(port, str) or port not in allowed:
+                    result.add_error(
+                        code="edge_from_port_unknown",
+                        message=f"Reflection edge from_port must be one of {sorted(allowed)}, got {port!r}",
+                        node_id=node_id,
+                        details={"edge": edge, "allowed_ports": sorted(allowed)},
+                    )
                     continue
-                inferred = _infer_reflection_exit_port(
-                    edge.get("condition"),
-                    allowed_exit_ids=allowed,
-                )
-                if inferred is not None:
-                    covered.add(inferred)
+                condition = edge.get("condition")
+                if (
+                    not isinstance(condition, dict)
+                    or condition.get("type") != "simple"
+                    or condition.get("variable") != "validation.exit_id"
+                    or condition.get("operator") != "=="
+                    or condition.get("value") != port
+                ):
+                    result.add_error(
+                        code="reflection_exit_condition_mismatch",
+                        message=f"Reflection port {port!r} requires validation.exit_id == {port!r}",
+                        node_id=node_id,
+                        details={"edge": edge},
+                    )
+                    continue
+                covered.add(port)
             if not has_outgoing:
                 continue
             missing = sorted(allowed - covered)

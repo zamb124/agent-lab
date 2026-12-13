@@ -28,11 +28,16 @@ def sandbox_exec_repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def _sandbox_cache_root() -> Path:
+    # Zensical owns <repo>/.cache and removes it on every clean documentation build.
+    return sandbox_exec_repo_root() / ".sandbox-cache"
+
+
 def sandbox_lsp_cache_root() -> Path:
     """Корень кэша language server."""
     return _configured_dir(
         get_settings().sandbox_exec.lsp_cache,
-        sandbox_exec_repo_root() / ".cache",
+        _sandbox_cache_root(),
     )
 
 
@@ -40,7 +45,7 @@ def python_sandbox_site_root() -> Path:
     """Target site-packages Python sandbox."""
     return _configured_dir(
         get_settings().sandbox_exec.python_sandbox_site,
-        sandbox_exec_repo_root() / ".cache" / "sandbox-python-site",
+        _sandbox_cache_root() / "sandbox-python-site",
     )
 
 
@@ -48,7 +53,7 @@ def node_sandbox_modules_root() -> Path:
     """Prefix npm-пакетов Node sandbox."""
     return _configured_dir(
         get_settings().sandbox_exec.node_sandbox_modules,
-        sandbox_exec_repo_root() / ".cache" / "sandbox-node-modules",
+        _sandbox_cache_root() / "sandbox-node-modules",
     )
 
 

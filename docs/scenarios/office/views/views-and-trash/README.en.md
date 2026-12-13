@@ -38,6 +38,8 @@ The document returned from the trash to its original place with all content. Res
 
 ## Step 6. Document permanently deleted
 
-The document is permanently deleted — from the trash and from the system. This action is irreversible, so the system asks for confirmation.
+**Result demonstration.** The document is permanently deleted — from the trash and from the system. This action is irreversible, so the system asks for confirmation.
+
+**Summary.** After permanent deletion, the file cannot be restored from the trash.
 
 ![Document permanently deleted](views-and-trash--06-document-permanently-deleted.png)

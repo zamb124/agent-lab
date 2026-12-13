@@ -15,7 +15,7 @@ from enum import StrEnum
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
-from oxyde import Index
+from oxyde import Index, execute_raw
 
 from core.models.platform_model import PlatformModel
 from core.types import JsonObject
@@ -149,35 +149,30 @@ class PlatformA2APendingCall(PlatformModel):
             return None
         return await cls.pending_by_id(a2a_task_id)
 
+    @staticmethod
+    def registration_id(token_hash: str) -> str:
+        """Temporary key known to both the sender and an early callback."""
+        return f"registration:{token_hash}"
+
     @classmethod
-    async def relink_task_id(cls, a2a_task_id: str, remote_task_id: str) -> Self:
-        """Агент назначил свой Task.id: перелинковать строку на проводной id."""
+    async def relink_task_id(
+        cls, a2a_task_id: str, remote_task_id: str, *, token_hash: str
+    ) -> Self | None:
+        """SendMessage and push may race. Move the original row without copying it."""
         if not remote_task_id.strip():
             raise ValueError("remote_task_id is required")
-        row = await cls.pending_by_id(a2a_task_id)
-        if row is None:
-            raise RuntimeError(f"pending call not found: {a2a_task_id!r}")
-        if row.a2a_task_id == remote_task_id:
-            return row
-        relinked = cls(
-            a2a_task_id=remote_task_id,
-            service=row.service,
-            company_id=row.company_id,
-            user_id=row.user_id,
-            base_url=row.base_url,
-            continuation_task=row.continuation_task,
-            continuation_kwargs=row.continuation_kwargs,
-            callback_token_hash=row.callback_token_hash,
-            join_group=row.join_group,
-            parent_task_id=row.parent_task_id,
-            status=row.status,
-            deadline_at=row.deadline_at,
-            consumed_at=row.consumed_at,
-            created_at=row.created_at,
+        _ = await execute_raw(
+            """
+            UPDATE a2a_pending_calls SET a2a_task_id = $1
+            WHERE a2a_task_id = $2 AND callback_token_hash = $3
+            RETURNING a2a_task_id
+            """,
+            [remote_task_id, a2a_task_id, token_hash],
+            using="shared",
         )
-        relinked = await cls.objects.create(instance=relinked)
-        _ = await cls.objects.filter(a2a_task_id=a2a_task_id).delete()
-        return relinked
+        return await cls.objects.filter(
+            a2a_task_id=remote_task_id, callback_token_hash=token_hash
+        ).first()
 
     @classmethod
     async def latest_by_dedup_key_created_at_desc(cls, service: str, dedup_key: str) -> Self | None:

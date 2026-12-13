@@ -5,41 +5,13 @@ from __future__ import annotations
 import pytest
 from playwright.async_api import expect
 
-from core.clients.llm.mock import MockLLMQueuedResponse, setup_mock_responses_redis
-from core.clients.redis_client import RedisClient
-from core.config import get_settings
 from tests.ui.desktop.assertions import assert_turn_completes
-from tests.ui.desktop.harness import DesktopBridge, open_companion
-from tests.ui.e2e_worker import ui_e2e_test_scope
-
-
-SKILL_LOAD: MockLLMQueuedResponse = {
-    "type": "tool_call",
-    "tool": "load_agent_skill",
-    "args": {"agent_skill_id": "desktop-workspace"},
-}
-
-
-async def _queue(responses: list[MockLLMQueuedResponse]) -> None:
-    redis_client = RedisClient(get_settings().database.redis_url)
-    try:
-        await setup_mock_responses_redis(redis_client, responses, test_scope=ui_e2e_test_scope())
-    finally:
-        await redis_client.close()
-
-
-async def _chat(desktop: DesktopBridge):
-    """Вход + рабочая папка: без workspace волна умирает в ядре до карточки подтверждения."""
-    page = desktop.page
-    shell = await open_companion(page, desktop)
-    await shell.locator("button.cta").click()
-    await expect(shell.locator(".bar")).to_be_visible(timeout=60_000)
-    _ = await desktop.driver.call({"op": "set_workspace", "path": str(desktop.workspace)})
-    chat = shell.locator("platform-flow-ui").first
-    await expect(chat).to_be_visible(timeout=45_000)
-    composer = chat.locator('textarea[data-canon="composer"]').first
-    await expect(composer).to_be_visible(timeout=45_000)
-    return shell, chat, composer
+from tests.ui.desktop.harness import (
+    WORKSPACE_SKILL,
+    DesktopBridge,
+    open_signed_in_chat,
+    queue_responses,
+)
 
 
 @pytest.mark.asyncio
@@ -53,12 +25,12 @@ async def test_desktop_approval_expires_without_answer(desktop: DesktopBridge, u
     остаётся crash-recovery умершего устройства — посреди показа карточки кражи нет (5 << 600).
     """
     final_answer = f"expiry-final-{unique_id}"
-    await _queue([
-        SKILL_LOAD,
+    await queue_responses([
+        WORKSPACE_SKILL,
         {"type": "tool_call", "tool": "local_write", "args": {"path": "expired.txt", "content": "x"}},
         {"type": "text", "content": final_answer},
     ])
-    shell, chat, composer = await _chat(desktop)
+    shell, chat, composer = await open_signed_in_chat(desktop)
 
     await composer.fill("создай файл и молчи")
     await composer.press("Enter")
@@ -86,12 +58,12 @@ async def test_desktop_sensitive_file_asks_even_in_allow_all(desktop: DesktopBri
     окно показывает карточку → отказ пользователя → агент получает rejected и завершает ход.
     """
     final_answer = f"sensitive-final-{unique_id}"
-    await _queue([
-        SKILL_LOAD,
+    await queue_responses([
+        WORKSPACE_SKILL,
         {"type": "tool_call", "tool": "local_read", "args": {"path": ".env"}},
         {"type": "text", "content": final_answer},
     ])
-    _shell, chat, composer = await _chat(desktop)
+    _shell, chat, composer = await open_signed_in_chat(desktop)
     desktop.permission_mode = "allow_all"
 
     await composer.fill("прочитай .env")
@@ -111,12 +83,12 @@ async def test_desktop_sensitive_file_asks_even_in_allow_all(desktop: DesktopBri
 async def test_desktop_approval_deny_closes_turn(desktop: DesktopBridge, unique_id: str) -> None:
     """Пользователь отклоняет write — волна завершается rejected-исходом, ответ доезжает."""
     final_answer = f"deny-final-{unique_id}"
-    await _queue([
-        SKILL_LOAD,
+    await queue_responses([
+        WORKSPACE_SKILL,
         {"type": "tool_call", "tool": "local_write", "args": {"path": "новый.txt", "content": "x"}},
         {"type": "text", "content": final_answer},
     ])
-    shell, chat, composer = await _chat(desktop)
+    shell, chat, composer = await open_signed_in_chat(desktop)
     await composer.fill("создай файл")
     await composer.press("Enter")
 
@@ -139,13 +111,13 @@ async def test_desktop_approve_always_stops_asking(desktop: DesktopBridge, uniqu
     на два write, оба файла на диске, ход закрыт ответом.
     """
     final_answer = f"always-final-{unique_id}"
-    await _queue([
-        SKILL_LOAD,
+    await queue_responses([
+        WORKSPACE_SKILL,
         {"type": "tool_call", "tool": "local_write", "args": {"path": "первый.txt", "content": "1"}},
         {"type": "tool_call", "tool": "local_write", "args": {"path": "второй.txt", "content": "2"}},
         {"type": "text", "content": final_answer},
     ])
-    shell, chat, composer = await _chat(desktop)
+    shell, chat, composer = await open_signed_in_chat(desktop)
     await composer.fill("создай два файла")
     await composer.press("Enter")
 

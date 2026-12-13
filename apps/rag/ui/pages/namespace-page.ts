@@ -16,11 +16,9 @@ import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { buttonStyles, iconButtonStyles } from '@platform/lib/styles/shared/button.styles.js';
-import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
 import { resolveFileIconKey } from '@platform/lib/utils/file-icons.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-empty-state.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 
@@ -76,20 +74,14 @@ export class NamespacePage extends PlatformPage {
         PlatformPage.styles,
         buttonStyles,
         iconButtonStyles,
-        pageTitleStyles,
         css`
             :host { display: flex; flex-direction: column; height: 100%; }
-            .breadcrumbs-wrap { flex-shrink: 0; margin-bottom: var(--space-3); }
-            .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-6); }
-            .header-left { display: flex; align-items: center; gap: var(--space-3); }
-            .subtitle { font-size: var(--text-base); color: var(--text-secondary); margin-top: var(--space-1); }
-            .actions { display: flex; gap: var(--space-2); }
             .documents-list { flex: 1; display: flex; flex-direction: column; gap: var(--space-3); }
             .document-card { ${resultCard} }
             .document-card:hover { background: var(--glass-solid-medium); border-color: var(--glass-border-medium); }
             .document-header { display: flex; justify-content: space-between; align-items: start; margin-bottom: var(--space-2); }
-            .document-name { font-size: var(--text-base); font-weight: var(--font-semibold); color: var(--text-primary); }
-            .document-meta { display: flex; gap: var(--space-4); font-size: var(--text-sm); color: var(--text-tertiary); }
+            .document-name { overflow-wrap: anywhere; font-size: var(--text-base); font-weight: var(--font-semibold); color: var(--text-primary); }
+            .document-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-sm); color: var(--text-tertiary); }
             .document-actions { display: flex; gap: var(--space-2); }
             platform-empty-state { flex: 1; margin-top: var(--space-6); }
             .drop-zone {
@@ -217,28 +209,18 @@ export class NamespacePage extends PlatformPage {
             ? namespace.name
             : this.namespaceId;
         return html`
-            <div class="breadcrumbs-wrap">
-                <platform-breadcrumbs current-label=${crumbLabel}></platform-breadcrumbs>
-            </div>
-            <div class="header">
-                <div class="header-left">
-                    <button class="btn-icon" @click=${() => this._goBack()} title=${this.t('namespace_detail.back')}>
-                        <platform-icon name="chevron-left" size="20"></platform-icon>
-                    </button>
-                    <div>
-                        <h1 class="title">${namespace ? namespace.name : this.namespaceId}</h1>
-                        <p class="subtitle">${this.t('namespace_detail.documents_count', { count: documents.length })}</p>
-                    </div>
-                </div>
-                <div class="actions">
-                    <button class="btn btn-primary" @click=${() => this._triggerFileInput()} ?disabled=${uploading}>
-                        <platform-icon name="plus" size="18"></platform-icon>
-                        <span>${uploading
-                            ? this.t('namespace_detail.uploading_short')
-                            : this.t('namespace_detail.upload_button')}</span>
-                    </button>
-                </div>
-            </div>
+            <page-header breadcrumb-label=${crumbLabel} .title=${namespace ? namespace.name : this.namespaceId}
+                .subtitle=${this.t('namespace_detail.documents_count', { count: documents.length })}>
+                <button slot="leading" class="page-header-leading-btn" @click=${() => this._goBack()} title=${this.t('namespace_detail.back')}>
+                    <platform-icon name="chevron-left" size="20"></platform-icon>
+                </button>
+                <button slot="actions" class="btn btn-primary" @click=${() => this._triggerFileInput()} ?disabled=${uploading}>
+                    <platform-icon name="plus" size="18"></platform-icon>
+                    <span>${uploading
+                        ? this.t('namespace_detail.uploading_short')
+                        : this.t('namespace_detail.upload_button')}</span>
+                </button>
+            </page-header>
 
             ${renderFileInput({
                 accept: ACCEPT_TYPES,

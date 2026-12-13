@@ -92,23 +92,40 @@ export class PlatformEmptyState extends PlatformElement {
                 padding: var(--space-3);
                 border-radius: var(--radius-lg);
                 color: var(--accent);
-                background: var(--glass-tint-medium);
+                background: var(--accent-subtle);
+                box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 12%, transparent);
+            }
+            :host(:not([compact])) .icon {
+                border-radius: var(--radius-xl);
+                margin-bottom: var(--space-1);
             }
             :host([compact]) .icon { padding: var(--space-2); }
             .title {
-                font-size: var(--text-base);
+                max-width: min(100%, 32ch);
+                text-wrap: balance;
+                font-size: var(--text-lg);
                 font-weight: var(--font-semibold);
                 color: var(--text-primary);
-                line-height: var(--leading-tight);
+                line-height: var(--leading-normal);
             }
             :host([compact]) .title { font-size: var(--text-sm); }
             .hint {
                 font-size: var(--text-sm);
                 line-height: var(--leading-relaxed);
                 color: var(--text-secondary);
-                max-width: 42ch;
+                max-width: min(100%, 42ch);
+                text-wrap: pretty;
+            }
+            @media (max-width: 767px) {
+                :host(:not([compact])) {
+                    padding-inline: var(--space-4);
+                    gap: var(--space-2);
+                }
+                :host(:not([compact])) .hint { font-size: var(--text-base); }
+                .actions { margin-top: var(--space-2); }
             }
             .actions {
+                max-width: 100%;
                 display: flex;
                 align-items: center;
                 justify-content: center;

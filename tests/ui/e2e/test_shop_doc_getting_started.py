@@ -109,7 +109,7 @@ async def test_shop_first_store(
         ),
     )
 
-    await shop_e2e_create_shop(page, shop_name)
+    created_slug = await shop_e2e_create_shop(page, shop_name)
     await scenario.step(
         "Введите название и создайте магазин",
         page,
@@ -186,7 +186,7 @@ async def test_shop_first_store(
         ),
     )
 
-    link = await shop_e2e_publish(page, shop_ui, f"tour{unique_id[:8]}")
+    link = await shop_e2e_publish(page, shop_ui, created_slug)
     await scenario.step(
         "Опубликуйте витрину",
         page,

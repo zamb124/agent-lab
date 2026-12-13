@@ -134,6 +134,7 @@ async def test_stock_admin_waves(
     await scenario.step(
         "Откройте «Волны» и выберите склад",
         page,
+        focus=open_rows.first,
         screenshot_name="waves-open-lines",
         label_en="Open «Waves» and pick the warehouse",
         details=(
@@ -161,6 +162,15 @@ async def test_stock_admin_waves(
     )
     create_btn = waves_page.locator("[data-create-wave]")
     await expect(create_btn).to_be_enabled(timeout=10_000)
+    await scenario.step(
+        "Назовите волну",
+        page,
+        focus=create_btn,
+        screenshot_name="create-wave",
+        label_en="Name the wave",
+        details="Укажите название для выбранных строк и нажмите кнопку создания волны.",
+        details_en="Enter a name for the selected lines and create the wave.",
+    )
     await create_btn.click()
 
     wave_row = waves_page.locator("tr", has_text="Утренняя").first
@@ -171,6 +181,7 @@ async def test_stock_admin_waves(
     await scenario.step(
         "Соберите волну из отмеченных строк",
         page,
+        focus=wave_row,
         screenshot_name="wave-created",
         label_en="Build a wave from the ticked lines",
         details=(
@@ -197,6 +208,7 @@ async def test_stock_admin_waves(
     await scenario.step(
         "Выпустите волну в работу",
         page,
+        focus=wave_row.locator(".wave-state"),
         screenshot_name="wave-released",
         label_en="Release the wave to work",
         details=(
@@ -329,6 +341,7 @@ async def test_stock_admin_lots(
     await scenario.step(
         "Откройте «Партии» — сроки и статусы FEFO",
         page,
+        focus=older_lot_row,
         screenshot_name="lots-fefo-table",
         label_en="Open «Lots» — dates and FEFO badges",
         details=(
@@ -348,9 +361,27 @@ async def test_stock_admin_lots(
     modal = page.locator("stock-entity-form-modal")
     await expect(modal).to_be_visible(timeout=10_000)
     fields = modal.locator("platform-field")
+    await scenario.step(
+        "Укажите товар",
+        page,
+        focus=fields.nth(0),
+        screenshot_name="lot-product",
+        label_en="Identify the product",
+        details="Нажмите «Создать». В первом поле укажите товар, к которому относится партия.",
+        details_en="Click Create. Enter the product for this lot in the first field.",
+    )
     await ui_set_platform_field(fields.nth(0), product["product_id"])
     await ui_set_platform_field(fields.nth(1), f"LOT-NEW2-{unique_id[:6]}")
     await ui_set_platform_field(fields.nth(2), _expiry(30))
+    await scenario.step(
+        "Проверьте срок годности",
+        page,
+        focus=fields.nth(2),
+        screenshot_name="lot-expiry",
+        label_en="Verify the expiry date",
+        details="Заполните номер партии и дату с упаковки. Сверьте их перед сохранением.",
+        details_en="Enter the lot number and expiry date from the packaging and check both before saving.",
+    )
     await modal.locator(".header-save-btn").click()
     new2_row = lots_page.locator("tr", has_text=f"LOT-NEW2-{unique_id[:6]}")
     await expect(new2_row).to_be_visible(timeout=20_000)
@@ -361,6 +392,7 @@ async def test_stock_admin_lots(
     await scenario.step(
         "Заведите партию через форму",
         page,
+        focus=new2_row,
         screenshot_name="lot-created",
         label_en="Register a lot through the form",
         details=(
@@ -458,6 +490,7 @@ async def test_stock_admin_operation_types(
     await scenario.step(
         "Откройте типы операций склада",
         page,
+        focus=row,
         screenshot_name="op-types-table",
         label_en="Open the warehouse operation types",
         details=(
@@ -477,6 +510,15 @@ async def test_stock_admin_operation_types(
     modal = page.locator("stock-entity-form-modal")
     await expect(modal).to_be_visible(timeout=10_000)
     fields = modal.locator("platform-field")
+    await scenario.step(
+        "Откройте настройки приёмки",
+        page,
+        focus=fields.nth(1),
+        screenshot_name="prefix",
+        label_en="Open receipt settings",
+        details="Нажмите на строку incoming. Введите префикс IN- для новых документов.",
+        details_en="Select the incoming row and enter IN- as the prefix for new documents.",
+    )
     await ui_set_platform_field(fields.nth(1), "IN-")
     # create_lots (8-е поле по порядку) — boolean toggle off.
     await fields.nth(7).evaluate(
@@ -486,6 +528,15 @@ async def test_stock_admin_operation_types(
                 detail: { value: false }, bubbles: true, composed: true,
             }));
         }"""
+    )
+    await scenario.step(
+        "Сохраните настройки",
+        page,
+        focus=modal.locator(".header-save-btn"),
+        screenshot_name="save-operation",
+        label_en="Save the settings",
+        details="Отключите создание партий, если эта операция использует только существующие партии. Сохраните изменения.",
+        details_en="Turn off lot creation if the operation should use only existing lots. Save the changes.",
     )
     await modal.locator(".header-save-btn").click()
     await expect(modal).to_have_count(0, timeout=15_000)
@@ -499,6 +550,7 @@ async def test_stock_admin_operation_types(
     await scenario.step(
         "Измените политики типа «Receipts»",
         page,
+        focus=None,
         screenshot_name="op-type-saved",
         label_en="Change the «Receipts» type policies",
         details=(
@@ -624,6 +676,15 @@ async def test_stock_admin_decisions(
     await stock_e2e_nav(page, "stock_decisions", page_selector="stock-decisions-page")
     dec_page = page.locator("stock-decisions-page")
     await stock_e2e_pick_warehouse(dec_page, f"Склад {unique_id[:4]}")
+    await scenario.step(
+        "Выберите склад",
+        page,
+        focus=dec_page.locator(".toolbar platform-searchable-combobox").first,
+        screenshot_name="decision-warehouse",
+        label_en="Select the warehouse",
+        details="В разделе «Настройки → Решения» укажите склад, для которого хотите проверить размещение.",
+        details_en="In Settings → Decisions, choose the warehouse whose putaway decisions you want to check.",
+    )
 
     row = dec_page.locator("tr", has_text=f"Ячейка А{unique_id[:3]}").first
     await expect(row).to_be_visible(timeout=20_000)
@@ -633,6 +694,7 @@ async def test_stock_admin_decisions(
     await scenario.step(
         "Откройте журнал рефлекс-решений",
         page,
+        focus=row.locator(".decision-status"),
         screenshot_name="decisions-applied",
         label_en="Open the reflex decision log",
         details=(
@@ -651,6 +713,15 @@ async def test_stock_admin_decisions(
         ),
     )
     # Фильтр по статусу: «применённые» оставляют строку видимой.
+    await scenario.step(
+        "Найдите фильтр статуса",
+        page,
+        focus=dec_page.locator(".toolbar platform-searchable-combobox").last,
+        screenshot_name="decision-status",
+        label_en="Find the status filter",
+        details="Откройте фильтр статуса в панели над таблицей и выберите применённые решения.",
+        details_en="Use the status filter above the table to select applied decisions.",
+    )
     await dec_page.locator(".toolbar platform-searchable-combobox").last.evaluate(
         """(el) => {
             el.value = 'applied';
@@ -663,6 +734,7 @@ async def test_stock_admin_decisions(
     await scenario.step(
         "Отфильтруйте решения по статусу",
         page,
+        focus=row,
         screenshot_name="decisions-filtered",
         label_en="Filter decisions by status",
         details=(

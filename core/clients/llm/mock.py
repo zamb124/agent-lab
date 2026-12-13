@@ -89,6 +89,10 @@ def _example_for_json_schema(schema: JsonObject, text: str) -> JsonValue | None:
             property_schema = property_schemas.get(name)
             if not isinstance(property_schema, dict):
                 return None
+            alternatives = property_schema.get("anyOf")
+            if isinstance(alternatives, list) and {"type": "null"} in alternatives:
+                example[name] = None
+                continue
             nested = _example_for_json_schema(
                 require_json_object(property_schema, f"json_schema.properties.{name}"),
                 text if name == "summary" else "",

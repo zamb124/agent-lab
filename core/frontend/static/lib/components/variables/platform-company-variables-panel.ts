@@ -7,6 +7,7 @@ import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResu
 import { isPlainRecord } from '../../events/payload.js';
 import { PlatformElement } from '../../platform-element/index.js';
 import type { OpController, ResourceController } from '../../base/use-resource.js';
+import { responsiveTableStyles } from '../../styles/shared/records.styles.js';
 import { platformConfirm } from '../platform-confirm-modal.js';
 import '../platform-button.js';
 import '../platform-icon.js';
@@ -185,15 +186,17 @@ export class PlatformCompanyVariablesPanel extends PlatformElement {
     private _variables: ResourceController;
     private _versionsLoad: OpController;
 
-    static override styles: CSSResultGroup = css`
-        :host { display: block; }
+    static override styles: CSSResultGroup = [responsiveTableStyles, css`
+        :host { display: block; container: variables / inline-size; min-width: 0; }
         .layout {
             display: grid;
-            grid-template-columns: 1fr;
+            grid-template-columns: minmax(0, 1fr);
             gap: var(--space-4);
         }
-        :host(:not([compact])) .layout {
-            grid-template-columns: minmax(0, 1fr) minmax(220px, 280px);
+        @container variables (min-width: 68rem) {
+            .layout:has(> .help-panel) {
+                grid-template-columns: minmax(0, 1fr) minmax(220px, 280px);
+            }
         }
         .help-panel {
             padding: var(--space-3);
@@ -214,23 +217,8 @@ export class PlatformCompanyVariablesPanel extends PlatformElement {
             justify-content: flex-end;
             margin-bottom: var(--space-3);
         }
-        table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-        th, td {
-            padding: var(--space-2) var(--space-3);
-            border-bottom: 1px solid var(--glass-border-subtle);
-            text-align: left;
-            font-size: var(--text-sm);
-            vertical-align: middle;
-        }
-        th {
-            color: var(--text-tertiary);
-            font-size: var(--text-xs);
-            text-transform: uppercase;
-        }
-        td.actions { white-space: nowrap; text-align: right; }
+        .records-table { table-layout: auto; font-size: var(--text-sm); }
+        .records-table td.actions { text-align: end; }
         .actions-group {
             display: inline-flex;
             align-items: center;
@@ -250,12 +238,13 @@ export class PlatformCompanyVariablesPanel extends PlatformElement {
             color: var(--text-tertiary);
         }
         .history-drawer {
+            overflow-wrap: anywhere;
             margin-top: var(--space-3);
             padding: var(--space-3);
             border: 1px dashed var(--glass-border-subtle);
             border-radius: var(--radius-md);
         }
-    `;
+    `];
 
     constructor() {
         super();
@@ -328,22 +317,24 @@ export class PlatformCompanyVariablesPanel extends PlatformElement {
                 ${this._historyItems.length === 0
                     ? html`<div class="empty">${this.t('history.empty')}</div>`
                     : html`
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>${this.t('history.col_version')}</th>
-                                    <th>${this.t('history.col_updated')}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                ${this._historyItems.map((item) => html`
+                        <div class="records-table-scroll">
+                            <table class="records-table">
+                                <thead>
                                     <tr>
-                                        <td>${this.t('badge_version', { version: versionLabel(item.version) })}</td>
-                                        <td>${historyTime(item)}</td>
+                                        <th>${this.t('history.col_version')}</th>
+                                        <th>${this.t('history.col_updated')}</th>
                                     </tr>
-                                `)}
-                            </tbody>
-                        </table>
+                                </thead>
+                                <tbody>
+                                    ${this._historyItems.map((item) => html`
+                                        <tr>
+                                            <td data-label=${this.t('history.col_version')}>${this.t('badge_version', { version: versionLabel(item.version) })}</td>
+                                            <td data-label=${this.t('history.col_updated')}>${historyTime(item)}</td>
+                                        </tr>
+                                    `)}
+                                </tbody>
+                            </table>
+                        </div>
                     `}
             </div>
         `;
@@ -371,66 +362,68 @@ export class PlatformCompanyVariablesPanel extends PlatformElement {
                         : items.length === 0
                             ? html`<div class="empty">${this.t('empty')}</div>`
                             : html`
-                                <table>
-                                    <thead>
-                                        <tr>
-                                            <th>${this.t('col_key')}</th>
-                                            <th>${this.t('col_title')}</th>
-                                            <th>${this.t('col_source')}</th>
-                                            <th>${this.t('col_value')}</th>
-                                            <th>${this.t('col_version')}</th>
-                                            <th>${this.t('col_access')}</th>
-                                            <th>${this.t('col_actions')}</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        ${items.map((item) => html`
+                                <div class="records-table-scroll">
+                                    <table class="records-table">
+                                        <thead>
                                             <tr>
-                                                <td><code>${item.variable_key}</code></td>
-                                                <td>${titleText(item.title)}</td>
-                                                <td><span class="badge">${this.t('source_company')}</span></td>
-                                                <td>${_valueSummary(item, (key: string, params?: Record<string, string | number>) => this.t(key, params))}</td>
-                                                <td>${this.t('badge_version', { version: versionLabel(item.version) })}</td>
-                                                <td>${this.t(_accessLabelKey(item))}</td>
-                                                <td class="actions">
-                                                    <div class="actions-group">
-                                                        <platform-button
-                                                            variant="ghost"
-                                                            icon-only
-                                                            density="dense"
-                                                            title=${this.t('action_edit')}
-                                                            aria-label=${this.t('action_edit')}
-                                                            @click=${() => this._edit(item)}
-                                                        >
-                                                            <platform-icon name="edit" size="14"></platform-icon>
-                                                        </platform-button>
-                                                        <platform-button
-                                                            variant="ghost"
-                                                            icon-only
-                                                            density="dense"
-                                                            title=${this.t('action_history')}
-                                                            aria-label=${this.t('action_history')}
-                                                            @click=${() => this._showHistory(item.variable_key)}
-                                                        >
-                                                            <platform-icon name="trace-timeline" size="14"></platform-icon>
-                                                        </platform-button>
-                                                        <platform-button
-                                                            variant="ghost"
-                                                            icon-only
-                                                            density="dense"
-                                                            danger
-                                                            title=${this.t('action_delete')}
-                                                            aria-label=${this.t('action_delete')}
-                                                            @click=${() => this._delete(item)}
-                                                        >
-                                                            <platform-icon name="trash" size="14"></platform-icon>
-                                                        </platform-button>
-                                                    </div>
-                                                </td>
+                                                <th>${this.t('col_key')}</th>
+                                                <th>${this.t('col_title')}</th>
+                                                <th>${this.t('col_source')}</th>
+                                                <th>${this.t('col_value')}</th>
+                                                <th>${this.t('col_version')}</th>
+                                                <th>${this.t('col_access')}</th>
+                                                <th>${this.t('col_actions')}</th>
                                             </tr>
-                                        `)}
-                                    </tbody>
-                                </table>
+                                        </thead>
+                                        <tbody>
+                                            ${items.map((item) => html`
+                                                <tr>
+                                                    <td data-label=${this.t('col_key')}><code>${item.variable_key}</code></td>
+                                                    <td data-label=${this.t('col_title')}>${titleText(item.title)}</td>
+                                                    <td data-label=${this.t('col_source')}><span class="badge">${this.t('source_company')}</span></td>
+                                                    <td data-label=${this.t('col_value')}>${_valueSummary(item, (key: string, params?: Record<string, string | number>) => this.t(key, params))}</td>
+                                                    <td data-label=${this.t('col_version')}>${this.t('badge_version', { version: versionLabel(item.version) })}</td>
+                                                    <td data-label=${this.t('col_access')}>${this.t(_accessLabelKey(item))}</td>
+                                                    <td class="actions record-controls">
+                                                        <div class="actions-group">
+                                                            <platform-button
+                                                                variant="ghost"
+                                                                icon-only
+                                                                density="dense"
+                                                                title=${this.t('action_edit')}
+                                                                aria-label=${this.t('action_edit')}
+                                                                @click=${() => this._edit(item)}
+                                                            >
+                                                                <platform-icon name="edit" size="14"></platform-icon>
+                                                            </platform-button>
+                                                            <platform-button
+                                                                variant="ghost"
+                                                                icon-only
+                                                                density="dense"
+                                                                title=${this.t('action_history')}
+                                                                aria-label=${this.t('action_history')}
+                                                                @click=${() => this._showHistory(item.variable_key)}
+                                                            >
+                                                                <platform-icon name="trace-timeline" size="14"></platform-icon>
+                                                            </platform-button>
+                                                            <platform-button
+                                                                variant="ghost"
+                                                                icon-only
+                                                                density="dense"
+                                                                danger
+                                                                title=${this.t('action_delete')}
+                                                                aria-label=${this.t('action_delete')}
+                                                                @click=${() => this._delete(item)}
+                                                            >
+                                                                <platform-icon name="trash" size="14"></platform-icon>
+                                                            </platform-button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            `)}
+                                        </tbody>
+                                    </table>
+                                </div>
                             `}
                     ${this._renderHistory()}
                 </div>

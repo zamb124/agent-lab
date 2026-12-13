@@ -18,6 +18,7 @@ import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-button.js';
+import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { stockPageStyles } from '../styles/stock-page.styles.js';
 import { StockEntityFormModal } from '../modals/stock-entity-form-modal.js';
 
@@ -29,6 +30,7 @@ export class StockUomsPage extends PlatformPage {
     static override styles = [
         PlatformPage.styles,
         stockPageStyles,
+        responsiveTableStyles,
     ];
 
     private _uoms: OpController;
@@ -148,11 +150,11 @@ export class StockUomsPage extends PlatformPage {
 
     private _renderTable(head: TemplateResult[], rows: TemplateResult[], emptyKey: string): TemplateResult {
         return html`
-            <div class="table-card"><div class="scroll">
+            <div class="records-table-scroll">
                 ${rows.length === 0
-                    ? html`<platform-empty-state .message=${this.t(emptyKey)}></platform-empty-state>`
-                    : html`<table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`}
-            </div></div>
+                    ? html`<platform-empty-state icon="box" title=${this.t(emptyKey)}></platform-empty-state>`
+                    : html`<table class="records-table"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`}
+            </div>
         `;
     }
 
@@ -197,10 +199,10 @@ export class StockUomsPage extends PlatformPage {
                     ],
                     uoms.map((u) => html`
                         <tr>
-                            <td>${u.name}${u.is_reference === true ? html` <span class="num" style="text-align:left">· ${this.t('uoms.reference')}</span>` : ''}</td>
-                            <td>${this._categoryLabel(u.category)}</td>
-                            <td class="num">${u.factor}</td>
-                            <td class="num">
+                            <td data-label=${this.t('settings.name')}>${u.name}${u.is_reference === true ? html` <span class="num" style="text-align:left">· ${this.t('uoms.reference')}</span>` : ''}</td>
+                            <td data-label=${this.t('uoms.category')}>${this._categoryLabel(u.category)}</td>
+                            <td class="num" data-label=${this.t('uoms.factor')}>${u.factor}</td>
+                            <td class="num record-controls">
                                 ${u.is_reference === true ? '' : this._deleteBtn(() => { void this._deleteUom(u); }, this._uomDelete.busy)}
                             </td>
                         </tr>
@@ -218,10 +220,10 @@ export class StockUomsPage extends PlatformPage {
                     ],
                     packagings.map((p) => html`
                         <tr>
-                            <td>${p.name}</td>
-                            <td>${this._productName(p.product_id)}</td>
-                            <td class="num">${p.quantity}</td>
-                            <td class="num">${this._deleteBtn(() => { void this._deletePackaging(p); }, this._pkgDelete.busy)}</td>
+                            <td data-label=${this.t('settings.name')}>${p.name}</td>
+                            <td data-label=${this.t('settings.product')}>${this._productName(p.product_id)}</td>
+                            <td class="num" data-label=${this.t('uoms.quantity')}>${p.quantity}</td>
+                            <td class="num record-controls">${this._deleteBtn(() => { void this._deletePackaging(p); }, this._pkgDelete.busy)}</td>
                         </tr>
                     `),
                     'uoms.empty_packagings',

@@ -29,7 +29,9 @@ describe('flows-code-editor scroll sizing', () => {
         fixtureCleanup();
     });
 
-    it('codemirror lazy chunk exposes all isolated runner language modes', async () => {
+    it('codemirror lazy chunk exposes all isolated runner language modes', async function () {
+        // This cold import includes all five grammars served by the test dev server.
+        this.timeout(20_000);
         const cm = await import('@platform/lib/codemirror/codemirror-lazy.js');
         expect(cm.python).to.be.a('function');
         expect(cm.javascript).to.be.a('function');

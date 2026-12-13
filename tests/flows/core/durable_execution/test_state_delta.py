@@ -180,3 +180,36 @@ def test_state_delta_from_empty_carries_messages_and_maps() -> None:
     assert list(delta.nested_states_set) == ["n"]
     assert "messages" not in delta.fields_set
     assert _dump(apply_state_delta(None, delta)) == _dump(state)
+
+
+def test_delta_preserves_json_types_in_maps_messages_and_fields() -> None:
+    from apps.flows.src.durable_execution.hashing import hash_state_json, projection_json
+
+    before = _state(
+        variables={"score": 1, "flags": [False, True]},
+        messages=[{**_message("m", "ROLE_USER", "choice"), "metadata": {"selected": True}}],
+        data={"value": -0.0},
+    )
+    after = _state(
+        variables={"score": 1.0, "flags": [0, 1]},
+        messages=[{**_message("m", "ROLE_USER", "choice"), "metadata": {"selected": 1}}],
+        data={"value": 0.0},
+        extra_nullable=None,
+    )
+    restored = apply_state_delta(before, build_state_delta(before, after))
+    assert hash_state_json(projection_json(restored)) == hash_state_json(projection_json(after))
+
+
+def test_workspace_revision_is_absent_until_bound_and_clears_on_next_turn() -> None:
+    from apps.flows.src.durable_execution.hashing import projection_json
+
+    initial = _state()
+    snapshot = projection_json(initial)
+    assert "workspace_revision" not in snapshot
+    restored = ExecutionState.model_validate(snapshot)
+    assert projection_json(restored) == snapshot
+
+    turn = _state(workspace_revision="unbound")
+    bound = apply_state_delta(restored, build_state_delta(restored, turn))
+    assert projection_json(bound)["workspace_revision"] == "unbound"
+    assert projection_json(apply_state_delta(bound, build_state_delta(bound, initial))) == snapshot

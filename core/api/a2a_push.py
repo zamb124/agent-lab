@@ -13,13 +13,15 @@ import hmac
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
+from google.protobuf.json_format import ParseError
 
+from core.a2a.codec import stream_response_from_json_dict
+from core.a2a.continuation import consume_outcome
 from core.a2a.pending_call import PendingCallStatus, PlatformA2APendingCall
 from core.a2a.push_callback import hash_callback_token
-from core.a2a.task_states import A2A_OPEN_TASK_STATES, wire_task_state_to_platform
+from core.a2a.task_states import A2A_OPEN_TASK_STATES, a2a_task_state_to_platform
 from core.logging import get_logger
-from core.tasks import enqueue_dynamic
-from core.types import JsonObject, parse_json_object, require_json_object
+from core.types import JsonObject, parse_json_object
 
 logger = get_logger(__name__)
 
@@ -34,35 +36,17 @@ def _bearer_token(request: Request) -> str | None:
     return token.strip()
 
 
-def _task_id_and_state(body: JsonObject) -> tuple[str | None, str | None]:
-    """(taskId, platform state) из StreamResponse ProtoJSON кадра."""
-    update = body.get("statusUpdate")
-    if isinstance(update, dict):
-        update_obj = require_json_object(update, "StreamResponse.statusUpdate")
-        task_id = update_obj.get("taskId")
-        status = update_obj.get("status")
-        state_value = (
-            require_json_object(status, "statusUpdate.status").get("state")
-            if isinstance(status, dict)
-            else None
-        )
+def _task_id_and_state(body: JsonObject) -> tuple[str, str]:
+    stream = stream_response_from_json_dict(body)
+    if stream.HasField("status_update"):
+        task_id, status = stream.status_update.task_id, stream.status_update.status
+    elif stream.HasField("task"):
+        task_id, status = stream.task.id, stream.task.status
     else:
-        task = body.get("task")
-        if not isinstance(task, dict):
-            return None, None
-        task_obj = require_json_object(task, "StreamResponse.task")
-        task_id = task_obj.get("id")
-        status = task_obj.get("status")
-        state_value = (
-            require_json_object(status, "task.status").get("state")
-            if isinstance(status, dict)
-            else None
-        )
-    if not isinstance(task_id, str) or not task_id.strip():
-        return None, None
-    if not isinstance(state_value, str) or not state_value:
-        return task_id, None
-    return task_id, wire_task_state_to_platform(state_value)
+        raise ValueError("A2A push requires task or statusUpdate")
+    if not task_id.strip():
+        raise ValueError("StreamResponse statusUpdate.taskId or task.id required")
+    return task_id, a2a_task_state_to_platform(status.state)
 
 
 def _error(status: int, message: str) -> JSONResponse:
@@ -78,42 +62,29 @@ async def a2a_push(request: Request) -> Response:
     try:
         body = parse_json_object(await request.body(), "a2a.push")
         task_id, platform_state = _task_id_and_state(body)
-    except ValueError as exc:
+    except (ParseError, ValueError) as exc:
         return _error(400, str(exc))
-    if task_id is None:
-        return _error(400, "StreamResponse statusUpdate.taskId or task.id required")
 
     # Не-терминальные кадры (submitted/working) — liveness, consume не нужен.
-    if platform_state is not None and platform_state in A2A_OPEN_TASK_STATES:
+    if platform_state in A2A_OPEN_TASK_STATES:
         return Response(status_code=200)
-    if platform_state is None:
-        return _error(400, "status.state required")
 
+    token_hash = hash_callback_token(token)
     row = await PlatformA2APendingCall.pending_by_id(task_id)
     if row is None:
-        return _error(404, "unknown a2a task")
-    if not hmac.compare_digest(hash_callback_token(token), row.callback_token_hash):
+        # A server-assigned task can finish before the SendMessage response arrives.
+        row = await PlatformA2APendingCall.relink_task_id(
+            PlatformA2APendingCall.registration_id(token_hash), task_id, token_hash=token_hash
+        )
+        if row is None:
+            return _error(404, "unknown a2a task")
+    if not hmac.compare_digest(token_hash, row.callback_token_hash):
         return _error(403, "invalid callback token")
 
-    consumed = await PlatformA2APendingCall.consume(task_id)
+    consumed = await consume_outcome(task_id, platform_state, body)
     if consumed is None:
         # Дубль webhook'а / sweeper уже добил — continuation поставлен, чистый ACK.
         return Response(status_code=200)
-
-    try:
-        _ = await enqueue_dynamic(
-            consumed.continuation_task,
-            {
-                "a2a_task_id": consumed.a2a_task_id,
-                "a2a_state": platform_state,
-                "a2a_payload": body,
-                "a2a_base_url": consumed.base_url,
-                **consumed.continuation_kwargs,
-            },
-        )
-    except Exception:
-        _ = await PlatformA2APendingCall.restore_pending(task_id)
-        raise
 
     logger.info(
         "a2a.push.consumed",

@@ -105,10 +105,11 @@ class ClientToolDispatchService:
             company_id=company_id,
             user_id=user_id,
         )
+        now = utcnow()
         items = [
             ClientToolPendingItem(
                 record=record_from_wave(wave),
-                claimed_by=wave.claimed_by,
+                claimed_by=wave.active_claim_owner(now),
             )
             for wave in waves
         ]
@@ -121,6 +122,7 @@ class ClientToolDispatchService:
         user_id: str,
         task_id: str,
         device_name: str,
+        lease_id: str,
     ) -> ClientToolClaimResponse:
         """Атомарный lease-claim: первое устройство выигрывает; self-bound волну берёт только она."""
         wave = await self._require_owned(company_id=company_id, user_id=user_id, task_id=task_id)
@@ -130,6 +132,7 @@ class ClientToolDispatchService:
         granted_wave = await ClientToolWave.claim(
             task_id=wave.task_id,
             device_name=device_name,
+            lease_id=lease_id,
             now=utcnow(),
         )
         claimed_by = granted_wave.claimed_by if granted_wave is not None else wave.claimed_by
@@ -151,12 +154,14 @@ class ClientToolDispatchService:
         user_id: str,
         task_id: str,
         device_name: str,
+        lease_id: str,
     ) -> ClientToolReleaseResponse:
         """Освобождение claim после локального сбоя устройства — волна снова доступна для claim."""
         wave = await self._require_owned(company_id=company_id, user_id=user_id, task_id=task_id)
         released = await ClientToolWave.release_claim(
             task_id=wave.task_id,
             device_name=device_name,
+            lease_id=lease_id,
             now=utcnow(),
         )
         return ClientToolReleaseResponse(released=released)
@@ -168,6 +173,7 @@ class ClientToolDispatchService:
         user_id: str,
         task_id: str,
         device_name: str,
+        lease_id: str,
     ) -> ClientToolRefreshResponse:
         """Keep-alive владельца claim: lease продлевается, пока устройство исполняет волну.
 
@@ -178,6 +184,7 @@ class ClientToolDispatchService:
         refreshed = await ClientToolWave.refresh_claim(
             task_id=wave.task_id,
             device_name=device_name,
+            lease_id=lease_id,
             now=utcnow(),
         )
         return ClientToolRefreshResponse(refreshed=refreshed)

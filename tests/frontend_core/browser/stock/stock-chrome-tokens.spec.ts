@@ -272,7 +272,7 @@ describe('stock report chrome tokens', function () {
         }
         expect(getComputedStyle(active).backgroundColor).to.equal(getComputedStyle(accent).backgroundColor);
         expect(getComputedStyle(main).paddingTop).to.equal('24px');
-        expect(getComputedStyle(side).paddingTop).to.equal('12px');
+        expect(getComputedStyle(side).paddingTop).to.equal('24px');
         const heading = shadow(page).querySelector('.section h2');
         if (!(heading instanceof HTMLElement)) throw new Error('package heading required');
         expect(heading.textContent).to.equal('Содержимое');

@@ -74,6 +74,16 @@ export const flowUpdateOp = createAsyncOp({
     restMirror: { method: 'PUT', path: '/flows/api/v1/flows/{flow_id}' },
 });
 
+export const flowCreateAssistantOp = createAsyncOp({
+    name: 'flows/flow_create_assistant',
+    successToastKey: 'flows:toast.flow_created',
+    errorToastKey: 'flows:toast.flow_create_error',
+    transport: 'ws',
+    wsTimeoutMs: 30_000,
+    commandType: 'flows/flows/create_assistant_requested',
+    restMirror: { method: 'POST', path: '/flows/api/v1/flows/assistants' },
+});
+
 export const flowReloadFromBundleOp = createAsyncOp({
     name: 'flows/flow_reload_from_bundle',
     successToastKey: 'flows:toast.flow_reloaded',
@@ -182,6 +192,7 @@ declare module '@platform/lib/events/factory-registry.js' {
     interface PlatformFactoryRegistry {
         'flows/flows': typeof flowsResource;
         'flows/flow_update': typeof flowUpdateOp;
+        'flows/flow_create_assistant': typeof flowCreateAssistantOp;
         'flows/flow_reload_from_bundle': typeof flowReloadFromBundleOp;
         'flows/flow_versions_list': typeof flowVersionsListOp;
         'flows/flow_store_bundles': typeof flowStoreBundlesOp;

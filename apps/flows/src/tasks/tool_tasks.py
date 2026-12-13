@@ -50,7 +50,7 @@ async def execute_tool(
         previous_context = get_context()
         _ = set_context(Context.from_dict(context_data))
 
-    tool = await di.tool_registry.create_tool(tool_config)
+    tool = await di.tool_registry.materialize(tool_config)
     tool_id = tool.name
     logger.debug("flows.tool.execute", tool_id=tool_id)
 

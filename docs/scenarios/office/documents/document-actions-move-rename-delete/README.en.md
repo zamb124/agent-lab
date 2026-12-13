@@ -32,6 +32,8 @@ The ⋯ button in the document row opens the actions menu: open, rename, share a
 
 ## Step 5. Document deleted
 
-The document moved to 'Deleted' — the trash from where it can be restored. Accidental deletion is not scary: the file lies there awaiting your decision.
+**Result demonstration.** The document appears in Deleted.
+
+**Summary.** You can restore the document to its folder while it is in the trash.
 
 ![Document deleted](document-actions-move-rename-delete--05-document-deleted.png)

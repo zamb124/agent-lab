@@ -63,6 +63,7 @@ export class CRMNotePage extends CRMNamespacePage {
         noteId: { type: String },
         _card: { state: true },
         _cardError: { state: true },
+        _noteUnavailable: { state: true },
         _mode: { state: true },
         _mobileHeaderPanel: { state: true },
         _markdownFormatting: { state: true },
@@ -71,6 +72,7 @@ export class CRMNotePage extends CRMNamespacePage {
     declare noteId: string;
     declare _card: Record<string, unknown> | null;
     declare _cardError: string;
+    declare _noteUnavailable: boolean;
     declare _mode: 'view' | 'edit';
     declare _mobileHeaderPanel: string;
     declare _markdownFormatting: boolean;
@@ -188,6 +190,7 @@ export class CRMNotePage extends CRMNamespacePage {
         this.noteId = '';
         this._card = null;
         this._cardError = '';
+        this._noteUnavailable = false;
         this._mode = 'view';
         this._mobileHeaderPanel = '';
         this._markdownFormatting = false;
@@ -244,6 +247,14 @@ export class CRMNotePage extends CRMNamespacePage {
                 this._card = { ...this._card, entity: note };
             }
             this.requestUpdate();
+        });
+        // Карточка связей и сама заметка загружаются независимо.
+        this.useEvent(this._entities.resource.events.ITEM_FAILED, (event) => {
+            if (anyRecord(event.payload)?.entity_id === this.noteId) this._noteUnavailable = true;
+        });
+        this.useEvent(this._entities.resource.events.ITEM_LOADED, (event) => {
+            const note = anyRecord(anyRecord(event.payload)?.item);
+            if (note?.entity_id === this.noteId) this._noteUnavailable = false;
         });
         this.useEvent(this._cardOp.op.events.SUCCEEDED, (event) => {
             if (this._isStaleEntityCardOpEvent(event)) {
@@ -368,6 +379,7 @@ export class CRMNotePage extends CRMNamespacePage {
         if (typeof this.noteId !== 'string' || this.noteId.length === 0 || this._isDraftId(this.noteId)) {
             return;
         }
+        this._noteUnavailable = false;
         this._entities.get(this.noteId);
         this._reloadCardOnly();
         this._loadAnalyzeTasks();
@@ -683,15 +695,12 @@ export class CRMNotePage extends CRMNamespacePage {
     _renderMobilePageHeader(showPanelActions: boolean): TemplateResult {
         return html`
             <div class="note-mobile-header-wrap">
-                <page-header
+                <page-header full-bleed
                     title=${this.t('daily_notes_page.section_title')}
                     subtitle=""
-                    actions-overflow="visible"
                 >
-                    <div slot="actions" class="crm-note-page-header-actions-row">
-                        ${showPanelActions ? html`
-                            <div class="note-mobile-header-actions">
-                                <button
+                    ${showPanelActions ? html`
+                                <button slot="actions"
                                     type="button"
                                     class=${`note-mobile-header-btn ${this._mobileHeaderPanel === 'summary' ? 'active' : ''}`}
                                     title=${this.t('note_view.summary_title')}
@@ -700,7 +709,7 @@ export class CRMNotePage extends CRMNamespacePage {
                                 >
                                     <platform-icon name="ai" size="18" colored></platform-icon>
                                 </button>
-                                <button
+                                <button slot="actions"
                                     type="button"
                                     class=${`note-mobile-header-btn ${this._mobileHeaderPanel === 'neighbors' ? 'active' : ''}`}
                                     title=${this.t('entity_card.related_objects_section')}
@@ -709,7 +718,7 @@ export class CRMNotePage extends CRMNamespacePage {
                                 >
                                     <platform-icon name="folder" size="18"></platform-icon>
                                 </button>
-                                <button
+                                <button slot="actions"
                                     type="button"
                                     class=${`note-mobile-header-btn ${this._mobileHeaderPanel === 'graph' ? 'active' : ''}`}
                                     title=${this.t('note_view.graph_inline_title')}
@@ -718,10 +727,8 @@ export class CRMNotePage extends CRMNamespacePage {
                                 >
                                     <platform-icon name="git-branch" size="18"></platform-icon>
                                 </button>
-                            </div>
-                        ` : nothing}
-                        <div class="crm-note-page-card-toolbar-host"></div>
-                    </div>
+                            ` : nothing}
+                        <div slot="actions" class="crm-note-page-card-toolbar-host"></div>
                 </page-header>
             </div>
         `;
@@ -760,7 +767,7 @@ export class CRMNotePage extends CRMNamespacePage {
             `;
         }
 
-        if (this._cardError) {
+        if (this._noteUnavailable || this._cardError) {
             return html`
                 ${this._renderMobilePageHeader(false)}
                 <div class="body">

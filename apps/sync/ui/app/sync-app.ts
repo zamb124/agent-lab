@@ -462,7 +462,10 @@ export class SyncApp extends PlatformApp {
         return html`
             <div class="sidebar"><sync-sidebar></sync-sidebar></div>
             <div class="main">
-                <platform-island padding="none" content-no-scroll>
+                <platform-island
+                    padding=${routeKey === 'platform_services' || routeKey === 'calls_scheduled' ? 'md' : 'none'}
+                    ?content-no-scroll=${routeKey !== 'platform_services'}
+                >
                     ${this._renderInner(routeKey, params)}
                 </platform-island>
             </div>

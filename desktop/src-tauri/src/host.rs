@@ -36,12 +36,18 @@ impl GuiHost {
 }
 
 impl WaveHost for GuiHost {
-    fn permission_mode(&self) -> PermissionMode {
-        *lock(&self.app.state::<AppState>().permission_mode)
+    fn permission_mode(&self, revision: Option<&str>) -> PermissionMode {
+        let state = self.app.state::<AppState>();
+        let modes = lock(&state.permission_modes);
+        revision
+            .and_then(|key| modes.get(key))
+            .copied()
+            .unwrap_or(PermissionMode::Ask)
     }
 
-    fn set_permission_mode(&self, mode: PermissionMode) {
-        *lock(&self.app.state::<AppState>().permission_mode) = mode;
+    fn set_permission_mode(&self, revision: Option<&str>, mode: PermissionMode) {
+        let Some(key) = revision else { return };
+        lock(&self.app.state::<AppState>().permission_modes).insert(key.to_owned(), mode);
         if let Err(err) = self.app.emit(PERMISSION_MODE_EVENT, mode) {
             tracing::error!(%err, "permission mode event failed");
         }
@@ -49,19 +55,22 @@ impl WaveHost for GuiHost {
 
     async fn approve(&self, request: &ApprovalRequest) -> Result<Approval, String> {
         let (sender, receiver) = oneshot::channel();
-        lock(&self.app.state::<AppState>().approvals).insert(request.tool_call_id.clone(), sender);
-        self.app
-            .emit(APPROVAL_REQUEST_EVENT, request)
-            .map_err(|err| format!("approval card: {err}"))?;
+        let state = self.app.state::<AppState>();
+        let id = &request.approval_id;
+        lock(&state.approvals).insert(id.clone(), sender);
+        if let Err(err) = self.app.emit(APPROVAL_REQUEST_EVENT, request) {
+            lock(&state.approvals).remove(id);
+            return Err(format!("approval card: {err}"));
+        }
         // Волна из браузера приходит при скрытом окне: карточку надо показать пользователю.
         lifecycle::show_main_window(&self.app);
         match tokio::time::timeout(APPROVAL_TIMEOUT, receiver).await {
             Ok(Ok(decision)) => Ok(Approval::Decided(decision)),
             Ok(Err(_)) => Err("approval card closed without a decision".into()),
             Err(_) => {
-                lock(&self.app.state::<AppState>().approvals).remove(&request.tool_call_id);
+                lock(&self.app.state::<AppState>().approvals).remove(id);
                 self.app
-                    .emit(APPROVAL_EXPIRED_EVENT, &request.tool_call_id)
+                    .emit(APPROVAL_EXPIRED_EVENT, id)
                     .map_err(|err| format!("approval expiry: {err}"))?;
                 Ok(Approval::Cancelled)
             }

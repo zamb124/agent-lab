@@ -122,7 +122,7 @@ class TestVariablesE2E:
         data = resp.json()
         assert "result" in data
 
-        task = data["result"]
+        task = data["result"]["task"]
         assert task["status"]["state"] == "TASK_STATE_COMPLETED"
 
         # Проверяем что ответ содержит переопределенное значение
@@ -176,7 +176,7 @@ class TestVariablesE2E:
         data = resp.json()
         assert "result" in data
 
-        task = data["result"]
+        task = data["result"]["task"]
         assert task["status"]["state"] == "TASK_STATE_COMPLETED"
 
         # Проверяем что dict переменные доступны
@@ -227,7 +227,7 @@ class TestVariablesE2E:
         data = resp.json()
         assert "result" in data
 
-        task = data["result"]
+        task = data["result"]["task"]
         assert task["status"]["state"] == "TASK_STATE_COMPLETED"
 
         response_text = get_task_response(task)
@@ -304,7 +304,7 @@ class TestVariablesE2E:
         data = resp.json()
         assert "result" in data
 
-        task = data["result"]
+        task = data["result"]["task"]
         assert task["status"]["state"] == "TASK_STATE_COMPLETED"
 
         # 4. Проверяем что все variables применились
@@ -377,7 +377,7 @@ class TestVariablesE2E:
         data = resp.json()
         assert "result" in data
 
-        task = data["result"]
+        task = data["result"]["task"]
         assert task["status"]["state"] == "TASK_STATE_COMPLETED"
 
         # Проверяем что ответ содержит значение из БД (не строку "current_date" или "@var:current_date")
@@ -446,7 +446,7 @@ class TestVariablesE2E:
         data = resp.json()
         assert "result" in data
 
-        task = data["result"]
+        task = data["result"]["task"]
         assert task["status"]["state"] == "TASK_STATE_COMPLETED"
 
         # Проверяем что обе ссылки были зарезолвлены рекурсивно
@@ -518,7 +518,7 @@ class TestVariablesE2E:
         data = resp.json()
         assert "result" in data
 
-        task = data["result"]
+        task = data["result"]["task"]
         assert task["status"]["state"] == "TASK_STATE_COMPLETED"
 
         # Проверяем что все ссылки были зарезолвлены рекурсивно
@@ -599,7 +599,7 @@ class TestVariablesE2E:
         data = resp.json()
         assert "result" in data
 
-        task = data["result"]
+        task = data["result"]["task"]
         assert task["status"]["state"] == "TASK_STATE_COMPLETED"
 
         # Проверяем что все ссылки были зарезолвлены рекурсивно

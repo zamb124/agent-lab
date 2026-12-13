@@ -40,6 +40,8 @@ alwaysApply: false
 4. Обязательные расписания — все `TaskSpec.scheduled=True` из реестра; `scheduled=True` — только тики и реально планируемые задачи.
 5. Redis расписаний (`platform_schedules`) и стримы — один URL `settings.tasks.broker_url`, клиент — `BrokerRedisClient` (recipe `apps/idle/di.py`; `PlatformSchedulesGcService`, `RedisInventoryService`); доменный Redis — `database.redis_url`, клиент — `RedisClient` (recipe `core/di/platform.py`).
 
+6. `SchedulerService` передаёт пять полей cron и часовой пояс IANA задачи в `CronSpec`. Поле `cron_offset` снимка Redis отражает фактическую зону диспетчера. Проверка в `tests/ui/e2e/director_automation.py`.
+
 ## Запреты
 
 1. `@broker.task`, `task.kiq(...)`, `broker.find_task(...)`, `AsyncKicker(...)`, `create_broker(...)` в call-site, ручной `TaskSpec(...)`, `task_name=SPEC` вместо `SPEC.name`.

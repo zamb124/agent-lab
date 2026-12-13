@@ -4,6 +4,7 @@
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
+import { documentLabel } from './document-viewer-labels.js';
 import { isPlainRecord } from '../events/payload.js';
 
 function editorValue(event: Event, label: string): string {
@@ -16,6 +17,7 @@ function editorValue(event: Event, label: string): string {
     }
     return value;
 }
+import './platform-button.js';
 import './platform-json-editor.js';
 import './platform-code-editor.js';
 import './platform-markdown-editor.js';
@@ -108,6 +110,8 @@ export class PlatformDocumentTextViewer extends PlatformElement {
     private _loading: boolean;
     private _error: string;
     private _saveStatus: string;
+    private _saving = false;
+    private _dirty = false;
     private _loadGeneration: number;
 
     static override styles: CSSResultGroup = [
@@ -228,12 +232,14 @@ export class PlatformDocumentTextViewer extends PlatformElement {
     async _loadContent() {
         const streamUrl = this.streamUrl;
         if (typeof streamUrl !== 'string' || streamUrl.length === 0) {
-            this._error = this.t('document_viewer.missing_stream_url');
+            this._error = documentLabel(this, 'missing_stream_url');
             this.requestUpdate();
             return;
         }
         const generation = this._loadGeneration + 1;
         this._loadGeneration = generation;
+        this._saving = false;
+        this._dirty = false;
         this._loading = true;
         this._error = '';
         this._saveStatus = '';
@@ -251,7 +257,7 @@ export class PlatformDocumentTextViewer extends PlatformElement {
         if (generation !== this._loadGeneration) return;
         if (!response.ok) {
             this._loading = false;
-            this._error = this.t('document_viewer.load_failed', { status: String(response.status) });
+            this._error = documentLabel(this, 'load_failed', { status: String(response.status) });
             this.requestUpdate();
             return;
         }
@@ -270,23 +276,33 @@ export class PlatformDocumentTextViewer extends PlatformElement {
         if (typeof saveUrl !== 'string' || saveUrl.length === 0) {
             return;
         }
-        this._saveStatus = this.t('document_viewer.saving');
+        if (this._saving || !this._dirty) return;
+        const generation = this._loadGeneration;
+        this._saving = true;
+        this._saveStatus = documentLabel(this, 'saving');
         this.requestUpdate();
-        const response = await fetch(saveUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-            body: value,
-        });
-        if (!response.ok) {
-            this._saveStatus = this.t('document_viewer.save_failed', { status: String(response.status) });
-            this.requestUpdate();
-            this.emit('editor-error', { message: this._saveStatus });
-            return;
+        try {
+            const response = await fetch(saveUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+                body: value,
+            });
+            if (generation !== this._loadGeneration) return;
+            if (!response.ok) {
+                this._saveStatus = documentLabel(this, 'save_failed', { status: String(response.status) });
+                return;
+            }
+            this._dirty = value !== this._content;
+            this._saveStatus = this._dirty ? '' : documentLabel(this, 'saved');
+            this.emit('document-state', { dirty: this._dirty });
+        } catch {
+            if (generation === this._loadGeneration) this._saveStatus = documentLabel(this, 'save_network_error');
+        } finally {
+            if (generation === this._loadGeneration) {
+                this._saving = false;
+                this.requestUpdate();
+            }
         }
-        this._content = value;
-        this._saveStatus = this.t('document_viewer.saved');
-        this.requestUpdate();
-        this.emit('document-state', { dirty: false });
     }
 
     _onSave(event: Event) {
@@ -301,6 +317,9 @@ export class PlatformDocumentTextViewer extends PlatformElement {
             return;
         }
         this._content = editorValue(event, 'change');
+        this._dirty = true;
+        if (!this._saving) this._saveStatus = '';
+        this.requestUpdate();
         this.emit('document-state', { dirty: true });
     }
 
@@ -308,7 +327,7 @@ export class PlatformDocumentTextViewer extends PlatformElement {
         return html`
             <iframe
                 class="html-preview-frame"
-                title=${this.originalName || this.t('document_viewer.html_preview')}
+                title=${this.originalName || documentLabel(this, 'html_preview')}
                 sandbox=""
                 srcdoc=${this._content}
             ></iframe>
@@ -338,7 +357,9 @@ export class PlatformDocumentTextViewer extends PlatformElement {
         return html`
             ${showToolbar ? html`
                 <div class="toolbar">
-                    <span class="status">${this._saveStatus || this.t('document_viewer.save_hint')}</span>
+                    <platform-button density="compact" variant="primary" ?disabled=${this._saving || !this._dirty}
+                        @click=${() => this._saveContent(this._content)}>${documentLabel(this, 'save')}</platform-button>
+                    <span class="status" role="status">${this._saveStatus || documentLabel(this, 'save_hint')}</span>
                 </div>
             ` : nothing}
             <div class="editor-shell">
@@ -370,7 +391,7 @@ export class PlatformDocumentTextViewer extends PlatformElement {
 
     override render(): TemplateResult {
         if (this._loading) {
-            return html`<div class="state">${this.t('document_viewer.loading')}</div>`;
+            return html`<div class="state">${documentLabel(this, 'loading')}</div>`;
         }
         if (this._error) {
             return html`<div class="state state-error">${this._error}</div>`;

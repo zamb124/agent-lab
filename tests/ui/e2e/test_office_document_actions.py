@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from playwright.async_api import Page, expect
 
 from tests.ui.e2e.office_e2e_helpers import (
     office_api_create_catalog,
-    office_api_upload_txt,
     office_e2e_delete_document,
     office_e2e_explorer,
     office_e2e_open_document_by_title,
     office_e2e_open_with_namespace,
     office_e2e_rename_document,
     office_e2e_select_catalog,
+    office_e2e_upload_file_ui,
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -36,28 +38,30 @@ async def test_office_document_actions(
     office_ui: AppUI,
     ui_page_system: Page,
     unique_id: str,
-    office_client_http,
-    auth_headers_system,
+    tmp_path: Path,
     auth_token_system: str,
     frontend_di,
 ) -> None:
-    original_title = f"Draft {unique_id}"
-    renamed_title = f"Final {unique_id}"
+    original_title = "План встречи"
+    renamed_title = "Программа встречи"
     namespace = await office_e2e_open_with_namespace(
         office_ui, ui_page_system, unique_id, suffix="act", di=frontend_di
     )
-    catalog_id = await office_api_create_catalog(
+    await office_api_create_catalog(
         office_ui.origin, auth_token_system, unique_id, namespace=namespace, title_prefix="actions"
-    )
-    await office_api_upload_txt(
-        office_client_http,
-        auth_headers_system,
-        namespace=namespace,
-        catalog_id=catalog_id,
-        title=original_title,
     )
     await ui_page_system.reload(wait_until="domcontentloaded")
     await office_e2e_select_catalog(ui_page_system, f"actions-{unique_id}")
+    note = tmp_path / f"{original_title}.md"
+    note.write_text("# План встречи\n\n- Выбрать задачи на неделю\n", encoding="utf-8")
+    await office_e2e_upload_file_ui(ui_page_system, note)
+    original = (
+        office_e2e_explorer(ui_page_system)
+        .locator("platform-file-row, platform-file-card")
+        .filter(has_text=original_title)
+        .first
+    )
+    await expect(original).to_be_visible(timeout=30_000)
     await scenario.step(
         "Документ в каталоге",
         ui_page_system,
@@ -65,10 +69,13 @@ async def test_office_document_actions(
         screenshot_name="document-in-catalog",
         details="Документ на месте: строка в списке каталога с названием, типом и датой. Всё готово к открытию и редактированию.",
         details_en="The document is in place: a row in the catalog list with name, type and date. Everything is ready for opening and editing.",
-        focus=None,
+        focus=original,
     )
     await office_e2e_open_document_by_title(ui_page_system, original_title)
+    viewer = ui_page_system.locator("platform-document-text-viewer")
+    await expect(viewer.get_by_text("Выбрать задачи на неделю")).to_be_visible(timeout=30_000)
     await ui_page_system.locator("office-document-editor-page button.stage-back").click()
+    await expect(original).to_be_visible(timeout=30_000)
     await scenario.step(
         "Документ открыт и закрыт",
         ui_page_system,
@@ -76,10 +83,7 @@ async def test_office_document_actions(
         screenshot_name="document-opened-and-closed",
         details="Документ закрыт, и вы снова в списке каталога. Правки сохранены автоматически — можно спокойно переходить к следующему файлу.",
         details_en="The document is closed and you are back in the catalog list. Edits saved automatically — you can safely move to the next file.",
-        focus=office_e2e_explorer(ui_page_system)
-        .locator("platform-file-row, platform-file-card")
-        .filter(has_text=original_title)
-        .first,
+        focus=original,
     )
     await office_e2e_rename_document(ui_page_system, original_title, renamed_title)
     await expect(
@@ -128,7 +132,13 @@ async def test_office_document_actions(
         ui_page_system,
         label_en="Document deleted",
         screenshot_name="document-deleted",
-        details="Документ перемещён в «Удалённые» — корзину, откуда его можно восстановить. Случайное удаление не страшно: файл лежит там и ждёт решения.",
-        details_en="The document moved to 'Deleted' — the trash from where it can be restored. Accidental deletion is not scary: the file lies there awaiting your decision.",
+        details=(
+            "**Демонстрация результата.** Документ появился в разделе «Удалённые».\n\n"
+            "**Итог.** Пока документ в корзине, его можно вернуть в каталог."
+        ),
+        details_en=(
+            "**Result demonstration.** The document appears in Deleted.\n\n"
+            "**Summary.** You can restore the document to its folder while it is in the trash."
+        ),
         focus=None,
     )

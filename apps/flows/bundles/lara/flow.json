@@ -43,6 +43,7 @@
         "litserve-platform",
         "docs-knowledge",
         "platform-workspace",
+        "business-services",
         "desktop-workspace"
       ],
       "output_key": "response",
@@ -56,6 +57,8 @@
     }
   ],
   "variables": {
+    "assistant_identity": "Ты Lara — единый ассистент платформы.",
+    "assistant_memory_namespace": "lara-memory",
     "interface_language_code": "ru",
     "interface_language_name": "русском",
     "user_id": "",

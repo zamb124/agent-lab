@@ -136,11 +136,12 @@ from core.files.reader.models import ReadFileArgs, ReadFileEnvelope
 from core.files.reader.service import read_stored_file_by_id
 from core.files.registry import default_retention_for_source
 from core.files.service import FilesService
-from core.files.writer import ContentMode, FileWriteError, FileWriter
+from core.files.writer import ContentMode, FileWriteError, FileWriter, WriteOptions
 from core.http.client import HttpRequestKwargs
 from core.http.ssrf import OutboundSsrfError, request_outbound_http
 from core.logging import get_logger
 from core.models.context_models import Context
+from core.models.i18n_models import Language
 from core.models.identity_models import Company
 from core.text_transforms import TextTransformService
 from core.tracing import attributes as tracing_attr
@@ -217,6 +218,14 @@ def _schema_object(properties: JsonObject, required: list[str]) -> JsonObject:
 
 def _string_schema(description: str) -> JsonObject:
     return {"type": "string", "description": description}
+
+
+def _docx_language_schema() -> JsonObject:
+    return {
+        "type": "string",
+        "enum": [language.value for language in Language],
+        "description": "Язык текста при создании DOCX из Markdown",
+    }
 
 
 def _integer_schema(description: str) -> JsonObject:
@@ -576,6 +585,10 @@ def _http_query_params(params: JsonObject) -> dict[str, str]:
             raise TypeError("params values must be strings, numbers or booleans")
         encoded[key] = str(value)
     return encoded
+
+
+def _writer_options(request: CapabilityCallRequest) -> WriteOptions:
+    return WriteOptions.model_validate({"docx_language": request.kwargs.get("docx_language")})
 
 
 def _content_mode(value: str) -> ContentMode:
@@ -1390,6 +1403,7 @@ class CapabilityRegistry:
                         "content": _string_schema("Текст, Markdown или base64 содержимое файла"),
                         "original_name": _string_schema("Имя файла с расширением"),
                         "content_mode": _string_schema("auto, markdown, base64 или raw"),
+                        "docx_language": _docx_language_schema(),
                     },
                     required=["content", "original_name"],
                 ),
@@ -1420,6 +1434,7 @@ class CapabilityRegistry:
                         "file_id": _string_schema("ID файла в FileRepository"),
                         "content": _string_schema("Новое содержимое: текст, Markdown или base64"),
                         "content_mode": _string_schema("auto, markdown, base64 или raw"),
+                        "docx_language": _docx_language_schema(),
                     },
                     required=["file_id", "content"],
                 ),
@@ -2526,6 +2541,7 @@ class CapabilityRegistry:
         context = await self._context_service.build_context(request.context)
         writer = FileWriter.bind_for_upload(
             files_service=self._files_service,
+            options=_writer_options(request),
             default_spec=FileCreateSpec(
                 source_kind=FileSourceKind.FLOW_ASSET,
                 source_ref=FileSourceRef(flow_id=RUNTIME_FLOW_ID),
@@ -2567,7 +2583,7 @@ class CapabilityRegistry:
         )
         record = await self._require_mutable_file(request, file_id)
         try:
-            built = FileWriter().build_bytes(
+            built = FileWriter(options=_writer_options(request)).build_bytes(
                 content,
                 record.original_name,
                 content_mode=content_mode,
@@ -3005,6 +3021,7 @@ class CapabilityRegistry:
         context = await self._context_service.build_context(request.context)
         writer = FileWriter.bind_for_upload(
             files_service=self._files_service,
+            options=_writer_options(request),
             default_spec=FileCreateSpec(
                 source_kind=FileSourceKind.FLOW_ASSET,
                 source_ref=FileSourceRef(flow_id=RUNTIME_FLOW_ID),

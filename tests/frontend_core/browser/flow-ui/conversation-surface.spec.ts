@@ -144,7 +144,7 @@ describe('flow-ui conversation surface', () => {
     it('keeps the user bubble on the right after a local pending turn', async () => {
         const element = await fixture<TestEl>(html`<platform-flow-ui editing locale="en" .initialDocument=${CHAT_DOCUMENT}></platform-flow-ui>`);
         await waitUntil(() => conversationEl(element)?.shadowRoot?.querySelector('.task-feed') !== null, 'feed did not render');
-        element.store.setPending({ text: 'pending-hello', files: [] });
+        element.store.setPending({ text: 'pending-hello', files: [], messageId: 'pending-1' });
         const conversation = conversationEl(element);
         await waitUntil(() => q(shadow(conversation!), '.bubble.user') !== null, 'user bubble did not appear');
         const bubble = qs(shadow(conversation!), '.bubble.user');

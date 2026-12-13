@@ -2,6 +2,8 @@
 //! автообновление и подхват волн из браузера. Логики клиента здесь нет — она в ядре.
 
 mod commands;
+#[cfg(feature = "e2e")]
+mod e2e_input;
 mod host;
 mod lifecycle;
 
@@ -10,7 +12,7 @@ use std::sync::Mutex;
 use linnex_core::permission::PermissionMode;
 
 pub struct AppState {
-    permission_mode: Mutex<PermissionMode>,
+    permission_modes: Mutex<std::collections::HashMap<String, PermissionMode>>,
     approvals: host::ApprovalRegistry,
 }
 
@@ -26,14 +28,35 @@ pub fn run() -> Result<(), tauri::Error> {
     // Embedded W3C WebDriver-сервер (:4445) — только тестовые сборки `--features e2e`.
     #[cfg(feature = "e2e")]
     let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
+    let context = tauri::generate_context!();
+    #[cfg(feature = "e2e")]
+    let context = {
+        // Single-instance forwarding stays active within each WebDriver scenario.
+        // Concurrent checkouts and installed clients must never share its endpoint.
+        let mut context = context;
+        if let Some(port) = std::env::var("TAURI_WEBDRIVER_PORT")
+            .ok()
+            .and_then(|value| value.parse::<u16>().ok())
+        {
+            context
+                .config_mut()
+                .identifier
+                .push_str(&format!(".e2e{port}"));
+        }
+        context
+    };
     let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState {
-            permission_mode: Mutex::new(PermissionMode::Ask),
+            permission_modes: Mutex::default(),
             approvals: Mutex::default(),
         })
-        .setup(|app| lifecycle::setup(app))
+        .setup(|app| {
+            #[cfg(feature = "e2e")]
+            e2e_input::listen(app.handle().clone());
+            lifecycle::setup(app)
+        })
         .on_window_event(lifecycle::on_window_event)
         .invoke_handler(tauri::generate_handler![
             commands::get_session,
@@ -41,6 +64,7 @@ pub fn run() -> Result<(), tauri::Error> {
             commands::logout,
             commands::get_device_name,
             commands::get_workspace,
+            commands::workspace_repository,
             commands::pick_workspace_folder,
             commands::get_permission_mode,
             commands::set_permission_mode,
@@ -50,7 +74,7 @@ pub fn run() -> Result<(), tauri::Error> {
             commands::set_tray_labels,
             commands::restart_app,
         ])
-        .build(tauri::generate_context!())?;
+        .build(context)?;
     app.run(lifecycle::on_run_event);
     Ok(())
 }

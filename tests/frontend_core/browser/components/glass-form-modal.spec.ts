@@ -2,10 +2,12 @@
  * PlatformFormModal: dirty-tracking + closeAfterSave().
  */
 
+import { setViewport } from '@web/test-runner-commands';
 import { html as litHtml } from 'lit';
 import { fixture, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
+import { ensureInputVisibleInVisualViewport } from '@platform/lib/utils/ensure-input-visible-in-visual-viewport.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/platform-modal-stack.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
@@ -21,6 +23,70 @@ registerModalKind('platform.form_test', 'frontend-core-form-modal');
 
 describe('PlatformFormModal', () => {
     beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });
+
+    it('reveals a nested field clipped by the modal body when the keyboard opens', async () => {
+        const viewport = { width: innerWidth, height: innerHeight };
+        try {
+            await setViewport({ width: 390, height: 844 });
+            const panel = await fixture<TestEl>(html`<div><div style="padding-block:470px 32px"></div></div>`);
+            const body = document.createElement('div');
+            body.style.cssText = 'height:60dvh;overflow-y:auto';
+            body.append(document.createElement('slot'));
+            panel.attachShadow({ mode: 'open' }).append(body);
+            const field = document.createElement('input');
+            qs(panel, 'div').attachShadow({ mode: 'open' }).append(field);
+            await setViewport({ width: 390, height: 410 });
+            field.focus({ preventScroll: true });
+            body.scrollTop = 0;
+            expect(field.getBoundingClientRect().bottom).to.be.greaterThan(body.getBoundingClientRect().bottom);
+            ensureInputVisibleInVisualViewport(field);
+            const bounds = field.getBoundingClientRect();
+            expect(bounds.bottom).to.be.at.most(body.getBoundingClientRect().bottom);
+            expect(bounds.top).to.be.at.least(body.getBoundingClientRect().top);
+            const top = body.scrollTop;
+            ensureInputVisibleInVisualViewport(field);
+            expect(body.scrollTop).to.equal(top);
+        } finally {
+            await setViewport(viewport);
+        }
+    });
+
+    it('moves one submit action on resize without losing input or submitting twice', async () => {
+        const viewport = { width: innerWidth, height: innerHeight };
+        try {
+            await setViewport({ width: 1024, height: 768 });
+            const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+            getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, { kind: 'platform.form_test', props: {} });
+            await elementUpdated(stack);
+            const modal = qs<TestFormModal>(document, 'frontend-core-form-modal');
+            const field = document.createElement('input');
+            field.slot = 'content';
+            modal.append(field);
+            field.value = 'Новая задача';
+            let saves = 0;
+            modal.handleSubmit = async () => { saves++; };
+            modal.requestUpdate();
+            await elementUpdated(modal);
+            const root = shadow(modal);
+            expect(root.querySelectorAll('.header-save-btn')).to.have.length(1);
+            await setViewport({ width: 320, height: 640 });
+            await waitUntil(() => !!root.querySelector('.form-footer platform-button[variant="primary"]'));
+            expect(root.querySelector('.header-save-btn')).to.equal(null);
+            const submit = qs(root, '.form-footer platform-button[variant="primary"]');
+            expect(submit.textContent?.trim()).to.not.equal('');
+            submit.click();
+            await elementUpdated(modal);
+            expect(saves).to.equal(1);
+            await setViewport({ width: 1024, height: 768 });
+            await waitUntil(() => !!root.querySelector('.header-save-btn'));
+            expect(root.querySelector('.form-footer platform-button[variant="primary"]')).to.equal(null);
+            expect(qs<HTMLInputElement>(modal, 'input').value).to.equal('Новая задача');
+            modal.closeAfterSave();
+            await waitUntil(() => !modal.isConnected, 'closed');
+        } finally {
+            await setViewport(viewport);
+        }
+    });
 
     it('shows Save only for a form with a submit handler and unlocks after rejection', async () => {
         const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);

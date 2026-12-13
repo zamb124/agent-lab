@@ -99,7 +99,17 @@ async def test_office_workspace_and_catalogs(
         ui_page_system,
         label_en="Catalog tree and breadcrumbs",
         screenshot_name="catalog-tree-and-breadcrumbs",
-        details="Слева — дерево всех каталогов, сверху — цепочка пути: видно, где вы находитесь, и любой уровень открывается одним нажатием на сегмент пути. Заблудиться во вложенных папках невозможно.",
-        details_en="On the left is the tree of all catalogs, on top the breadcrumb path: you always see where you are, and any level opens with one click on a path segment. It is impossible to get lost in nested folders.",
+        details=(
+            "**Демонстрация результата.** Слева — дерево всех каталогов, сверху — цепочка пути: видно, где вы "
+            "находитесь, и любой уровень открывается одним нажатием на сегмент пути. Заблудиться во вложенных "
+            "папках невозможно.\n\n"
+            "**Итог.** Чтобы перейти к соседней папке, выберите её в дереве слева."
+        ),
+        details_en=(
+            "**Result demonstration.** On the left is the tree of all catalogs, on top the breadcrumb path: "
+            "you always see where you are, and any level opens with one click on a path segment. It is "
+            "impossible to get lost in nested folders.\n\n"
+            "**Summary.** Select a sibling folder in the tree on the left to move to it."
+        ),
         focus=None,
     )

@@ -11,9 +11,9 @@ The component is shown exactly as it appears in the application. Look at its sta
 
 ![Step 1](platform-customer-auth--01-default-visible.png)
 
-## Step 2. Verify the visual result
+## Step 2. Check the number in dark mode
 
-The screenshot captures how the component actually looks — use it to check that everything is in place.
+The phone field keeps its accessible name after typing.
 
 ![Step 2](platform-customer-auth--02-default-verified.png)
 

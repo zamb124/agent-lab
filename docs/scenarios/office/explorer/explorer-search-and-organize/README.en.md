@@ -38,6 +38,8 @@ The star on the document lit up — the file is in 'Favorites'. Now it is one cl
 
 ## Step 6. List refreshed
 
-The list refreshed and shows the catalog's current state. Changes pull in automatically — if a colleague adds a file, you will see it.
+**Result demonstration.** The list refreshed and shows the catalog's current state. Changes pull in automatically — if a colleague adds a file, you will see it.
+
+**Summary.** Open the document you found directly from the current list.
 
 ![List refreshed](explorer-search-and-organize--06-list-refreshed.png)

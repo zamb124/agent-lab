@@ -132,9 +132,14 @@ async def test_reflection_both_exits_ok() -> None:
 
 
 @pytest.mark.asyncio
-async def test_reflection_exits_covered_by_legacy_approved_condition() -> None:
-    """Legacy validation.approved still covers default approved/blocked exits."""
-    validator = FlowValidator()
+@pytest.mark.parametrize(("port", "variable", "value", "code"), [
+    ("approved", "validation.approved", True, "reflection_exit_condition_mismatch"),
+    ("approved", "validation.exit_id", "blocked", "reflection_exit_condition_mismatch"),
+    (None, "validation.exit_id", "approved", "edge_from_port_unknown"),
+])
+async def test_exit_requires_matching_runtime_condition(
+    port: str | None, variable: str, value: bool | str, code: str,
+) -> None:
     nodes: dict[str, JsonObject] = {
         "entry": {"node_type": "llm_node", "name": "entry"},
         "critic": {"node_type": "reflection", "name": "critic"},
@@ -144,29 +149,18 @@ async def test_reflection_exits_covered_by_legacy_approved_condition() -> None:
         {
             "from_node": "critic",
             "to_node": None,
-            "condition": {
-                "type": "simple",
-                "variable": "validation.approved",
-                "operator": "==",
-                "value": True,
-            },
-        },
-        {
-            "from_node": "critic",
-            "to_node": None,
-            "condition": {
-                "type": "simple",
-                "variable": "validation.approved",
-                "operator": "==",
-                "value": False,
-            },
+            "from_port": port,
+            "condition": {"type": "simple", "variable": variable, "operator": "==", "value": value},
         },
     ]
-    result = await validator.validate(
-        nodes=nodes, edges=edges, entry="entry", variables={}, flow_id="f-infer"
+    result = await FlowValidator().validate(
+        nodes=nodes, edges=edges, entry="entry", variables={}, flow_id="invalid-port",
     )
-    codes = {err.code for err in result.errors}
-    assert "reflection_exits_incomplete" not in codes
+    errors = {error.code: error for error in result.errors}
+    assert not result.valid
+    assert code in errors
+    details = errors["reflection_exits_incomplete"].details
+    assert details is not None and details["missing_ports"] == ["approved", "blocked"]
 
 
 @pytest.mark.asyncio

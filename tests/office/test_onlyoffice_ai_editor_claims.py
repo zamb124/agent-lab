@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import pytest
 
+from apps.office.di import OfficeDi
 from apps.office.services.viewer_context import ViewerOpenContext
 from apps.office.services.viewer_handlers.onlyoffice_handler import OnlyOfficeViewerHandler
 from core.clients.onlyoffice import verify_onlyoffice_jwt_hs256
@@ -61,13 +62,9 @@ def _ctx(*, public_link_token_hash: str | None = None) -> ViewerOpenContext:
 
 @pytest.mark.asyncio
 async def test_onlyoffice_editor_jwt_includes_platform_ai_and_autostart(
-    monkeypatch: pytest.MonkeyPatch,
+    office_di: OfficeDi,
 ) -> None:
-    monkeypatch.setattr(
-        "apps.office.services.viewer_handlers.onlyoffice_handler.onlyoffice_editor_customization_payload",
-        lambda **_kwargs: {},
-    )
-    config = await OnlyOfficeViewerHandler().build_open_config(_ctx())
+    config = await OnlyOfficeViewerHandler(office_di.onlyoffice_sessions).build_open_config(_ctx())
     assert config.onlyoffice is not None
     payload = verify_onlyoffice_jwt_hs256(
         config.onlyoffice.token,
@@ -88,13 +85,9 @@ async def test_onlyoffice_editor_jwt_includes_platform_ai_and_autostart(
 
 @pytest.mark.asyncio
 async def test_public_link_editor_skips_platform_ai(
-    monkeypatch: pytest.MonkeyPatch,
+    office_di: OfficeDi,
 ) -> None:
-    monkeypatch.setattr(
-        "apps.office.services.viewer_handlers.onlyoffice_handler.onlyoffice_editor_customization_payload",
-        lambda **_kwargs: {},
-    )
-    config = await OnlyOfficeViewerHandler().build_open_config(
+    config = await OnlyOfficeViewerHandler(office_di.onlyoffice_sessions).build_open_config(
         _ctx(public_link_token_hash="hash_public"),
     )
     assert config.onlyoffice is not None
@@ -110,14 +103,10 @@ async def test_public_link_editor_skips_platform_ai(
 
 @pytest.mark.asyncio
 async def test_file_scope_without_namespace_skips_platform_ai(
-    monkeypatch: pytest.MonkeyPatch,
+    office_di: OfficeDi,
 ) -> None:
-    monkeypatch.setattr(
-        "apps.office.services.viewer_handlers.onlyoffice_handler.onlyoffice_editor_customization_payload",
-        lambda **_kwargs: {},
-    )
     ctx = replace(_ctx(), viewer_scope="file", namespace=None)
-    config = await OnlyOfficeViewerHandler().build_open_config(ctx)
+    config = await OnlyOfficeViewerHandler(office_di.onlyoffice_sessions).build_open_config(ctx)
     assert config.onlyoffice is not None
     payload = verify_onlyoffice_jwt_hs256(
         config.onlyoffice.token,

@@ -12,16 +12,22 @@ The completed order card shows a «Return» button — the customer brought good
 
 ![Scan the completed order](stock-tsd-return--01-tsd-return-doc-card.png)
 
-## Step 2. Tap «Return» — the document is posted
+## Step 2. Check the order before returning goods
+
+Match the order to the returned goods. The Return button posts the transaction immediately.
+
+![Check the order before returning goods](stock-tsd-return--02-confirm-return.png)
+
+## Step 3. Tap «Return» — the document is posted
 
 A return is a fact, not a request: the customer already brought the goods, so the reverse order is created and posted with one tap — lines and stock roll back at once.
 
-![Tap «Return» — the document is posted](stock-tsd-return--02-tsd-return-created.png)
+![Tap «Return» — the document is posted](stock-tsd-return--03-tsd-return-created.png)
 
-## Step 3. Scan the bin — stock restored
+## Step 4. Scan the bin — stock restored
 
 **Result demonstration.** The bin shows the original stock — returned units landed back, the return document is posted.
 
 **Summary.** A return is processed on the handheld in one tap: scan the order → «Return» — stock matches reality.
 
-![Scan the bin — stock restored](stock-tsd-return--03-tsd-return-bin-contents.png)
+![Scan the bin — stock restored](stock-tsd-return--04-tsd-return-bin-contents.png)

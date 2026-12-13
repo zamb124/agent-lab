@@ -21,18 +21,19 @@ from scripts.docs.scenario_taxonomy import (
     load_scenario_taxonomy,
     service_label,
     tag_label,
+    validate_service_tag,
 )
 from scripts.seo.seo_config import platform_name, seo_base_url
 
 SCENARIOS_ROOT = "scenarios"
 ROOT_MARKDOWN_PAGES = ("quickstart.md",)
-CURATED_README_MIN_BODY = 80
 PLATFORM_LOGO_SVG = Path("core/frontend/static/assets/service_logos/frontend_logo.svg")
 SERVICE_LOGOS_SRC = Path("core/frontend/static/assets/service_logos")
 
 # Сервис → его логотип из UI-платформы (SPA launcher использует те же SVG).
 SERVICE_LOGO_FILES: dict[str, str] = {
     "platform": "frontend_logo.svg",
+    "desktop": "frontend_logo.svg",
     "sync": "sync_logo.svg",
     "flows": "agents_logo.svg",
     "worktracker": "worktracker_logo.svg",
@@ -107,7 +108,13 @@ def _write_index_md_from_readme(readme: Path, out: Path) -> None:
     title, body = _readme_body_after_h1(raw, readme.parent.name)
     title_json = json.dumps(title, ensure_ascii=False)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(f"---\ntitle: {title_json}\n---\n\n{body}", encoding="utf-8")
+    purpose = re.sub(r"^\*\*[^*]+\*\*\s*", "", body.split("\n\n", 1)[0])
+    description = _plain_text_excerpt(purpose.replace("**", "").replace("`", ""), limit=165)
+    description = description[:1].upper() + description[1:]
+    out.write_text(
+        f"---\ntitle: {title_json}\ndescription: {json.dumps(description, ensure_ascii=False)}\n---\n\n{body}",
+        encoding="utf-8",
+    )
 
 
 def _tag_hub_readme(scenarios_src: Path, service: str, tag: str, *, language: str) -> Path | None:
@@ -143,10 +150,6 @@ def _publish_tag_hub_pages(
             _write_index_md_from_readme(readme, scenarios_dst / service / tag / "index.md")
 
 
-def _yaml_nav_label(value: str) -> str:
-    return json.dumps(value, ensure_ascii=False)
-
-
 def _scenario_page_md(svc_dir: Path, slug: str) -> Path:
     """Плоский page-файл: Zensical не делает из dir/index.md отдельную секцию sidebar."""
     return svc_dir / f"{slug}.md"
@@ -177,124 +180,9 @@ def _page_title(page_path: Path) -> str:
     raise ValueError(f"страница: нет поля title: {page_path}")
 
 
-def _titled_nav_link(page_path: Path, relative_path: str) -> tuple[str, str]:
-    return (_page_title(page_path), relative_path)
-
-
-NavLink = str | tuple[str, str]
-NavItem = str | tuple[str, list[NavLink]]
-
-
-def _scenario_nav_paths_for_service(
-    taxonomy: ScenarioTaxonomy,
-    service: str,
-    service_entries: list[ScenarioEntry],
-    svc_dir: Path,
-    *,
-    language: str,
-) -> list[NavItem]:
-    """Sidebar: hub → featured → секции тегов → slug-страницы как titled leaves (без вложенной секции на папку)."""
-    spec = taxonomy.services.get(service)
-    nav_items: list[NavItem] = ["index.md"]
-
-    featured: str | None = None
-    if spec is not None:
-        featured = spec.featured_slug
-        if featured is not None:
-            featured_page = _scenario_page_md(svc_dir, featured)
-            if featured_page.is_file():
-                featured_heading = "Start here" if language == "en" else "С чего начать"
-                nav_items.append(
-                    (
-                        featured_heading,
-                        [_titled_nav_link(featured_page, f"{featured}.md")],
-                    )
-                )
-
-    by_tag: dict[str, list[ScenarioEntry]] = {}
-    for entry in service_entries:
-        by_tag.setdefault(entry.tag, []).append(entry)
-
-    if spec is None:
-        flat_links: list[NavLink] = []
-        for entry in sorted(service_entries, key=lambda item: item.slug):
-            page = _scenario_page_md(svc_dir, entry.slug)
-            if page.is_file():
-                flat_links.append(_titled_nav_link(page, f"{entry.slug}.md"))
-        if flat_links:
-            heading = "Pages" if language == "en" else "Инструкции"
-            nav_items.append((heading, flat_links))
-        return nav_items
-
-    ordered_tags = sorted(
-        spec.tags.keys(),
-        key=lambda tag_key: (spec.tags[tag_key].order, tag_key),
-    )
-    for tag_key in ordered_tags:
-        tag_entries = by_tag.get(tag_key, [])
-        section_title = tag_label(taxonomy, service, tag_key, language=language)
-        tag_hub_index = svc_dir / tag_key / "index.md"
-        section_links: list[NavLink] = []
-        # Bare path first: navigation.indexes вешает hub на заголовок секции тега.
-        if tag_hub_index.is_file():
-            section_links.append(f"{tag_key}/index.md")
-        for entry in sorted(tag_entries, key=lambda item: item.slug):
-            if featured is not None and entry.slug == featured:
-                continue
-            page = _scenario_page_md(svc_dir, entry.slug)
-            if page.is_file():
-                section_links.append(_titled_nav_link(page, f"{entry.slug}.md"))
-        if not section_links:
-            continue
-        nav_items.append((section_title, section_links))
-    return nav_items
-
-
-def _render_pages_yaml(nav_items: list[NavItem]) -> str:
-    lines = ["nav:"]
-    for item in nav_items:
-        if isinstance(item, str):
-            lines.append(f"  - {item}")
-            continue
-        section_title, section_links = item
-        lines.append(f"  - {_yaml_nav_label(section_title)}:")
-        for link in section_links:
-            if isinstance(link, str):
-                lines.append(f"    - {link}")
-                continue
-            link_title, link_path = link
-            lines.append(f"    - {_yaml_nav_label(link_title)}: {link_path}")
-    return "\n".join(lines) + "\n"
-
-
-def _write_service_pages_nav(
-    taxonomy: ScenarioTaxonomy,
-    scenarios_dst: Path,
-    by_service: dict[str, list[ScenarioEntry]],
-    *,
-    language: str,
-) -> None:
-    """Sidebar каждого сервиса: hub + featured + секции тегов со всеми инструкциями."""
-    for service in taxonomy.service_order:
-        service_entries = by_service.get(service, [])
-        if not service_entries:
-            continue
-        svc_dir = scenarios_dst / service
-        if not svc_dir.is_dir() or not (svc_dir / "index.md").is_file():
-            continue
-        nav_items = _scenario_nav_paths_for_service(
-            taxonomy,
-            service,
-            service_entries,
-            svc_dir,
-            language=language,
-        )
-        if len(nav_items) <= 1:
-            continue
-        (svc_dir / ".pages").write_text(
-            _render_pages_yaml(nav_items),
-            encoding="utf-8",
-        )
+def _nav_section(title: str, items: list[str]) -> str:
+    """TOML inline table, children are serialized project.nav entries."""
+    return "{ " + json.dumps(title, ensure_ascii=False) + " = [" + ", ".join(items) + "] }"
 
 
 def _dest_parts_for_scenario(service: str, slug_name: str) -> tuple[str, ...]:
@@ -338,87 +226,18 @@ def _title_from_index_md(page_path: Path) -> str:
         return page_path.stem
 
 
-def _service_intro_from_readme(
-    scenarios_src: Path,
-    service: str,
-    fallback: str,
-    *,
-    language: str,
-) -> str:
-    if language == "en":
-        en_readme = scenarios_src / service / "README.en.md"
-        if en_readme.is_file():
-            readme = en_readme
-        else:
-            readme = scenarios_src / service / "README.md"
-    else:
-        readme = scenarios_src / service / "README.md"
-    if not readme.is_file():
-        return fallback
-    _, body = _readme_body_after_h1(readme.read_text(encoding="utf-8"), service)
-    plain = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", body)
-    plain = re.sub(r"!\[[^\]]*\]\([^)]+\)", "", plain)
-    plain = re.sub(r"\s+", " ", plain).strip()
-    if len(plain) >= CURATED_README_MIN_BODY:
-        return plain
-    return fallback
-
-
-def _write_grouped_hub_index(
-    out: Path,
-    *,
-    title: str,
-    intro: str,
-    sections: list[tuple[str, list[tuple[str, str]]]],
-    hero_image: str | None = None,
-    hero_alt: str | None = None,
-    link_icons: dict[str, str] | None = None,
-    brand_icon: str | None = None,
-) -> None:
-    title_json = json.dumps(title, ensure_ascii=False)
-    lines = [
-        "---",
-        f"title: {title_json}",
-        "---",
-        "",
-    ]
-    if brand_icon is not None:
-        icon_html = html.escape(brand_icon, quote=True)
-        alt_html = html.escape(f"{title} logo", quote=True)
-        lines.append(
-            f'<img class="docs-hub-icon" src="{icon_html}" alt="{alt_html}">'
-        )
-        lines.append("")
-    lines.extend([intro, ""])
-    if hero_image is not None:
-        alt = hero_alt or title
-        lines.extend([f"![{alt}]({hero_image})", ""])
-    for section_title, links in sections:
-        if not links:
-            continue
-        lines.extend([f"## {section_title}", "", '<div class="docs-link-grid">'])
-        for label, href in links:
-            label_html = html.escape(label)
-            href_html = html.escape(href, quote=True)
-            icon_src = link_icons.get(href) if link_icons else None
-            if icon_src is None:
-                lines.append(
-                    f'  <a class="docs-link-card" href="{href_html}">'
-                    f"<span>{label_html}</span>"
-                    "</a>"
-                )
-            else:
-                icon_html = html.escape(icon_src, quote=True)
-                alt_html = html.escape(f"{label} logo", quote=True)
-                lines.append(
-                    f'  <a class="docs-link-card docs-link-card--icon" href="{href_html}">'
-                    f'<img class="docs-link-icon" src="{icon_html}" alt="{alt_html}" loading="lazy">'
-                    f"<span>{label_html}</span>"
-                    "</a>"
-                )
-        lines.extend(["</div>", ""])
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("\n".join(lines), encoding="utf-8")
+def _service_card(service: str, title: str, intro: str, *, home: bool) -> str:
+    href = f"scenarios/{service}/" if home else f"{service}/"
+    prefix = "" if home else "../"
+    icon = ""
+    if service in SERVICE_LOGO_FILES:
+        logo = SERVICE_LOGO_FILES[service]
+        icon = f'<img src="{prefix}assets/service_logos/{logo}" alt="" width="32" height="32">'
+    return (
+        f'<a class="docs-service" href="{href}">'
+        f"{icon}"
+        f"<span><strong>{html.escape(title)}</strong>{html.escape(intro)}</span></a>"
+    )
 
 
 def _grouped_sections_for_service(
@@ -429,19 +248,8 @@ def _grouped_sections_for_service(
     *,
     language: str,
 ) -> list[tuple[str, list[tuple[str, str]]]]:
-    spec = taxonomy.services.get(service)
+    spec = taxonomy.services[service]
     svc_dir = scenarios_dst / service
-    if spec is None:
-        links = []
-        for entry in sorted(entries, key=lambda e: e.slug):
-            page = _scenario_page_md(svc_dir, entry.slug)
-            if page.is_file():
-                links.append((_title_from_index_md(page), f"{entry.slug}/"))
-        if not links:
-            return []
-        heading = "Pages" if language == "en" else "Инструкции"
-        return [(heading, links)]
-
     by_tag: dict[str, list[ScenarioEntry]] = {}
     for entry in entries:
         by_tag.setdefault(entry.tag, []).append(entry)
@@ -464,6 +272,13 @@ def _grouped_sections_for_service(
                 )
             )
 
+    # Within a topic, put lessons in learning order before standalone reference material.
+    sequence = [step.href for path in taxonomy.learning_paths for step in path.steps]
+    rank = {href: i for i, href in enumerate(sequence)}
+
+    def lesson_order(entry: ScenarioEntry) -> tuple[int, str]:
+        return rank.get(f"scenarios/{service}/{entry.slug}/", len(rank)), entry.slug
+
     for tag_key in ordered_tags:
         tag_entries = by_tag.get(tag_key, [])
         section_title = tag_label(taxonomy, service, tag_key, language=language)
@@ -471,7 +286,7 @@ def _grouped_sections_for_service(
         links: list[tuple[str, str]] = []
         if tag_hub_index.is_file():
             links.append((_title_from_index_md(tag_hub_index), f"{tag_key}/"))
-        for entry in sorted(tag_entries, key=lambda e: e.slug):
+        for entry in sorted(tag_entries, key=lesson_order):
             if featured is not None and entry.slug == featured:
                 continue
             page = _scenario_page_md(svc_dir, entry.slug)
@@ -487,97 +302,80 @@ def _grouped_sections_for_service(
 
 def _write_scenario_hub_indices(
     taxonomy: ScenarioTaxonomy,
-    scenarios_src: Path,
     scenarios_dst: Path,
     entries: dict[tuple[str, ...], ScenarioEntry],
     *,
     language: str,
-) -> None:
-    if not scenarios_dst.is_dir():
-        return
-
-    by_service: dict[str, list[ScenarioEntry]] = {}
-    for entry in entries.values():
-        by_service.setdefault(entry.service, []).append(entry)
-
+) -> list[str]:
+    """Build the service directory, page sections and sidebar from the same ordered links."""
+    ru = language == "ru"
+    guides = "Инструкции" if ru else "Guides"
+    summary = (
+        "Пошаговые инструкции по сервисам Linnex со скриншотами и примерами."
+        if ru
+        else "Step-by-step guides to Linnex services with screenshots and examples."
+    )
+    directory = [
+        f'---\ntitle: "{guides}"\ndescription: "{summary}"\n---',
+        '<div class="docs-services">',
+    ]
+    home_cards = []
+    services = ['"scenarios/index.md"']
+    developer = []
     for service in taxonomy.service_order:
-        service_entries = by_service.get(service, [])
+        service_entries = [entry for entry in entries.values() if entry.service == service]
         if not service_entries:
             continue
-        svc_dir = scenarios_dst / service
-        if not svc_dir.is_dir():
-            continue
-        title = service_label(taxonomy, service, language=language)
         spec = taxonomy.services[service]
-        fallback_intro = spec.intro_en if language == "en" else spec.intro_ru
-        intro = _service_intro_from_readme(
-            scenarios_src,
-            service,
-            fallback_intro,
-            language=language,
-        )
+        title = service_label(taxonomy, service, language=language)
+        intro = spec.intro_ru if ru else spec.intro_en
+        directory.append(_service_card(service, title, intro, home=False))
+        home_cards.append(_service_card(service, title, intro, home=True))
+        prefix = f"scenarios/{service}/"
+        menu = [json.dumps(prefix + "index.md")]
+        lines = [
+            "---",
+            f"title: {json.dumps(title, ensure_ascii=False)}",
+            f"description: {json.dumps(intro, ensure_ascii=False)}",
+            "---",
+            "",
+            intro,
+            "",
+        ]
         sections = _grouped_sections_for_service(
-            taxonomy,
-            service,
-            service_entries,
-            scenarios_dst,
-            language=language,
+            taxonomy, service, service_entries, scenarios_dst, language=language
         )
-        if not sections:
-            continue
-        hero_image = "screenshots/001.png" if (svc_dir / "screenshots" / "001.png").is_file() else None
-        logo_file = SERVICE_LOGO_FILES.get(service)
-        brand_icon = (
-            f"../../assets/service_logos/{logo_file}" if logo_file is not None else None
-        )
-        _write_grouped_hub_index(
-            svc_dir / "index.md",
-            title=title,
-            intro=intro,
-            sections=sections,
-            hero_image=hero_image,
-            hero_alt=f"{title}: service home",
-            brand_icon=brand_icon,
-        )
-
-    root_links: list[tuple[str, str]] = []
-    link_icons: dict[str, str] = {}
-    for service in taxonomy.service_order:
-        idx = scenarios_dst / service / "index.md"
-        if idx.is_file():
-            href = f"{service}/"
-            root_links.append((service_label(taxonomy, service, language=language), href))
-            logo_file = SERVICE_LOGO_FILES.get(service)
-            if logo_file is not None:
-                link_icons[href] = f"../assets/service_logos/{logo_file}"
-
-    if not root_links:
-        return
-
-    root_title = "Instructions" if language == "en" else "Инструкции"
-    root_intro = (
-        "Step-by-step UI instructions with screenshots from E2E tests."
-        if language == "en"
-        else "Проверенные пользовательские инструкции с шагами и скриншотами интерфейса."
+        for heading, links in sections:
+            children = []
+            for _, href in links:
+                slug = href.rstrip("/")
+                page = (
+                    href + "index.md"
+                    if (scenarios_dst / service / href / "index.md").is_file()
+                    else slug + ".md"
+                )
+                children.append(json.dumps(prefix + page))
+            if links[0][1] == "ui-kit/":
+                developer.append(_nav_section(heading, children))
+                continue
+            menu.append(children[0] if len(children) == 1 else _nav_section(heading, children))
+            lines.extend([f"## {heading}", "", '<div class="docs-link-grid">'])
+            for label, href in links:
+                lines.append(
+                    f'<a class="docs-link-card" href="{html.escape(href, quote=True)}">'
+                    f"<span>{html.escape(label)}</span></a>"
+                )
+            lines.extend(["</div>", ""])
+        services.append(_nav_section(title, menu))
+        (scenarios_dst / service / "index.md").write_text("\n".join(lines), encoding="utf-8")
+    directory.append("</div>")
+    (scenarios_dst / "index.md").write_text("\n".join(directory), encoding="utf-8")
+    home = scenarios_dst.parent / "index.md"
+    home.write_text(
+        home.read_text(encoding="utf-8").replace("<!-- services -->", "\n".join(home_cards)),
+        encoding="utf-8",
     )
-    _write_grouped_hub_index(
-        scenarios_dst / "index.md",
-        title=root_title,
-        intro=root_intro,
-        sections=[("Services" if language == "en" else "Сервисы", root_links)],
-        link_icons=link_icons,
-    )
-
-
-def _write_scenarios_pages_file(taxonomy: ScenarioTaxonomy, scenarios_dst: Path) -> None:
-    nav_lines = ["nav:"]
-    for service in taxonomy.service_order:
-        idx = scenarios_dst / service / "index.md"
-        if idx.is_file():
-            nav_lines.append(f"  - {service}/index.md")
-    if len(nav_lines) <= 1:
-        return
-    (scenarios_dst / ".pages").write_text("\n".join(nav_lines) + "\n", encoding="utf-8")
+    return [_nav_section(guides, services), *developer]
 
 
 def _populate_scenario_index_tree(
@@ -586,9 +384,13 @@ def _populate_scenario_index_tree(
     scenarios_dst: Path,
     *,
     language: str,
-) -> None:
+) -> list[str]:
     scenarios_dst.mkdir(parents=True, exist_ok=True)
     entries = _collect_scenario_entries(scenarios_src)
+    for entry in entries.values():
+        validate_service_tag(taxonomy, entry.service, entry.tag)
+        if entry.service not in taxonomy.service_order:
+            raise ValueError(f"Нет {entry.service} в service_order")
     _copy_service_screenshots(scenarios_src, scenarios_dst)
     for parts in sorted(entries, key=lambda t: (len(t), t)):
         entry = entries[parts]
@@ -603,68 +405,51 @@ def _populate_scenario_index_tree(
         _write_index_md_from_readme(readme, page_md)
         copy_scenario_images(entry.src_dir, svc_dir, slug=entry.slug)
     _publish_tag_hub_pages(scenarios_src, scenarios_dst, language=language)
-    _write_scenario_hub_indices(taxonomy, scenarios_src, scenarios_dst, entries, language=language)
-    by_service: dict[str, list[ScenarioEntry]] = {}
-    for entry in entries.values():
-        by_service.setdefault(entry.service, []).append(entry)
-    _write_service_pages_nav(taxonomy, scenarios_dst, by_service, language=language)
-    _write_scenarios_pages_file(taxonomy, scenarios_dst)
+    return _write_scenario_hub_indices(taxonomy, scenarios_dst, entries, language=language)
 
 
 def _write_start_here_page(out: Path, taxonomy: ScenarioTaxonomy, *, language: str) -> None:
-    if language == "en":
-        title = "Start here"
-        page_intro = (
-            "Pick a learning path below. Each path links to existing step-by-step instructions "
-            "with screenshots — no duplicate content on this page."
-        )
-        paths_heading = "Learning paths"
-    else:
-        title = "Начни отсюда"
-        page_intro = (
-            "Выберите маршрут ниже. Каждый маршрут ведёт к готовым пошаговым инструкциям "
-            "со скриншотами — на этой странице нет дублирования контента."
-        )
-        paths_heading = "Маршруты обучения"
-
-    sections: list[tuple[str, list[tuple[str, str]]]] = []
+    ru = language == "ru"
+    title = "Маршруты обучения" if ru else "Learning paths"
+    intro = (
+        "Выберите задачу и пройдите шаги по порядку. В конце каждой инструкции есть ссылка на следующий шаг."
+        if ru
+        else "Choose a goal and follow the steps in order. Each guide links to the next step."
+    )
+    lines = ["---", f'title: "{title}"', f'description: "{intro}"', "---", "", intro, ""]
     for path in taxonomy.learning_paths:
-        path_label = path.label_en if language == "en" else path.label_ru
-        path_intro = path.intro_en if language == "en" else path.intro_ru
-        links: list[tuple[str, str]] = []
-        for step in path.steps:
-            step_label = step.label_en if language == "en" else step.label_ru
-            links.append((step_label, step.href))
-        section_body = f"{path_intro}\n\n"
-        sections.append((f"{path_label}\n\n{section_body.strip()}", links))
-
-    title_json = json.dumps(title, ensure_ascii=False)
-    lines = [
-        "---",
-        f"title: {title_json}",
-        "---",
-        "",
-        page_intro,
-        "",
-        f"## {paths_heading}",
-        "",
-    ]
-    for path in taxonomy.learning_paths:
-        path_label = path.label_en if language == "en" else path.label_ru
-        path_intro = path.intro_en if language == "en" else path.intro_ru
-        lines.extend([f"### {path_label}", "", path_intro, "", '<div class="docs-link-grid">'])
-        for step in path.steps:
-            step_label = step.label_en if language == "en" else step.label_ru
-            label_html = html.escape(step_label)
-            href_html = html.escape(step.href, quote=True)
-            lines.append(
-                f'  <a class="docs-link-card" href="{href_html}">'
-                f"<span>{label_html}</span>"
-                "</a>"
+        label = path.label_ru if ru else path.label_en
+        summary = path.intro_ru if ru else path.intro_en
+        lines.extend(
+            [f"## {label} {{#{path.path_id}}}", "", summary, "", '<ol class="docs-steps">']
+        )
+        for i, step in enumerate(path.steps):
+            text = html.escape(step.label_ru if ru else step.label_en)
+            lines.append(f'<li><a href="{html.escape(step.href, quote=True)}">{text}</a></li>')
+            page = out.parent / (step.href.rstrip("/") + ".md")
+            if not page.is_file():
+                page = out.parent / step.href / "index.md"
+            if not page.is_file():
+                raise FileNotFoundError(f"{path.path_id}: нет страницы {step.href}")
+            if i + 1 < len(path.steps):
+                following = path.steps[i + 1]
+                caption = following.label_ru if ru else following.label_en
+                href = following.href
+            else:
+                caption = "Все маршруты" if ru else "All learning paths"
+                href = "start-here/"
+            position = (
+                f"Шаг {i + 1} из {len(path.steps)}" if ru else f"Step {i + 1} of {len(path.steps)}"
             )
-        lines.extend(["</div>", ""])
-
-    out.parent.mkdir(parents=True, exist_ok=True)
+            relative = Path(href).relative_to(page.parent.relative_to(out.parent), walk_up=True)
+            back = Path("start-here").relative_to(page.parent.relative_to(out.parent), walk_up=True)
+            with page.open("a", encoding="utf-8") as target:
+                target.write(
+                    f'\n\n<div class="docs-continue">\n'
+                    f'<a href="{back}/#{path.path_id}">{html.escape(label)} · {position}</a>\n'
+                    f'<a href="{relative}/">{html.escape(caption)}</a>\n</div>\n'
+                )
+        lines.extend(["</ol>", ""])
     out.write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -765,7 +550,7 @@ def _remove_legacy_en_scenarios_mirror(docs_dir: Path) -> None:
         shutil.rmtree(legacy)
 
 
-def _prepare_ru_build_tree(docs_dir: Path, ru_dir: Path, taxonomy: ScenarioTaxonomy) -> None:
+def _prepare_ru_build_tree(docs_dir: Path, ru_dir: Path, taxonomy: ScenarioTaxonomy) -> list[str]:
     if ru_dir.exists():
         shutil.rmtree(ru_dir)
     ru_dir.mkdir(parents=True)
@@ -775,21 +560,20 @@ def _prepare_ru_build_tree(docs_dir: Path, ru_dir: Path, taxonomy: ScenarioTaxon
         raise FileNotFoundError(f"Нет корневой страницы документации: {index_src}")
     shutil.copy2(index_src, ru_dir / "index.md")
     _copy_root_markdown_pages(docs_dir, ru_dir)
-    _write_start_here_page(ru_dir / "start-here.md", taxonomy, language="ru")
 
     scenarios_src = docs_dir / SCENARIOS_ROOT
     scenarios_dst = ru_dir / SCENARIOS_ROOT
-    if scenarios_src.is_dir():
-        _populate_scenario_index_tree(taxonomy, scenarios_src, scenarios_dst, language="ru")
+    nav = _populate_scenario_index_tree(taxonomy, scenarios_src, scenarios_dst, language="ru")
 
     _copy_openapi_subdir(docs_dir, ru_dir)
     _sync_platform_logo(docs_dir / "assets")
     _sync_service_logos(docs_dir / "assets")
     _copy_optional_subdir(docs_dir, "assets", ru_dir)
     _transpile_docs_javascripts(ru_dir)
+    return nav
 
 
-def _prepare_en_build_tree(docs_dir: Path, en_dir: Path, taxonomy: ScenarioTaxonomy) -> None:
+def _prepare_en_build_tree(docs_dir: Path, en_dir: Path, taxonomy: ScenarioTaxonomy) -> list[str]:
     if en_dir.exists():
         shutil.rmtree(en_dir)
     en_dir.mkdir(parents=True)
@@ -800,7 +584,6 @@ def _prepare_en_build_tree(docs_dir: Path, en_dir: Path, taxonomy: ScenarioTaxon
         raise FileNotFoundError(f"Нет английской корневой страницы: {en_index}")
     shutil.copy2(en_index, en_dir / "index.md")
     _copy_root_markdown_pages(en_src, en_dir)
-    _write_start_here_page(en_dir / "start-here.md", taxonomy, language="en")
 
     _copy_openapi_subdir(docs_dir, en_dir)
     _sync_platform_logo(docs_dir / "assets")
@@ -810,8 +593,8 @@ def _prepare_en_build_tree(docs_dir: Path, en_dir: Path, taxonomy: ScenarioTaxon
 
     scenarios_src = docs_dir / SCENARIOS_ROOT
     scenarios_dst = en_dir / SCENARIOS_ROOT
-    if scenarios_src.is_dir():
-        _populate_scenario_index_tree(taxonomy, scenarios_src, scenarios_dst, language="en")
+    nav = _populate_scenario_index_tree(taxonomy, scenarios_src, scenarios_dst, language="en")
+    return nav
 
 
 def copy_scenario_images(
@@ -937,9 +720,9 @@ def _generate_llms_files(docs_root: Path, language: str, base_url: str) -> None:
         else f"Документация {platform}"
     )
     description = (
-        f"Reference documentation for the {platform} platform: quickstart, start here, API, and UI instructions."
+        f"Explore {platform} learning paths, step-by-step guides and the API reference."
         if language == "en"
-        else f"Справочная документация платформы {platform}: быстрый старт, маршруты обучения, API и UI-инструкции."
+        else f"Маршруты обучения, пошаговые инструкции и справочник API платформы {platform}."
     )
     pages = _iter_llms_pages(docs_root)
 
@@ -988,7 +771,7 @@ _SITE_AUTHOR_RE = re.compile(r'(?m)^site_author = "[^"]*"')
 _COPYRIGHT_RE = re.compile(r'(?m)^copyright = "[^"]*"')
 
 
-def _render_zensical_configs(root: Path) -> None:
+def _render_zensical_configs(root: Path, menus: dict[str, list[str]]) -> None:
     """``build-zensical.<locale>.toml`` в корне репо: site_url/site_name/
     site_author/copyright из ``scripts.seo.seo_config`` (conf.json) — домен
     и бренд не дублируются в checked-in toml, который становится шаблоном.
@@ -1002,13 +785,29 @@ def _render_zensical_configs(root: Path) -> None:
         ("en", f"{base}/documentation/en/"),
     ):
         text = (root / f"zensical.{locale}.toml").read_text(encoding="utf-8")
+        docs = root / (RU_BUILD if locale == "ru" else EN_BUILD)
+        api = ['"api/index.md"']
+        for index in sorted((docs / "api").glob("*/index.md")):
+            pages = [index, *sorted(p for p in index.parent.glob("*.md") if p != index)]
+            links = [json.dumps(p.relative_to(docs).as_posix()) for p in pages]
+            api.append(
+                _nav_section(_title_from_markdown(index), links) if len(links) > 1 else links[0]
+            )
+        guides, *components = menus[locale]
+        items = [
+            '"index.md"',
+            '"start-here.md"',
+            guides,
+            '"quickstart.md"',
+            _nav_section("API", api),
+            *components,
+        ]
+        text = text.replace("[project]", "[project]\nnav = [\n  " + ",\n  ".join(items) + "\n]")
         text = _SITE_URL_RE.sub(f'site_url = "{site_url}"', text)
         text = _SITE_NAME_RE.sub(f'site_name = "{platform}"', text)
         text = _SITE_AUTHOR_RE.sub(f'site_author = "{platform}"', text)
         text = _COPYRIGHT_RE.sub(f'copyright = "{platform}"', text)
-        _ = (root / f"build-zensical.{locale}.toml").write_text(
-            text, encoding="utf-8"
-        )
+        _ = (root / f"build-zensical.{locale}.toml").write_text(text, encoding="utf-8")
 
 
 def main() -> None:
@@ -1022,14 +821,16 @@ def main() -> None:
 
     ru_path = root / RU_BUILD
     en_path = root / EN_BUILD
-    _prepare_ru_build_tree(docs_dir, ru_path, taxonomy)
-    _prepare_en_build_tree(docs_dir, en_path, taxonomy)
+    ru_nav = _prepare_ru_build_tree(docs_dir, ru_path, taxonomy)
+    en_nav = _prepare_en_build_tree(docs_dir, en_path, taxonomy)
 
     _generate_api_docs(ru_path, en_path)
+    _write_start_here_page(ru_path / "start-here.md", taxonomy, language="ru")
+    _write_start_here_page(en_path / "start-here.md", taxonomy, language="en")
     base = seo_base_url()
     _generate_llms_files(ru_path, "ru", f"{base}/documentation/")
     _generate_llms_files(en_path, "en", f"{base}/documentation/en/")
-    _render_zensical_configs(root)
+    _render_zensical_configs(root, {"ru": ru_nav, "en": en_nav})
 
 
 if __name__ == "__main__":

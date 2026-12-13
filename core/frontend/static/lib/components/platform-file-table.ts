@@ -4,6 +4,7 @@
 
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
+import { fileTableLayout } from '../styles/shared/file-table.styles.js';
 import { PlatformElement } from '../platform-element/index.js';
 import './platform-icon.js';
 
@@ -33,6 +34,7 @@ export class PlatformFileTable extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        fileTableLayout,
         css`
             :host {
                 display: flex;
@@ -42,6 +44,7 @@ export class PlatformFileTable extends PlatformElement {
                 min-height: 0;
             }
             .table-wrap {
+                container: file-list / inline-size;
                 display: flex;
                 flex-direction: column;
                 flex: 1;
@@ -52,12 +55,7 @@ export class PlatformFileTable extends PlatformElement {
                 background: var(--glass-solid-subtle);
             }
             .head-row {
-                display: grid;
-                grid-template-columns: var(--platform-file-row-columns, 2rem minmax(10rem, 1fr) 6rem 8rem 7rem 8rem 6rem 2.5rem);
-                gap: var(--space-3);
-                align-items: center;
                 min-height: 2.5rem;
-                padding: 0 var(--space-3);
                 background: var(--glass-solid-medium);
                 border-bottom: 1px solid var(--glass-border-medium);
             }
@@ -94,14 +92,6 @@ export class PlatformFileTable extends PlatformElement {
                 flex: 1;
                 min-width: 0;
                 min-height: 0;
-            }
-            @media (max-width: 767px) {
-                .head-row {
-                    grid-template-columns: var(--platform-file-row-columns-mobile, 2rem 1fr 2.5rem);
-                }
-                .cell-hide-mobile {
-                    display: none;
-                }
             }
         `,
     ];

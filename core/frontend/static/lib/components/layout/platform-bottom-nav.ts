@@ -117,10 +117,10 @@ export class PlatformBottomNav extends PlatformElement {
                 display: flex;
                 align-items: stretch;
                 justify-content: space-around;
-                gap: var(--space-1);
                 width: 100%;
-                min-height: var(--platform-bottom-nav-height);
-                padding: var(--space-2);
+                height: var(--platform-bottom-nav-height);
+                padding: var(--space-1);
+                padding-right: calc(var(--space-1) + var(--nav-accessory, 0px));
                 box-sizing: border-box;
                 background: var(--glass-solid-strong);
                 border: 1px solid var(--glass-border-medium);
@@ -137,7 +137,7 @@ export class PlatformBottomNav extends PlatformElement {
                 align-items: center;
                 justify-content: center;
                 gap: 2px;
-                padding: var(--space-1) var(--space-2);
+                padding: var(--space-1) 0;
                 background: transparent;
                 border: 1px solid transparent;
                 border-radius: var(--radius-xl);
@@ -188,8 +188,13 @@ export class PlatformBottomNav extends PlatformElement {
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
-                font-size: 10px;
-                letter-spacing: 0.01em;
+                font-size: var(--text-xs);
+            }
+            @media (max-width: 374px) {
+                .nav-capsule:has(.nav-tab:nth-child(5)) .nav-tab-label {
+                    font-size: 0.6875rem;
+                    letter-spacing: var(--tracking-tight);
+                }
             }
 
             .nav-tab-badge {
@@ -204,7 +209,7 @@ export class PlatformBottomNav extends PlatformElement {
                 align-items: center;
                 justify-content: center;
                 background: var(--accent-secondary);
-                color: #ffffff;
+                color: var(--text-on-accent);
                 font-size: 10px;
                 font-weight: var(--font-semibold);
                 line-height: 1;

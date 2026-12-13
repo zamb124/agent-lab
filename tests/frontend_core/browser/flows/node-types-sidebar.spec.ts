@@ -2,6 +2,7 @@
  * Палитра Источников: официальные иконки по catalog.icon.
  */
 
+import { workspacePaletteStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents } from '@platform/lib/events/index.js';
@@ -81,6 +82,30 @@ describe('flows-node-types-sidebar datasource brand icons', () => {
     afterEach(() => {
         platformWs.request = originalWsRequest;
         fixtureCleanup();
+    });
+
+    it('keeps the full canvas width with the palette closed or open on a phone', async () => {
+        const shell = await fixture<HTMLElement>(html`
+            <div class="workspace-with-palette" style="position:relative;display:flex;width:390px;height:540px;--control-height:44px;--space-2:8px;--space-3:12px;--space-4:16px">
+                <style>${workspacePaletteStyles.cssText}</style>
+                <platform-button class="palette-toggle">Steps</platform-button>
+                <flows-node-types-sidebar class="workspace-palette"></flows-node-types-sidebar>
+                <div class="canvas" style="flex:1"></div>
+            </div>`);
+        const palette = qs(shell, '.workspace-palette');
+        const toggle = qs(shell, '.palette-toggle');
+        const canvas = qs(shell, '.canvas');
+        expect(palette.offsetWidth).to.equal(0);
+        expect(toggle.offsetWidth).to.be.greaterThan(0);
+        expect(canvas.offsetWidth).to.equal(390);
+        palette.setAttribute('data-expanded', '');
+        expect(palette.offsetWidth).to.be.greaterThan(200);
+        expect(palette.offsetWidth).to.be.lessThan(390);
+        expect(canvas.offsetWidth).to.equal(390);
+        shell.style.width = '1100px';
+        expect(toggle.offsetWidth).to.equal(0);
+        expect(palette.offsetWidth).to.be.greaterThan(0);
+        expect(canvas.offsetWidth + palette.offsetWidth).to.equal(1100);
     });
 
     it('inserts the selected connector without requiring a drag', async () => {

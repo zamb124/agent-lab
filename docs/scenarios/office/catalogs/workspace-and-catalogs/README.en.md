@@ -32,6 +32,8 @@ The catalog got a new name — it updated immediately in the tree and in the lis
 
 ## Step 5. Catalog tree and breadcrumbs
 
-On the left is the tree of all catalogs, on top the breadcrumb path: you always see where you are, and any level opens with one click on a path segment. It is impossible to get lost in nested folders.
+**Result demonstration.** On the left is the tree of all catalogs, on top the breadcrumb path: you always see where you are, and any level opens with one click on a path segment. It is impossible to get lost in nested folders.
+
+**Summary.** Select a sibling folder in the tree on the left to move to it.
 
 ![Catalog tree and breadcrumbs](workspace-and-catalogs--05-catalog-tree-and-breadcrumbs.png)

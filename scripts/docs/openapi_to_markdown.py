@@ -371,9 +371,9 @@ title: {json.dumps("API" if lang == "en" else "API", ensure_ascii=False)}
 """
 
         if lang == "ru":
-            index_md += "Публичные API платформы Linnex.\n\n"
+            index_md += "Начните с [первого запроса к агенту](../quickstart/). Ниже собраны методы и параметры сервисов.\n\n"
         else:
-            index_md += "Public APIs for Linnex platform.\n\n"
+            index_md += "Start with [your first agent request](../quickstart/), then explore the service reference below.\n\n"
 
         index_md += "## Сервисы\n\n" if lang == "ru" else "## Services\n\n"
         service_cards: list[str] = []

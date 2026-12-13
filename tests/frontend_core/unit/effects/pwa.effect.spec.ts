@@ -79,6 +79,22 @@ describe('pwaEffect: bootstrap', () => {
         );
         expect(register).toHaveBeenCalledWith('/sw.js', { scope: '/' });
     });
+
+    it('ошибка регистрации SW попадает в журнал событий и не мешает проверке версии', async () => {
+        const register = vi.fn().mockRejectedValue(new Error('sw.js: 404'));
+        Object.assign(dom.window.navigator, { serviceWorker: { register } });
+        const dispatched: DispatchedRecord[] = [];
+        await createPwaEffect({ baseUrl: '/svc' })(
+            ev(CoreEvents.APP_BOOTSTRAP_STARTED),
+            buildCtx(() => ({ pwa: { deploymentVersion: null } }), dispatched),
+        );
+        await vi.waitFor(() => {
+            const failures = dispatched.filter(d => d.type === PWA_EVENTS.SERVICE_WORKER_REGISTRATION_FAILED);
+            expect(failures).toHaveLength(1);
+            expect(failures[0]?.payload).toEqual({ message: 'sw.js: 404' });
+        });
+        expect(dispatched.map(d => d.type)).toContain(PWA_EVENTS.DEPLOYMENT_VERSION_CHECK_REQUESTED);
+    });
 });
 
 describe('pwaEffect: DEPLOYMENT_VERSION_CHECK_REQUESTED', () => {

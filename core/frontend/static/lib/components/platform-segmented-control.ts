@@ -189,6 +189,14 @@ export class PlatformSegmentedControl extends PlatformElement {
                 flex: 1 1 0;
                 min-width: 0;
             }
+            @media (max-width: 767px) {
+                :host([density]) .segment,
+                :host(:not([density])) .segment {
+                    min-height: var(--control-height);
+                }
+                :host(:not([full-width])) .segment-wrap { min-width: var(--control-height); }
+                :host(:not([full-width])) .segment { flex: 1; }
+            }
             .segment:hover:not(:disabled) {
                 background: var(--glass-solid-medium);
             }

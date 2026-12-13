@@ -15,9 +15,38 @@ on:
     paths:
       - 'desktop/**'
       - 'apps/frontend/ui/companion/**'
-      - 'apps/flows/tools/workspace/**'
+      - 'apps/flows/tools/**'
+      - 'apps/flows/bundles/**'
+      - 'apps/flows/src/**'
+      - 'apps/flows/realtime/**'
+      - 'migrations/flows/**'
+      - 'core/frontend/static/lib/flow-ui/**'
+      - 'core/frontend/static/lib/components/**'
+      - 'core/i18n/translations/**'
+      - 'tests/frontend_core/browser/flow-ui/**'
+      - 'tests/frontend_core/browser/companion/**'
+      - 'tests/frontend_core/unit/flow-ui/**'
       - 'core/a2a/**'
+      - 'core/frontend/static/lib/utils/tauri-desktop-bridge.ts'
+      - 'core/frontend/static/lib/utils/desktop-ipc/**'
       - 'tests/ui/desktop/**'
+      - 'tests/ui/e2e/test_flows_director_workspace.py'
+      - 'tests/ui/e2e/test_flows_invoice_reconciliation.py'
+      - 'tests/flows/core/state/test_file_replay.py'
+      - 'tests/files/test_concurrent_replace.py'
+      - 'tests/office/test_onlyoffice_sessions.py'
+      - 'core/files/**'
+      - 'core/middleware/dev_inter_service_proxy.py'
+      - 'tests/ui/e2e/director_automation.py'
+      - 'apps/office/**'
+      - 'apps/scheduler/**'
+      - 'core/scheduler/**'
+      - 'tests/flows/integration/test_chat_workspace.py'
+      - 'tests/flows/integration/test_client_tool_dispatch.py'
+      - 'tests/flows/integration/test_client_tools_mixed_wave.py'
+      - 'tests/scripts/test_desktop_coverage.py'
+      - 'tests/frontend_core/browser/flows/**'
+      - 'tests/frontend_core/unit/flows/editor-client-tools.spec.ts'
       - 'scripts/gates/desktop/**'
       - 'scripts/testing/**'
       - 'Makefile'
@@ -60,6 +89,7 @@ jobs:
             find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
             sleep $((n * 10))
           done
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
       - name: Тестовый стек платформы
         run: make test-up
@@ -71,12 +101,5 @@ jobs:
           uv run --no-project python -m scripts.build.desktop_sidecar
           npm run build:desktop-ui
 
-      - name: E2E-бинарник окна
-        working-directory: desktop
-        run: cargo build -p linnex-agent-app --features e2e --locked
-
-      - name: pytest tests/ui/desktop
-        run: uv run pytest tests/ui/desktop/ -q --ignore=tests/ui/desktop/test_native_updater.py
-
-      - name: Coverage gate
-        run: uv run python -m scripts.gates.desktop.coverage_matrix
+      - name: Нативное окно, обновление и полный набор Desktop
+        run: make desktop-verify

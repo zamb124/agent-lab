@@ -21,9 +21,8 @@ import {
 } from '../../../../apps/wiki/ui/events/resources/page-extras.resource.js';
 import wikiEn from '../../../../core/i18n/translations/en/wiki.json' with { type: 'json' };
 import '../../../../apps/wiki/ui/components/wiki-page-panel.js';
-import { qs, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT_PENDING = '/tmp/wiki-comment-resolve-pending.png';
 const SHOT_FAILED = '/tmp/wiki-comment-resolve-failed.png';
 const PAGE_ID = 'page-terms';
@@ -44,22 +43,6 @@ const FACTORIES = [
 
 const realRequest = platformWs.request;
 let listCalls = 0;
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedWikiTranslations() {
     const bus = getPlatformBus();
@@ -135,7 +118,7 @@ describe('wiki comment resolve failure', function () {
             { items: [{ user_id: AUTHOR_ID, name: 'Анна Соколова', email: 'anna@example.com' }] },
             { source: 'system' },
         );
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 480, height: 720 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

@@ -6,6 +6,7 @@ E2E тесты для полного цикла переопределений.
 
 import pytest
 
+from apps.flows.di import FlowsDi
 from apps.flows.src.models import FlowConfig
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.state import ExecutionState
@@ -22,6 +23,7 @@ async def build_flow(config: JsonObject, variables: JsonObject, di) -> Flow:
 
 
 async def execute_flow(
+    di: FlowsDi,
     flow: Flow,
     *,
     content: str | None = None,
@@ -35,7 +37,7 @@ async def execute_flow(
         content=content,
         **state_fields,
     )
-    return await run_flow(di=flow.di, flow=flow, state=state)
+    return await run_flow(di=di, flow=flow, state=state)
 
 
 class TestCodeNodeOverrides:
@@ -59,7 +61,7 @@ class TestCodeNodeOverrides:
             },
             variables={},
         di=di)
-        state = await execute_flow(flow_default, content="test")
+        state = await execute_flow(di, flow_default, content="test")
         assert state['route'] == "default"
         flow_skill = await build_flow(
             config={
@@ -76,7 +78,7 @@ class TestCodeNodeOverrides:
             },
             variables={},
         di=di)
-        state = await execute_flow(flow_skill, content="test")
+        state = await execute_flow(di, flow_skill, content="test")
         assert state['route'] == "custom"
 
     @pytest.mark.asyncio
@@ -141,7 +143,7 @@ class TestCodeNodeOverrides:
             ],
         }
         flow_base = await build_flow(config=config_base, variables={}, di=di)
-        state = await execute_flow(flow_base, content="у меня жалоба")
+        state = await execute_flow(di, flow_base, content="у меня жалоба")
         assert state['route'] == "complaint"
         assert state['result'] == "complaint"
         config_orders_only = {
@@ -188,7 +190,7 @@ class TestCodeNodeOverrides:
             ],
         }
         flow_orders_only = await build_flow(config=config_orders_only, variables={}, di=di)
-        state = await execute_flow(flow_orders_only, content="у меня жалоба")
+        state = await execute_flow(di, flow_orders_only, content="у меня жалоба")
         assert state['route'] == "general"
         assert state['result'] == "general"
 
@@ -214,7 +216,7 @@ class TestVariablesOverrideE2E:
             },
             variables={"company_name": "TestCorp", "max_length": 500},
         di=di)
-        state = await execute_flow(flow)
+        state = await execute_flow(di, flow)
         assert state['company'] == "TestCorp"
         assert state['max_len'] == 500
 
@@ -236,7 +238,7 @@ class TestVariablesOverrideE2E:
             },
             variables={"max_length": 500},
         di=di)
-        state_base = await execute_flow(flow_base)
+        state_base = await execute_flow(di, flow_base)
         assert state_base["max_len"] == 500
         flow_skill = await build_flow(
             config={
@@ -253,7 +255,7 @@ class TestVariablesOverrideE2E:
             },
             variables={"max_length": 200},
         di=di)
-        state_skill = await execute_flow(flow_skill)
+        state_skill = await execute_flow(di, flow_skill)
         assert state_skill["max_len"] == 200
 
 
@@ -286,7 +288,7 @@ class TestEntryOverrideE2E:
             },
             variables={},
         di=di)
-        state = await execute_flow(flow_default)
+        state = await execute_flow(di, flow_default)
         assert state['path'] == "default"
         flow_skill = await build_flow(
             config={
@@ -301,7 +303,7 @@ class TestEntryOverrideE2E:
             },
             variables={},
         di=di)
-        state = await execute_flow(flow_skill)
+        state = await execute_flow(di, flow_skill)
         assert state['path'] == "skill"
 
 
@@ -326,7 +328,7 @@ class TestExternalApiNodeOverridesE2E:
             },
             variables={},
         di=di)
-        state = await execute_flow(flow)
+        state = await execute_flow(di, flow)
         assert state['cat_fact'] == "Cats sleep 16 hours"
         assert state['cat_fact_length'] == 20
 
@@ -352,7 +354,7 @@ class TestNestedOverridesE2E:
             },
             variables={},
         di=di)
-        state = await execute_flow(flow)
+        state = await execute_flow(di, flow)
         assert state['config_passed'] is True
 
 
@@ -387,7 +389,7 @@ class TestGraphOverridesE2E:
             ],
         }
         flow_base = await build_flow(config=config_base, variables={}, di=di)
-        state = await execute_flow(flow_base)
+        state = await execute_flow(di, flow_base)
         assert state['step'] == ["classifier", "processor", "formatter"]
         config_fast = {
             "flow_id": "test_graph",
@@ -409,7 +411,7 @@ class TestGraphOverridesE2E:
             ],
         }
         flow_fast = await build_flow(config=config_fast, variables={}, di=di)
-        state = await execute_flow(flow_fast)
+        state = await execute_flow(di, flow_fast)
         assert state['step'] == ["classifier", "processor"]
         assert "formatter" not in state['step']
 
@@ -477,7 +479,7 @@ class TestGraphOverridesE2E:
             },
             variables={},
         di=di)
-        state = await execute_flow(flow_all, input_route="b")
+        state = await execute_flow(di, flow_all, input_route="b")
         assert state['result'] == "B"
         flow_redirect = await build_flow(
             config={
@@ -525,7 +527,7 @@ class TestGraphOverridesE2E:
             },
             variables={},
         di=di)
-        state = await execute_flow(flow_redirect, input_route="b")
+        state = await execute_flow(di, flow_redirect, input_route="b")
         assert state['result'] == "C"
 
 
@@ -562,7 +564,7 @@ class TestMultipleNodesOverrideE2E:
             },
             variables={},
         di=di)
-        state = await execute_flow(flow_base)
+        state = await execute_flow(di, flow_base)
         assert state['v1'] == "base1"
         assert state['v2'] == "base2"
         assert state['v3'] == "base3"
@@ -593,7 +595,7 @@ class TestMultipleNodesOverrideE2E:
             },
             variables={},
         di=di)
-        state = await execute_flow(flow_override)
+        state = await execute_flow(di, flow_override)
         assert state['v1'] == "override1"
         assert state['v2'] == "base2"
         assert state['v3'] == "override3"
@@ -623,7 +625,7 @@ class TestMultipleNodesOverrideE2E:
             },
             variables={},
         di=di)
-        state = await execute_flow(flow_base)
+        state = await execute_flow(di, flow_base)
         assert state["steps"] == ["first", "last"]
         flow_with_middle = await build_flow(
             config={
@@ -652,5 +654,5 @@ class TestMultipleNodesOverrideE2E:
             },
             variables={},
         di=di)
-        state = await execute_flow(flow_with_middle)
+        state = await execute_flow(di, flow_with_middle)
         assert state["steps"] == ["first", "middle", "last"]

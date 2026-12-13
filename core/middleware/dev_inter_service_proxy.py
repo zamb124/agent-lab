@@ -35,6 +35,7 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
 from starlette.types import ASGIApp as StarletteASGIApp
+from starlette.types import Receive, Scope, Send
 from websockets.typing import Subprotocol
 
 from core.config import get_settings
@@ -217,6 +218,19 @@ class DevInterServiceProxyMiddleware(BaseHTTPMiddleware):
     def __init__(self, app: StarletteASGIApp, *, service_name: str) -> None:
         super().__init__(app)
         self._service_name: str = service_name
+        self._transport: httpx2.AsyncHTTPTransport | None = None
+
+    @override
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "lifespan":
+            await super().__call__(scope, receive, send)
+            return
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            if self._transport is not None:
+                await self._transport.aclose()
+                self._transport = None
 
     async def _forward_http(
         self,
@@ -262,23 +276,23 @@ class DevInterServiceProxyMiddleware(BaseHTTPMiddleware):
 
         body = await request.body()
 
-        client = httpx2.AsyncClient(
-            timeout=httpx2.Timeout(120.0),
-            trust_env=False,
-        )
+        # One editor loads hundreds of assets. Pool connections without sharing
+        # an HTTP client's cookie jar across users or company subdomains.
+        if self._transport is None:
+            self._transport = httpx2.AsyncHTTPTransport(trust_env=False)
         try:
-            httpx_request = client.build_request(
+            httpx_request = httpx2.Request(
                 request.method,
                 upstream,
-                headers=dict(forward_headers),
+                headers=forward_headers,
                 content=body if body else None,
+                extensions={"timeout": httpx2.Timeout(120.0).as_dict()},
             )
-            upstream_response = await client.send(httpx_request, stream=True)
+            upstream_response = await self._transport.handle_async_request(httpx_request)
         except httpx2.RequestError as e:
-            await client.aclose()
             logger.warning(
                 "dev_proxy.upstream_failed",
-                upstream=upstream,
+                upstream=f"{base}{path}",
                 **{"exception.message": str(e), "exception.type": type(e).__name__},
             )
             hint = (
@@ -319,7 +333,6 @@ class DevInterServiceProxyMiddleware(BaseHTTPMiddleware):
                 body = await upstream_response.aread()
             finally:
                 await upstream_response.aclose()
-                await client.aclose()
             text = body.decode("utf-8", errors="replace")
             rewritten = _rewrite_upstream_origin_text(
                 text,
@@ -332,16 +345,12 @@ class DevInterServiceProxyMiddleware(BaseHTTPMiddleware):
                 headers=out_headers,
             )
 
-        resp = upstream_response
-        cli = client
-
         async def body_iter() -> AsyncIterator[bytes]:
             try:
-                async for chunk in resp.aiter_bytes():
+                async for chunk in upstream_response.aiter_bytes():
                     yield chunk
             finally:
-                await resp.aclose()
-                await cli.aclose()
+                await upstream_response.aclose()
 
         return StreamingResponse(
             body_iter(),

@@ -33,7 +33,7 @@ class TestToolRegistryInlineConfig:
             },
             "code": "async def run(args, state):\n    return args['a'] + args['b']",
         }
-        tool = await di.tool_registry.create_tool(config)
+        tool = await di.tool_registry.materialize(config)
         assert isinstance(tool, CodeTool)
         assert tool.name == "inline_calculator"
         assert tool.description == "Простой калькулятор"
@@ -54,7 +54,7 @@ class TestToolRegistryInlineConfig:
             "code": "async def run(args, state):\n    return 'ok'",
             "parameters_schema": EMPTY_PARAMETERS_SCHEMA,
         }
-        tool = await di.tool_registry.create_tool(config)
+        tool = await di.tool_registry.materialize(config)
         assert isinstance(tool, CodeTool)
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
@@ -70,7 +70,7 @@ class TestToolRegistryInlineConfig:
         """ToolRegistry выбрасывает ошибку для строковых tool ID."""
         tools_config = ["calculator"]
         with pytest.raises(ValueError, match="passed as string"):
-            await di.tool_registry.create_tools(tools_config)
+            await di.tool_registry.materialize_many(tools_config)
 
     @pytest.mark.asyncio
     async def test_create_tools_inline_list(self, di):
@@ -95,7 +95,7 @@ class TestToolRegistryInlineConfig:
                 },
             },
         ]
-        tools = await di.tool_registry.create_tools(tools_config)
+        tools = await di.tool_registry.materialize_many(tools_config)
         assert len(tools) == 2
         assert isinstance(tools[0], CodeTool)
         assert tools[0].name == "inline_calc"
@@ -108,9 +108,9 @@ class TestToolRegistryInlineConfig:
         config = {"tool_id": "broken", "description": "Без кода"}
         with pytest.raises(
             ValueError,
-            match="Tool 'broken': нет inline code в конфиге и нет шаблона в tool_repository",
+            match="Tool 'broken': no inline code in config and no template in tool_repository",
         ):
-            await di.tool_registry.create_tool(config)
+            await di.tool_registry.materialize(config)
 
 
 class TestCodeToolSchema:
@@ -270,7 +270,7 @@ class TestCodeToolsInFlowConfig:
                 "code": "async def run(args, state):\n    text = args.get('text', '')\n    if args.get('uppercase', False):\n        return text.upper()\n    return text\n",
             },
         ]
-        tools = await di.tool_registry.create_tools(agent_tools_config)
+        tools = await di.tool_registry.materialize_many(agent_tools_config)
         assert len(tools) == 2
         assert isinstance(tools[0], CodeTool)
         assert isinstance(tools[1], CodeTool)
@@ -304,7 +304,7 @@ class TestCodeToolsInFlowConfig:
                 "parameters_schema": EMPTY_PARAMETERS_SCHEMA,
             },
         ]
-        tools = await di.tool_registry.create_tools(tools_config)
+        tools = await di.tool_registry.materialize_many(tools_config)
         assert len(tools) == 3
         assert all((isinstance(t, CodeTool) for t in tools))
         state = ExecutionState(

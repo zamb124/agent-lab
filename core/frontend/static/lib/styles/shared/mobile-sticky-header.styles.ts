@@ -6,30 +6,21 @@ import { css } from 'lit';
 
 export const mobileStickyHeaderPageHeaderShellStyles = css`
     @media (max-width: 767px) {
-        .header-wrap {
+        :host([full-bleed]) {
             position: sticky;
             top: 0;
             z-index: var(--platform-mobile-sticky-header-z-index);
-            margin: 0 0 var(--space-2);
-            padding: var(--platform-mobile-sticky-header-padding-top)
-                var(--platform-mobile-sticky-header-padding-right)
-                var(--platform-mobile-sticky-header-padding-bottom)
-                var(--platform-mobile-sticky-header-padding-left);
             background: var(--glass-solid-strong);
-            border-bottom: 1px solid var(--glass-border-subtle);
-            box-sizing: border-box;
+        }
+
+        :host([full-bleed]) .header-wrap {
+            padding: var(--platform-mobile-sticky-header-padding-top)
+                var(--platform-mobile-sticky-header-padding-right) 0
+                var(--platform-mobile-sticky-header-padding-left);
         }
 
         .header {
-            align-items: center;
-            flex-wrap: wrap;
             min-height: var(--platform-mobile-sticky-header-row-min-height);
-            gap: var(--space-1);
-        }
-
-        .header-left {
-            align-items: center;
-            min-width: 0;
         }
     }
 `;

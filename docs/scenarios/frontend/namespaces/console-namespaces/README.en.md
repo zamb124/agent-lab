@@ -1,10 +1,10 @@
 # How to view and create a company namespace
 
-**Purpose:** helps an admin open the company namespaces list in the console and create a lightweight workspace.
+**Purpose:** company namespaces — areas that separate documents, knowledge bases and data by teams and projects.
 
-**Problems it solves:** you learn where employee and department spaces live, how to filter personal catalogs, and how to add a workspace without a CRM template.
+**Problems solved:** the filter shows personal or shared namespaces — quick lookup; creation takes one form, and the new namespace is ready at once.
 
-**Result:** the new workspace appears in the list under the name you chose.
+**Result:** you can browse and create company namespaces.
 
 ## Step 1. Open the namespaces page
 
@@ -32,8 +32,8 @@ Click Create workspace. A dialog opens with name and description fields — with
 
 ## Step 5. Confirm the new workspace in the list
 
-**Result demonstration.** The list shows a card named uiws_19da15b7. A CRM settings link next to it means the space is registered as a company workspace.
+**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.
 
-**Summary.** You can open the namespaces registry, filter personal catalogs, and create a lightweight workspace without a CRM template.
+**Summary.** You can repeat the route and verify its result in the interface.
 
 ![Confirm the new workspace in the list](console-namespaces--05-namespace-created-in-list.png)

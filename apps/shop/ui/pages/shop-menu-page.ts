@@ -254,7 +254,7 @@ export class ShopMenuPage extends PlatformPage {
             .card[draggable="true"] { cursor: grab; }
             .card.dragging { opacity: 0.4; }
 
-            .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: var(--space-3); min-width: 0; }
+            .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: var(--space-3); min-width: 0; }
             .card {
                 display: flex; align-items: center; gap: var(--space-3);
                 border: 1px solid var(--glass-border-subtle);
@@ -351,7 +351,7 @@ export class ShopMenuPage extends PlatformPage {
             }
             .import-grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+                grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
                 gap: var(--space-3);
             }
             .import-card {
@@ -411,11 +411,11 @@ export class ShopMenuPage extends PlatformPage {
             platform-empty-state { margin-top: var(--space-8); }
 
             @media (max-width: 900px) {
-                .layout { grid-template-columns: 1fr; }
+                .layout { grid-template-columns: minmax(0, 1fr); }
                 .rail { position: static; }
             }
             @media (max-width: 640px) {
-                .card { flex-wrap: wrap; }
+                .panel-actions { flex-wrap: wrap; }
                 .ops { opacity: 1; }
             }
         `,

@@ -20,7 +20,7 @@ from core.a2a.client_tools import (
     ClientToolResultItem,
 )
 from core.clients.llm import setup_mock_responses
-from core.types import JsonObject
+from core.types import JsonObject, require_json_array, require_json_object
 from tests.flows.durable_runtime_harness import run_flow, workflow_state
 from tests.flows.unit.test_client_tools_resume import _result_contents, _tool_call_ids_in_messages
 
@@ -129,6 +129,7 @@ class TestMixedWave:
         # Батч несёт только клиентский вызов — серверный уже исполнен.
         assert len(body.calls) == 1
         assert body.calls[0].name == "local_read"
+        assert body.calls[0].workspace_revision == "on_device"
 
         # Результат серверного tool записан ДО парковки: у assistant.tool_calls парные результаты.
         contents = _result_contents(result)
@@ -155,9 +156,13 @@ class TestMixedWave:
             user_id="test_user",
             content="start",
         )
+        state.device_name = "mixed-wave-desktop"
+        state.workspace_revision = "6f7cd927-f23e-4b3d-b180-a743fde06d48"
         result1 = await run_flow(di=app.state.di, flow=flow, state=state)
+        assert result1.interrupt is not None
         body = result1.interrupt.body
         assert isinstance(body, ClientToolsInterrupt)
+        assert body.calls[0].workspace_revision == state.workspace_revision
         call_id = body.calls[0].tool_call_id
 
         ids_before = _tool_call_ids_in_messages(result1)
@@ -191,10 +196,10 @@ class TestMixedWave:
             '\n    raise FlowInterrupt(args.get("question", "?"))\n'
         )
         config_json = _mixed_flow_config()
-        nodes = dict(config_json["nodes"])
-        main = dict(nodes["main"])
+        nodes = require_json_object(config_json["nodes"], "nodes")
+        main = require_json_object(nodes["main"], "main")
         main["tools"] = [
-            *main["tools"],
+            *require_json_array(main["tools"], "tools"),
             {
                 "tool_id": "ask_user",
                 "description": "Вопрос пользователю",

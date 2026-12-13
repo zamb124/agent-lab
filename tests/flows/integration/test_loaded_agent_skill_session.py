@@ -9,7 +9,6 @@ from collections.abc import Awaitable, Callable
 
 import pytest
 from a2a.types import Task
-from aiohttp import web
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.models.a2a_projection.task_projection import A2ATaskProjection
@@ -27,9 +26,8 @@ from core.context import get_context
 from core.errors import ToolExecutionError
 from core.files.create_spec import FileCreateSpec
 from core.files.file_ref import FileRef
-from core.types import JsonObject, JsonValue, parse_json_value, require_json_object
+from core.types import JsonObject, JsonValue
 from core.ui_document.protocol import UI_ARTIFACT_ID
-from tests.fixtures.aiohttp_ephemeral import ephemeral_web_server
 from tests.flows.durable_runtime_harness import run_flow, workflow_state
 
 _CALC_SCHEMA: JsonObject = {
@@ -187,41 +185,6 @@ def _load_call(skill_id: str) -> JsonObject:
         "type": "tool_calls",
         "calls": [{"tool": "load_agent_skill", "args": {"agent_skill_id": skill_id}}],
     }
-
-
-def _remote_app(received: list[JsonObject]) -> web.Application:
-    async def handle_agent_card(request: web.Request) -> web.Response:
-        _ = request
-        return web.json_response(
-            {
-                "name": "Remote Test Agent",
-                "url": "http://127.0.0.1",
-                "branches": [{"id": "default", "name": "Default"}],
-            }
-        )
-
-    async def handle_send_task(request: web.Request) -> web.Response:
-        payload = require_json_object(parse_json_value(await request.text(), "remote.body"), "remote.body")
-        received.append(payload)
-        params = require_json_object(payload["params"], "remote.params")
-        message = require_json_object(params["message"], "remote.message")
-        return web.json_response(
-            {
-                "jsonrpc": "2.0",
-                "id": payload["id"],
-                "result": {
-                    "id": message["taskId"],
-                    "contextId": message["contextId"],
-                    "status": {"state": "TASK_STATE_SUBMITTED"},
-                    "artifacts": [],
-                },
-            }
-        )
-
-    app = web.Application()
-    _ = app.router.add_get("/.well-known/agent-card.json", handle_agent_card)
-    _ = app.router.add_post("/", handle_send_task)
-    return app
 
 
 async def _skill(
@@ -1349,7 +1312,7 @@ async def test_user_code_cannot_assign_loaded_skill_ids(unique_id: str, di: Flow
 
 @pytest.mark.asyncio
 async def test_remote_flow_does_not_receive_or_clear_loaded_skills(
-    unique_id: str, di: FlowsDi
+    unique_id: str, di: FlowsDi, remote_flow_server
 ) -> None:
     """remote_flow не получает список skills и не стирает его у родителя."""
     skill_id = f"remote-skill-{unique_id}"
@@ -1357,36 +1320,36 @@ async def test_remote_flow_does_not_receive_or_clear_loaded_skills(
     node_id = f"main_{unique_id}"
     user_id = await _viewer(di, unique_id)
     await _skill(skill_id, body=f"REMOTE-BODY-{unique_id}", tool_id=None, depends_on=[])
-    received: list[JsonObject] = []
-    async with ephemeral_web_server(_remote_app(received)) as base_url:
-        await _save_flow(
-            flow_id,
-            {
-                node_id: _llm_node(node_id, prompt="Load.", agent_skills=[skill_id]),
-                "call_remote": {
-                    "node_type": "remote_flow",
-                    "node_id": "call_remote",
-                    "url": base_url,
-                    "branch_id": "default",
-                },
+    received = remote_flow_server["received"]
+    base_url = remote_flow_server["url"]
+    await _save_flow(
+        flow_id,
+        {
+            node_id: _llm_node(node_id, prompt="Load.", agent_skills=[skill_id]),
+            "call_remote": {
+                "node_type": "remote_flow",
+                "node_id": "call_remote",
+                "url": base_url,
+                "branch_id": "default",
             },
-            node_id,
-            edges=[
-                {"from_node": node_id, "to_node": "call_remote"},
-                {"from_node": "call_remote", "to_node": None},
-            ],
-        )
-        _ = setup_mock_responses(
-            response_queue=[_load_call(skill_id), {"type": "text", "content": "ready"}]
-        )
-        state = workflow_state(
-            flow_id=flow_id, unique_id=unique_id, content="go", user_id=user_id
-        )
-        parked = await run_flow(di=di, flow=await _open_flow(di, flow_id), state=state)
-        assert parked.remote_wait is not None
-        assert parked.loaded_agent_skill_ids == {node_id: [skill_id]}
-        assert received
-        wire = json.dumps(received[0], ensure_ascii=False)
-        assert "loaded_agent_skill_ids" not in wire
-        assert skill_id not in wire
-        assert f"REMOTE-BODY-{unique_id}" not in wire
+        },
+        node_id,
+        edges=[
+            {"from_node": node_id, "to_node": "call_remote"},
+            {"from_node": "call_remote", "to_node": None},
+        ],
+    )
+    _ = setup_mock_responses(
+        response_queue=[_load_call(skill_id), {"type": "text", "content": "ready"}]
+    )
+    state = workflow_state(
+        flow_id=flow_id, unique_id=unique_id, content="go", user_id=user_id
+    )
+    parked = await run_flow(di=di, flow=await _open_flow(di, flow_id), state=state)
+    assert parked.remote_wait is not None
+    assert parked.loaded_agent_skill_ids == {node_id: [skill_id]}
+    assert received
+    wire = json.dumps(received[0], ensure_ascii=False)
+    assert "loaded_agent_skill_ids" not in wire
+    assert skill_id not in wire
+    assert f"REMOTE-BODY-{unique_id}" not in wire

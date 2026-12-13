@@ -14,7 +14,11 @@ if TYPE_CHECKING:
 
 def projection_json(state: ExecutionState) -> JsonObject:
     """Единое представление состояния для записи, воспроизведения и хеша."""
-    payload = state.model_dump(mode="json", exclude_none=False, exclude={"flow_config"})
+    excluded = {"flow_config"}
+    # Ход без привязки к рабочей папке не содержит ревизию. Явный "unbound" значим.
+    if state.workspace_revision is None:
+        excluded.add("workspace_revision")
+    payload = state.model_dump(mode="json", exclude=excluded)
     return require_json_object(payload, "ExecutionState")
 
 

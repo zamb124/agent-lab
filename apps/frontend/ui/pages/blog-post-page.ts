@@ -121,7 +121,7 @@ export class BlogPostPage extends PlatformPage {
         const loaded = anyRecord(this._postOp.lastResult);
         const post = loaded !== null && typeof loaded.slug === 'string' ? loaded : null;
         return html`
-            <cosmic-scope class="marketing-page-container">
+            <cosmic-scope reading class="marketing-page-container">
                 <landing-header></landing-header>
                 <section data-cosmic-chapter data-cosmic-hue="196" data-cosmic-label=${this.t('blog_page.title')}>
                 <div class="marketing-content">

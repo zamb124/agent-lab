@@ -5,68 +5,22 @@ Messages - это A2A типы.
 """
 
 import time
-from typing import List
 
 import pytest
 import pytest_asyncio
 from a2a.helpers.proto_helpers import get_message_text
-from a2a.types import Message
+from a2a.types import Message, Role
 
-from apps.flows.src.models.flow_config import SimpleEdgeCondition
-from core.a2a import mapping_from_struct
-
-
-def msg_role(msg) -> str:
-    """Извлекает role из A2A Message или dict."""
-    if isinstance(msg, dict):
-        metadata = msg.get("metadata") or {}
-        if metadata.get("tool_call_id"):
-            return "tool"
-        role = msg.get("role", "ROLE_USER")
-        role_str = role.value if hasattr(role, "value") else str(role)
-        if role_str == "ROLE_USER":
-            return "user"
-        return role_str
-
-    metadata_raw = msg.metadata if hasattr(msg, "metadata") else None
-    metadata = mapping_from_struct(metadata_raw) if metadata_raw is not None else {}
-    if metadata.get("tool_call_id"):
-        return "tool"
-    role_str = msg.role.value if hasattr(msg.role, "value") else str(msg.role)
-    if role_str == "ROLE_USER":
-        return "user"
-    return role_str
-
-
-def msg_text(msg) -> str:
-    """Извлекает текст из A2A Message или dict."""
-    if isinstance(msg, dict):
-        if "content" in msg:
-            return msg["content"] or ""
-        parts = msg.get("parts", [])
-        for part in parts:
-            if isinstance(part, dict):
-                text = part.get("text")
-                if isinstance(text, str):
-                    return text
-        return ""
-    return get_message_text(msg)
-
-
-def filter_messages_by_role(messages: List[Message], role: str) -> List[Message]:
-    """Фильтрует messages по role."""
-    return [m for m in messages if msg_role(m) == role]
-
-
-from apps.flows.di import FlowsDi  # noqa: E402
-from apps.flows.src.models import (  # noqa: E402
+from apps.flows.src.models import (
     FlowConfig,
     NodeConfig,
     ToolReference,
 )
-from apps.flows.src.runtime.flow import Flow  # noqa: E402
-from apps.flows.src.state import ExecutionState  # noqa: E402
-from tests.flows.durable_runtime_harness import run_flow, run_node, workflow_state  # noqa: E402
+from apps.flows.src.models.flow_config import SimpleEdgeCondition
+from apps.flows.src.state import ExecutionState
+from core.a2a import mapping_from_struct
+from core.context import require_context
+from tests.flows.durable_runtime_harness import run_flow, run_node, workflow_state
 
 
 def make_flow_state(
@@ -82,18 +36,19 @@ def make_flow_state(
         unique_id=unique_id or str(time.time_ns()),
         branch_id=branch_id,
         content=content,
+        user_id=require_context().user.user_id,
         **extra,
     )
 
 
-async def run_loaded_flow(
-    *,
-    di: FlowsDi,
-    flow: Flow | None,
-    state: ExecutionState,
-) -> ExecutionState:
-    assert flow is not None
-    return await run_flow(di=di, flow=flow, state=state)
+def msg_role(message: Message) -> str:
+    if mapping_from_struct(message.metadata).get("tool_call_id"):
+        return "tool"
+    return "user" if message.role == Role.ROLE_USER else "agent"
+
+
+def filter_messages_by_role(messages: list[Message], role: str) -> list[Message]:
+    return [message for message in messages if msg_role(message) == role]
 
 
 class TestExampleReactAgent:
@@ -231,13 +186,13 @@ class TestExampleReactAgent:
     async def test_nodes_from_bundle_loaded(self, app, di):
         """Ноды из nodes.json загружены в БД."""
 
-        main_agent = await NodeConfig.get("example_main_agent")
+        main_agent = await NodeConfig.get(NodeConfig.node_row_id_for_active_company("example_main_agent"))
         assert main_agent is not None, "example_main_agent не найден"
         assert main_agent.name == "Main Node"
         assert "calculator" in [t.tool_id for t in main_agent.tools]
         assert "example_subflow" in [t.tool_id for t in main_agent.tools]
 
-        subagent = await NodeConfig.get("example_subflow")
+        subagent = await NodeConfig.get(NodeConfig.node_row_id_for_active_company("example_subflow"))
         assert subagent is not None, "example_subflow не найден"
         assert subagent.name == "Subflow-помощник"
         assert "ask_user" in [t.tool_id for t in subagent.tools]
@@ -258,7 +213,7 @@ class TestExampleReactAgent:
     async def test_direct_subflow_node_inlined(self, flow_config):
         """Нода direct_subflow собрана с inline кодом."""
         node = flow_config.nodes["direct_subflow"]
-        assert node["type"] == "llm_node"
+        assert node["node_type"] == "llm_node"
         # Нода должна содержать prompt (инлайн)
         assert "prompt" in node and node["prompt"], "prompt должен быть инлайн"
         # Нода должна содержать tools (инлайн)
@@ -338,7 +293,7 @@ class TestExampleGraphAgent:
     async def test_classifier_is_inline_code(self, flow_config):
         """Classifier - code нода с inline code."""
         classifier = flow_config.nodes["classifier"]
-        assert classifier["type"] == "code"
+        assert classifier["node_type"] == "code"
         assert "code" in classifier
         assert "async def run(args, state):" in classifier["code"]
 
@@ -346,7 +301,7 @@ class TestExampleGraphAgent:
     async def test_formatter_has_inlined_code(self, flow_config):
         """Formatter - code нода с инлайненным кодом."""
         formatter = flow_config.nodes["formatter"]
-        assert formatter["type"] == "code"
+        assert formatter["node_type"] == "code"
         assert "code" in formatter
         assert "def format_response" in formatter["code"]
 
@@ -354,14 +309,14 @@ class TestExampleGraphAgent:
     async def test_order_processor_inlined(self, flow_config):
         """Order processor собран с inline кодом."""
         node = flow_config.nodes["order_processor"]
-        assert node["type"] == "llm_node"
+        assert node["node_type"] == "llm_node"
         assert "prompt" in node and node["prompt"], "prompt должен быть инлайн"
 
     @pytest.mark.asyncio
     async def test_complaint_processor_inlined(self, flow_config):
         """Complaint processor собран с inline кодом."""
         node = flow_config.nodes["complaint_processor"]
-        assert node["type"] == "llm_node"
+        assert node["node_type"] == "llm_node"
         # Нода должна содержать prompt (инлайн)
         assert "prompt" in node and node["prompt"], "prompt должен быть инлайн"
 
@@ -369,7 +324,7 @@ class TestExampleGraphAgent:
     async def test_general_processor_is_inline(self, flow_config):
         """General processor - inline конфиг."""
         node = flow_config.nodes["general_processor"]
-        assert node["type"] == "llm_node"
+        assert node["node_type"] == "llm_node"
         assert "prompt" in node
         assert "flow_id" not in node
 
@@ -481,11 +436,11 @@ class TestExampleGraphAgent:
     async def test_example_graph_nodes_loaded(self, app, di):
         """Ноды example_graph из nodes.json загружены в БД."""
 
-        order_agent = await NodeConfig.get("example_order_agent")
+        order_agent = await NodeConfig.get(NodeConfig.node_row_id_for_active_company("example_order_agent"))
         assert order_agent is not None, "example_order_agent не найден"
         assert order_agent.name == "Агент заказов"
 
-        complaint_agent = await NodeConfig.get("example_complaint_agent")
+        complaint_agent = await NodeConfig.get(NodeConfig.node_row_id_for_active_company("example_complaint_agent"))
         assert complaint_agent is not None, "example_complaint_agent не найден"
         assert complaint_agent.name == "Агент жалоб"
 
@@ -602,15 +557,15 @@ class TestExampleFlowsIntegration:
         ]
 
         for node_id in expected_nodes:
-            node = await NodeConfig.get(node_id)
+            node = await NodeConfig.get(NodeConfig.node_row_id_for_active_company(node_id))
             assert node is not None, f"Node {node_id} не найдена"
 
     @pytest.mark.asyncio
     async def test_tools_in_repository(self, app, di):
         """Базовые tools загружены в БД с code."""
 
-        calculator = await ToolReference.get("calculator")
-        ask_user = await ToolReference.get("ask_user")
+        calculator = await ToolReference.get(ToolReference.row_id_for_active_company("calculator"))
+        ask_user = await ToolReference.get(ToolReference.row_id_for_active_company("ask_user"))
 
         assert calculator is not None, "calculator tool не найден в БД"
         assert calculator.code is not None, "calculator должен иметь inline code"
@@ -639,7 +594,7 @@ class TestExampleReactE2E:
         flow = await di.flow_factory.get_flow("example_react", tool_registry=di.tool_registry)
 
         state = make_flow_state(flow_id="example_react", content="Привет")
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         assert "response" in result
         assert result.current_nodes == []  # Agent завершен
@@ -661,7 +616,7 @@ class TestExampleReactE2E:
             unique_id=f"calc-{unique_id}",
             content="Сколько будет 25 умножить на 4?",
         )
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         assert "response" in result
         assert "tool_results" in result.model_dump()
@@ -679,7 +634,7 @@ class TestExampleReactE2E:
         flow = await di.flow_factory.get_flow("example_react", tool_registry=di.tool_registry)
 
         state = make_flow_state(flow_id="example_react", content="Хочу познакомиться")
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         # Interrupt возвращается в state
         assert result.interrupt is not None
@@ -708,7 +663,7 @@ class TestExampleReactE2E:
         flow = await di.flow_factory.get_flow("example_react", tool_registry=di.tool_registry)
 
         state = make_flow_state(flow_id="example_react", content="Нужна информация о локации")
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         # Interrupt возвращается в state
         assert result.interrupt is not None
@@ -729,7 +684,7 @@ class TestExampleReactE2E:
             branch_id="concise",
             content="Что-нибудь",
         )
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         assert "response" in result
         # Variables доступны в state
@@ -749,7 +704,7 @@ class TestExampleReactE2E:
             branch_id="detailed",
             content="Расскажи подробно",
         )
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.variables["max_response_length"] == "2000"
 
@@ -778,7 +733,7 @@ class TestExampleReactE2E:
         )
 
         # Субагент сразу задает вопрос через interrupt (сохраняется в state)
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.interrupt is not None
         assert "узнать" in result.interrupt.question.lower()
@@ -795,7 +750,7 @@ class TestExampleReactE2E:
             branch_id="no_subflow",
             content="Вопрос",
         )
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         assert "response" in result
         # Субагент не использовался
@@ -813,7 +768,7 @@ class TestExampleGraphE2E:
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
         state = make_flow_state(flow_id="example_graph", content="Где мой заказ?")
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         # Classifier определил route = order
         assert result.get("route") == "order"
@@ -831,7 +786,7 @@ class TestExampleGraphE2E:
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
         state = make_flow_state(flow_id="example_graph", content="Хочу подать жалобу на сервис")
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == "complaint"
         assert "[COMPLAINT]" in result.get("response", "")
@@ -845,7 +800,7 @@ class TestExampleGraphE2E:
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
         state = make_flow_state(flow_id="example_graph", content="Какой у вас график работы?")
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == "general"
         assert "[GENERAL]" in result.get("response", "")
@@ -867,7 +822,7 @@ class TestExampleGraphE2E:
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
         state = make_flow_state(flow_id="example_graph", content="Проверить статус заказа")
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.interrupt is not None
         assert "заказ" in result.interrupt.question.lower()
@@ -884,7 +839,7 @@ class TestExampleGraphE2E:
             branch_id="fast_track",
             content="Срочный вопрос про заказ",
         )
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == "order"
         # Formatter пропущен - нет префикса и processed
@@ -904,7 +859,7 @@ class TestExampleGraphE2E:
             branch_id="orders_only",
             content="Хочу подать жалобу",
         )
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         # С этим skill жалобы идут в general
         assert result.get("route") == "general"
@@ -917,7 +872,7 @@ class TestExampleGraphE2E:
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
         state = make_flow_state(flow_id="example_graph", content="Статус order")
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         # Variables переданы в state
         assert result.variables.get("order_prefix") == "ORD-"
@@ -939,7 +894,7 @@ class TestExampleGraphE2E:
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
         state = make_flow_state(flow_id="example_graph", content="У меня серьезная жалоба")
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.interrupt is not None
         assert "проблем" in result.interrupt.question.lower()
@@ -960,7 +915,7 @@ class TestExampleGraphE2E:
         flow.variables["max_response_length"] = "300"
 
         state = make_flow_state(flow_id="example_react", content="Тест")
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.variables["company_name"] == "MetadataCompany"
         assert result.variables["max_response_length"] == "300"
@@ -983,7 +938,7 @@ class TestExampleGraphE2E:
         }
 
         state = make_flow_state(flow_id="example_react", content="Тест")
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         assert isinstance(result.variables["user_config"], dict)
         assert result.variables["user_config"]["name"] == "TestUser"
@@ -1001,24 +956,16 @@ class TestExampleFlowsEdgeCases:
         flow = await di.flow_factory.get_flow("example_react", tool_registry=di.tool_registry)
 
         state = make_flow_state(flow_id="example_react", content="")
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         assert "response" in result
 
     @pytest.mark.asyncio
-    async def test_unknown_skill_uses_default(self, app, mock_llm_with_queue, di):
-        """Неизвестный skill использует базовую конфигурацию."""
-        mock_llm_with_queue(["Стандартный ответ."])
-
-        flow = await di.flow_factory.get_flow("example_react", branch_id="unknown_skill", tool_registry=di.tool_registry)
-
-        # Используется базовый entry
-        assert flow.entry == "main"
-
-        state = make_flow_state(flow_id="example_react", content="Тест")
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
-
-        assert "response" in result
+    async def test_unknown_branch_rejected(self, app, di):
+        with pytest.raises(ValueError, match="Unknown branch"):
+            await di.flow_factory.get_flow(
+                "example_react", branch_id="missing", tool_registry=di.tool_registry,
+            )
 
     @pytest.mark.asyncio
     async def test_multiple_tool_calls(self, app, mock_llm_with_queue, unique_id, di):
@@ -1038,7 +985,7 @@ class TestExampleFlowsEdgeCases:
             unique_id=f"multi-tool-{unique_id}",
             content="Посчитай 10+5, потом умножь на 2",
         )
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         assert "response" in result
         assert "calculator" in result.tool_results
@@ -1055,7 +1002,7 @@ class TestExampleFlowsEdgeCases:
             content="Мой заказ",
             custom_field="preserved_value",
         )
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         # Custom field сохранен
         assert result.get("custom_field") == "preserved_value"
@@ -1103,7 +1050,7 @@ class TestSubagentInterruptResume:
         flow = await di.flow_factory.get_flow("example_react", tool_registry=di.tool_registry)
 
         state = make_flow_state(flow_id="example_react", content="где купить цветы")
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         # Agent возвращает state с interrupt
         assert result.interrupt is not None
@@ -1148,7 +1095,7 @@ class TestSubagentInterruptResume:
 
         # === ПЕРВЫЙ ЗАПРОС ===
         state = make_flow_state(flow_id="example_react", content="где купить цветы")
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         # Проверяем состояние после interrupt
         assert result.interrupt is not None
@@ -1156,24 +1103,16 @@ class TestSubagentInterruptResume:
 
         # === RESUME ===
         result.content = "москва"
-        final_result = await run_loaded_flow(di=di, flow=flow, state=result)
+        final_result = await run_flow(di=di, flow=flow, state=result)
 
         # Проверяем что flow завершился с ответом
         assert final_result.get("response") is not None, "Должен быть финальный ответ"
 
         # КРИТИЧНО: история субагента содержит ответ пользователя как tool response
-        nested_states = final_result.nested_states
-        subagent_state = nested_states.get("example_subflow")
-        if subagent_state:
-            subagent_history = (
-                subagent_state.messages if hasattr(subagent_state, "messages") else []
-            )
-        else:
-            subagent_history = []
-
+        subagent_history = final_result.nested_states["example_subflow"].messages
         # Проверяем что ответ пользователя добавлен как tool response в историю субагента
         tool_messages = filter_messages_by_role(subagent_history, "tool")
-        tool_contents = [msg_text(m).lower() for m in tool_messages]
+        tool_contents = [get_message_text(m).lower() for m in tool_messages]
         assert any("москва" in content for content in tool_contents), (
             f"Ответ пользователя 'москва' должен быть как tool response в истории субагента: {tool_contents}"
         )
@@ -1208,41 +1147,31 @@ class TestSubagentInterruptResume:
 
         # === ПЕРВЫЙ ЗАПРОС ===
         state = make_flow_state(flow_id="example_react", content="где купить цветы")
-        result1 = await run_loaded_flow(di=di, flow=flow, state=state)
+        result1 = await run_flow(di=di, flow=flow, state=state)
         assert result1.interrupt is not None
         assert "город" in result1.interrupt.question.lower()
 
         # === RESUME 1 ===
         result1.content = "москва"
-        result2 = await run_loaded_flow(di=di, flow=flow, state=result1)
+        result2 = await run_flow(di=di, flow=flow, state=result1)
         assert result2.interrupt is not None
         assert "район" in result2.interrupt.question.lower()
 
         # Проверяем что история накапливается через nested_states как tool responses
-        nested_states = result2.nested_states
-        subagent_state = nested_states.get("example_subflow")
-        if subagent_state:
-            history = subagent_state.messages if hasattr(subagent_state, "messages") else []
-        else:
-            history = []
-        tool_msgs = [msg_text(m).lower() for m in filter_messages_by_role(history, "tool")]
+        history = result2.nested_states["example_subflow"].messages
+        tool_msgs = [get_message_text(m).lower() for m in filter_messages_by_role(history, "tool")]
         assert any("москва" in msg for msg in tool_msgs), (
             f"'москва' должна быть как tool response в истории: {tool_msgs}"
         )
 
         # === RESUME 2 ===
         result2.content = "раменки"
-        result3 = await run_loaded_flow(di=di, flow=flow, state=result2)
+        result3 = await run_flow(di=di, flow=flow, state=result2)
 
         # Финальная проверка истории через nested_states
-        nested_states3 = result3.nested_states
-        subagent_state3 = nested_states3.get("example_subflow")
-        if subagent_state3:
-            final_history = subagent_state3.messages if hasattr(subagent_state3, "messages") else []
-        else:
-            final_history = []
+        final_history = result3.nested_states["example_subflow"].messages
         final_tool_msgs = [
-            msg_text(m).lower() for m in filter_messages_by_role(final_history, "tool")
+            get_message_text(m).lower() for m in filter_messages_by_role(final_history, "tool")
         ]
 
         assert any("москва" in msg for msg in final_tool_msgs), (
@@ -1279,11 +1208,11 @@ class TestSubagentInterruptResume:
         flow = await di.flow_factory.get_flow("example_react", tool_registry=di.tool_registry)
 
         state = make_flow_state(flow_id="example_react", content="где купить цветы")
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         # Resume
         result.content = "москва"
-        final_result = await run_loaded_flow(di=di, flow=flow, state=result)
+        final_result = await run_flow(di=di, flow=flow, state=result)
 
         # Проверяем что messages главного агента НЕ содержат "москва" как user message
         # (ответ должен идти в субагента, не в главного)
@@ -1291,7 +1220,7 @@ class TestSubagentInterruptResume:
 
         # Ищем user message с "москва" в главном агенте
         for msg in main_messages:
-            if msg_role(msg) == "user" and "москва" in msg_text(msg).lower():
+            if msg_role(msg) == "user" and "москва" in get_message_text(msg).lower():
                 # Это нарушение - ответ пользователя попал напрямую в главного агента
                 pytest.fail(
                     f"Ответ пользователя 'москва' попал в messages главного агента: {msg}\n"
@@ -1336,7 +1265,7 @@ class TestSubagentInterruptResume:
 
         # === ПЕРВЫЙ ЗАПРОС ===
         state = make_flow_state(flow_id="example_react", content="найти цветочный магазин")
-        result = await run_loaded_flow(di=di, flow=flow, state=state)
+        result = await run_flow(di=di, flow=flow, state=state)
 
         # ПРОВЕРКА 1: interrupt_path сохранён
         assert len(result.interrupt_path) > 0, (
@@ -1356,7 +1285,7 @@ class TestSubagentInterruptResume:
 
         # === RESUME С ОТВЕТОМ "москва" ===
         result.content = "москва"
-        final_result = await run_loaded_flow(di=di, flow=flow, state=result)
+        final_result = await run_flow(di=di, flow=flow, state=result)
 
         # ПРОВЕРКА 4: interrupt_path очищен
         assert len(final_result.interrupt_path) == 0, (
@@ -1364,22 +1293,15 @@ class TestSubagentInterruptResume:
         )
 
         # ПРОВЕРКА 5: Ответ пользователя добавлен в историю СУБАГЕНТА как tool response
-        nested_states_after = final_result.nested_states
-        subagent_state = nested_states_after.get("example_subflow")
-        if subagent_state:
-            subagent_messages = (
-                subagent_state.messages if hasattr(subagent_state, "messages") else []
-            )
-        else:
-            subagent_messages = []
-        tool_messages = [msg_text(m) for m in filter_messages_by_role(subagent_messages, "tool")]
+        subagent_messages = final_result.nested_states["example_subflow"].messages
+        tool_messages = [get_message_text(m) for m in filter_messages_by_role(subagent_messages, "tool")]
         assert any("москва" in content.lower() for content in tool_messages), (
             f"Ответ 'москва' должен быть как tool response в истории субагента: {tool_messages}"
         )
 
         # ПРОВЕРКА 6: В messages главного агента НЕТ "москва" как user message
         main_messages = final_result.messages
-        main_user_messages = [msg_text(m) for m in filter_messages_by_role(main_messages, "user")]
+        main_user_messages = [get_message_text(m) for m in filter_messages_by_role(main_messages, "user")]
         for content in main_user_messages:
             if "москва" in content.lower():
                 pytest.fail(
@@ -1389,14 +1311,14 @@ class TestSubagentInterruptResume:
 
         # ПРОВЕРКА 7: В messages главного агента есть финальный tool response
         main_tool_messages = filter_messages_by_role(main_messages, "tool")
-        tool_contents = [msg_text(m) for m in main_tool_messages]
+        tool_contents = [get_message_text(m) for m in main_tool_messages]
         assert any("Цветы" in content or "Тверская" in content for content in tool_contents), (
             f"Финальный ответ субагента должен быть в tool messages: {tool_contents}"
         )
 
         # ПРОВЕРКА 8: НЕТ [INTERRUPT] костылей
         for msg in main_messages:
-            content = msg_text(msg)
+            content = get_message_text(msg)
             assert "[INTERRUPT]" not in content, f"Не должно быть [INTERRUPT] в messages: {msg}"
 
         # ПРОВЕРКА 9: Финальный ответ

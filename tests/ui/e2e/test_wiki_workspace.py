@@ -9,6 +9,7 @@ from apps.frontend.di import FrontendDi
 from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_activate_namespace_for_next_load,
 )
+from tests.ui.e2e.ui_gallery import VIEWPORTS, capture_dialog
 from tests.ui.e2e.wiki_e2e_helpers import (
     wiki_api_create_page,
     wiki_e2e_open_page,
@@ -331,6 +332,9 @@ async def test_wiki_navigate_tree(
 
     _ = await page.reload(wait_until="domcontentloaded")
     await expect(page.locator("wiki-sidebar")).to_be_visible(timeout=30_000)
+    # Сайдбар монтируется раньше, чем приходит дерево выбранного пространства.
+    parent_row = wiki_e2e_tree_row(page, parent_id)
+    await expect(parent_row).to_be_visible(timeout=30_000)
     await scenario.step(
         "Откройте дерево базы знаний",
         page,
@@ -346,8 +350,6 @@ async def test_wiki_navigate_tree(
         ),
         focus=None,
     )
-    parent_row = wiki_e2e_tree_row(page, parent_id)
-    await expect(parent_row).to_be_visible(timeout=30_000)
     await scenario.step(
         "В дереве появился раздел",
         page,
@@ -681,6 +683,35 @@ async def test_wiki_public_link(
         ),
         focus=None,
     )
+
+    # В широком окне обе панели дерева уже есть в DOM, но скрыты.
+    await ui_page_anonymous.set_viewport_size(VIEWPORTS["mobile"])
+    await site.locator(".nav-btn").click()
+    tree = ui_page_anonymous.locator("wiki-public-tree-sheet[open]")
+    parent = tree.get_by_text(f"Публичная {unique_id}", exact=True).first
+    await expect(parent).to_be_visible()
+    await capture_dialog(ui_page_anonymous, "wiki", "wiki.public_tree", "mobile")
+    await parent.click()
+    await expect(tree).to_be_hidden()
+    await expect(site).to_contain_text("Этот текст открыт по ссылке.")
+
+    await access_modal.locator(".header-buttons button:has(platform-icon[name=close])").click()
+    await expect(access_modal).to_be_hidden()
+    await page.set_viewport_size(VIEWPORTS["mobile"])
+    for icon, tag, kind in (
+        ("trace-tree", "wiki-tree-sheet", "wiki.tree"),
+        ("user", "platform-service-switcher-sheet", "platform.service_switcher"),
+    ):
+        await page.locator(f"platform-bottom-nav button:has(platform-icon[name='{icon}'])").click()
+        sheet = page.locator(f"{tag}[open]")
+        await expect(sheet.locator(".panel")).to_be_visible()
+        if kind == "wiki.tree":
+            await expect(sheet).to_contain_text(f"Публичная {unique_id}")
+        else:
+            await expect(sheet.locator("platform-services-launcher button.tile").first).to_be_visible()
+        await capture_dialog(page, "wiki", kind, "mobile")
+        await sheet.locator(".close-btn").click()
+        await expect(sheet).to_be_hidden()
 
 
 @pytest.mark.scenario(

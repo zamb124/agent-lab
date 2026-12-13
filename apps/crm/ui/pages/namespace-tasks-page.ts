@@ -32,7 +32,6 @@ import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-button.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
 import type {
     CSSResultGroup,
     PropertyDeclarations,
@@ -159,39 +158,36 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
                 min-height: 0;
                 overflow-y: auto;
                 overflow-x: hidden;
-                padding: var(--space-2);
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-3);
             }
 
-            .breadcrumbs-wrap {
-                flex-shrink: 0;
-                padding: var(--space-2) var(--space-2) 0;
-            }
 
             .panel {
                 background: var(--glass-solid-subtle);
                 border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-xl);
-                padding: var(--space-4);
+                padding: min(var(--island-page-inset), var(--space-4));
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-3);
             }
 
-            .toolbar {
-                display: flex;
-                gap: var(--space-2);
-                flex-wrap: wrap;
-                align-items: center;
-                justify-content: space-between;
+
+            @media (min-width: 768px) { .filters { flex-wrap: wrap; } }
+            @media (max-width: 767px) {
+                .filters {
+                    flex-wrap: nowrap;
+                    overflow-x: auto;
+                    overscroll-behavior-inline: contain;
+                }
+                .filter-pill { flex: none; }
             }
 
             .filters {
                 display: flex;
                 gap: var(--space-2);
-                flex-wrap: wrap;
             }
 
             .filter-pill {
@@ -367,33 +363,6 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
                 white-space: pre-wrap;
                 word-break: break-word;
             }
-
-            .page-subtitle-mobile {
-                display: none;
-            }
-
-            @media (max-width: 767px) {
-                :host {
-                    padding: 0;
-                    box-sizing: border-box;
-                }
-                .breadcrumbs-wrap {
-                    padding-left: max(var(--space-2), env(safe-area-inset-left, 0px));
-                    padding-right: max(var(--space-2), env(safe-area-inset-right, 0px));
-                }
-                .page-subtitle-mobile {
-                    display: block;
-                    flex-shrink: 0;
-                    margin: 0 max(var(--space-2), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-2), env(safe-area-inset-left, 0px));
-                    font-size: var(--text-sm);
-                    color: var(--text-secondary);
-                    line-height: 1.4;
-                }
-                .scroll {
-                    padding-left: max(var(--space-2), env(safe-area-inset-left, 0px));
-                    padding-right: max(var(--space-2), env(safe-area-inset-right, 0px));
-                }
-            }
         `,
     ];
 
@@ -556,14 +525,32 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
         const tasks = this._tasks.items;
         const loading = this._tasks.loading;
         return html`
-            <div class="breadcrumbs-wrap">
-                <platform-breadcrumbs></platform-breadcrumbs>
-            </div>
             <page-header
                 title=${this.t('namespace_tasks_page.title')}
                 subtitle=${this.t('namespace_tasks_page.subtitle')}
-            ></page-header>
-            <p class="page-subtitle-mobile">${this.t('namespace_tasks_page.subtitle')}</p>
+            >
+            ${namespace !== null ? html`
+                <button slot="actions"
+                    type="button"
+                    class="reload-btn"
+                    @click=${() => this.openModal('crm.knowledge_import')}
+                >
+                    <platform-icon name="cloud" size="14"></platform-icon>
+                    ${this.t('namespace_tasks_page.action_import')}
+                </button>
+            ` : ''}
+            <button slot="actions"
+                type="button"
+                class="reload-btn"
+                ?disabled=${loading}
+                @click=${() => this._loadTasks()}
+            >
+                <platform-icon name="refresh" size="14"></platform-icon>
+                ${loading
+                    ? html`<platform-spinner size="xs"></platform-spinner>`
+                    : this.t('namespace_tasks_page.refresh')}
+            </button>
+            </page-header>
             <div class="scroll">
                 ${this._renderTasksPanel(tasks, loading, namespace)}
             </div>
@@ -573,8 +560,7 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
     _renderTasksPanel(tasks: readonly Record<string, unknown>[], loading: boolean, namespace: string | null | undefined): TemplateResult {
         return html`
             <div class="panel">
-                <div class="toolbar">
-                    <div class="filters">
+                <div class="filters">
                         ${TASK_TYPE_FILTERS.map((flt) => html`
                             <button
                                 type="button"
@@ -584,30 +570,6 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
                                 ${this.t(flt.labelKey)}
                             </button>
                         `)}
-                    </div>
-                    <div style="display:inline-flex;align-items:center;gap:var(--space-3);">
-                        ${namespace !== null ? html`
-                            <button
-                                type="button"
-                                class="reload-btn"
-                                @click=${() => this.openModal('crm.knowledge_import')}
-                            >
-                                <platform-icon name="cloud" size="14"></platform-icon>
-                                ${this.t('namespace_tasks_page.action_import')}
-                            </button>
-                        ` : ''}
-                        <button
-                            type="button"
-                            class="reload-btn"
-                            ?disabled=${loading}
-                            @click=${() => this._loadTasks()}
-                        >
-                            <platform-icon name="refresh" size="14"></platform-icon>
-                            ${loading
-                                ? html`<platform-spinner size="xs"></platform-spinner>`
-                                : this.t('namespace_tasks_page.refresh')}
-                        </button>
-                    </div>
                 </div>
                 <div class="mono" style="color: var(--text-tertiary); font-size: var(--text-xs);">
                     ${namespace == null

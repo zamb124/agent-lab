@@ -13,28 +13,11 @@ import { namespacesResource } from '../../../../apps/crm/ui/events/resources/nam
 import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '../../../../apps/crm/ui/pages/namespaces-page.js';
-import { type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/crm-namespaces-inset.png';
 const TITLE = 'Namespaces';
 const realRequest = platformWs.request;
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedCrm() {
     const bus = getPlatformBus();
@@ -82,7 +65,7 @@ describe('crm namespaces inset', function () {
         };
         bootstrapTestBus({ factories: [namespacesResource] });
         seedCrm();
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 1400, height: 800 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

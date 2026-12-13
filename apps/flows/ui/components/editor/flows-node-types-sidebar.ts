@@ -655,7 +655,7 @@ export class FlowsNodeTypesSidebar extends PlatformElement {
 
         return html`
             ${this._renderFlowSettingsPanelToggle()}
-            ${this._renderTriggers()}
+            ${this.flowId ? this._renderTriggers() : ''}
             ${this._renderSearch()}
             ${NODE_CATEGORY_ORDER.map((cat) => this._renderCategory(this._categoryTitleKey(cat), asArray(grouped.get(cat)), this._onDragNodeType, cat))}
             ${filteredResources.length > 0 ? html`<div class="category-divider"></div>` : ''}

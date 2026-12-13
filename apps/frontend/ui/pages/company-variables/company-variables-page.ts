@@ -4,9 +4,7 @@
 
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
-import { frontendIslandPageBodyStyles } from '../../styles/frontend-island-page-body.styles.js';
 import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/variables/platform-company-variables-panel.js';
 import type {CSSResultGroup, TemplateResult} from 'lit';
 
@@ -31,12 +29,10 @@ export class FrontendCompanyVariablesPage extends PlatformPage {
                 line-height: 1.5;
             }
         `,
-        frontendIslandPageBodyStyles,
     ];
 
     override render(): TemplateResult {
         return html`
-            <platform-breadcrumbs></platform-breadcrumbs>
             <page-header
                 .title=${this.t('page_title')}
                 .subtitle=${this.t('page_subtitle')}

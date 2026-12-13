@@ -3,6 +3,7 @@
  * browser_preview, skill_activity, action_preview, action_result, reflection, activity, agent_plan.
  */
 
+import { isPlainRecord } from '../../events/payload.js';
 import { html, nothing } from 'lit';
 import { flowUIMediaSrc, resolveAgentIdentityImageSrc } from '../runtime/agent-identity-image.js';
 import { taskActivity } from '../runtime/conversation.js';
@@ -62,6 +63,10 @@ export function activityChips(items: readonly FlowUiActivityItem[], locale: stri
                     </div>` : nothing}
                     <div class="memory-meta">
                         ${memory.channels.length > 0 ? html`<span class="meta-row">${memory.channels.map((c) => flowUIText(locale, `memory_channel_${c}`)).join(' · ')}</span>` : nothing}
+                        ${memory.entities.length < memory.hitCount ? html`
+                            <span class="meta-row">${flowUIText(locale, 'memory_detail_preview')
+                                .replace('{shown}', String(memory.entities.length))
+                                .replace('{total}', String(memory.hitCount))}</span>` : nothing}
                         ${memory.durationMs > 0 ? html`<span class="meta-row">${flowUIText(locale, 'memory_detail_duration')}: ${memory.durationMs} ${flowUIText(locale, 'memory_detail_ms')}</span>` : nothing}
                         ${memory.writtenCount > 0 ? html`<span class="meta-row">${flowUIText(locale, 'memory_detail_written')}: ${memory.writtenCount}</span>` : nothing}
                         ${memory.namespace !== '' ? html`<span class="meta-row meta-ns">${memory.namespace}</span>` : nothing}
@@ -156,11 +161,19 @@ export const PLATFORM_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Ob
         const title = text(ctx, block.title);
         const summary = text(ctx, block.summary);
         if (title === null || summary === null) return nothing;
-        const entries = Object.entries(block.parameters && typeof block.parameters === 'object' ? block.parameters : {});
+        const params = isPlainRecord(block.parameters) ? block.parameters : {};
+        const changes = params.changes ?? params.flow_changes;
+        const entries = Object.entries(isPlainRecord(changes) ? changes : params).filter(([key]) => key !== 'pending_action_id');
+        const id = params.pending_action_id;
+        const status = typeof id === 'string' ? ctx.store.localState('decision:' + id).status : undefined;
+        const settled = status === 'applied' || status === 'rejected' || status === 'sending';
         return html`<div class="fu-card" data-card="action_preview">
-            <div class="head"><span>${title}</span><span class="fu-badge" data-tone="info">${flowUIText(ctx.locale, 'action_preview_label')}</span></div>
-            ${summary !== '' ? html`<p>${summary}</p>` : ''}
-            ${entries.length > 0 ? html`<dl>${entries.map(([key, value]) => html`<dt>${key}</dt><dd>${typeof value === 'object' ? JSON.stringify(value) : String(value)}</dd>`)}</dl>` : ''}
+            <div class="head"><span>${title}</span>${settled ? nothing : html`<span class="fu-badge" data-tone="info">${flowUIText(ctx.locale, 'action_preview_label')}</span>`}</div>
+            ${settled ? html`<span class="fu-status" role="status" data-tone=${status === 'applied' ? 'success' : 'info'}>${flowUIText(ctx.locale, 'decision_' + status)}</span>`
+                : html`<p>${status === 'failed' ? flowUIText(ctx.locale, 'decision_failed') : summary}</p>`}
+            ${entries.length > 0 ? html`<dl>${entries.map(([key, value]) => html`<dt>${key === 'code' ? flowUIText(ctx.locale, 'decision_code') : key}</dt><dd>${key === 'code' || typeof value === 'object'
+                ? html`<details><summary>${flowUIText(ctx.locale, 'decision_details')}</summary><pre class="fu-code">${typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</pre></details>`
+                : String(value)}</dd>`)}</dl>` : ''}
         </div>`;
     },
 

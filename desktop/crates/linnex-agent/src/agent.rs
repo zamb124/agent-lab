@@ -9,7 +9,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use agent_client_protocol as acp;
-use linnex_core::contract::LLMSelection;
+use linnex_core::contract::{ClientToolLeasePayload, LLMSelection};
 use linnex_core::file_transfer::FileTransferClient;
 use linnex_core::permission::PermissionMode;
 use linnex_core::platform_client::{CancelFlag, PlatformApi, PlatformConnection, TurnMetadata};
@@ -380,14 +380,15 @@ impl LinnexAcpAgent {
             let Some(context_id) = forwarder.context_id().map(str::to_string) else {
                 return Ok(());
             };
-            let record = match client_tools::claim_own_wave(api, &context_id, device_name).await {
-                Ok(Some(record)) => record,
-                Ok(None) => return Ok(()),
-                Err(err) => {
-                    problems.push(format!("Волна инструментов не получена: {err}"));
-                    return Ok(());
-                }
-            };
+            let (record, lease) =
+                match client_tools::claim_own_wave(api, &context_id, device_name).await {
+                    Ok(Some(record)) => record,
+                    Ok(None) => return Ok(()),
+                    Err(err) => {
+                        problems.push(format!("Волна инструментов не получена: {err}"));
+                        return Ok(());
+                    }
+                };
             let transfer = match FileTransferClient::new(
                 api.connection().clone(),
                 record.flow_id.clone(),
@@ -395,14 +396,18 @@ impl LinnexAcpAgent {
             ) {
                 Ok(transfer) => transfer,
                 Err(err) => {
-                    problems.push(
-                        release_claim(api, &record.task_id, device_name, err.to_string()).await,
-                    );
+                    problems.push(release_claim(api, &lease, err.to_string()).await);
                     return Ok(());
                 }
             };
-            let results =
-                wave::execute_wave(&host, Some(&turn.jail), Some(&transfer), &record.calls).await;
+            let results = wave::execute_wave(
+                &host,
+                Some(&turn.jail),
+                Some(&transfer),
+                &record.calls,
+                None,
+            )
+            .await;
             forwarder.begin_continuation();
             let committed = api
                 .a2a(record.flow_id.clone())
@@ -416,7 +421,7 @@ impl LinnexAcpAgent {
                 .await;
             if let Err(err) = committed {
                 let failure = format!("результаты не переданы платформе: {err}");
-                problems.push(release_claim(api, &record.task_id, device_name, failure).await);
+                problems.push(release_claim(api, &lease, failure).await);
                 return Ok(());
             }
         }
@@ -851,11 +856,10 @@ fn spawn_server_cancel(connection: PlatformConnection, flow_id: String, task_id:
 /// Коммит волны не удался: claim освобождается, чтобы волну можно было исполнить заново.
 async fn release_claim(
     api: &PlatformApi,
-    task_id: &str,
-    device_name: &str,
+    lease: &ClientToolLeasePayload,
     failure: String,
 ) -> String {
-    match api.client_tools_release(task_id, device_name).await {
+    match api.client_tools_release(lease).await {
         Ok(released) if released.released => {
             format!("Волна инструментов не завершена: {failure}. Claim освобождён.")
         }

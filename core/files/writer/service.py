@@ -9,10 +9,11 @@ import re
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, Protocol
 
 import markdown
 from docx import Document
+from docx.oxml.ns import qn
 from docx.shared import Inches
 from openpyxl.drawing.image import Image as XLImage
 from openpyxl.workbook import Workbook
@@ -36,14 +37,29 @@ from core.files.writer.content_kind import (
 )
 from core.files.writer.exceptions import FileWriteError
 from core.files.writer.image_fetch import fetch_url_bytes
-from core.files.writer.md_parse import flatten_markdown_segments, parse_gfm_table
+from core.files.writer.md_parse import flatten_markdown_segments, parse_gfm_table, word_paragraphs
 from core.files.writer.models import ContentKind, ContentMode, FileWriteResult, WriteOptions
 from core.files.writer.pdf_unicode_font import register_pdf_unicode_font
 
 
+class _ProofingLanguage(Protocol):
+    def set(self, key: str, value: str, /) -> None: ...
+
+
+class _WordStyles(Protocol):
+    def find(self, path: str, /) -> _ProofingLanguage | None: ...
+
+
+def _set_proofing_language(styles: _WordStyles, tag: str) -> None:
+    language = styles.find("{*}docDefaults/{*}rPrDefault/{*}rPr/{*}lang")
+    if language is None:
+        raise FileWriteError("DOCX template lacks a default proofing language")
+    language.set(qn("w:val"), tag)
+
+
 class FileWriter:
     """
-    Сборка файла (build_bytes) и опционально загрузка в хранилище (create_file).
+    Сборка файла (build_bytes) и опционально загрузка в хранилище (write).
     """
 
     _process_files_service: ClassVar[FilesService | None] = None
@@ -188,51 +204,12 @@ class FileWriter:
         content_mode: ContentMode = "auto",
         public: bool = True,
         create_spec: FileCreateSpec | None = None,
-        text_encoding: str = "utf-8",
-        max_image_bytes: int = 15 * 1024 * 1024,
-        http_timeout_seconds: float = 30.0,
-        pdf_max_image_width_pt: float = 400.0,
-        docx_image_width_inches: float = 5.0,
+        options: WriteOptions | None = None,
     ) -> FileRecord:
-        opts = WriteOptions(
-            text_encoding=text_encoding,
-            max_image_bytes=max_image_bytes,
-            http_timeout_seconds=http_timeout_seconds,
-            pdf_max_image_width_pt=pdf_max_image_width_pt,
-            docx_image_width_inches=docx_image_width_inches,
-        )
-        built = self.build_bytes(content, original_name, content_mode=content_mode, options=opts)
+        built = self.build_bytes(content, original_name, content_mode=content_mode, options=options)
         return await self._persist_upload(
             built,
             original_name=original_name,
-            public=public,
-            create_spec=create_spec,
-        )
-
-    async def create_file(
-        self,
-        *,
-        content: SourceContent,
-        original_name: str,
-        content_mode: ContentMode = "auto",
-        options: WriteOptions | None = None,
-        public: bool = True,
-        create_spec: FileCreateSpec | None = None,
-    ) -> FileRecord:
-        if options is not None:
-            built = self.build_bytes(
-                content, original_name, content_mode=content_mode, options=options
-            )
-            return await self._persist_upload(
-                built,
-                original_name=original_name,
-                public=public,
-                create_spec=create_spec,
-            )
-        return await self.write(
-            content=content,
-            original_name=original_name,
-            content_mode=content_mode,
             public=public,
             create_spec=create_spec,
         )
@@ -344,13 +321,15 @@ class FileWriter:
     def _md_to_docx_bytes(self, md_text: str, opts: WriteOptions) -> bytes:
         fetch = self._fetcher(opts)
         doc = Document()
+        if opts.docx_language is not None:
+            tag = {"ru": "ru-RU", "en": "en-US"}[opts.docx_language.value]
+            doc.core_properties.language = tag
+            _set_proofing_language(doc.styles.element, tag)
         w_in = opts.docx_image_width_inches
         for seg in flatten_markdown_segments(md_text):
             if seg["kind"] == "text":
-                for block in seg["raw"].split("\n\n"):
-                    line = block.strip()
-                    if line:
-                        _ = doc.add_paragraph(line)
+                for line, style in word_paragraphs(seg["raw"]):
+                    _ = doc.add_paragraph(line, style=style)
             elif seg["kind"] == "table":
                 grid = parse_gfm_table(seg["raw"])
                 ncols = max(len(r) for r in grid)

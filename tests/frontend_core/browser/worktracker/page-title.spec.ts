@@ -9,42 +9,11 @@ import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-button.js';
 import '../../../../apps/worktracker/ui/components/worktracker-page-header.js';
-import { type TestEl } from '../helpers/dom.js';
+import { metrics, titleOf } from '../helpers/page-header.js';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/worktracker-page-title.png';
 const TITLE = 'Входящие';
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
-
-function titleOf(selector: string): HTMLElement {
-    const host = document.querySelector(selector);
-    if (!(host instanceof HTMLElement) || host.shadowRoot === null) {
-        throw new Error(`${selector} required`);
-    }
-    const title = host.shadowRoot.querySelector('.title');
-    if (!(title instanceof HTMLElement)) throw new Error(`${selector} title required`);
-    return title;
-}
-
-function metrics(node: HTMLElement) {
-    const style = getComputedStyle(node);
-    return { size: style.fontSize, weight: style.fontWeight, tracking: style.letterSpacing };
-}
 
 describe('worktracker page title', function () {
     this.timeout(20_000);
@@ -52,7 +21,7 @@ describe('worktracker page title', function () {
     beforeEach(async () => {
         resetPlatformState();
         bootstrapTestBus();
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 1600, height: 600 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';
@@ -87,7 +56,7 @@ describe('worktracker page title', function () {
         expect(inbox.tracking).to.equal(island.tracking);
 
         const islandHost = document.querySelector('#island');
-        const inboxHost = document.querySelector('#inbox');
+        const inboxHost = document.querySelector('#inbox')?.shadowRoot?.querySelector('page-header');
         if (!(islandHost instanceof HTMLElement) || !(inboxHost instanceof HTMLElement)) {
             throw new Error('headers required');
         }

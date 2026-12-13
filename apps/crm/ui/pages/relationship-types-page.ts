@@ -15,7 +15,6 @@ import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-empty-state.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/fields/platform-field-shell.js';
 import type {
@@ -75,11 +74,6 @@ export class CRMRelationshipTypesPage extends PlatformPage {
                 min-height: 0;
                 overflow: hidden;
             }
-            @media (max-width: 767px) {
-                :host {
-                    padding: var(--island-page-inset-compact);
-                }
-            }
 
             .scroll {
                 flex: 1;
@@ -92,10 +86,6 @@ export class CRMRelationshipTypesPage extends PlatformPage {
                 gap: var(--space-4);
             }
 
-            .breadcrumbs-wrap {
-                flex-shrink: 0;
-                padding: 0;
-            }
 
             .section {
                 background: var(--glass-solid-subtle);
@@ -123,12 +113,6 @@ export class CRMRelationshipTypesPage extends PlatformPage {
                 gap: var(--space-2);
                 flex-wrap: wrap;
             }
-
-
-
-
-
-
 
             .palette {
                 display: flex;
@@ -434,9 +418,6 @@ export class CRMRelationshipTypesPage extends PlatformPage {
 
     override render(): TemplateResult {
         return html`
-            <div class="breadcrumbs-wrap">
-                <platform-breadcrumbs></platform-breadcrumbs>
-            </div>
             <page-header
                 title=${this.t('relationship_types_page.hero_title')}
                 subtitle=${this.t('relationship_types_page.hero_subtitle')}

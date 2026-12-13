@@ -3,16 +3,16 @@
 //! Волны, помеченные `device_name` этой машины, исполняет клиент своей сессии — но если
 //! он погиб посреди хода, pump подхватывает их как crash recovery после grace-окна.
 //! Взаимное исключение с shell-driven исполнителем — серверный claim: shell claim'ит
-//! волну до начала исполнения, и атомарный SET NX здесь отказывает, пока claim жив.
+//! волну до начала исполнения. Живая аренда исключает второй запуск на том же устройстве.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use crate::contract::ClientToolPendingItem;
+use crate::contract::{ClientToolLeasePayload, ClientToolPendingItem};
 use crate::error::CoreResult;
-use crate::file_transfer::FileTransferClient;
+use crate::execution::Execution;
 use crate::platform_client::PlatformApi;
-use crate::wave::{execute_wave, WaveHost};
+use crate::wave::WaveHost;
 
 /// Окно приоритета клиента своей сессии: pump не трогает свежие self-bound волны —
 /// shell-driven исполнитель получает interrupt по SSE и claim'ит волну за доли секунды.
@@ -68,11 +68,7 @@ fn is_claimable(item: &ClientToolPendingItem, device_name: &str) -> bool {
         None => true,
         Some(bound) => bound == device_name,
     };
-    binding_ok
-        && item
-            .claimed_by
-            .as_deref()
-            .is_none_or(|owner| owner == device_name)
+    binding_ok && item.claimed_by.is_none()
 }
 
 /// Один проход: claim → исполнение → коммит. Возвращает число исполненных волн.
@@ -93,54 +89,65 @@ pub async fn dispatch_pending<H: WaveHost>(
         // Self-bound волна без активного claim'а ждёт grace-окно: приоритет shell-driven
         // исполнителя своей сессии. Зрелая нетронутая волна — crash recovery.
         if item.record.device_name.as_deref() == Some(device_name)
-            && item.claimed_by.is_none()
             && !tracker.matured(&item.record.task_id)
         {
             continue;
         }
         let record = item.record;
-        let claim = api.client_tools_claim(&record.task_id, device_name).await?;
+        let lease = ClientToolLeasePayload::new(&record.task_id, device_name);
+        let claim = api.client_tools_claim(&lease).await?;
         if !claim.granted {
             continue;
         }
-        let workspace = match crate::prefs::workspace(claim.project_id.as_deref()) {
-            Ok(folder) => folder,
+        let execution = match Execution::open(
+            api.connection(),
+            claim.project_id.as_deref(),
+            &record.flow_id,
+            &record.session_id,
+            &record.task_id,
+        ) {
+            Ok(task) => task,
             Err(err) => {
-                api.client_tools_release(&record.task_id, device_name)
-                    .await?;
-                return Err(err.into());
+                api.client_tools_release(&lease).await?;
+                return Err(err);
             }
         };
-        let jail = workspace.as_ref().and_then(|(_, jail)| jail.as_ref());
-        let transfer = FileTransferClient::new(
-            api.connection().clone(),
-            record.flow_id.clone(),
-            record.session_id.clone(),
-        )?;
         // Keep-alive lease на время исполнения: approval пользователя может длиться
         // дольше 600s claim-lease — без refresh sweeper дедлайна закрыл бы волну посреди
         // подтверждения. Обрыв refresh не фатален: lease переживает минуты партиции,
         // а потерянный claim сервер отклонит на коммите результатов.
         let keepalive_api = api.clone();
-        let keepalive_task_id = record.task_id.clone();
-        let keepalive_device = device_name.to_string();
+        let keepalive_lease = lease.clone();
+        let lost = execution.claim_lost.clone();
         let keepalive = tokio::spawn(async move {
             loop {
                 tokio::time::sleep(Duration::from_secs(60)).await;
-                let _ = keepalive_api
-                    .client_tools_refresh(&keepalive_task_id, &keepalive_device)
-                    .await;
+                match keepalive_api.client_tools_refresh(&keepalive_lease).await {
+                    Ok(reply) if !reply.refreshed => {
+                        lost.store(true, std::sync::atomic::Ordering::Release);
+                        break;
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        tracing::warn!(kind = err.kind(), "local task heartbeat interrupted")
+                    }
+                }
             }
         });
-        let results = execute_wave(host, jail, Some(&transfer), &record.calls).await;
+        let results = execution.run(host, &record.calls).await;
         keepalive.abort();
+        if execution
+            .claim_lost
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            continue;
+        }
         let committed = api
             .a2a(record.flow_id.clone())
             .send_tool_results(&record.context_id, &record.task_id, &results, |_| {}, None)
             .await;
         if let Err(err) = committed {
-            api.client_tools_release(&record.task_id, device_name)
-                .await?;
+            api.client_tools_release(&lease).await?;
             return Err(err);
         }
         executed += 1;
@@ -152,6 +159,14 @@ pub async fn dispatch_pending<H: WaveHost>(
 mod tests {
     use super::*;
     use crate::contract::{ClientToolCallSpec, ClientToolPendingRecord};
+
+    #[test]
+    fn each_claim_has_a_distinct_lease_even_for_the_same_task_and_device() {
+        let first = ClientToolLeasePayload::new("task", "laptop");
+        let next = ClientToolLeasePayload::new("task", "laptop");
+        assert_ne!(first.lease_id, next.lease_id);
+        assert!((1..=64).contains(&first.lease_id.len()));
+    }
 
     fn item(device_name: Option<&str>, claimed_by: Option<&str>) -> ClientToolPendingItem {
         ClientToolPendingItem {
@@ -168,6 +183,7 @@ mod tests {
                     name: "local_read".into(),
                     arguments: serde_json::Map::new(),
                     node_id: "n".into(),
+                    workspace_revision: None,
                 }],
                 device_name: device_name.map(str::to_string),
                 created_at: "2026-01-01T00:00:00Z".into(),
@@ -179,11 +195,11 @@ mod tests {
     #[test]
     fn unbound_and_self_bound_waves_are_claimable() {
         assert!(is_claimable(&item(None, None), "me"));
-        assert!(is_claimable(&item(None, Some("me")), "me"));
+        assert!(!is_claimable(&item(None, Some("me")), "me"));
         assert!(!is_claimable(&item(None, Some("other")), "me"));
         // Self-bound — claimable: crash recovery погибшего shell-driven исполнителя
         assert!(is_claimable(&item(Some("me"), None), "me"));
-        assert!(is_claimable(&item(Some("me"), Some("me")), "me"));
+        assert!(!is_claimable(&item(Some("me"), Some("me")), "me"));
         // Волны другого устройства — никогда
         assert!(!is_claimable(&item(Some("ide"), None), "me"));
         assert!(!is_claimable(&item(Some("ide"), Some("me")), "me"));

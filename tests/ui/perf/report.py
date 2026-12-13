@@ -163,7 +163,8 @@ def rebuild_summary() -> Path | None:
             lines.append(row)
 
     lines.append("")
-    staging_path = summary_path.with_suffix(".md.tmp")
+    # Каждый процесс xdist публикует сводку из собственного файла.
+    staging_path = summary_path.with_suffix(f".{os.getpid()}.md.tmp")
     _ = staging_path.write_text("\n".join(lines), encoding="utf-8")
     os.replace(staging_path, summary_path)
     return summary_path

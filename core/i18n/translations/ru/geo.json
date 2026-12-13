@@ -7,6 +7,13 @@
     "menu_map_lab": "Map Lab",
     "menu_addresses": "Адреса"
   },
+  "bottom_nav": {
+    "overview": "Карта",
+    "sources": "Слои",
+    "addresses": "Адреса",
+    "route_lab": "Пути",
+    "profile": "Профиль"
+  },
   "routes": {
     "overview": "Карта",
     "sources": "Покрытие",

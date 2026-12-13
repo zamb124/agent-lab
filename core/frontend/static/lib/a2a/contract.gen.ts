@@ -15,6 +15,7 @@ export const UNKNOWN_MIME_TYPE = "application/octet-stream";
 export interface ClientToolCallSpec {
     "tool_call_id": string;
     "name": string;
+    "workspace_revision"?: string | null | undefined;
     "arguments"?: Record<string, JsonValue> | undefined;
     /**
      * LLM-нода, инициировавшая вызов; клиент показывает её в индикаторе исполнения

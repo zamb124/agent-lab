@@ -47,6 +47,15 @@ export class PlatformFormModal extends PlatformModal {
 
     _unsavedCloseDialogActive: boolean;
 
+    private readonly _compact = window.matchMedia('(max-width: 767px)');
+
+    override connectedCallback(): void {
+        super.connectedCallback();
+        this.useDomEvent(this._compact, 'change', () => this.requestUpdate());
+    }
+
+    protected override get saveInFooter(): boolean { return this._compact.matches; }
+
     constructor() {
         super();
         this.loading = false;
@@ -197,6 +206,7 @@ export class PlatformFormModal extends PlatformModal {
                 <platform-button variant="secondary" @click=${this.close}>
                     ${this.t('form_modal.cancel')}
                 </platform-button>
+                ${this.saveInFooter ? this.renderSaveHeaderButton() : nothing}
             </div>
         `;
     }

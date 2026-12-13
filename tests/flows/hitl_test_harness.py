@@ -5,6 +5,9 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
+from a2a.helpers.proto_helpers import get_message_text
+from a2a.types import TaskState
+
 from apps.flows.di import FlowsDi
 from apps.flows.src.models.hitl_schemas import HitlHandoffCommand
 from apps.flows.src.state import ExecutionState
@@ -14,8 +17,19 @@ from apps.flows.src.state.interrupt import (
     InterruptSystemContext,
     OperatorTaskInterrupt,
 )
+from core.a2a import mapping_from_struct, task_from_json_dict
 from core.types import JsonObject
 from core.worktracker.models import UserActor
+
+
+def assert_operator_task(task: JsonObject, *, excluded_text: str | None = None) -> None:
+    status = task_from_json_dict(task).status
+    assert status.state == TaskState.TASK_STATE_INPUT_REQUIRED
+    metadata = mapping_from_struct(status.message.metadata)
+    interrupt = InterruptData.model_validate(metadata["platform_interrupt"])
+    assert isinstance(interrupt.body, OperatorTaskInterrupt)
+    if excluded_text is not None:
+        assert excluded_text not in get_message_text(status.message)
 
 
 @dataclass(frozen=True, slots=True)

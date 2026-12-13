@@ -162,7 +162,7 @@ class Edge(StrictBaseModel):
       - `{"type": "code", "language": "python|javascript|typescript|go|csharp", "code": str}`.
 
     from_port — именованный out-порт исходной ноды (UI + валидация).
-    Для reflection: `approved` | `blocked`. Runtime ветвит только по condition.
+    Для reflection порт совпадает с validation.exit_id, condition проверяется дополнительно.
     """
 
     from_node: str = Field(..., description="ID исходной ноды")
@@ -598,9 +598,16 @@ class FlowConfig(CompanyScopedModel):
             raise ValueError("flow_row_id does not match the active company")
         _ = is_create, update_fields
 
+    def execution_branch(self, branch_id: str) -> BranchConfig | None:
+        """Только default может исполняться без переопределений."""
+        branch = self.branches.get(branch_id)
+        if branch is None and branch_id != "default":
+            raise ValueError(f"Unknown branch {branch_id!r} for flow {self.flow_id!r}")
+        return branch
+
     def interface_for_branch(self, branch_id: str) -> FlowUIDocument:
         """Интерфейс ветки, если ветка задала свой; иначе интерфейс flow."""
-        branch = self.branches.get(branch_id)
+        branch = self.execution_branch(branch_id)
         if branch is not None and branch.interface is not None:
             return branch.interface
         return self.interface

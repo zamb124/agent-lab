@@ -19,9 +19,7 @@ import {
 import { callAcceptOp } from '../../../../apps/sync/ui/events/resources/calls.resource.js';
 import syncEn from '../../../../core/i18n/translations/en/sync.json' with { type: 'json' };
 import '../../../../apps/sync/ui/components/sync-message-bubble.js';
-import {q, qs, shadow, type TestEl} from '../helpers/dom.js';
-
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
+import { ensureTokensLoaded, q, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 const FACTORIES = [
     channelsResource,
@@ -33,22 +31,6 @@ const FACTORIES = [
     messagesTranscribeCallOp,
     callAcceptOp,
 ];
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = q(document, `link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = (document.createElement('link') as TestEl);
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedSyncTranslations() {
     const bus = getPlatformBus();
@@ -118,7 +100,7 @@ describe('sync-message-bubble guest / speech / compact text', () => {
             effects: [],
         });
         seedSyncTranslations();
-        await loadTokens();
+        await ensureTokensLoaded();
     });
 
     afterEach(() => fixtureCleanup());

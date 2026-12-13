@@ -78,6 +78,7 @@ const EMBED_ENTRYPOINTS = [
  * загружаются как `/static/core/lib/<путь>.js`. Общий граф (lit, core) выносится в общие чанки.
  */
 const PAGE_ENTRYPOINTS = [
+    'office/desktop-frame.ts',
     'flow-ui/shell/page-host.ts',
     'flow-ui/components/platform-flow-ui.ts',
     'design-system/preview-bootstrap.ts',

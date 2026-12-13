@@ -367,6 +367,15 @@ async def test_stock_tsd_serials(
     await tsd_scan(page, f"BC-R-{unique_id[:6]}")
     sheet = page.locator("stock-tsd-entity-sheet")
     await expect(sheet).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Начните приёмку товара",
+        page,
+        focus=sheet.locator(".action[data-action='receive']"),
+        screenshot_name="serial-start",
+        label_en="Start receiving the product",
+        details="Считайте код товара с серийным учётом и выберите приёмку.",
+        details_en="Scan a serialised product and select receiving.",
+    )
     await sheet.locator(".action[data-action='receive']").click()
     await expect(sheet).to_have_count(0, timeout=15_000)
     run = page.locator("stock-tsd-run")
@@ -382,6 +391,7 @@ async def test_stock_tsd_serials(
     await scenario.step(
         "Введите серийный номер первого устройства",
         page,
+        focus=lot_panel,
         screenshot_name="tsd-serial-entry",
         label_en="Enter the first device serial",
         details=(
@@ -414,6 +424,7 @@ async def test_stock_tsd_serials(
     await scenario.step(
         "Добавьте остальные серийники",
         page,
+        focus=run.locator(".line-row").first,
         screenshot_name="tsd-serial-lines",
         label_en="Add the remaining serials",
         details=(
@@ -451,6 +462,7 @@ async def test_stock_tsd_serials(
     await scenario.step(
         "Отсканируйте ячейку — три устройства на остатке",
         page,
+        focus=sheet.locator(".name"),
         screenshot_name="tsd-serial-bin-contents",
         label_en="Scan the bin — three devices on stock",
         details=(
@@ -585,6 +597,7 @@ async def test_stock_tsd_return(
     await scenario.step(
         "Отсканируйте исполненную накладную",
         page,
+        focus=sheet.locator(".name"),
         screenshot_name="tsd-return-doc-card",
         label_en="Scan the completed order",
         details=(
@@ -598,11 +611,21 @@ async def test_stock_tsd_return(
             "receives them along the same lines."
         ),
     )
+    await scenario.step(
+        "Проверьте накладную перед возвратом",
+        page,
+        focus=sheet.locator(".action[data-action='return']"),
+        screenshot_name="confirm-return",
+        label_en="Check the order before returning goods",
+        details="Сверьте документ с товаром покупателя. Кнопка «Возврат» сразу проводит операцию.",
+        details_en="Match the order to the returned goods. The Return button posts the transaction immediately.",
+    )
     await sheet.locator(".action[data-action='return']").click()
     await expect(sheet).to_have_count(0, timeout=30_000)
     await scenario.step(
         "Нажмите «Возврат» — документ проведён",
         page,
+        focus=None,
         screenshot_name="tsd-return-created",
         label_en="Tap «Return» — the document is posted",
         details=(
@@ -637,6 +660,7 @@ async def test_stock_tsd_return(
     await scenario.step(
         "Отсканируйте ячейку — остаток восстановлен",
         page,
+        focus=sheet.locator(".name"),
         screenshot_name="tsd-return-bin-contents",
         label_en="Scan the bin — stock restored",
         details=(
@@ -843,6 +867,15 @@ async def test_stock_doc_fefo_pick(
     await tsd_scan(page, f"DOC-{unique_id[:6]}")
     sheet = page.locator("stock-tsd-entity-sheet")
     await expect(sheet).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Начните отбор по накладной",
+        page,
+        focus=sheet.locator("button.action"),
+        screenshot_name="start-fefo",
+        label_en="Start picking the order",
+        details="Сканируйте документ и откройте задание на отбор.",
+        details_en="Scan the order and open the picking task.",
+    )
     await sheet.locator("button.action").click()
     await expect(sheet).to_have_count(0, timeout=35_000)
     run = page.locator("stock-tsd-run")
@@ -852,6 +885,7 @@ async def test_stock_doc_fefo_pick(
     await scenario.step(
         "Подсказка ведёт за партией с ближайшим сроком",
         page,
+        focus=expected,
         screenshot_name="tsd-fefo-expected",
         label_en="The hint points to the earliest-expiry lot",
         details=(
@@ -876,6 +910,15 @@ async def test_stock_doc_fefo_pick(
     await expect(lot_panel).to_be_visible(timeout=15_000)
     await tsd_set_platform_field(
         lot_panel.locator("platform-field.lot-input").first, f"LOT-OLD-{unique_id[:6]}"
+    )
+    await scenario.step(
+        "Подтвердите партию",
+        page,
+        focus=lot_panel.locator(".lot-ok"),
+        screenshot_name="confirm-lot",
+        label_en="Confirm the lot",
+        details="Сверьте номер партии на упаковке с подсказкой и подтвердите его.",
+        details_en="Compare the lot number on the package with the suggested lot and confirm it.",
     )
     await lot_panel.locator(".lot-ok").click()
     numpad = run.locator(".qty-panel .numpad")
@@ -905,6 +948,7 @@ async def test_stock_doc_fefo_pick(
     await scenario.step(
         "Отсканируйте ячейку — списана именно ранняя партия",
         page,
+        focus=sheet.locator(".name"),
         screenshot_name="tsd-fefo-bin-contents",
         label_en="Scan the bin — the earlier lot was taken",
         details=(

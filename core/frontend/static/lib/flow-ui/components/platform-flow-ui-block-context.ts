@@ -31,6 +31,13 @@ export function buildFlowUiBlockContext(host: PlatformFlowUI): FlowUiRenderConte
             if (record === undefined) {
                 throw new Error('platform-flow-ui: action required');
             }
+            if (record.name === 'apply_pending_action' || record.name === 'reject_pending_action') {
+                if (host.effectiveReadonly || !host.client) return;
+                const id = flowRecord(record.payload)?.pending_action_id;
+                if (typeof id !== 'string' || !id) throw new Error('flow-ui: missing pending action');
+                void host.client.decisions.decide(id, record.name === 'apply_pending_action' ? 'apply' : 'reject');
+                return;
+            }
             void host.submitAction(block, record);
         },
         onNavigate: (pageId: unknown) => host.navigate(presentText(pageId)),

@@ -253,7 +253,7 @@ export class LandingDigitalWorkersPage extends PlatformPage {
         const items = this._itemsList();
 
         return html`
-            <cosmic-scope class="marketing-page-container">
+            <cosmic-scope reading class="marketing-page-container">
                 <landing-header></landing-header>
                 <section data-cosmic-chapter data-cosmic-hue="252" data-cosmic-label=${this.t('digital_workers.title')}>
                 <div class="marketing-content marketing-digital-workers">

@@ -15,7 +15,7 @@ import { platformConfirm } from '@platform/lib/components/platform-confirm-modal
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
+import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 import type {
     CSSResultGroup,
@@ -94,14 +94,6 @@ export class CRMSuggestsPage extends CRMNamespacePage {
                 overflow: hidden;
             }
 
-            .breadcrumbs-wrap {
-                flex-shrink: 0;
-                padding: 0;
-            }
-
-            .page-subtitle-mobile {
-                display: none;
-            }
 
             .content {
                 flex: 1;
@@ -406,23 +398,6 @@ export class CRMSuggestsPage extends CRMNamespacePage {
             }
 
             @media (max-width: 767px) {
-                :host {
-                    box-sizing: border-box;
-                    padding-top: var(--island-page-inset-compact);
-                    padding-bottom: var(--island-page-inset-compact);
-                    padding-left: max(var(--island-page-inset-compact), env(safe-area-inset-left, 0px));
-                    padding-right: max(var(--island-page-inset-compact), env(safe-area-inset-right, 0px));
-                }
-
-                .page-subtitle-mobile {
-                    display: block;
-                    flex-shrink: 0;
-                    margin: 0 0 var(--space-2);
-                    font-size: var(--text-sm);
-                    color: var(--text-secondary);
-                    line-height: 1.4;
-                }
-
                 .toolbar {
                     align-items: stretch;
                 }
@@ -847,12 +822,11 @@ export class CRMSuggestsPage extends CRMNamespacePage {
 
     _renderNamespaceRequired() {
         return html`
-            <div class="center">
-                <div class="center-inner">
-                    <platform-icon name="target" size="46"></platform-icon>
-                    <p>${this.t('suggests_page.namespace_required')}</p>
-                </div>
-            </div>
+            <platform-empty-state icon="folder" title=${this.t('suggests_page.namespace_required')}>
+                <platform-button variant="primary" @click=${() => this.openBottomSheet('crm.workspace_picker')}>
+                    ${this.t('workspace_picker.choose')}
+                </platform-button>
+            </platform-empty-state>
         `;
     }
 
@@ -882,63 +856,60 @@ export class CRMSuggestsPage extends CRMNamespacePage {
         `;
     }
 
-    override render(): TemplateResult {
-        const namespace = this._currentNamespace();
+    private _renderQueue(namespace: string): TemplateResult {
         const loading = this._suggestsList.busy;
         const error = this._suggestsList.error;
         const items = this._pageItems();
 
         return html`
-            <div class="breadcrumbs-wrap">
-                <platform-breadcrumbs></platform-breadcrumbs>
+            <div class="toolbar">
+                <div class="filters">
+                    ${STATUS_FILTERS.map((filter) => html`
+                        <button
+                            type="button"
+                            class="filter-chip ${this._status === filter.status ? 'active' : ''}"
+                            @click=${() => this._setStatus(filter.status)}
+                        >
+                            ${this.t(filter.labelKey)}
+                        </button>
+                    `)}
+                </div>
+                <button
+                    type="button"
+                    class="reload-btn"
+                    ?disabled=${loading}
+                    @click=${() => this._loadSuggests()}
+                >
+                    <platform-icon name="refresh" size="14"></platform-icon>
+                    ${loading
+                        ? html`<platform-spinner size="xs"></platform-spinner>`
+                        : this.t('suggests_page.refresh')}
+                </button>
             </div>
+
+            <div class="namespace-line">
+                <platform-icon name="folder" size="12"></platform-icon>
+                ${this.t('suggests_page.namespace_label', { namespace })}
+            </div>
+            ${error !== null
+                ? this._renderError()
+                : loading && items.length === 0
+                    ? html`<platform-empty-state loading></platform-empty-state>`
+                    : items.length === 0
+                        ? this._renderEmpty()
+                        : html`<div class="list">${items.map((suggest) => this._renderSuggest(suggest))}</div>`}
+        `;
+    }
+
+    override render(): TemplateResult {
+        const namespace = this._currentNamespace();
+        return html`
             <page-header
                 title=${this.t('suggests_page.title')}
                 subtitle=${this.t('suggests_page.subtitle')}
             ></page-header>
-            <p class="page-subtitle-mobile">${this.t('suggests_page.subtitle')}</p>
             <div class="content">
-                <div class="toolbar">
-                    <div class="filters">
-                        ${STATUS_FILTERS.map((filter) => html`
-                            <button
-                                type="button"
-                                class="filter-chip ${this._status === filter.status ? 'active' : ''}"
-                                @click=${() => this._setStatus(filter.status)}
-                            >
-                                ${this.t(filter.labelKey)}
-                            </button>
-                        `)}
-                    </div>
-                    <button
-                        type="button"
-                        class="reload-btn"
-                        ?disabled=${loading || typeof namespace !== 'string'}
-                        @click=${() => this._loadSuggests()}
-                    >
-                        <platform-icon name="refresh" size="14"></platform-icon>
-                        ${loading
-                            ? html`<platform-spinner size="xs"></platform-spinner>`
-                            : this.t('suggests_page.refresh')}
-                    </button>
-                </div>
-
-                ${typeof namespace === 'string'
-                    ? html`<div class="namespace-line">
-                        <platform-icon name="folder" size="12"></platform-icon>
-                        ${this.t('suggests_page.namespace_label', { namespace })}
-                    </div>`
-                    : nothing}
-
-                ${typeof namespace !== 'string'
-                    ? this._renderNamespaceRequired()
-                    : error !== null
-                        ? this._renderError()
-                        : loading && items.length === 0
-                            ? html`<platform-empty-state loading></platform-empty-state>`
-                            : items.length === 0
-                                ? this._renderEmpty()
-                                : html`<div class="list">${items.map((suggest) => this._renderSuggest(suggest))}</div>`}
+                ${typeof namespace === 'string' ? this._renderQueue(namespace) : this._renderNamespaceRequired()}
             </div>
         `;
     }

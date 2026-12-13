@@ -1,3 +1,4 @@
+import '@platform/lib/components/layout/page-header.js';
 /**
  * sync-chat-list — единый компонент списка чатов Sync.
  *
@@ -90,7 +91,8 @@ export class SyncChatList extends PlatformElement {
             }
 
             :host([mode='page']) .header {
-                padding: var(--space-3) var(--space-4) var(--space-2);
+                padding: var(--island-page-inset);
+                gap: 0;
                 border-bottom: 1px solid var(--border-subtle);
             }
 
@@ -363,10 +365,8 @@ export class SyncChatList extends PlatformElement {
             ? this._chatUi.value.sidebarSearchQuery
             : '';
         const scope = this._searchScope();
-        return html`
-            <div class="header">
-                <div class="header-actions">
-                    <button
+        const actions = html`
+                    <button slot="actions"
                         type="button"
                         class="header-action-btn"
                         @click=${this._onOpenNamespaceSettings}
@@ -375,7 +375,7 @@ export class SyncChatList extends PlatformElement {
                     >
                         <platform-icon name="settings" size="16"></platform-icon>
                     </button>
-                    <button
+                    <button slot="actions"
                         type="button"
                         class="header-action-btn"
                         @click=${this._onAdhocCall}
@@ -385,7 +385,12 @@ export class SyncChatList extends PlatformElement {
                     >
                         <platform-icon name="phone-plus" size="16"></platform-icon>
                     </button>
-                </div>
+        `;
+        return html`
+            <div class="header">
+                ${this.mode === 'page'
+                    ? html`<page-header title=${this.t('channel_picker.title')}>${actions}</page-header>`
+                    : html`<div class="header-actions">${actions}</div>`}
                 <platform-modal-search-field
                     class="search-box" layout="fill"
                     .value=${search}

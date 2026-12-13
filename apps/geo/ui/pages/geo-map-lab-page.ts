@@ -12,7 +12,6 @@ import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/platform-map.js';
 import { featureTitle } from '@platform/lib/map/feature-card.js';
 import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
 import type { LngLat, PlatformMapConfig, PlatformMapMarker } from '@platform/lib/components/platform-map.js';
 import type { FeatureAdminAction } from '../modals/geo-feature-admin-modal.js';
 import '../modals/geo-feature-admin-modal.js';
@@ -129,7 +128,7 @@ export class GeoMapLabPage extends PlatformPage {
             @container (max-width: 760px) {
                 .layout { flex-direction: column; overflow-y: auto; }
                 .map-col { flex: 1 0 max(420px, 62dvh); }
-                .preview-col { width: 100%; padding-bottom: var(--app-content-bottom-padding-mobile); }
+                .preview-col { width: 100%; }
             }
             .preview-title { font-size: var(--text-sm); color: var(--text-tertiary); }
         `,
@@ -157,7 +156,6 @@ export class GeoMapLabPage extends PlatformPage {
 
     override render() {
         return html`
-            <platform-breadcrumbs></platform-breadcrumbs>
             <page-header
                 title=${this.t('map_lab.header_title')}
             ></page-header>

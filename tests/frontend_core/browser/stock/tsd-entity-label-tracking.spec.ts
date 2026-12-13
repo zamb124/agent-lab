@@ -28,27 +28,10 @@ import {
 } from '../../../../apps/stock/ui/events/resources/stock.resource.js';
 import '@platform/lib/components/platform-bottom-sheet-stack.js';
 import '../../../../apps/stock/ui/pages/tsd/tsd-entity-sheet.js';
-import { settleAnimations, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, settleAnimations, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/tsd-entity-label-tracking.png';
 const realRequest = platformWs.request;
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedTsd() {
     const bus = getPlatformBus();
@@ -153,7 +136,7 @@ describe('tsd entity label tracking', function () {
             hint: '',
             expected: null,
         }, { source: 'local' });
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 420, height: 860 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

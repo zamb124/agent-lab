@@ -93,7 +93,7 @@ async def seed_testing_bundle(
                 files_service,
                 "system",
             )
-            logger.info("flows.platform_assistant", count=seeded_skills)
+            logger.info("flows.lara.skills", count=seeded_skills)
             stored_company = await Company.get("system")
             member_user_ids = (
                 await hitl_demo_operator_user_ids(authz_service, "system")

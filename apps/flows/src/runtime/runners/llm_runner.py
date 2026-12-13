@@ -23,6 +23,7 @@ from a2a.types import (
     TaskStatusUpdateEvent,
 )
 from a2a.types.a2a_pb2 import ROLE_AGENT, ROLE_USER
+from jsonschema.exceptions import ValidationError as JsonSchemaValidationError
 from pydantic import ValidationError
 
 from apps.flows.src.contracts import ToolRegistryProtocol
@@ -70,7 +71,6 @@ from apps.flows.src.runtime.llm_context_memory import (
     apply_runtime_memory_write_result,
     build_state_experience_decision,
     build_state_messages_memory_close_decision,
-    memory_cursor_key,
     write_runtime_experience_fact,
     write_runtime_memory_close,
 )
@@ -96,6 +96,7 @@ from apps.flows.src.state.mutation_policy import (
 from apps.flows.src.streaming import BaseEmitter
 from apps.flows.src.streaming.emitter import EmitterFactory
 from apps.flows.src.tools.base import BaseTool, OpenAIToolSchema, ToolArguments, sanitize_tool_name
+from apps.flows.src.tools.json_schema_parameters import validate_json_schema_instance
 from apps.flows.tools.flows.agent_skill_tools import activate_agent_skill
 from core.a2a import (
     CLIENT_TOOL_SUPERSEDED_CONTENT,
@@ -176,6 +177,18 @@ from core.variables import VariableResolver
 from .base_runner import BaseLlmNodeRunner, LlmNodeRunnerHost
 
 logger = get_logger(__name__)
+
+
+def parse_structured_output(content: str, schema: JsonObject) -> JsonValue:
+    """Проверить контракт до записи в state и выбора следующего ребра."""
+    value = parse_json_value(content, "llm.structured_output")
+    if value is None:
+        raise ValueError("llm.structured_output cannot be null")
+    try:
+        validate_json_schema_instance(schema, value)
+    except JsonSchemaValidationError as exc:
+        raise ValueError(f"llm.structured_output violates output_schema at {exc.json_path}") from exc
+    return value
 
 
 def _runtime_message(value: Message | JsonObject) -> Message:
@@ -338,8 +351,6 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         tool_registry: ToolRegistryProtocol,
         llm_context_policy: LLMContextProfile | None = None,
         llm_context_source_registry: LLMContextSourceRegistry | None = None,
-        memory_namespace: str | None = None,
-        memory_capture_enabled: bool = True,
         memory_capture_placement: MemoryCapturePlacement | None = None,
         agent_skill_host: AgentSkillRuntimeHost | None = None,
     ):
@@ -363,10 +374,6 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         self.llm_context_source_registry: LLMContextSourceRegistry | None = (
             llm_context_source_registry
         )
-        self.memory_namespace: str | None = memory_namespace
-        self.memory_capture_enabled: bool = memory_capture_enabled
-        # Capture-маршрут триумвирата (scopes.mdc): куда писать retain и какой
-        # scope-штамп ставить. None — доскоповый контур: банк без штампов.
         self.memory_capture_placement: MemoryCapturePlacement | None = memory_capture_placement
         self.agent_skill_host: AgentSkillRuntimeHost | None = agent_skill_host
         self._client_tool_presence: ClientToolPresenceStore = ClientToolPresenceStore(redis_client)
@@ -388,32 +395,17 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         return
 
     async def _close_context_memory_window(self, state: ExecutionState) -> None:
-        if not self._context_memory_writes_enabled():
-            return
-        if not self.memory_capture_enabled:
-            return
         placement = self.memory_capture_placement
-        namespace = placement.namespace if placement is not None else self.memory_namespace
-        if namespace is None or namespace.strip() == "":
-            raise RuntimeError("memory write requires agent_memory namespace")
-        # Observability деградации приватности (scopes.mdc A4): пользователь просил
-        # user-scope, память ушла в company-visible банк — оператор обязан видеть
-        # частоту и причины fallback, а не молчаливую эрозию приватности.
-        if placement is not None and placement.fallback_reason is not None:
-            logger.warning(
-                "flows.memory_capture_scope_fallback",
-                fallback_reason=placement.fallback_reason,
-                requested_scope=placement.requested_scope,
-                effective_scope=placement.effective_scope,
-                namespace=namespace,
-            )
-
+        if placement is None:
+            return
+        node_id = self._source_node_id()
+        messages = self._messages_for_llm_context(state)
         decision = build_state_messages_memory_close_decision(
             state=state,
-            node_id=self._source_node_id(),
+            node_id=node_id,
             policy=self.llm_context_policy,
-            messages=self._messages_for_llm_context(state),
-            namespace=namespace,
+            messages=messages,
+            namespace=placement.namespace,
         )
         if decision is None:
             return
@@ -425,20 +417,16 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         if node_schedule_sequence is None:
             raise RuntimeError("Memory write requires NodeScheduled.sequence")
 
-        openai_messages = messages_to_openai(self._messages_for_llm_context(state))
-        cursor_map = dict(state.llm_context_memory_cursor)
-        slice_start = cursor_map.get(memory_cursor_key(self._source_node_id()), 0)
-        turn_slice = list(openai_messages[slice_start : decision.next_cursor])
         experience_decision = build_state_experience_decision(
             state=state,
-            node_id=self._source_node_id(),
-            messages=turn_slice,
+            node_id=node_id,
+            messages=messages_to_openai(messages)[decision.cursor : decision.next_cursor],
         )
 
         _ = await self._run_context_memory_write_activity(
             state,
             decision,
-            namespace=namespace,
+            placement=placement,
             execution_branch_id=execution_branch_id,
             node_schedule_sequence=node_schedule_sequence,
             experience_decision=experience_decision,
@@ -449,15 +437,17 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         state: ExecutionState,
         decision: RuntimeMemoryCloseDecision,
         *,
-        namespace: str,
+        placement: MemoryCapturePlacement,
         execution_branch_id: str,
         node_schedule_sequence: int,
         experience_decision: RuntimeExperienceDecision | None = None,
     ) -> RuntimeMemoryWriteResult:
         node_id = self._source_node_id()
+        namespace = placement.namespace
         input_payload = require_json_object(
             {
                 "namespace": namespace,
+                "scope_stamp": placement.stamp,
                 "decision": decision.model_dump(mode="json"),
                 "experience_decision": (
                     experience_decision.model_dump(mode="json") if experience_decision else None
@@ -523,24 +513,20 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     ATTR_MEMORY_CURSOR_END: decision.next_cursor,
                 },
             ):
-                placement = self.memory_capture_placement
-                scope_stamp = dict(placement.stamp) if placement is not None else None
                 result = await write_runtime_memory_close(
                     crm_client=self.crm_client,
-                    namespace=namespace,
+                    placement=placement,
                     decision=decision,
                     session_id=state.session_id,
                     node_id=node_id,
-                    scope_stamp=scope_stamp,
                 )
                 if experience_decision is not None:
                     _ = await write_runtime_experience_fact(
                         crm_client=self.crm_client,
-                        namespace=namespace,
+                        placement=placement,
                         decision=experience_decision,
                         session_id=state.session_id,
                         node_id=node_id,
-                        scope_stamp=scope_stamp,
                     )
                 apply_runtime_memory_write_result(state, result)
                 # Событие записи памяти в стрим — только в fresh-пути activity:
@@ -615,15 +601,6 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         result = RuntimeMemoryWriteResult.model_validate(result_raw)
         apply_runtime_memory_write_result(state, result)
         return result
-
-    def _context_memory_writes_enabled(self) -> bool:
-        policy = self.llm_context_policy
-        return (
-            self.memory_namespace is not None
-            and policy is not None
-            and policy.mode != "off"
-            and policy.compaction != "off"
-        )
 
     def _context_memory_uses_full_state_messages(self) -> bool:
         if self.llm_node is None:
@@ -760,7 +737,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             )
             return
 
-        async for event in self._react_loop(state, llm_node_label, context_id, task_id, emitter):
+        async for event in self._react_loop(
+            state, llm_node_label, context_id, task_id, emitter, effective_llm=effective_llm,
+        ):
             yield event
 
     async def _run_image_gen(
@@ -1098,17 +1077,14 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         context_id: str,
         task_id: str,
         emitter: BaseEmitter,
+        *,
+        effective_llm: EffectiveLLMConfig,
     ) -> AsyncGenerator[StreamEvent, None]:
         """ReAct цикл со стримингом событий."""
         sid = self._source_node_id()
         system_prompt = await self._render_prompt(state)
         trace_ctx = _get_trace_ctx_from_state()
         tracer = get_tracer()
-        effective_llm = await resolve_effective_llm_config_for_node(
-            self.node_config,
-            state.llm_selection,
-            llm_models_service=self.llm_models_service,
-        )
         llm_config = effective_llm.config
         model = llm_config.model or "unknown"
 
@@ -1126,7 +1102,9 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         structured_output = self.node_config.structured_output if self.node_config else False
         output_schema = self.node_config.output_schema if self.node_config else None
 
-        if structured_output and output_schema:
+        if structured_output:
+            if not output_schema:
+                raise ValueError("structured_output requires output_schema")
             tools_schema = None
             response_format: JsonObject | None = require_json_object(
                 {
@@ -1449,33 +1427,10 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                 await self._checkpoint_state(state)
                                 continue
 
-                            # Структурированный вывод — всегда завершаем после первого ответа
                             if structured_output and output_schema:
-                                try:
-                                    parsed_output = parse_json_value(
-                                        content, "llm.structured_output"
-                                    )
-                                    state.set_structured_output_result(parsed_output)
-                                    final_response = content
-                                    parsed_output_keys: list[str] = (
-                                        list(parsed_output.keys())
-                                        if isinstance(parsed_output, dict)
-                                        else []
-                                    )
-                                    logger.info(
-                                        "flows.llm.structured_output_received",
-                                        llm_node=llm_node_label,
-                                        output_keys=parsed_output_keys
-                                        or type(parsed_output).__name__,
-                                    )
-                                except ValueError as e:
-                                    logger.error(
-                                        "flows.llm.structured_output_parse_failed",
-                                        llm_node=llm_node_label,
-                                        error=str(e),
-                                    )
-                                    final_response = content
-
+                                parsed_output = parse_structured_output(content, output_schema)
+                                state.set_structured_output_result(parsed_output)
+                                final_response = content
                                 await self._append_session_message(
                                     state,
                                     build_assistant_message(
@@ -1844,7 +1799,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             return
         pending = list(host.pending_tool_refs)
         host.pending_tool_refs.clear()
-        created_tools = await self.tool_registry.create_tools(pending)
+        created_tools = await self.tool_registry.materialize_many(pending)
         self.tools = merge_tools_by_name(self.tools, created_tools)
 
     async def _client_tool_device_available(self, state: ExecutionState) -> bool:
@@ -1923,24 +1878,10 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         trace_ctx: TraceContext | None = None,
         emitter: BaseEmitter | None = None,
     ) -> list[ToolResultPayload]:
-        """
-        Выполняет tools ПАРАЛЛЕЛЬНО через asyncio.gather.
-
-        Каждый tool получает копию state.
-        Результаты мержатся: messages extend, остальное - кто последний.
-        """
-        if len(tool_calls) == 1:
-            # Один tool - выполняем напрямую без копирования
-            return await self._execute_single_tool(tool_calls[0], state, trace_ctx, emitter)
-
-        # Несколько tools - параллельное выполнение
+        """Одна волна исполнения и парковки. Только параллельным вызовам нужны копии состояния."""
         original_msg_count = len(state.messages)
         original_reasoning_count = len(state.reasoning_history)
-
-        # Создаем копии state для каждого tool
-        state_copies = [state.runtime_copy() for _ in tool_calls]
-
-        # Запускаем все tools параллельно
+        state_copies = [state] if len(tool_calls) == 1 else [state.runtime_copy() for _ in tool_calls]
         tasks = [
             self._execute_single_tool(tc, state_copy, trace_ctx, emitter)
             for tc, state_copy in zip(tool_calls, state_copies)
@@ -1984,6 +1925,10 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     continue
                 logger.error("flows.llm.tool_failed", tool_name=tool_name, result=result)
                 deferred_error = deferred_error or ToolExecutionError(tool_name, result)
+                continue
+
+            if state_copy is state:
+                tool_results.extend(result)
                 continue
 
             # Мержим state: messages extend, остальное перезаписываем
@@ -2075,7 +2020,10 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 body = client_interrupt.body
                 if not isinstance(body, ClientToolsInterrupt):
                     raise TypeError("client interrupt body must be ClientToolsInterrupt")
-                merged_calls.extend(body.calls)
+                merged_calls.extend(
+                    spec.for_executor(device_name=state.device_name, workspace_revision=state.workspace_revision)
+                    for spec in body.calls
+                )
                 if not merged_question:
                     merged_question = body.question
             first_client_interrupt = client_tool_interrupts[0]

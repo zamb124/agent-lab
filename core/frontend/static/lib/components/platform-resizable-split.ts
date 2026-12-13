@@ -59,18 +59,25 @@ export class PlatformResizableSplit extends PlatformElement {
         PlatformElement.styles,
         css`
             :host {
-                display: flex;
+                display: block;
+                container: split / inline-size;
                 min-width: 0;
                 min-height: 0;
                 width: 100%;
                 height: 100%;
             }
 
-            :host([side='right']) {
+            .panes {
+                display: flex;
+                height: 100%;
+            }
+
+            :host([side='right']) .panes {
                 flex-direction: row-reverse;
             }
 
             .side {
+                width: var(--side-width);
                 flex: 0 0 auto;
                 min-width: 0;
                 overflow: hidden;
@@ -111,6 +118,27 @@ export class PlatformResizableSplit extends PlatformElement {
             .handle:focus-visible {
                 outline: 2px solid var(--accent);
                 outline-offset: 1px;
+            }
+
+            @container split (max-width: 640px) {
+                .panes, :host([side='right']) .panes {
+                    flex-direction: column;
+                }
+
+                .side {
+                    width: 100%;
+                    flex-basis: 35%;
+                    min-height: 0;
+                    border-block-end: 1px solid var(--border-subtle);
+                }
+
+                .main {
+                    min-height: 0;
+                }
+
+                .handle {
+                    display: none;
+                }
             }
 
             :host([disabled]) .handle,
@@ -256,23 +284,26 @@ export class PlatformResizableSplit extends PlatformElement {
 
     override render(): TemplateResult {
         return html`
-            <div class="side" style=${`width:${this._sideWidth()}px`} part="side">
-                <slot name="side"></slot>
-            </div>
-            <div
-                class=${this._dragging ? 'handle is-active' : 'handle'}
-                role="separator"
-                tabindex="0"
-                aria-orientation="vertical"
-                aria-valuenow=${this.size}
-                aria-valuemin=${this.minSize}
-                aria-valuemax=${this.maxSize}
-                aria-label=${this.t('resizable_split.handle_aria')}
-                @pointerdown=${this._onPointerDown}
-                @keydown=${this._onHandleKeyDown}
-            ></div>
-            <div class="main" part="main">
-                <slot></slot>
+            <div class="panes" style=${`--side-width: ${this._sideWidth()}px`}>
+                <div class="side" part="side">
+                    <slot name="side"></slot>
+                </div>
+                <div
+                    class=${this._dragging ? 'handle is-active' : 'handle'}
+                    part="handle"
+                    role="separator"
+                    tabindex="0"
+                    aria-orientation="vertical"
+                    aria-valuenow=${this.size}
+                    aria-valuemin=${this.minSize}
+                    aria-valuemax=${this.maxSize}
+                    aria-label=${this.t('resizable_split.handle_aria')}
+                    @pointerdown=${this._onPointerDown}
+                    @keydown=${this._onHandleKeyDown}
+                ></div>
+                <div class="main" part="main">
+                    <slot></slot>
+                </div>
             </div>
         `;
     }

@@ -144,8 +144,11 @@ async def test_lara_memory_end_to_end_user1_writes_user2_reads(
         runner = await node.get_runner(state)
         # КЛЮЧЕВОЕ ДОКАЗАТЕЛЬСТВО wiring: у main-ноды нет node-level memory,
         # банк резолвится из flow-level resources копии lara
-        assert runner.memory_namespace == "lara-memory", (
-            f"memory не резолвится из flow-level ресурсов lara: {runner.memory_namespace}"
+        placement = runner.memory_capture_placement
+        assert placement is not None
+        assert placement.stamp["scope"] == "agent"
+        assert placement.namespace == "lara-memory", (
+            f"memory не резолвится из flow-level ресурсов lara: {placement.namespace}"
         )
 
         mock_llm_with_queue(["Запомнил: главный поставщик — Ромашка."])

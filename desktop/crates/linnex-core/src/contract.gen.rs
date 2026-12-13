@@ -15,16 +15,12 @@ pub const UNKNOWN_MIME_TYPE: &str = "application/octet-stream";
 pub struct ClientToolCallSpec {
     pub tool_call_id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_revision: Option<String>,
     #[serde(default)]
     pub arguments: serde_json::Map<String, serde_json::Value>,
     /// LLM-нода, инициировавшая вызов; клиент показывает её в индикаторе исполнения
     pub node_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ClientToolClaimPayload {
-    pub task_id: String,
-    pub device_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -45,6 +41,14 @@ pub struct ClientToolHeartbeatPayload {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClientToolHeartbeatResponse {
     pub ok: bool,
+}
+
+/// Каждый захват создаёт новый ID. Продление и освобождение используют тот же ID.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClientToolLeasePayload {
+    pub lease_id: String,
+    pub task_id: String,
+    pub device_name: String,
 }
 
 /// Исход вызова на машине пользователя.
@@ -101,12 +105,6 @@ pub struct ClientToolPendingRecord {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClientToolRefreshResponse {
     pub refreshed: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ClientToolReleasePayload {
-    pub task_id: String,
-    pub device_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

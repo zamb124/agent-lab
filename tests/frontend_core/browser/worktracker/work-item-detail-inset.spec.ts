@@ -24,9 +24,8 @@ import { workQueuesResource } from '../../../../core/frontend/static/lib/events/
 import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '../../../../apps/worktracker/ui/pages/work-item-detail-page.js';
-import { type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/work-item-detail-inset.png';
 const TITLE = 'Договор';
 const ITEM_ID = 'wi-1';
@@ -42,22 +41,6 @@ const ITEM = {
     due_date: null,
     attachments: [],
 };
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedWorktracker() {
     const bus = getPlatformBus();
@@ -118,7 +101,7 @@ describe('work item detail inset', function () {
             ],
         });
         seedWorktracker();
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 1500, height: 800 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

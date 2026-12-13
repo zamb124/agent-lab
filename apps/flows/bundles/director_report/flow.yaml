@@ -1,0 +1,251 @@
+flow_id: director_report
+name: Отчёт директора
+description: Вставьте данные за 14 дней или приложите CSV или XLSX с колонками дата, заказы, выручка в рублях. Получите график, Excel с формулами и записку Word.
+tags: [analytics, reports]
+permission: []
+entry: weekly_sales
+nodes:
+  weekly_sales:
+    node_type: code
+    name: Сравнить продажи и собрать отчёт
+    language: python
+    entrypoint: run
+    code: |
+      import base64
+      import csv
+      import io
+      import json
+      import re
+      from datetime import date, datetime, timedelta
+      from decimal import Decimal, ROUND_HALF_UP
+
+      from zipfile import BadZipFile, ZipFile
+
+      from openpyxl import Workbook, load_workbook
+      from openpyxl.styles import Font, PatternFill
+
+      GUIDE = (
+          "Вставьте таблицу или приложите CSV или XLSX за 14 дней подряд. "
+          "Первая неделя будет базой сравнения. Выручка в рублях за вычетом возвратов.\n\n"
+          "дата;заказы;выручка\n2026-01-01;10;12500,50\n\n"
+          "Укажите каждый день один раз, включая дни без продаж."
+      )
+
+
+      def excel_text(raw):
+          with ZipFile(io.BytesIO(raw)) as archive:
+              if sum(part.file_size for part in archive.infolist()) > 5000000:
+                  raise ValueError("Скопируйте дневные итоги в отдельную небольшую книгу.")
+          book = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+          try:
+              if len(book.worksheets) != 1:
+                  raise ValueError("Оставьте в книге один лист с итогами продаж.")
+              source = book.worksheets[0]
+              if source.max_row != 15 or source.max_column != 3:
+                  raise ValueError(GUIDE)
+              buffer = io.StringIO()
+              writer = csv.writer(buffer, delimiter=";")
+              for day, orders, sales in source.values:
+                  if isinstance(day, datetime):
+                      day = day.date()
+                  if None in (day, orders, sales):
+                      raise ValueError("В Excel есть пустая ячейка. Для формул вставьте рассчитанные значения.")
+                  writer.writerow([day, orders, sales])
+              return buffer.getvalue()
+          finally:
+              book.close()
+
+
+      def parse(text):
+          lines = text.strip().lstrip("\ufeff").splitlines()
+          if not lines:
+              raise ValueError(GUIDE)
+          sep = "\t" if "\t" in lines[0] else ";" if ";" in lines[0] else ","
+          rows = csv.reader(lines, delimiter=sep, strict=True)
+          header = [x.strip().lower() for x in next(rows)]
+          if header not in (["дата", "заказы", "выручка"], ["date", "orders", "revenue"]):
+              raise ValueError(GUIDE)
+          days = {}
+          for i, row in enumerate(rows, 2):
+              if len(row) != 3:
+                  raise ValueError(f"Строка {i}. Нужны ровно три столбца. Для дробных сумм с запятой используйте разделитель ;")
+              day, qty, value = [x.strip() for x in row]
+              try:
+                  day = date.fromisoformat(day)
+              except ValueError:
+                  raise ValueError(f"Строка {i}. Запишите дату в формате ГГГГ-ММ-ДД.")
+              if day in days:
+                  raise ValueError(f"Дата {day} повторяется. Объедините её продажи в одну строку.")
+              if not re.fullmatch("[0-9]{1,9}", qty) or not re.fullmatch("[0-9]{1,11}([.,][0-9]{1,2})?", value):
+                  raise ValueError(f"Строка {i}. Нужны целое число заказов и сумма от нуля с точностью до копеек.")
+              orders, sales = int(qty), Decimal(value.replace(",", "."))
+              if not orders and sales:
+                  raise ValueError(f"Строка {i}. Проверьте выручку за день без заказов.")
+              days[day] = (orders, sales)
+          if len(days) != 14 or max(days) - min(days) != timedelta(days=13):
+              raise ValueError(f"Получено дат — {len(days)}. Укажите 14 дней подряд, включая дни без продаж.")
+          return [(day.isoformat(), *days[day]) for day in sorted(days)]
+
+
+      def summary(rows):
+          orders = sum(row[1] for row in rows)
+          sales = sum(row[2] for row in rows)
+          return sales, orders, sales / orders if orders else None
+
+
+      def number(value):
+          if value is None:
+              return "—"
+          rounded = Decimal(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+          return format(rounded, ",.2f").replace(",", "\u00a0").replace(".", ",").removesuffix(",00")
+
+
+      def growth(old, new):
+          if not old or new is None:
+              return "нет базы"
+          return number(Decimal(new - old) * 100 / old) + "%"
+
+
+      def spreadsheet(rows):
+          book = Workbook()
+          sheet = book.active
+          sheet.title = "Продажи"
+          sheet.append(["Дата", "Заказы", "Выручка, ₽", "Средний чек, ₽"])
+          for i, (day, orders, total) in enumerate(rows, 2):
+              sheet.append([day, orders, total, f'=IF(B{i}=0,"",C{i}/B{i})'])
+          for i, start in enumerate((2, 9), 16):
+              sheet.append([f"Неделя {i-15}", f"=SUM(B{start}:B{start+6})", f"=SUM(C{start}:C{start+6})", f'=IF(B{i}=0,"",C{i}/B{i})'])
+          sheet.append(["Изменение", '=IF(B16=0,"—",B17/B16-1)', '=IF(C16=0,"—",C17/C16-1)',
+                        '=IF(OR(B16=0,B17=0,C16=0),"—",D17/D16-1)'])
+          sheet.append([])
+          sheet.append(["Вклад, ₽", "Заказы", "Средний чек", "Итого"])
+          sheet.append(["Выручка", '=IF(OR(B16=0,B17=0),"—",ROUND((B17-B16)*D16,2))',
+                        '=IF(OR(B16=0,B17=0),"—",D21-B21)', '=C17-C16'])
+          for column, width in {"A": 16, "B": 14, "C": 21, "D": 21}.items():
+              sheet.column_dimensions[column].width = width
+          for line in sheet.iter_rows():
+              for cell in line:
+                  if cell.row == 18 and cell.column > 1:
+                      cell.number_format = '0.00%;-0.00%;0%'
+                  elif cell.column >= 3 or cell.coordinate == "B21":
+                      cell.number_format = "#,##0.00"
+                  if cell.row in (1, 20):
+                      cell.font = Font(bold=True, color="FFFFFF")
+                      cell.fill = PatternFill("solid", fgColor="222B53")
+                  elif cell.row in (16, 17):
+                      cell.font = Font(bold=True, color="222B53")
+                      cell.fill = PatternFill("solid", fgColor="E8ECFA")
+                  elif cell.row in (18, 21):
+                      cell.font = Font(bold=True, color="FFFFFF")
+                      cell.fill = PatternFill("solid", fgColor="334296")
+          sheet.freeze_panes = "B2"
+          stream = io.BytesIO()
+          book.save(stream)
+          return base64.b64encode(stream.getvalue()).decode("ascii")
+
+
+      def chart(rows):
+          series = []
+          for week in (rows[:7], rows[7:]):
+              series.append({"type": "line", "name": week[0][0] + " — " + week[-1][0],
+                             "data": [float(row[2]) for row in week]})
+          option = {"tooltip": {"trigger": "axis"}, "legend": {"type": "scroll"},
+                    "grid": {"containLabel": True, "left": 10, "right": 16, "bottom": 12},
+                    "xAxis": {"type": "category", "data": [f"День {i}" for i in range(1, 8)]},
+                    "yAxis": {"type": "value", "name": "₽"}, "series": series}
+          return json.dumps({"schema_version": 1, "kind": "chart", "engine": "echarts",
+                             "title": "Выручка по дням, ₽", "spec": {"option": option}})
+
+
+      async def run(args, state):
+          refs = state.get("files") or []
+          text, attachment, metadata = (state.get("content") or "").partition("\n[FILE]\n")
+          # A document address identifies a file in the execution user's company.
+          # Never fetch the pasted URL. Files checks access on every run.
+          link = re.fullmatch(r"(?:https?://[^/?#\s]+)?/documents/edit/(file_[a-zA-Z0-9_-]+)/?", text.strip())
+          file_id = None
+          if attachment:
+              # The session also holds earlier uploads and generated reports.
+              urls = set(re.findall(r"^url: (.+)$", metadata, re.MULTILINE))
+              inputs = [f for f in refs if f.get("url") in urls and f.get("file_id")
+                        and f["original_name"].lower().endswith((".csv", ".xlsx"))]
+              if len(inputs) != 1 or len(urls) != 1 or link:
+                  return {"response": "Выберите один источник продаж. Приложите CSV или XLSX либо вставьте ссылку на таблицу из «Документов»."}
+              file_id = inputs[0]["file_id"]
+          elif link:
+              file_id = link.group(1)
+          if file_id:
+              info = await files.get_metadata(file_id=file_id)
+              name = info["original_name"].lower()
+              if not name.endswith((".csv", ".xlsx")):
+                  return {"response": "Нужна таблица CSV или XLSX с продажами за 14 дней."}
+              if info["file_size"] > 65536:
+                  return {"response": "Размер файла больше 64 КБ. Оставьте только 14 строк с дневными итогами и заголовок."}
+              source = await files.get_bytes(file_id=file_id)
+              raw = base64.b64decode(source["content_base64"])
+              if len(raw) > 65536:
+                  return {"response": "Размер таблицы изменился. Оставьте файл до 64 КБ и повторите запуск."}
+              try:
+                  text = excel_text(raw) if name.endswith(".xlsx") else raw.decode("utf-8-sig")
+              except UnicodeDecodeError:
+                  return {"response": "Сохраните CSV в кодировке UTF-8 и приложите его снова."}
+              except (BadZipFile, KeyError, OSError):
+                  return {"response": "Не удалось прочитать книгу. Сохраните её заново в формате XLSX или вставьте таблицу в чат."}
+              except ValueError as error:
+                  return {"response": str(error)}
+          try:
+              rows = parse(text)
+          except csv.Error:
+              return {"response": "Проверьте кавычки и разделители CSV.\n\n" + GUIDE}
+          except ValueError as error:
+              return {"response": str(error)}
+          old, new = summary(rows[:7]), summary(rows[7:])
+          dates = f"{rows[7][0]} — {rows[-1][0]}"
+          lines = [f"# Продажи за {dates}", f"Сравнение с {rows[0][0]} — {rows[6][0]}", ""]
+          for i, label in enumerate(("Выручка, ₽", "Заказы", "Средний чек, ₽")):
+              lines.append(f"- {label} · {number(old[i])} → {number(new[i])} ({growth(old[i], new[i])})")
+          if old[1] and new[1]:
+              volume = ((new[1] - old[1]) * old[2]).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+              ticket = new[0] - old[0] - volume
+              lines.extend(["", f"**Изменение выручки · {number(new[0]-old[0])}\u00a0₽**", "",
+                            f"- За счёт числа заказов при прежнем чеке · {number(volume)}\u00a0₽",
+                            f"- За счёт среднего чека при новом числе заказов · {number(ticket)}\u00a0₽",
+                            "", "Чтобы проверить причины, сравните трафик и конверсию по каналам за те же даты."])
+          else:
+              lines.extend(["", "За неделю без заказов средний чек и разложение изменения выручки не определены."])
+          lines.extend(["", "В Excel строка 18 показывает изменение в процентах, строка 21 — вклад заказов и среднего чека в рублях."])
+          note = "\n".join(lines)
+          prefix = rows[-1][0] + "-"
+          created = [
+              await files.create(content=chart(rows), original_name=prefix + "Выручка.viz", content_mode="raw"),
+              await files.create(content=spreadsheet(rows), original_name=prefix + "Продажи.xlsx", content_mode="base64"),
+              await files.create(content=note, original_name=prefix + "Итоги.docx", content_mode="markdown", docx_language="ru"),
+          ]
+          points = [{"day": str(i + 1), "Первая неделя": float(rows[i][2]), "Вторая неделя": float(rows[i+7][2])}
+                    for i in range(7)]
+          cards = [{"type": "file_card", "block_id": "report-" + f["file_id"][:40].lower(), "file_id": f["file_id"]}
+                   for f in created]
+          await ui.render(slot_id="conversation", blocks=[
+              {"type": "chart", "kind": "line", "block_id": "daily-sales", "title": "Выручка по дням, ₽",
+               "data": "daily_sales", "x": "day", "y": ["Первая неделя", "Вторая неделя"]},
+              *cards,
+          ])
+          return {"response": note, "files": refs + created, "daily_sales": points}
+edges:
+  - from_node: weekly_sales
+    to_node: null
+branches: {}
+interface:
+  start_page_id: sales
+  pages:
+    - page_id: sales
+      title: Продажи
+      show_title: false
+      blocks:
+        - type: conversation
+          block_id: conversation
+          settings:
+            greeting: "Сравню две недели и подготовлю график, Excel и записку Word. Нужны 14 дней подряд с заголовком дата;заказы;выручка. Суммы в рублях после возвратов. Можно приложить CSV или XLSX, вставить строки или ссылку на таблицу из «Документов»."
+            placeholder: "Вставьте таблицу, ссылку или приложите файл"
+            suggested_prompts:
+              - "Как подготовить таблицу?"

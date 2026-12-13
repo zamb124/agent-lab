@@ -323,7 +323,7 @@ async def test_shop_menu_live_listing_price_and_archive(
     await expect(card).not_to_be_visible(timeout=15_000)
 
     tree = page.locator("shop-menu-page shop-category-tree")
-    await tree.get_by_role("button", name=re.compile(r"^(Все позиции|All items)\b")).click()
+    await tree.locator("button.item-main .item-label").filter(has_text=re.compile(r"^(Все позиции|All items)$")).click()
 
     created_name = f"RT новинка {unique_id[:4]}"
     resp = await shop_client_http.post(

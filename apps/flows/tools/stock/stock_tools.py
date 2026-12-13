@@ -107,6 +107,7 @@ async def stock_products_list(
     permission=_PERM,
     parameters_model=StockProductCreateArgs,
     effects=["create"],
+    confirmation_floor="preview",
 )
 async def stock_products_create(
     *,
@@ -202,6 +203,7 @@ async def stock_transfers_list(
     permission=_PERM,
     parameters_model=StockTransferCreateArgs,
     effects=["create"],
+    confirmation_floor="preview",
 )
 async def stock_transfers_create(
     *,
@@ -240,6 +242,7 @@ async def stock_transfers_create(
     permission=_PERM,
     parameters_model=StockTransferIdArgs,
     effects=["update"],
+    confirmation_floor="approval",
 )
 async def stock_transfers_confirm(
     *, state: ExecutionState, transfer_id: str, stock_client: StockClient
@@ -257,6 +260,7 @@ async def stock_transfers_confirm(
     permission=_PERM,
     parameters_model=StockTransferIdArgs,
     effects=["update"],
+    confirmation_floor="approval",
 )
 async def stock_transfers_assign(
     *, state: ExecutionState, transfer_id: str, stock_client: StockClient
@@ -275,6 +279,7 @@ async def stock_transfers_assign(
     permission=_PERM,
     parameters_model=StockTransferIdArgs,
     effects=["update"],
+    confirmation_floor="approval",
 )
 async def stock_transfers_validate(
     *, state: ExecutionState, transfer_id: str, stock_client: StockClient
@@ -290,6 +295,7 @@ async def stock_transfers_validate(
     permission=_PERM,
     parameters_model=StockTransferIdArgs,
     effects=["update"],
+    confirmation_floor="approval",
 )
 async def stock_transfers_cancel(
     *, state: ExecutionState, transfer_id: str, stock_client: StockClient
@@ -327,6 +333,7 @@ async def stock_barcode_resolve(
     permission=_PERM,
     parameters_model=StockMoveApplyDecisionArgs,
     effects=["update"],
+    confirmation_floor="approval",
 )
 async def stock_move_apply_decision(
     *, state: ExecutionState, move_id: str, location_id: str, stock_client: StockClient

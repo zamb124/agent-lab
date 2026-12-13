@@ -273,7 +273,7 @@ export class FlowCard extends PlatformElement {
                             badge: employeeEnabled ? html`
                                 <span class="employee-avatar-badge" title=${employeeBadgeTitle}>
                                     <platform-icon name="ai" size="10"></platform-icon>
-                                </span>` : nothing,
+                                </span>` : undefined,
                         })}
                         <div class="flow-info">
                             <div class="flow-name">${this.flow.name}</div>

@@ -976,7 +976,7 @@ class GuestFarmService:
             return {
                 "jsonrpc": "2.0",
                 "id": rpc.get("id"),
-                "result": submitted,
+                "result": {"task": submitted},
             }
 
         task = await self._invoke_and_build_task(
@@ -997,7 +997,7 @@ class GuestFarmService:
         return {
             "jsonrpc": "2.0",
             "id": rpc.get("id"),
-            "result": task,
+            "result": {"task": task},
         }
 
     async def _invoke_and_build_task(

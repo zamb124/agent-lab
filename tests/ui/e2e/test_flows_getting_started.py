@@ -343,14 +343,16 @@ async def test_flows_create_first_agent(
         screenshot_name="new-agent-in-editor",
         label_en="Check the new agent in the editor",
         details=(
-            "Проверьте название агента. В студии задайте инструкции для ответов и выберите "
-            "модель. Если открылась схема, выберите единственный блок ответа. "
-            "Для первой проверки спросите агента, какие товары есть в магазине."
+            "**Демонстрация результата.** Проверьте название агента. В студии задайте инструкции для ответов "
+            "и выберите модель. Если открылась схема, выберите единственный блок ответа. Для первой проверки "
+            "спросите агента, какие товары есть в магазине.\n\n"
+            "**Итог.** Агент создан. После настройки сохраните изменения и проверьте ответ в чате."
         ),
         details_en=(
-            "Check the agent name. In Studio, write the response instructions and select "
-            "a model. If the graph opens, select the single response block. "
-            "For a first test, ask the agent what the store sells."
+            "**Result demonstration.** Check the agent name. In Studio, write the response instructions and "
+            "select a model. If the graph opens, select the single response block. For a first test, ask the "
+            "agent what the store sells.\n\n"
+            "**Summary.** The agent has been created. Save the settings and try a message in chat."
         ),
         focus=None,
     )

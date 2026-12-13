@@ -13,9 +13,8 @@ import wikiEn from '../../../../core/i18n/translations/en/wiki.json' with { type
 import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '../../../../apps/wiki/ui/pages/wiki-page-view.js';
-import { qs, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/wiki-document-title.png';
 const PAGE_ID = 'page-terms';
 const TITLE = 'Срок поставки';
@@ -49,22 +48,6 @@ const PAGE = {
 };
 
 const realRequest = platformWs.request;
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedWiki() {
     const bus = getPlatformBus();
@@ -104,7 +87,7 @@ describe('wiki document title', function () {
         };
         bootstrapTestBus({ factories: WikiApp.factories });
         seedWiki();
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 1100, height: 800 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

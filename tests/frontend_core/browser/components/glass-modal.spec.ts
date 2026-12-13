@@ -3,6 +3,7 @@
  * Прямой this.open = true / new + appendChild — запрещены.
  */
 
+import { setViewport } from '@web/test-runner-commands';
 import { html as litHtml } from 'lit';
 import { fixture, html, expect, elementUpdated, nextFrame, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
@@ -10,7 +11,7 @@ import { GlassModal, PlatformModal } from '@platform/lib/components/glass-modal.
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/platform-modal-stack.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
-import { qs, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 class TestGlassModal extends PlatformModal {
     static modalKind = 'platform.glass_test';
@@ -108,6 +109,30 @@ describe('GlassModal/PlatformModal', () => {
         window.dispatchEvent(new Event('blur'));
         await elementUpdated(modal);
         expect(modal._isDragging, 'window blur must end the drag').to.be.false;
+    });
+
+    it('на телефоне панель прижата к нижнему краю и не наследует позицию перетаскивания', async () => {
+        await ensureTokensLoaded();
+        const viewport = { width: window.innerWidth, height: window.innerHeight };
+        const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+        getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, { kind: 'platform.glass_test', props: {} });
+        await elementUpdated(stack);
+        const modal = qs(document, 'frontend-core-glass-modal');
+        modal.setAttribute('skip-enter-motion', '');
+        modal._position = { x: 700, y: 300 };
+        await elementUpdated(modal);
+        try {
+            await setViewport({ width: 390, height: 844 });
+            const panel = qs(shadow(modal), '.modal');
+            const bounds = panel.getBoundingClientRect();
+            expect(bounds.left).to.equal(0);
+            expect(bounds.right).to.equal(innerWidth);
+            expect(bounds.bottom).to.be.closeTo(innerHeight, 1);
+            qs(shadow(modal), '.modal-header').dispatchEvent(new MouseEvent('mousedown', { button: 0 }));
+            expect(modal._isDragging).to.equal(false);
+        } finally {
+            await setViewport(viewport);
+        }
     });
 
     it('toggleFullscreen делает compositor FLIP motion и оставляет fullscreen state', async () => {

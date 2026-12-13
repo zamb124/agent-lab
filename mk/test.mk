@@ -142,6 +142,17 @@ test-ui-doc: test-ui
 	@echo "Сборка documentation-dist после UI-тестов..."
 	@$(MAKE) doc
 
+# Все источники снимков портала за один сеанс pytest. Внешние проверки
+# каталога MCP не относятся к подготовке данных для UI-инструкций.
+.PHONY: doc-screenshots
+doc-screenshots: test-up
+	trap 'uv run python -m scripts.testing.stack down' EXIT; \
+	UI_E2E_USE_LVH_ME=1 UI_SCENARIO_DOCS=1 UI_KIT_DOCS=1 MCP_CATALOG__MAX_VERIFY_PER_CRAWL=0 \
+	uv run pytest tests/ui/desktop tests/ui/e2e tests/ui/design-system/components/*/playwright.spec.py \
+		--import-mode=importlib -m 'scenario or ui_component' -n$(UI_E2E_WORKERS) --dist=loadfile --timeout=150 \
+		--max-worker-restart=$(PYTEST_MAX_WORKER_RESTART) --reruns $(PYTEST_RERUNS) --reruns-delay $(PYTEST_RERUNS_DELAY) -v
+	@$(MAKE) doc
+
 # Opt-in: asyncio loop slow callbacks + FileLock waits (PLATFORM_TEST_PROFILE_RUNTIME).
 test-profile: test-up
 	@echo "Runtime profile: FileLock + event loop (отчёт /tmp/platform_test_runtime_profile_merged.json)..."

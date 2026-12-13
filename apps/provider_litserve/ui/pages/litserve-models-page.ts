@@ -34,6 +34,9 @@ export class LinnexModelsPage extends PlatformPage {
                 min-height: 0;
                 flex: 1;
             }
+            page-header {
+                margin: var(--island-page-inset) var(--island-page-inset) 0;
+            }
             .page-body {
                 display: flex;
                 flex-direction: column;
@@ -42,15 +45,6 @@ export class LinnexModelsPage extends PlatformPage {
                 padding: var(--island-page-inset);
                 flex: 1;
                 min-height: 0;
-            }
-            @media (max-width: 767px) {
-                .page-body {
-                    padding: var(--island-page-inset-compact);
-                    padding-top: 0;
-                    padding-left: max(var(--island-page-inset-compact), env(safe-area-inset-left, 0px));
-                    padding-right: max(var(--island-page-inset-compact), env(safe-area-inset-right, 0px));
-                    padding-bottom: var(--island-page-inset-compact);
-                }
             }
             .add-card {
                 background: var(--glass-solid-medium);

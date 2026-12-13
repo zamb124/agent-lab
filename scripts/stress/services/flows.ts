@@ -202,9 +202,9 @@ function submitTask(testCase: StressCase, taskId: string, contextId: string): K6
   submitMs.add(res.timings.duration, { flow_id: testCase.flowId, branch: testCase.branch });
   const ok = check(res, {
     "SendMessage HTTP 200": (r) => r.status === 200,
-    "SendMessage JSON-RPC result": (r) => Boolean(r.json("result.id")),
+    "SendMessage JSON-RPC result": (r) => Boolean(r.json("result.task.id")),
     "SendMessage async state": (r) =>
-      ["TASK_STATE_SUBMITTED", "TASK_STATE_WORKING"].includes(r.json("result.status.state")),
+      ["TASK_STATE_SUBMITTED", "TASK_STATE_WORKING"].includes(r.json("result.task.status.state")),
   });
   if (!ok) submitFailed.add(1, { flow_id: testCase.flowId, branch: testCase.branch });
   return res;
@@ -255,7 +255,7 @@ export default function runFlowsStress(): void {
   const contextId = uuid("ctx");
   const started = Date.now();
   const submitted = submitTask(testCase, taskId, contextId);
-  if (submitted.status !== 200 || !submitted.json("result.id")) return;
+  if (submitted.status !== 200 || !submitted.json("result.task.id")) return;
 
   const result = getTask(testCase, taskId, started);
   const ok = testCase.expectedStates.includes(result.state);

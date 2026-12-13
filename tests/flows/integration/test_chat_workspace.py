@@ -8,7 +8,12 @@ from apps.flows.src.durable_execution.models import WorkflowInstance
 from apps.flows.src.models.a2a_projection import A2ATaskProjection
 from apps.flows.src.models.chat_project import ChatProject
 from apps.flows.src.models.chat_project_session import ChatProjectSession
-from apps.flows.src.models.chat_workspace import ChatWorkspacePayload
+from apps.flows.src.models.chat_workspace import (
+    ArchiveProject,
+    ChatWorkspacePayload,
+    MoveChat,
+    RenameProject,
+)
 from core.context.scope import current_active_company_id
 from core.request_scope import CompanyScope
 from core.utils.time import utcnow
@@ -109,3 +114,40 @@ async def test_project_history_and_global_search(unique_id: str) -> None:
     assert (await page("95%_плана", 1)).items[0].session_id == other_agent_session
     assert (await page("скрытый")).total == 0
     assert (await page("ПЛАН ЗАПУСКА")).total == 3
+
+
+@pytest.mark.asyncio
+async def test_project_revision_ownership_archive_and_move(unique_id: str) -> None:
+    company_id = current_active_company_id()
+    assert company_id
+    scope = CompanyScope(company_id=company_id, user_id=unique_id)
+    other = CompanyScope(company_id=company_id, user_id="other")
+    a = await ChatProject.create(company_id, unique_id, "A")
+    b = await ChatProject.create(company_id, unique_id, "B")
+    rename = RenameProject(action="rename", name="  Альфа ", project_id=a.project_id, revision=1)
+    assert await ChatProject.change(other, rename) is None
+    renamed = await ChatProject.change(scope, rename)
+    assert renamed and renamed.name == "Альфа" and renamed.revision == 2
+    assert await ChatProject.change(scope, rename) is None
+    flow = f"agent_{unique_id}"
+    session = await _conversation(scope, flow, "Итог")
+    move = MoveChat(
+        action="move", project_id=a.project_id, revision=2,
+        flow_id=flow, context_id=session.split(":", 1)[1], previous_project_id=None,
+    )
+    assert await ChatProject.change(scope, move)
+    archived = await ChatProject.change(
+        scope, ArchiveProject(action="archive", project_id=a.project_id, revision=3)
+    )
+    assert archived and archived.archived
+    assert not await ChatProject.owned(unique_id, a.project_id)
+    assert await ChatProjectSession.project_for_session(company_id, unique_id, session) == a.project_id
+    restored = await ChatProject.change(
+        scope, ArchiveProject(action="restore", project_id=a.project_id, revision=4)
+    )
+    assert restored and not restored.archived
+    stale = move.model_copy(update={"project_id": b.project_id, "revision": 1})
+    assert await ChatProject.change(scope, stale) is None
+    switch = stale.model_copy(update={"previous_project_id": a.project_id})
+    assert await ChatProject.change(scope, switch)
+    assert await ChatProjectSession.project_for_session(company_id, unique_id, session) == b.project_id

@@ -34,9 +34,8 @@ import {
 } from '../../../../apps/shop/ui/events/resources/shop.resource.js';
 import shopEn from '../../../../core/i18n/translations/en/shop.json' with { type: 'json' };
 import '../../../../apps/shop/ui/pages/shop-menu-page.js';
-import { qs, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT_PENDING = '/tmp/shop-menu-upload-pending.png';
 const SHOT_FAILED = '/tmp/shop-menu-upload-failed.png';
 const SHOP_ID = 'shop_test';
@@ -90,22 +89,6 @@ const FACTORIES = [
 const realRequest = platformWs.request;
 const realFetch = window.fetch.bind(window);
 let startCalls = 0;
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedShopTranslations() {
     const bus = getPlatformBus();
@@ -202,7 +185,7 @@ describe('shop menu upload failure', function () {
         };
         bootstrapTestBus({ factories: FACTORIES });
         seedShopTranslations();
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 1100, height: 900 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

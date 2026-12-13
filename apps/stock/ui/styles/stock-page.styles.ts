@@ -12,6 +12,17 @@ import { css } from 'lit';
 export const stockPageStyles = css`
     :host { display: block; height: 100%; overflow-y: auto; }
 
+    platform-resizable-split > .side, platform-resizable-split > .main {
+        height: 100%;
+        padding: var(--island-page-inset);
+        overflow-y: auto;
+        box-sizing: border-box;
+    }
+    platform-resizable-split > .side {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+    }
     .wrap {
         max-width: 1100px;
         margin: 0 auto;
@@ -44,7 +55,7 @@ export const stockPageStyles = css`
         overflow: hidden;
     }
     .table-card .scroll { overflow-x: auto; }
-    .table-card platform-empty-state { margin: var(--space-6) 0; }
+    .table-card platform-empty-state, .records-table-scroll platform-empty-state { margin: var(--space-6) 0; }
 
     table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
     th, td {
@@ -106,6 +117,7 @@ export const stockPageStyles = css`
         font-weight: var(--font-medium);
         white-space: nowrap;
     }
+    .records-table :is(.lot-badge, .wave-state, .decision-status) { justify-self: start; }
     .lot-badge.ok { background: var(--success-bg); color: var(--success); }
     .lot-badge.soon, .date-soon { background: var(--warning-bg); color: var(--warning); }
     .lot-badge.expired, .lot-badge.blocked, .date-expired { background: var(--error-bg); color: var(--error); }
@@ -130,7 +142,11 @@ export const stockPageStyles = css`
     .control-row.decision-apply platform-field { min-width: 160px; }
 
     @media (max-width: 767px) {
-        .wrap { padding: var(--island-page-inset-compact); }
+        .section { flex-wrap: wrap; }
+        .icon-btn {
+            width: var(--platform-bottom-nav-tap-target);
+            height: var(--platform-bottom-nav-tap-target);
+        }
         .toolbar platform-modal-search-field { max-width: none; }
         .toolbar platform-searchable-combobox { max-width: none; flex: 1 1 100%; }
         .control-row.decision-apply { flex-direction: column; align-items: stretch; }

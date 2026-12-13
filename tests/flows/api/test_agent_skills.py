@@ -95,8 +95,8 @@ activation: explicit
 
 def test_stored_agent_skill_rejects_obsolete_activation() -> None:
     raw = {
-        "agent_skill_id": "legacy-skill",
-        "name": "legacy-skill",
+        "agent_skill_id": "invalid-skill",
+        "name": "invalid-skill",
         "description": "Stored row with activation",
         "body_markdown": "## Body",
         "tool_refs": [],

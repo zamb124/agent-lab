@@ -81,7 +81,7 @@ class TestNodeAsToolWrapper:
     def test_wrapper_creates_from_dict_config(self):
         """Wrapper создаётся из dict конфига."""
         config = {
-            "tool_id": "support_agent",
+            "node_id": "support_agent",
             "node_type": "llm_node",
             "name": "Support Agent",
             "description": "Агент поддержки",
@@ -96,7 +96,7 @@ class TestNodeAsToolWrapper:
     def test_wrapper_has_openai_schema(self):
         """Wrapper генерирует OpenAI схему."""
         config = {
-            "tool_id": "helper",
+            "node_id": "helper",
             "node_type": "llm_node",
             "name": "Helper",
             "prompt": "Ты помощник",
@@ -363,7 +363,7 @@ class TestToolRegistryInline:
                 "required": ["expression"],
             },
         }
-        tool = await di.tool_registry.create_tool(tool_config)
+        tool = await di.tool_registry.materialize(tool_config)
         assert tool is not None
         assert isinstance(tool, CodeTool)
         assert tool.name == "test_simple_adder"
@@ -381,7 +381,7 @@ class TestToolRegistryInline:
             "parameters_schema": QUERY_PARAMETERS_SCHEMA,
             "llm": {"model": "mock-gpt-4"},
         }
-        tool = await di.tool_registry.create_tool(tool_config)
+        tool = await di.tool_registry.materialize(tool_config)
         assert tool is not None
         assert isinstance(tool, NodeAsToolWrapper)
         assert tool.name == "helper_agent"
@@ -392,16 +392,16 @@ class TestToolRegistryInline:
         di = app.state.di
         tool_config = {"tool_id": "no_code_tool", "description": "Tool без кода"}
         with pytest.raises(ValueError, match="code"):
-            await di.tool_registry.create_tool(tool_config)
+            await di.tool_registry.materialize(tool_config)
 
     @pytest.mark.asyncio
     async def test_tool_registry_rejects_string_refs(self, app):
         """ToolRegistry выбрасывает ошибку для строковых tool_id."""
         di = app.state.di
         with pytest.raises(ValueError, match="passed as string"):
-            await di.tool_registry.create_tool("calculator")
+            await di.tool_registry.materialize("calculator")
         with pytest.raises(ValueError, match="passed as string"):
-            await di.tool_registry.create_tool("ask_user")
+            await di.tool_registry.materialize("ask_user")
 
     @pytest.mark.asyncio
     async def test_builtin_tools_in_repository(self, app):
@@ -412,7 +412,7 @@ class TestToolRegistryInline:
         """
         di = app.state.di
         for builtin_id in ("calculator", "local_read"):
-            tool = await di.tool_registry.create_tool({"tool_id": builtin_id})
+            tool = await di.tool_registry.materialize({"tool_id": builtin_id})
             assert tool is not None, f"{builtin_id} обязан резолвиться из registry"
             assert tool.name == builtin_id
 

@@ -10,11 +10,11 @@
  * - ``pageId`` — активная страница документа.
  */
 
-import { recordField } from '../../events/payload.js';
+import { isPlainRecord, recordField } from '../../events/payload.js';
 import { isSettledTaskState, isTerminalTaskState } from '../../a2a/a2a-stream.js';
 import { applyA2AFrame, createA2ATaskAccumulator } from '../../a2a/a2a-task-accumulator.js';
 import { CONVERSATION_SLOT_ID, INPUT_BLOCK_TYPES, STATE_ARTIFACT_ID, UI_ARTIFACT_ID } from '../../a2a/constants.js';
-import { applyJsonPatch, decodePart, textFromParts } from '../../a2a/parts.js';
+import { applyJsonPatch, decodePart } from '../../a2a/parts.js';
 import { valueAtPath } from './templating.js';
 
 export type FlowUiRecord = Record<string, unknown>;
@@ -101,12 +101,8 @@ export interface ApplyFrameResult {
     uiEvents: FlowUiUiEvent[];
 }
 
-function isObject(value: unknown): value is FlowUiRecord {
-    return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
 function isBlock(value: unknown): value is FlowUiBlock {
-    return isObject(value) && typeof value.type === 'string';
+    return isPlainRecord(value) && typeof value.type === 'string';
 }
 
 function isUiEvent(value: Record<string, unknown>): value is FlowUiUiEvent {
@@ -122,16 +118,11 @@ function isEmptyFieldValue(value: unknown): boolean {
     return value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
 }
 
-function historyHasPending(history: unknown, pending: FlowUiRecord): boolean {
-    if (!Array.isArray(history)) return false;
-    const pendingText = typeof pending.text === 'string' ? pending.text : '';
-    const pendingMessageId = typeof pending.messageId === 'string' ? pending.messageId : '';
-    for (const raw of history) {
-        if (!isObject(raw)) continue;
-        if (pendingMessageId !== '' && raw.messageId === pendingMessageId) return true;
-        if (pendingText !== '' && textFromParts(raw.parts) === pendingText) return true;
-    }
-    return false;
+type PendingMessage = FlowUiRecord & { messageId: string };
+
+function historyHasPending(history: unknown, pending: PendingMessage): boolean {
+    return Array.isArray(history) && history.some(item =>
+        isPlainRecord(item) && item.role === 'ROLE_USER' && item.messageId === pending.messageId);
 }
 
 export class FlowUIStore {
@@ -148,7 +139,7 @@ export class FlowUIStore {
     contextId: string | null;
     activeTaskId: string | null;
     revealTaskId: string | null = null;
-    pending: FlowUiRecord | null;
+    pending: PendingMessage | null;
     streaming: boolean;
     error: unknown;
     private _listeners: Set<(store: FlowUIStore) => void>;
@@ -183,7 +174,7 @@ export class FlowUIStore {
     }
 
     setInterface(interfaceResponse: FlowUiInterfaceResponse): void {
-        if (!isObject(interfaceResponse) || !isObject(interfaceResponse.document)) {
+        if (!isPlainRecord(interfaceResponse) || !isPlainRecord(interfaceResponse.document)) {
             throw new Error('flow-ui: interface response requires document');
         }
         this.interface = interfaceResponse;
@@ -192,7 +183,7 @@ export class FlowUIStore {
 
     /** Локальный документ (редактор/предпросмотр) поверх серверного ответа. */
     setDocument(document: FlowUiDocument): void {
-        if (!isObject(document) || !Array.isArray(document.pages) || document.pages.length === 0) {
+        if (!isPlainRecord(document) || !Array.isArray(document.pages) || document.pages.length === 0) {
             throw new Error('flow-ui: document requires pages');
         }
         this.document = document;
@@ -222,7 +213,7 @@ export class FlowUIStore {
         if (!this.document) return settings;
         for (const page of this.document.pages) {
             for (const block of iterBlocks(page.blocks)) {
-                if (block.type === 'conversation') return isObject(block.settings) ? block.settings : settings;
+                if (block.type === 'conversation') return isPlainRecord(block.settings) ? block.settings : settings;
             }
         }
         return settings;
@@ -299,7 +290,7 @@ export class FlowUIStore {
     }
 
     /** Локальный ход пользователя до первого кадра Task. */
-    setPending(pending: FlowUiRecord | null): void {
+    setPending(pending: PendingMessage | null): void {
         this.pending = pending;
         this.emitChange();
     }
@@ -318,7 +309,7 @@ export class FlowUIStore {
 
     /** Тестовый state редактора: подстановка шаблонов и условий без Tasks. */
     setState(state: FlowUiRecord): void {
-        if (!isObject(state)) throw new Error('flow-ui: state must be an object');
+        if (!isPlainRecord(state)) throw new Error('flow-ui: state must be an object');
         this.state = state;
         this.emitChange();
     }
@@ -356,7 +347,7 @@ export class FlowUIStore {
         const task = this.task(this.activeTaskId);
         const status = task?.status;
         return task !== null && !isSettledTaskState(
-            isObject(status) ? status.state : undefined,
+            isPlainRecord(status) ? status.state : undefined,
         );
     }
 
@@ -370,7 +361,7 @@ export class FlowUIStore {
         const task = this.task(this.activeTaskId);
         const status = task?.status;
         return task !== null && !isTerminalTaskState(
-            isObject(status) ? status.state : undefined,
+            isPlainRecord(status) ? status.state : undefined,
         );
     }
 
@@ -393,8 +384,8 @@ export class FlowUIStore {
         const applied = applyA2AFrame(this.tasks, frame);
         const uiEvents: FlowUiUiEvent[] = [];
         if (applied.frameKind === 'artifactUpdate') {
-            const result = isObject(frame.result) ? frame.result : undefined;
-            const artifactUpdate = result !== undefined && isObject(result.artifactUpdate) ? result.artifactUpdate : undefined;
+            const result = isPlainRecord(frame.result) ? frame.result : undefined;
+            const artifactUpdate = result !== undefined && isPlainRecord(result.artifactUpdate) ? result.artifactUpdate : undefined;
             const artifact = recordField(artifactUpdate === undefined ? undefined : artifactUpdate.artifact, 'flow-ui artifact');
             const artifactId = artifact.artifactId;
             if (artifactId === STATE_ARTIFACT_ID) this._foldState();
@@ -482,12 +473,12 @@ export function* iterBlocks(blocks: unknown): Generator<FlowUiBlock, void, void>
         if (block.type === 'section') yield* iterBlocks(block.blocks);
         if (block.type === 'columns') {
             for (const column of Array.isArray(block.columns) ? block.columns : []) {
-                yield* iterBlocks(isObject(column) ? column.blocks : []);
+                yield* iterBlocks(isPlainRecord(column) ? column.blocks : []);
             }
         }
         if (block.type === 'tabs') {
             for (const tab of Array.isArray(block.tabs) ? block.tabs : []) {
-                yield* iterBlocks(isObject(tab) ? tab.blocks : []);
+                yield* iterBlocks(isPlainRecord(tab) ? tab.blocks : []);
             }
         }
     }

@@ -63,10 +63,10 @@ function panel(root: HTMLElement): HTMLElement {
     return node;
 }
 
-function titleOf(root: HTMLElement): string {
+function titleOf(root: HTMLElement): HTMLElement {
     const node = shadow(root).querySelector('.modal-title');
     if (!(node instanceof HTMLElement) || node.textContent === null) throw new Error('auth title required');
-    return node.textContent.trim();
+    return node;
 }
 
 function providerButtons(root: HTMLElement): HTMLButtonElement[] {
@@ -153,14 +153,14 @@ describe('auth modal disabled opacity', function () {
         const root = modal();
         await waitUntil(
             () => {
-                const title = titleOf(root);
+                const title = titleOf(root).textContent.trim();
                 return title === 'Войти или создать аккаунт' || title === 'Sign in or create an account' || title === 'auth.title';
             },
             'auth copy',
             { timeout: 5000 },
         );
         seedAuthCopy();
-        await waitUntil(() => titleOf(root) === 'Войти или создать аккаунт', 'auth ru', { timeout: 3000 });
+        await waitUntil(() => titleOf(root).textContent.trim() === 'Войти или создать аккаунт', 'auth ru', { timeout: 3000 });
         await waitUntil(() => buttonByText(root, 'Продолжить с Яндексом').textContent !== null, 'yandex button', { timeout: 3000 });
 
         const muted = document.createElement('span');
@@ -174,7 +174,10 @@ describe('auth modal disabled opacity', function () {
         if (!(content instanceof HTMLElement)) throw new Error('auth content required');
         expect(getComputedStyle(content).paddingTop).to.equal('16px');
         expect(getComputedStyle(content).paddingLeft).to.equal('16px');
-        expect(titleOf(root)).to.equal('Войти или создать аккаунт');
+        const heading = titleOf(root);
+        expect(heading.textContent.trim()).to.equal('Войти или создать аккаунт');
+        expect(heading.scrollWidth).to.be.at.most(heading.clientWidth + 1);
+        expect(heading.scrollHeight).to.be.at.most(heading.clientHeight + 1);
         expect(shadow(root).querySelector('.modal-subtitle')?.textContent?.trim()).to.equal('Вход и создание аккаунта бесплатны');
         expect(providerButtons(root).map((button) => button.textContent?.trim())).to.deep.equal([
             'Продолжить с Яндексом',
@@ -260,6 +263,37 @@ describe('auth modal disabled opacity', function () {
         });
         await elementUpdated(root);
         expect(providerButtons(root).map((button) => button.textContent?.trim())).to.deep.equal(['okta']);
+    });
+
+    it('сбой демо не блокирует провайдеров, повторный запрос возвращает форму', async () => {
+        const bus = getPlatformBus();
+        bus.dispatch(CoreAuthEvents.PROVIDERS_LOADED, { items: [{ name: 'google' }] });
+        bus.dispatch(CoreAuthEvents.DEMO_STATUS_REQUESTED, null);
+        const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+        bus.dispatch(CoreEvents.UI_MODAL_OPEN, { kind: 'auth.login', props: { skipEnterMotion: true } });
+        await elementUpdated(stack);
+        const root = modal();
+        seedAuthCopy();
+        bus.dispatch(CoreAuthEvents.DEMO_STATUS_FAILED, { message: '503' });
+        await elementUpdated(root);
+        const retry = shadow(root).querySelector('button:not(.providers button).provider-button');
+        if (!(retry instanceof HTMLButtonElement)) throw new Error('demo retry required');
+        expect(retry.textContent?.trim()).to.equal('Не удалось загрузить демо. Повторить');
+        expect(providerButtons(root).length).to.equal(1);
+        expect(shadow(root).querySelector('.provider-button--skeleton')).to.equal(null);
+        await shoot(root, '/tmp/auth-modal-retry.png');
+        retry.click();
+        await elementUpdated(root);
+        expect(bus.getState().auth.demo.status).to.equal('loading');
+        expect(shadow(root).querySelector('.demo-slot .provider-button--skeleton')).not.to.equal(null);
+        bus.dispatch(CoreAuthEvents.DEMO_STATUS_LOADED, { enabled: true, email: 'demo@example.com' });
+        await elementUpdated(root);
+        expect(shadow(root).querySelectorAll('platform-field-shell').length).to.equal(2);
+        const password = shadow(root).querySelector('#demo-password');
+        if (!(password instanceof HTMLInputElement)) throw new Error('demo password required');
+        expect(password.autocomplete).to.equal('current-password');
+        expect(password.disabled).to.equal(false);
+        expect(password.form).to.equal(shadow(root).querySelector('form.demo-form'));
     });
 
     it('скелет провайдеров берёт ту же непрозрачность, пустое имя падает', async () => {

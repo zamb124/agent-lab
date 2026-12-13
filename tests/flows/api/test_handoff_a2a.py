@@ -122,7 +122,7 @@ class TestHandoffA2A:
         resp = await _send_message(client, parent_fid, context_id, "handoff please")
         data = resp.json()
         _validate_jsonrpc_response(data)
-        task = data["result"]
+        task = data["result"]["task"]
         assert task["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
         metadata = task["status"]["message"]["metadata"]
         interrupt = metadata["platform_interrupt"]
@@ -163,13 +163,13 @@ class TestHandoffA2A:
 
         first = await _send_message(client, parent_fid, context_id, "start handoff")
         first_data = first.json()
-        assert first_data["result"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
+        assert first_data["result"]["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
 
         child_session = f"{child_fid}:{context_id}:handoff:{child_fid}"
         child_before = await di.workflow_runtime.get_state(child_session)
         assert child_before is not None
 
-        parent_task_id = first_data["result"]["id"]
+        parent_task_id = first_data["result"]["task"]["id"]
         if streaming:
             frames = await send_streaming(
                 client, parent_fid, "user follow-up", context_id=context_id, task_id=parent_task_id,
@@ -182,7 +182,7 @@ class TestHandoffA2A:
             )
             second_data = second.json()
             _validate_jsonrpc_response(second_data)
-            child_task = second_data["result"]
+            child_task = second_data["result"]["task"]
             assert child_task["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
         assert child_task["id"] != parent_task_id
         assert child_task["contextId"] == child_before.context_id
@@ -227,7 +227,7 @@ class TestHandoffA2A:
 
         first = await _send_message(client, parent_fid, context_id, "handoff to child")
         first_data = first.json()
-        assert first_data["result"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
+        assert first_data["result"]["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
 
         child_session = f"{child_fid}:{context_id}:handoff:{child_fid}"
         child_state = await di.workflow_runtime.get_state(child_session)
@@ -238,10 +238,10 @@ class TestHandoffA2A:
             parent_fid,
             context_id,
             "order 12345",
-            task_id=first_data["result"]["id"],
+            task_id=first_data["result"]["task"]["id"],
         )
         second_data = second.json()
-        assert second_data["result"]["status"]["state"] in (
+        assert second_data["result"]["task"]["status"]["state"] in (
             "TASK_STATE_INPUT_REQUIRED",
             "TASK_STATE_COMPLETED",
         )
@@ -281,7 +281,7 @@ class TestHandoffA2A:
 
         first = await _send_message(client, parent_fid, context_id, "start")
         first_data = first.json()
-        assert first_data["result"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
+        assert first_data["result"]["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
 
         parent_session = f"{parent_fid}:{context_id}"
         child_session = f"{child_fid}:{context_id}:handoff:{child_fid}"
@@ -293,10 +293,10 @@ class TestHandoffA2A:
             parent_fid,
             context_id,
             "trigger handback",
-            task_id=first_data["result"]["id"],
+            task_id=first_data["result"]["task"]["id"],
         )
         second_data = second.json()
-        assert second_data["result"]["status"]["state"] in (
+        assert second_data["result"]["task"]["status"]["state"] in (
             "TASK_STATE_INPUT_REQUIRED",
             "TASK_STATE_COMPLETED",
         )
@@ -383,16 +383,16 @@ class TestHandoffA2A:
         )
 
         first = await _send_message(client, fid_a, context_id, "chain start")
-        assert first.json()["result"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
+        assert first.json()["result"]["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
 
         second = await _send_message(
             client,
             fid_a,
             context_id,
             "continue chain",
-            task_id=first.json()["result"]["id"],
+            task_id=first.json()["result"]["task"]["id"],
         )
-        assert second.json()["result"]["status"]["state"] in (
+        assert second.json()["result"]["task"]["status"]["state"] in (
             "TASK_STATE_INPUT_REQUIRED",
             "TASK_STATE_COMPLETED",
         )
@@ -442,7 +442,7 @@ class TestHandoffA2A:
         )
 
         first = await _send_message(client, parent_fid, context_id, "cancel me")
-        assert first.json()["result"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
+        assert first.json()["result"]["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
 
         cancel_resp = await client.post(
             f"/flows/api/v1/{parent_fid}",
@@ -450,7 +450,7 @@ class TestHandoffA2A:
                 "jsonrpc": "2.0",
                 "id": "cancel",
                 "method": "CancelTask",
-                "params": {"id": first.json()["result"]["id"]},
+                "params": {"id": first.json()["result"]["task"]["id"]},
             },
         )
         cancel_data = cancel_resp.json()
@@ -498,7 +498,7 @@ class TestHandoffA2A:
         resp = await _send_message(client, parent_fid, f"ctx-k8-{unique_id}", "go")
         data = resp.json()
         _validate_jsonrpc_response(data)
-        assert data["result"]["status"]["state"] == "TASK_STATE_FAILED"
+        assert data["result"]["task"]["status"]["state"] == "TASK_STATE_FAILED"
 
     @pytest.mark.asyncio
     async def test_k9_stream_reports_handoff_activity(
@@ -587,16 +587,16 @@ class TestHandoffA2A:
         )
 
         first = await _send_message(client, parent_fid, context_id, "courier problem")
-        assert first.json()["result"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
+        assert first.json()["result"]["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
 
         second = await _send_message(
             client,
             parent_fid,
             context_id,
             "continue",
-            task_id=first.json()["result"]["id"],
+            task_id=first.json()["result"]["task"]["id"],
         )
-        assert second.json()["result"]["status"]["state"] in (
+        assert second.json()["result"]["task"]["status"]["state"] in (
             "TASK_STATE_INPUT_REQUIRED",
             "TASK_STATE_COMPLETED",
         )

@@ -14,7 +14,7 @@ import '@platform/lib/components/fields/platform-field-enum.js';
 import '@platform/lib/components/fields/platform-field-array.js';
 import '@platform/lib/components/fields/platform-field-object.js';
 import '@platform/lib/components/fields/platform-field-external-refs.js';
-import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import { ensureTokensLoaded, q, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
 beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });
 
@@ -494,6 +494,49 @@ describe('platform-field-enum', () => {
 });
 
 describe('platform-field-boolean / date / array / object: smoke', () => {
+    it('длинная подпись переносится без обрезки переключателя и переключает один раз', async () => {
+        await ensureTokensLoaded();
+        const label = 'Показывать в карточке агента как обязательный параметр для подключения приложения';
+        const field = await fixture<TestEl>(html`
+            <platform-field type="boolean" mode="edit" style="width:264px" .label=${label} .value=${false}></platform-field>
+        `);
+        const root = shadow(field);
+        const row = qs(root, '.bool-row');
+        const caption = qs(root, '.bool-label');
+        const control = qs(shadow(qs(root, 'platform-field-boolean')), 'platform-switch');
+        const toggle = qs(shadow(control), '[role=switch]');
+        expect(toggle.getAttribute('aria-label')).to.equal(label);
+        expect(toggle.getBoundingClientRect().width).to.be.greaterThan(0);
+        expect(toggle.getBoundingClientRect().right).to.be.at.most(row.getBoundingClientRect().right + 1);
+        expect(caption.getBoundingClientRect().right).to.be.at.most(toggle.getBoundingClientRect().left);
+        const values: boolean[] = [];
+        field.addEventListener('change', event => values.push((event as CustomEvent).detail.value));
+        caption.click();
+        await elementUpdated(control);
+        expect(values).to.deep.equal([true]);
+        toggle.click();
+        await elementUpdated(control);
+        expect(values).to.deep.equal([true, false]);
+    });
+
+    for (const type of ['date', 'datetime']) {
+        it(`${type}: передаёт форме только одно нормализованное значение при выборе и очистке`, async () => {
+            const field = await fixture<TestEl>(html`<platform-field type=${type} mode="edit" label="Дата"></platform-field>`);
+            const input = qs(shadow(field), 'platform-field-date');
+            const picker = qs(shadow(input), 'platform-date-picker');
+            const changes: unknown[] = [];
+            field.addEventListener('change', event => changes.push((event as CustomEvent).detail));
+            const selected = type === 'date' ? '2026-12-13' : '2026-12-13T14:00:00';
+            for (const value of [selected, null]) {
+                picker.dispatchEvent(new CustomEvent('change', {
+                    detail: { value, mode: type, valueFormat: 'iso' }, bubbles: true, composed: true,
+                }));
+                await elementUpdated(field);
+            }
+            expect(changes).to.deep.equal([{ value: selected }, { value: null }]);
+        });
+    }
+
     it('boolean рендерится', async () => {
         const el = await fixture<TestEl>(html`<platform-field-boolean mode="view" .value=${true}></platform-field-boolean>`);
         expect(shadow(el)).to.exist;

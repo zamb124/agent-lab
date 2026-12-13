@@ -9,80 +9,83 @@ LINNEX_CREDENTIALS_FILE. Никаких моков: окно настоящее,
 from __future__ import annotations
 
 import asyncio
+import json
 import os
+import socket
 import subprocess
-
-import httpx
+import sys
+import tempfile
 from pathlib import Path
 from typing import final
 
-from tests.ui.desktop.webdriver import WebDriver
+import httpx
+from filelock import AsyncFileLock, BaseAsyncFileLock
+
+from tests.ui.desktop.webdriver import WebDriver, WebDriverError
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-BINARY = REPO_ROOT / "desktop" / "target" / "debug" / "linnex-agent-app"
+BINARY = REPO_ROOT / "desktop" / "target" / "debug" / (
+    "linnex-agent-app.exe" if sys.platform == "win32" else "linnex-agent-app"
+)
 WEBDRIVER_PORT = 4445
+
+
+def native_window_lock() -> BaseAsyncFileLock:
+    """The foreground window and keyboard are shared across all checkouts."""
+    return AsyncFileLock(Path(tempfile.gettempdir()) / "linnex-desktop-e2e.lock", timeout=600)
 
 
 @final
 class NativeApp:
     """Процесс настоящего окна и WebDriver-сессия к нему."""
 
-    def __init__(self, process: subprocess.Popen[bytes], driver: WebDriver, config_dir: Path) -> None:
+    def __init__(
+        self, process: subprocess.Popen[bytes], driver: WebDriver, config_dir: Path,
+    ) -> None:
         self.process = process
         self.driver = driver
         self.config_dir = config_dir
 
+    def _send_input(self, command: str, **payload: str | float) -> None:
+        stream = self.process.stdin
+        if stream is None or self.process.poll() is not None:
+            raise RuntimeError("Нет активного канала ввода нативного окна")
+        _ = stream.write((json.dumps({command: payload}) + "\n").encode())
+        stream.flush()
+
+    async def focus_window(self) -> None:
+        """Wait until the real WebView has regained foreground keyboard focus."""
+        self._send_input("focus")
+        async with asyncio.timeout(10):
+            while await self.driver.execute("return document.hasFocus();") is not True:
+                await asyncio.sleep(0.1)
+
+    def click_content(self, x: float, y: float) -> None:
+        """CSS pixels from the top left of the web content."""
+        self._send_input("click", x=x, y=y)
+
+    def press_key(self, key: str) -> None:
+        """Send one physical keystroke through the platform-specific test driver."""
+        self._send_input("key", key=key)
+
     async def close(self) -> None:
-        await self.driver.close()
-        self.process.terminate()
         try:
-            _ = self.process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            self.process.kill()
-            _ = self.process.wait(timeout=5)
+            await self.driver.close()
+        finally:
+            _stop(self.process)
 
 
-def kill_leftover_native_apps() -> None:
-    """Добивает leftover-инстансы debug-бинарника от прошлых прогонов.
-
-    single-instance plugin держит lock и порт 4445: живой leftover заставляет новый
-    инстанс forward+exit, и WebDriver теста никогда не поднимается. Матч строго по
-    полному пути debug-бинарника — установленное приложение пользователя (.app bundle
-    с другим путём) трогать нельзя.
-    """
-    binary_str = str(BINARY)
-    try:
-        output = subprocess.run(  # noqa: S603
-            ["ps", "ax", "-o", "pid,command"], capture_output=True, text=True, check=False
-        ).stdout
-    except OSError:
+def _stop(process: subprocess.Popen[bytes]) -> None:
+    if process.stdin is not None:
+        process.stdin.close()
+    if process.poll() is not None:
         return
-    for line in output.splitlines():
-        parts = line.strip().split(None, 1)
-        if len(parts) != 2:
-            continue
-        pid_str, command = parts
-        tokens = command.split()
-        if not tokens:
-            continue
-        # Бандл-копии updater-тестов живут в pytest tmp и держат тот же lock/порт;
-        # установленное приложение пользователя — /Applications, не pytest-овский путь.
-        is_debug_binary = tokens[0] == binary_str
-        is_pytest_bundle = tokens[0].endswith(".app/Contents/MacOS/linnex-agent-app") and (
-            "pytest" in tokens[0] or "/tmp/" in tokens[0]
-        )
-        if not is_debug_binary and not is_pytest_bundle:
-            continue
-        try:
-            pid = int(pid_str)
-        except ValueError:
-            continue
-        if pid == os.getpid():
-            continue
-        try:
-            os.kill(pid, 9)
-        except (ProcessLookupError, PermissionError):
-            pass
+    process.terminate()
+    try:
+        _ = process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        _ = process.wait(timeout=5)
 
 
 async def start_native_app(
@@ -106,11 +109,19 @@ async def start_native_app(
         raise RuntimeError(
             f"native binary не собран: {binary}. Выполните: cd desktop && cargo build -p linnex-agent-app --features e2e"
         )
-    kill_leftover_native_apps()
+    with socket.socket() as probe:
+        if probe.connect_ex(("127.0.0.1", port)) == 0:
+            raise RuntimeError(f"WebDriver port {port} is already in use")
     config_dir = tmp_path / "native-config"
     config_dir.mkdir(parents=True, exist_ok=True)
     env = {
         **os.environ,
+        # Сайдкар при старте ищет настройки IDE только в отдельном профиле теста.
+        "HOME": str(config_dir),
+        "XDG_CONFIG_HOME": str(config_dir),
+        "USERPROFILE": str(config_dir),
+        "APPDATA": str(config_dir),
+        "LOCALAPPDATA": str(config_dir),
         "LINNEX_HOST": host,
         "LINNEX_CONFIG_DIR": str(config_dir),
         "LINNEX_CREDENTIALS_FILE": str(config_dir / "credentials.json"),
@@ -121,20 +132,34 @@ async def start_native_app(
         "ALL_PROXY": "",
         "NO_PROXY": "*",
     }
-    process = subprocess.Popen(  # noqa: S603
-        [str(binary)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
-    )
+    with (tmp_path / "native.log").open("ab") as log:
+        process = subprocess.Popen(  # noqa: S603
+            [str(binary)], env=env, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT
+        )
     deadline = asyncio.get_running_loop().time() + 60
     last_error: Exception | None = None
-    while asyncio.get_running_loop().time() < deadline:
-        if process.poll() is not None:
-            raise RuntimeError(f"native app умерла сразу, код {process.returncode}")
-        try:
-            driver = await WebDriver.connect(port=port)
-        except (OSError, httpx.HTTPError, RuntimeError, AssertionError) as error:
-            last_error = error
-            await asyncio.sleep(1)
-            continue
-        return NativeApp(process, driver, config_dir)
-    process.kill()
-    raise RuntimeError(f"WebDriver-сервер окна не поднялся за 60с: {last_error}")
+    try:
+        while asyncio.get_running_loop().time() < deadline:
+            if process.poll() is not None:
+                raise RuntimeError(f"native app умерла сразу, код {process.returncode}")
+            try:
+                driver = await WebDriver.connect(port=port)
+            except (OSError, httpx.HTTPError, RuntimeError, AssertionError) as error:
+                last_error = error
+                await asyncio.sleep(1)
+                continue
+            # WebDriver слушает порт раньше, чем WKWebView завершает навигацию.
+            # execute/sync при смене документа может потерять свой ответ.
+            while True:
+                try:
+                    _ = await driver.find("companion-shell")
+                except (WebDriverError, AssertionError):
+                    if asyncio.get_running_loop().time() >= deadline:
+                        raise
+                    await asyncio.sleep(0.25)
+                else:
+                    return NativeApp(process, driver, config_dir)
+        raise RuntimeError(f"WebDriver-сервер окна не поднялся за 60с: {last_error}")
+    except BaseException:
+        _stop(process)
+        raise

@@ -27,7 +27,6 @@ import type {
 import '@platform/lib/components/platform-map.js';
 import type { PlatformMapConfig, LngLat } from '@platform/lib/components/platform-map.js';
 import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 import type { Feature, FeatureCollection, LineString } from 'geojson';
@@ -91,7 +90,6 @@ export class GeoRouteLabPage extends PlatformPage {
         PlatformPage.styles,
         css`
             :host { display: flex; flex-direction: column; height: 100%; }
-            .breadcrumbs-wrap { flex-shrink: 0; margin-bottom: var(--space-3); }
             .map-wrap {
                 position: relative;
                 flex: 1;
@@ -431,9 +429,6 @@ export class GeoRouteLabPage extends PlatformPage {
         const canCompute = this._points.length >= 2;
         const busy = this._matrixCtl.busy || this._orderCtl.busy;
         return html`
-            <div class="breadcrumbs-wrap">
-                <platform-breadcrumbs></platform-breadcrumbs>
-            </div>
             <page-header
                 title=${this.t('route_lab.header_title')}
             ></page-header>

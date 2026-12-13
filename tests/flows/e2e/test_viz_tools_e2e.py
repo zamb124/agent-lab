@@ -332,7 +332,7 @@ async def test_agent_create_viz_rejects_invalid_args(
         )
         assert response.status_code == 200, response.text
         data = response.json()
-        task = data.get("result", {})
+        task = data["result"]["task"]
         assert task.get("status", {}).get("state") == "TASK_STATE_FAILED", data
         error_text = json.dumps(data, ensure_ascii=False).lower()
         assert "source" in error_text or "mermaid" in error_text

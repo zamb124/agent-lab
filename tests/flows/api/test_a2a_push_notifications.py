@@ -463,7 +463,7 @@ class TestPushNotificationWebhooks:
             },
         )
         create_data = create_resp.json()
-        assert create_data["result"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
+        assert create_data["result"]["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
 
         webhook_server.clear()
 
@@ -615,7 +615,7 @@ class TestPushNotificationRetries:
         _validate_jsonrpc_response(data)
 
         # Задача должна завершиться успешно
-        assert data["result"]["status"]["state"] == "TASK_STATE_COMPLETED"
+        assert data["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED"
 
 
 class TestPushNotificationEdgeCases:

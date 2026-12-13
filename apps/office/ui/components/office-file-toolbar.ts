@@ -6,7 +6,7 @@ import { menuItem } from '@platform/lib/styles/shared/action-menu.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
-import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
+import '@platform/lib/components/layout/page-header.js';
 import {
     documentsControlHostStyles,
     documentsToolbarControlStyles,
@@ -41,32 +41,22 @@ export class OfficeFileToolbar extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         buttonStyles,
-        pageTitleStyles,
         documentsControlHostStyles,
         documentsToolbarControlStyles,
         css`
+            .toolbar { margin-bottom: 0; }
             :host {
                 display: block;
                 min-height: var(--documents-explorer-toolbar-height);
                 container-type: inline-size;
             }
-            .toolbar {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                min-height: var(--documents-explorer-toolbar-height);
-            }
-            .title-wrap {
-                flex: 0 1 auto;
-                min-width: 0;
-                max-width: 24rem;
-            }
             .breadcrumbs {
                 display: flex;
-                flex-wrap: wrap;
+                overflow: hidden;
                 align-items: center;
                 gap: var(--space-1);
-                margin: 0 0 var(--space-1);
+                margin: 0;
+                min-height: var(--space-5);
             }
             .crumb {
                 flex: 0 1 auto;
@@ -87,72 +77,23 @@ export class OfficeFileToolbar extends PlatformElement {
                 font-weight: var(--font-bold);
                 cursor: default;
             }
-            .crumb-sep {
-                color: var(--text-tertiary);
-                font-size: var(--text-sm);
-                flex-shrink: 0;
-            }
-            h1.title {
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
-            .search-wrap {
-                flex: 1 1 12rem;
-                min-width: 8rem;
-                max-width: 28rem;
-            }
-            .search-field {
-                display: block;
-                width: 100%;
-            }
-            .actions {
+            .crumb-sep { color: var(--text-tertiary); }
+            .tools {
                 display: flex;
-                flex-shrink: 0;
                 align-items: center;
                 gap: var(--space-2);
-                margin-left: auto;
-            }
-            .overflow-wrap {
-                position: relative;
-            }
-            .overflow-menu {
-                position: absolute;
-                top: calc(100% + var(--space-1));
-                right: 0;
-                z-index: 10;
-                min-width: 10rem;
-                padding: var(--space-1);
-                border-radius: var(--radius-lg);
-                border: 1px solid var(--glass-border-medium);
-                background: var(--glass-solid-strong);
-                box-shadow: var(--glass-shadow-medium);
             }
             .overflow-item { ${menuItem} }
-            .overflow-item:hover {
-                background: var(--glass-solid-medium);
-            }
-            /* Тулбар уже мобильного брейкпоинта (планшет + сайдбар, узкая панель):
-               переходим на многострочную раскладку по собственной ширине. */
+            .command platform-icon { display: none; }
             @container (max-width: 767px) {
-                .toolbar {
-                    flex-wrap: wrap;
+                .search-wrap { max-width: none; }
+                .command span { display: none; }
+                .command platform-icon { display: inline-flex; }
+                .toolbar .command {
+                    width: var(--control-height-dense);
+                    padding: 0;
                 }
-                .title-wrap {
-                    width: 100%;
-                    max-width: none;
-                }
-                .search-wrap {
-                    flex: 1 1 100%;
-                    max-width: none;
-                }
-                .actions {
-                    width: 100%;
-                    margin-left: 0;
-                    justify-content: flex-end;
-                    flex-wrap: wrap;
-                    row-gap: var(--space-1);
-                }
+                .view-btn { width: var(--control-height-dense); }
             }
         `,
     ];
@@ -167,10 +108,7 @@ export class OfficeFileToolbar extends PlatformElement {
         this.actionsDisabled = false;
         this.showBreadcrumbs = false;
         this.breadcrumbs = [];
-        this._overflowOpen = false;
     }
-
-    private _overflowOpen: boolean;
 
     private _onBreadcrumbClick(crumb: Record<string, unknown>) {
         if (!crumb || typeof crumb !== 'object') return;
@@ -197,21 +135,14 @@ export class OfficeFileToolbar extends PlatformElement {
     private _upload() { this.emit('upload'); }
     private _createEmpty() { this.emit('create-empty'); }
     private _refresh() {
-        this._overflowOpen = false;
         this.emit('refresh');
     }
-    private _toggleOverflow() {
-        this._overflowOpen = !this._overflowOpen;
-        this.requestUpdate();
-    }
-
     override render(): TemplateResult {
         const crumbs = Array.isArray(this.breadcrumbs) ? this.breadcrumbs : [];
         return html`
-            <div class="toolbar">
-                <div class="title-wrap">
-                    ${this.showBreadcrumbs && crumbs.length > 0 ? html`
-                        <nav class="breadcrumbs" aria-label=${this.t('breadcrumbs.aria')}>
+            <page-header class="toolbar" .title=${this.pageTitle}>
+                    ${this.showBreadcrumbs && crumbs.length > 1 ? html`
+                        <nav slot="breadcrumbs" class="breadcrumbs" aria-label=${this.t('breadcrumbs.aria')}>
                             ${crumbs.map((crumb: Record<string, unknown>, index: number) => html`
                                 ${index > 0 ? html`<span class="crumb-sep">/</span>` : null}
                                 <button
@@ -227,8 +158,9 @@ export class OfficeFileToolbar extends PlatformElement {
                                 </button>
                             `)}
                         </nav>
-                    ` : html`<h1 class="title">${this.pageTitle}</h1>`}
-                </div>
+                    ` : nothing}
+                <div slot="tools" class="tools">
+                <slot name="catalog"></slot>
                 <div class="search-wrap">
                     <platform-field
                         class="search-field"
@@ -266,8 +198,9 @@ export class OfficeFileToolbar extends PlatformElement {
                         ` : nothing}
                     </platform-field>
                 </div>
+                </div>
                 ${this.searchMode === 'files' ? html`
-                <div class="view-toggle" role="group" aria-label=${this.t('toolbar.viewToggleAria')}>
+                <div slot="actions" class="view-toggle" role="group" aria-label=${this.t('toolbar.viewToggleAria')}>
                     <button
                         class="view-btn ${this.viewMode === 'list' ? 'active' : ''}"
                         type="button"
@@ -286,34 +219,23 @@ export class OfficeFileToolbar extends PlatformElement {
                     </button>
                 </div>
                 ` : ''}
-                <div class="actions">
-                    <button class="btn btn-primary" type="button"
-                            ?disabled=${this.actionsDisabled}
-                            @click=${this._upload}>
-                        ${this.t('list.upload')}
-                    </button>
-                    <button class="btn" type="button"
-                            ?disabled=${this.actionsDisabled}
-                            @click=${this._createEmpty}>
-                        ${this.t('list.newEmpty')}
-                    </button>
-                    <div class="overflow-wrap">
-                        <button class="btn btn-icon-only" type="button" title=${this.t('toolbar.moreActions')}
-                                @click=${this._toggleOverflow}>
-                            <platform-icon name="more-vertical" size="16"></platform-icon>
-                        </button>
-                        ${this._overflowOpen ? html`
-                            <div class="overflow-menu" role="menu">
-                                <button class="overflow-item" type="button" role="menuitem"
-                                        @click=${this._refresh}>
-                                    <platform-icon name="refresh" size="16"></platform-icon>
-                                    ${this.t('toolbar.refresh')}
-                                </button>
-                            </div>
-                        ` : ''}
-                    </div>
-                </div>
-            </div>
+                <button slot="actions" class="btn btn-primary command" type="button"
+                    title=${this.t('list.upload')} aria-label=${this.t('list.upload')}
+                    ?disabled=${this.actionsDisabled} @click=${this._upload}>
+                    <platform-icon name="upload" size="16"></platform-icon>
+                    <span>${this.t('list.upload')}</span>
+                </button>
+                <button slot="actions" class="btn command" type="button"
+                    title=${this.t('list.newEmpty')} aria-label=${this.t('list.newEmpty')}
+                    ?disabled=${this.actionsDisabled} @click=${this._createEmpty}>
+                    <platform-icon name="plus" size="16"></platform-icon>
+                    <span>${this.t('list.newEmpty')}</span>
+                </button>
+                <button slot="more" class="overflow-item" type="button" @click=${this._refresh}>
+                    <platform-icon name="refresh" size="16"></platform-icon>
+                    ${this.t('toolbar.refresh')}
+                </button>
+            </page-header>
         `;
     }
 }

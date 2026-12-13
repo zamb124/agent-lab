@@ -131,6 +131,7 @@ export class PlatformField extends PlatformElement {
                 cursor: default;
             }
             .bool-label {
+                overflow-wrap: anywhere;
                 flex: 1 1 auto;
                 min-width: 0;
                 display: inline-flex;
@@ -143,7 +144,7 @@ export class PlatformField extends PlatformElement {
             .bool-row--disabled .bool-label {
                 color: var(--text-tertiary);
             }
-            .bool-row platform-switch {
+            .bool-row platform-field-boolean {
                 flex-shrink: 0;
             }
             .bool-error {

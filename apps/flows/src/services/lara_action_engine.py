@@ -258,27 +258,35 @@ class LaraActionEngine:
         pending_action_id: str,
         reason: str | None = None,
     ) -> LaraPendingAction:
-        action = await self.get_action(company_id=company_id, pending_action_id=pending_action_id)
-        self._validate_owner(action, company_id, user_id, context_id)
-        if action.status == "applied":
-            raise ValueError("Applied action cannot be rejected")
-        now_iso = utcnow_iso()
-        action = action.model_copy(
-            update={
-                "status": "rejected",
-                "rejected_at": now_iso,
-                "updated_at": now_iso,
-                "reject_reason": reason or "rejected_by_user",
-            }
-        )
-        key = self._pending_key(company_id, pending_action_id)
-        is_saved = await self._redis.set(key, action.model_dump_json(), ttl=self._ttl_seconds)
-        if not is_saved:
-            raise RuntimeError("Failed to persist rejected action")
-        logger.info(
-            "flows.lara_action_rejected",
-            action_id=action.action_id,
-            pending_action_id=pending_action_id,
-            reason=action.reject_reason,
-        )
-        return action
+        lock_key = self._apply_lock_key(company_id, pending_action_id)
+        if not await self._redis.set_nx(lock_key, "1", _APPLY_LOCK_TTL_SECONDS):
+            raise ValueError("A decision is already in progress")
+        try:
+            action = await self.get_action(company_id=company_id, pending_action_id=pending_action_id)
+            self._validate_owner(action, company_id, user_id, context_id)
+            if action.status == "rejected":
+                return action
+            if action.status == "applied":
+                raise ValueError("Applied action cannot be rejected")
+            now_iso = utcnow_iso()
+            action = action.model_copy(
+                update={
+                    "status": "rejected",
+                    "rejected_at": now_iso,
+                    "updated_at": now_iso,
+                    "reject_reason": reason or "rejected_by_user",
+                }
+            )
+            key = self._pending_key(company_id, pending_action_id)
+            is_saved = await self._redis.set(key, action.model_dump_json(), ttl=self._ttl_seconds)
+            if not is_saved:
+                raise RuntimeError("Failed to persist rejected action")
+            logger.info(
+                "flows.lara_action_rejected",
+                action_id=action.action_id,
+                pending_action_id=pending_action_id,
+                reason=action.reject_reason,
+            )
+            return action
+        finally:
+            _ = await self._redis.delete(lock_key)

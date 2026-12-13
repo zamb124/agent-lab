@@ -7,9 +7,9 @@
  * Поле `lastSecret` живёт в том же slice (extraReducer ресурса) и показывается в
  * баннере до явного `dismissSecret()`.
  */
+import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
-import { frontendIslandPageBodyStyles } from '../../styles/frontend-island-page-body.styles.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-empty-state.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
@@ -22,8 +22,9 @@ import type { ApiKeyListItem } from '../../events/api-keys.types.js';
 export class FrontendApiKeysPage extends PlatformPage {
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
+        responsiveTableStyles,
         css`
-            :host { display: block; }
+            :host { display: block; container-type: inline-size; }
 
             .info-banner {
                 display: flex; gap: var(--space-3);
@@ -63,11 +64,7 @@ export class FrontendApiKeysPage extends PlatformPage {
             }
             .secret-banner .actions { display: flex; gap: var(--space-2); }
 
-
-            table { width: 100%; border-collapse: collapse; margin-top: var(--space-4); }
-            th, td { padding: var(--space-3); border-bottom: 1px solid var(--glass-border-subtle); text-align: left; }
-            th { color: var(--text-tertiary); font-size: var(--text-xs); text-transform: uppercase; }
-            td { color: var(--text-primary); font-size: var(--text-sm); vertical-align: middle; }
+            .records-table td { font-size: var(--text-sm); }
             code { font-family: var(--font-mono); color: var(--text-secondary); }
 
             platform-empty-state { margin-top: var(--space-4); }
@@ -81,7 +78,6 @@ export class FrontendApiKeysPage extends PlatformPage {
                 font-size: var(--text-xs); color: var(--text-secondary);
             }
         `,
-        frontendIslandPageBodyStyles,
     ];
 
     constructor() {
@@ -171,21 +167,23 @@ export class FrontendApiKeysPage extends PlatformPage {
     _renderRow(k: ApiKeyListItem) {
         return html`
             <tr>
-                <td>${k.name}</td>
-                <td><code>${k.key_prefix || k.key_id}</code></td>
-                <td>
+                <td data-label=${this.t('api_keys_page.col_name')}>${k.name}</td>
+                <td data-label=${this.t('api_keys_page.col_key')}><code>${k.key_prefix || k.key_id}</code></td>
+                <td data-label=${this.t('api_keys_page.col_scopes')}>
                     <div class="scopes-cell">
                         ${(Array.isArray(k.scopes) ? k.scopes : []).map((s: string) => html`<span class="scope-tag">${s}</span>`)}
                     </div>
                 </td>
-                <td>${typeof k.created_at === 'string' || typeof k.created_at === 'number' ? new Date(k.created_at).toLocaleDateString() : ''}</td>
-                <td>
-                    <button class="btn btn-ghost" @click=${() => this._rename(k)}>
-                        ${this.t('api_keys_page.edit_title')}
-                    </button>
-                    <button class="btn btn-ghost btn-danger" @click=${() => this._revoke(k)}>
-                        ${this.t('api_keys_page.revoke')}
-                    </button>
+                <td data-label=${this.t('api_keys_page.col_created')}>${typeof k.created_at === 'string' || typeof k.created_at === 'number' ? new Date(k.created_at).toLocaleDateString() : ''}</td>
+                <td class="record-controls">
+                    <div class="record-actions">
+                        <button class="btn btn-ghost" @click=${() => this._rename(k)}>
+                            ${this.t('api_keys_page.edit_title')}
+                        </button>
+                        <button class="btn btn-ghost btn-danger" @click=${() => this._revoke(k)}>
+                            ${this.t('api_keys_page.revoke')}
+                        </button>
+                    </div>
                 </td>
             </tr>
         `;
@@ -204,7 +202,6 @@ export class FrontendApiKeysPage extends PlatformPage {
                     ${this.t('api_keys_page.create')}
                 </button>
             </page-header>
-            <div class="page-body">
             ${this._renderInfoBanner()}
             ${this._renderSecretBanner(lastSecret)}
             ${loading && list.length === 0
@@ -212,7 +209,7 @@ export class FrontendApiKeysPage extends PlatformPage {
                 : list.length === 0
                     ? this._renderEmpty()
                     : html`
-                        <table>
+                        <table class="records-table">
                             <thead><tr>
                                 <th>${this.t('api_keys_page.col_name')}</th>
                                 <th>${this.t('api_keys_page.col_key')}</th>
@@ -226,7 +223,6 @@ export class FrontendApiKeysPage extends PlatformPage {
                         </table>
                     `
             }
-            </div>
         `;
     }
 }

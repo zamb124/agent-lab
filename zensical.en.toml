@@ -23,16 +23,13 @@ extra_javascript = [
 
 [project.extra]
 homepage = "/"
-platform_home_title = "Home"
+platform_home_title = "Open Linnex"
 nav_docs_title = "Documentation"
-nav_start_here_title = "Start here"
-nav_quickstart_title = "Quickstart"
-nav_api_title = "API Reference"
-nav_instructions_title = "Instructions"
+nav_start_here_title = "Learning paths"
+nav_instructions_title = "Guides"
 ask_ai_title = "Ask AI"
 ask_ai_aria_label = "Open documentation AI assistant"
-llms_title = "LLMs.txt"
-alternate = [
+languages = [
     { name = "English", link = "/documentation/en/", lang = "en" },
     { name = "Русский", link = "/documentation/", lang = "ru" },
 ]
@@ -45,6 +42,8 @@ logo = "assets/logo.svg"
 favicon = "assets/logo.svg"
 features = [
   "navigation.footer",
+  "navigation.path",
+  "content.code.copy",
   "navigation.top",
   "navigation.indexes",
 ]
@@ -66,6 +65,8 @@ primary = "custom"
 accent = "custom"
 toggle.icon = "octicons/sun-24"
 toggle.name = "Switch to light mode"
+
+[project.markdown_extensions.attr_list]
 
 [project.markdown_extensions.toc]
 permalink = true

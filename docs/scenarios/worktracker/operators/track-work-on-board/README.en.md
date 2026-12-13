@@ -16,18 +16,20 @@ In tasks, open the board. Columns show work stages: what is waiting and what ope
 
 Scan the cards in each column and locate support work. This separates pending items from work already started.
 
-![Locate the relevant work stream](track-work-on-board--02-task-on-board.png)
+![Locate the relevant work stream](track-work-on-board--02-checkpoint-5.png)
 
 ## Step 3. Review the board columns
 
 Make sure the board shows To do and In progress stages. The columns give the team a shared view of flow status.
 
-![Review the board columns](track-work-on-board--02-task-on-board.png)
+![Review the board columns](track-work-on-board--03-checkpoint-6.png)
 
 ## Step 4. Find the agent task on the board
 
 **Result demonstration.** The Green Garden Assistant task card sits in the To do column. The board shows the whole flow, not only the latest inbox item.
 
+**Result demonstration.** The completed result is visible on screen.
+
 **Summary.** You can now view agent and operator tasks on the kanban board and control support flow status.
 
-![Find the agent task on the board](track-work-on-board--02-task-on-board.png)
+![Find the agent task on the board](track-work-on-board--04-task-on-board.png)

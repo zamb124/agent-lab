@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 _TAGS = ["worktracker"]
 
-AssigneeType = Literal["unassigned", "self", "user", "queue", "flow_employee", "agent"]
+AssigneeType = Literal["unassigned", "self", "user", "queue", "flow_employee"]
 TerminalCompleteState = Literal["done", "failed"]
 PriorityLiteral = Literal["low", "normal", "high", "urgent"]
 KindLiteral = Literal["generic", "agent_job", "operator_handoff", "crm_activity"]
@@ -105,12 +105,11 @@ class WorkItemCreateArgs(StrictBaseModel):
             "Кому назначить: unassigned | self (flow_employee текущего session flow) | "
             "user (нужен assignee_user_id из team_resolve_user/team_list_members) | "
             "queue (нужен assignee_queue_slug) | flow_employee (нужен assignee_flow_id). "
-            "Синоним agent = flow_employee (совместимость со старыми вызовами)."
         ),
     )
     assignee_flow_id: str | None = Field(
         default=None,
-        description="flow_id сотрудника-flow при assignee_type=flow_employee|agent. Не выдумывай.",
+        description="flow_id сотрудника-flow при assignee_type=flow_employee. Не выдумывай.",
     )
     assignee_user_id: str | None = Field(
         default=None,
@@ -265,11 +264,11 @@ class WorkItemAssignArgs(StrictBaseModel):
     assignee_type: AssigneeType = Field(
         ...,
         description=(
-            "unassigned | self | user | queue | flow_employee (agent — синоним flow_employee). "
+            "unassigned | self | user | queue | flow_employee. "
             "Перед user — team_resolve_user; перед queue — work_queue_get_by_slug."
         ),
     )
-    assignee_flow_id: str | None = Field(default=None, description="Для flow_employee|agent.")
+    assignee_flow_id: str | None = Field(default=None, description="Для flow_employee.")
     assignee_user_id: str | None = Field(
         default=None,
         description="Для user — opaque user_id из team tools.",
@@ -335,27 +334,26 @@ async def _build_assignment(
     worktracker_client: WorktrackerClient,
 ) -> WorkItemAssignment:
     company_id = require_active_company().company_id
-    normalized = "flow_employee" if assignee_type == "agent" else assignee_type
-    if normalized == "self":
+    if assignee_type == "self":
         return UsersAssignment(user_ids=[flow_employee_user_id(state.session_flow_id)])
-    if normalized == "flow_employee":
+    if assignee_type == "flow_employee":
         if not assignee_flow_id:
-            raise ValueError("assignee_type=flow_employee|agent requires assignee_flow_id")
+            raise ValueError("assignee_type=flow_employee requires assignee_flow_id")
         return UsersAssignment(user_ids=[flow_employee_user_id(assignee_flow_id)])
-    if normalized == "user":
+    if assignee_type == "user":
         if not assignee_user_id:
             raise ValueError("assignee_type=user requires assignee_user_id from team tools")
         return UsersAssignment(user_ids=[assignee_user_id])
-    if normalized == "queue":
+    if assignee_type == "queue":
         if not assignee_queue_slug:
             raise ValueError("assignee_type=queue requires assignee_queue_slug")
         queue = await worktracker_client.get_queue_by_slug(company_id, assignee_queue_slug)
         return QueueAssignment(work_queue_id=queue.work_queue_id)
-    if normalized == "unassigned":
+    if assignee_type == "unassigned":
         return UnassignedAssignment()
     raise ValueError(
         f"Unknown assignee_type={assignee_type!r}; "
-        + "expected unassigned|self|user|queue|flow_employee|agent"
+        + "expected unassigned|self|user|queue|flow_employee"
     )
 
 
@@ -432,12 +430,9 @@ async def work_item_create(
         worktracker_client=worktracker_client,
     )
     created_by = UserActor(user_id=require_context().user.user_id)
-    normalized_assignee = (
-        "flow_employee" if args.assignee_type == "agent" else args.assignee_type
-    )
     if args.kind is not None:
         resolved_kind = WorkItemKind(args.kind)
-    elif normalized_assignee in ("self", "flow_employee"):
+    elif args.assignee_type in ("self", "flow_employee"):
         resolved_kind = WorkItemKind.AGENT_JOB
     else:
         resolved_kind = WorkItemKind.GENERIC
@@ -498,7 +493,10 @@ async def work_item_complete(
     completion = await worktracker_client.complete(
         company_id=company_id,
         work_item_id=args.work_item_id,
-        resolution=WorkItemResolution(text=args.resolution_text, files=files),
+        resolution=WorkItemResolution(
+            text=args.resolution_text, files=files,
+            resolved_by=UserActor(user_id=require_context().user.user_id),
+        ),
         terminal_state=WorkItemState(args.terminal_state),
     )
     return {

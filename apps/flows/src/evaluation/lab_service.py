@@ -82,7 +82,6 @@ from apps.flows.src.models.evaluation_lab import (
     EvaluationGateState,
     EvaluationInput,
     EvaluationInputInlineCode,
-    EvaluationInputNode,
     EvaluationInputText,
     EvaluationMatrixCase,
     EvaluationMatrixCell,
@@ -2572,11 +2571,16 @@ class EvaluationLabService:
         reference = check.reference
         if check.evaluator_id in REFERENCE_BUILTIN_METRIC_IDS:
             reference = self._builtin_metric_reference(check)
-        prompt = await self._builtin_metric_prompt(check, state)
-        judge_node = await self._resolve_evaluation_node_ref(
-            node_id=check.judge_node_id,
-            node=check.judge_node,
-            state=state,
+        judge_node = (
+            await self._evaluation_node(check.judge_node_id, state, role="judge")
+            if check.judge_node_id is not None else None
+        )
+        prompt = self._prompt_from_node(
+            judge_node,
+            default=(
+                "You are a strict built-in evaluator. Return a calibrated 0-10 score, "
+                "a pass boolean when determinable, and concise feedback."
+            ),
         )
         dialog_text = "\n".join(f"{message.role.upper()}: {message.content}" for message in dialog)
         message = (
@@ -2616,11 +2620,7 @@ class EvaluationLabService:
         dialog: list[EvaluationDialogMessage],
         usage: LlmUsageAccumulator,
     ) -> CheckOutcome:
-        judge_node = await self._resolve_evaluation_node_ref(
-            node_id=check.judge_node_id,
-            node=check.judge_node,
-            state=state,
-        )
+        judge_node = await self._evaluation_node(check.judge_node_id, state, role="judge")
         prompt = self._prompt_from_node(
             judge_node,
             default=(
@@ -2684,7 +2684,7 @@ class EvaluationLabService:
                 entrypoint=input_config.entrypoint,
             )
             return _json_string(result)
-        node_config = await self._resolve_input_node(input_config, state)
+        node_config = await self._evaluation_node(input_config.node_id, state, role="tester")
         dialog_text = "\n".join(
             f"{message.role.upper()}: {message.content}" for message in dialog
         )
@@ -3756,30 +3756,6 @@ class EvaluationLabService:
 
         return elapsed
 
-    async def _resolve_input_node(
-        self,
-        input_config: EvaluationInputNode,
-        state: ExecutionState,
-    ) -> NodeConfig:
-        if input_config.node_id is not None:
-            return await self._resolve_flow_node(input_config.node_id, state)
-        if input_config.node is not None:
-            return NodeConfig.model_validate(input_config.node)
-        raise EvaluationLabValidationError("node input requires node_id or node")
-
-    async def _resolve_evaluation_node_ref(
-        self,
-        *,
-        node_id: str | None,
-        node: JsonObject | None,
-        state: ExecutionState,
-    ) -> NodeConfig | None:
-        if node_id is not None:
-            return await self._resolve_flow_node(node_id, state)
-        if node is not None:
-            return NodeConfig.model_validate(node)
-        return None
-
     def _prompt_from_node(self, node_config: NodeConfig | None, *, default: str) -> str:
         if node_config is None:
             return default
@@ -3792,70 +3768,6 @@ class EvaluationLabService:
         if node_config is not None and node_config.llm_context is not None:
             return node_config.llm_context
         return LLMContextPatch(profile="compact")
-
-    async def _judge_prompt(
-        self,
-        check: EvaluationCheckLlmJudge,
-        state: ExecutionState,
-    ) -> str:
-        node_config = await self._resolve_evaluation_node_ref(
-            node_id=check.judge_node_id,
-            node=check.judge_node,
-            state=state,
-        )
-        return self._prompt_from_node(
-            node_config,
-            default=(
-                "You are a strict evaluator. Score the assistant response against the rubric. "
-                f"You must call the {EVALUATION_JUDGE_TOOL_NAME} tool exactly once. "
-                "Do not answer with free-form text."
-            ),
-        )
-
-    async def _builtin_metric_prompt(
-        self,
-        check: EvaluationCheckBuiltinMetric,
-        state: ExecutionState,
-    ) -> str:
-        node_config = await self._resolve_evaluation_node_ref(
-            node_id=check.judge_node_id,
-            node=check.judge_node,
-            state=state,
-        )
-        return self._prompt_from_node(
-            node_config,
-            default=(
-                "You are a strict built-in evaluator. Return a calibrated 0-10 score, "
-                + "a pass boolean when determinable, and concise feedback."
-            ),
-        )
-
-    async def _pairwise_prompt(
-        self,
-        request: EvaluationPairwiseJudgeRequest,
-        left: EvaluationCaseRun,
-    ) -> str:
-        if request.judge_node_id is None and request.judge_node is None:
-            return (
-                "You are a strict pairwise evaluator. Choose left, right, or tie under "
-                + "the rubric and return structured scores."
-            )
-        flow = await FlowConfig.current_for_flow(left.flow_id)
-        if flow is None:
-            raise PlatformNotFoundError(f"Flow not found: {left.flow_id}")
-        state = self._case_run_resolution_state(left, flow.version)
-        node_config = await self._resolve_evaluation_node_ref(
-            node_id=request.judge_node_id,
-            node=request.judge_node,
-            state=state,
-        )
-        return self._prompt_from_node(
-            node_config,
-            default=(
-                "You are a strict pairwise evaluator. Choose left, right, or tie under "
-                + "the rubric and return structured scores."
-            ),
-        )
 
     def _case_run_resolution_state(
         self,
@@ -3878,21 +3790,21 @@ class EvaluationLabService:
             }
         )
 
-    async def _resolve_flow_node(self, node_id: str, state: ExecutionState) -> NodeConfig:
-        nodes_map = await self._flow_factory.get_effective_nodes_map(
-            state.session_flow_id,
-            state.branch_id,
-            state.flow_config_version,
+    async def _evaluation_node(
+        self, node_id: str, state: ExecutionState, *, role: Literal["tester", "judge"],
+    ) -> NodeConfig:
+        nodes = await self._flow_factory.get_effective_nodes_map(
+            state.session_flow_id, state.branch_id, state.flow_config_version,
         )
-        if node_id in nodes_map:
-            payload = require_json_object(nodes_map[node_id], f"flow.nodes.{node_id}")
-            node_payload = dict(payload)
-            node_payload["node_id"] = node_id
-            return NodeConfig.model_validate(node_payload)
-        node_config = await NodeConfig.get(NodeConfig.node_row_id_for_active_company(node_id))
-        if node_config is not None:
-            return node_config
-        raise PlatformNotFoundError(f"Evaluation node not found: {node_id}")
+        if node_id not in nodes:
+            raise PlatformNotFoundError(f"Evaluation node not found: {node_id}")
+        payload = require_json_object(nodes[node_id], f"flow.nodes.{node_id}")
+        node = NodeConfig.model_validate({**payload, "node_id": node_id})
+        if node.node_type != "llm_node" or node.store.get("evaluation_role") != role:
+            raise EvaluationLabValidationError(
+                f"Evaluation node {node_id} must be an llm_node with evaluation_role={role}"
+            )
+        return node
 
     async def _bind_evaluation_llm(
         self,
@@ -3938,15 +3850,20 @@ class EvaluationLabService:
             raise EvaluationLabValidationError(
                 "LLM pairwise judgment requires left case run context_id"
             )
-        prompt = await self._pairwise_prompt(request, left)
-        flow = await FlowConfig.current_for_flow(left.flow_id)
-        if flow is None:
-            raise PlatformNotFoundError(f"Flow not found: {left.flow_id}")
-        resolution_state = self._case_run_resolution_state(left, flow.version)
-        judge_node = await self._resolve_evaluation_node_ref(
-            node_id=request.judge_node_id,
-            node=request.judge_node,
-            state=resolution_state,
+        source_run = await EvaluationRun.get(left.run_id)
+        if source_run is None:
+            raise PlatformNotFoundError(f"Evaluation run not found: {left.run_id}")
+        resolution_state = self._case_run_resolution_state(left, source_run.flow_config_version)
+        judge_node = (
+            await self._evaluation_node(request.judge_node_id, resolution_state, role="judge")
+            if request.judge_node_id is not None else None
+        )
+        prompt = self._prompt_from_node(
+            judge_node,
+            default=(
+                "You are a strict pairwise evaluator. Choose left, right, or tie under "
+                "the rubric and return structured scores."
+            ),
         )
         message = (
             f"{prompt}\n\n"

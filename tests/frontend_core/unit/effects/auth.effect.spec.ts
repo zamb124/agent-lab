@@ -178,6 +178,13 @@ describe('authEffect: PROVIDERS_LOAD_REQUESTED', () => {
         ]);
     });
 
+    it('ошибка настроек демо завершает запрос отдельным событием', async () => {
+        fetchMock.respondStatus('GET', '/svc/api/auth/demo/status', 503);
+        const dispatched: DispatchedRecord[] = [];
+        await createAuthEffect({ baseUrl: '/svc' })(ev(CoreAuthEvents.DEMO_STATUS_REQUESTED), buildCtx(() => ({}), dispatched));
+        expect(dispatched.map((event) => event.type)).toEqual([CoreAuthEvents.DEMO_STATUS_FAILED]);
+    });
+
     it('пустой список → PROVIDERS_LOAD_FAILED', async () => {
         fetchMock.respondJson('GET', '/svc/api/auth/providers', { providers: [] });
         const dispatched: DispatchedRecord[] = [];

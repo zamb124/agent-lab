@@ -242,7 +242,7 @@ async def drive_session(
         if "error" in body:
             metrics.error = f"send rpc error: {str(body['error'])[:200]}"
             return metrics
-        task = body["result"]
+        task = body["result"]["task"]
         metrics.task_id = task["id"]
         metrics.state_transitions.append((time.monotonic(), _task_state(task)))
 

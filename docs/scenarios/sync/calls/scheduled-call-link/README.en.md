@@ -24,8 +24,10 @@ Once created, the meeting appears in the list with its date. Share the link with
 
 ![Meeting appears in the list](scheduled-call-link--03-meeting-in-list.png)
 
-## Step 4. Open the meeting for editing
+## Step 4. Verify the created meeting
 
-Click a meeting in the list to open its settings: rename it, move the time, or delete the link.
+**Result demonstration.** Click the meeting in the list. Its saved title is visible in the settings, where you can rename, reschedule, or delete the meeting.
 
-![Open the meeting for editing](scheduled-call-link--04-edit-modal.png)
+**Summary.** You can now schedule a meeting, find it in the list, and open its saved settings.
+
+![Verify the created meeting](scheduled-call-link--04-edit-modal.png)

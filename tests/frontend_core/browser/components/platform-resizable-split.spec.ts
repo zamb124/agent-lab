@@ -6,7 +6,7 @@ import { fixture, html, expect, oneEvent, elementUpdated } from '../helpers/rend
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
 import '@platform/lib/components/platform-resizable-split.js';
-import { qs, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 const STORAGE_KEY = platformStorageKey('wiki', 'split.tree');
 
@@ -48,6 +48,26 @@ describe('platform-resizable-split', () => {
         expect(qs(shadow(el), '.side')).to.exist;
         expect(qs(shadow(el), '.main')).to.exist;
         expect(handleOf(el).getAttribute('role')).to.equal('separator');
+    });
+
+    it('в узком контейнере панели идут друг за другом и сохраняют ширину после разворота', async () => {
+        await ensureTokensLoaded();
+        const el = await mountSplit({ side: 'right' });
+        el.style.height = '600px';
+        el.style.width = '390px';
+        el.size = 320;
+        await elementUpdated(el);
+        const side = qs(shadow(el), '.side').getBoundingClientRect();
+        const main = qs(shadow(el), '.main').getBoundingClientRect();
+        expect(side.width).to.equal(390);
+        expect(main.width).to.equal(side.width);
+        expect(main.top).to.equal(side.bottom);
+        expect(main.height).to.be.greaterThan(0);
+        expect(handleOf(el).getClientRects().length).to.equal(0);
+
+        el.style.width = '960px';
+        expect(sideWidth(el)).to.equal(320);
+        expect(handleOf(el).getClientRects().length).to.equal(1);
     });
 
     it('ширина боковой панели соответствует size', async () => {

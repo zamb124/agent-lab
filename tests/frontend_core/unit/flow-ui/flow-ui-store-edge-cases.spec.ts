@@ -264,6 +264,23 @@ describe('FlowUIStore tasks and frames', () => {
         expect(resultBlocks.map((block) => prop(block, 'block_id'))).toEqual(['v2']);
     });
 
+    it('acknowledges only the submitted user message, even for identical text', () => {
+        const store = new FlowUIStore();
+        store.setPending({ messageId: 'new', text: 'yes', files: [] });
+        const snapshot = (messageId: string, role: string) => store.applyFrame({
+            result: { task: {
+                id: 'task-1', contextId: 'ctx-1', status: { state: 'TASK_STATE_SUBMITTED' },
+                history: [{ messageId, role, taskId: 'task-1', parts: [{ text: 'yes' }] }], artifacts: [],
+            } },
+        });
+        snapshot('old', 'ROLE_USER');
+        expect(store.pending?.messageId).toBe('new');
+        snapshot('new', 'ROLE_AGENT');
+        expect(store.pending?.messageId).toBe('new');
+        snapshot('new', 'ROLE_USER');
+        expect(store.pending).toBeNull();
+    });
+
     it('pending survives message/status/artifact frames and is released only by a Task snapshot', () => {
         const store = new FlowUIStore();
         store.setDocument(documentWith([]));

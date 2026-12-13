@@ -18,10 +18,16 @@ The shared channel is simply present in the partner member's sidebar — no invi
 
 ![Channel visible in the partner company chat list](cross-company-cascade-grant--02-channel-in-partner-inbox.png)
 
-## Step 3. Two companies messaging in one channel
+## Step 3. Check the partner’s message
+
+Ask the partner to write in the channel. The first message appears in your team’s shared feed.
+
+![Check the partner’s message](cross-company-cascade-grant--03-partner-first-message.png)
+
+## Step 4. Two companies messaging in one channel
 
 **Result demonstration.** Messages flow both ways: the partner writes — the team sees it, the team replies — the partner sees it.
 
 **Summary.** A company grant opens a permanent shared channel without invites.
 
-![Two companies messaging in one channel](cross-company-cascade-grant--03-cascade-dialogue-both-ways.png)
+![Two companies messaging in one channel](cross-company-cascade-grant--04-cascade-dialogue-both-ways.png)

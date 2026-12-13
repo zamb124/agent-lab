@@ -58,6 +58,13 @@ def extract_text_from_parts_json(parts_value: JsonValue) -> str | None:
 
 
 def extract_text_from_task_json(task_payload: JsonObject) -> str:
+    text = task_response_text(task_payload)
+    if text is None:
+        raise ValueError("A2A Task JSON contains no text response")
+    return text
+
+
+def task_response_text(task_payload: JsonObject) -> str | None:
     """
     Текст ответа Task из ProtoJSON.
 
@@ -111,7 +118,7 @@ def extract_text_from_task_json(task_payload: JsonObject) -> str:
         if chunks:
             return "\n".join(chunks)
 
-    raise ValueError('A2A Task JSON contains no text response')
+    return None
 
 
 def iter_artifact_parts_from_task_json(task_payload: JsonObject) -> Iterator[JsonObject]:
@@ -141,6 +148,7 @@ def iter_history_parts_from_task_json(task_payload: JsonObject) -> Iterator[Json
 __all__ = [
     "extract_text_from_parts_json",
     "extract_text_from_task_json",
+    "task_response_text",
     "iter_artifact_parts_from_task_json",
     "iter_history_parts_from_task_json",
     "iter_json_parts",

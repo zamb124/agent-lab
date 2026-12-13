@@ -100,7 +100,7 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
         glassStyles,
         ...formStyles,
         css`
-            .modal-content { padding: var(--space-5) var(--space-6); }
+            .modal-content { container: condition / inline-size; }
 
             .condition-header {
                 margin-bottom: var(--space-4);
@@ -128,6 +128,9 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
                 grid-template-columns: minmax(0, 1fr) minmax(88px, 120px) minmax(0, 1fr);
                 gap: var(--space-3);
                 align-items: start;
+            }
+            @container condition (max-width: 480px) {
+                .builder-row { grid-template-columns: minmax(0, 1fr); }
             }
             .builder-cell {
                 min-width: 0;
@@ -215,6 +218,7 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
             .skip-link:hover { color: var(--text-primary); }
 
             .variables-hint {
+                overflow-wrap: anywhere;
                 margin-top: var(--space-2);
                 padding: var(--space-2) var(--space-3);
                 background: var(--glass-tint-subtle);
@@ -732,9 +736,6 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
         `;
     }
 
-    override renderFooter(): TemplateResult {
-        return html``;
-    }
 }
 
 customElements.define('flows-edge-condition-modal', FlowsEdgeConditionModal);

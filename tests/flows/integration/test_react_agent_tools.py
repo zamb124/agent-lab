@@ -16,6 +16,7 @@
 import pytest
 
 from apps.flows.src.models import FlowConfig, NodeConfig, ToolReference
+from core.context import require_context
 from core.types import JsonObject
 from tests.flows.durable_runtime_harness import run_flow, workflow_state
 
@@ -108,6 +109,7 @@ class TestInlineReactAgentWithTools:
         )
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
         state = workflow_state(
+            user_id=require_context().user.user_id,
             flow_id=flow_id,
             unique_id=f"inline-tool-{unique_id}",
             content="Поприветствуй Тест",
@@ -159,8 +161,9 @@ class TestInlineReactAgentWithTools:
             ]
         )
         factory = di.flow_factory
-        agent = await factory.get_flow(flow_id)
+        agent = await factory.get_flow(flow_id, tool_registry=di.tool_registry)
         state = workflow_state(
+            user_id=require_context().user.user_id,
             flow_id=flow_id,
             unique_id=f"node-tool-{unique_id}",
             content="Мне нужна помощь",
@@ -208,8 +211,9 @@ class TestInlineReactAgentWithTools:
             ]
         )
         factory = di.flow_factory
-        flow = await factory.get_flow(flow_id)
+        flow = await factory.get_flow(flow_id, tool_registry=di.tool_registry)
         state = workflow_state(
+            user_id=require_context().user.user_id,
             flow_id=flow_id,
             unique_id=f"db-inline-{unique_id}",
             content="Сколько 3+5?",
@@ -271,8 +275,9 @@ class TestInlineReactAgentWithTools:
             ]
         )
         factory = di.flow_factory
-        agent = await factory.get_flow(flow_id)
+        agent = await factory.get_flow(flow_id, tool_registry=di.tool_registry)
         state = workflow_state(
+            user_id=require_context().user.user_id,
             flow_id=flow_id,
             unique_id=f"mixed-{unique_id}",
             content="Поприветствуй User",
@@ -327,8 +332,9 @@ class TestToolExecutionResults:
             ]
         )
         factory = di.flow_factory
-        flow = await factory.get_flow(flow_id)
+        flow = await factory.get_flow(flow_id, tool_registry=di.tool_registry)
         state = workflow_state(
+            user_id=require_context().user.user_id,
             flow_id=flow_id,
             unique_id=f"result-{unique_id}",
             content="Сложи 10 и 20",
@@ -372,8 +378,9 @@ class TestToolExecutionResults:
             ]
         )
         factory = di.flow_factory
-        flow = await factory.get_flow(flow_id)
+        flow = await factory.get_flow(flow_id, tool_registry=di.tool_registry)
         state = workflow_state(
+            user_id=require_context().user.user_id,
             flow_id=flow_id,
             unique_id=f"state-{unique_id}",
             content="Поприветствуй",
@@ -423,8 +430,9 @@ class TestToolExecutionResults:
             ]
         )
         factory = di.flow_factory
-        flow = await factory.get_flow(flow_id)
+        flow = await factory.get_flow(flow_id, tool_registry=di.tool_registry)
         state = workflow_state(
+            user_id=require_context().user.user_id,
             flow_id=flow_id,
             unique_id=f"sequence-{unique_id}",
             content="Выполни шаги",

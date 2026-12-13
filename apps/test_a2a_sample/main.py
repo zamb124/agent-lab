@@ -4,9 +4,8 @@
 """
 
 import os
-from typing import ClassVar, override
+from typing import override
 
-import httpx2
 from a2a.server.request_handlers import DefaultRequestHandler
 from a2a.server.routes.agent_card_routes import create_agent_card_routes
 from a2a.server.routes.fastapi_routes import add_a2a_routes_to_fastapi
@@ -14,40 +13,14 @@ from a2a.server.routes.jsonrpc_routes import create_jsonrpc_routes
 from a2a.server.tasks import InMemoryTaskStore
 from a2a.types import AgentCapabilities, AgentCard, AgentInterface, AgentSkill
 from fastapi import FastAPI
-from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from apps.test_a2a_sample.simple_agent import SimpleTestAgent
 
-# Self-contained: пакет собирается в минимальный образ без core (apps/test_a2a_sample/Dockerfile).
-type JsonObject = dict[str, object]
-
 API_KEY = os.environ["API_KEY"]
 AGENT_URL = os.environ["AGENT_URL"]
-
-
-class CatFactResponse(BaseModel):
-    # extra='ignore': внешний catfact.ninja отдаёт ещё и length, нам нужен только fact.
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
-
-    fact: str = Field(min_length=1)
-
-
-class CatFactTool:
-    """Простой tool для получения фактов о котах."""
-
-    name: ClassVar[str] = "get_cat_fact"
-    description: ClassVar[str] = "Получает интересный факт о котах"
-
-    async def execute(self, args: JsonObject, state: JsonObject | None) -> str:
-        """Получает факт с внешнего API."""
-        _ = args, state
-        async with httpx2.AsyncClient(timeout=10.0) as client:
-            http_response = await client.get("https://catfact.ninja/fact")
-            _ = http_response.raise_for_status()
-            return CatFactResponse.model_validate_json(http_response.text).fact
 
 
 class APIKeyMiddleware(BaseHTTPMiddleware):
@@ -68,21 +41,19 @@ def health(_request: Request) -> JSONResponse:
 
 def create_app() -> FastAPI:
     """Создает FastAPI приложение с A2A Protocol 1.0."""
-    executor = SimpleTestAgent(
-        tools=[CatFactTool()],
-    )
+    executor = SimpleTestAgent()
 
     skills = [
         AgentSkill(
             id="default",
-            name="Test Cat Facts",
-            description="Факты о котах для тестов",
-            tags=["test", "cats"],
+            name="Echo",
+            description="Возвращает текст сообщения",
+            tags=["test", "echo"],
         )
     ]
 
     card = AgentCard(
-        name="Test Cat Agent",
+        name="Test Echo Agent",
         description="Тестовый агент для интеграционных тестов",
         version="1.0.0",
         capabilities=AgentCapabilities(streaming=True, push_notifications=False),

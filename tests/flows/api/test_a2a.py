@@ -201,11 +201,11 @@ class TestA2AAgentCard:
             assert "name" in skill_entry, "skill entry MUST have 'name'"
 
     @pytest.mark.asyncio
-    async def test_public_bundle_lazy_materialize(self, client, auth_headers_system):
+    async def test_public_bundle_lazy_materialize(self, client, auth_headers_company2):
         """Новый public-bundle материализуется в компанию при первом обращении к flow_id."""
-        deleted = await client.delete("/flows/api/v1/flows/shop", headers=auth_headers_system)
+        deleted = await client.delete("/flows/api/v1/flows/shop", headers=auth_headers_company2)
         assert deleted.status_code in (200, 403, 404)
-        resp = await client.get("/flows/api/v1/shop", headers=auth_headers_system)
+        resp = await client.get("/flows/api/v1/shop", headers=auth_headers_company2)
         assert resp.status_code == 200
         card = resp.json()
         skill_ids = {str(skill.get("id")) for skill in card.get("skills", [])}
@@ -239,7 +239,7 @@ class TestA2AMessageSend:
         data = resp.json()
         _validate_jsonrpc_response(data)
         assert "result" in data
-        task = data["result"]
+        task = data["result"]["task"]
         _validate_task(task)
         assert task["status"]["state"] == "TASK_STATE_COMPLETED"
 
@@ -262,7 +262,7 @@ class TestA2AMessageSend:
         )
         data = resp.json()
         _validate_jsonrpc_response(data)
-        task = data["result"]
+        task = data["result"]["task"]
         _validate_task(task)
         assert task["contextId"] == context_id
 
@@ -281,7 +281,7 @@ class TestA2AMessageSend:
             },
         )
         data = resp.json()
-        task = data["result"]
+        task = data["result"]["task"]
         _validate_task(task, require_history=True)
         roles = [msg["role"] for msg in task["history"]]
         assert "ROLE_USER" in roles, "History MUST contain user message"
@@ -337,7 +337,7 @@ class TestA2ATasksGet:
         resp = await client.post(
             f"/flows/api/v1/{flow_id}",
             headers=A2A_HEADERS,
-            json={"jsonrpc": "2.0", "id": "2", "method": "GetTask", "params": {"id": created.json()["result"]["id"]}},
+            json={"jsonrpc": "2.0", "id": "2", "method": "GetTask", "params": {"id": created.json()["result"]["task"]["id"]}},
         )
         data = resp.json()
         _validate_jsonrpc_response(data)
@@ -369,7 +369,7 @@ class TestA2ATasksGet:
                 "jsonrpc": "2.0",
                 "id": "get",
                 "method": "GetTask",
-                "params": {"id": created.json()["result"]["id"], "historyLength": 2},
+                "params": {"id": created.json()["result"]["task"]["id"], "historyLength": 2},
             },
         )
         data = resp.json()
@@ -423,7 +423,7 @@ class TestA2ATasksCancel:
         )
         create_data = create_resp.json()
         _validate_jsonrpc_response(create_data)
-        assert create_data["result"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
+        assert create_data["result"]["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
         resp = await client.post(
             f"/flows/api/v1/{flow_id}",
             headers=A2A_HEADERS,
@@ -431,7 +431,7 @@ class TestA2ATasksCancel:
                 "jsonrpc": "2.0",
                 "id": "2",
                 "method": "CancelTask",
-                "params": {"id": create_data["result"]["id"]},
+                "params": {"id": create_data["result"]["task"]["id"]},
             },
         )
         data = resp.json()
@@ -598,7 +598,7 @@ class TestA2AInterrupt:
         )
         data = resp.json()
         _validate_jsonrpc_response(data)
-        task = data["result"]
+        task = data["result"]["task"]
         _validate_task(task)
         assert task["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
         assert task["status"]["message"] is not None
@@ -625,7 +625,7 @@ class TestA2AInterrupt:
             },
         )
         data1 = r1.json()
-        assert data1["result"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
+        assert data1["result"]["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
         r2 = await client.post(
             f"/flows/api/v1/{flow_id}",
             headers=A2A_HEADERS,
@@ -638,7 +638,7 @@ class TestA2AInterrupt:
         )
         data2 = r2.json()
         _validate_jsonrpc_response(data2)
-        task2 = data2["result"]
+        task2 = data2["result"]["task"]
         _validate_task(task2)
         assert task2["status"]["state"] == "TASK_STATE_COMPLETED"
 
@@ -664,7 +664,7 @@ class TestA2AInterrupt:
         resp = await client.post(
             f"/flows/api/v1/{flow_id}",
             headers=A2A_HEADERS,
-            json={"jsonrpc": "2.0", "id": "2", "method": "GetTask", "params": {"id": created.json()["result"]["id"]}},
+            json={"jsonrpc": "2.0", "id": "2", "method": "GetTask", "params": {"id": created.json()["result"]["task"]["id"]}},
         )
         data = resp.json()
         task = data["result"]
@@ -732,7 +732,7 @@ class TestA2AInterrupt:
         )
         data1 = r1.json()
         _validate_jsonrpc_response(data1)
-        task1 = data1["result"]
+        task1 = data1["result"]["task"]
         _validate_task(task1)
         assert task1["status"]["state"] == "TASK_STATE_INPUT_REQUIRED", (
             f"First request MUST return input-required, got: {task1['status']['state']}"
@@ -759,7 +759,7 @@ class TestA2AInterrupt:
         )
         data2 = r2.json()
         _validate_jsonrpc_response(data2)
-        task2 = data2["result"]
+        task2 = data2["result"]["task"]
         _validate_task(task2)
         assert task2["status"]["state"] == "TASK_STATE_COMPLETED", (
             f"Resume MUST return completed, got: {task2['status']['state']}"
@@ -1241,7 +1241,7 @@ class TestA2AConversation:
             )
             data = resp.json()
             _validate_jsonrpc_response(data)
-            task = data["result"]
+            task = data["result"]["task"]
             _validate_task(task)
             assert task["contextId"] == context_id
             task_ids.append(task["id"])

@@ -136,6 +136,7 @@ export class PlatformEchartsHost extends PlatformElement {
     }
 
     _teardown() {
+        this._bootToken++;
         if (this._resizeObserver) {
             this._resizeObserver.disconnect();
             this._resizeObserver = null;
@@ -172,7 +173,7 @@ export class PlatformEchartsHost extends PlatformElement {
                 return;
             }
             if (!this._chart) {
-                this._chart = echarts.init(root, undefined, { renderer: 'canvas' });
+                this._chart = echarts.init(root, platformEchartsTheme(), { renderer: 'canvas' });
                 this._resizeObserver = new ResizeObserver(() => {
                     if (this._chart && !this.suspended) {
                         this._chart.resize();
@@ -180,11 +181,7 @@ export class PlatformEchartsHost extends PlatformElement {
                 });
                 this._resizeObserver.observe(root);
             }
-            const themed = {
-                ...platformEchartsTheme(),
-                ...option,
-            };
-            this._chart.setOption(themed, { notMerge: true });
+            this._chart.setOption(option, { notMerge: true });
             this._chart.resize();
         } catch (error) {
             this._loadError = error instanceof Error ? error.message : String(error);
@@ -197,7 +194,7 @@ export class PlatformEchartsHost extends PlatformElement {
         if (!this._chart) {
             throw new Error('echarts instance not ready');
         }
-        return this._chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#0f172a' });
+        return this._chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: getComputedStyle(this).getPropertyValue('--bg-primary').trim() });
     }
 
     override render(): TemplateResult {

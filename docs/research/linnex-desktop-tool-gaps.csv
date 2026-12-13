@@ -1,0 +1,79 @@
+﻿Инструмент вне allowed-tools Lara на момент аудита,Каталог,Исходный путь или условие,"Точное слово в других flow.json (включая код и описания, не доказательство вызова)",Файл и строка декоратора,Сценарии из исходной инвентаризации,После расширения каталога 13.12.2026 (статическая проверка)
+crm_memory_recall,crm,Проверять чтение и запись через механизм памяти отдельно от прямого вызова,—,apps/flows/tools/crm/crm_memory_tools.py:91,PL07,Вне allowed-tools
+crm_memory_reflect,crm,"Нужен банк с reflect_enabled, в исходной Lara флаг включён",—,apps/flows/tools/crm/crm_memory_tools.py:125,PL07,Вне allowed-tools
+crm_memory_retain,crm,Проверять чтение и запись через механизм памяти отдельно от прямого вызова,—,apps/flows/tools/crm/crm_memory_tools.py:60,PL07,Вне allowed-tools
+db_execute,datasources,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/datasources/datasource_tools.py:65,PL11,company-data
+db_query,datasources,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/datasources/datasource_tools.py:41,PL11,company-data
+db_schema,datasources,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/datasources/datasource_tools.py:22,PL11,company-data
+delete_file,files,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/files/files.py:579,"LC05, PL02–03",company-files
+edit_file,files,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/files/files.py:406,"LC05, PL02–03",company-files
+files_locate_image_regions,files,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/files/files.py:655,"LC05, PL02–03",image-workspace
+files_materialize_image_regions,files,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/files/files.py:701,"LC05, PL02–03",image-workspace
+glob_files,files,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/files/files.py:496,"LC05, PL02–03",company-files
+grep_files,files,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/files/files.py:537,"LC05, PL02–03",company-files
+list_files,files,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/files/files.py:455,"LC05, PL02–03",company-files
+replace_file,files,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/files/files.py:356,"LC05, PL02–03",company-files
+load_agent_skill,flows,Добавляется при наличии навыков,—,apps/flows/tools/flows/agent_skill_tools.py:90,"DV07, PL14",Вне allowed-tools
+read_agent_skill_reference,flows,Добавляется при наличии навыков,—,apps/flows/tools/flows/agent_skill_tools.py:136,"DV07, PL14",Вне allowed-tools
+state_set,flows,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/flows/flow_ui_tools.py:108,"DV07, PL14",Вне allowed-tools
+ui_navigate,flows,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/flows/flow_ui_tools.py:95,"DV07, PL14",Вне allowed-tools
+gdocs_append_text,google_docs,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/google_docs/google_docs.py:233,PL13,google-docs
+gdocs_create_document,google_docs,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/google_docs/google_docs.py:175,PL13,google-docs
+gdocs_delete_range,google_docs,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/google_docs/google_docs.py:311,PL13,google-docs
+gdocs_find_replace,google_docs,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/google_docs/google_docs.py:272,PL13,google-docs
+gdocs_insert_text,google_docs,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/google_docs/google_docs.py:252,PL13,google-docs
+gdocs_read_document,google_docs,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/google_docs/google_docs.py:215,PL13,google-docs
+gdocs_share_document,google_docs,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/google_docs/google_docs.py:331,PL13,google-docs
+images_edit,images,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/images/images.py:171,PL13,image-workspace
+images_generate,images,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/images/images.py:116,PL13,image-workspace
+pravo_catalog_search,knowledge,Прямой путь из конфигурации Lara не найден,lawyer,apps/flows/tools/knowledge/pravo.py:81,ME09,regional-sources
+pravo_document_rag_search,knowledge,Прямой путь из конфигурации Lara не найден,lawyer,apps/flows/tools/knowledge/pravo.py:100,ME09,regional-sources
+mail_add_member,mail,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/mail/mail_tools.py:558,PL10,mail-workspace
+mail_connect_personal,mail,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/mail/mail_tools.py:421,PL10,Вне allowed-tools
+mail_create_mailbox,mail,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/mail/mail_tools.py:387,PL10,Вне allowed-tools
+mail_get_message,mail,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/mail/mail_tools.py:668,PL10,mail-workspace
+mail_get_thread,mail,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/mail/mail_tools.py:689,PL10,mail-workspace
+mail_healthcheck_binding,mail,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/mail/mail_tools.py:510,PL10,mail-workspace
+mail_list_bindings,mail,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/mail/mail_tools.py:371,PL10,mail-workspace
+mail_list_folders,mail,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/mail/mail_tools.py:599,PL10,mail-workspace
+mail_list_members,mail,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/mail/mail_tools.py:541,PL10,mail-workspace
+mail_list_messages,mail,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/mail/mail_tools.py:616,PL10,mail-workspace
+mail_move_message,mail,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/mail/mail_tools.py:833,PL10,mail-workspace
+mail_patch_binding,mail,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/mail/mail_tools.py:455,PL10,Вне allowed-tools
+mail_remove_member,mail,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/mail/mail_tools.py:580,PL10,mail-workspace
+mail_save_draft,mail,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/mail/mail_tools.py:772,PL10,mail-workspace
+mail_search_messages,mail,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/mail/mail_tools.py:641,PL10,mail-workspace
+mail_send,mail,Прямой путь из конфигурации Lara не найден,shop_outreach,apps/flows/tools/mail/mail_tools.py:727,PL10,mail-workspace
+mail_set_default_binding,mail,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/mail/mail_tools.py:493,PL10,mail-workspace
+mail_set_flags,mail,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/mail/mail_tools.py:806,PL10,mail-workspace
+mail_sync_now,mail,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/mail/mail_tools.py:710,PL10,mail-workspace
+ask_user,misc,В tools основного узла Lara,"coach, doctor, example_custom_class, example_graph, example_react, handoff_demo_child, lawyer, psy, psychologist_assistant, support_demo, tutor, universal_agent, workspace_agent",apps/flows/tools/misc/agent_session_tools.py:114,PL01,Вне allowed-tools
+calculator,misc,Прямой путь из конфигурации Lara не найден,"coach, doctor, example_react, handoff_demo_child, handoff_demo_parent, lawyer, psy, tutor, universal_agent",apps/flows/tools/misc/math_tools.py:34,PL01,company-data
+final_answer,misc,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/misc/agent_session_tools.py:179,PL01,Вне allowed-tools
+finish,misc,"Возможна вставка для явного цикла ReAct, у Lara такой режим не задан","example_react, handoff_demo_child, handoff_demo_parent",apps/flows/tools/misc/finish_tool.py:22,PL01,Вне allowed-tools
+hitl_operator_task,misc,Прямой путь из конфигурации Lara не найден,example_react,apps/flows/tools/misc/agent_session_tools.py:126,PL01,Вне allowed-tools
+reason,misc,Прямой путь из конфигурации Lara не найден,"handoff_demo_parent, shop_outreach, support_demo",apps/flows/tools/misc/agent_session_tools.py:87,PL01,Вне allowed-tools
+sandbox_codegen,misc,Прямой путь из конфигурации Lara не найден,universal_agent,apps/flows/tools/misc/sandbox_codegen.py:123,PL01,Вне allowed-tools
+stock_barcode_resolve,stock,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/stock/stock_tools.py:301,PL11,warehouse-operations
+stock_locations_list,stock,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/stock/stock_tools.py:147,PL11,warehouse-operations
+stock_move_apply_decision,stock,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/stock/stock_tools.py:320,PL11,warehouse-operations
+stock_products_create,stock,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/stock/stock_tools.py:100,PL11,warehouse-operations
+stock_products_list,stock,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/stock/stock_tools.py:85,PL11,warehouse-operations
+stock_quants_list,stock,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/stock/stock_tools.py:54,PL11,warehouse-operations
+stock_transfers_assign,stock,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/stock/stock_tools.py:251,PL11,warehouse-operations
+stock_transfers_cancel,stock,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/stock/stock_tools.py:286,PL11,warehouse-operations
+stock_transfers_confirm,stock,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/stock/stock_tools.py:236,PL11,warehouse-operations
+stock_transfers_create,stock,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/stock/stock_tools.py:195,PL11,warehouse-operations
+stock_transfers_list,stock,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/stock/stock_tools.py:165,PL11,warehouse-operations
+stock_transfers_validate,stock,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/stock/stock_tools.py:268,PL11,warehouse-operations
+stock_valuation_layers_list,stock,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/stock/stock_tools.py:363,PL11,warehouse-operations
+stock_valuation_product_value,stock,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/stock/stock_tools.py:340,PL11,warehouse-operations
+stock_warehouse_pulse,stock,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/stock/stock_tools.py:36,PL11,warehouse-operations
+tables_create,tables,"Нужен ресурс таблицы, в resources исходной Lara только память",—,apps/flows/tools/tables/tables.py:106,PL11,Вне allowed-tools
+tables_delete_rows,tables,"Нужен ресурс таблицы, в resources исходной Lara только память",—,apps/flows/tools/tables/tables.py:270,PL11,Вне allowed-tools
+tables_insert,tables,"Нужен ресурс таблицы, в resources исходной Lara только память",—,apps/flows/tools/tables/tables.py:229,PL11,Вне allowed-tools
+tables_list,tables,"Нужен ресурс таблицы, в resources исходной Lara только память",—,apps/flows/tools/tables/tables.py:150,PL11,Вне allowed-tools
+tables_query,tables,"Нужен ресурс таблицы, в resources исходной Lara только память",—,apps/flows/tools/tables/tables.py:211,PL11,Вне allowed-tools
+tables_schema,tables,"Нужен ресурс таблицы, в resources исходной Lara только память",—,apps/flows/tools/tables/tables.py:165,PL11,Вне allowed-tools
+tables_update,tables,"Нужен ресурс таблицы, в resources исходной Lara только память",—,apps/flows/tools/tables/tables.py:249,PL11,Вне allowed-tools
+runet_search,web,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/web/index_search.py:60,BR01–03,regional-sources

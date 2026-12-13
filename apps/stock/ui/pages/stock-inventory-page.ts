@@ -40,14 +40,11 @@ export class StockInventoryPage extends PlatformPage {
         stockPageStyles,
         css`
             :host { display: block; height: 100%; overflow: hidden; }
-            .side { display: flex; flex-direction: column; height: 100%; padding: var(--space-3); gap: var(--space-2); overflow-y: auto; }
             .due { ${selectableRow} }
             .due:hover { background: var(--bg-secondary); }
             .due.active { background: var(--accent-subtle); font-weight: var(--font-medium); }
             .due-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
             .due .days { flex-shrink: 0; margin-left: auto; font-size: var(--text-xs); color: var(--error); white-space: nowrap; }
-            .main { height: 100%; overflow-y: auto; padding: var(--space-6); }
-            .hint { color: var(--text-tertiary); margin-top: var(--space-6); text-align: center; }
             .section { color: var(--text-tertiary); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: var(--tracking-wide); margin: var(--space-2) 0; }
             platform-field { min-width: 110px; }
         `,
@@ -167,7 +164,7 @@ export class StockInventoryPage extends PlatformPage {
             ></platform-searchable-combobox>
             <div class="section">${this.t('inventory.due_section')}</div>
             ${due.length === 0
-                ? html`<platform-empty-state .message=${this.t('inventory.empty_due')}></platform-empty-state>`
+                ? html`<platform-empty-state compact icon="calendar" title=${this.t('inventory.empty_due')}></platform-empty-state>`
                 : due.map((l) => {
                     const days = this._daysOverdue(l);
                     return html`
@@ -182,7 +179,7 @@ export class StockInventoryPage extends PlatformPage {
     }
 
     private _renderMain() {
-        if (this._selectedId === '') return html`<div class="hint">${this.t('inventory.select_hint')}</div>`;
+        if (this._selectedId === '') return html`<platform-empty-state icon="calendar" title=${this.t('inventory.select_hint')}></platform-empty-state>`;
         const quants = this._quantsFor();
         return html`
             <page-header
@@ -194,7 +191,7 @@ export class StockInventoryPage extends PlatformPage {
                 </platform-button>
             </page-header>
             ${quants.length === 0
-                ? html`<platform-empty-state .message=${this.t('explorer.empty_contents')}></platform-empty-state>`
+                ? html`<platform-empty-state title=${this.t('explorer.empty_contents')}></platform-empty-state>`
                 : html`<div class="table-card"><div class="scroll"><table><thead><tr>
                     <th>${this.t('report.col_product')}</th>
                     <th>${this.t('explorer.col_lot')}</th>

@@ -289,7 +289,7 @@
   "explorer": {
     "search_placeholder": "Поиск ячейки, зоны или штрихкода…",
     "virtual_locations": "Служебные локации",
-    "select_hint": "Выберите склад, зону или ячейку слева",
+    "select_hint": "Выберите склад, зону или ячейку",
     "usage_view": "Зона",
     "usage_bin": "Ячейка",
     "usage_container": "Тара",
@@ -374,7 +374,7 @@
     "create": "Новая тара",
     "empty": "Тары нет",
     "empty_contents": "Тара пуста",
-    "select_hint": "Выберите тару слева",
+    "select_hint": "Выберите тару",
     "move_title": "Переместить тару",
     "move_dest": "Куда переместить"
   },

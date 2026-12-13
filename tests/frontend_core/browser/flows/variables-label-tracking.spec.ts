@@ -15,27 +15,10 @@ import { secretsVariablesResource } from '@platform/lib/events/resources/secrets
 import { secretsVariableVersionsLoadOp } from '@platform/lib/events/resources/secrets-variable-versions.resource.js';
 import '@platform/lib/components/platform-modal-stack.js';
 import '../../../../apps/flows/ui/modals/flows-variables-modal.js';
-import { type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/variables-label-tracking.png';
 const realRequest = platformWs.request;
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedFlows() {
     const bus = getPlatformBus();
@@ -93,7 +76,7 @@ describe('variables label tracking', function () {
             },
             branchId: null,
         }, { source: 'local' });
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 1280, height: 900 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

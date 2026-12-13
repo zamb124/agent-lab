@@ -54,8 +54,10 @@ async def send_message(
     envelope = await post_rpc(client, flow_id, SEND_MESSAGE, params)
     assert "error" not in envelope, envelope
     result = require_json_object(envelope["result"], "SendMessage.result")
-    _ = assert_valid_task(result)
-    return result
+    assert set(result) == {"task"}
+    task = require_json_object(result["task"], "SendMessage.result.task")
+    _ = assert_valid_task(task)
+    return task
 
 
 async def send_streaming(

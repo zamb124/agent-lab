@@ -32,6 +32,8 @@ In Overview, click Sessions. Find conversations by agent and date.
 
 ## Step 5. Export the JSON configuration
 
-Close Sessions, click Edit on the agent card, and open JSON from the editor menu. Check the agent name in the configuration before downloading.
+**Result demonstration.** Close Sessions, click Edit on the agent card, and open JSON from the editor menu. Check the agent name in the configuration before downloading.
+
+**Summary.** The published agent has a session history and an exportable configuration.
 
 ![Export the JSON configuration](publish-and-operate--05-raw-json-export.png)

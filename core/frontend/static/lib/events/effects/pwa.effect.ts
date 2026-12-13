@@ -291,7 +291,7 @@ function _handleServiceWorkerMessage(event: MessageEvent): void {
     }
 }
 
-function _registerServiceWorker(): void {
+async function _registerServiceWorker(): Promise<void> {
     if (_isCapacitorNative()) {
         return;
     }
@@ -302,10 +302,11 @@ function _registerServiceWorker(): void {
     if (!sw || typeof sw.register !== 'function') {
         return;
     }
-    void sw.register('/sw.js', { scope: '/' });
+    await sw.register('/sw.js', { scope: '/' });
 }
 
 export const PWA_EVENTS = Object.freeze({
+    SERVICE_WORKER_REGISTRATION_FAILED: 'pwa/service_worker/registration_failed',
     INSTALL_PROMPT_REQUESTED:        'pwa/install/prompt_requested',
     PUSH_PERMISSION_REQUEST_REQUESTED:'pwa/push/permission_request_requested',
     PUSH_SUBSCRIBE_REQUESTED:        'pwa/push/subscribe_requested',
@@ -353,7 +354,13 @@ export function createPwaEffect({ baseUrl, suppressHostIntegrations }: { baseUrl
                     window.addEventListener('appinstalled', () => {
                         ctx.dispatch(CoreEvents.PWA_INSTALLED, null, { source: 'system' });
                     });
-                    _registerServiceWorker();
+                    void _registerServiceWorker().catch((err: unknown) => {
+                        ctx.dispatch(
+                            PWA_EVENTS.SERVICE_WORKER_REGISTRATION_FAILED,
+                            { message: errorMessage(err) },
+                            { causation_id: event.id, source: 'system' },
+                        );
+                    });
                     const sw = typeof navigator !== 'undefined' && navigator.serviceWorker;
                     if (sw && typeof sw.addEventListener === 'function') {
                         sw.addEventListener('message', _handleServiceWorkerMessage);

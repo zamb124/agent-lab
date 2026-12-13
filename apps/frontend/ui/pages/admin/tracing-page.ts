@@ -4,6 +4,7 @@
  *
  * Доступно только при активной компании system. 503 → unavailable state.
  */
+import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { pageMessage } from '../../styles/frontend-shared.styles.js';
 import { html, css } from 'lit';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -45,7 +46,6 @@ function firstText(values: readonly unknown[]): string {
     return '';
 }
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
-import { frontendIslandPageBodyStyles } from '../../styles/frontend-island-page-body.styles.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
@@ -77,12 +77,13 @@ export class FrontendTracingPage extends PlatformPage {
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
+        responsiveTableStyles,
         css`
             :host { display: block; }
 
             .filters {
                 display: grid;
-                grid-template-columns: repeat(3, 1fr);
+                grid-template-columns: repeat(3, minmax(0, 1fr));
                 gap: var(--space-3);
                 margin-bottom: var(--space-3);
                 background: var(--glass-solid-subtle);
@@ -128,16 +129,9 @@ export class FrontendTracingPage extends PlatformPage {
                 margin-bottom: var(--space-2);
             }
 
-            table { width: 100%; border-collapse: collapse; }
-            th, td {
-                padding: var(--space-2) var(--space-3);
-                border-bottom: 1px solid var(--glass-border-subtle);
-                text-align: left;
-                vertical-align: top;
-            }
-            th {
-                color: var(--text-tertiary); font-size: var(--text-xs);
-                text-transform: uppercase; letter-spacing: var(--tracking-wide);
+            @media (max-width: 600px) {
+                .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+                .drawer-detail dd { margin: 0; overflow-wrap: anywhere; }
             }
             td { color: var(--text-primary); font-size: var(--text-xs); }
             tr.row { cursor: pointer; }
@@ -201,7 +195,7 @@ export class FrontendTracingPage extends PlatformPage {
             }
             .drawer-detail dl {
                 display: grid;
-                grid-template-columns: max-content 1fr;
+                grid-template-columns: fit-content(40%) minmax(0, 1fr);
                 gap: var(--space-1) var(--space-3);
                 font-size: var(--text-xs);
                 color: var(--text-secondary);
@@ -218,7 +212,6 @@ export class FrontendTracingPage extends PlatformPage {
                 max-height: 36vh;
             }
         `,
-        frontendIslandPageBodyStyles,
     ];
 
     constructor() {
@@ -402,7 +395,7 @@ export class FrontendTracingPage extends PlatformPage {
 
     _renderTable(records: readonly unknown[]) {
         return html`
-            <table>
+            <table class="records-table">
                 <thead><tr>
                     <th>${this.t('tracing_page.col_time')}</th>
                     <th>${this.t('tracing_page.col_service')}</th>
@@ -422,13 +415,13 @@ export class FrontendTracingPage extends PlatformPage {
                         const traceId = typeof row.trace_id === 'string' ? row.trace_id : '';
                         return html`
                         <tr class="row" @click=${() => this._open(traceId)}>
-                            <td>${when}</td>
-                            <td>${displayText(row.service_name)}</td>
-                            <td>${displayText(row.operation_name)}</td>
-                            <td>${displayText(row.event_type)}</td>
-                            <td>${firstText([row.company_name, row.company_id])}</td>
-                            <td>${this._spanUserColumn(row)}</td>
-                            <td class="mono">${traceId.length > 0 ? traceId.slice(0, 16) : ''}</td>
+                            <td data-label=${this.t('tracing_page.col_time')}>${when}</td>
+                            <td data-label=${this.t('tracing_page.col_service')}>${displayText(row.service_name)}</td>
+                            <td data-label=${this.t('tracing_page.col_operation')}>${displayText(row.operation_name)}</td>
+                            <td data-label=${this.t('tracing_page.col_event')}>${displayText(row.event_type)}</td>
+                            <td data-label=${this.t('tracing_page.col_company')}>${firstText([row.company_name, row.company_id])}</td>
+                            <td data-label=${this.t('tracing_page.col_user')}>${this._spanUserColumn(row)}</td>
+                            <td data-label=${this.t('tracing_page.col_trace')} class="mono">${traceId.length > 0 ? traceId.slice(0, 16) : ''}</td>
                         </tr>
                     `;
                     })}
@@ -560,11 +553,9 @@ export class FrontendTracingPage extends PlatformPage {
                 title=${this.t('tracing_page.title')}
                 subtitle=${this.t('tracing_page.subtitle')}
             ></page-header>
-            <div class="page-body">
             ${this._renderFilters()}
             ${body}
             ${this._renderTraceDrawer()}
-            </div>
         `;
     }
 }

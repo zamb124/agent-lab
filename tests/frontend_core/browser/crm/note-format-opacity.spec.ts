@@ -227,6 +227,25 @@ describe('note markdown format opacity', function () {
         expect(empty.textContent.trim()).to.equal('Заметка пуста.');
     });
 
+    it('показывает одну метку области видимости и убирает её на обычной заметке', async () => {
+        await fixture(html`<crm-note-card-view .note=${NOTE}></crm-note-card-view>`);
+        const card = noteCard();
+        seedCrm();
+        for (const [scope, label] of Object.entries({ agent: 'Общая', user: 'Собеседник', session: 'Сессия' })) {
+            card.note = { ...NOTE, attributes: { scope } };
+            await card.updateComplete;
+            const badges = shadow(card).querySelectorAll('[data-scope-stamp]');
+            expect(badges.length).to.equal(1);
+            const badge = badges.item(0);
+            expect(badge.getAttribute('data-scope-stamp')).to.equal(scope);
+            expect(badge.textContent?.trim()).to.equal(label);
+            expect(badge.getBoundingClientRect().width).to.be.greaterThan(0);
+        }
+        card.note = NOTE;
+        await card.updateComplete;
+        expect(shadow(card).querySelector('[data-scope-stamp]')).to.equal(null);
+    });
+
     it('без заметки открывается форма создания', async () => {
         const card = document.createElement('crm-note-card-view');
         if (!isNoteCard(card)) throw new Error('note card required');

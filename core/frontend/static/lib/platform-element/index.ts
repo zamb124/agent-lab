@@ -49,6 +49,7 @@ import { SelectController } from '../events/select-controller.js';
 // Не использовать ../events/index.js: barrel подтягивает модули с bare import `lit` (ложится на автономный embed).
 import { CoreEvents, assertEventType } from '../events/contract.js';
 import { CoreAuthEvents } from '../events/effects/auth.effect.js';
+import { requestDocumentPanel } from '../utils/open-platform-file.js';
 import { FILES_EVENTS } from '../events/reducers/files.js';
 import { translate } from '../events/effects/i18n.effect.js';
 import { mergePlatformI18nVars } from '../utils/platform-i18n-vars.js';
@@ -351,6 +352,8 @@ export class PlatformElement extends LitElement {
             throw new Error('PlatformElement.openFile: file object or file id required');
         }
         const opts = options && typeof options === 'object' ? options : {};
+        const name = 'original_name' in file ? file.original_name : undefined;
+        if (requestDocumentPanel(this, file.file_id, name)) return;
         this.dispatch(FILES_EVENTS.OPEN_REQUESTED, {
             file,
             source: typeof opts.source === 'string' && opts.source.length > 0 ? opts.source : null,

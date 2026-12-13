@@ -13,9 +13,8 @@ import { agentSkillImportOp, agentSkillsResource } from '../../../../apps/flows/
 import flowsEn from '../../../../core/i18n/translations/en/flows.json' with { type: 'json' };
 import '@platform/lib/components/platform-modal-stack.js';
 import '../../../../apps/flows/ui/modals/flows-agent-skill-import-modal.js';
-import { qs, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT_PENDING = '/tmp/flows-skill-import-pending.png';
 const SHOT_FAILED = '/tmp/flows-skill-import-failed.png';
 const FAILURE = 'skill markdown rejected';
@@ -28,22 +27,6 @@ const MARKDOWN = [
 ].join('\n');
 
 const realRequest = platformWs.request;
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedFlowsTranslations() {
     const bus = getPlatformBus();
@@ -107,7 +90,7 @@ describe('flows agent skill import failure', () => {
         };
         bootstrapTestBus({ factories: [agentSkillImportOp, agentSkillsResource] });
         seedFlowsTranslations();
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 980, height: 820 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

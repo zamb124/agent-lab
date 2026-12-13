@@ -799,6 +799,11 @@ export const marketingContentStyles = css`
         text-decoration: underline;
     }
 
+    .marketing-prose {
+        overflow-wrap: anywhere;
+        --text-secondary: color-mix(in srgb, var(--text-primary) 65%, var(--marketing-cosmic-muted));
+    }
+
     .marketing-prose h2 {
         font-size: var(--text-xl);
         font-weight: var(--font-semibold);

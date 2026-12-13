@@ -230,16 +230,22 @@ class FlowAccessService:
         config: FlowConfig,
         *,
         company_id: str,
-        owner_user_id: str,
+        owner_user_id: str | None,
     ) -> None:
         flow_id = config.flow_id
         existing = await self._authz.list_tuples(
             AuthzObject.flow(flow_id, company_id=company_id)
         )
+        if owner_user_id is None:
+            owners = [item for item in existing if item.relation == AuthzRelation.OWNER]
+            if not owners:
+                raise ValueError(f"Cannot reload flow {flow_id!r} without a registered owner")
+        else:
+            owners = [flow_owner_tuple(flow_id, owner_user_id, company_id=company_id)]
         writes: list[AuthzTuple] = [
             flow_company_link(flow_id, company_id),
             flow_platform_link(flow_id, company_id=company_id),
-            flow_owner_tuple(flow_id, owner_user_id, company_id=company_id),
+            *owners,
             *self._permission_viewer_writes(
                 flow_id=flow_id,
                 company_id=company_id,

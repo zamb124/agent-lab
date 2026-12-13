@@ -1,11 +1,33 @@
 # Geo: route lab
 
-Two map clicks build an A→B route with the real engine: distance, duration and recalculation on mode switch.
+**Purpose:** build a route between two points and compare travel modes.
 
-## Step 1. Route A→B built: distance and duration on the map
+**Problems solved:** the map calculates distance and duration without manual measurements and recalculates for driving or walking.
 
-![Route A→B built: distance and duration on the map](route-lab--01-route-ab-built-distance-and-duration-on-the-map.png)
+**Result:** the A→B route is built and walking mode shows updated metrics.
 
-## Step 2. Foot mode recalculated the route
+## Step 1. Open the route lab
 
-![Foot mode recalculated the route](route-lab--02-foot-mode-recalculated-the-route.png)
+Open «Routes». Travel modes are available above the map, and the hint asks you to place the start and destination.
+
+![Open the route lab](route-lab--01-route-lab-ready.png)
+
+## Step 2. Place start point A
+
+Click a road on the map. Point A appears and the hint asks you to choose the destination.
+
+![Place start point A](route-lab--02-route-start-point.png)
+
+## Step 3. Route A→B built: distance and duration on the map
+
+Place point B with the second click. The map connects the points and the metrics panel shows distance and estimated duration.
+
+![Route A→B built: distance and duration on the map](route-lab--03-route-built.png)
+
+## Step 4. Foot mode recalculated the route
+
+**Result demonstration.** Click «Walking». The active chip changes and the route and metrics remain visible with a new calculation.
+
+**Summary.** You can now build a two-point route and compare travel times for different modes.
+
+![Foot mode recalculated the route](route-lab--04-walking-route.png)

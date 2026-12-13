@@ -184,8 +184,8 @@ describe('related neighbor remove opacity', function () {
         if (!(island instanceof HTMLElement) || island.shadowRoot === null) throw new Error('neighbor island required');
         const content = island.shadowRoot.querySelector('.island-content');
         if (!(content instanceof HTMLElement)) throw new Error('island content required');
-        expect(getComputedStyle(content).paddingTop).to.equal('24px');
-        expect(getComputedStyle(content).paddingLeft).to.equal('24px');
+        expect(getComputedStyle(content).paddingTop).to.equal('22.5px');
+        expect(getComputedStyle(content).paddingLeft).to.equal('22.5px');
         const box = island.getBoundingClientRect();
         if (box.width < 280 || box.height < 120 || box.top < 0 || box.bottom > window.innerHeight) {
             throw new Error(`neighbor clip ${box.x},${box.y} ${box.width}x${box.height}`);

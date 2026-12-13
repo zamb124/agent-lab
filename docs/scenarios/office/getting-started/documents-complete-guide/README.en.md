@@ -44,6 +44,8 @@ The document is open in the editor — you can type, format and insert tables an
 
 ## Step 7. Editor and OnlyOffice integration ready
 
-The editor is ready, the integration configured. Documents open with a double click and save automatically — you can work.
+**Result demonstration.** The editor is ready, the integration configured. Documents open with a double click and save automatically — you can work.
+
+**Summary.** You can now open a file in OnlyOffice from its folder.
 
 ![Editor and OnlyOffice integration ready](documents-complete-guide--07-editor-and-onlyoffice-integration-ready.png)

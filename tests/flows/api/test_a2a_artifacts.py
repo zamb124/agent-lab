@@ -84,7 +84,7 @@ class TestA2AArtifacts:
         data = response.json()
 
         assert "result" in data
-        result = data["result"]
+        result = data["result"]["task"]
 
         # Снимок state всегда присутствует; поток LLM — `response`; извлечённый JSON — `artifact`.
         assert "artifacts" in result
@@ -134,7 +134,7 @@ class TestA2AArtifacts:
         data = response.json()
 
         assert "result" in data
-        result = data["result"]
+        result = data["result"]["task"]
 
         artifacts = result.get("artifacts") or []
         artifact_by_name = {

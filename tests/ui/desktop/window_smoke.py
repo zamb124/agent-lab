@@ -1,0 +1,81 @@
+"""Настоящее окно после чистой установки. Запускается в CI без авторизации."""
+
+from __future__ import annotations
+
+import asyncio
+import sys
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from PIL import Image
+
+from tests.ui.desktop.native import NativeApp, native_window_lock, start_native_app
+
+_THEME = """
+    const shell = document.querySelector('companion-shell')?.shadowRoot;
+    const theme = shell?.querySelector('.themecorner button.theme');
+    if (!theme || !shell.querySelector('.center button.cta:enabled') ||
+        !shell.querySelector('.center img')?.naturalWidth || document.fonts.status !== 'loaded') return null;
+    const box = theme.getBoundingClientRect();
+    if (!box.width || !box.height) return null;
+    return [theme.title, box.x + box.width / 2, box.y + box.height / 2];
+"""
+
+
+async def _theme(app: NativeApp, previous: str | None = None) -> tuple[str, float, float]:
+    async with asyncio.timeout(30):
+        while True:
+            result = await app.driver.execute(_THEME)
+            if isinstance(result, list) and len(result) == 3:
+                title, x, y = result
+                assert isinstance(title, str) and title
+                assert isinstance(x, (int, float)) and isinstance(y, (int, float))
+                if title != previous:
+                    return title, x, y
+            await asyncio.sleep(0.2)
+
+
+async def check_window(folder: Path, output: Path) -> None:
+    async with native_window_lock():
+        await _check_window(folder, output)
+
+
+async def _check_window(folder: Path, output: Path) -> None:
+    # Локальный экран до входа. Серверная часть здесь не требуется.
+    app = await start_native_app("http://127.0.0.1:9004", folder)
+    try:
+        shell = await app.driver.find("companion-shell")
+        assert await shell.visible()
+        await app.focus_window()
+        initial, x, y = await _theme(app)
+        app.click_content(x, y)
+        clicked, _, _ = await _theme(app, initial)
+        # Safari не фокусирует кнопку при клике. Отдельно проверяем работу с клавиатуры.
+        _ = await app.driver.execute("""
+            document.querySelector('companion-shell').shadowRoot
+                .querySelector('.themecorner button.theme').focus();
+        """)
+        app.press_key(" ")
+        pressed, _, _ = await _theme(app, clicked)
+        assert len({initial, clicked, pressed}) == 3
+        # Enter завершает ввод в ячейке. На кнопке тот же ввод замыкает цикл тем.
+        app.press_key("\r")
+        restored, _, _ = await _theme(app, pressed)
+        assert restored == initial
+        async with asyncio.timeout(20):
+            while True:
+                shot = await app.driver.screenshot()
+                with Image.open(BytesIO(shot)) as frame:
+                    if frame.convert("RGB").getcolors(maxcolors=1) is None:
+                        output.parent.mkdir(parents=True, exist_ok=True)
+                        _ = output.write_bytes(shot)
+                        break
+                await asyncio.sleep(0.25)
+    finally:
+        await app.close()
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory(prefix="linnex-window-") as directory:
+        asyncio.run(check_window(Path(directory), Path(sys.argv[1])))

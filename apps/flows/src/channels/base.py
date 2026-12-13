@@ -171,15 +171,16 @@ def effective_stream_task_id_for_session(
     return params_task_id
 
 
-def _requested_branch_id(metadata: JsonObject | None) -> str | None:
+def requested_branch_id(metadata: JsonObject | None) -> str | None:
     """Graph branch the caller asked for, or None when it did not name one."""
     if not metadata:
         return None
     raw = metadata.get("branch")
     if raw is None:
         return None
-    branch_id = str(raw).strip()
-    return branch_id or None
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError("metadata.branch must be a non-empty string")
+    return raw.strip()
 
 
 def _requested_llm_selection(metadata: JsonObject | None) -> LLMSelection | None:
@@ -202,6 +203,26 @@ def _requested_device_name(metadata: JsonObject | None) -> str | None:
     if not isinstance(raw, str) or not raw.strip():
         raise ValueError("metadata.device_name must be a non-empty string")
     return raw.strip()
+
+
+def _requested_workspace_revision(metadata: JsonObject | None) -> str | None:
+    raw = metadata.get("workspace_revision") if metadata else None
+    if raw is None:
+        return None
+    if not _requested_device_name(metadata):
+        raise ValueError("metadata.workspace_revision requires device_name")
+    if raw == "unbound":
+        return "unbound"
+    message = "metadata.workspace_revision must be a UUID or unbound"
+    if not isinstance(raw, str) or len(raw) != 36:
+        raise ValueError(message)
+    try:
+        revision = uuid.UUID(raw)
+    except ValueError as exc:
+        raise ValueError(message) from exc
+    if str(revision) != raw:
+        raise ValueError(message)
+    return raw
 
 
 def _requested_client_tool_names(metadata: JsonObject | None) -> list[str]:
@@ -340,12 +361,8 @@ class BaseChannel(ABC):
         - резолвим только верхнеуровневые строковые ссылки "@var:*";
         - вложенные структуры считаем данными UI-контекста и не интерпретируем как переменные.
         """
-        normalized: JsonObject = dict(request_variables)
-        if "target_branch_id" not in normalized and "branch_id" in normalized:
-            normalized["target_branch_id"] = normalized["branch_id"]
-
         resolved: JsonObject = {}
-        for key, value in normalized.items():
+        for key, value in request_variables.items():
             raw_value = value["value"] if isinstance(value, dict) and "value" in value else value
             if isinstance(raw_value, str) and raw_value.startswith("@var:"):
                 resolved[key] = await self._variables_service.resolve(raw_value)
@@ -379,11 +396,7 @@ class BaseChannel(ABC):
                 user_id=user_id,
             )
             flow_config = await FlowConfig.current_for_flow(self.flow_id)
-            if (
-                flow_config is not None
-                and flow_config.branches
-                and branch_id in flow_config.branches
-            ):
+            if flow_config is not None and flow_config.execution_branch(branch_id) is not None:
                 await authz.require_can_view(
                     AuthzObject.flow_branch(
                         self.flow_id, branch_id, company_id=company_id
@@ -501,13 +514,14 @@ class BaseChannel(ABC):
         handoff_child_flow_id: str | None = None
         handoff_child_branch_id: str | None = None
 
-        requested_branch_id = _requested_branch_id(metadata)
+        requested_branch = requested_branch_id(metadata)
         # Невалидный выбор модели или устройства отклоняется ответом на запрос
         # (invalid params), а не падением Task в worker.
         _ = _requested_llm_selection(metadata)
         _ = _requested_device_name(metadata)
+        _ = _requested_workspace_revision(metadata)
         if state is None:
-            branch_id = requested_branch_id or "default"
+            branch_id = requested_branch or "default"
             is_resume = False
         else:
             # A session owns the branch it was created with: the branch selects the
@@ -516,13 +530,13 @@ class BaseChannel(ABC):
             # (session deep links), and it must not override the session.
             branch_id = state.branch_id
             if (
-                requested_branch_id is not None
-                and requested_branch_id != "default"
-                and requested_branch_id != branch_id
+                requested_branch is not None
+                and requested_branch != "default"
+                and requested_branch != branch_id
             ):
                 branch_conflict = (
                     f"Session {session_id} runs branch {branch_id!r}."
-                    f" Branch {requested_branch_id!r} requires a new context."
+                    f" Branch {requested_branch!r} requires a new context."
                 )
                 raise ValueError(branch_conflict)
             # Resume, если есть interrupt ИЛИ breakpoint_hit
@@ -937,7 +951,10 @@ class BaseChannel(ABC):
         # Выбор модели, клиент-исполнитель и заявленные client tools относятся
         # к ходу, а не к сессии: ход без ключа не наследует значение прошлого хода.
         state.llm_selection = llm_selection
-        state.device_name = device_name
+        # A continuation must not move a parked local action to a different folder.
+        if not params.is_resume or state.workspace_revision is None:
+            state.device_name = device_name
+            state.workspace_revision = _requested_workspace_revision(params.metadata)
         state.client_tool_names = client_tool_names
 
         pinned_version = saved_state.flow_config_version if saved_state else None

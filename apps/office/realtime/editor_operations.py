@@ -25,12 +25,10 @@ from apps.office.realtime.operations import (
     ONLYOFFICE_COMMAND_ERROR_DETAILS,
     OfficeFileIdPayload,
     document_mutation_lock,
-    drop_open_editor_sessions,
     editor_embed_url,
     force_save_open_editor_if_needed,
     load_binding,
     namespace_scope,
-    onlyoffice_document_key,
     require_binding_catalog_access,
     wait_for_file_change_after_forcesave,
 )
@@ -91,8 +89,8 @@ async def _sync_open_editor(
     file_size: int,
     sync_options: OfficeDocumentSyncRequest,
 ) -> None:
-    """Forcesave открытого редактора и (при close) сброс сессий Document Server."""
-    document_key = onlyoffice_document_key(file_id, checksum)
+    """Сохраняет общий снимок. Клиент закрывает только собственный редактор."""
+    document_key = await di.onlyoffice_sessions.join(file_id, checksum)
     if sync_options.settle_ms > 0:
         await asyncio.sleep(sync_options.settle_ms / 1000)
     force_code = await force_save_open_editor_if_needed(file_id=file_id, document_key=document_key)
@@ -122,8 +120,6 @@ async def _sync_open_editor(
             previous_checksum=checksum,
             previous_file_size=file_size,
         )
-    if sync_options.close and force_code in (0, 4):
-        await drop_open_editor_sessions(file_id=file_id, document_key=document_key)
 
 
 async def op_editor_file_config(

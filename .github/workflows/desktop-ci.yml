@@ -8,14 +8,33 @@ on:
     branches: [main]
     paths:
       - 'desktop/**'
+      - 'Makefile'
+      - 'mk/test.mk'
       - 'conf.json'
       - 'package.json'
       - 'package-lock.json'
       - 'core/a2a/client_tools.py'
       - 'core/ai/requirements.py'
       - 'core/files/types.py'
-      - 'apps/flows/tools/workspace/**'
-      - 'apps/flows/src/models/client_tool_dispatch.py'
+      - 'apps/flows/tools/**'
+      - 'apps/flows/bundles/**'
+      - 'apps/flows/src/**'
+      - 'apps/flows/realtime/**'
+      - 'migrations/flows/**'
+      - 'core/frontend/static/lib/flow-ui/**'
+      - 'core/frontend/static/lib/components/**'
+      - 'core/i18n/translations/**'
+      - 'tests/frontend_core/browser/flow-ui/**'
+      - 'tests/frontend_core/browser/companion/**'
+      - 'tests/frontend_core/unit/flow-ui/**'
+      - 'tests/ui/desktop/**'
+      - 'tests/flows/integration/test_chat_workspace.py'
+      - 'tests/flows/integration/test_client_tool_dispatch.py'
+      - 'tests/flows/integration/test_client_tools_mixed_wave.py'
+      - 'tests/scripts/test_desktop_coverage.py'
+      - 'tests/frontend_core/browser/flows/**'
+      - 'tests/frontend_core/unit/flows/editor-client-tools.spec.ts'
+      - '.github/workflows/desktop-e2e.yml'
       - 'apps/frontend/ui/companion/**'
       - 'apps/frontend/ui/companion.*'
       - 'core/frontend/static/lib/a2a/contract.gen.ts'
@@ -27,17 +46,49 @@ on:
       - 'scripts/gates/desktop/**'
       - '.github/workflows/desktop-ci.yml'
       - '.github/actions/desktop-toolchain/**'
+      - '.github/actions/desktop-window/**'
+      - '.github/workflows/desktop-release.yml'
+      - 'tests/ui/e2e/test_flows_director_workspace.py'
+      - 'tests/ui/e2e/test_flows_invoice_reconciliation.py'
+      - 'tests/flows/core/state/test_file_replay.py'
+      - 'tests/files/test_concurrent_replace.py'
+      - 'tests/office/test_onlyoffice_sessions.py'
+      - 'core/files/**'
+      - 'core/middleware/dev_inter_service_proxy.py'
+      - 'tests/ui/e2e/director_automation.py'
+      - 'apps/office/**'
+      - 'apps/scheduler/**'
+      - 'core/scheduler/**'
   pull_request:
     paths:
       - 'desktop/**'
+      - 'Makefile'
+      - 'mk/test.mk'
       - 'conf.json'
       - 'package.json'
       - 'package-lock.json'
       - 'core/a2a/client_tools.py'
       - 'core/ai/requirements.py'
       - 'core/files/types.py'
-      - 'apps/flows/tools/workspace/**'
-      - 'apps/flows/src/models/client_tool_dispatch.py'
+      - 'apps/flows/tools/**'
+      - 'apps/flows/bundles/**'
+      - 'apps/flows/src/**'
+      - 'apps/flows/realtime/**'
+      - 'migrations/flows/**'
+      - 'core/frontend/static/lib/flow-ui/**'
+      - 'core/frontend/static/lib/components/**'
+      - 'core/i18n/translations/**'
+      - 'tests/frontend_core/browser/flow-ui/**'
+      - 'tests/frontend_core/browser/companion/**'
+      - 'tests/frontend_core/unit/flow-ui/**'
+      - 'tests/ui/desktop/**'
+      - 'tests/flows/integration/test_chat_workspace.py'
+      - 'tests/flows/integration/test_client_tool_dispatch.py'
+      - 'tests/flows/integration/test_client_tools_mixed_wave.py'
+      - 'tests/scripts/test_desktop_coverage.py'
+      - 'tests/frontend_core/browser/flows/**'
+      - 'tests/frontend_core/unit/flows/editor-client-tools.spec.ts'
+      - '.github/workflows/desktop-e2e.yml'
       - 'apps/frontend/ui/companion/**'
       - 'apps/frontend/ui/companion.*'
       - 'core/frontend/static/lib/a2a/contract.gen.ts'
@@ -49,6 +100,19 @@ on:
       - 'scripts/gates/desktop/**'
       - '.github/workflows/desktop-ci.yml'
       - '.github/actions/desktop-toolchain/**'
+      - '.github/actions/desktop-window/**'
+      - '.github/workflows/desktop-release.yml'
+      - 'tests/ui/e2e/test_flows_director_workspace.py'
+      - 'tests/ui/e2e/test_flows_invoice_reconciliation.py'
+      - 'tests/flows/core/state/test_file_replay.py'
+      - 'tests/files/test_concurrent_replace.py'
+      - 'tests/office/test_onlyoffice_sessions.py'
+      - 'core/files/**'
+      - 'core/middleware/dev_inter_service_proxy.py'
+      - 'tests/ui/e2e/director_automation.py'
+      - 'apps/office/**'
+      - 'apps/scheduler/**'
+      - 'core/scheduler/**'
   workflow_dispatch:
 
 concurrency:
@@ -63,6 +127,9 @@ jobs:
     name: rust (${{ matrix.os }})
     if: ${{ github.server_url == 'https://github.com' }}
     runs-on: ${{ matrix.os }}
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
     strategy:
       fail-fast: false
       matrix:
@@ -92,6 +159,12 @@ jobs:
           uv run --no-project python -m scripts.build.desktop_sidecar
           npm run build:desktop-ui
 
+      - name: Общий чат Web, Desktop и Embed
+        if: runner.os == 'Linux'
+        run: |
+          npx playwright install --with-deps chromium
+          make desktop-ui-verify
+
       - name: cargo fmt
         working-directory: desktop
         run: cargo fmt --all --check
@@ -102,7 +175,11 @@ jobs:
 
       - name: cargo test
         working-directory: desktop
-        run: cargo test --workspace --locked
+        run: |
+          cargo test --workspace --locked --all-targets
+          git diff --exit-code -- ../core/frontend/static/lib/utils/desktop-ipc/
+
+      - uses: ./.github/actions/desktop-window
 
       - name: Установка cargo-machete
         if: runner.os == 'Linux'
@@ -150,6 +227,7 @@ jobs:
           uv run python -m scripts.gates.desktop.manifests
           uv run python -m scripts.gates.desktop.ipc_contract
           uv run python -m scripts.gates.desktop.server_local_tools
+          uv run python -m scripts.gates.desktop.coverage_matrix
           uv run python -m scripts.gates.desktop.ci_workflow
           uv run python -m scripts.gates.desktop.webdriver_isolation
           uv run python -m scripts.gates.frontend.prod_host_canon

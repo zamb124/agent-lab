@@ -6,6 +6,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import execute_raw
 from oxyde.exceptions import IntegrityError
+from pydantic import field_validator
 
 from core.models.platform_model import PlatformModel
 from core.short_links.kinds import SHORT_LINK_KIND_SYNC_CALL_JOIN
@@ -29,6 +30,11 @@ class PlatformShortLink(PlatformModel):
     payload: JsonObject = DbField(db_type="JSONB")
     expires_at: datetime = DbField(db_index=True)
     created_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
+
+    @field_validator("expires_at", "created_at")
+    @classmethod
+    def as_utc(cls, value: datetime) -> datetime:
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
     @classmethod
     async def insert_try(
@@ -82,13 +88,18 @@ class PlatformShortLink(PlatformModel):
         code: str,
         kind: str,
     ) -> Self | None:
-        row = await cls.objects.filter(code=code, kind=kind).get_or_none()
-        if row is None:
+        rows = await execute_raw(
+            """
+            DELETE FROM platform_short_links
+            WHERE code = $1 AND kind = $2
+            RETURNING code, kind, payload, expires_at, created_at
+            """,
+            [code, kind],
+            using="shared",
+        )
+        if not rows:
             return None
-        deleted = await cls.objects.filter(code=code, kind=kind).delete()
-        if deleted == 0:
-            return None
-        return row
+        return cls.model_validate(require_json_object(rows[0], "platform_short_links"))
 
     @classmethod
     async def delete_sync_by_link_token(cls, link_token: str) -> int:

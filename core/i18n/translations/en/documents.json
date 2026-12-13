@@ -12,6 +12,8 @@
         "profile": "Profile"
     },
     "workspace_picker": {
+        "load_error": "Could not load workspaces",
+        "retry": "Retry",
         "title": "Workspace"
     },
     "sidebar": {
@@ -98,7 +100,7 @@
         "manageCatalogs": "Manage catalogs",
         "noCatalogsInline": "No catalogs yet",
         "dropOverlay": "Drop file to upload",
-        "emptyDropHint": "Drag a file here or use Upload in the toolbar.",
+        "emptyDropHint": "Choose Upload or drag a file here.",
         "catalogPickerTitle": "Select catalog",
         "rootAria": "Documents namespace root",
         "rootEmptyTitle": "Open a catalog",
@@ -348,8 +350,8 @@
     },
     "document_upload_modal": {
         "header": "Upload documents",
-        "drop_here": "Drop files here",
-        "drop_or_choose": "or click to choose files",
+        "drop_here": "Choose files",
+        "drop_or_choose": "or drag them here",
         "files_count": "Selected files: {{count}}",
         "remove_file": "Remove from list",
         "status_uploading": "Uploading…",

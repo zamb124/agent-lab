@@ -4,6 +4,7 @@
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
+import { documentLabel } from './document-viewer-labels.js';
 
 export class PlatformDocumentMediaViewer extends PlatformElement {
     static i18nNamespace = 'platform';
@@ -55,7 +56,7 @@ export class PlatformDocumentMediaViewer extends PlatformElement {
     override render(): TemplateResult {
         const streamUrl = this.streamUrl;
         if (typeof streamUrl !== 'string' || streamUrl.length === 0) {
-            return html`<div class="state">${this.t('document_viewer.missing_stream_url')}</div>`;
+            return html`<div class="state">${documentLabel(this, 'missing_stream_url')}</div>`;
         }
         if (this.kind === 'video') {
             return html`<video controls src=${streamUrl}></video>`;

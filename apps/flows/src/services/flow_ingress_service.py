@@ -22,6 +22,7 @@ from apps.flows.src.services.hitl_conversation_service import HitlConversationSe
 from apps.flows.src.tools.registry import ToolRegistry
 from core.a2a import struct_from_mapping
 from core.authz.service import AuthzService
+from core.clients.a2a_client import A2AClient
 from core.clients.redis_client import RedisClient
 from core.context import reset_context, set_context
 from core.files.file_ref import FileRef
@@ -39,6 +40,7 @@ class FlowIngressService:
     def __init__(
         self,
         *,
+        a2a_client: A2AClient,
         variables_service: VariablesService,
         authz_service: AuthzService,
         workflow_runtime: DurableWorkflowRuntime,
@@ -53,6 +55,7 @@ class FlowIngressService:
         hitl_conversation_service: HitlConversationService,
         files_service: FilesService,
     ) -> None:
+        self._a2a_client = a2a_client
         self._variables_service = variables_service
         self._authz_service = authz_service
         self._workflow_runtime = workflow_runtime
@@ -85,6 +88,7 @@ class FlowIngressService:
             flow_id,
             context=context,
             flow_config=flow_config,
+            a2a_client=self._a2a_client,
             variables_service=self._variables_service,
             authz_service=self._authz_service,
             workflow_runtime=self._workflow_runtime,
@@ -113,6 +117,7 @@ class FlowIngressService:
         files_data: list[FileRef] | None = None,
         channel_name: str = "a2a",
         schedule_task_id: str | None = None,
+        scheduled_title: str | None = None,
     ) -> Task:
         """У триггера и входящих сотрудника есть собственный источник полномочий."""
         request_metadata = dict(metadata) if metadata is not None else {}
@@ -125,6 +130,8 @@ class FlowIngressService:
             context_id=context_id if context_id is not None else str(uuid.uuid4()),
             parts=[Part(text=content)],
         )
+        if scheduled_title is not None:
+            message.metadata.CopyFrom(struct_from_mapping({"scheduled_title": scheduled_title}))
         params = SendMessageRequest(
             message=message,
             metadata=struct_from_mapping(request_metadata),

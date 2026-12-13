@@ -57,10 +57,10 @@ export class CookieConsentBanner extends PlatformElement {
                 width: min(620px, calc(100% - 32px));
                 margin-left: max(96px, calc(50% - 310px));
                 padding: var(--space-5) var(--space-6);
-                background: var(--marketing-cosmic-panel-bg);
+                background: linear-gradient(135deg, var(--marketing-cosmic-nebula-a), var(--marketing-cosmic-nebula-b))
+                    var(--marketing-cosmic-bg);
                 border: 1px solid var(--marketing-cosmic-panel-border);
                 clip-path: var(--marketing-cosmic-btn-clip);
-                backdrop-filter: blur(18px);
                 color: var(--marketing-cosmic-text);
                 box-shadow: var(--marketing-cosmic-panel-shadow);
             }
@@ -124,21 +124,37 @@ export class CookieConsentBanner extends PlatformElement {
                     margin-left: auto;
                 }
             }
-            @media (max-width: 480px) {
+            @media (max-width: 767px) {
                 .panel {
-                    width: calc(100% - 16px);
-                    margin-bottom: 8px;
+                    box-sizing: border-box;
+                    background: var(--marketing-cosmic-bg);
+                    border-color: var(--marketing-cosmic-line-strong);
+                    width: calc(100% - 2 * var(--space-2));
+                    margin-bottom: max(var(--space-2), var(--platform-safe-bottom));
                     padding: var(--space-3);
-                    max-height: min(46vh, 390px);
+                    max-height: min(46dvh, 390px);
                     overflow-y: auto;
+                    overscroll-behavior: contain;
                 }
                 .body {
+                    margin-bottom: 0;
+                    color: var(--marketing-cosmic-text);
                     font-size: var(--text-xs);
                     line-height: 1.4;
                 }
                 .links {
-                    gap: var(--space-3);
-                    margin-bottom: var(--space-3);
+                    column-gap: var(--space-3);
+                    row-gap: 0;
+                    margin-bottom: 0;
+                }
+                .links a {
+                    display: inline-flex;
+                    align-items: center;
+                    min-height: 44px;
+                    padding: 0;
+                    border: 0;
+                    text-decoration: underline;
+                    text-underline-offset: var(--space-1);
                 }
                 .actions {
                     display: grid;
@@ -164,6 +180,7 @@ export class CookieConsentBanner extends PlatformElement {
         this._siteBundle = this.useOp('frontend/public_site_bundle');
         this._localeSel = this.select((s) => s.i18n.locale);
         this._routeSel = this.select((s) => s.router.routeKey);
+        this._modalOpen = this.select((s) => s.modals.stack.length > 0);
         this._consentSel = this.select((s) => s.frontendCookieConsent);
         this.useEvent(CoreEvents.STORAGE_LOADED, (event) => this._onStorageLoaded(event));
     }
@@ -172,6 +189,7 @@ export class CookieConsentBanner extends PlatformElement {
     private _siteBundle: OpController;
     private _localeSel: SelectController<any>;
     private _routeSel: SelectController<any>;
+    private _modalOpen: SelectController<boolean>;
     private _consentSel: SelectController<any>;
 
 
@@ -185,7 +203,7 @@ export class CookieConsentBanner extends PlatformElement {
 
     override updated(changed: PropertyValues<this>): void {
         super.updated && super.updated(changed);
-        this.toggleAttribute('visible', this._shouldShow());
+        this.toggleAttribute('visible', !this._modalOpen.value && this._shouldShow());
     }
 
     _onStorageLoaded(event: PlatformEvent) {

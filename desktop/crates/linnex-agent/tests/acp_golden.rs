@@ -210,6 +210,13 @@ fn golden_malformed_method_returns_error_not_crash() {
 }
 // ---------- Capstone: живая цепочка prompt → платформа → стрим ----------
 
+fn lara_flow_page() -> String {
+    serde_json::json!({
+        "items": [{"flow_id": "lara-flow", "name": "Lara", "description": null, "hidden": false, "store_card_image_url": null}],
+        "offset": 0, "limit": 200, "total": 1
+    }).to_string()
+}
+
 /// Mock-платформа на tokio: discovery flows + A2A SSE стриминг.
 /// Принимает несколько соединений (discovery, затем prompt).
 fn spawn_full_mock_platform() -> (u16, std::sync::mpsc::Receiver<String>) {
@@ -236,7 +243,7 @@ fn spawn_full_mock_platform() -> (u16, std::sync::mpsc::Receiver<String>) {
                     let _ = tx.send(head.clone());
                     let first_line = head.lines().next().unwrap_or("").to_string();
                     let (status, body) = if first_line.contains("/flows/api/v1/flows") {
-                        ("200 OK", serde_json::json!({"items":[{"flow_id":"lara-flow","name":"Lara","description":null}]}).to_string())
+                        ("200 OK", lara_flow_page())
                     } else if first_line.contains("/flows/api/v1/lara-flow") {
                         let frames = [
                             serde_json::json!({"jsonrpc":"2.0","id":"r","result":{"task":{"id":"task-1","contextId":"ctx-1","status":{"state":"working"}}}}),
@@ -392,9 +399,9 @@ fn spawn_wave_mock_with_calls(wave_path: &std::path::Path, calls: serde_json::Va
                         ("200 OK", pending_wave(calls.clone()).to_string())
                     } else if first_line.contains("/client-tools/claim") {
                         claimed.store(true, std::sync::atomic::Ordering::SeqCst);
-                        ("200 OK", serde_json::json!({"granted": true}).to_string())
+                        ("200 OK", serde_json::json!({"granted": true, "project_id": null}).to_string())
                     } else if first_line.contains("/flows/api/v1/flows") {
-                        ("200 OK", serde_json::json!({"items":[{"flow_id":"lara-flow","name":"Lara","description":null}]}).to_string())
+                        ("200 OK", lara_flow_page())
                     } else if first_line.contains("/flows/api/v1/lara-flow") {
                         let frames = if head.contains("client-tool-results") {
                             // Результаты прибыли — волна завершается.
@@ -1333,7 +1340,7 @@ fn spawn_session_catalog_mock() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<Str
                         ("200 OK", "application/json", body)
                     } else if first_line.contains("/flows/api/v1/flows") {
                         ("200 OK", "application/json",
-                         serde_json::json!({"items":[{"flow_id":"lara-flow","name":"Lara","description":null}]}).to_string())
+                         lara_flow_page())
                     } else if first_line.starts_with("POST") && first_line.contains("/worktracker/api/v1/work-items") {
                         // REST-mirror создания задачи: платформа отвечает объектом WorkItem.
                         let title = serde_json::from_str::<serde_json::Value>(&body_raw)
@@ -1641,9 +1648,9 @@ fn spawn_wave_mock_recording(
                         ("200 OK", pending_wave(calls.clone()).to_string())
                     } else if first_line.contains("/client-tools/claim") {
                         claimed.store(true, std::sync::atomic::Ordering::SeqCst);
-                        ("200 OK", serde_json::json!({"granted": true}).to_string())
+                        ("200 OK", serde_json::json!({"granted": true, "project_id": null}).to_string())
                     } else if first_line.contains("/flows/api/v1/flows") {
-                        ("200 OK", serde_json::json!({"items":[{"flow_id":"lara-flow","name":"Lara","description":null}]}).to_string())
+                        ("200 OK", lara_flow_page())
                     } else if first_line.contains("/flows/api/v1/lara-flow") {
                         if head.contains("\"method\":\"CancelTask\"") || head.contains("\"method\": \"CancelTask\"") {
                             // Единая серверная точка отмены — верифицируется end-to-end:
@@ -2172,7 +2179,7 @@ fn spawn_plan_stream_mock() -> u16 {
                     let head = String::from_utf8_lossy(&buf[..n]).to_string();
                     let first_line = head.lines().next().unwrap_or("").to_string();
                     let (status, body) = if first_line.contains("/flows/api/v1/flows") {
-                        ("200 OK", serde_json::json!({"items":[{"flow_id":"lara-flow","name":"Lara","description":null}]}).to_string())
+                        ("200 OK", lara_flow_page())
                     } else if first_line.contains("/flows/api/v1/lara-flow") {
                         // Честный канон сервера: emit_tool_call/emit_tool_result — артефакты
                         // tool_call:{id}/tool_result:{id} с data-part {tool, args|result, tool_call_id}.
@@ -2916,7 +2923,7 @@ fn spawn_hanging_stream_mock() -> u16 {
                         return;
                     }
                     if first_line.contains("/flows/api/v1/flows") {
-                        let body = serde_json::json!({"items":[{"flow_id":"lara-flow","name":"Lara","description":null}]}).to_string();
+                        let body = lara_flow_page();
                         let response = format!(
                             "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
                             body.len(), body

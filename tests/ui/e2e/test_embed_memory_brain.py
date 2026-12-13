@@ -8,27 +8,29 @@ from __future__ import annotations
 
 import re
 
+import httpx2
 import pytest
 from playwright.async_api import Page, expect
 
+from tests.ui.e2e.crm_activity_tasks_helpers import CRM_API_PREFIX, crm_api_origin
+from tests.ui.e2e.flows_e2e_helpers import (
+    flows_api_create_flow,
+    flows_doc_flow_id,
+    flows_llm_payload,
+)
 from tests.ui.e2e.test_embed_autoload_browser import (
+    _attach_embed_page_diagnostics,
     _build_embed_page_html,
     _create_embed_config,
     _delete_embed_config,
     _external_embed_origin,
-    _frontend_api_origin,
     _flows_api_origin,
+    _frontend_api_origin,
     _wait_flow_ui_embed,
-    _attach_embed_page_diagnostics,
 )
+from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
-
-import httpx2
-
-from tests.ui.e2e.crm_activity_tasks_helpers import CRM_API_PREFIX, crm_api_origin
-from tests.ui.e2e.flows_e2e_helpers import flows_api_create_flow, flows_doc_flow_id, flows_llm_payload
-from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_scope_headers
 
 
 async def _crm_post(origin: str, token: str, path: str, json: dict[str, object]) -> None:
@@ -54,6 +56,7 @@ async def _crm_post(origin: str, token: str, path: str, json: dict[str, object])
     description=(
         "**Для чего:** агент на сайте клиента помнит заказчика и показывает это "
         "прямо в виджете.\n\n"
+        "**Какие проблемы решает:** можно узнать, на какие сведения опирается ответ.\n\n"
         "**Результат:** в шапке виджета живут мозги банков памяти, в ленте видно "
         "обращения к памяти, клик по мозгу открывает граф использованной памяти — "
         "всё внутри виджета, без перехода в платформу."
@@ -61,6 +64,7 @@ async def _crm_post(origin: str, token: str, path: str, json: dict[str, object])
     description_en=(
         "**Purpose:** the agent embedded on a customer site remembers the client "
         "and shows it right in the widget.\n\n"
+        "**Problems solved:** see which records informed the answer.\n\n"
         "**Result:** memory bank brains live in the widget header, recalls are "
         "visible in the feed, and clicking a brain opens the session memory "
         "graph — all inside the widget."
@@ -167,6 +171,7 @@ async def test_embed_memory_brain(
                 "Мозги памяти в шапке embed-виджета",
                 page,
                 screenshot_name="embed-brains-in-header",
+                focus=brains,
                 label_en="Memory brains in the embed widget header",
                 details=(
                     "Виджет на сайте клиента: в шапке чата — мозги банков памяти. "
@@ -193,9 +198,10 @@ async def test_embed_memory_brain(
                 "Чип памяти в ленте embed-виджета",
                 page,
                 screenshot_name="embed-memory-chip-in-feed",
+                focus=recall_chip,
                 label_en="Memory chip in the embed widget feed",
-                details="Агент вспомнил записи — событие приехало по A2A-стриму в чужой origin.",
-                details_en="The agent recalled entries — the event arrived over the A2A stream on a foreign origin.",
+                details="Нажмите на отметку памяти в сообщении, чтобы увидеть найденные записи.",
+                details_en="Select the memory chip in the message to see the records the agent found.",
             )
 
             # detail-карточка чипа — что именно вспомнил агент
@@ -203,6 +209,15 @@ async def test_embed_memory_brain(
             detail = root.locator(".memory-detail").first
             await expect(detail).to_be_visible(timeout=5_000)
             await expect(detail).to_contain_text("Поставщик зелени Луч", timeout=5_000)
+            await scenario.step(
+                "Проверьте источник ответа",
+                page,
+                focus=detail,
+                screenshot_name="embed-memory-detail",
+                label_en="Check the source of the answer",
+                details="В этом примере агент нашёл запись о поставщике «Луч». Сверьте её с ответом и сверните список.",
+                details_en="Here the agent found a record about the supplier Luch. Compare it with the answer and collapse the list.",
+            )
             await recall_chip.locator("summary").click()
 
             # Клик по мозгу — панель графа внутри виджета
@@ -214,9 +229,16 @@ async def test_embed_memory_brain(
                 "Граф памяти внутри embed-виджета",
                 page,
                 screenshot_name="embed-memory-brain-panel",
+                focus=panel,
                 label_en="Memory graph inside the embed widget",
-                details="Пузыри использованных записей светятся вокруг мозга — прямо в виджете на сайте.",
-                details_en="Bubbles of used entries glow around the brain — right in the on-site widget.",
+                details=(
+                    "**Демонстрация результата.** Нажмите на значок памяти в шапке. На графе видна запись о поставщике.\n\n"
+                    "**Итог.** Источники ответа доступны прямо в виджете на сайте."
+                ),
+                details_en=(
+                    "**Result demonstration.** Click the memory icon in the header. The graph includes the supplier record.\n\n"
+                    "**Summary.** You can inspect the sources of an answer within the website widget."
+                ),
             )
     finally:
         await _delete_embed_config(frontend_origin, auth_headers, embed_id)

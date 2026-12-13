@@ -221,7 +221,7 @@
     "lang_curl": "curl",
     "lang_javascript": "JS",
     "lang_python": "Python",
-    "live_text": "Запуск идёт тем же A2A endpoint из текущей сессии браузера. Примеры слева обновляются от этих же полей.",
+    "live_text": "Запуск идёт тем же A2A endpoint из текущей сессии браузера. Примеры обновляются при изменении полей.",
     "live_title": "Live run",
     "method_cancel": "Отменить выполнение. id может быть task_id или contextId.",
     "method_card": "GetExtendedAgentCard при наличии; иначе JSON-RPC ошибка (без silent fallback).",
@@ -1525,14 +1525,14 @@
       "trials": "Trials"
     },
     "trace": {
-      "annotations": "Annotations",
-      "empty": "Выберите case run",
+      "annotations": "Аннотации",
+      "empty": "Выберите запуск сценария",
       "no_annotations": "Аннотаций нет",
-      "no_spans": "Spans не найдены",
-      "spans": "Spans",
-      "state_history": "State history",
-      "title": "Trace panel",
-      "workflow_records": "Workflow records"
+      "no_spans": "Нет операций",
+      "spans": "Операции",
+      "state_history": "История состояния",
+      "title": "Трассировка",
+      "workflow_records": "Записи процесса"
     },
     "transcript": {
       "empty": "Выберите case run",
@@ -1642,6 +1642,15 @@
     "open_chat_title": "Открыть чат"
   },
   "flow_create_modal": {
+    "blank": "Пустая канва",
+    "blank_hint": "Начните с чистого листа. Добавляйте шаги из библиотеки и соединяйте их на схеме.",
+    "director": "Отчёт директора",
+    "director_hint": "Сравните две недели продаж из таблицы. Получите график, расчёты в Excel и записку Word.",
+    "blank_default": "Новый агент",
+    "save_draft": "Сохранить черновик",
+    "draft_saved": "Черновик сохранён в этой вкладке",
+    "first_node": "Добавьте первый шаг из библиотеки, чтобы создать агента.",
+    "pick_entry": "Выберите стартовый шаг на канве.",
     "action_install": "Установить",
     "action_return": "Вернуться",
     "bundles_empty": "Bundle-репозиторий пуст",
@@ -1714,9 +1723,9 @@
     "card_title": "Лимиты и речь"
   },
   "flows_empty_state": {
-    "body": "Выберите flow в боковой панели, чтобы открыть чат или редактор. Или создайте новый flow.",
+    "body": "Выберите flow из списка, чтобы открыть чат или редактор. Или создайте новый flow.",
     "header_title": "Flows",
-    "title": "Выберите flow слева"
+    "title": "Выберите flow"
   },
   "flows_home": {
     "activity_help": "Здесь показаны последние диалоги и доступные ресурсы. В «Открытых задачах» собраны обращения, которые требуют участия человека.",
@@ -2672,6 +2681,7 @@
     "open_full": "Полный ответ"
   },
   "node_run_result_modal": {
+    "cleared": "Результаты запуска очищены",
     "copy": "Копировать",
     "copy_aria": "Копировать выбранное значение",
     "empty_diff": "Нет подходящих изменений",

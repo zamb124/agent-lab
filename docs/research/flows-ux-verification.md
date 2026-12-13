@@ -2,9 +2,9 @@
 
 [План изменений](flows-ux-plan.md#progress) · [Экраны и требования](flows-ux-plan.md#screens)
 
-На локальном стенде пройдено **116 из 120** разных проверок UI. Из них **65 из 68** сценариев справки и **51 из 52** дополнительных проверок. Сведены несколько прогонов pytest. Для одной проверки учитывается последний результат, включая повтор после исправления. Исходные данные синтетические.
+На локальном стенде пройдено **120 из 120** разных проверок UI. Из них **68 из 68** сценариев справки и **52 из 52** дополнительных проверок. Сведены несколько прогонов pytest. Для одной проверки учитывается последний результат, включая повтор после исправления. Исходные данные синтетические.
 
-Для каждой инструкции проверены парность RU и EN, последовательность номеров и ссылка на PNG с ненулевыми размерами на каждом шаге. Всего 308 шагов на язык и 308 разных файлов со снимками. Ссылки в столбце теста открывают файл с реализацией. Успех означает прохождение утверждений теста. Он не подтверждает понятность текста для новичка, качество каждого пикселя, доступность со скринридером и поведение конкретной компании в продакшене.
+Для каждой инструкции проверены парность RU и EN, последовательность номеров и ссылка на PNG с ненулевыми размерами на каждом шаге. Всего 312 шагов на язык и 312 разных файлов со снимками. Ссылки в столбце теста открывают файл с реализацией. Успех означает прохождение утверждений теста. Он не подтверждает понятность текста для новичка, качество каждого пикселя, доступность со скринридером и поведение конкретной компании в продакшене.
 
 ## Инструкции и соответствующие тесты
 
@@ -13,7 +13,7 @@
 | D01 | [Знакомство с Flows: главная и каталог агентов](../scenarios/flows/getting-started/flows-home-tour/README.md) · [EN](../scenarios/flows/getting-started/flows-home-tour/README.en.md) | 7 | [home_tour](../../tests/ui/e2e/test_flows_getting_started.py) | Пройден |
 | D02 | [Чат с Lara — помощником платформы](../scenarios/flows/getting-started/chat-with-lara/README.md) · [EN](../scenarios/flows/getting-started/chat-with-lara/README.en.md) | 4 | [chat_with_lara](../../tests/ui/e2e/test_flows_getting_started.py) | Пройден |
 | D03 | [Создаём первого агента из шаблона](../scenarios/flows/getting-started/create-first-agent/README.md) · [EN](../scenarios/flows/getting-started/create-first-agent/README.en.md) | 4 | [create_first_agent](../../tests/ui/e2e/test_flows_getting_started.py) | Пройден |
-| D04 | [Тестируем агента в чате](../scenarios/flows/execution/test-agent-in-chat/README.md) · [EN](../scenarios/flows/execution/test-agent-in-chat/README.en.md) | 3 | [test_agent_in_chat](../../tests/ui/e2e/test_flows_execution.py) | **Сбой** |
+| D04 | [Тестируем агента в чате](../scenarios/flows/execution/test-agent-in-chat/README.md) · [EN](../scenarios/flows/execution/test-agent-in-chat/README.en.md) | 5 | [test_agent_in_chat](../../tests/ui/e2e/test_flows_execution.py) | Пройден |
 | D05 | [Студия и схема: два режима редактора](../scenarios/flows/editor/agent-focus-vs-canvas/README.md) · [EN](../scenarios/flows/editor/agent-focus-vs-canvas/README.en.md) | 5 | [agent_focus_vs_canvas](../../tests/ui/e2e/test_flows_editor.py) | Пройден |
 | D06 | [Настраиваем ответы агента: промпт и модель](../scenarios/flows/editor/configure-agent-answers/README.md) · [EN](../scenarios/flows/editor/configure-agent-answers/README.en.md) | 6 | [configure_agent_answers](../../tests/ui/e2e/test_flows_editor.py) | Пройден |
 | D07 | [Развилка в диалоге: условия на связях](../scenarios/flows/editor/branch-by-condition/README.md) · [EN](../scenarios/flows/editor/branch-by-condition/README.en.md) | 5 | [branch_by_condition](../../tests/ui/e2e/test_flows_editor.py) | Пройден |
@@ -23,7 +23,7 @@
 | D11 | [Подключаем ресурс контекста модели](../scenarios/flows/data/llm-context-resource/README.md) · [EN](../scenarios/flows/data/llm-context-resource/README.en.md) | 5 | [llm_context_resource](../../tests/ui/e2e/test_flows_data.py) | Пройден |
 | D12 | [Параметры и секреты агента](../scenarios/flows/data/parameters-and-secrets/README.md) · [EN](../scenarios/flows/data/parameters-and-secrets/README.en.md) | 4 | [parameters_and_secrets](../../tests/ui/e2e/test_flows_data.py) | Пройден |
 | D13 | [Переход из агента в его память: один клик](../scenarios/flows/agent-memory/agent-memory-transition/README.md) · [EN](../scenarios/flows/agent-memory/agent-memory-transition/README.en.md) | 7 | [agent_memory_transition](../../tests/ui/e2e/test_flows_agent_memory_transition.py) | Пройден |
-| D14 | [Мозг памяти в чате агента](../scenarios/flows/agent-memory/chat-memory-brain/README.md) · [EN](../scenarios/flows/agent-memory/chat-memory-brain/README.en.md) | 4 | [chat_memory_brain](../../tests/ui/e2e/test_flows_chat_memory_brain.py) | **Сбой** |
+| D14 | [Мозг памяти в чате агента](../scenarios/flows/agent-memory/chat-memory-brain/README.md) · [EN](../scenarios/flows/agent-memory/chat-memory-brain/README.en.md) | 4 | [chat_memory_brain](../../tests/ui/e2e/test_flows_chat_memory_brain.py) | Пройден |
 | D15 | [Мозг памяти в embed-виджете агента](../scenarios/flows/agent-memory/embed-memory-brain/README.md) · [EN](../scenarios/flows/agent-memory/embed-memory-brain/README.en.md) | 3 | [test_embed_memory_brain](../../tests/ui/e2e/test_embed_memory_brain.py) | Пройден |
 | D16 | [Создаём Skill «Возврат заказа»](../scenarios/flows/nodes/manage-agent-skills/README.md) · [EN](../scenarios/flows/nodes/manage-agent-skills/README.en.md) | 5 | [manage_agent_skills](../../tests/ui/e2e/test_flows_skills.py) | Пройден |
 | D17 | [Подключаем Skill к агенту](../scenarios/flows/nodes/attach-skills-to-agent/README.md) · [EN](../scenarios/flows/nodes/attach-skills-to-agent/README.en.md) | 5 | [attach_skills_to_agent](../../tests/ui/e2e/test_flows_skills.py) | Пройден |
@@ -56,7 +56,7 @@
 | D44 | [Ожидание оператора в виджете на сайте](../scenarios/flows/operators/hitl-embed-waiting-banner/README.md) · [EN](../scenarios/flows/operators/hitl-embed-waiting-banner/README.en.md) | 4 | [test_hitl_embed_single_reply_wait](../../tests/ui/e2e/test_hitl_user_surfaces.py) | Пройден |
 | D45 | [Ожидание оператора в тестовом запуске](../scenarios/flows/operators/hitl-test-run-waiting/README.md) · [EN](../scenarios/flows/operators/hitl-test-run-waiting/README.en.md) | 4 | [test_hitl_test_run_single_reply_wait](../../tests/ui/e2e/test_hitl_user_surfaces.py) | Пройден |
 | D46 | [Настройки чата для покупателей](../scenarios/flows/operations/chat-settings-for-customers/README.md) · [EN](../scenarios/flows/operations/chat-settings-for-customers/README.en.md) | 4 | [chat_settings_for_customers](../../tests/ui/e2e/test_flows_operations.py) | Пройден |
-| D47 | [Настраиваем голос и лимиты](../scenarios/flows/operations/voice-and-limits/README.md) · [EN](../scenarios/flows/operations/voice-and-limits/README.en.md) | 2 | [voice_and_limits](../../tests/ui/e2e/test_flows_operations.py) | **Сбой** |
+| D47 | [Настраиваем голос и лимиты](../scenarios/flows/operations/voice-and-limits/README.md) · [EN](../scenarios/flows/operations/voice-and-limits/README.en.md) | 4 | [voice_and_limits](../../tests/ui/e2e/test_flows_operations.py) | Пройден |
 | D48 | [Включаем агента как AI-сотрудника](../scenarios/flows/operations/enable-flow-employee/README.md) · [EN](../scenarios/flows/operations/enable-flow-employee/README.en.md) | 6 | [enable_flow_employee](../../tests/ui/e2e/test_flow_employee_ui.py) | Пройден |
 | D49 | [Публикуем и управляем агентом](../scenarios/flows/operations/publish-and-operate/README.md) · [EN](../scenarios/flows/operations/publish-and-operate/README.en.md) | 5 | [publish_and_operate](../../tests/ui/e2e/test_flows_operations.py) | Пройден |
 | D50 | [Делимся демо агента по ссылке](../scenarios/flows/api/share-demo-link/README.md) · [EN](../scenarios/flows/api/share-demo-link/README.en.md) | 4 | [share_demo_link](../../tests/ui/e2e/test_flows_api.py) | Пройден |
@@ -124,7 +124,7 @@
 | [flows_memory_capture_scope](../../tests/ui/e2e/test_flows_memory_capture_scope.py) | `capture_scope_selector_in_memory_resource_editor` | Пройден |
 | [flows_nodes_code_agent](../../tests/ui/e2e/test_flows_nodes_code_agent.py) | `flows_code_agent_inspector` | Пройден |
 | [flows_rag_node](../../tests/ui/e2e/test_flows_rag_node.py) | `flows_rag_node_documents_and_search` | Пройден |
-| [hitl_custom_ui](../../tests/ui/e2e/test_hitl_custom_ui.py) | `hitl_custom_form_submit_is_operator_ask` | **Сбой** |
+| [hitl_custom_ui](../../tests/ui/e2e/test_hitl_custom_ui.py) | `hitl_custom_form_submit_is_operator_ask` | Пройден |
 | [hitl_custom_ui](../../tests/ui/e2e/test_hitl_custom_ui.py) | `hitl_custom_ui_host_composer_completes` | Пройден |
 | [hitl_operator_matrix](../../tests/ui/e2e/test_hitl_operator_matrix.py) | `hitl_activity_comment_not_in_customer_feed` | Пройден |
 | [hitl_operator_matrix](../../tests/ui/e2e/test_hitl_operator_matrix.py) | `hitl_composer_readonly_after_done` | Пройден |

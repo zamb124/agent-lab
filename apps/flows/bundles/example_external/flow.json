@@ -1,7 +1,7 @@
 {
   "flow_id": "example_external",
   "name": "Пример внешнего flow",
-  "description": "Демонстрация интеграции с внешним (docker) flow по A2A с авторизацией через @var",
+  "description": "Внешний A2A 1.0 агент. Укажите адрес в remote_url и ключ в remote_api_key. Локальный пример использует Docker-сервис test-a2a-agent.",
   "tags": [
     "example",
     "external",
@@ -9,19 +9,25 @@
     "demo"
   ],
   "branches": {},
-  "entry": "cat_facts",
+  "entry": "remote",
   "nodes": {
-    "cat_facts": {
-      "url": "http://localhost:8002",
+    "remote": {
+      "node_type": "remote_flow",
+      "url": "@var:remote_url",
       "headers": {
-        "X-API-Key": "@var:cat_flow_api_key"
-      },
-      "branch_id": "default",
-      "node_type": "remote_flow"
+        "X-API-Key": "@var:remote_api_key"
+      }
     }
   },
   "variables": {
-    "cat_flow_api_key": "cat-secret-key-12345"
+    "remote_url": {
+      "value": "http://127.0.0.1:18052",
+      "public": false
+    },
+    "remote_api_key": {
+      "value": "",
+      "public": false
+    }
   },
   "permission": [
     "admin",
@@ -29,7 +35,7 @@
   ],
   "edges": [
     {
-      "from_node": "cat_facts",
+      "from_node": "remote",
       "to_node": null
     }
   ]

@@ -22,9 +22,8 @@ import {
 import crmEn from '../../../../core/i18n/translations/en/crm.json' with { type: 'json' };
 import '@platform/lib/components/platform-modal-stack.js';
 import '../../../../apps/crm/ui/modals/ai-analysis-modal.js';
-import { qs, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT_PENDING = '/tmp/crm-draft-save-pending.png';
 const SHOT_FAILED = '/tmp/crm-draft-save-failed.png';
 const NOTE_ID = 'note-draft';
@@ -69,22 +68,6 @@ const FACTORIES = [
 ];
 
 const realRequest = platformWs.request;
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedCrmTranslations() {
     const bus = getPlatformBus();
@@ -152,7 +135,7 @@ describe('crm analysis draft save failure', () => {
         };
         bootstrapTestBus({ factories: FACTORIES });
         seedCrmTranslations();
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 1200, height: 860 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

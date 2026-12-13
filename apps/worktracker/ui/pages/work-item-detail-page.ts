@@ -94,7 +94,7 @@ export class WorktrackerWorkItemDetailPage extends PlatformPage {
             }
             @media (max-width: 767px) {
                 .shell {
-                    padding: var(--island-page-inset-compact);
+                    padding: var(--island-page-inset);
                 }
                 .breadcrumbs-wrap {
                     display: none;

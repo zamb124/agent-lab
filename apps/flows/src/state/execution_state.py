@@ -675,6 +675,12 @@ class ExecutionState(FlexibleBaseModel):
             return
         guard_setattr_if_user_code(name)
         assigned = value
+        if name == "files":
+            # Code nodes return JSON. Normalize before computing the ledger hash,
+            # so omitted optional fields survive a snapshot round trip unchanged.
+            if not isinstance(assigned, list):
+                raise TypeError("ExecutionState.files must be a list")
+            value = [FileRef.model_validate(item) for item in assigned]
         if name == "interrupt" and assigned is not None and type(assigned) is not InterruptData:
             value = InterruptData.model_validate(require_json_object(assigned, "interrupt"))
         if name == "llm_selection" and assigned is not None and type(assigned) is not LLMSelection:
@@ -923,6 +929,7 @@ class ExecutionState(FlexibleBaseModel):
         min_length=1,
         description="Клиент сессии, который сам исполняет local_* этого хода (metadata.device_name)",
     )
+    workspace_revision: str | None = Field(default=None, min_length=1, max_length=36)
     client_tool_names: list[str] = Field(
         default_factory=list,
         description="Имена client tools, которые клиент этого хода исполняет сам (metadata.client_tools); пусто — поверхность не заявлена",

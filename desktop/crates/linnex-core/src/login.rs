@@ -59,11 +59,17 @@ pub fn handoff_state() -> String {
 /// транспортная ошибка или таймаут — быстрый явный отказ вместо минут мёртвого ожидания.
 async fn probe_host_reachable(host: &str) -> Result<(), LoginError> {
     let client = http::client().map_err(|err| LoginError::Exchange(err.to_string()))?;
-    let result = client
-        .get(format!("{host}/"))
-        .timeout(Duration::from_secs(4))
-        .send()
-        .await;
+    // Landing may render a catalog backed by other services. Probe only the gateway.
+    let probe = || {
+        client
+            .get(format!("{host}/health"))
+            .timeout(Duration::from_secs(2))
+            .send()
+    };
+    let result = match probe().await {
+        Err(err) if err.is_timeout() || err.is_connect() => probe().await,
+        outcome => outcome,
+    };
     match result {
         Ok(_) => Ok(()),
         Err(err) => {
@@ -145,7 +151,17 @@ async fn accept_callback(
 ) -> Result<String, LoginError> {
     let (mut socket, _) = listener.accept().await?;
     let mut buffer = vec![0u8; 8192];
-    let read = socket.read(&mut buffer).await?;
+    // A browser callback can span several TCP reads, including inside state.
+    let mut read = 0;
+    while !buffer[..read].contains(&b'\n') {
+        let n = socket.read(&mut buffer[read..]).await?;
+        if n == 0 {
+            return Err(LoginError::MalformedCallback(
+                "incomplete request line".into(),
+            ));
+        }
+        read += n;
+    }
     let head = String::from_utf8_lossy(&buffer[..read]).to_string();
     let parsed = parse_callback(&head, expected_state);
     let page = match &parsed {
@@ -267,6 +283,7 @@ mod tests {
                 let mut body = String::new();
                 request.as_reader().read_to_string(&mut body).unwrap();
                 if !request.url().contains("/desktop-auth/exchange") {
+                    assert_eq!(request.url(), "/health");
                     request.respond(tiny_http::Response::empty(200)).unwrap();
                     continue;
                 }
@@ -292,34 +309,36 @@ mod tests {
 
         let host = format!("http://127.0.0.1:{port}/");
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let credentials = runtime.block_on(browser_login_with_opener(
-            &host,
-            "Linnex Agent · test · box",
-            Duration::from_secs(10),
-            |url| {
-                let query = url.split_once('?').unwrap().1;
-                let params: std::collections::HashMap<String, String> = query
-                    .split('&')
-                    .filter_map(|pair| pair.split_once('='))
-                    .map(|(k, v)| (k.to_string(), urlencoding::decode(v).unwrap().into_owned()))
-                    .collect();
-                assert_eq!(params["device_name"], "Linnex Agent · test · box");
-                let callback_port = params["callback_port"].clone();
-                let state = params["state"].clone();
-                std::thread::spawn(move || {
-                    use std::io::Write;
-                    let mut stream =
-                        std::net::TcpStream::connect(format!("127.0.0.1:{callback_port}")).unwrap();
-                    write!(
-                        stream,
-                        "GET /auth/callback?code=handoff-1&state={state} HTTP/1.1\r\nHost: x\r\n\r\n"
-                    )
-                    .unwrap();
-                });
-                Ok(())
-            },
-        ))
-        .expect("login must succeed");
+        let credentials = runtime
+            .block_on(browser_login_with_opener(
+                &host,
+                "Linnex Agent · test · box",
+                Duration::from_secs(10),
+                |url| {
+                    let query = url.split_once('?').unwrap().1;
+                    let params: std::collections::HashMap<String, String> = query
+                        .split('&')
+                        .filter_map(|pair| pair.split_once('='))
+                        .map(|(k, v)| (k.to_string(), urlencoding::decode(v).unwrap().into_owned()))
+                        .collect();
+                    assert_eq!(params["device_name"], "Linnex Agent · test · box");
+                    let callback_port = params["callback_port"].clone();
+                    let state = params["state"].clone();
+                    std::thread::spawn(move || {
+                        use std::io::Write;
+                        let mut stream =
+                            std::net::TcpStream::connect(format!("127.0.0.1:{callback_port}"))
+                                .unwrap();
+                        stream
+                            .write_all(b"GET /auth/callback?code=handoff-1&state=")
+                            .unwrap();
+                        std::thread::sleep(Duration::from_millis(20));
+                        write!(stream, "{state} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+                    });
+                    Ok(())
+                },
+            ))
+            .expect("login must succeed");
 
         assert_eq!(credentials.host, format!("http://127.0.0.1:{port}"));
         assert_eq!(credentials.account.company_name, "Test Co");

@@ -13,9 +13,9 @@ import time
 import pytest
 
 from apps.flows.src.models import FlowConfig, ReactConfig
-from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
 from apps.flows.src.state import ExecutionState
+from core.context import require_context
 from core.errors import FlowExecutionError
 from core.types import JsonObject
 from tests.flows.durable_runtime_harness import run_flow, workflow_state
@@ -60,16 +60,12 @@ INLINE_ASK_USER = {
 }
 
 
-async def run_flow_state(flow: Flow | None, state: ExecutionState) -> ExecutionState:
-    assert flow is not None
-    return await run_flow(di=flow.di, flow=flow, state=state)
-
-
 def make_flow_state(flow_id: str, content: str, *, branch_id: str = "default") -> ExecutionState:
     return workflow_state(
         flow_id=flow_id,
         unique_id=f"{flow_id}-{time.time_ns()}",
         branch_id=branch_id,
+        user_id=require_context().user.user_id,
         content=content,
     )
 
@@ -104,11 +100,11 @@ class TestReactLoopModeAuto:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id=require_context().user.user_id,
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Привет",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert "response" in result
         assert result["response"] == "Привет! Чем могу помочь?"
         await FlowConfig.delete_by_flow_id(flow_id)
@@ -154,11 +150,11 @@ class TestReactLoopModeAuto:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id=require_context().user.user_id,
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="5+3?",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert "response" in result
         assert "8" in result["response"]
         await FlowConfig.delete_by_flow_id(flow_id)
@@ -183,11 +179,11 @@ class TestReactLoopModeAuto:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id=require_context().user.user_id,
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="test",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert result["response"] == "Ответ по умолчанию"
         await FlowConfig.delete_by_flow_id(flow_id)
 
@@ -225,11 +221,11 @@ class TestReactLoopModeExplicit:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id=require_context().user.user_id,
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Завершись",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert "response" in result
         assert result["response"] == "Готово!"
         await FlowConfig.delete_by_flow_id(flow_id)
@@ -277,11 +273,11 @@ class TestReactLoopModeExplicit:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id=require_context().user.user_id,
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="10*5?",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert "response" in result
         assert "50" in result["response"]
         await FlowConfig.delete_by_flow_id(flow_id)
@@ -318,11 +314,11 @@ class TestReactLoopModeExplicit:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id=require_context().user.user_id,
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="test",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert "response" in result
         assert result["response"] == "Теперь правильно!"
         await FlowConfig.delete_by_flow_id(flow_id)
@@ -360,11 +356,11 @@ class TestReactLoopModeExplicit:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id=require_context().user.user_id,
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="test",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert "response" in result
         assert "автоматически" in result["response"]
         await FlowConfig.delete_by_flow_id(flow_id)
@@ -396,11 +392,11 @@ class TestReactLoopModeExplicit:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id=require_context().user.user_id,
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Привет",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert "interrupt" in result or result.get("interrupt") is not None
         await FlowConfig.delete_by_flow_id(flow_id)
 
@@ -453,11 +449,11 @@ class TestReactLoopModeExplicit:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id=require_context().user.user_id,
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Выполни",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert "response" in result
         assert "выполнены" in result["response"]
         await FlowConfig.delete_by_flow_id(flow_id)
@@ -502,11 +498,11 @@ class TestReactLoopModeStrictAndReminder:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id=require_context().user.user_id,
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="test",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert "response" in result
         assert result["response"] == "Правильный ответ через finish"
         await FlowConfig.delete_by_flow_id(flow_id)
@@ -536,11 +532,11 @@ class TestReactLoopModeStrictAndReminder:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id=require_context().user.user_id,
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="test",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert "response" in result
         assert result["response"] == "Текстовый ответ без finish"
         await FlowConfig.delete_by_flow_id(flow_id)
@@ -581,11 +577,11 @@ class TestReactLoopModeStrictAndReminder:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id=require_context().user.user_id,
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="test",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert "response" in result
         assert result["response"] == "OK"
         messages = result.get("messages", [])
@@ -632,11 +628,11 @@ class TestReactLoopModeStrictAndReminder:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id=require_context().user.user_id,
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="2*3?",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert "response" in result
         assert "6" in result["response"]
         await FlowConfig.delete_by_flow_id(flow_id)
@@ -697,12 +693,12 @@ class TestReactLoopModeMaxIterations:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id=require_context().user.user_id,
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Loop",
         )
         with pytest.raises(FlowExecutionError) as exc_info:
-            await run_flow_state(flow, state)
+            await run_flow(di=di, flow=flow, state=state)
         err = exc_info.value
         assert "reached max_iterations=3" in err.message
         assert "iterations_used=3" in err.message
@@ -739,12 +735,12 @@ class TestReactLoopModeMaxIterations:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id=require_context().user.user_id,
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Привет",
         )
         with pytest.raises(FlowExecutionError) as exc_info:
-            await run_flow_state(flow, state)
+            await run_flow(di=di, flow=flow, state=state)
         err = exc_info.value
         assert "empty final response" in err.message
         assert "reached max_iterations" not in err.message
@@ -783,11 +779,12 @@ class TestExampleReactExplicitMode:
         flow = await di.flow_factory.get_flow("example_react", branch_id="explicit_mode", tool_registry=di.tool_registry)
         state = workflow_state(
             flow_id="example_react",
+            user_id=require_context().user.user_id,
             unique_id=f"explicit-calc-{unique_id}",
             branch_id="explicit_mode",
             content="Сколько будет 7+8?",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert "response" in result
         assert "15" in result["response"]
 
@@ -809,11 +806,12 @@ class TestExampleReactExplicitMode:
         flow = await di.flow_factory.get_flow("example_react", branch_id="explicit_mode", tool_registry=di.tool_registry)
         state = workflow_state(
             flow_id="example_react",
+            user_id=require_context().user.user_id,
             unique_id=f"explicit-ask-{unique_id}",
             branch_id="explicit_mode",
             content="Посчитай",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert result.interrupt is not None
 
     async def test_example_explicit_mode_with_mock(self, app, unique_id, mock_llm_with_queue, di):
@@ -829,11 +827,12 @@ class TestExampleReactExplicitMode:
         flow = await di.flow_factory.get_flow("example_react", branch_id="explicit_mode", tool_registry=di.tool_registry)
         state = workflow_state(
             flow_id="example_react",
+            user_id=require_context().user.user_id,
             unique_id=f"explicit-mock-{unique_id}",
             branch_id="explicit_mode",
             content="10+5",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert "response" in result
         assert "15" in result["response"]
 
@@ -857,11 +856,11 @@ class TestExampleReactExplicitMode:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id=require_context().user.user_id,
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Привет",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert "response" in result
         assert result["response"] == "Простой текстовый ответ"
 
@@ -898,11 +897,11 @@ class TestReactLoopModeEdgeCases:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id=require_context().user.user_id,
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert "response" in result
         await FlowConfig.delete_by_flow_id(flow_id)
 
@@ -939,7 +938,7 @@ class TestReactLoopModeEdgeCases:
         )
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
         state = make_flow_state(flow_id, "test")
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert result.response is not None
         assert "автоматически" in result.response
         await FlowConfig.delete_by_flow_id(flow_id)
@@ -977,11 +976,11 @@ class TestReactLoopModeEdgeCases:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id=require_context().user.user_id,
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="test",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert "response" in result
         assert result["response"] == "Наконец finish!"
         await FlowConfig.delete_by_flow_id(flow_id)
@@ -1025,11 +1024,11 @@ class TestReactLoopModeEdgeCases:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id=require_context().user.user_id,
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="test",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert "response" in result
         assert "Задача выполнена" in result["response"]
         await FlowConfig.delete_by_flow_id(flow_id)
@@ -1061,11 +1060,11 @@ class TestReactLoopModeEdgeCases:
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id=require_context().user.user_id,
             session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="test",
         )
-        result = await run_flow_state(flow, state)
+        result = await run_flow(di=di, flow=flow, state=state)
         assert "response" in result
         assert result["response"] == "Текстовый ответ в auto режиме"
         await FlowConfig.delete_by_flow_id(flow_id)

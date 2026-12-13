@@ -5,12 +5,19 @@
 
 import { css } from 'lit';
 
+export const pageTitleTypography = css`
+    font-size: clamp(var(--text-2xl), 2.5vw, var(--text-3xl));
+    line-height: var(--leading-tight);
+    font-weight: var(--font-bold);
+    letter-spacing: var(--tracking-tight);
+`;
+
 export const pageTitleStyles = css`
     .title {
+        ${pageTitleTypography}
         margin: 0;
-        font-size: var(--text-3xl);
-        font-weight: var(--font-bold);
+        text-wrap: balance;
         color: var(--text-primary);
-        letter-spacing: var(--tracking-tight);
+        overflow-wrap: anywhere;
     }
 `;

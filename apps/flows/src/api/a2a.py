@@ -20,6 +20,7 @@ from a2a.types import (
     ListTasksRequest,
     Message,
     SendMessageRequest,
+    SendMessageResponse,
     SubscribeToTaskRequest,
     Task,
     TaskArtifactUpdateEvent,
@@ -40,6 +41,7 @@ from apps.flows.src.models import FlowConfig
 from apps.flows.src.models.bundle_registry import FlowBundleRegistry
 from apps.flows.src.services.embed_target_resolver import EmbedTarget, resolve_embed_target
 from apps.flows.src.services.flow_memory_banks import scan_flow_memory_banks
+from apps.flows.src.services.flow_skill_catalog import flow_skill_catalog
 from apps.flows.src.services.flows_loader import FlowsLoader
 from core.a2a import (
     A2A_ERROR_CODE_NAMES,
@@ -897,7 +899,8 @@ async def _json_rpc_handler_internal(
             if not params.HasField("message"):
                 raise ValueError("Invalid params: message is required")
             if method == SEND_MESSAGE:
-                result = await handler.on_message_send(params, context=channel_context)
+                task = await handler.on_message_send(params, context=channel_context)
+                result = SendMessageResponse(task=task)
                 return {"jsonrpc": "2.0", "id": rpc_id, "result": rpc_result_to_json_dict(result)}
             return StreamingResponse(
                 _stream_frames(handler.on_message_stream(params, context=channel_context), rpc_id, method),
@@ -1041,6 +1044,7 @@ async def _flow_interface_internal(
     request: Request,
     di: Di,
     embed_target: EmbedTarget | None = None,
+    include_skills: bool = False,
 ) -> FlowInterfaceResponse:
     token_data_raw = _request_state_mapping(request).get("token_data")
     token_data = token_data_raw if isinstance(token_data_raw, TokenData) else None
@@ -1128,6 +1132,15 @@ async def _flow_interface_internal(
             image_url=document.agent_identity_image_url(),
         ),
         memory_banks=await scan_flow_memory_banks(config, branch_id),
+        skill_catalog=(
+            await flow_skill_catalog(
+                config, branch_id, registry=di.tool_registry,
+                presence=di.client_tool_dispatch_service.presence,
+                company_id=_actor_company_id(), user_id=_actor_user_id(),
+            )
+            if include_skills and embed_target is None and not is_share_session and not is_embed_session
+            else None
+        ),
     )
 
 
@@ -1137,9 +1150,11 @@ async def get_flow_interface(
     request: Request,
     di: Di,
     branch_id: str = "default",
+    include_skills: bool = False,
 ) -> FlowInterfaceResponse:
     """Документ интерфейса и права для авторизованной поверхности платформы."""
     return await _flow_interface_internal(
+        include_skills=include_skills,
         flow_id=flow_id,
         branch_id=branch_id,
         request=request,

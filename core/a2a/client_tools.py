@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
+from operator import is_none
 
 from a2a.types import Message
 from pydantic import Field, model_validator
@@ -68,12 +69,24 @@ class ClientToolCallSpec(StrictBaseModel):
 
     tool_call_id: str = Field(..., min_length=1)
     name: str = Field(..., min_length=1)
+    # Only desktop actions carry a binding. Browser and IDE tools own their execution context.
+    workspace_revision: str | None = Field(
+        default=None, min_length=1, max_length=36, exclude_if=is_none,
+    )
     arguments: JsonObject = Field(default_factory=dict)
     node_id: str = Field(
         ...,
         min_length=1,
         description="LLM-нода, инициировавшая вызов; клиент показывает её в индикаторе исполнения",
     )
+
+
+    def for_executor(self, *, device_name: str | None, workspace_revision: str | None) -> "ClientToolCallSpec":
+        """Only an unaddressed Web turn may bind to the folder on the receiving device."""
+        if not self.name.startswith("local_"):
+            return self
+        binding = "on_device" if device_name is None and workspace_revision is None else workspace_revision
+        return self.model_copy(update={"workspace_revision": binding})
 
 
 class ClientToolResultItem(StrictBaseModel):

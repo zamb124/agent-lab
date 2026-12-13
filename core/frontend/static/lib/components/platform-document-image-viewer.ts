@@ -4,6 +4,7 @@
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
+import { documentLabel } from './document-viewer-labels.js';
 
 export class PlatformDocumentImageViewer extends PlatformElement {
     static i18nNamespace = 'platform';
@@ -58,10 +59,10 @@ export class PlatformDocumentImageViewer extends PlatformElement {
     override render(): TemplateResult {
         const streamUrl = this.streamUrl;
         if (typeof streamUrl !== 'string' || streamUrl.length === 0) {
-            return html`<div class="state">${this.t('document_viewer.missing_stream_url')}</div>`;
+            return html`<div class="state">${documentLabel(this, 'missing_stream_url')}</div>`;
         }
         if (this._failed) {
-            return html`<div class="state">${this.t('document_viewer.load_failed', { status: 'image' })}</div>`;
+            return html`<div class="state">${documentLabel(this, 'load_failed', { status: 'image' })}</div>`;
         }
         return html`
             <img

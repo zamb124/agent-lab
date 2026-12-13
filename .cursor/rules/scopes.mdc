@@ -36,8 +36,8 @@ alwaysApply: false
 #### Capture-маршрутизация (flows runtime)
 
 1. `AgentMemoryResourceConfig.capture_scope` (`agent`/`user`/`session`, дефолт `agent`) — единственная точка выбора скоупа записи для memory-ресурса; скоуп чтения конфигом не управляется — recall всегда несёт честный контекст исполнения (`subject_user_id` инициатора, `session_id` сессии).
-2. Write-path резолв — pure `build_memory_capture_placement` (`apps/flows/src/runtime/llm_context_memory.py`): namespace + scope-штамп + честный fallback. Existence personal пространства — единственный I/O, выполняется один раз при подготовке ноды.
-3. Fallback в банк агента — не тихий: нет инициатора-человека (cron/A2A) или его personal namespace не provisioned (внешний гость) — память пишется в банк со штампом `scope=agent` и `capture_fallback_reason`, а не теряется и не врёт про user-scope.
+2. `build_memory_capture_placement` выбирает namespace и штамп области один раз при подготовке ноды. Заметка и факт опыта получают один адрес записи. Штамп входит в ключ идемпотентности операции.
+3. При `capture_scope=user` без инициатора или его личного пространства пропускается вся автоматическая запись памяти этого хода. Диалог продолжается. Запись в общий банк запрещена.
 4. Retain в personal namespace — легальный write-path CRM (`require_memory_writable_namespace`): личное пространство не обязано быть банком; типы памяти (fact/observation/mental_model) материализуются лениво `ensure_memory_types_in_namespace` внутри retain. Note без subtype разрешён в любом namespace корневым правилом каталога.
 5. Recall runtime всегда передаёт `session_id` исполнения — experience-факты (всегда session-штампованные) видны внутри своей сессии и фильтруются вне её; сквозное обучение агента — обязанность reflect-контура, дистиллирующего observations/mental_models без session-штампа.
 

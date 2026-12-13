@@ -26,6 +26,8 @@ The details panel shows everything about the catalog: name, owner, document coun
 
 ## Step 4. Double-click opens nested catalog
 
-A nested folder opens with a double click — like in your computer's file manager. Inside you see its documents, and the breadcrumb path on top helps you go back.
+**Result demonstration.** A nested folder opens with a double click — like in your computer's file manager. Inside you see its documents, and the breadcrumb path on top helps you go back.
+
+**Summary.** Subfolders are available in both the table and the folder tree.
 
 ![Double-click opens nested catalog](explorer-nested-catalog-row--04-double-click-opens-nested-catalog.png)

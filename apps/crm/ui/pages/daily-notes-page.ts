@@ -35,7 +35,7 @@
 import '@platform/lib/components/platform-modal-search-field.js';
 import '@platform/lib/components/platform-button.js';
 import { mobileHeaderAction, scoreBadge, scoreBar } from '../styles/crm-shared.styles.js';
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import { CRMNamespacePage } from './crm-namespace-page.js';
 import { CoreEvents } from '@platform/lib/events/index.js';
 import { CRM_NOTE_UPDATED, CRM_TASK_UPDATED } from '../events/types.js';
@@ -667,13 +667,13 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                 .daily-notes-mobile-header-wrap { display: block; }
                 .top-row { display: none; }
                 .layout {
-                    padding-left: max(var(--space-2), env(safe-area-inset-left, 0px));
-                    padding-right: max(var(--space-2), env(safe-area-inset-right, 0px));
+                    padding-left: var(--platform-mobile-sticky-header-padding-left);
+                    padding-right: var(--platform-mobile-sticky-header-padding-right);
                     padding-bottom: max(var(--space-2), var(--platform-safe-bottom));
                     box-sizing: border-box;
                 }
-                .cards-scroll { padding-right: var(--space-1); }
-                .cards-grid { grid-template-columns: 1fr; gap: var(--space-3); }
+                .cards-scroll { padding-right: 0; }
+                .cards-grid { grid-template-columns: 1fr; gap: var(--page-card-gap); }
                 .summary-panel { display: none; }
                 .summary-overlay {
                     position: fixed; inset: 0;
@@ -1645,7 +1645,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
     _renderMobilePageHeader() {
         return html`
             <div class="daily-notes-mobile-header-wrap">
-                <page-header
+                <page-header full-bleed
                     title=${this.t('daily_notes_page.section_title')}
                     subtitle=""
                     .mobileToolbarMode=${this._mobileHeaderSearch ? 'search' : 'title'}
@@ -1661,52 +1661,50 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                         </button>
                         ${this._renderSearchBoxInner(false)}
                     </div>
-                    <div slot="actions">
-                        <button
-                            type="button"
-                            class="mobile-header-icon-btn"
-                            @click=${openCrmLaraAssistant}
-                            title=${this.t('lara.assistant')}
-                            aria-label=${this.t('lara.assistant')}
-                        >
-                            <platform-icon name="sparkle" size="18"></platform-icon>
-                        </button>
-                        <button
-                            type="button"
-                            class="mobile-header-icon-btn mobile-header-summary-btn"
-                            @click=${() => { this._summaryOpen = true; }}
-                            title=${this.t('daily_notes_page.summary_fab_open')}
-                        >
-                            <platform-icon name="refresh" size="18"></platform-icon>
-                        </button>
-                        <button
-                            type="button"
-                            class="mobile-header-icon-btn"
-                            @click=${this._openMobileDateRange}
-                            title=${this.t('daily_notes_page.mobile_header_date_range')}
-                        >
-                            <platform-icon name="calendar" size="18"></platform-icon>
-                        </button>
-                        <button
-                            type="button"
-                            class="mobile-header-icon-btn"
-                            ?disabled=${this._creatingNote}
-                            @click=${this._onCreateNote}
-                            title=${this.t('daily_notes_page.add_note')}
-                        >
-                            ${this._creatingNote
-                                ? html`<platform-spinner size="xs"></platform-spinner>`
-                                : html`<platform-icon name="plus" size="18"></platform-icon>`}
-                        </button>
-                        <button
-                            type="button"
-                            class="mobile-header-icon-btn ${this._mobileHeaderSearch ? 'active' : ''}"
-                            @click=${this._toggleMobileHeaderSearch}
-                            title=${this.t('daily_notes_page.mobile_header_search')}
-                        >
-                            <platform-icon name="search" size="18"></platform-icon>
-                        </button>
-                    </div>
+                    <button slot="actions"
+                        type="button"
+                        class="mobile-header-icon-btn"
+                        ?disabled=${this._creatingNote}
+                        @click=${this._onCreateNote}
+                        title=${this.t('daily_notes_page.add_note')}
+                    >
+                        ${this._creatingNote
+                            ? html`<platform-spinner size="xs"></platform-spinner>`
+                            : html`<platform-icon name="plus" size="18"></platform-icon>`}
+                    </button>
+                    <button slot="actions"
+                        type="button"
+                        class="mobile-header-icon-btn ${this._mobileHeaderSearch ? 'active' : ''}"
+                        @click=${this._toggleMobileHeaderSearch}
+                        title=${this.t('daily_notes_page.mobile_header_search')}
+                    >
+                        <platform-icon name="search" size="18"></platform-icon>
+                    </button>
+                    <button slot="actions"
+                        type="button"
+                        class="mobile-header-icon-btn"
+                        @click=${this._openMobileDateRange}
+                        title=${this.t('daily_notes_page.mobile_header_date_range')}
+                    >
+                        <platform-icon name="calendar" size="18"></platform-icon>
+                    </button>
+                    <button slot="actions"
+                        type="button"
+                        class="mobile-header-icon-btn"
+                        @click=${openCrmLaraAssistant}
+                        title=${this.t('lara.assistant')}
+                        aria-label=${this.t('lara.assistant')}
+                    >
+                        <platform-icon name="sparkle" size="18"></platform-icon>
+                    </button>
+                    <button slot="actions"
+                        type="button"
+                        class="mobile-header-icon-btn mobile-header-summary-btn"
+                        @click=${() => { this._summaryOpen = true; }}
+                        title=${this.t('daily_notes_page.summary_fab_open')}
+                    >
+                        <platform-icon name="refresh" size="18"></platform-icon>
+                    </button>
                 </page-header>
                 <platform-date-picker
                     class="crm-mobile-date-picker-anchor"
@@ -1765,7 +1763,14 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                                 hint=${this._query.trim().length > 0
                                     ? this.t('daily_notes_page.empty_search_hints')
                                     : this.t('daily_notes_page.empty_period_hints')}
-                            ></platform-empty-state>
+                            >
+                                ${this._query.trim() ? nothing : html`
+                                    <platform-button variant="primary" ?loading=${this._creatingNote} @click=${this._onCreateNote}>
+                                        <platform-icon name="plus" size="16"></platform-icon>
+                                        ${this.t('daily_notes_page.add_note')}
+                                    </platform-button>
+                                `}
+                            </platform-empty-state>
                         ` : html`
                             <div class="cards-grid">
                                 ${filteredNotes.map((note) => this._renderNoteCard(note))}

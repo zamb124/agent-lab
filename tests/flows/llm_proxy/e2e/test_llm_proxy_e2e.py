@@ -87,6 +87,7 @@ async def test_e2e_llm_proxy_chat_completions_stream(
     flows_client_http: AsyncClient,
     auth_token: str,
     mock_llm_redis,
+    mock_llm_capture,
     flows_service: None,
 ) -> None:
     _ = flows_service
@@ -123,6 +124,8 @@ async def test_e2e_llm_proxy_chat_completions_stream(
             content = delta.get("content")
             if isinstance(content, str):
                 streamed_content += content
+    [call] = await mock_llm_capture()
+    assert "llm_context" not in call
     assert streamed_content == "Streamed hello"
     assert '"usage"' in text
     assert text.rstrip().endswith("data: [DONE]")

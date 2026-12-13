@@ -904,7 +904,7 @@ export class FlowsEvaluationPage extends PlatformPage {
                     this.t('evaluation.templates.llm_judge_case_description'),
                     ['llm_judge', 'rubric'],
                     [this._turn(this.t('evaluation.templates.sample_input'), [
-                        { type: 'llm_judge', rubric_version_id: 'rubric_version_id', judge_node_id: null, judge_node: null },
+                        { type: 'llm_judge', rubric_version_id: 'rubric_version_id', judge_node_id: 'judge_node_id' },
                     ])],
                 );
             case 'smoke_bundle':
@@ -955,7 +955,6 @@ export class FlowsEvaluationPage extends PlatformPage {
                     reference: boolValue(item, 'requires_reference') ? this.t('evaluation.templates.metric_reference') : null,
                     threshold: null,
                     judge_node_id: null,
-                    judge_node: null,
                 },
             ])],
         );
@@ -1110,7 +1109,6 @@ export class FlowsEvaluationPage extends PlatformPage {
             scores: {},
             feedback: '',
             judge_node_id: null,
-            judge_node: null,
         });
     }
 

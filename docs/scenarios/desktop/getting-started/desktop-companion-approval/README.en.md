@@ -2,9 +2,9 @@
 
 **Purpose:** control the changes the agent makes on your computer.
 
-**Problems solved:** the agent never edits files or runs commands silently — you see the exact diff before execution.
+**Problems solved:** inspect the exact lines that will change in a report before approving an edit.
 
-**Result:** a change applies only with your consent; auto mode toggles with one click.
+**Result:** approve an edit in the selected folder and restore approval prompts.
 
 ## Step 1. Approval card
 
@@ -14,13 +14,13 @@ When the agent wants to change a file or run a command, a card appears over the 
 
 ## Step 2. Turn on auto mode
 
-“Allow everything until restart” turns on auto mode for the current session. The next single change can still be allowed on its own.
+Choose Allow for one edit. To let the agent continue working in the selected folder without repeated prompts, select Allow in this folder until restart.
 
 ![Turn on auto mode](desktop-companion-approval--02-02-allow-everything.png)
 
 ## Step 3. Auto mode indicator
 
-“Allow everything until restart” turns on auto mode: the agent acts without pauses and the Auto mode bar in the header reminds you. Changes to sensitive files (keys, .env) still ask. Clicking the bar restores approvals; restarting the app resets the mode.
+The Auto mode bar at the top of the window shows that the permission is active. Deletions, uploads to Files and changes to sensitive files still require approval. Click the bar to restore prompts. Restarting the app also turns off auto mode.
 
 ![Auto mode indicator](desktop-companion-approval--03-03-always-mode-badge.png)
 

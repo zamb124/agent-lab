@@ -24,7 +24,8 @@ import json
 import uuid
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Mapping
-from typing import ClassVar, Literal, TypeAlias, overload, override
+from copy import copy
+from typing import ClassVar, Literal, Self, TypeAlias, overload, override
 
 from a2a.types import Artifact, Message, Part
 from a2a.types.a2a_pb2 import ROLE_AGENT, ROLE_USER
@@ -80,7 +81,6 @@ from apps.flows.src.reflection import (
 from apps.flows.src.runners.remote import RemoteSandboxRunner, load_sandbox_capability_manifest
 from apps.flows.src.runtime.agent_memory_resource import resolve_agent_memory_settings_for_runtime
 from apps.flows.src.runtime.agent_skill_runtime import AgentSkillRuntimeHost
-from apps.flows.src.runtime.effective_llm_config import resolve_effective_llm_config_for_node
 from apps.flows.src.runtime.exception_policy import node_exception_policy, should_absorb_exception
 from apps.flows.src.runtime.exceptions import (
     BreakpointInterrupt,
@@ -140,7 +140,8 @@ from apps.flows.src.tools.base import BaseTool
 from apps.flows.src.tools.materialize import ToolMaterializeInput
 from apps.flows.tools.tables.tables import TABLES_TOOLS
 from core.a2a import artifact_from_json_dict, mapping_from_struct, struct_from_mapping
-from core.a2a.submit import submit_a2a_call
+from core.a2a.remote_headers import seal_remote_headers
+from core.a2a.submit import a2a_task_outcome, submit_a2a_call
 from core.ai.llm_models_service import LLMModelsService
 from core.ai.providers import LLM_CAPABILITY_VALUES
 from core.ai.runtime import LLMRuntime
@@ -713,9 +714,6 @@ class BaseNode(ABC):
         allowed = set(self.messages_filter)
         return [m for m in all_messages if self._get_message_node_id(m) in allowed]
 
-    def _get_filtered_messages(self, state: ExecutionState) -> list[Message]:
-        return self.get_filtered_messages(state)
-
     def _append_to_messages(self, state: ExecutionState, result: NodeRunResult) -> None:
         """Добавляет результат в messages с маркировкой node_id."""
         text = str(result) if not isinstance(result, str) else result
@@ -1054,8 +1052,6 @@ class LlmNode(BaseNode):
         )
         self.flow_factory: FlowFactoryProtocol = flow_factory
         self.crm_client: CrmClient = crm_client
-        self._memory_namespace: str | None = None
-        self._memory_capture_enabled: bool = True
         self._memory_capture_placement: MemoryCapturePlacement | None = None
         self.rag_client: RagClient = rag_client
         self.namespace_service: NamespaceService = namespace_service
@@ -1224,8 +1220,6 @@ class LlmNode(BaseNode):
             tool_registry=self.tool_registry,
             llm_context_policy=llm_context_policy,
             llm_context_source_registry=llm_context_source_registry,
-            memory_namespace=self._memory_namespace,
-            memory_capture_enabled=self._memory_capture_enabled,
             memory_capture_placement=self._memory_capture_placement,
             agent_skill_host=agent_skill_host,
         )
@@ -1367,31 +1361,6 @@ class LlmNode(BaseNode):
         """Устанавливает tools."""
         self._loaded_tools = tools
 
-    async def _create_llm_client(self, state: ExecutionState | None = None):
-        """Возвращает company-aware LLM client для direct node вызовов.
-
-        Основной runtime создаёт client внутри runner-а из той же effective config,
-        чтобы биллинг и фактический вызов использовали один источник истины.
-        """
-        base = self._node_config or self._create_default_config()
-        effective = await resolve_effective_llm_config_for_node(
-            base,
-            state.llm_selection if state is not None else None,
-            llm_models_service=self.llm_models_service,
-        )
-        logger.info(
-            "flows.create_llm_client.node_id.provider.model.source",
-            node_id=self.node_id,
-            provider=effective.config.provider,
-            model=effective.config.model,
-            source=effective.source,
-        )
-        return self.llm_runtime.client_from_call_config(
-            effective.config,
-            variables=state.variables if state is not None else None,
-            fallback_models=effective.config.fallback_models,
-        )
-
     async def _resolve_effective_node_config(
         self, base: NodeConfig, state: ExecutionState | None
     ) -> NodeConfig:
@@ -1484,8 +1453,6 @@ class LlmNode(BaseNode):
         state: ExecutionState | None,
         policy: LLMContextProfile,
     ) -> LLMContextSourceRegistry | None:
-        self._memory_namespace = None
-        self._memory_capture_enabled = True
         self._memory_capture_placement = None
         if policy.mode == "off":
             return None
@@ -1514,14 +1481,12 @@ class LlmNode(BaseNode):
         # rerank. Банки склеенной карты перечислены в артефакте — все мозги шапки
         # разделяют общие recall-события.
         capture_bank = next((b for b in (memory_banks or []) if b.capture_enabled), None)
-        self._memory_namespace = capture_bank.namespace if capture_bank is not None else None
-        self._memory_capture_enabled = capture_bank is not None
         # Триумвират скоупов: capture_scope банка определяет маршрут retain — банк агента,
         # personal namespace собеседника или банк со штампом сессии. Existence personal
         # пространства — единственный I/O резолва, дальше write-path чистый.
         if capture_bank is not None:
             personal_available = False
-            if capture_bank.capture_scope == "user" and state.initiator_user_id:
+            if capture_bank.capture_scope == "user" and state.initiator_user_id and state.initiator_user_id.strip():
                 personal = await self.namespace_service.get(
                     personal_namespace_name(state.initiator_user_id)
                 )
@@ -1532,6 +1497,8 @@ class LlmNode(BaseNode):
                 initiator_user_id=state.initiator_user_id,
                 personal_namespace_available=personal_available,
             )
+            if self._memory_capture_placement is None:
+                logger.info("flows.personal_memory_capture_skipped", node_id=self.node_id)
 
         sources: list[LLMContextSource] = []
 
@@ -1671,7 +1638,7 @@ class LlmNode(BaseNode):
         capability-gateway, so resources are not injected into tool namespaces.
         """
         _ = state
-        return await self.tool_registry.create_tools(self.tool_refs)
+        return await self.tool_registry.materialize_many(self.tool_refs)
 
     async def before_prompt_render(
         self, prompt_template: str, state: ExecutionState, variables: JsonObject
@@ -2538,7 +2505,94 @@ class FlowNode(BaseNode):
             offset += len(history.items)
 
 
-class RemoteFlowNode(BaseNode):
+class A2ANode(BaseNode, ABC):
+    """One A2A activity per node schedule. Only a single graph node can park a step."""
+
+    a2a_client: A2AClient
+    _as_tool: bool = False
+
+    def as_tool(self) -> Self:
+        bound = copy(self)
+        bound._as_tool = True
+        return bound
+
+    def _a2a_activity_id(
+        self, state: ExecutionState, kind: str, payload: JsonObject
+    ) -> str:
+        wait = state.remote_wait
+        if wait is None:
+            return self._durable_activity_id(state, kind, payload)
+        activity_id = wait.get("activity_id")
+        if wait.get("node_id") != self.node_id or not isinstance(activity_id, str) or not activity_id:
+            raise ValueError("Remote continuation must match its scheduled node")
+        state.remote_wait = None
+        return activity_id
+
+    async def _invoke_a2a(
+        self,
+        state: ExecutionState,
+        *,
+        activity_id: str,
+        url: str,
+        content: str,
+        branch_id: str,
+        metadata: JsonObject,
+        headers: dict[str, str] | None = None,
+        external: bool,
+    ) -> NodeRunResult:
+        context = get_request_context()
+        if context is None or context.active_company is None:
+            raise ValueError("A2A node requires Context with active_company")
+        push = not self._as_tool and len(state.current_nodes) <= 1
+        if push and external:
+            card = await self.a2a_client.get_agent_card(url, headers=headers)
+            capabilities = require_json_object(card.get("capabilities"), "agent.capabilities")
+            push_flag = capabilities.get("pushNotifications", False)
+            if not isinstance(push_flag, bool):
+                raise A2AClientError("agent.capabilities.pushNotifications must be boolean")
+            push = push_flag
+        if branch_id != "default":
+            metadata = {**metadata, "branch": branch_id}
+        deadline = float(get_flows_settings().default_flow_timeout_seconds)
+        if not push:
+            result = await self.a2a_client.send_message(
+                url, parts=[{"text": content}], context_id=state.session_id,
+                headers=headers, metadata=metadata, timeout=deadline, external=external,
+            )
+            return a2a_task_outcome(result.task, result.status)
+        row = await submit_a2a_call(
+            a2a_client=self.a2a_client,
+            service="flows",
+            company_id=context.active_company.company_id,
+            user_id=context.user.user_id,
+            base_url=url,
+            content=content,
+            context_id=state.session_id,
+            server_assigns_task_id=external,
+            continuation=TASK_FLOWS_REMOTE_TASK_FINISHED,
+            continuation_kwargs={
+                "remote_headers_encrypted": seal_remote_headers(headers) if external else None,
+                "session_id": state.session_id,
+                "flow_id": state.session_flow_id,
+                "branch_id": state.branch_id,
+                "task_id": state.task_id,
+                "context_id": state.context_id,
+                "node_id": self.node_id,
+                "activity_id": activity_id,
+                "user_id": context.user.user_id,
+                "context_data": context.to_dict(),
+            },
+            deadline_seconds=deadline,
+            metadata=metadata,
+            headers=headers,
+            parent_task_id=state.task_id,
+        )
+        raise RemoteTaskParked(
+            activity_id=activity_id, a2a_task_id=row.a2a_task_id, node_id=self.node_id, base_url=url,
+        )
+
+
+class RemoteFlowNode(A2ANode):
     """Внешний flow по A2A протоколу (только direct URL, без registry flow_id)."""
 
     node_type: ClassVar[NodeType | None] = NodeType.REMOTE_FLOW
@@ -2593,54 +2647,18 @@ class RemoteFlowNode(BaseNode):
                 "content": content,
                 "session_id": state.session_id,
                 "branch_id": self.branch_id,
-                "headers": req_headers,
+                "headers_hash": hash_state_json(require_json_object(req_headers, "remote_flow.headers")),
                 "metadata": metadata,
             },
             "remote_flow.activity_input",
         )
 
-        activity_id = (
-            f"{state.session_id}:{state.durable_execution_branch_id or ''}:"
-            f"{self.node_id}:remote_flow"
-        )
+        activity_id = self._a2a_activity_id(state, "remote_flow", input_payload)
 
         async def invoke() -> NodeRunResult:
-            context = get_request_context()
-            if context is None or context.active_company is None:
-                raise ValueError("RemoteFlowNode requires Context with active_company")
-            a2a_task_id = str(uuid.uuid4())
-            row = await submit_a2a_call(
-                a2a_client=self.a2a_client,
-                service="flows",
-                company_id=context.active_company.company_id,
-                user_id=context.user.user_id,
-                base_url=url,
-                content=content,
-                context_id=state.session_id,
-                branch_id=self.branch_id,
-                a2a_task_id=a2a_task_id,
-                continuation=TASK_FLOWS_REMOTE_TASK_FINISHED,
-                continuation_kwargs={
-                    "session_id": state.session_id,
-                    "flow_id": state.session_flow_id,
-                    "branch_id": state.branch_id,
-                    "task_id": state.task_id,
-                    "context_id": state.context_id,
-                    "node_id": self.node_id,
-                    "activity_id": activity_id,
-                    "user_id": context.user.user_id,
-                    "context_data": context.to_dict(),
-                },
-                deadline_seconds=float(get_flows_settings().default_flow_timeout_seconds),
-                metadata=metadata,
-                headers=req_headers,
-                parent_task_id=state.task_id,
-            )
-            raise RemoteTaskParked(
-                activity_id=activity_id,
-                a2a_task_id=row.a2a_task_id,
-                node_id=self.node_id,
-                base_url=url,
+            return await self._invoke_a2a(
+                state, activity_id=activity_id, url=url, content=content,
+                branch_id=self.branch_id, metadata=metadata, headers=req_headers, external=True,
             )
 
         remote_result = await self._run_durable_activity(
@@ -2784,7 +2802,7 @@ def code_agent_capability_url(server: ServerConfig) -> str:
     return base
 
 
-class CodeAgentNode(BaseNode):
+class CodeAgentNode(A2ANode):
     """Агент из дерева исходников Documents + контейнер на ферме sandbox guest."""
 
     node_type: ClassVar[NodeType | None] = NodeType.CODE_AGENT
@@ -2896,10 +2914,7 @@ class CodeAgentNode(BaseNode):
             "code_agent.activity_input",
         )
 
-        activity_id = (
-            f"{state.session_id}:{state.durable_execution_branch_id or ''}:"
-            f"{self.node_id}:code_agent"
-        )
+        activity_id = self._a2a_activity_id(state, "code_agent", input_payload)
 
         async def invoke() -> NodeRunResult:
             context = get_request_context()
@@ -2977,36 +2992,9 @@ class CodeAgentNode(BaseNode):
                     guest_env=guest_env,
                 )
             )
-            row = await submit_a2a_call(
-                a2a_client=self.a2a_client,
-                service="flows",
-                company_id=company_id,
-                user_id=user_id,
-                base_url=lease.a2a_url,
-                content=content,
-                context_id=state.session_id,
-                branch_id=state.branch_id,
-                continuation=TASK_FLOWS_REMOTE_TASK_FINISHED,
-                continuation_kwargs={
-                    "session_id": state.session_id,
-                    "flow_id": state.session_flow_id,
-                    "branch_id": state.branch_id,
-                    "task_id": state.task_id,
-                    "context_id": state.context_id,
-                    "node_id": self.node_id,
-                    "activity_id": activity_id,
-                    "user_id": user_id,
-                    "context_data": context.to_dict() if context else {},
-                },
-                deadline_seconds=float(get_flows_settings().default_flow_timeout_seconds),
-                metadata=metadata or None,
-                parent_task_id=state.task_id,
-            )
-            raise RemoteTaskParked(
-                activity_id=activity_id,
-                a2a_task_id=row.a2a_task_id,
-                node_id=self.node_id,
-                base_url=lease.a2a_url,
+            return await self._invoke_a2a(
+                state, activity_id=activity_id, url=lease.a2a_url, content=content,
+                branch_id=state.branch_id, metadata=metadata, external=False,
             )
 
         remote_result = await self._run_durable_activity(

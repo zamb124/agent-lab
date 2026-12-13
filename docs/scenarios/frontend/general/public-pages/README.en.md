@@ -1,10 +1,10 @@
 # Public pages: products, blog, about
 
-**Purpose:** complete “Public pages: products, blog, about” confidently in the interface.
+**Purpose:** the public part of the platform — product pages, blog and company information, available without signing in.
 
-**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.
+**Problems solved:** you can explore platform capabilities before registration; the blog tells about new features and work practices.
 
-**Result:** “Public pages: products, blog, about” is complete and confirmed on the final screen.
+**Result:** you know where to read about the platform's products and news.
 
 ## Step 1. Open a product page
 

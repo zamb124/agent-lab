@@ -19,63 +19,6 @@
 import json
 
 import pytest
-from aiohttp import web
-
-from tests.fixtures.aiohttp_ephemeral import ephemeral_web_server
-
-
-@pytest.fixture
-async def remote_flow_server():
-    """Тестовый A2A сервер для remote_flow тестов (submit-only, SUBMITTED)."""
-    public = {"base": "http://127.0.0.1:0"}
-    received: list[dict] = []
-    received_headers: list[dict] = []
-
-    async def handle_agent_card(request):
-        return web.json_response({
-            "name": "Test Remote Agent",
-            "description": "Test remote A2A 1.0 agent",
-            "supportedInterfaces": [
-                {
-                    "url": public["base"],
-                    "protocolBinding": "JSONRPC",
-                    "protocolVersion": "1.0",
-                }
-            ],
-            "capabilities": {"streaming": False, "pushNotifications": True},
-            "defaultInputModes": ["text"],
-            "defaultOutputModes": ["text"],
-            "skills": [],
-            "branches": [{"id": "default", "name": "Default"}],
-        })
-
-    async def handle_send_task(request):
-        data = await request.json()
-        assert data["method"] == "SendMessage"
-        received.append(data)
-        received_headers.append(dict(request.headers))
-        return web.json_response({
-            "jsonrpc": "2.0",
-            "id": data["id"],
-            "result": {
-                "id": data["params"]["message"]["taskId"],
-                "contextId": data["params"]["message"]["contextId"],
-                "status": {"state": "TASK_STATE_SUBMITTED"},
-                "artifacts": [],
-            },
-        })
-
-    app = web.Application()
-    app.router.add_get("/.well-known/agent-card.json", handle_agent_card)
-    app.router.add_post("/", handle_send_task)
-
-    async with ephemeral_web_server(app) as base_url:
-        public["base"] = base_url
-        yield {
-            "url": base_url,
-            "received": received,
-            "headers": received_headers,
-        }
 
 
 def assert_execute_response(data, expected_success: bool, expected_error: str | None = None):

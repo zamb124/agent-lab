@@ -6,7 +6,7 @@
  * в очередь geo — тяжёлая работа только в воркере.
  */
 
-import { mapBadge } from '../styles/geo-shared.styles.js';
+import { geoDirectoryStyles } from '../styles/geo-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpControllerOf, ResourceControllerOf } from '@platform/lib/base/use-resource.js';
@@ -30,7 +30,6 @@ import type {
 import '../modals/geo-region-editor-modal.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 
@@ -49,32 +48,23 @@ export class GeoSourcesPage extends PlatformPage {
 
     static override styles = [
         PlatformPage.styles,
+        geoDirectoryStyles,
         css`
-            :host { display: flex; flex-direction: column; height: 100%; overflow-y: auto; }
-            .breadcrumbs-wrap { flex-shrink: 0; margin-bottom: var(--space-3); }
-            .grid { display: grid; gap: var(--space-4); padding-bottom: var(--space-4); }
-            .card {
-                padding: var(--space-5);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-            }
+            .grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); padding-bottom: var(--space-4); }
+            .import-status { border-collapse: collapse; }
+            .import-status td { padding: var(--space-2); border-top: 1px solid var(--glass-border-subtle); }
             .card-head {
+                flex-wrap: wrap;
+                gap: var(--space-2);
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
                 margin-bottom: var(--space-3);
             }
             .card-title { font-size: var(--text-lg); font-weight: var(--font-semibold); color: var(--text-primary); }
-            .card-actions { display: flex; align-items: center; gap: var(--space-2); }
-            table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-            th, td { text-align: left; padding: var(--space-2) var(--space-3); }
-            th { color: var(--text-tertiary); font-weight: var(--font-medium); font-size: var(--text-xs); text-transform: uppercase; }
-            td { color: var(--text-primary); border-top: 1px solid var(--glass-border-subtle); }
-            .muted { color: var(--text-tertiary); }
+            .card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
             .num { font-variant-numeric: tabular-nums; }
             .err { color: var(--error); font-size: var(--text-xs); }
-            .pill { ${mapBadge} }
             .pill.off { background: var(--glass-solid-medium); color: var(--text-tertiary); }
             .pill.warn { background: var(--warning-bg); color: var(--warning); }
             .pill.err { background: var(--error-bg); color: var(--error); }
@@ -95,6 +85,12 @@ export class GeoSourcesPage extends PlatformPage {
             .icon-btn:hover { background: var(--glass-solid-medium); color: var(--text-primary); }
             .icon-btn.danger:hover { color: var(--error); }
             .empty { padding: var(--space-4); text-align: center; color: var(--text-tertiary); font-size: var(--text-sm); }
+            @media (max-width: 767px) {
+                .card-actions platform-button { flex: 1 1 auto; }
+                .icon-btn { width: var(--platform-bottom-nav-tap-target); height: var(--platform-bottom-nav-tap-target); }
+                .stats-row { flex-wrap: wrap; }
+                .stats-items, .import-status td { overflow-wrap: anywhere; }
+            }
             .stats-grid { display: grid; gap: var(--space-2); }
             .stats-row { display: flex; align-items: baseline; gap: var(--space-3); padding: var(--space-1) 0; border-top: 1px solid var(--glass-border-subtle); }
             .stats-src { min-width: 110px; font-weight: var(--font-medium); }
@@ -187,7 +183,7 @@ export class GeoSourcesPage extends PlatformPage {
                         </platform-button>
                     </div>
                 </div>
-                <table>
+                <table class="import-status">
                     <tbody>
                         <tr>
                             <td class="muted">${this.t('overview.generation')}</td>
@@ -211,7 +207,7 @@ export class GeoSourcesPage extends PlatformPage {
         return html`
             <div class="card">
                 <div class="card-head"><div class="card-title">${this.t('sources.sources_title')}</div></div>
-                <table>
+                <table class="records-table">
                     <thead>
                         <tr>
                             <th>${this.t('sources.col_name')}</th>
@@ -224,11 +220,11 @@ export class GeoSourcesPage extends PlatformPage {
                     <tbody>
                         ${sources.map((s) => html`
                             <tr>
-                                <td><strong>${s.name}</strong> <span class="muted">${s.title}</span></td>
-                                <td>${s.kind}</td>
-                                <td class="muted">${s.license}</td>
-                                <td><span class="pill ${s.enabled ? '' : 'off'}">${s.enabled ? this.t('sources.on') : this.t('sources.off')}</span></td>
-                                <td>
+                                <td data-label=${this.t('sources.col_name')}><div><strong>${s.name}</strong> <span class="muted">${s.title}</span></div></td>
+                                <td data-label=${this.t('sources.col_kind')}>${s.kind}</td>
+                                <td class="muted" data-label=${this.t('sources.col_license')}>${s.license}</td>
+                                <td data-label=${this.t('sources.col_enabled')}><span class="pill ${s.enabled ? '' : 'off'}">${s.enabled ? this.t('sources.on') : this.t('sources.off')}</span></td>
+                                <td class="record-controls">
                                     ${s.enabled && s.kind !== 'manual'
                                         ? html`<platform-button density="compact" variant="ghost" ?loading=${this._runCtl.busy} @click=${() => this._runImport(s.name)}>
                                               <platform-icon name="play" size="14"></platform-icon>
@@ -251,7 +247,7 @@ export class GeoSourcesPage extends PlatformPage {
                 ${items.length === 0
                     ? html`<div class="empty">${this.t('sources.cursors_empty')}</div>`
                     : html`
-                          <table>
+                          <table class="records-table">
                               <thead>
                                   <tr>
                                       <th>${this.t('sources.col_name')}</th>
@@ -266,13 +262,13 @@ export class GeoSourcesPage extends PlatformPage {
                               <tbody>
                                   ${items.map((c) => html`
                                       <tr>
-                                          <td><strong>${c.source}</strong></td>
-                                          <td>${c.region}</td>
-                                          <td class="muted num">${c.cursor}</td>
-                                          <td>${this._statusPill(c.status)}</td>
-                                          <td class="num">${c.rows_done}</td>
-                                          <td class="muted">${c.updated_at?.slice(0, 16).replace('T', ' ') ?? '—'}</td>
-                                          <td>
+                                          <td data-label=${this.t('sources.col_name')}><strong>${c.source}</strong></td>
+                                          <td data-label=${this.t('sources.col_region')}>${c.region}</td>
+                                          <td class="muted num" data-label=${this.t('sources.col_cursor')}>${c.cursor}</td>
+                                          <td data-label=${this.t('sources.col_status')}>${this._statusPill(c.status)}</td>
+                                          <td class="num" data-label=${this.t('sources.col_done')}>${c.rows_done}</td>
+                                          <td class="muted" data-label=${this.t('sources.col_updated')}>${c.updated_at?.slice(0, 16).replace('T', ' ') ?? '—'}</td>
+                                          <td class="record-controls">
                                               <button
                                                   class="icon-btn"
                                                   title=${this.t('sources.cursor_reset')}
@@ -312,7 +308,7 @@ export class GeoSourcesPage extends PlatformPage {
                 ${items.length === 0
                     ? html`<div class="empty">${this.t('sources.enrich_empty')}</div>`
                     : html`
-                          <table>
+                          <table class="records-table">
                               <thead>
                                   <tr>
                                       <th>${this.t('sources.col_kind_label')}</th>
@@ -325,11 +321,11 @@ export class GeoSourcesPage extends PlatformPage {
                               <tbody>
                                   ${items.map((item) => html`
                                       <tr>
-                                          <td><strong>${item.kind}</strong></td>
-                                          <td>${this._statusPill(item.status)}</td>
-                                          <td class="num">${item.attempts}</td>
-                                          <td class="muted">${item.created_at.slice(0, 16).replace('T', ' ')}</td>
-                                          <td>
+                                          <td data-label=${this.t('sources.col_kind_label')}><strong>${item.kind}</strong></td>
+                                          <td data-label=${this.t('sources.col_status')}>${this._statusPill(item.status)}</td>
+                                          <td class="num" data-label=${this.t('sources.col_attempts')}>${item.attempts}</td>
+                                          <td class="muted" data-label=${this.t('sources.col_created')}>${item.created_at.slice(0, 16).replace('T', ' ')}</td>
+                                          <td class="record-controls">
                                               ${item.status === 'failed'
                                                   ? html`<button
                                                         class="icon-btn"
@@ -385,7 +381,7 @@ export class GeoSourcesPage extends PlatformPage {
                         ${this.t('sources.add_region')}
                     </platform-button>
                 </div>
-                <table>
+                <table class="records-table">
                     <thead>
                         <tr>
                             <th>${this.t('sources.col_name')}</th>
@@ -399,12 +395,12 @@ export class GeoSourcesPage extends PlatformPage {
                     <tbody>
                         ${items.map((item) => html`
                             <tr>
-                                <td><strong>${item.name}</strong> <span class="muted">${item.title}</span></td>
-                                <td>${this.t(`sources.kind_${item.kind}`)}</td>
-                                <td class="num">${(item.addresses ?? 0) + (item.edges ?? 0)}</td>
-                                <td class="muted">${item.last_imported_at?.slice(0, 10) ?? '—'}</td>
-                                <td><span class="pill ${item.enabled ? '' : 'off'}">${item.enabled ? this.t('sources.on') : this.t('sources.off')}</span></td>
-                                <td>
+                                <td data-label=${this.t('sources.col_name')}><div><strong>${item.name}</strong> <span class="muted">${item.title}</span></div></td>
+                                <td data-label=${this.t('sources.col_kind')}>${this.t(`sources.kind_${item.kind}`)}</td>
+                                <td class="num" data-label=${this.t('sources.col_rows')}>${(item.addresses ?? 0) + (item.edges ?? 0)}</td>
+                                <td class="muted" data-label=${this.t('sources.col_imported')}>${item.last_imported_at?.slice(0, 10) ?? '—'}</td>
+                                <td data-label=${this.t('sources.col_enabled')}><span class="pill ${item.enabled ? '' : 'off'}">${item.enabled ? this.t('sources.on') : this.t('sources.off')}</span></td>
+                                <td class="record-controls">
                                     <div class="row-actions">
                                         <button class="icon-btn" title=${this.t('sources.edit')} @click=${() => this._openRegionEditor(item)}>
                                             <platform-icon name="edit" size="14"></platform-icon>
@@ -427,9 +423,6 @@ export class GeoSourcesPage extends PlatformPage {
         const sources = this._sourcesCtl.lastResult?.items ?? [];
         const cursors = this._cursorsCtl.lastResult?.items ?? [];
         return html`
-            <div class="breadcrumbs-wrap">
-                <platform-breadcrumbs></platform-breadcrumbs>
-            </div>
             <page-header
                 dense
                 title=${this.t('sources.header_title')}

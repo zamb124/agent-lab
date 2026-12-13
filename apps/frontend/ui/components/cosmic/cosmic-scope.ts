@@ -8,7 +8,7 @@
  * (обязателен), `data-cosmic-hue` (0..360), `data-cosmic-label` (текст
  * «экрана» agent core и рельсы), `data-cosmic-pin` (sticky-траверс).
  */
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { CosmicScrollController } from './cosmic-scroll.js';
 import { CosmicScene } from './cosmic-scene.js';
@@ -115,9 +115,15 @@ export class CosmicScope extends PlatformElement {
         `,
     ];
 
+    /** Режим задаётся при создании оболочки. Текст читается на статичном фоне. */
+    private get _reading(): boolean {
+        return this.hasAttribute('reading');
+    }
+
     private _controller: CosmicScrollController | null = null;
 
     override firstUpdated(): void {
+        if (this._reading) return;
         const scene = this.renderRoot.querySelector('cosmic-scene');
         const rail = this.renderRoot.querySelector('cosmic-rail');
         if (!(scene instanceof CosmicScene)) {
@@ -160,6 +166,10 @@ export class CosmicScope extends PlatformElement {
 
     /** Якорная навигация — Lenis scrollTo или нативный scroll при reduced-motion. */
     scrollToSection(target: HTMLElement): void {
+        if (this._reading) {
+            target.scrollIntoView({ block: 'start' });
+            return;
+        }
         if (this._controller === null) {
             throw new Error('cosmic-scope: scroll controller not started');
         }
@@ -169,9 +179,11 @@ export class CosmicScope extends PlatformElement {
     override render(): TemplateResult {
         return html`
             <div class="cosmic-underlay"></div>
-            <cosmic-scene></cosmic-scene>
-            <div class="cosmic-spotlight"></div>
-            <cosmic-rail></cosmic-rail>
+            ${this._reading ? nothing : html`
+                <cosmic-scene></cosmic-scene>
+                <div class="cosmic-spotlight"></div>
+                <cosmic-rail></cosmic-rail>
+            `}
             <div class="cosmic-content"><slot></slot></div>
         `;
     }

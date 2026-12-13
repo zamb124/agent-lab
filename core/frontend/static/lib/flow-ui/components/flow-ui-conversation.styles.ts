@@ -42,6 +42,16 @@ export const conversationStyles = css`
     .greeting[data-start] .greeting-mark {
         width: 52px; height: 52px; padding: var(--flow-ui-space-1);
     }
+    .greeting .fu-prompts button {
+        display: inline-flex; align-items: center; gap: 8px; min-height: 44px; max-width: 100%;
+        overflow-wrap: anywhere; text-align: start;
+    }
+    .greeting .fu-glyph { flex: none; filter: var(--flow-ui-glyph-filter); }
+    @container (max-width: 520px) {
+        .greeting[data-start] { gap: 16px; padding-inline: 0; }
+        .greeting[data-start] .fu-prompts { display: grid; width: min(100%, 284px); }
+        .greeting[data-start] button { border-radius: 14px; justify-content: flex-start; }
+    }
     .greeting p {
         margin: 0; max-width: 36em; text-wrap: pretty; overflow-wrap: anywhere; font-size: var(--flow-ui-font-size-body, 15px);
         line-height: var(--flow-ui-line-height, 1.6); color: var(--flow-ui-text-secondary);
@@ -91,12 +101,15 @@ export const conversationStyles = css`
     .cards { display: grid; gap: 12px; max-width: min(100%, 720px); }
     .files { display: flex; flex-wrap: wrap; gap: 6px; }
     .files.user { align-self: flex-end; justify-content: flex-end; }
+    .composer .files { width: 100%; max-height: min(140px, 20dvh); overflow-y: auto; overscroll-behavior: contain; }
     .composer-file-chip {
+        max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere;
         display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
         border-radius: var(--flow-ui-radius-full, 9999px); font-size: var(--flow-ui-font-size-xs, 12px);
         background: var(--flow-ui-card); color: var(--flow-ui-text); border: 1px solid var(--flow-ui-border);
     }
     .composer-file-chip button {
+        flex: none; min-width: 28px; min-height: 28px;
         border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0;
         display: inline-grid; place-items: center;
     }
@@ -191,8 +204,17 @@ export const conversationStyles = css`
         .composer { padding: 8px 10px 8px 14px; margin-bottom: 10px; }
         .greeting { padding: 12px 4px 20px; gap: 12px; }
     }
+    @container style(--embed-compact: 1) {
+        .composer {
+            order: -1; flex-direction: row; flex-wrap: wrap; align-items: center;
+            width: calc(100% - 180px); margin: 0 auto 0 8px; padding: 0 4px 0 12px; gap: 4px;
+            border-radius: 18px; transition: none;
+        }
+        .composer textarea { flex: 1; min-width: 80px; max-height: 38px; padding: 0; }
+        .composer .actions { flex: none; }
+        .composer .files, .composer .error { order: 1; }
+    }
     .composer textarea::placeholder { color: var(--flow-ui-muted); }
-    .composer .files { width: 100%; }
     .composer .actions { display: flex; align-items: center; gap: 2px; }
     .composer .actions .spacer { flex: 1 1 auto; min-width: 8px; }
     .composer flow-ui-model-picker { max-width: 230px; min-width: 0; margin-left: 4px; }

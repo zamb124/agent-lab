@@ -60,7 +60,7 @@ export function terminalEndCenter(portXY: unknown) {
 
 /**
  * Исходящее ребро учитывается только если оба конца валидны и to_node есть в графе
- * (как старый orphan-filter: битое ребро не прячет END и не рисуется на canvas).
+ * Битое ребро не прячет END и не рисуется на canvas.
  *
  * @param {unknown} edge
  * @param {string} nodeId

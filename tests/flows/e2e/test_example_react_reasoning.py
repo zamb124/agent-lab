@@ -15,14 +15,14 @@ pytestmark = pytest.mark.asyncio
 def get_task_state(data: dict[str, Any]) -> str:
     """Извлекает state из A2A Task ответа."""
     if "result" in data:
-        return data["result"]["status"]["state"]
+        return data["result"]["task"]["status"]["state"]
     return data.get("status", {}).get("state", "")
 
 
 def get_task_response(data: dict[str, Any]) -> str:
     """Извлекает текст ответа из A2A Task."""
     if "result" in data:
-        msg = data["result"]["status"].get("message")
+        msg = data["result"]["task"]["status"].get("message")
     else:
         msg = data.get("status", {}).get("message")
     if msg and msg.get("parts"):
@@ -33,7 +33,7 @@ def get_task_response(data: dict[str, Any]) -> str:
 def get_artifacts(data: dict[str, Any]) -> list[dict[str, Any]]:
     """Извлекает artifacts из ответа."""
     if "result" in data:
-        raw = data["result"].get("artifacts", [])
+        raw = data["result"]["task"].get("artifacts", [])
     else:
         raw = data.get("artifacts", [])
     if not isinstance(raw, list):

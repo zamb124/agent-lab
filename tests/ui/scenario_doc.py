@@ -264,7 +264,9 @@ async def _await_no_blocking_loaders(page: Page) -> None:
         }
         """,
         arg=_LOADING_SELECTOR,
-        timeout=_VISUAL_READY_MS,
+        # Загрузка данных по realtime входит в готовность страницы. Шрифты
+        # и стабилизация уже загруженной вёрстки имеют отдельный бюджет.
+        timeout=_READY_MS,
     )
 
 

@@ -9,6 +9,14 @@ version: "2.0"
 # landing_public_demo: true - на старте HTTP flows в development bundle перезаписывается в БД с диска
 #   (правки prompts/flow.json без ручного reload; список = только помеченные здесь)
 flows:
+  - id: invoice_reconciliation
+    public: false
+    description: "Сверьте счета с выпиской и разберите расхождения в Excel без изменения проводок."
+
+  - id: director_report
+    public: true
+    description: "Сравните две недели продаж в рублях. Получите график, таблицу с формулами и записку для директора."
+
   # Примеры для разработчиков (public для обучения)
   - id: example_react
     public: true
@@ -18,10 +26,6 @@ flows:
     public: true
     description: "Graph: function nodes, branching, variables (scoped-by-var/expression/@var:), inline code"
 
-  - id: platform_assistant
-    public: true
-    description: "Deprecated alias of Lara skill roots (prefer flow_id lara)"
-  
   # Внешние агенты
   - id: example_external
     public: true

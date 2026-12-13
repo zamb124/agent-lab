@@ -419,10 +419,6 @@ export class FrontendApp extends PlatformApp {
                 hasBundle: !state.i18n.loading && isPlainRecord(landing),
             };
         });
-        this._frontendMobile =
-            typeof window !== 'undefined' &&
-            typeof window.matchMedia === 'function' &&
-            window.matchMedia('(max-width: 767px)').matches;
     }
     private _deferredAuthMeRequested: boolean;
     private _lastPublicMetaSig: string;
@@ -431,29 +427,6 @@ export class FrontendApp extends PlatformApp {
     private _companiesSel: SelectController<CompanyRecord[]>;
     private _companiesLoadingSel: SelectController<boolean>;
     private _i18nPublicMetaSel: SelectController<{ locale: string; hasBundle: boolean }>;
-    private _frontendMobile: unknown;
-
-
-    override async connectedCallback(): Promise<void> {
-        await super.connectedCallback();
-        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-            return;
-        }
-        const mql = window.matchMedia('(max-width: 767px)');
-        const onFrontendMobileMql = () => {
-            const next = mql.matches;
-            if (next !== this._frontendMobile) {
-                this._frontendMobile = next;
-                this.requestUpdate();
-            }
-        };
-        this.useDomEvent(mql, 'change', onFrontendMobileMql);
-        const next = mql.matches;
-        if (next !== this._frontendMobile) {
-            this._frontendMobile = next;
-            this.requestUpdate();
-        }
-    }
 
     static override styles: CSSResultGroup = [
         PlatformApp.styles,
@@ -467,6 +440,9 @@ export class FrontendApp extends PlatformApp {
                 background: var(--bg-gradient);
             }
             :host([landing]) { background: var(--marketing-page-bg); }
+            landing-page:has(~ cookie-consent-banner[visible]) {
+                --landing-consent-space: min(15rem, 46dvh);
+            }
             .console {
                 display: flex;
                 width: 100%;
@@ -793,10 +769,7 @@ export class FrontendApp extends PlatformApp {
             <div class="console">
                 <div class="sidebar"><frontend-sidebar></frontend-sidebar></div>
                 <div class="main">
-                    <platform-island
-                        padding=${this._frontendMobile ? 'none' : 'md'}
-                        ?safe-bottom=${this._frontendMobile}
-                    >${content}</platform-island>
+                    <platform-island padding="md">${content}</platform-island>
                 </div>
             </div>
         `;

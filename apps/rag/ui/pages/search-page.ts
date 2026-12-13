@@ -14,7 +14,6 @@ import {
 } from '@platform/lib/rag/pack_search_request_options.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/fields/platform-field.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/rag/platform-rag-retrieval-panel.js';
 import '@platform/lib/components/platform-empty-state.js';
 
@@ -68,7 +67,6 @@ export class SearchPage extends PlatformPage {
         buttonStyles,
         css`
             :host { display: flex; flex-direction: column; height: 100%; }
-            .breadcrumbs-wrap { flex-shrink: 0; margin-bottom: var(--space-3); }
             .search-form { display: flex; flex-direction: column; gap: var(--space-4); margin-bottom: var(--space-6); }
             .form-row { display: flex; gap: var(--space-3); align-items: flex-start; }
             .form-row platform-field { flex: 1; min-width: 0; }
@@ -231,9 +229,6 @@ export class SearchPage extends PlatformPage {
         const hasResults = searchItems(this._search.lastResult).length > 0;
 
         return html`
-            <div class="breadcrumbs-wrap">
-                <platform-breadcrumbs></platform-breadcrumbs>
-            </div>
             <page-header
                 title=${this.t('search_view.header_title')}
                 subtitle=${this.t('search_view.header_subtitle')}

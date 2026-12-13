@@ -39,6 +39,7 @@ from core.files.reader import FileReader, ReadOptions
 from core.files.service import FilesService
 from core.llm_context import LLMContextPatch
 from core.logging import get_logger
+from core.request_scope import require_company
 from core.types import (
     JsonArray,
     JsonObject,
@@ -77,6 +78,21 @@ def read_bundle_flow_config(config_path: Path) -> JsonObject:
     if config_path.suffix in {".yaml", ".yml"}:
         return require_json_object(parse_yaml_value(text, config_path.name), config_path.name)
     return parse_json_object(text, config_path.name)
+
+
+def inline_bundle_prompt(node: JsonObject, bundle_dir: Path) -> JsonObject:
+    """Инлайнит prompt: \"prompts/file.md\". Текст промпта после загрузки — в поле prompt."""
+    if "prompt_file" in node:
+        raise ValueError("node.prompt_file is forbidden; use node.prompt")
+    prompt = node.get("prompt")
+    if not isinstance(prompt, str) or prompt == "" or not prompt.endswith(".md"):
+        return node
+    prompt_path = bundle_dir / prompt
+    if not prompt_path.is_file():
+        raise ValueError(f"Prompt file not found: {prompt_path}")
+    node["prompt"] = prompt_path.read_text(encoding="utf-8")
+    return node
+
 
 _INLINE_SELF_CONTAINED_TOOL_TYPES = frozenset(
     {
@@ -128,14 +144,14 @@ class FlowsLoader:
         self._preloaded_bundle_ids: set[str] = set()
         self._target_company_id: str | None = None
 
-    async def _sync_loaded_flow(self, flow_config: FlowConfig) -> None:
+    async def _sync_loaded_flow(self, flow_config: FlowConfig, *, owner_user_id: str | None) -> None:
         if self.flow_access_service is None:
             raise RuntimeError("flow_access_service required for OpenFGA dual-write on flow load")
         company_id = self._resolve_target_company_id()
         await self.flow_access_service.sync_flow_saved(
             flow_config,
             company_id=company_id,
-            owner_user_id="system",
+            owner_user_id=owner_user_id,
         )
 
     def load_registry_yaml(self) -> None:
@@ -382,9 +398,14 @@ class FlowsLoader:
             )
 
         previous = await FlowConfig.current_for_flow(flow_config.flow_id)
+        # A personal copy runs scheduled tasks as its installer. Reloading it
+        # must retain the existing owner, even when a different editor updates it.
+        owner_user_id: str | None = "system"
+        if overrides.get("source") == "api":
+            owner_user_id = require_company().user_id if previous is None else None
         _ = await FlowConfig.create_version(flow_config)
         try:
-            await self._sync_loaded_flow(flow_config)
+            await self._sync_loaded_flow(flow_config, owner_user_id=owner_user_id)
         except Exception:
             if previous is None:
                 _ = await FlowConfig.delete_by_flow_id(flow_config.flow_id)
@@ -547,7 +568,7 @@ class FlowsLoader:
                 continue
 
             # Инлайним промпт и схему structured output из файлов
-            raw_node = self._inline_prompt_from_file(raw_node, bundle_dir)
+            raw_node = inline_bundle_prompt(raw_node, bundle_dir)
             raw_node = self._inline_output_schema_file(raw_node, bundle_dir)
             raw_node = self._inline_code_from_file(raw_node, bundle_dir)
             raw_node = await self._materialize_node_files(raw_node, node_id, bundle_dir.name)
@@ -752,7 +773,7 @@ class FlowsLoader:
                 node = self._merge_node_with_cache(node, ref_node_id, bundle_dir)
 
             # Инлайним промпт из .md файла если prompt - это путь к файлу
-            node = self._inline_prompt_from_file(node, bundle_dir)
+            node = inline_bundle_prompt(node, bundle_dir)
             node = self._inline_output_schema_file(node, bundle_dir)
             node = self._inline_code_from_file(node, bundle_dir)
 
@@ -767,19 +788,6 @@ class FlowsLoader:
             nodes[node_id] = node
 
         return nodes
-
-    def _inline_prompt_from_file(self, node: JsonObject, bundle_dir: Path) -> JsonObject:
-        """Инлайнит prompt: \"prompts/file.md\". Текст промпта после загрузки — в поле prompt."""
-        if "prompt_file" in node:
-            raise ValueError("node.prompt_file is forbidden; use node.prompt")
-        prompt = node.get("prompt")
-        if not isinstance(prompt, str) or prompt == "" or not prompt.endswith(".md"):
-            return node
-        prompt_path = bundle_dir / prompt
-        if not prompt_path.is_file():
-            raise ValueError(f"Prompt file not found: {prompt_path}")
-        node["prompt"] = prompt_path.read_text(encoding="utf-8")
-        return node
 
     def _inline_output_schema_file(self, node: JsonObject, bundle_dir: Path) -> JsonObject:
         """Подставляет output_schema из JSON рядом с flow и удаляет output_schema_file."""
@@ -866,7 +874,7 @@ class FlowsLoader:
                     merged[key] = value
 
         # Инлайним prompt из файла если это путь к .md
-        merged = self._inline_prompt_from_file(merged, bundle_dir)
+        merged = inline_bundle_prompt(merged, bundle_dir)
         merged = self._inline_output_schema_file(merged, bundle_dir)
         return self._inline_code_from_file(merged, bundle_dir)
 
@@ -944,7 +952,7 @@ class FlowsLoader:
                     if isinstance(ref_node_id, str) and ref_node_id:
                         node = self._merge_node_with_cache(node, ref_node_id, bundle_dir)
 
-                    node = self._inline_prompt_from_file(node, bundle_dir)
+                    node = inline_bundle_prompt(node, bundle_dir)
                     node = self._inline_output_schema_file(node, bundle_dir)
                     node = self._inline_code_from_file(node, bundle_dir)
 
@@ -1506,6 +1514,27 @@ async def load_flows_to_db(
     return await loader.load_all()
 
 
+def builtin_tool_reference(tool_instance: FunctionTool) -> ToolReference:
+    """Use the same trusted contract for catalog seeding and inline agent templates."""
+    tool_id = tool_instance.name
+    parameters_model = tool_instance.parameters_model
+    if parameters_model is None:
+        raise ValueError(
+            f"Tool '{tool_id}' has no parameters_model — cannot derive JSON Schema"
+        )
+    parameters_schema_full = pydantic_model_to_parameters_schema(parameters_model)
+
+    return ToolReference(
+        tool_id=tool_id,
+        title=tool_id,
+        description=tool_instance.description,
+        code=_function_tool_template_code(tool_instance),
+        parameters_schema=parameters_schema_full,
+        tags=tool_instance.tags,
+        react_role=tool_instance.react_role,
+    )
+
+
 async def load_tools_to_db(
     modules: list[str] | None = None,
     *,
@@ -1549,23 +1578,7 @@ async def load_tools_to_db(
         if tool_id in loaded_ids:
             continue
 
-        parameters_model = tool_instance.parameters_model
-        if parameters_model is None:
-            raise ValueError(
-                f"Tool '{tool_id}' has no parameters_model — cannot derive JSON Schema"
-            )
-        parameters_schema_full = pydantic_model_to_parameters_schema(parameters_model)
-
-        tool_ref = ToolReference(
-            tool_id=tool_id,
-            title=tool_id,
-            description=tool_instance.description,
-            code=_function_tool_template_code(tool_instance),
-            parameters_schema=parameters_schema_full,
-            tags=tool_instance.tags,
-            react_role=tool_instance.react_role,
-        )
-
+        tool_ref = builtin_tool_reference(tool_instance)
         _ = await ToolReference.set(tool_ref)
         await flow_access_service.sync_tool_saved(
             tool_id,

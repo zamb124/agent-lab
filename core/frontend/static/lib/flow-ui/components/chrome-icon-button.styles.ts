@@ -14,9 +14,6 @@ export const chromeIconButtonStyles = css`
             -webkit-backdrop-filter: blur(12px);
             transition: var(--flow-ui-transition);
         }
-        @media (max-width: 520px), (pointer: coarse) and (max-height: 520px) {
-            .chrome-icon-btn { width: 44px; height: 44px; box-shadow: none; }
-        }
         .chrome-icon-btn:hover:not(:disabled) {
             border-color: color-mix(in srgb, var(--flow-ui-text) 22%, var(--flow-ui-border));
             background: color-mix(in srgb, var(--flow-ui-surface-hover) 70%, var(--flow-ui-panel-strong, var(--flow-ui-panel)));

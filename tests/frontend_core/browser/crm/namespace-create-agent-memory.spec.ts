@@ -18,6 +18,8 @@
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { seedCompanyNamespaceSelection } from '../helpers/namespace-selection.js';
+import { getPlatformNamespaceSidebarSelection } from '@platform/lib/utils/platform-namespace.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
@@ -133,6 +135,7 @@ describe('namespace create wizard — agent memory bank birth', () => {
             return Promise.resolve({});
         };
         bootstrapTestBus({ factories: FACTORIES });
+        seedCompanyNamespaceSelection('c-test', 'default');
         seedCrm();
         await ensureTokensLoaded();
         createPayloads = [];
@@ -204,5 +207,7 @@ describe('namespace create wizard — agent memory bank birth', () => {
         if (created === undefined) throw new Error('create payload required');
         expect(created.template_id).to.equal('agent_memory');
         expect(created.name).to.equal('agent_brain');
+        await waitUntil(() => getPlatformNamespaceSidebarSelection('c-test') === 'agent_brain', 'new namespace selected');
+        await waitUntil(() => !document.querySelector('crm-namespace-modal'), 'creation wizard closed');
     });
 });

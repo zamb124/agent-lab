@@ -50,8 +50,7 @@ export class PlatformServicesLauncher extends PlatformElement {
                 max-width: 100%;
                 box-sizing: border-box;
             }
-            :host([layout="menu"]) .grid,
-            :host([layout="compact"]) .grid {
+            .grid {
                 display: grid;
                 grid-template-columns: repeat(3, minmax(0, 1fr));
                 gap: var(--space-2);
@@ -59,16 +58,7 @@ export class PlatformServicesLauncher extends PlatformElement {
                 width: 100%;
             }
             :host([layout="page"]) .grid {
-                display: grid;
-                grid-template-columns: repeat(3, minmax(0, 1fr));
                 gap: var(--space-3);
-                min-width: 0;
-                width: 100%;
-            }
-            @media (max-width: 600px) {
-                :host([layout="page"]) .grid {
-                    grid-template-columns: repeat(2, minmax(0, 1fr));
-                }
             }
             @media (min-width: 900px) {
                 :host([layout="page"]) .grid {
@@ -76,6 +66,8 @@ export class PlatformServicesLauncher extends PlatformElement {
                 }
             }
             .tile {
+                min-width: 0;
+                overflow-wrap: anywhere;
                 display: flex;
                 flex-direction: column;
                 align-items: center;
@@ -238,6 +230,20 @@ export class PlatformServicesLauncher extends PlatformElement {
             :host([layout="page"]) .hero-tile .icon-wrap {
                 width: 72px;
                 height: 72px;
+            }
+            @media (max-width: 600px) {
+                :host([layout="page"]) .grid { gap: var(--space-2); }
+                .tile:not(.hero-tile) { padding-inline: var(--space-1); }
+                .label { font-size: var(--text-sm); }
+                .hero-tagline {
+                    white-space: normal;
+                    text-wrap: pretty;
+                }
+                .hero-tile { padding: var(--space-3); }
+                :host([layout="page"]) .hero-tile .icon-wrap {
+                    width: 56px;
+                    height: 56px;
+                }
             }
             @media (hover: hover) {
                 a.hero-tile:not(:active):hover,

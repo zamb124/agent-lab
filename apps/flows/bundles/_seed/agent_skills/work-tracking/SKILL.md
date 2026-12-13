@@ -27,7 +27,7 @@ Track WorkItems and lightweight schedules. Prefer this shared leaf from any serv
 1. Open work for the current actor — `work_item_list_mine` (default excludes terminal).
 2. Create — `work_item_create` with a clear title; for a person resolve `user_id` via `team_resolve_user` first; for a queue use `assignee_queue_slug`.
 3. Complete — `work_item_complete` with exact `work_item_id` from list/create (optional `terminal_state=failed`).
-4. Schedules — `schedule_one_time_task` / `schedule_cron_task` / `schedule_interval_task`; inspect with `list_scheduled_tasks`; cancel with `cancel_scheduled_task`.
+4. For `schedule_cron_task`, confirm local wall time and pass an explicit IANA `timezone` with the five-field cron expression. Report the next run in that zone. Schedules — `schedule_one_time_task` / `schedule_cron_task` / `schedule_interval_task`; inspect with `list_scheduled_tasks`; cancel with `cancel_scheduled_task`.
 
 ## Rules
 

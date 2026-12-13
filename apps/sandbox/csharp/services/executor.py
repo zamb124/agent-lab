@@ -957,6 +957,7 @@ class CsharpSandboxExecutor:
             internal static class SandboxRuntime
             {{
                 private static readonly HttpClient Http = new();
+                private static readonly object StateLock = new();
                 private static ExecutionRequest currentRequest = new();
                 private static string gatewayUrl = "";
 
@@ -991,11 +992,12 @@ class CsharpSandboxExecutor:
                         ["kwargs"] = kwargs,
                         ["state"] = currentRequest.State,
                     }};
-                    using var content = new StringContent(
-                        JsonSerializer.Serialize(payload, Program.JsonOptions),
-                        Encoding.UTF8,
-                        "application/json"
-                    );
+                    string requestBody;
+                    lock (StateLock)
+                    {{
+                        requestBody = JsonSerializer.Serialize(payload, Program.JsonOptions);
+                    }}
+                    using var content = new StringContent(requestBody, Encoding.UTF8, "application/json");
                     using var httpRequest = new HttpRequestMessage(HttpMethod.Post, gatewayUrl + "{CAPABILITY_CALL_PATH}")
                     {{
                         Content = content,
@@ -1021,21 +1023,24 @@ class CsharpSandboxExecutor:
                     var decoded = Program.NormalizeDictionary(
                         JsonSerializer.Deserialize<Dictionary<string, object?>>(responseBody, Program.JsonOptions)
                     );
-                    if (decoded.TryGetValue("state", out var returnedState) && returnedState is Dictionary<string, object?> returnedStateDict)
+                    lock (StateLock)
                     {{
-                        currentRequest.State.Clear();
-                        foreach (var pair in returnedStateDict)
+                        if (decoded.TryGetValue("state", out var returnedState) && returnedState is Dictionary<string, object?> returnedStateDict)
                         {{
-                            currentRequest.State[pair.Key] = pair.Value;
+                            currentRequest.State.Clear();
+                            foreach (var pair in returnedStateDict)
+                            {{
+                                currentRequest.State[pair.Key] = pair.Value;
+                            }}
                         }}
-                    }}
-                    if (decoded.TryGetValue("platform_effects", out var rawEffects))
-                    {{
-                        if (rawEffects is not List<object?> effects)
+                        if (decoded.TryGetValue("platform_effects", out var rawEffects))
                         {{
-                            throw new InvalidOperationException($"Capability {{name}} returned invalid platform_effects");
+                            if (rawEffects is not List<object?> effects)
+                            {{
+                                throw new InvalidOperationException($"Capability {{name}} returned invalid platform_effects");
+                            }}
+                            currentRequest.PlatformEffects.AddRange(effects);
                         }}
-                        currentRequest.PlatformEffects.AddRange(effects);
                     }}
                     if (decoded.TryGetValue("status", out var status) && status is string statusValue && statusValue == "interrupt")
                     {{

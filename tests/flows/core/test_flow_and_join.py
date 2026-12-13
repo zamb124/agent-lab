@@ -355,3 +355,29 @@ async def test_flow_validator_no_exit_ignores_isolated_resource_node() -> None:
     edges = [{"from_node": "a", "to_node": None}]
     result = await validator.validate(nodes, edges, "a", {}, flow_id="x")
     assert not any(e.code == "no_exit" for e in result.errors)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route", ["go", "stop", "unknown"])
+async def test_conditional_end_is_a_real_exit(di: FlowsDi, unique_id: str, route: str) -> None:
+    flow = Flow(
+        flow_id=f"end_{unique_id}", name="Conditional END", entry="a",
+        nodes={name: _bump_node(name, di=di) for name in ("a", "b")},
+        edges=[
+            {"from_node": "a", "to_node": target, "condition": {
+                "type": "simple", "variable": "variables.route", "operator": "==", "value": value,
+            }}
+            for target, value in [("b", "go"), (None, "stop")]
+        ],
+        interface=default_chat_document(),
+        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        emitter_factory=di.node_constructor.emitter_factory,
+    )
+    state = workflow_state(flow_id=flow.flow_id, unique_id=unique_id, variables={"route": route})
+    if route == "unknown":
+        with pytest.raises(FlowPrematureCompletionError) as error:
+            await run_flow(di=di, flow=flow, state=state)
+        assert error.value.payload["reason"] == "no_conditional_match"
+        return
+    result = await run_flow(di=di, flow=flow, state=state)
+    assert result.variables["hits"] == ({"a": 1, "b": 1} if route == "go" else {"a": 1})

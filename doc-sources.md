@@ -11,15 +11,16 @@
 | Раздел | Источник |
 |---|---|
 | Home | `docs/index.md`, `docs/en/index.md` |
-| **Начни отсюда** | генерируется из `docs/scenarios/taxonomy.yaml` → `start-here.md` |
-| Быстрый старт | `docs/quickstart.md` |
+| **Маршруты обучения** | генерируется из `docs/scenarios/taxonomy.yaml` → `start-here.md` |
+| Первый запрос к API | `docs/quickstart.md`, `docs/en/quickstart.md` |
 | API | OpenAPI → `scripts/docs/openapi_to_markdown.py` |
 | Инструкции | `docs/scenarios/` + hub-страницы из taxonomy; **sidebar** — основной путь навигации |
 
 ## Навигация инструкций
 
-- **Sidebar (primary):** `scripts/docs/prepare.py` публикует инструкции как плоские `scenarios/<service>/<slug>.md` (не `slug/index.md`) и пишет `.pages` с titled leaves (`"Title": slug.md`). Так Zensical не делает из каждой папки отдельное меню. UI Kit — секция тега с hub `ui-kit/index.md` (`navigation.indexes`) и плоским списком компонентов.
-- **Hub-страницы (secondary):** `scenarios/index.md`, `scenarios/<service>/index.md` — обзорные карточки; прямые ссылки на инструкции, без единственного tag-hub-only маршрута.
+- `scripts/docs/prepare.py` собирает меню `project.nav` в `build-zensical.<locale>.toml`, каталог сервисов на главной и разделы инструкций из одного реестра. Для UI Kit выделена самостоятельная ветка. Страницы в дереве сборки остаются плоскими `scenarios/<service>/<slug>.md`.
+- Новая инструкция в существующем сервисе и теге попадает в раздел автоматически. Заголовок и краткое описание берутся из README, созданного UI-тестом. Уроки из `learning_paths` внутри темы идут в порядке обучения, затем остальные инструкции. Для прямой публикации в каталоге добавление в учебный маршрут не требуется.
+- Новый тег регистрируется в `services.<service>.tags` с подписями для двух языков и порядком. Новый сервис также включается в `service_order`. Поле `featured_slug` выбирает вводную статью сервиса. Ссылки `learning_paths[].steps[].href` описывают только отобранные учебные маршруты и переходы между уроками.
 - Zensical: `navigation.indexes` — кликабельный заголовок секции на hub; **без** `navigation.expand` (секции свёрнуты, кроме активной ветки).
 
 ## Локали документации
@@ -30,18 +31,22 @@
 
 ## Сценарии E2E → docs/scenarios
 
-- Тесты пишут **`README.md`**, **`README.en.md`** и PNG рядом с ними ([`tests/ui/scenario_doc.py`](../tests/ui/scenario_doc.py)).
+- Тесты пишут **`README.md`**, **`README.en.md`** и PNG рядом с ними ([`tests/ui/scenario_doc.py`](tests/ui/scenario_doc.py)).
 - Путь в репозитории: **`docs/scenarios/<service>/<tag>/<slug>/`**.
 - Имя PNG: **`<slug>--<номер>-<понятное-имя>.png`**. Смысловая часть задаётся через `scenario.step(..., screenshot_name="...")`; каталог `screenshots/` запрещён.
 - Тег **`tag`** — группировка на hub-странице сервиса; в URL **нет** уровня tag: **`/documentation/scenarios/<service>/<slug>/`**.
-- **`doc_slug`** задаётся маркером или из `nodeid` pytest; уникален внутри `service`.
-- **`tag`** должен быть в [`docs/scenarios/taxonomy.yaml`](scenarios/taxonomy.yaml) — иначе CI падает.
+- Для новой инструкции укажите стабильный `doc_slug` в маркере. Он уникален внутри `service` и сохраняется при смене темы или названия.
+- **`tag`** должен быть в [`docs/scenarios/taxonomy.yaml`](docs/scenarios/taxonomy.yaml) — иначе CI падает.
 
-После **`make test-ui`**: **`make doc`** или **`make test-ui-doc`**.
+Для обновления всех иллюстраций запустите **`make doc-screenshots`**. Команда поднимает тестовый стек, запускает сценарии Desktop, веб-приложений и UI Kit, затем собирает портал с проверкой обеих локалей и SEO. Для Desktop нужен Rust. Как и `make test-up`, команда сбрасывает тестовую БД.
+
+Каждая инструкция записывается во временный каталог. После успешного теста и завершения его фикстур [обработчик публикации](tests/ui/doc_publication.py) переносит оба README и PNG в каталог инструкции. При падении сохраняется предыдущая версия. **`make doc`** пересобирает сайт из имеющихся материалов без запуска браузера.
 
 ## SEO-артефакты документации
 
-`scripts/docs/seo_postbuild.py` (в цепочке `make doc` после `postprocess`, а также в Dockerfile docs-builder): `index.md`-зеркала рядом с каждым `index.html`, `link[alternate type=text/markdown]`, TechArticle+Breadcrumb JSON-LD, `<lastmod>` в `sitemap.xml` (git-история → mtime источника). LLM получает исходный markdown по URL страницы + `/index.md`; корневой `/llms.txt` ссылается на docs `llms.txt`/`llms-full.txt`.
+`scripts/docs/seo_postbuild.py` запускается после `postprocess` в `make doc` и Dockerfile. Для каждой страницы он формирует зеркало `index.md`, ссылки на обе локали, TechArticle и BreadcrumbList. Для инструкции исходником даты служит README нужного языка в каталоге тега. Поисковый индекс Zensical и файлы `llms.txt` и `llms-full.txt` пересобираются вместе с порталом.
+
+При сборке проверяются canonical, совпадение набора страниц в RU и EN, полнота обеих карт сайта и наличие каждой инструкции в меню, поиске и `llms.txt`. Команда `uv run python -m scripts.seo.index_now --dry-run` проверяет сбор URL без отправки. Публикацию в поисковой выдаче определяют сами поисковые системы.
 
 ## Блог
 
@@ -69,7 +74,7 @@
 
 ## Taxonomy
 
-[`docs/scenarios/taxonomy.yaml`](scenarios/taxonomy.yaml) — порядок сервисов, подписи тегов, `featured_slug`, learning paths для «Начни отсюда».
+[`docs/scenarios/taxonomy.yaml`](docs/scenarios/taxonomy.yaml) — порядок сервисов, подписи тегов, `featured_slug`, learning paths для «Маршруты обучения».
 
 Новый сценарий:
 

@@ -11,6 +11,7 @@
  */
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import './fields/platform-field-shell.js';
 import { PlatformModal } from './glass-modal.js';
 import { registerModalKind } from '../utils/modal-registry.js';
 import { CoreAuthEvents } from '../events/effects/auth.effect.js';
@@ -76,6 +77,7 @@ export class AuthModal extends PlatformModal {
         css`
             .modal-subtitle { text-align: center; opacity: 0.7; margin-bottom: var(--space-6); }
             .providers { display: flex; flex-direction: column; gap: var(--space-3); }
+            .providers + .provider-button { width: 100%; margin-block-start: var(--space-3); }
             .provider-button {
                 display: flex; align-items: center; justify-content: center; gap: var(--space-3);
                 padding: var(--space-3) var(--space-4);
@@ -113,26 +115,6 @@ export class AuthModal extends PlatformModal {
             }
             .demo-title { margin: var(--space-6) 0 var(--space-3); text-align: center; opacity: 0.85; font-size: var(--text-sm); }
             .demo-form { display: flex; flex-direction: column; gap: var(--space-2); }
-            .demo-label { font-size: var(--text-xs); opacity: 0.8; }
-            .demo-input {
-                width: 100%; box-sizing: border-box;
-                padding: var(--space-3);
-                min-height: var(--input-height);
-                background: var(--glass-bg-subtle);
-                border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-sm);
-                color: var(--text-primary); font-size: var(--text-base);
-            }
-            .demo-input:focus { outline: none; border-color: var(--accent); }
-            .demo-slot {
-                min-height: calc(
-                    var(--space-6) + var(--space-3) + 1.25rem
-                    + (var(--text-xs) * 2) + (var(--space-2) * 2)
-                    + (var(--input-height) * 2)
-                    + var(--button-height)
-                );
-            }
-            .demo-slot--empty { min-height: 0; }
         `,
     ];
 
@@ -151,7 +133,7 @@ export class AuthModal extends PlatformModal {
         super.connectedCallback();
         const demo = this._demoSel.value;
         const providers = this._providersSel.value;
-        if (!demo.loaded) {
+        if (demo.status === 'idle') {
             this.dispatch(CoreAuthEvents.DEMO_STATUS_REQUESTED, null);
         }
         if (!providers.loading && providers.list.length === 0 && !providers.error) {
@@ -262,52 +244,52 @@ export class AuthModal extends PlatformModal {
                 return this._renderProviderButton(item.name);
             });
         }
-        const skeletonCount = providers.loading || !providers.error
-            ? PROVIDER_SKELETON_COUNT
-            : 0;
-        return Array.from({ length: skeletonCount }, () => html`
+        if (providers.error) {
+            return [this._retry(this.t('auth.providers_retry'), CoreAuthEvents.PROVIDERS_LOAD_REQUESTED)];
+        }
+        return Array.from({ length: PROVIDER_SKELETON_COUNT }, () => html`
             <div class="provider-button provider-button--skeleton" aria-hidden="true">
                 <span class="provider-skeleton-bar"></span>
             </div>
         `);
     }
 
+    private _retry(label: string, request: typeof CoreAuthEvents.PROVIDERS_LOAD_REQUESTED | typeof CoreAuthEvents.DEMO_STATUS_REQUESTED): TemplateResult {
+        return html`<button type="button" class="provider-button" @click=${() => this.dispatch(request, null)}>${label}</button>`;
+    }
+
     _renderDemoSlot(): TemplateResult {
         const demo = this._demoSel.value;
-        if (!demo.loaded) {
-            return html`
-                <div class="demo-slot" aria-hidden="true">
-                    <p class="demo-title">${this.t('auth.demo_title')}</p>
-                    <div class="demo-form">
-                        <span class="demo-label">${this.t('auth.demo_email_label')}</span>
-                        <div class="demo-input"></div>
-                        <span class="demo-label">${this.t('auth.demo_password_label')}</span>
-                        <div class="demo-input"></div>
+        if (demo.status === 'failed') {
+            return this._retry(this.t('auth.demo_retry'), CoreAuthEvents.DEMO_STATUS_REQUESTED);
+        }
+        if (demo.status === 'ready' && !demo.enabled) return html``;
+        const pending = demo.status !== 'ready';
+        const email = this.t('auth.demo_email_label');
+        const password = this.t('auth.demo_password_label');
+        // Keep both controls in the same native form so browser autofill and Enter work.
+        return html`
+            <div class="demo-slot" aria-hidden=${pending ? 'true' : nothing}>
+                <p class="demo-title">${this.t('auth.demo_title')}</p>
+                <form class="demo-form" @submit=${(e: Event) => this._handleDemoSubmit(e)}>
+                    <platform-field-shell editable disabled .label=${email}>
+                        <input id="demo-email" class="field-pill-input" type="email" name="username" autocomplete="username"
+                            aria-label=${email} .value=${demo.email ?? ''} disabled />
+                    </platform-field-shell>
+                    <platform-field-shell editable ?disabled=${pending} .label=${password}>
+                        <input id="demo-password" class="field-pill-input" type="password" name="password" autocomplete="current-password"
+                            aria-label=${password} .value=${this._demoPassword} ?disabled=${pending}
+                            @input=${(ev: InputEvent) => { this._demoPassword = inputValue(ev); }} />
+                    </platform-field-shell>
+                    ${pending ? html`
                         <div class="provider-button provider-button--skeleton">
                             <span class="provider-skeleton-bar"></span>
                         </div>
-                    </div>
-                </div>
-            `;
-        }
-        if (!demo.enabled) {
-            return html`<div class="demo-slot demo-slot--empty"></div>`;
-        }
-        const email = typeof demo.email === 'string' ? demo.email : '';
-        return html`
-            <div class="demo-slot">
-                <p class="demo-title">${this.t('auth.demo_title')}</p>
-                <form class="demo-form" @submit=${(e: Event) => this._handleDemoSubmit(e)}>
-                    <label class="demo-label" for="demo-email">${this.t('auth.demo_email_label')}</label>
-                    <input id="demo-email" class="demo-input" type="email" name="username" autocomplete="username"
-                        .value=${email} disabled />
-                    <label class="demo-label" for="demo-password">${this.t('auth.demo_password_label')}</label>
-                    <input id="demo-password" class="demo-input" type="password" name="password" autocomplete="current-password"
-                        .value=${this._demoPassword}
-                        @input=${(ev: InputEvent) => { this._demoPassword = inputValue(ev); }} />
-                    <button type="submit" class="provider-button" ?disabled=${this.loading}>
-                        ${this.t('auth.demo_submit')}
-                    </button>
+                    ` : html`
+                        <button type="submit" class="provider-button" ?disabled=${this.loading}>
+                            ${this.t('auth.demo_submit')}
+                        </button>
+                    `}
                 </form>
             </div>
         `;
@@ -320,7 +302,7 @@ export class AuthModal extends PlatformModal {
                 ${this._renderProviders()}
             </div>
             ${this._renderDemoSlot()}
-            ${this.error ? html`<div class="error">${this.error}</div>` : nothing}
+            ${this.error ? html`<div class="error" role="alert">${this.error}</div>` : nothing}
         `;
     }
 

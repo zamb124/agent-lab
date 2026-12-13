@@ -198,15 +198,18 @@ async def test_flows_code_agent_inspector(
 @pytest.mark.scenario(
     service="flows",
     tag="nodes",
+    doc_slug="test_flows_nodes_code_agent__test_flows_code_agent_scenario",
     title="Запуск своего кода в агенте",
     title_en="Running your own code in an agent",
     description=(
-        "Как принести код агента из GitHub или архива, подтвердить автоопределение "
-        "языка и собрать образ для запуска."
+        "**Для чего:** запустить агента из репозитория GitHub или ZIP-архива.\n\n"
+        "**Какие проблемы решает:** до сборки можно проверить язык и команду запуска.\n\n"
+        "**Результат:** в журнале сборки видно, удалось ли создать образ агента."
     ),
     description_en=(
-        "How to bring agent code from GitHub or an archive, confirm language "
-        "auto-detection, and build the runtime image."
+        "**Purpose:** run an agent from a GitHub repository or ZIP archive.\n\n"
+        "**Problems solved:** check the detected language and startup command before building.\n\n"
+        "**Result:** the build log shows whether the agent image was created."
     ),
 )
 async def test_flows_code_agent_scenario(
@@ -371,17 +374,14 @@ async def test_flows_code_agent_scenario(
         screenshot_name="build-logs-modal",
         label_en="Full build log — Open logs button",
         details=(
-            "Кнопка «Открыть логи» разворачивает полный лог сборки: каждый шаг "
-            "docker build с временными метками. Пока окно открыто, лог "
-            "пополняется в реальном времени — ничего обновлять не нужно. "
-            "По этому логу всегда понятно, на каком шаге сборка и чем она "
-            "закончилась."
+            "**Демонстрация результата.** Нажмите «Открыть логи». В конце журнала видно "
+            "сообщение «образ собран». Новые записи появляются автоматически.\n\n"
+            "**Итог.** Образ агента готов. Если сборка остановилась, найдите в журнале шаг с ошибкой."
         ),
         details_en=(
-            "The Open logs button unfolds the full build log: every docker "
-            "build step with timestamps. While the window is open, the log "
-            "keeps filling in realtime — no refresh needed. This log always "
-            "shows which step the build is on and how it ended."
+            "**Result demonstration.** Select Open logs. The last entry confirms that the image "
+            "was built. New entries appear automatically.\n\n"
+            "**Summary.** The agent image is ready. If the build stops, look for the failed step in the log."
         ),
         focus=logs_modal,
     )

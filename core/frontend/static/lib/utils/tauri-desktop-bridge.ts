@@ -12,9 +12,11 @@ import type { ApprovalRequest } from './desktop-ipc/ApprovalRequest.js';
 import type { Credentials } from './desktop-ipc/Credentials.js';
 import type { FlowSummary } from './desktop-ipc/FlowSummary.js';
 import type { PermissionMode } from './desktop-ipc/PermissionMode.js';
+import type { RepositoryAction } from './desktop-ipc/RepositoryAction.js';
+import type { RepositoryReview } from './desktop-ipc/RepositoryReview.js';
 import type { WorkspaceInfo } from './desktop-ipc/WorkspaceInfo.js';
 
-export type { ApprovalDecision, ApprovalRequest, Credentials, FlowSummary, PermissionMode, WorkspaceInfo };
+export type { ApprovalDecision, ApprovalRequest, Credentials, FlowSummary, PermissionMode, WorkspaceInfo, RepositoryAction, RepositoryReview };
 
 /** `app.withGlobalTauri` манифеста Tauri: API окна без npm-пакетов в бандле. */
 interface TauriGlobal {
@@ -75,14 +77,16 @@ export const desktopIpc = {
     login: () => invoke<Credentials>('login'),
     logout: () => invoke<void>('logout'),
     getDeviceName: () => invoke<string>('get_device_name'),
+    repository: (projectId: string | null, revision: string, action: RepositoryAction) =>
+        invoke<RepositoryReview>('workspace_repository', { projectId, revision, action }),
     getWorkspace: (projectId: string | null) => invoke<WorkspaceInfo | null>('get_workspace', { projectId }),
     pickWorkspaceFolder: (projectId: string | null) => invoke<WorkspaceInfo | null>('pick_workspace_folder', { projectId }),
-    getPermissionMode: () => invoke<PermissionMode>('get_permission_mode'),
-    setPermissionMode: (mode: PermissionMode) => invoke<void>('set_permission_mode', { mode }),
-    executeLocalTools: (flowId: string, contextId: string, calls: ClientToolCallSpec[], projectId: string | null) =>
-        invoke<ClientToolResultItem[]>('execute_local_tools', { flowId, contextId, calls, projectId }),
-    resolveApproval: (toolCallId: string, decision: ApprovalDecision) =>
-        invoke<void>('resolve_approval', { toolCallId, decision }),
+    getPermissionMode: (projectId: string | null) => invoke<PermissionMode>('get_permission_mode', { projectId }),
+    setPermissionMode: (mode: PermissionMode, projectId: string | null) => invoke<void>('set_permission_mode', { mode, projectId }),
+    executeLocalTools: (flowId: string, contextId: string, calls: ClientToolCallSpec[], projectId: string | null, taskId: string) =>
+        invoke<ClientToolResultItem[]>('execute_local_tools', { flowId, contextId, calls, projectId, taskId }),
+    resolveApproval: (approvalId: string, decision: ApprovalDecision) =>
+        invoke<void>('resolve_approval', { approvalId, decision }),
     listAgents: () => invoke<FlowSummary[]>('list_agents'),
     setTrayLabels: (open: string, quit: string) => invoke<void>('set_tray_labels', { open, quit }),
     restartApp: () => invoke<void>('restart_app'),
@@ -92,7 +96,7 @@ export const desktopEvents = {
     onApprovalRequest: (handler: (request: ApprovalRequest) => void) =>
         listen<ApprovalRequest>('desktop://approval-request', handler),
     /** Карточка без ответа истекла: вызов отменён, карточку надо убрать. */
-    onApprovalExpired: (handler: (toolCallId: string) => void) =>
+    onApprovalExpired: (handler: (approvalId: string) => void) =>
         listen<string>('desktop://approval-expired', handler),
     onPermissionMode: (handler: (mode: PermissionMode) => void) =>
         listen<PermissionMode>('desktop://permission-mode', handler),

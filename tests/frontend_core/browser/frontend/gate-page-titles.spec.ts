@@ -13,27 +13,10 @@ import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '../../../../apps/frontend/ui/pages/select-company-page.js';
 import '../../../../apps/frontend/ui/pages/join-page.js';
-import { type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/gate-page-titles.png';
 const TITLE = 'Choose a company';
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedFrontend() {
     const bus = getPlatformBus();
@@ -74,7 +57,7 @@ describe('gate page titles', function () {
         bootstrapTestBus({ factories: [previewInviteOp, acceptInviteOp] });
         seedFrontend();
         getPlatformBus().dispatch(CoreEvents.AUTH_ASSUMED_ANONYMOUS, {}, { source: 'system' });
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 1600, height: 900 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

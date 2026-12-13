@@ -46,14 +46,6 @@ export class PlatformFieldBoolean extends PlatformElement {
         this.disabled = false;
     }
 
-    _onChange(e: CustomEvent<{ value: boolean }>): void {
-        this.dispatchEvent(new CustomEvent('change', {
-            detail: { value: e.detail.value },
-            bubbles: true,
-            composed: true,
-        }));
-    }
-
     override render(): TemplateResult {
         if (this.mode === 'view') {
             if (this.value == null) {
@@ -71,7 +63,6 @@ export class PlatformFieldBoolean extends PlatformElement {
                 .ariaLabel=${this.ariaLabel}
                 ?checked=${!!this.value}
                 ?disabled=${this.disabled}
-                @change=${this._onChange}
             ></platform-switch>
         `;
     }

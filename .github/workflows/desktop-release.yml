@@ -38,9 +38,32 @@ jobs:
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
 
+  window:
+    name: Окно (${{ matrix.os }})
+    needs: version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest, ubuntu-24.04, ubuntu-24.04-arm]
+    permissions:
+      contents: read
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/desktop-toolchain
+      - name: Сайдкар и бандл окна
+        shell: bash
+        run: |
+          uv run --no-project python -m scripts.build.desktop_sidecar
+          npm run build:desktop-ui
+      - uses: ./.github/actions/desktop-window
+
   build:
     name: ${{ matrix.name }}
-    needs: version
+    needs: [version, window]
     runs-on: ${{ matrix.os }}
     environment: desktop-release
     strategy:

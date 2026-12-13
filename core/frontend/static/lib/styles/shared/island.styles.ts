@@ -134,41 +134,24 @@ export const islandStyles = css`
         }
 
         .island-content {
-            padding: var(--island-page-inset-compact);
-            padding-left: max(var(--island-page-inset-compact), env(safe-area-inset-left, 0px));
-            padding-right: max(var(--island-page-inset-compact), env(safe-area-inset-right, 0px));
-            padding-bottom: max(var(--island-page-inset-compact), var(--platform-safe-bottom));
             display: flex;
             flex-direction: column;
         }
 
-        :host([padding="none"]) .island-content {
+        :host(:not([padding="none"])) .island-content {
+            padding: var(--island-page-inset);
+            padding-left: var(--platform-mobile-sticky-header-padding-left);
+            padding-right: var(--platform-mobile-sticky-header-padding-right);
+            padding-bottom: max(var(--island-page-inset), var(--platform-safe-bottom));
+        }
+
+        :host([padding="desktop"]) .island-content {
             padding: 0;
         }
 
+        :host([padding="desktop"][safe-bottom]) .island-content,
         :host([padding="none"][safe-bottom]) .island-content {
             padding-bottom: var(--platform-safe-bottom);
-        }
-
-        :host([padding="sm"]) .island-content {
-            padding: var(--space-1);
-            padding-left: max(var(--space-1), env(safe-area-inset-left, 0px));
-            padding-right: max(var(--space-1), env(safe-area-inset-right, 0px));
-            padding-bottom: max(var(--space-1), var(--platform-safe-bottom));
-        }
-
-        :host([padding="md"]) .island-content {
-            padding: var(--island-page-inset-compact);
-            padding-left: max(var(--island-page-inset-compact), env(safe-area-inset-left, 0px));
-            padding-right: max(var(--island-page-inset-compact), env(safe-area-inset-right, 0px));
-            padding-bottom: max(var(--island-page-inset-compact), var(--platform-safe-bottom));
-        }
-
-        :host([padding="lg"]) .island-content {
-            padding: var(--space-4);
-            padding-left: max(var(--space-4), env(safe-area-inset-left, 0px));
-            padding-right: max(var(--space-4), env(safe-area-inset-right, 0px));
-            padding-bottom: max(var(--space-4), var(--platform-safe-bottom));
         }
     }
 

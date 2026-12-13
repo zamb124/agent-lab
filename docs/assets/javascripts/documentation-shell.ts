@@ -19,13 +19,19 @@ export {};
     const isRu = (document.documentElement.lang || "").toLowerCase().startsWith("ru");
     return isRu
       ? {
+          filter: "Найти инструкцию в разделе",
+          matches: "Найдено",
+          empty: "По этому запросу инструкций нет. Попробуйте другое слово.",
           copy: "Копировать ссылку",
           copied: "Скопировано",
           failed: "Не удалось",
           assistantFailed: "AI-помощник недоступен",
         }
       : {
-          copy: "Copy page",
+          filter: "Find a guide in this section",
+          matches: "Matches",
+          empty: "No guides found. Try another keyword.",
+          copy: "Copy link",
           copied: "Copied",
           failed: "Copy failed",
           assistantFailed: "AI assistant unavailable",
@@ -42,16 +48,21 @@ export {};
 
   const enhanceCopyPage = () => {
     const article = document.querySelector(".md-content__inner");
-    const title = article && article.querySelector("h1");
-    if (!article || !title || article.querySelector(".docs-copy-page")) return;
+    const trail = document.querySelector(".md-path");
+    if (!article || article.querySelector(".docs-welcome") || document.querySelector(".docs-copy-page")) return;
     const text = labels();
 
     const button = document.createElement("button");
     button.type = "button";
     button.className = "docs-copy-page";
     button.setAttribute("aria-label", text.copy);
-    button.innerHTML = `<span>${text.copy}</span>`;
-    title.insertAdjacentElement("afterend", button);
+    button.title = text.copy;
+    button.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <rect x="9" y="9" width="12" height="12" rx="2"/>
+      <path d="M6 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/>
+    </svg><span aria-live="polite">${text.copy}</span>`;
+    if (trail) trail.append(button);
+    else article.prepend(button);
 
     button.addEventListener("click", async () => {
       const label = button.querySelector("span");
@@ -147,7 +158,7 @@ export {};
       viewport_height: window.innerHeight,
     }));
     embed.setLocale(docsLanguage());
-    embed.setAssistantTitle("Ask AI");
+    embed.setAssistantTitle(docsLanguage() === "ru" ? "Спросить ИИ" : "Ask AI");
   };
 
   const platformUiOrigin = (): string => {
@@ -253,7 +264,81 @@ export {};
     });
   };
 
+  const bindHomeSearch = () => {
+    const find = document.querySelector<HTMLButtonElement>(".docs-find");
+    const trigger = document.querySelector<HTMLButtonElement>(".md-search__button");
+    if (!find || !trigger || find.dataset.shortcut) return;
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        document.body.classList.toggle("docs-search-in-header", !entry.isIntersecting);
+      }
+    }, { rootMargin: "-68px 0px 0px" });
+    observer.observe(find);
+    find.dataset.shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K";
+    find.onclick = () => trigger.click();
+  };
+
+  const bindGuideFilter = () => {
+    const article = document.querySelector(".md-content__inner");
+    if (!article || article.querySelector(".docs-filter")) return;
+    const links = article.querySelectorAll<HTMLAnchorElement>(".docs-link-card");
+    const heading = article.querySelector("h2");
+    if (!heading || links.length < 10) return;
+
+    const text = labels();
+    const bar = document.createElement("div");
+    bar.className = "docs-filter";
+    const field = document.createElement("input");
+    field.type = "search";
+    field.placeholder = text.filter;
+    field.setAttribute("aria-label", text.filter);
+    const status = document.createElement("output");
+    bar.append(field, status);
+    heading.before(bar);
+
+    const groups = article.querySelectorAll<HTMLElement>(".docs-link-grid");
+    const normalize = (value: string) => value.toLowerCase().replaceAll("ё", "е");
+    const update = () => {
+      const terms = normalize(field.value.trim()).split(/\s+/);
+      let count = 0;
+      for (const link of links) {
+        const title = normalize(link.textContent);
+        link.hidden = !terms.every((term) => title.includes(term));
+        if (!link.hidden) count++;
+      }
+      for (const group of groups) {
+        const section = group.previousElementSibling;
+        if (!(section instanceof HTMLHeadingElement)) continue;
+        group.hidden = !group.querySelector("a:not([hidden])");
+        section.hidden = group.hidden;
+        const item = document.querySelector(`.md-nav--secondary a[href="#${CSS.escape(section.id)}"]`);
+        if (item instanceof HTMLElement) item.hidden = group.hidden;
+      }
+      status.textContent = count > 0 ? `${text.matches} · ${count}` : text.empty;
+    };
+    field.addEventListener("input", update);
+    update();
+  };
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    const drawer = document.querySelector<HTMLInputElement>("#__drawer:checked");
+    if (!drawer) return;
+    drawer.click();
+    document.querySelector<HTMLElement>('header label[for="__drawer"]')?.focus();
+  });
+
   const boot = () => {
+    document.querySelectorAll<HTMLLabelElement>('header label[role="button"]').forEach((toggle) => {
+      toggle.onkeydown = (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          toggle.click();
+        }
+      };
+    });
+    bindGuideFilter();
+    bindHomeSearch();
     enhanceCopyPage();
     markExternalLinks();
     normalizeGeneratedLabels();

@@ -65,6 +65,7 @@ export interface A2aRpcBody {
 
 export interface BuildSendMessageOptions {
     streaming?: boolean;
+    returnImmediately?: boolean;
     branchId?: string;
     variables?: Record<string, unknown> | null;
     breakpoints?: Record<string, boolean> | null;
@@ -72,6 +73,7 @@ export interface BuildSendMessageOptions {
     llmSelection?: LLMSelection | null;
     /** Клиент сессии, который сам исполняет локальные инструменты (`metadata.device_name`). */
     deviceName?: string | null;
+    workspaceRevision?: string | null;
     /** Имена client tools, которые клиент этого хода исполняет сам (`metadata.client_tools`). */
     clientTools?: readonly string[] | null;
 }
@@ -248,14 +250,20 @@ export function buildClientToolResultsMessage({ contextId = null, taskId = null,
 
 export function buildSendMessageBody(message: A2aUserMessage, {
     streaming = true,
+    returnImmediately = false,
     branchId = 'default',
     variables = null,
     breakpoints = null,
     llmSelection = null,
     deviceName = null,
+    workspaceRevision = null,
     clientTools = null,
 }: BuildSendMessageOptions = {}): A2aRpcBody {
-    const params: { message: A2aUserMessage; metadata?: Record<string, unknown> } = { message };
+    const params: Record<string, unknown> = { message };
+    if (returnImmediately) {
+        if (streaming) throw new Error('flow-ui: returnImmediately requires SendMessage');
+        params.configuration = { returnImmediately: true };
+    }
     const metadata: Record<string, unknown> = {};
     const branch = normalizeFlowUIBranchId(branchId);
     if (branch !== 'default') metadata.branch = branch;
@@ -280,6 +288,7 @@ export function buildSendMessageBody(message: A2aUserMessage, {
     if (deviceName !== null) {
         if (deviceName.trim() === '') throw new Error('flow-ui: metadata.device_name must be non-empty');
         metadata.device_name = deviceName;
+        if (workspaceRevision !== null) metadata.workspace_revision = workspaceRevision;
     }
     if (clientTools !== null && clientTools !== undefined && clientTools.length > 0) {
         for (const toolName of clientTools) {
@@ -304,6 +313,12 @@ export function buildListTasksBody({ contextId, pageSize = 50, pageToken = '', i
         throw new Error('flow-ui: ListTasks pageToken must be a string');
     }
     return rpc('ListTasks', { contextId, pageSize, pageToken, includeArtifacts: Boolean(includeArtifacts) });
+}
+
+export function buildGetTaskBody(taskId: string, historyLength: number): A2aRpcBody {
+    if (!taskId.trim()) throw new Error('flow-ui: GetTask id is required');
+    if (!Number.isInteger(historyLength) || historyLength < 0) throw new Error('flow-ui: invalid historyLength');
+    return rpc('GetTask', { id: taskId, historyLength });
 }
 
 export function buildSubscribeTaskBody(taskId: unknown): A2aRpcBody {

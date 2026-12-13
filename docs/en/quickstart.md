@@ -1,9 +1,8 @@
 ---
-title: "Quickstart"
+title: "Your first agent API request"
 description: "Send your first Platform A2A JSON-RPC request."
 ---
 
-<p class="docs-page-kicker">Quickstart</p>
 <p class="docs-lead">Check the Agent Card, send a message to an agent, and jump into the generated API reference.</p>
 
 <div class="docs-api-strip">
@@ -25,10 +24,6 @@ export PLATFORM_BASE_URL="https://linnex.io/flows/api/v1/${PLATFORM_FLOW_ID}"
 !!! tip
 
     Use an API token in the `Authorization: Bearer ...` header for server integrations. Embedded widgets can use a short-lived embed session token.
-
-!!! note "Legacy domain"
-
-    On `linnex.io` the API paths and JSON-RPC contract are the same. Use `https://linnex.io/flows/api/v1/{flow_id}` instead of `linnex.io` if your integration is tied to the legacy apex.
 
 ## 2. Fetch The Agent Card
 
@@ -123,12 +118,12 @@ curl -N -X POST "${PLATFORM_BASE_URL}" \
 ## Next
 
 <div class="docs-card-grid docs-card-grid-compact">
-  <a class="docs-card" href="../api/flows/">
+  <a class="docs-card" href="api/flows/">
     <span class="docs-card-kicker">API</span>
     <h2>Flows Public API</h2>
     <p>Full A2A method, branch, variable, file, and task reference.</p>
   </a>
-  <a class="docs-card" href="../scenarios/">
+  <a class="docs-card" href="scenarios/">
     <span class="docs-card-kicker">UI</span>
     <h2>Interface Instructions</h2>
     <p>Inspect how key product workflows appear in the UI.</p>

@@ -1,20 +1,24 @@
-"""Приёмочная спека scope-бейджей заметок памяти в NetWorkle (scopes.mdc).
+"""Бейджи видимых заметок и границы видимости памяти в NetWorkle.
 
-Проверяет на живом стеке в Chromium, что scope-штампы триумвирата видимы
-пользователю: заметка, записанная retain-пайплайном со штампом в metadata
-(production-путь llm_context_memory), показывает бейдж скоупа в мета-ленте
-карточки — память перестаёт быть невидимой по границам видимости.
+Сессионная запись доступна из создавшего её исполнения. В браузере
+проверяем состояние недоступной карточки. Вид самого бейджа сессии
+проверяется в browser/crm/note-format-opacity.spec.ts.
 """
 
 from __future__ import annotations
 
-import pytest
-from playwright.async_api import Page, ViewportSize, expect
-
 from urllib.parse import urlparse, urlunparse
 
 import httpx2
+import pytest
+from playwright.async_api import Page, ViewportSize, expect
 
+from apps.crm.di import CrmDi
+from apps.crm.models.api import EntityCreate, EntityResponse
+from apps.crm.realtime.operations import CrmEntityIdPayload, op_entities_create, op_entities_item
+from core.context import reset_context, set_context
+from core.models.context_models import Context
+from core.models.identity_models import Company, User
 from tests.ui.apps import SERVICE_UI_REGISTRY
 from tests.ui.e2e.crm_activity_tasks_helpers import (
     CRM_API_PREFIX,
@@ -22,10 +26,47 @@ from tests.ui.e2e.crm_activity_tasks_helpers import (
     crm_api_create_entity,
     crm_api_ensure_entity_type,
 )
-from tests.ui.e2e_worker import ui_e2e_scope_headers
+from tests.ui.e2e.ui_gallery import OUT
+from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 
 _DESKTOP = ViewportSize(width=1440, height=900)
+
+
+async def _create_session_note(
+    crm_di: CrmDi, test_context: Context, user_id: str, namespace: str, unique_id: str,
+) -> str:
+    """Сессионную заметку создаёт исполнение. Обычный запрос браузера не несёт его сессию."""
+    user = await User.get(user_id)
+    company = await Company.get(ui_e2e_company_id())
+    assert user and company and test_context.session_id
+    execution = Context(
+        user=user, active_company=company, user_companies=[company],
+        session_id=f"{test_context.session_id}-{unique_id}", channel=test_context.channel,
+    )
+    token = set_context(execution)
+    try:
+        # Здесь нужна стабильная карточка, без параллельного фонового анализа retain.
+        created = await op_entities_create(
+            EntityCreate(
+                entity_type="note",
+                namespace=namespace,
+                name=f"Заметка session {unique_id}",
+                description="Поставщик зелени Луч",
+                attributes={"scope": "session", "session_id": execution.session_id},
+            ),
+            user=user,
+            di=crm_di,
+        )
+        assert created.attributes["scope"] == "session"
+        assert created.attributes["session_id"] == execution.session_id
+        note = await op_entities_item(CrmEntityIdPayload(entity_id=created.entity_id), user=user, di=crm_di)
+        assert isinstance(note, EntityResponse)
+        assert note.attributes["scope"] == "session"
+        assert note.attributes["session_id"] == execution.session_id
+        return created.entity_id
+    finally:
+        reset_context(token)
 
 
 async def _retain_with_stamp(
@@ -49,8 +90,11 @@ async def _retain_with_stamp(
 
 
 @pytest.mark.asyncio
+@pytest.mark.timeout(90)
 async def test_note_scope_badges_render_triumvirate(
     crm_ui: AppUI,
+    crm_di: CrmDi,
+    test_context: Context,
     ui_page_system: Page,
     auth_token_system: str,
     system_user_id: str,
@@ -75,7 +119,6 @@ async def test_note_scope_badges_render_triumvirate(
     cases = [
         ("agent", {"scope": "agent"}),
         ("user", {"scope": "user", "subject_user_id": system_user_id}),
-        ("session", {"scope": "session", "session_id": f"sess-{unique_id}"}),
     ]
     notes: dict[str, str] = {}
     for tag, stamp in cases:
@@ -84,15 +127,27 @@ async def test_note_scope_badges_render_triumvirate(
             namespace=namespace, unique_id=unique_id, stamp=stamp, tag=tag,
         )
 
+    session_note = await _create_session_note(crm_di, test_context, system_user_id, namespace, unique_id)
     await page.set_viewport_size(_DESKTOP)
     await crm_ui.open(page)
 
-    for tag, _stamp in cases:
-        await page.goto(f"{crm_ui.origin}/crm/notes/{notes[tag]}", wait_until="domcontentloaded")
+    for tag, note_id in notes.items():
+        await page.goto(f"{crm_ui.origin}/crm/notes/{note_id}", wait_until="domcontentloaded")
         card = page.locator("crm-note-card-view").first
         await expect(card).to_be_visible(timeout=20_000)
         badge = card.locator(f"[data-scope-stamp='{tag}']").first
         await expect(badge).to_be_visible(timeout=15_000)
+
+        await page.evaluate("document.fonts.ready")
+        await page.screenshot(path=OUT / "crm" / f"note-scope-{tag}.png", animations="disabled")
+
+    await page.goto(f"{crm_ui.origin}/crm/notes/{session_note}", wait_until="domcontentloaded")
+    unavailable = page.locator("crm-note-page platform-empty-state[icon=warning]")
+    await expect(unavailable).to_be_visible(timeout=20_000)
+    await expect(unavailable).to_have_attribute("title", "Заметка не найдена")
+    await expect(page.locator("crm-note-card-view")).to_have_count(0)
+    await expect(page.get_by_text(f"Заметка session {unique_id}")).to_have_count(0)
+    await page.screenshot(path=OUT / "crm" / "note-session-unavailable.png", animations="disabled")
 
     # Negative control: заметка без scope-штампа не показывает бейдж.
     plain_id = await _retain_with_stamp(

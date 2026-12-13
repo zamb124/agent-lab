@@ -22,8 +22,8 @@ import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-spinner.js';
+import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-empty-state.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-icon.js';
 import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
 import type {
@@ -59,7 +59,7 @@ export class CRMAccessRequestsPage extends PlatformPage {
     static override properties: PropertyDeclarations = {
         _status: { state: true },
     };
-    declare _status: unknown;
+    declare _status: string;
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
@@ -73,60 +73,15 @@ export class CRMAccessRequestsPage extends PlatformPage {
                 overflow: hidden;
             }
 
-            .breadcrumbs-wrap {
-                flex-shrink: 0;
-                padding: 0;
-                margin-top: var(--space-2);
-                margin-bottom: var(--space-2);
-            }
-
-            .header-wrap {
-                flex-shrink: 0;
-                padding: 0;
-            }
-
-            .filters {
-                display: flex;
-                gap: var(--space-2);
-                padding: 0;
+            platform-segmented-control {
+                align-self: flex-start;
                 margin-bottom: var(--space-3);
             }
-            .chip {
-                padding: 6px 14px;
-                border: 1px solid var(--crm-stroke);
-                background: var(--crm-surface);
-                color: var(--text-secondary);
-                border-radius: var(--radius-full);
-                font-size: var(--text-sm);
-                cursor: pointer;
-            }
-            .chip.active {
-                background: var(--accent);
-                color: var(--text-on-accent);
-                border-color: var(--accent);
-            }
-            .chip:hover:not(.active) {
-                background: var(--crm-surface-muted);
-                color: var(--text-primary);
-            }
-
             .body {
                 flex: 1;
                 min-height: 0;
                 padding: 0;
                 overflow-y: auto;
-            }
-
-            .center {
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                justify-content: center;
-                gap: var(--space-3);
-                height: 100%;
-                color: var(--text-tertiary);
-                text-align: center;
-                padding: var(--space-6);
             }
 
             .list {
@@ -230,29 +185,6 @@ export class CRMAccessRequestsPage extends PlatformPage {
                 color: white;
                 border-color: var(--error);
             }
-
-            .page-subtitle-mobile {
-                display: none;
-            }
-
-            @media (max-width: 767px) {
-                :host {
-                    box-sizing: border-box;
-                    padding-top: var(--island-page-inset-compact);
-                    padding-bottom: var(--island-page-inset-compact);
-                    padding-left: max(var(--island-page-inset-compact), env(safe-area-inset-left, 0px));
-                    padding-right: max(var(--island-page-inset-compact), env(safe-area-inset-right, 0px));
-                }
-                .page-subtitle-mobile {
-                    display: block;
-                    flex-shrink: 0;
-                    margin: 0 0 var(--space-2);
-                    padding: 0;
-                    font-size: var(--text-sm);
-                    color: var(--text-secondary);
-                    line-height: 1.4;
-                }
-            }
         `,
     ];
 
@@ -319,36 +251,21 @@ export class CRMAccessRequestsPage extends PlatformPage {
         const updating = this._updateOp.busy;
 
         return html`
-            <div class="breadcrumbs-wrap">
-                <platform-breadcrumbs></platform-breadcrumbs>
-            </div>
-            <div class="header-wrap">
-                <page-header
-                    title=${this.t('access_requests_page.title')}
-                    subtitle=${this.t('access_requests_page.subtitle')}
-                ></page-header>
-            </div>
-            <p class="page-subtitle-mobile">${this.t('access_requests_page.subtitle')}</p>
-            <div class="filters">
-                ${STATUSES.map((status) => html`
-                    <button
-                        type="button"
-                        class="chip ${this._status === status ? 'active' : ''}"
-                        @click=${() => this._onPickStatus(status)}
-                    >
-                        ${this.t(`access_requests_page.filter_${status}`)}
-                    </button>
-                `)}
-            </div>
+            <page-header .title=${this.t('access_requests_page.title')}
+                .subtitle=${this.t('access_requests_page.subtitle')}></page-header>
+            <platform-segmented-control
+                .value=${this._status}
+                .items=${STATUSES.map(status => ({ value: status, label: this.t(`access_requests_page.filter_${status}`) }))}
+                @change=${(event: CustomEvent<{ value: string }>) => this._onPickStatus(event.detail.value)}
+            ></platform-segmented-control>
             <div class="body">
                 ${loading && items.length === 0
                     ? html`<platform-empty-state loading></platform-empty-state>`
                     : items.length === 0
                         ? html`
-                            <div class="center">
-                                <platform-icon name="lock" size="48"></platform-icon>
-                                <p>${this.t(`access_requests_page.empty_${this._status}`)}</p>
-                            </div>
+                            <platform-empty-state icon="lock"
+                                title=${this.t(`access_requests_page.empty_${this._status}`)}
+                            ></platform-empty-state>
                         `
                         : html`
                             <div class="list">

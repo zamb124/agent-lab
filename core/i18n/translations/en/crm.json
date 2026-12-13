@@ -52,6 +52,8 @@
     "profile": "Profile"
   },
   "tasks_page": {
+    "view_list": "List",
+    "view_board": "Board",
     "title": "Tasks",
     "create": "Create task",
     "create_title": "New task",
@@ -67,6 +69,7 @@
     "field_namespace": "Space"
   },
   "workspace_picker": {
+    "choose": "Choose a workspace",
     "title": "Namespace",
     "all": "All namespaces"
   },
@@ -276,7 +279,7 @@
     "related_entities": "Related entities",
     "requests_empty": "No pending requests",
     "empty_pick_title": "Select an entity",
-    "empty_pick_subtitle": "from the list on the left",
+    "empty_pick_subtitle": "from the list",
     "request_access_tooltip": "Request access",
     "edit_object_title": "Edit object",
     "object_template_label": "Object template",
@@ -374,7 +377,7 @@
     "title": "AI suggestions",
     "subtitle": "Background suggestions for deduplication and unapplied AI drafts in the selected namespace.",
     "namespace_label": "Namespace: {{namespace}}",
-    "namespace_required": "Select a specific namespace in the sidebar to open suggestions.",
+    "namespace_required": "Choose a namespace to see suggestions.",
     "loading": "Loading...",
     "refresh": "Refresh",
     "load_failed": "Failed to load suggestions",
@@ -437,7 +440,7 @@
     "icon_picker_placeholder": "Choose an icon",
     "ph_color": "#hex or name",
     "empty": "No templates yet",
-    "no_template_selected": "Select a template on the left to edit",
+    "no_template_selected": "Select a template to edit",
     "loading_detail": "Loading template details...",
     "meta_section": "Template metadata",
     "save_meta": "Save metadata",
@@ -681,6 +684,7 @@
     "err_public_exists": "Public access is already granted",
     "role_viewer": "Viewer",
     "role_editor": "Editor",
+    "role_owner": "Owner",
     "role_admin": "Admin",
     "subject_public": "Public",
     "subject_user": "User",
@@ -961,7 +965,7 @@
     "voice_search_start": "Voice search",
     "voice_search_stop": "Stop voice search",
     "empty_period": "No notes for the selected period",
-    "empty_period_hints": "Widen the date range, select all namespaces in the sidebar if needed, or use search. Imported notes belong to the integration namespace. The diary filters by note date (event day in the source); entity cards show created_at (import time) — for older imported notes, extend the range backward.",
+    "empty_period_hints": "Change the date range or search your notes. For imported notes, use the original event date.",
     "analysis_open_draft": "Open AI analysis draft",
     "analysis_run": "AI analysis",
     "analysis_view_applied": "View AI analysis results",
@@ -1073,7 +1077,7 @@
   },
   "entity_type_preset_picker_modal": {
     "title": "Types from namespace templates",
-    "intro": "Use the list on the left to filter by template. Select a type card and click Done — the editor opens with a copy of its fields and settings.",
+    "intro": "Filter the types by template. Select a type card and click Done — the editor opens with a copy of its fields and settings.",
     "filter_all": "All templates",
     "filter_kind_all": "All types",
     "filter_kind_note": "Notes",

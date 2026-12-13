@@ -2,7 +2,7 @@
  * PlatformIsland — унифицированный glass-контейнер для контента
  * 
  * На мобильных устройствах Island занимает весь экран без закруглений.
- * Бургер-меню рендерится через page-header компонент внутри страниц.
+ * padding="desktop" оставляет поля на больших экранах и снимает их на телефоне.
  *
  * Surface — solid tint без backdrop-filter: nested blur + scroll давал GPU flicker
  * во всех сервисах (раньше is-scrolling выключал blur и сам вызывал snap).
@@ -18,7 +18,7 @@ export class PlatformIsland extends PlatformElement {
         variant: { type: String, reflect: true },
         padding: { type: String, reflect: true },
         headerGlow: { type: Boolean, attribute: 'header-glow' },
-        /** На мобилке с padding="none": только нижний safe-area (контент не уходит под home indicator). Sync чат без этого. */
+        /** На телефоне с padding="none" или "desktop": только нижний safe-area (контент не уходит под home indicator). Sync чат без этого. */
         safeBottom: { type: Boolean, attribute: 'safe-bottom' },
         /** У .island-content overflow:hidden — скролл только у внутренних областей (иначе iOS при фокусе в input прокручивает весь слот вверх). */
         contentNoScroll: { type: Boolean, attribute: 'content-no-scroll' },

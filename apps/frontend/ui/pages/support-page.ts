@@ -125,7 +125,7 @@ export class SupportPage extends PlatformPage {
         const statusText = statusKey.length > 0 ? this.t(statusKey) : '';
         const supportEmail = this._supportEmail();
         return html`
-            <cosmic-scope class="marketing-page-container">
+            <cosmic-scope reading class="marketing-page-container">
                 <landing-header></landing-header>
                 <section data-cosmic-chapter data-cosmic-hue="196" data-cosmic-label=${this.t('support_page.title')}>
                 <div class="marketing-content">

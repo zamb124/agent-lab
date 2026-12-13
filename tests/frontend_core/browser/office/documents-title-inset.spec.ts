@@ -9,14 +9,14 @@ import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import documentsRu from '../../../../core/i18n/translations/ru/documents.json' with { type: 'json' };
 import documentsEn from '../../../../core/i18n/translations/en/documents.json' with { type: 'json' };
 import { documentsExplorerStyles } from '../../../../apps/office/ui/styles/documents-explorer.styles.js';
 import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '../../../../apps/office/ui/components/office-file-toolbar.js';
-import { qs, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/documents-title-inset.png';
 
 class DocsInsetProbe extends LitElement {
@@ -31,33 +31,18 @@ if (customElements.get('docs-inset-probe') === undefined) {
     customElements.define('docs-inset-probe', DocsInsetProbe);
 }
 
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
-
-function seedDocuments() {
+function seedDocuments(locale: 'en' | 'ru' = 'en') {
     const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.en;
+    const previous = bus.getState().i18n.translations[locale];
+    const documents = locale === 'ru' ? documentsRu : documentsEn;
     bus.dispatch(
         CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, documents: documentsEn } },
+        { locale, bundle: { ...previous, documents } },
         { source: 'system' },
     );
     bus.dispatch(
         CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'en', default_namespace: 'documents' },
+        { locale, default_namespace: 'documents' },
         { source: 'system' },
     );
 }
@@ -67,7 +52,8 @@ function titleOf(selector: string): HTMLElement {
     if (!(host instanceof HTMLElement) || host.shadowRoot === null) {
         throw new Error(`${selector} required`);
     }
-    const title = host.shadowRoot.querySelector('.title');
+    const header = host.matches('page-header') ? host : host.shadowRoot.querySelector('page-header');
+    const title = header?.shadowRoot?.querySelector('.title');
     if (!(title instanceof HTMLElement)) throw new Error(`${selector} title required`);
     return title;
 }
@@ -89,7 +75,7 @@ describe('documents explorer title', function () {
         setDefaultI18nNamespace('documents');
         bootstrapTestBus();
         seedDocuments();
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 1800, height: 700 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';
@@ -97,6 +83,40 @@ describe('documents explorer title', function () {
 
     afterEach(() => {
         fixtureCleanup();
+    });
+
+    it('переключатель вида и все действия помещаются в один ряд на телефоне', async () => {
+        seedDocuments('ru');
+        const probe = await fixture<TestEl>(html`
+            <docs-inset-probe style="display:block">
+                <office-file-toolbar page-title="Все документы"></office-file-toolbar>
+            </docs-inset-probe>
+        `);
+        const toolbar = qs(probe, 'office-file-toolbar');
+        const root = shadow(toolbar);
+        const header = shadow(qs(root, 'page-header'));
+        const trigger = qs(header, '.more');
+        expect(qs(root, '.btn-primary').textContent.trim()).to.equal(documentsRu.list.upload);
+        for (const width of [320, 375, 390, 430]) {
+            await setViewport({ width, height: 700 });
+            await waitUntil(() => !trigger.hidden && qs(root, '.command:not(.btn-primary)').slot === (width < 375 ? 'overflow' : 'actions'), 'actions fit');
+            const controls = [...qsa(root, '.view-btn, .command[slot="actions"]'), trigger];
+            const bounds = toolbar.getBoundingClientRect();
+            const first = qs(root, '.view-btn').getBoundingClientRect();
+            let right = bounds.left + bounds.width / 2;
+            const title = qs(header, '.title').getBoundingClientRect();
+            expect(title.y + title.height / 2).to.be.closeTo(first.y + first.height / 2, 1);
+            for (const control of controls) {
+                const box = control.getBoundingClientRect();
+                expect(box.width).to.be.greaterThan(0);
+                expect(box.left).to.be.at.least(right);
+                expect(box.right).to.be.at.most(bounds.right + 0.5);
+                expect(box.y + box.height / 2).to.be.closeTo(first.y + first.height / 2, 0.5);
+                expect(control.scrollWidth).to.be.at.most(control.clientWidth);
+                expect(control.scrollHeight).to.be.at.most(control.clientHeight);
+                right = box.right;
+            }
+        }
     });
 
     it('заголовок документов стоит на том же крае и тем же кеглем, что и остров', async () => {

@@ -19,13 +19,18 @@ import tempfile
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import cast
+from urllib.parse import urlsplit
 
 from playwright.async_api import Locator, Page, expect
 
+from apps.flows.src.models.client_tool_wave import ClientToolWave, ClientToolWaveCloseReason
+from core.clients.llm.mock import MockLLMQueuedResponse, setup_mock_responses_redis
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
 from core.types import JsonObject, JsonValue, require_json_object
 from tests.ui.desktop.evidence import CoreTrafficLogger
+from tests.ui.e2e_worker import ui_e2e_test_scope
+from tests.ui.harness import ui_wait_ws_open
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DESKTOP = REPO_ROOT / "desktop"
@@ -53,6 +58,7 @@ MOCK_TAURI_JS = r"""
                     case 'logout':
                     case 'get_device_name':
                     case 'get_workspace':
+                    case 'workspace_repository':
                     case 'pick_workspace_folder':
                     case 'get_permission_mode':
                     case 'set_permission_mode':
@@ -167,7 +173,10 @@ class CoreDriver:
         self.credentials_file: Path | None = None
 
     @classmethod
-    async def start(cls, home: Path, traffic: CoreTrafficLogger | None = None) -> CoreDriver:
+    async def start(cls, home: Path, *, origin: str, traffic: CoreTrafficLogger | None = None) -> CoreDriver:
+        hostname = urlsplit(origin).hostname
+        if not hostname:
+            raise ValueError("Desktop test origin must have a host")
         env = {
             key: value for key, value in os.environ.items() if key.upper() not in _PROXY_VARIABLES
         }
@@ -183,6 +192,7 @@ class CoreDriver:
         env["LINNEX_PUMP_GRACE_SECS"] = "5"
         process = await asyncio.create_subprocess_exec(
             str(await build_core_driver()),
+            hostname,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             env=env,
@@ -231,7 +241,15 @@ class CoreDriver:
                     raise RuntimeError(
                         f"core driver asked for interaction outside a wave: {message}"
                     )
-                reply = await interact(message)
+                try:
+                    reply = await interact(message)
+                except Exception:
+                    # An abandoned login/approval still owns the next line. Do not let
+                    # another IPC request consume it or block teardown for two minutes.
+                    if self._process.returncode is None:
+                        self._process.terminate()
+                        _ = await self._process.wait()
+                    raise
                 if reply is not None:
                     self._write(reply)
 
@@ -270,6 +288,7 @@ class DesktopBridge:
         self.driver: CoreDriver = driver
         self.host: str = host
         self.workspace: Path = workspace
+        self.project_folders: dict[str, Path] = {}
         self.device_name: str = device_name
         # Имя, которое shell декларирует в metadata хода. None — shell как plain browser:
         # волна паркуется unbound и подхватывается pump'ом любой машины пользователя.
@@ -296,6 +315,9 @@ class DesktopBridge:
         # законный allow_all после approve_always (см. журнал плана — клоббер баннера).
         self._wave_lock: asyncio.Lock = asyncio.Lock()
         self.execution_offline: bool = False
+        self.execution_interrupted: asyncio.Event = asyncio.Event()
+        self.resume_ipc: asyncio.Event = asyncio.Event()
+        self.resume_ipc.set()
 
     def set_execution_offline(self, offline: bool) -> None:
         """Chaos-рубильник исполнения: машина пользователя потеряла сеть.
@@ -306,6 +328,8 @@ class DesktopBridge:
         самого исполнения: client-side ошибка без commit — ровно тот же server-side
         эффект молчащей машины.
         """
+        if offline:
+            self.execution_interrupted.clear()
         self.execution_offline = offline
 
     def rewrite_credentials_host(self, driver_host: str) -> None:
@@ -342,7 +366,7 @@ class DesktopBridge:
             value = await self._dispatch(command, args)
         except CoreError as error:
             self._log_shell(command, {"error": str(error)})
-            return json.dumps({"error": str(error)}, ensure_ascii=False)
+            return json.dumps({"error": {"kind": error.kind, "message": str(error)}}, ensure_ascii=False)
         except Exception as error:  # noqa: BLE001 — неожиданное тоже в журнал, потом raise
             self._log_shell(command, {"error": f"unexpected: {type(error).__name__}: {error}"})
             raise
@@ -379,7 +403,14 @@ class DesktopBridge:
             case "get_workspace":
                 return await self.driver.call({"op": "workspace", "project_id": args.get("projectId")})
             case "pick_workspace_folder":
-                return await self.driver.call({"op": "set_workspace", "path": str(self.workspace), "project_id": args.get("projectId")})
+                project = args.get("projectId")
+                folder = self.project_folders.get(str(project), self.workspace)
+                return await self.driver.call({"op": "set_workspace", "path": str(folder), "project_id": project})
+            case "workspace_repository":
+                return await self.driver.call({
+                    "op": "workspace_repository", "project_id": args.get("projectId"),
+                    "revision": args["revision"], "action": args["action"],
+                })
             case "get_permission_mode":
                 return self.permission_mode
             case "set_permission_mode":
@@ -387,15 +418,18 @@ class DesktopBridge:
                 return None
             case "execute_local_tools":
                 if self.execution_offline:
+                    self.execution_interrupted.set()
+                    await self.resume_ipc.wait()
                     raise CoreError("transport", "chaos: машина offline — исполнение невозможно")
                 async with self._wave_lock:
                     wave_call = {
                         "op": "wave",
                         "project_id": args.get("projectId"),
-                                "flow_id": args["flowId"],
-                                "context_id": args["contextId"],
-                                "permission_mode": self.permission_mode,
-                                "calls": args["calls"],
+                        "task_id": args.get("taskId"),
+                        "flow_id": args["flowId"],
+                        "context_id": args["contextId"],
+                        "permission_mode": self.permission_mode,
+                        "calls": args["calls"],
                     }
                     reply = require_json_object(
                         await self.driver.call(
@@ -411,7 +445,7 @@ class DesktopBridge:
                         await self._sync_permission_mode(str(reply["permission_mode"]))
                 return reply["results"]
             case "resolve_approval":
-                self._decisions.pop(str(args["toolCallId"])).set_result(str(args["decision"]))
+                self._decisions.pop(str(args["approvalId"])).set_result(str(args["decision"]))
                 return None
             case "list_agents":
                 return await self.driver.call({"op": "list_agents"})
@@ -500,7 +534,7 @@ class DesktopBridge:
         if "approval" in message:
             request = require_json_object(message["approval"], "approval")
             decision: asyncio.Future[str] = asyncio.get_running_loop().create_future()
-            self._decisions[str(request["tool_call_id"])] = decision
+            self._decisions[str(request["approval_id"])] = decision
             self.approval_requests.append(request)
             _ = cast(object, await self.page.evaluate(
                 "([event, payload]) => window.__linnex_desktop_test.emit(event, payload)",
@@ -523,7 +557,7 @@ class DesktopBridge:
             # Фиделити окну: дедлайн карточки в ядре → desktop://approval-expired,
             # shell снимает карточку; pending-решение мертво — вызов уже отменён.
             expired = require_json_object(message["approval_expired"], "approval_expired")
-            tool_call_id = str(expired["tool_call_id"])
+            tool_call_id = str(expired["approval_id"])
             pending = self._decisions.pop(tool_call_id, None)
             if pending is not None and not pending.done():
                 _ = pending.cancel()
@@ -550,16 +584,38 @@ async def open_companion(page: Page, bridge: DesktopBridge) -> Locator:
     return shell
 
 
+WORKSPACE_SKILL: MockLLMQueuedResponse = {
+    "type": "tool_call",
+    "tool": "load_agent_skill",
+    "args": {"agent_skill_id": "desktop-workspace"},
+}
+
+
+async def queue_responses(responses: list[MockLLMQueuedResponse]) -> None:
+    redis_client = RedisClient(get_settings().database.redis_url)
+    try:
+        await setup_mock_responses_redis(redis_client, responses, test_scope=ui_e2e_test_scope())
+    finally:
+        await redis_client.close()
+
+
+async def open_workspace_chat_window(bridge: DesktopBridge) -> Locator:
+    """Выбор папки в окне обновляет привязку и ревизию для хода A2A."""
+    shell = await open_companion(bridge.page, bridge)
+    await shell.locator("button.cta").click()
+    await expect(shell.locator(".bar")).to_be_visible(timeout=60_000)
+    await shell.get_by_role("button", name="Выбрать папку").click()
+    await expect(shell.locator("flow-ui-workspace .folder")).to_have_text(bridge.workspace.name, timeout=10_000)
+    return shell
+
+
 async def open_signed_in_chat(bridge: DesktopBridge):
     """Вход через браузерный approval и открытый чат дефолтного агента.
 
     Возвращает (shell, chat, composer): shell нужен assertions вне чата
     (экран входа, баннеры), chat/composer — ходу переписки.
     """
-    shell = await open_companion(bridge.page, bridge)
-    await shell.locator("button.cta").click()
-    await expect(shell.locator(".bar")).to_be_visible(timeout=60_000)
-    _ = await bridge.driver.call({"op": "set_workspace", "path": str(bridge.workspace)})
+    shell = await open_workspace_chat_window(bridge)
     chat = shell.locator("platform-flow-ui").first
     await expect(chat).to_be_visible(timeout=45_000)
     composer = chat.locator('textarea[data-canon="composer"]').first
@@ -571,18 +627,15 @@ def browser_login_approver(page: Page) -> Callable[[str], Awaitable[None]]:
     """Пользователь в браузере: открывает ссылку входа устройства и подтверждает её."""
 
     async def approve(url: str) -> None:
-        # Страница не открылась (мёртвый хост, нет сети) = пользователь так и не
-        # подтвердил вход — login обязан дожить до своего timeout. Бросок здесь
-        # разрывает op на полпути: lock освобождается, а сиротливый поздний ответ
-        # ядра съедает следующий вызов (misrouting, разбор в журнале плана).
+        auth_page = await page.context.new_page()
         try:
-            auth_page = await page.context.new_page()
             _ = await auth_page.goto(url, wait_until="domcontentloaded")
-            await auth_page.locator("desktop-auth-page platform-button").click()
+            # Approval is a WS command. A rendered button alone does not imply the channel is ready.
+            await ui_wait_ws_open(auth_page)
+            await auth_page.locator("desktop-auth-page platform-button button").click()
             await auth_page.wait_for_url("http://127.0.0.1:*/**", timeout=30_000)
+        finally:
             await auth_page.close()
-        except Exception:  # noqa: BLE001 — см. выше: отсутствие approval, не крах
-            return
 
     return approve
 
@@ -606,28 +659,13 @@ def cleanup_mock_workspace(root: Path) -> None:
     shutil.rmtree(root, ignore_errors=True)
 
 
-async def clear_user_client_tool_index(*, company_id: str, user_id: str) -> None:
-    """Снимает записи dispatch-индекса client-tools только этого пользователя.
-
-    Индекс сервера scoped per (company_id, user_id), поэтому xdist-воркеры не
-    пересекаются: чужие волны чужих компаний здесь не трогаются — глобальная
-    чистка `client_tools:*` выстреливала в параллельные тесты и запрещена.
-    Зомби-волны упавших прогонов этого же пользователя (компания воркера стабильна
-    между прогонами) — легитимное durable-состояние, но их исполнение резюмит
-    чужую волну и снимает FIFO очереди MockLLM текущего scope; перед сценарием,
-    который поллит pending-волны, индекс своего пользователя начинается чистым.
-    """
-    redis_client = RedisClient(get_settings().database.redis_url)
-    user_key = f"client_tools:pending:user:{company_id}:{user_id}"
-    try:
-        task_ids = await redis_client.smembers(user_key)
-        keys = [user_key]
-        for task_id in sorted(task_ids):
-            keys.append(f"client_tools:pending:task:{task_id}")
-            keys.append(f"client_tools:claim:{task_id}")
-        _ = await redis_client.delete(*keys)
-    finally:
-        await redis_client.close()
+async def close_pending_test_waves(*, company_id: str, user_id: str) -> None:
+    """До запуска Desktop закрыть оставшиеся волны только тестового пользователя воркера."""
+    waves = await ClientToolWave.list_pending_for_user_by_parked_at_asc(
+        company_id=company_id, user_id=user_id,
+    )
+    for wave in waves:
+        _ = await ClientToolWave.close(task_id=wave.task_id, reason=ClientToolWaveCloseReason.canceled)
 
 
 async def open_agent_picker(shell: Locator) -> None:

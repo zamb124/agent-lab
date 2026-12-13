@@ -22,7 +22,7 @@ Each row is a separate task: title, status and priority. Clicking a row opens th
 
 Before saving, review the title, assignee and due date. The task will then reach the right person with clear context.
 
-![Review the task details](tasks-in-crm--03-task-create-modal.png)
+![Review the task details](tasks-in-crm--03-checkpoint-1.png)
 
 ## Step 4. Create a task from the list
 
@@ -32,4 +32,4 @@ The Create task button opens a form: title, priority, assignee and due date. Aft
 
 **Summary.** Customer assignments are managed right inside NetWorkle.
 
-![Create a task from the list](tasks-in-crm--03-task-create-modal.png)
+![Create a task from the list](tasks-in-crm--04-task-create-modal.png)

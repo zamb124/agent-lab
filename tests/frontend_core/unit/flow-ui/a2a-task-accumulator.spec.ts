@@ -85,14 +85,16 @@ describe('a2a-task-accumulator', () => {
         const accumulator = createA2ATaskAccumulator();
         applyA2AFrame(accumulator, {
             result: {
-                id: 'task-2',
-                contextId: 'ctx-2',
-                status: { state: 'TASK_STATE_COMPLETED' },
-                artifacts: [{
-                    artifactId: 'response',
-                    name: 'response',
-                    parts: [{ text: 'ok' }],
-                }],
+                task: {
+                    id: 'task-2',
+                    contextId: 'ctx-2',
+                    status: { state: 'TASK_STATE_COMPLETED' },
+                    artifacts: [{
+                        artifactId: 'response',
+                        name: 'response',
+                        parts: [{ text: 'ok' }],
+                    }],
+                },
             },
         });
         const task = accumulator.tasksById['task-2'];

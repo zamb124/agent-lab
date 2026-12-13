@@ -1,5 +1,6 @@
 **/.venv
 **/__pycache__
+.sandbox-cache
 **/*.pyc
 .git
 documentation-dist

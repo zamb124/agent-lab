@@ -269,6 +269,28 @@ describe('flows-node-run-result-modal', () => {
         expect(q(shadow(pinned), '.field-row[data-path="four"]')).to.equal(null);
     });
 
+    it('clears an open inspector when the run ends and keeps the close action available', async () => {
+        const bus = getPlatformBus();
+        loadCodeNode();
+        bus.dispatch('flows/run/node_completed', {
+            node_id: 'code_1', node_type: 'code', run_index: 0, duration_ms: 10,
+            result_preview: 'first',
+            diff: [{ path: 'result', value_before: null, value_after: { orders: 8 }, change_type: 'added' }],
+        });
+        const modal = await fixture<TestEl>(html`
+            <flows-node-run-result-modal .nodeId=${'code_1'} .runIndex=${0} .open=${true}>
+            </flows-node-run-result-modal>
+        `);
+        await elementUpdated(modal);
+        expect(q(shadow(modal), '.field-row[data-path="result"]')).to.not.equal(null);
+        bus.dispatch('flows/run/session_cleared', {});
+        await elementUpdated(modal);
+        expect(q(shadow(modal), 'platform-empty-state[title="Run results cleared"]')).to.not.equal(null);
+        expect(q(shadow(modal), 'flows-node-run-value-view')).to.equal(null);
+        expect(q(shadow(modal), 'platform-icon[name="copy"]')).to.equal(null);
+        expect(q(shadow(modal), '.header-btn platform-icon[name="close"]')).to.not.equal(null);
+    });
+
     it('rejects unknown nodeId without opening an empty inspector', async () => {
         loadCodeNode();
         const modal = (document.createElement('flows-node-run-result-modal') as TestEl);

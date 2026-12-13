@@ -463,10 +463,6 @@ async def flows_set_selected_llm_prompt(
             const nextNode = { ...prev, prompt: nextPrompt };
             const next = { ...data, nodes: { ...nodes, [nodeId]: nextNode } };
             editor.updateBranchData({ data: next });
-            editor.setDirty({ dirty: true });
-            if (typeof editor.pushHistory === 'function') {
-                editor.pushHistory({ snapshot: next });
-            }
             return nodeId;
         }
     """
@@ -566,8 +562,6 @@ async def flows_set_selected_llm_config(page: Page, config: dict[str, Any]) -> N
             const nextNode = { ...prev, llm: { ...(prev.llm || {}), ...nextConfig } };
             const next = { ...data, nodes: { ...nodes, [nodeId]: nextNode } };
             el._editor.updateBranchData({ data: next });
-            el._editor.setDirty({ dirty: true });
-            el._editor.pushHistory({ snapshot: next });
             return nodeId;
         }
     """
@@ -1469,8 +1463,6 @@ async def flows_drop_node(
                 const nodes = { ...(data.nodes || {}), [nodeId]: node };
                 const next = { ...data, nodes };
                 el._editor.updateBranchData({ data: next });
-                el._editor.pushHistory({ snapshot: next });
-                el._editor.setDirty({ dirty: true });
                 el._editor.selectNode({ nodeId });
                 return nodeId;
             }
@@ -1702,8 +1694,6 @@ async def flows_wire_ports(page: Page, from_node_id: str, to_node_id: str) -> No
             }
             const next = { ...data, edges };
             el._editor.updateBranchData({ data: next });
-            el._editor.pushHistory({ snapshot: next });
-            el._editor.setDirty({ dirty: true });
         }
         """,
         {"fromNode": from_node_id, "toNode": to_node_id},
@@ -2197,8 +2187,6 @@ async def flows_set_edge_condition_simple(
             };
             const next = { ...data, edges };
             el._editor.updateBranchData({ data: next });
-            el._editor.setDirty({ dirty: true });
-            el._editor.pushHistory({ snapshot: next });
             return edgeIndex;
         }
     """

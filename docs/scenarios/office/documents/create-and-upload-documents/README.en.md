@@ -38,6 +38,8 @@ The uploaded file is visible in the list with its size and type. It is already a
 
 ## Step 6. Document list toolbar actions
 
-The actions panel appears above the list when documents are selected: move, delete, share — bulk operations over several files at once.
+**Result demonstration.** The actions panel appears above the list when documents are selected: move, delete, share — bulk operations over several files at once.
+
+**Summary.** Select the new files and uploads together to move them into a folder.
 
 ![Document list toolbar actions](create-and-upload-documents--06-document-list-toolbar-actions.png)

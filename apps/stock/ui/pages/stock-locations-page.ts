@@ -44,15 +44,12 @@ export class StockLocationsPage extends PlatformPage {
         stockPageStyles,
         css`
             :host { display: block; height: 100%; overflow: hidden; }
-            .side { display: flex; flex-direction: column; height: 100%; padding: var(--space-3); gap: var(--space-2); overflow: hidden; }
-            .tree-scroll { flex: 1; overflow-y: auto; }
-            .main { height: 100%; overflow-y: auto; padding: var(--space-6); }
+            .tree-scroll { min-height: 0; flex: 1; overflow-y: auto; }
             .badges { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-3); }
             .badge { ${stockBadge} }
             .badge.warn { background: var(--warning-bg); color: var(--warning); }
             .badge.off { opacity: var(--opacity-disabled); }
             .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
-            .hint { color: var(--text-tertiary); margin-top: var(--space-6); text-align: center; }
             .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-2) var(--space-4); margin-bottom: var(--space-4); font-size: var(--text-sm); }
             .meta-grid dt { color: var(--text-tertiary); }
             .meta-grid dd { margin: 0; color: var(--text-primary); }
@@ -190,8 +187,8 @@ export class StockLocationsPage extends PlatformPage {
     }
 
     private _renderContents(quants: StockQuant[]) {
-        if (this._quants.loading) return html`<div class="hint">${this.t('settings.loading')}</div>`;
-        if (quants.length === 0) return html`<platform-empty-state .message=${this.t('explorer.empty_contents')}></platform-empty-state>`;
+        if (this._quants.loading) return html`<platform-empty-state loading></platform-empty-state>`;
+        if (quants.length === 0) return html`<platform-empty-state title=${this.t('explorer.empty_contents')}></platform-empty-state>`;
         return html`
             <div class="table-card"><div class="scroll"><table><thead><tr>
                 <th>${this.t('explorer.col_product')}</th>
@@ -217,7 +214,7 @@ export class StockLocationsPage extends PlatformPage {
 
     private _renderChildren(loc: StockLocation) {
         const kids = this._childrenOf(loc.location_id);
-        if (kids.length === 0) return html`<platform-empty-state .message=${this.t('explorer.empty_children')}></platform-empty-state>`;
+        if (kids.length === 0) return html`<platform-empty-state title=${this.t('explorer.empty_children')}></platform-empty-state>`;
         return html`
             <div class="table-card"><div class="scroll"><table><tbody>
                 ${kids.map((k) => html`<tr>
@@ -232,7 +229,7 @@ export class StockLocationsPage extends PlatformPage {
     private _renderMoves() {
         const items = this._moves.items;
         const body = items.length === 0
-            ? html`<platform-empty-state .message=${this.t('explorer.empty_moves')}></platform-empty-state>`
+            ? html`<platform-empty-state title=${this.t('explorer.empty_moves')}></platform-empty-state>`
             : html`<div class="table-card"><div class="scroll"><table><thead><tr>
                     <th>${this.t('moves.col_date')}</th>
                     <th>${this.t('moves.col_product')}</th>
@@ -259,7 +256,7 @@ export class StockLocationsPage extends PlatformPage {
     private _renderDetail() {
         const loc = this._location(this.locationId);
         if (loc === null) {
-            return html`<div class="hint">${this.t('explorer.select_hint')}</div>`;
+            return html`<platform-empty-state icon="layers" title=${this.t('explorer.select_hint')}></platform-empty-state>`;
         }
         const quants = this._quantsFor(loc);
         const tab = this._tab;

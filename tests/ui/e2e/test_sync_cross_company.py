@@ -8,12 +8,12 @@ member-строки, support-канал с ответом команды пла�
 
 from __future__ import annotations
 
+import asyncio
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
 
-import asyncio
 import pytest
 import pytest_asyncio
 from playwright.async_api import Locator, Page, expect
@@ -250,13 +250,20 @@ async def test_cross_company_invite_join_bidirectional_messaging(
     await settings_btn.first.click()
     edit = ui_page_system.locator("sync-channel-edit-modal")
     await expect(edit).to_be_visible()
-    invite_switch = edit.locator("platform-switch").first
-    await invite_switch.click()
+    invite_switch = edit.get_by_role("switch", name="Ссылка-приглашение активна").or_(
+        edit.get_by_role("switch", name="Invite link is active")
+    )
+    await expect(invite_switch).to_be_enabled(timeout=15_000)
+    if not await invite_switch.is_checked():
+        await invite_switch.click()
     await expect(edit.locator(".invite-url-text")).to_be_visible(timeout=30_000)
 
-    whitelist_field = edit.locator("platform-field").last
-    await whitelist_field.locator("input").first.fill(guest_subdomain)
-    await whitelist_field.locator("input").first.blur()
+    whitelist_field = edit.get_by_role(
+        "textbox", name=re.compile("Разрешённые компании|Allowed companies")
+    )
+    await whitelist_field.fill(guest_subdomain)
+    await whitelist_field.blur()
+    await expect(whitelist_field).to_have_value(guest_subdomain)
     await expect(edit.locator(".invite-url-text")).to_be_visible()
     invite_url = (await edit.locator(".invite-url-text").inner_text()).strip()
     assert invite_url != "", "join_url обязан появиться после включения приглашения"
@@ -266,11 +273,11 @@ async def test_cross_company_invite_join_bidirectional_messaging(
         label_en="Enable the invite and set the company domain",
         details=(
             "В настройках канала включите приглашение по ссылке и впишите домен компании-партнёра "
-            "в whitelist — присоединиться смогут только её участники. Скопируйте ссылку и отправьте партнёру."
+            "в список разрешённых компаний. Сохраните настройки перед отправкой ссылки партнёру."
         ),
         details_en=(
             "In channel settings enable the invite link and put the partner company domain "
-            "into the whitelist — only its members can join. Copy the link and send it to the partner."
+            "in the allowed companies list. Save the settings before sharing the link."
         ),
         screenshot_name="invite-enabled-whitelist",
         focus=edit,
@@ -426,6 +433,15 @@ async def test_cascade_grant_cross_company_inbox_messaging(
     text_b = f"Партнёрская команда на связи {unique_id}"
     await _send_message(ui_page_company2, text_b)
     await _expect_message(ui_page_system, text_b)
+    await scenario.step(
+        "Проверьте сообщение партнёра",
+        ui_page_system,
+        screenshot_name="partner-first-message",
+        focus=ui_page_system.locator("sync-message-bubble").filter(has_text=text_b).first,
+        label_en="Check the partner’s message",
+        details="Попросите партнёра написать в канал. Первое сообщение появится у вашей команды в общей ленте.",
+        details_en="Ask the partner to write in the channel. The first message appears in your team’s shared feed.",
+    )
 
     text_a = f"Принято, работаем вместе {unique_id}"
     await _send_message(ui_page_system, text_a)
@@ -694,10 +710,28 @@ async def test_cross_company_attachments_and_reactions(
     await expect(attachment).to_be_visible(timeout=30_000)
     caption = f"Макет экрана {unique_id}"
     await composer.locator('textarea[data-canon="composer"]').fill(caption)
+    await scenario.step(
+        "Прикрепите макет",
+        ui_page_system,
+        screenshot_name="attach-mockup",
+        focus=attachment,
+        label_en="Attach the mockup",
+        details="Выберите изображение, проверьте имя файла и добавьте подпись.",
+        details_en="Select the image, check the file name and add a caption.",
+    )
     await composer.locator("button.send").click()
     await expect(
         ui_page_system.locator("sync-message-bubble").get_by_text(caption, exact=True)
     ).to_be_visible(timeout=60_000)
+    await scenario.step(
+        "Проверьте отправленный файл",
+        ui_page_system,
+        screenshot_name="sent-mockup",
+        focus=ui_page_system.locator("sync-message-bubble").filter(has_text=caption).first,
+        label_en="Check the sent file",
+        details="После отправки найдите сообщение с подписью в общем канале.",
+        details_en="After sending, find the captioned message in the shared channel.",
+    )
 
     # ── B: видит превью изображения в ленте ──
     await _open_shared_channel_company2(ui_page_company2, channel_name, unique_id, suffix="xcfil")
@@ -784,9 +818,25 @@ async def test_cross_company_threads_and_editing(
     await _open_shared_channel_company2(ui_page_company2, channel_name, unique_id, suffix="xcthr")
     root_bubble_b = ui_page_company2.locator("sync-message-bubble").filter(has_text=root_text)
     await expect(root_bubble_b).to_be_visible(timeout=45_000)
+    await scenario.step(
+        "Выберите сообщение для обсуждения",
+        ui_page_company2,
+        screenshot_name="thread-root",
+        focus=root_bubble_b,
+        label_en="Choose a message to discuss",
+        details="В общем канале откройте меню сообщения и выберите «Открыть тред».",
+        details_en="Open the message menu in the shared channel and choose Open thread.",
+    )
     await _click_context_item_with_retry(ui_page_company2, root_bubble_b, "Открыть тред", "Open thread", require_own=False)
     drawer_b = ui_page_company2.locator("sync-thread-drawer")
     await expect(drawer_b).to_have_attribute("open", "", timeout=15_000)
+    # sync/thread/created открывает тред у обеих сторон. Повторное
+    # «Открыть тред» на корневом сообщении создаёт другую пустую ветку.
+    drawer_a = ui_page_system.locator("sync-thread-drawer")
+    await expect(drawer_a).to_have_attribute("open", "", timeout=30_000)
+    thread_id = await drawer_b.locator("sync-message-list").evaluate("el => el.threadId")
+    assert thread_id
+    await expect(drawer_a.locator("sync-message-list")).to_have_js_property("threadId", thread_id)
     reply_text = f"Детали от партнёра {unique_id}"
     thread_composer = drawer_b.locator("sync-message-composer")
     await thread_composer.locator('textarea[data-canon="composer"]').fill(reply_text)
@@ -806,12 +856,7 @@ async def test_cross_company_threads_and_editing(
     await drawer_b.locator("button.close").click()
     await expect(drawer_b).to_be_hidden(timeout=15_000)
 
-    # ── A: открывает тред — видит ответ партнёра ──
-    root_bubble_a = ui_page_system.locator("sync-message-bubble").filter(has_text=root_text)
-    await expect(root_bubble_a).to_be_visible(timeout=45_000)
-    await _click_context_item_with_retry(ui_page_system, root_bubble_a, "Открыть тред", "Open thread")
-    drawer_a = ui_page_system.locator("sync-thread-drawer")
-    await expect(drawer_a).to_have_attribute("open", "", timeout=15_000)
+    # ── A: видит ответ в том же треде без перезагрузки ──
     await expect(
         drawer_a.locator("sync-message-bubble").get_by_text(reply_text, exact=True)
     ).to_be_visible(timeout=30_000)

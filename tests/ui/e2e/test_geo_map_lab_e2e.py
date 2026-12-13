@@ -193,9 +193,10 @@ async def test_geo_map_lab_tour(
     ruler_btn = page.locator("platform-map .pm-ctrl[data-action='ruler']").first
     await expect(ruler_btn).to_be_visible(timeout=15_000)
     await ruler_btn.click()
-    await click_geo_map_at(page, (37.6135, 55.7508))
-    await page.wait_for_timeout(300)
-    await click_geo_map_at(page, (37.6215, 55.7498))
+    # Центр закрывают маркеры кластера. Отмеряем отрезок на свободном участке карты.
+    await click_geo_map_at(page, (37.6234, 55.7474))
+    await _wait_map_source(page, "pm-ruler", 1)
+    await click_geo_map_at(page, (37.6260, 55.7525))
     await _wait_map_source(page, "pm-ruler", 3)
     # Выходим из режима линейки — линия и подпись остаются на карте.
     await ruler_btn.click()

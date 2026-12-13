@@ -41,6 +41,51 @@ fn keyring_entry() -> Result<keyring::Entry, AuthStoreError> {
     Ok(keyring::Entry::new(brand::IDENTIFIER, ACCOUNT)?)
 }
 
+/// Dedicated installation key. Never expose it to the UI or derive it from a platform credential.
+pub(crate) fn recovery_key() -> Result<Vec<u8>, AuthStoreError> {
+    use ring::rand::{SecureRandom, SystemRandom};
+    use std::io::{Error, Write};
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let generate = || {
+        let mut bytes = vec![0; 32];
+        SystemRandom::new()
+            .fill(&mut bytes)
+            .map_err(|_| Error::other("random source unavailable"))?;
+        Ok::<_, Error>(bytes)
+    };
+    if let Some(path) = credentials_file() {
+        let path = path.with_extension("recovery-key");
+        if path.exists() {
+            return Ok(std::fs::read(path)?);
+        }
+        let bytes = generate()?;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(path)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        return Ok(bytes);
+    }
+    let entry = keyring::Entry::new(brand::IDENTIFIER, "local-task-recovery")?;
+    match entry.get_secret() {
+        Ok(bytes) => Ok(bytes),
+        Err(keyring::Error::NoEntry) => {
+            let bytes = generate()?;
+            entry.set_secret(&bytes)?;
+            Ok(bytes)
+        }
+        Err(err) => Err(err.into()),
+    }
+}
+
 pub fn save(credentials: &Credentials) -> Result<(), AuthStoreError> {
     let raw = serde_json::to_string(credentials)?;
     if let Some(path) = credentials_file() {

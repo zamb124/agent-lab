@@ -51,15 +51,9 @@ export class CRMTasksPage extends CRMNamespacePage {
             .page {
                 display: flex;
                 flex-direction: column;
-                gap: var(--space-4);
                 padding: 0;
                 min-height: 0;
                 flex: 1;
-            }
-            @media (max-width: 767px) {
-                .page {
-                    padding: var(--island-page-inset-compact);
-                }
             }
             .workspace {
                 display: grid;
@@ -77,17 +71,6 @@ export class CRMTasksPage extends CRMNamespacePage {
                 }
                 .panel {
                     display: none;
-                }
-            }
-            .toolbar {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                flex-wrap: wrap;
-            }
-            @media (max-width: 767px) {
-                .toolbar {
-                    flex-wrap: nowrap;
                 }
             }
             .list {
@@ -234,38 +217,35 @@ export class CRMTasksPage extends CRMNamespacePage {
 
         return html`
             <div class="page">
-                <platform-breadcrumbs></platform-breadcrumbs>
                 <page-header .title=${this.t('tasks_page.title')}>
-                    <div slot="actions" class="toolbar">
-                        <platform-button
-                            variant=${this._viewMode === 'list' ? 'secondary' : 'ghost'}
-                            density="compact"
-                            @click=${() => { this._viewMode = 'list'; }}
-                        >
-                            <platform-icon name="list" size="16"></platform-icon>
-                        </platform-button>
-                        <platform-button
-                            variant=${this._viewMode === 'board' ? 'secondary' : 'ghost'}
-                            density="compact"
-                            @click=${() => { this._viewMode = 'board'; }}
-                        >
-                            <platform-icon name="layers" size="16"></platform-icon>
-                        </platform-button>
-                        <platform-button variant="primary" @click=${() => this._openCreate()}>
-                            ${this.t('tasks_page.create')}
-                        </platform-button>
-                    </div>
+                    <platform-button slot="actions" variant="primary" @click=${() => this._openCreate()}>
+                        ${this.t('tasks_page.create')}
+                    </platform-button>
+                    <platform-button slot="actions"
+                        icon-only
+                        aria-label=${this.t('tasks_page.view_list')}
+                        variant=${this._viewMode === 'list' ? 'secondary' : 'ghost'}
+                        density="compact"
+                        @click=${() => { this._viewMode = 'list'; }}
+                    >
+                        <platform-icon name="list" size="16"></platform-icon>
+                    </platform-button>
+                    <platform-button slot="actions"
+                        icon-only
+                        aria-label=${this.t('tasks_page.view_board')}
+                        variant=${this._viewMode === 'board' ? 'secondary' : 'ghost'}
+                        density="compact"
+                        @click=${() => { this._viewMode = 'board'; }}
+                    >
+                        <platform-icon name="layers" size="16"></platform-icon>
+                    </platform-button>
                 </page-header>
 
                 ${loading
                     ? html`<platform-empty-state loading></platform-empty-state>`
                     : items.length === 0
                         ? html`
-                            <platform-empty-state icon="checklist" title=${this.t('tasks_page.empty')}>
-                                <platform-button variant="primary" @click=${() => this._openCreate()}>
-                                    ${this.t('tasks_page.create')}
-                                </platform-button>
-                            </platform-empty-state>
+                            <platform-empty-state icon="checklist" title=${this.t('tasks_page.empty')}></platform-empty-state>
                           `
                         : html`
                             <div class="workspace">

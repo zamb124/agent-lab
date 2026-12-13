@@ -127,8 +127,17 @@ async def test_office_catalog_access_and_members(
         ui_page_system_member,
         label_en="Company member sees catalog",
         screenshot_name="company-member-sees-catalog",
-        details="Проверка глазами коллеги: каталог отображается у него в дереве и открывается с тем же содержимым. Совместная работа настроена — оба видите одни и те же документы.",
-        details_en="Check through the colleague's eyes: the catalog shows in their tree and opens with the same content. Collaboration is set up — you both see the same documents.",
+        details=(
+            "**Демонстрация результата.** Проверка глазами коллеги: каталог отображается у него в дереве и "
+            "открывается с тем же содержимым. Совместная работа настроена — оба видите одни и те же "
+            "документы.\n\n"
+            "**Итог.** Участник получил доступ к общему каталогу."
+        ),
+        details_en=(
+            "**Result demonstration.** Check through the colleague's eyes: the catalog shows in their tree "
+            "and opens with the same content. Collaboration is set up — you both see the same documents.\n\n"
+            "**Summary.** The member can now access the shared folder."
+        ),
         focus=None,
     )
     _ = catalog_id

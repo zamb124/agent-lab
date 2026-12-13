@@ -36,9 +36,8 @@ import {
 } from '../../../../apps/stock/ui/events/resources/stock-tsd.resource.js';
 import stockTsdEn from '../../../../core/i18n/translations/en/stock_tsd.json' with { type: 'json' };
 import '../../../../apps/stock/ui/pages/tsd/stock-tsd-home-page.js';
-import { qs, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT_PENDING = '/tmp/stock-tsd-release-pending.png';
 const SHOT_FAILED = '/tmp/stock-tsd-release-failed.png';
 const FAILURE = 'release rejected';
@@ -84,22 +83,6 @@ const FACTORIES = [
 
 const realRequest = platformWs.request;
 let releaseAttempts = 0;
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedTsdTranslations() {
     const bus = getPlatformBus();
@@ -183,7 +166,7 @@ describe('stock tsd release failure', () => {
         getPlatformBus().dispatch(CoreEvents.AUTH_USER_LOADED, {
             user: { user_id: 'op-1', name: 'Оператор', company_id: 'co-1' },
         });
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 430, height: 900 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

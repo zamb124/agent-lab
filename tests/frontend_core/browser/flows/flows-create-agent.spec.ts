@@ -4,7 +4,7 @@ import '@platform/lib/components/platform-modal-stack.js';
 import { CoreEvents, platformFileCreateOp, collectFactories, registerFactory, getPlatformBus } from '@platform/lib/events/index.js';
 import { WsTransportError } from '@platform/lib/events/factories/_transport.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
-import { branchCreateOp, flowsResource, flowStoreBundlesOp, flowReloadFromBundleOp, flowUpdateOp } from '../../../../apps/flows/ui/events/resources/flows.resource.js';
+import { branchCreateOp, flowsResource, flowCreateAssistantOp, flowStoreBundlesOp, flowReloadFromBundleOp, flowUpdateOp } from '../../../../apps/flows/ui/events/resources/flows.resource.js';
 import { editorResource } from '../../../../apps/flows/ui/events/resources/editor.resource.js';
 import { saveEditorFlow } from '../../../../apps/flows/ui/_helpers/flow-editor-save.js';
 import '../../../../apps/flows/ui/modals/flows-flow-create-modal.js';
@@ -19,7 +19,7 @@ import { setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, settleAnimations, q, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 const FACTORIES = [
-    platformFileCreateOp, branchCreateOp, flowsResource, flowStoreBundlesOp, flowReloadFromBundleOp, editorResource, flowUpdateOp,
+    platformFileCreateOp, branchCreateOp, flowsResource, flowCreateAssistantOp, flowStoreBundlesOp, flowReloadFromBundleOp, editorResource, flowUpdateOp,
     triggerCreateOp, triggerUpdateOp, triggersListOp, triggerReregisterOp, triggerVerifyOp, triggerTestOp, platformEventsCatalogOp,
 ];
 
@@ -45,6 +45,37 @@ describe('Flows agent creation and publication', () => {
             if (opts.type === 'flows/flows/reload_from_bundle_requested') throw new WsTransportError('offline', 'unavailable');
             throw new Error(`unexpected WS request ${opts.type}`);
         };
+    });
+
+    it('создаёт помощника с ролью через штатную операцию и сохраняет ввод при ошибке', async () => {
+        const modal = await openCreationWizard();
+        const root = shadow(modal);
+        qs(shadow(qs(root, 'platform-picker-card[value="assistant"]')), 'article').click();
+        await elementUpdated(modal);
+        const form = qs(root, 'flow-ui-assistant-create');
+        const editor = shadow(form);
+        const button = qs(editor, '[data-action="create"]');
+        for (const [field, value] of [['name', 'Research'], ['instructions', '  ']]) {
+            qs(editor, '[data-field=' + field + ']').dispatchEvent(new CustomEvent('change', { detail: { value } }));
+        }
+        await elementUpdated(form);
+        expect(button.disabled).to.equal(true);
+        const role = qs(editor, '[data-field=instructions]');
+        role.dispatchEvent(new CustomEvent('change', { detail: { value: 'Check weekly sales' } }));
+        await elementUpdated(form);
+        const requests: unknown[] = [];
+        platformWs.request = async opts => {
+            if (opts.type !== 'flows/flows/create_assistant_requested') throw new Error(opts.type);
+            requests.push(opts.payload);
+            if (requests.length === 1) throw new WsTransportError('offline', 'offline');
+            return { flow_id: 'agent_sales', name: 'Research' };
+        };
+        button.click();
+        await waitUntil(() => !!q(editor, '[role=alert]'), 'creation failure');
+        expect(role.value).to.equal('Check weekly sales');
+        button.click();
+        await waitUntil(() => requests.length === 2, 'retry');
+        expect(requests[1]).to.deep.equal({name: 'Research', instructions: 'Check weekly sales'});
     });
 
     afterEach(async () => {

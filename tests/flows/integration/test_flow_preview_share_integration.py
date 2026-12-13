@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from httpx2 import ASGITransport, AsyncClient
 
@@ -47,8 +49,11 @@ async def test_flow_preview_share_one_shot_redis_and_short_link(
         async with AsyncClient(
             transport=transport, base_url="http://testserver", follow_redirects=False
         ) as fe:
-            res_l = await fe.get(f"/l/{code}")
-            assert res_l.status_code == 303
+            preview = f"/l/{code}"
+            assert (await fe.head(preview)).status_code == 200
+            responses = await asyncio.gather(fe.get(preview), fe.get(preview))
+            assert sorted(r.status_code for r in responses) == [303, 404], [r.text for r in responses]
+            res_l = next(r for r in responses if r.status_code == 303)
             loc = res_l.headers.get("location")
             assert loc is not None
             assert loc.startswith("/flow-preview?h=")

@@ -34,6 +34,7 @@ from core.worktracker.models import (
     FlowSessionLink,
     QueueAssignment,
     SystemActor,
+    UserActor,
     WorkItem,
     WorkItemHook,
     WorkItemHookEvent,
@@ -252,8 +253,11 @@ class HitlWorkItemService:
         if not isinstance(channel, str) or not channel:
             raise ValueError("context_data_snapshot does not contain a string channel")
 
-        a2a_task_id = binding.get("a2a_task_id")
-        tid = a2a_task_id if isinstance(a2a_task_id, str) else ""
+        task_id = self._require_str(binding, "a2a_task_id")
+        context_id = self._require_str(binding, "context_id")
+        operator = resolution.resolved_by
+        if (resolution.text.strip() or resolution.files) and not isinstance(operator, UserActor):
+            raise ValueError("HITL closing reply requires resolution.resolved_by user")
         interrupt_snapshot = binding.get("interrupt_snapshot")
         queue_slug = ""
         if isinstance(interrupt_snapshot, dict):
@@ -264,7 +268,7 @@ class HitlWorkItemService:
             self._redis,
             work_item_id=work_item_id,
             queue_slug=queue_slug,
-            task_id=tid,
+            task_id=task_id,
             flow_id=flow_id,
         )
 
@@ -285,31 +289,15 @@ class HitlWorkItemService:
                 fid = file_ref.file_id
                 if fid is not None and fid.strip():
                     resolution_file_ids.append(fid.strip())
-            if content.strip() or resolution_file_ids:
-                item = await WorkItem.require_in_company(resolved_company_id, work_item_id)
-                operator_user_id = ""
-                assignment = item.assignment
-                if isinstance(assignment, QueueAssignment):
-                    claimed = assignment.claimed_by_user_id
-                    if isinstance(claimed, str) and claimed.strip():
-                        operator_user_id = claimed.strip()
-                if operator_user_id == "":
-                    operator_user_id = end_user_id
+            if isinstance(operator, UserActor) and (content.strip() or resolution_file_ids):
                 _ = await self._conversation.append_closing_operator_reply(
                     company_id=resolved_company_id,
                     work_item_id=work_item_id,
-                    operator_user_id=operator_user_id,
+                    operator_user_id=operator.user_id,
                     text=content,
                     idempotency_key=f"complete:{work_item_id}",
                     file_ids=resolution_file_ids,
                 )
-
-            context_id = binding.get("context_id")
-            cid = (
-                context_id
-                if isinstance(context_id, str) and context_id
-                else session_id.split(":", 1)[-1]
-            )
 
             resume_task = await enqueue_continuation(FlowRun(
                 flow_id=flow_id,
@@ -318,8 +306,8 @@ class HitlWorkItemService:
                 content=content,
                 branch_id=branch_id,
                 channel=channel,
-                task_id=tid,
-                context_id=cid,
+                task_id=task_id,
+                context_id=context_id,
                 metadata={},
                 is_resume=True,
                 files=[],
@@ -343,6 +331,6 @@ class HitlWorkItemService:
     @staticmethod
     def _require_str(binding: JsonObject, key: str) -> str:
         value = binding.get(key)
-        if not isinstance(value, str) or not value:
+        if not isinstance(value, str) or not value.strip():
             raise ValueError(f"binding.{key} is required for resume")
         return value

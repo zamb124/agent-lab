@@ -35,7 +35,7 @@ def _company_context(company_id: str, user_id: str, tag: str) -> Context:
     )
 
 
-async def _setup_company_with_legacy_lara(
+async def _setup_lara_without_memory(
     di,
     crm_di,
     company_id: str,
@@ -77,11 +77,10 @@ async def _setup_company_with_legacy_lara(
         )
         _ = await loader._load_flow_bundle("lara")
 
-        # откат к legacy-состоянию: компания создана до памяти — memory нет
         flow = await FlowConfig.current_for_flow("lara")
         assert flow is not None
-        legacy_resources = {k: v for k, v in flow.resources.items() if k != "memory"}
-        _ = await FlowConfig.create_version(flow.model_copy(update={"resources": legacy_resources}))
+        resources_without_memory = {k: v for k, v in flow.resources.items() if k != "memory"}
+        _ = await FlowConfig.create_version(flow.model_copy(update={"resources": resources_without_memory}))
     finally:
         clear_context()
 
@@ -93,7 +92,7 @@ async def test_backfill_adds_memory_and_provisions_namespace(
 ) -> None:
     company_id = f"bfco-{unique_id}"
     owner_id = f"bfowner-{unique_id}"
-    await _setup_company_with_legacy_lara(di, crm_di, company_id, owner_id, unique_id)
+    await _setup_lara_without_memory(di, crm_di, company_id, owner_id, unique_id)
 
     result = await lara_memory_backfill(company_id, di=di)
     assert result["status"] == "backfilled", f"backfill не отработал: {result}"
@@ -127,7 +126,7 @@ async def test_backfill_never_overwrites_customized_memory(
 ) -> None:
     company_id = f"bfcust-{unique_id}"
     owner_id = f"bfcow-{unique_id}"
-    await _setup_company_with_legacy_lara(di, crm_di, company_id, owner_id, unique_id)
+    await _setup_lara_without_memory(di, crm_di, company_id, owner_id, unique_id)
 
     # первая заливка — memory появляется
     result = await lara_memory_backfill(company_id, di=di)

@@ -14,7 +14,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import Page, ViewportSize, expect
+from playwright.async_api import Locator, Page, ViewportSize, expect
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from tests.ui.harness import AppUI, ui_click_and_wait_bus_op
@@ -502,7 +502,7 @@ async def tsd_seed_stock(
     )
 
 
-async def tsd_pick_warehouse(page: Page, unique_id: str) -> None:
+async def tsd_warehouse_card(page: Page, unique_id: str) -> Locator:
     """Выбор склада текущего прогона: компания воркера общая, склады
     копятся между прогонами — кликаем карточку по имени, а не первую.
     Список складов грузится один раз при монтировании — перезагружаем
@@ -527,6 +527,12 @@ async def tsd_pick_warehouse(page: Page, unique_id: str) -> None:
         await expect(retry).to_be_visible(timeout=5_000)
         await retry.click()
         await expect(card).to_be_visible(timeout=30_000)
+    await card.scroll_into_view_if_needed()
+    return card
+
+
+async def tsd_pick_warehouse(page: Page, unique_id: str) -> None:
+    card = await tsd_warehouse_card(page, unique_id)
     await card.click()
 
 

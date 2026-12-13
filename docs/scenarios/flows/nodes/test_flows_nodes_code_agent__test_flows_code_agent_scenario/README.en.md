@@ -1,6 +1,10 @@
 # Running your own code in an agent
 
-How to bring agent code from GitHub or an archive, confirm language auto-detection, and build the runtime image.
+**Purpose:** run an agent from a GitHub repository or ZIP archive.
+
+**Problems solved:** check the detected language and startup command before building.
+
+**Result:** the build log shows whether the agent image was created.
 
 ## Step 1. Paste the code link
 
@@ -40,6 +44,8 @@ While the build runs, the status card shows a live log tail — you can see whic
 
 ## Step 7. Full build log — Open logs button
 
-The Open logs button unfolds the full build log: every docker build step with timestamps. While the window is open, the log keeps filling in realtime — no refresh needed. This log always shows which step the build is on and how it ended.
+**Result demonstration.** Select Open logs. The last entry confirms that the image was built. New entries appear automatically.
+
+**Summary.** The agent image is ready. If the build stops, look for the failed step in the log.
 
 ![Full build log — Open logs button](test_flows_nodes_code_agent__test_flows_code_agent_scenario--07-build-logs-modal.png)

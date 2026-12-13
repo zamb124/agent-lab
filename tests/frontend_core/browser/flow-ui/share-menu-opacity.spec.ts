@@ -121,7 +121,7 @@ describe('share menu opacity', function () {
         const revoked: string[] = [];
         const root = await fixture<TestEl>(html`
             <span id="muted" style="display:none;opacity:var(--opacity-disabled);"></span>
-            <div style="display:flex;justify-content:flex-end;width:760px;height:520px;padding:24px;box-sizing:border-box;">
+            <div style="display:flex;justify-content:flex-end;width:min(760px,100%);height:520px;padding:24px;box-sizing:border-box;">
                 <flow-ui-share-menu locale="ru" can-share embed-page-url="https://yard.example/embed/hull"></flow-ui-share-menu>
             </div>
         `);
@@ -157,6 +157,7 @@ describe('share menu opacity', function () {
         const title = shadow(share).querySelector('.share-card .title');
         if (!(title instanceof HTMLElement) || title.textContent === null) throw new Error('share title required');
         expect(title.textContent.trim()).to.equal('Поделиться сессией');
+        expect(getComputedStyle(title).fontFamily).to.contain('Inter');
         const view = byText(share, 'Только просмотр');
         const edit = byText(share, 'Может писать');
         expect(view.disabled).to.equal(false);
@@ -164,6 +165,24 @@ describe('share menu opacity', function () {
         expect(getComputedStyle(view).opacity).to.equal('1');
         expect(getComputedStyle(edit).opacity).to.equal('1');
         await shoot(card, READY_SHOT);
+
+        await setViewport({ width: 320, height: 640 });
+        const embedMenu = shadow(share).querySelector('details.embed');
+        if (!(embedMenu instanceof HTMLDetailsElement)) throw new Error('embed required');
+        for (const panel of [embedMenu, details]) {
+            panel.open = true;
+            await elementUpdated(share);
+            expect(shadow(share).querySelectorAll('details[open]').length).to.equal(1);
+            const popup = panel.querySelector('.card');
+            if (!(popup instanceof HTMLElement)) throw new Error('menu card required');
+            expect(popup.getBoundingClientRect().right).to.be.at.most(window.innerWidth);
+            expect(popup.scrollWidth).to.be.at.most(popup.clientWidth);
+            for (const control of popup.querySelectorAll('button, input')) {
+                expect(control.getBoundingClientRect().height).to.be.at.least(44);
+            }
+            await shoot(popup, `/tmp/share-menu-${panel.className}-320.png`);
+        }
+        await setViewport({ width: 1100, height: 860 });
 
         view.click();
         await waitUntil(() => byText(share, 'Только просмотр').disabled === true, 'share creating', { timeout: 3000 });

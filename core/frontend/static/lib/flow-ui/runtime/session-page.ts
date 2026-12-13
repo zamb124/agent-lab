@@ -1,8 +1,9 @@
 import { isPlainRecord } from '../../events/payload.js';
-import type { ChatProjectInfo, ChatSessionRow } from '../../events/wire/flows.gen.js';
+import type { ChangeChatProjectPayload, ChatProjectInfo, ChatSessionRow } from '../../events/wire/flows.gen.js';
 
 export type ChatSession = ChatSessionRow;
 export type ChatProject = ChatProjectInfo;
+export type ProjectChange = ChangeChatProjectPayload['change'];
 
 interface SessionScope {
     userId: string;
@@ -10,12 +11,17 @@ interface SessionScope {
     branchId: string;
     offset: number;
     query: string;
+    browse?: string | null | undefined;
 }
 
 export function readProject(body: unknown): ChatProject {
     if (!isPlainRecord(body) || typeof body.project_id !== 'string' || !body.project_id
         || typeof body.name !== 'string' || !body.name.trim()) throw new Error('flow-ui: invalid project');
-    return { project_id: body.project_id, name: body.name };
+    const revision = body.revision;
+    const archived = body.archived;
+    if ((revision !== undefined && (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1))
+        || (archived !== undefined && typeof archived !== 'boolean')) throw new Error('flow-ui: invalid project state');
+    return { project_id: body.project_id, name: body.name, revision, archived };
 }
 
 export function readSessionPage(body: unknown, scope: SessionScope) {
@@ -25,8 +31,9 @@ export function readSessionPage(body: unknown, scope: SessionScope) {
     const projects = body.projects.map(readProject);
     const valid = (id: unknown): id is string | null => id === null || projects.some(p => p.project_id === id);
     const active = body.active_project_id;
+    const selected = scope.browse === undefined ? active : scope.browse;
     const page = body.sessions;
-    if (!valid(active) || !Array.isArray(page.items) || page.offset !== scope.offset
+    if (!valid(active) || !valid(selected) || !Array.isArray(page.items) || page.offset !== scope.offset
         || typeof page.limit !== 'number' || !Number.isInteger(page.limit) || page.limit < 1
         || typeof page.total !== 'number' || !Number.isInteger(page.total) || page.total < 0) {
         throw new Error('flow-ui: invalid sessions page');
@@ -34,7 +41,7 @@ export function readSessionPage(body: unknown, scope: SessionScope) {
     const items = page.items.map((item: unknown): ChatSession => {
         if (!isPlainRecord(item) || item.user_id !== scope.userId || !valid(item.project_id)
             || typeof item.flow_id !== 'string' || typeof item.flow_name !== 'string' || typeof item.branch_id !== 'string'
-            || (!scope.query && (item.project_id !== active || (active === null &&
+            || (!scope.query && (item.project_id !== selected || (selected === null &&
                 (item.flow_id !== scope.flowId || item.branch_id !== scope.branchId))))
             || typeof item.context_id !== 'string' || !item.context_id.trim()
             || item.session_id !== `${item.flow_id}:${item.context_id}`
@@ -73,11 +80,16 @@ export class SessionCatalog {
         return response.json();
     }
 
-    async listSessions(userId: string, query: string, offset: number, signal: AbortSignal) {
+    async listSessions(userId: string, query: string, offset: number, signal: AbortSignal, browse?: string | null) {
         const { flowId, branchId } = this.target;
         if (!userId || !this.contextId) throw new Error('flow-ui: missing personal context');
-        const data = { flow_id: flowId, branch_id: branchId, context_id: this.contextId, q: query, offset };
-        return readSessionPage(await this._sessions('workspace', data, signal), { userId, flowId, branchId, query, offset });
+        const data = { flow_id: flowId, branch_id: branchId, context_id: this.contextId, q: query, offset,
+            ...(browse === undefined ? {} : { browse: { project_id: browse } }) };
+        return readSessionPage(await this._sessions('workspace', data, signal), { userId, flowId, branchId, query, offset, browse });
+    }
+
+    async changeProject(change: ProjectChange, signal: AbortSignal) {
+        return readProject(await this._sessions('projects/change', { change }, signal));
     }
 
     async createProject(name: string, signal: AbortSignal) {

@@ -25,19 +25,7 @@ from apps.flows.src.durable_execution import (
 from apps.flows.src.models import NodeConfig
 from apps.flows.src.models.enums import NodeToolCallType, NodeType
 from apps.flows.src.runtime.exceptions import FlowInterrupt
-from apps.flows.src.runtime.nodes import (
-    ChannelNode,
-    CodeAgentNode,
-    CodeNode,
-    DatasourceNode,
-    ExternalAPINode,
-    FlowNode,
-    LlmNode,
-    MapNode,
-    MCPNode,
-    RemoteFlowNode,
-    ResourceNode,
-)
+from apps.flows.src.runtime.nodes import A2ANode, DatasourceNode
 from apps.flows.src.state import ExecutionState, InterruptPathItem
 from apps.flows.src.state.interrupt import HandoffInterrupt
 from apps.flows.src.state.interrupt_manager import InterruptManager
@@ -55,35 +43,6 @@ if TYPE_CHECKING:
     from apps.flows.src.runtime.nodes import BaseNode
 
 logger = get_logger(__name__)
-
-
-def _infer_node_type_for_tool(node: BaseNode) -> NodeType:
-    """Тип ноды для NodeConfig: из config или по классу (Zero-Guess)."""
-    if isinstance(node, LlmNode):
-        return NodeType.LLM_NODE
-    if isinstance(node, CodeNode):
-        return NodeType.CODE
-    if isinstance(node, MapNode):
-        return NodeType.MAP
-    if isinstance(node, FlowNode):
-        return NodeType.FLOW
-    if isinstance(node, RemoteFlowNode):
-        return NodeType.REMOTE_FLOW
-    if isinstance(node, CodeAgentNode):
-        return NodeType.CODE_AGENT
-    if isinstance(node, ExternalAPINode):
-        return NodeType.EXTERNAL_API
-    if isinstance(node, MCPNode):
-        return NodeType.MCP
-    if isinstance(node, DatasourceNode):
-        return NodeType.DATASOURCE
-    if isinstance(node, ChannelNode):
-        return NodeType.CHANNEL
-    if isinstance(node, ResourceNode):
-        return NodeType.RESOURCE
-    raise ValueError(
-        f"Failed to determine node type for as_tool: {type(node).__name__}, set node_type"
-    )
 
 
 class NodeAsToolWrapper(BaseTool):
@@ -123,7 +82,6 @@ class NodeAsToolWrapper(BaseTool):
         self.tags: list[str] = self.node_config.tags or [self.node_config.node_type.value]
         self.is_nested_flow_tool: bool = self.node_config.node_type == NodeType.FLOW
         self.call_type: NodeToolCallType = NodeToolCallType(call_type)
-        self._node: BaseNode | None = None
         self._bound_node: BaseNode | None = None
 
     @property
@@ -153,7 +111,9 @@ class NodeAsToolWrapper(BaseTool):
         """
         Один канон с реестром: та же обёртка, что и для inline-нод, с привязкой к уже созданному экземпляру.
         """
-        node_type = _infer_node_type_for_tool(node)
+        node_type = node.node_type
+        if node_type is None:
+            raise ValueError(f"Node '{node.node_id}' has no node_type")
         if isinstance(node, DatasourceNode):
             node_config = NodeConfig(
                 node_id=node.node_id,
@@ -180,14 +140,9 @@ class NodeAsToolWrapper(BaseTool):
         return wrapper
 
     def bind_node(self, node: BaseNode) -> None:
-        self._bound_node = node
-
-    async def _get_node(self) -> BaseNode:
-        if self._bound_node is not None:
-            return self._bound_node
-        if self._node is not None:
-            return self._node
-        raise RuntimeError(f"Node tool '{self.name}' is not bound")
+        if node.node_type != self.node_config.node_type:
+            raise ValueError(f"Node type mismatch for '{self.name}'")
+        self._bound_node = node.as_tool() if isinstance(node, A2ANode) else node
 
     async def _execute_node_with_durable_context(
         self,
@@ -273,7 +228,9 @@ class NodeAsToolWrapper(BaseTool):
             )
             raise FlowInterrupt(body=interrupt_body)
 
-        node = await self._get_node()
+        node = self._bound_node
+        if node is None:
+            raise RuntimeError(f"Node tool '{self.name}' is not bound")
 
         # Для llm_node создаем изолированный state
         if node_type == NodeType.LLM_NODE:

@@ -451,8 +451,6 @@ async def test_flows_llm_context_resource(
             };
             const next = { ...data, nodes };
             el._editor.updateBranchData({ data: next });
-            el._editor.pushHistory({ snapshot: next });
-            el._editor.setDirty({ dirty: true });
             return contextKey;
         }
         """,

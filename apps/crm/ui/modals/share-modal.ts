@@ -115,6 +115,7 @@ export class CRMShareModal extends PlatformModal {
         css`
             .body {
                 display: grid;
+                grid-template-columns: minmax(0, 1fr);
                 gap: var(--space-5);
                 padding: var(--space-2) 0;
             }
@@ -133,7 +134,12 @@ export class CRMShareModal extends PlatformModal {
                 display: grid;
                 gap: var(--space-2);
             }
-            .grant-item { ${accessRow} }
+            .grant-item { ${accessRow} min-width: 0; }
+            @media (max-width: 600px) {
+                .grant-item { flex-wrap: wrap; gap: var(--space-2); }
+                .grant-item .grant-content { flex-basis: calc(100% - 32px - var(--space-2)); }
+                .grant-item .grant-role { margin-inline-end: auto; text-transform: none; }
+            }
             .grant-icon {
                 width: 32px;
                 height: 32px;
@@ -230,10 +236,11 @@ export class CRMShareModal extends PlatformModal {
 
             .role-chips {
                 display: flex;
+                flex-wrap: wrap;
                 gap: var(--space-2);
             }
             .role-chip {
-                flex: 1;
+                flex: 1 1 auto;
                 padding: var(--space-2) var(--space-3);
                 border-radius: var(--radius-md);
                 border: 1px solid var(--crm-stroke);
@@ -567,7 +574,7 @@ export class CRMShareModal extends PlatformModal {
                     <platform-icon name=${this._iconForSubject(grantType)} size="16"></platform-icon>
                 </div>
                 <div class="grant-content">
-                    <div class="grant-target">${target}</div>
+                    <div class="grant-target" title=${target}>${target}</div>
                 </div>
                 <span class="grant-role">${this.t(`share_modal.role_${role}`)}</span>
                 <button

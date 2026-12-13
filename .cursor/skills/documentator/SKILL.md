@@ -207,6 +207,7 @@ Fallback из `label_en`/`label` существует только для сов
 ```text
 @pytest.mark.scenario + scenario.step(...)
     → fixture scenario в tests/ui/conftest.py
+    → временный каталог и PendingGuide.publish() после успешного teardown
     → ScenarioRecorder.finalize()
     → docs/scenarios/<service>/<tag>/<slug>/README*.md
       + <slug>--<номер>-<screenshot_name>.png в том же каталоге
@@ -223,6 +224,7 @@ Fallback из `label_en`/`label` существует только для сов
 | `make test-up` | Поднять PostgreSQL, Redis, SeaweedFS и HTTP-сервисы |
 | `make test-ui` | Полный E2E UI; всегда с `UI_E2E_USE_LVH_ME=1` через `mk/test.mk` |
 | `make test-ui-doc` | E2E, генерация README/скриншотов, quality gate и сборка docs |
+| `make doc-screenshots` | Все сценарии документации Desktop, веб-приложений и UI Kit, проверка качества и сборка RU/EN |
 | `uv run pytest tests/ui/e2e/test_*.py -k ... -v --tb=short` | Точечно проверить изменённый сценарий |
 
 После точечного прогона обязательно открыть сгенерированные `README.md` и `README.en.md` как самостоятельные инструкции. Если текст слабый, менять `description`, `label` или `details` в тесте и генерировать заново; не чинить сгенерированный README вручную.
@@ -300,7 +302,8 @@ Cookies из [`browser_auth.py`](../../../tests/ui/browser_auth.py): `auth_token
 2. `doc_slug` — kebab-case и уникален внутри `service`.
 3. Репозиторий: `docs/scenarios/<service>/<tag>/<slug>/`.
 4. Публичный URL: `/documentation/scenarios/<service>/<slug>/`.
-5. README генерируется только из теста; ручные правки будут перезаписаны следующим прогоном.
+5. README генерируется только из теста. Ручные правки перезапишет следующий прогон.
+6. Для существующего тега `scripts.docs.prepare` автоматически добавляет урок в меню и каталог сервиса в обеих локалях. Первый абзац описания попадает в метаданные. В `learning_paths` включать урок, только если он нужен в конкретном маршруте. Проверка меню и индексов — `scripts.docs.seo_postbuild`, подробности в `doc-sources.md`.
 
 ## Жёсткий gate перед завершением
 

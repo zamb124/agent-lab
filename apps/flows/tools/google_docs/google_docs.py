@@ -174,6 +174,8 @@ async def _get_docs_client(
 
 @tool(
     name="gdocs_create_document",
+    effects=["create"],
+    confirmation_floor="preview",
     description=_CREATE_DESCRIPTION,
     tags=["google_docs"],
     parameters_model=GDocsCreateArgs,
@@ -214,6 +216,7 @@ async def gdocs_create_document(
 
 @tool(
     name="gdocs_read_document",
+    effects=["read"],
     description=_READ_DESCRIPTION,
     tags=["google_docs"],
     parameters_model=GDocsDocumentIdArgs,
@@ -232,6 +235,8 @@ async def gdocs_read_document(
 
 @tool(
     name="gdocs_append_text",
+    effects=["update"],
+    confirmation_floor="preview",
     description=_APPEND_DESCRIPTION,
     tags=["google_docs"],
     parameters_model=GDocsAppendTextArgs,
@@ -251,6 +256,8 @@ async def gdocs_append_text(
 
 @tool(
     name="gdocs_insert_text",
+    effects=["update"],
+    confirmation_floor="preview",
     description=_INSERT_DESCRIPTION,
     tags=["google_docs"],
     parameters_model=GDocsInsertTextArgs,
@@ -271,6 +278,8 @@ async def gdocs_insert_text(
 
 @tool(
     name="gdocs_find_replace",
+    effects=["update"],
+    confirmation_floor="preview",
     description=_FIND_REPLACE_DESCRIPTION,
     tags=["google_docs"],
     parameters_model=GDocsFindReplaceArgs,
@@ -310,6 +319,8 @@ async def gdocs_find_replace(
 
 @tool(
     name="gdocs_delete_range",
+    effects=["delete"],
+    confirmation_floor="approval",
     description=_DELETE_RANGE_DESCRIPTION,
     tags=["google_docs"],
     parameters_model=GDocsDeleteRangeArgs,
@@ -330,6 +341,8 @@ async def gdocs_delete_range(
 
 @tool(
     name="gdocs_share_document",
+    effects=["update"],
+    confirmation_floor="approval",
     description=_SHARE_DESCRIPTION,
     tags=["google_docs"],
     parameters_model=GDocsShareArgs,

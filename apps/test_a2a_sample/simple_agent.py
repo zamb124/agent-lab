@@ -3,8 +3,7 @@
 Работает полностью автономно в InMemory режиме.
 """
 
-from collections.abc import Sequence
-from typing import Protocol, override
+from typing import override
 
 from a2a.server.agent_execution import AgentExecutor, RequestContext
 from a2a.server.events import EventQueue
@@ -17,30 +16,16 @@ from a2a.types import (
     TaskStatusUpdateEvent,
 )
 
-# Self-contained: пакет собирается в минимальный образ без core (apps/test_a2a_sample/Dockerfile).
-type JsonObject = dict[str, object]
-
-
-class A2ATestTool(Protocol):
-    async def execute(self, args: JsonObject, state: JsonObject | None) -> str: ...
-
 
 class SimpleTestAgent(AgentExecutor):
     """Простой тестовый агент без зависимостей."""
-
-    def __init__(self, *, tools: Sequence[A2ATestTool]) -> None:
-        self.tools: tuple[A2ATestTool, ...] = tuple(tools)
 
     @override
     async def execute(self, context: RequestContext, event_queue: EventQueue) -> None:
         """Выполняет агента и возвращает простой ответ."""
         content = context.get_user_input()
 
-        if self.tools:
-            tool_args: JsonObject = {}
-            response = f"Tool result: {await self.tools[0].execute(tool_args, state=None)}"
-        else:
-            response = f"Echo: {content}"
+        response = f"Echo: {content}"
 
         task_id = context.task_id
         context_id = context.context_id

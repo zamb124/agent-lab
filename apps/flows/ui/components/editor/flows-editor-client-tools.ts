@@ -8,7 +8,8 @@
  * хода остаются доступны настоящему устройству.
  */
 
-import type { ClientToolsHandler, ClientToolsInterruptWire } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
+import type { ClientToolsHandler } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
+import type { ClientToolsInterruptWire } from '@platform/lib/flow-ui/runtime/client-tools-interrupt.js';
 import type { ClientToolResultItem } from '@platform/lib/a2a/contract.gen.js';
 import { FLOW_NODE_W, FLOW_NODE_H } from '../../_helpers/flows-viewbox.js';
 import { asObject, isPlainObject } from '../../_helpers/flows-resolvers.js';

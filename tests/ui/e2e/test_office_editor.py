@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 from playwright.async_api import Page, expect
@@ -10,13 +11,13 @@ from playwright.async_api import Page, expect
 from tests.ui.e2e.office_e2e_helpers import (
     office_api_create_catalog,
     office_api_create_empty_document,
-    office_api_upload_txt,
     office_e2e_expect_editor_loaded,
     office_e2e_explorer,
     office_e2e_namespace_headers,
     office_e2e_open_document_by_title,
     office_e2e_open_with_namespace,
     office_e2e_select_catalog,
+    office_e2e_upload_file_ui,
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -118,8 +119,16 @@ async def test_office_edit_in_onlyoffice(
         ui_page_system,
         label_en="Document Server integration active",
         screenshot_name="document-server-integration-active",
-        details="Document Server подключён и обслуживает редактирование. Статус интеграции виден в настройках — зелёный индикатор значит, что редакторы работают штатно.",
-        details_en="Document Server is connected and serves editing. The integration status is visible in settings — a green indicator means editors work normally.",
+        details=(
+            "**Демонстрация результата.** Document Server подключён и обслуживает редактирование. Статус "
+            "интеграции виден в настройках — зелёный индикатор значит, что редакторы работают штатно.\n\n"
+            "**Итог.** Откройте документ из каталога, чтобы продолжить редактирование."
+        ),
+        details_en=(
+            "**Result demonstration.** Document Server is connected and serves editing. The integration "
+            "status is visible in settings — a green indicator means editors work normally.\n\n"
+            "**Summary.** Open the document from its folder to resume editing."
+        ),
         focus=None,
     )
 
@@ -130,8 +139,8 @@ async def test_office_edit_in_onlyoffice(
     doc_slug="view-other-file-types",
     title="Office: просмотр текстовых и других файлов",
     title_en="Office: view text and other file types",
-    description="**Для чего:** быстро просматривать текстовые файлы, заметки и логи без открытия редактора — встроенный просмотрщик показывает содержимое мгновенно.\n\n**Какие проблемы решает:** не нужно ждать загрузки редактора ради одного взгляда в файл; после просмотра вы возвращаетесь ровно в то же место списка.\n\n**Результат:** содержимое просмотрено, позиция в списке документов сохранена.",
-    description_en="**Purpose:** quickly view text files, notes and logs without opening an editor — the built-in viewer shows content instantly.\n\n**Problems solved:** no need to wait for an editor to load for a single glance at a file; after viewing you return exactly to the same place in the list.\n\n**Result:** content viewed, position in the document list preserved.",
+    description="**Для чего:** читать заметки Markdown прямо в браузере с заголовками и списками.\n\n**Какие проблемы решает:** не нужно ждать загрузки редактора ради одного взгляда в файл; после просмотра вы возвращаетесь ровно в то же место списка.\n\n**Результат:** содержимое просмотрено, позиция в списке документов сохранена.",
+    description_en="**Purpose:** read Markdown notes with headings and lists directly in the browser.\n\n**Problems solved:** no need to wait for an editor to load for a single glance at a file; after viewing you return exactly to the same place in the list.\n\n**Result:** content viewed, position in the document list preserved.",
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -141,47 +150,44 @@ async def test_office_view_other_file_types(
     office_ui: AppUI,
     ui_page_system: Page,
     unique_id: str,
-    office_client_http,
-    auth_headers_system,
+    tmp_path: Path,
     auth_token_system: str,
     frontend_di,
 ) -> None:
-    txt_title = f"Notes {unique_id}.txt"
+    note = tmp_path / "План встречи.md"
+    note.write_text("# Встреча команды\n\n- Обсудить отзывы клиентов\n- Выбрать задачи на неделю\n", encoding="utf-8")
     namespace = await office_e2e_open_with_namespace(
         office_ui, ui_page_system, unique_id, suffix="view", di=frontend_di
     )
-    catalog_id = await office_api_create_catalog(
+    await office_api_create_catalog(
         office_ui.origin, auth_token_system, unique_id, namespace=namespace, title_prefix="viewer"
-    )
-    await office_api_upload_txt(
-        office_client_http,
-        auth_headers_system,
-        namespace=namespace,
-        catalog_id=catalog_id,
-        title=txt_title.replace(".txt", ""),
-        content=b"Plain text preview for office UI e2e",
     )
     await ui_page_system.reload(wait_until="domcontentloaded")
     await office_e2e_select_catalog(ui_page_system, f"viewer-{unique_id}")
+    await office_e2e_upload_file_ui(ui_page_system, note)
+    row = office_e2e_explorer(ui_page_system).locator("platform-file-row, platform-file-card").filter(has_text=note.stem).first
+    await expect(row).to_be_visible(timeout=30_000)
     await scenario.step(
         "Текстовый файл в каталоге",
         ui_page_system,
         label_en="Text file in catalog",
         screenshot_name="text-file-in-catalog",
-        details="Текстовый файл лежит в каталоге как обычный документ. Такие файлы открываются встроенным просмотрщиком — мгновенно, без редактора.",
-        details_en="The text file sits in the catalog as a regular document. Such files open in the built-in viewer — instantly, without an editor.",
-        focus=None,
+        details="Выберите заметку в формате Markdown (.md) и нажмите «Открыть».",
+        details_en="Select the Markdown note (.md) and click Open.",
+        focus=row,
     )
-    await office_e2e_open_document_by_title(ui_page_system, txt_title.replace(".txt", ""))
+    await office_e2e_open_document_by_title(ui_page_system, note.stem)
     await office_e2e_expect_editor_loaded(ui_page_system)
+    viewer = ui_page_system.locator("platform-document-text-viewer")
+    await expect(viewer.get_by_text("Обсудить отзывы клиентов")).to_be_visible(timeout=30_000)
     await scenario.step(
         "Текстовый просмотрщик открыт",
         ui_page_system,
         label_en="Text viewer opened",
         screenshot_name="text-viewer-opened",
-        details="Встроенный просмотрщик показывает содержимое файла прямо поверх списка — код, заметки, логи читаются без открытия редактора. Быстрый способ заглянуть внутрь файла.",
-        details_en="The built-in viewer shows the file content right above the list — code, notes, logs read without opening an editor. A fast way to peek inside a file.",
-        focus=None,
+        details="Проверьте заголовок и список дел. Просмотрщик показывает заметку с форматированием. Чтобы вернуться к списку файлов, нажмите стрелку назад.",
+        details_en="Review the heading and action items in the formatted preview. Click the back arrow to return to your files.",
+        focus=viewer,
     )
     await ui_page_system.locator("office-document-editor-page button.stage-back").click()
     await expect(office_e2e_explorer(ui_page_system)).to_be_visible(timeout=30000)
@@ -202,7 +208,15 @@ async def test_office_view_other_file_types(
         ui_page_system,
         label_en="Document list after preview",
         screenshot_name="document-list-after-preview",
-        details="После закрытия просмотрщика вы возвращаетесь ровно в то же место списка — позиция и фильтры сохраняются. Работа продолжается без лишних переходов.",
-        details_en="After closing the viewer you return exactly to the same place in the list — position and filters are preserved. Work continues without extra navigation.",
+        details=(
+            "**Демонстрация результата.** После закрытия просмотрщика вы возвращаетесь ровно в то же место "
+            "списка — позиция и фильтры сохраняются. Работа продолжается без лишних переходов.\n\n"
+            "**Итог.** Откройте следующий файл прямо из списка."
+        ),
+        details_en=(
+            "**Result demonstration.** After closing the viewer you return exactly to the same place in the "
+            "list — position and filters are preserved. Work continues without extra navigation.\n\n"
+            "**Summary.** You can now preview the next file directly from the list."
+        ),
         focus=None,
     )

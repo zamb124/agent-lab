@@ -179,7 +179,7 @@ async def shot_desktop_companion(
     )
     page = await context.new_page()
     workspace = make_mock_workspace()
-    driver = await CoreDriver.start(tmp_path)
+    driver = await CoreDriver.start(tmp_path, origin=frontend_ui.origin)
     bridge = DesktopBridge(
         page,
         driver,

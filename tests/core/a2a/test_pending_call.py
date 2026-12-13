@@ -87,10 +87,12 @@ async def submitted_agent() -> AsyncIterator[JsonObject]:
                 "jsonrpc": "2.0",
                 "id": data["id"],
                 "result": {
-                    "id": message["taskId"],
-                    "contextId": message["contextId"],
-                    "status": {"state": "TASK_STATE_SUBMITTED"},
-                    "artifacts": [],
+                    "task": {
+                        "id": message["taskId"],
+                        "contextId": message["contextId"],
+                        "status": {"state": "TASK_STATE_SUBMITTED"},
+                        "artifacts": [],
+                    },
                 },
             }
         )
@@ -130,7 +132,7 @@ def _push_body(task_id: str, state: str) -> JsonObject:
         "statusUpdate": {
             "taskId": task_id,
             "status": {"state": state},
-            "final": True,
+            "contextId": "push-context",
         }
     }
 
@@ -207,10 +209,12 @@ class TestSubmitA2ACall:
                     "jsonrpc": "2.0",
                     "id": data["id"],
                     "result": {
-                        "id": f"remote-{unique_id}",
-                        "contextId": message["contextId"],
-                        "status": {"state": "TASK_STATE_SUBMITTED"},
-                        "artifacts": [],
+                        "task": {
+                            "id": f"remote-{unique_id}",
+                            "contextId": message["contextId"],
+                            "status": {"state": "TASK_STATE_SUBMITTED"},
+                            "artifacts": [],
+                        },
                     },
                 }
             )
@@ -237,7 +241,61 @@ class TestSubmitA2ACall:
         )
 
 
+    async def test_push_can_arrive_before_server_assigned_task_id(
+        self, push_app: AsyncClient, unique_id: str
+    ) -> None:
+        remote_id = f"early-{unique_id}"
+
+        async def handle_rpc(request: web.Request) -> web.Response:
+            data = await request.json()
+            message = data["params"]["message"]
+            assert "taskId" not in message
+            config = data["params"]["configuration"]["taskPushNotificationConfig"]
+            response = await push_app.post(
+                "/x/internal/a2a/push",
+                json=_push_body(remote_id, "TASK_STATE_COMPLETED"),
+                headers={"Authorization": f"Bearer {config['token']}"},
+            )
+            assert response.status_code == 200
+            return web.json_response({
+                "jsonrpc": "2.0",
+                "id": data["id"],
+                "result": {
+                    "task": {
+                        "id": remote_id,
+                        "contextId": message["contextId"],
+                        "status": {"state": "TASK_STATE_SUBMITTED"},
+                    }
+                },
+            })
+
+        app = web.Application()
+        _ = app.router.add_post("/", handle_rpc)
+        async with ephemeral_web_server(app) as base_url:
+            row = await submit_a2a_call(
+                a2a_client=A2AClient(), service="flows", company_id="system",
+                user_id="test_user", base_url=base_url, content="hello",
+                server_assigns_task_id=True, continuation=TASK_A2A_CALL_FINISHED,
+                continuation_kwargs={}, deadline_seconds=300.0, dedup_key=unique_id,
+            )
+        assert row.a2a_task_id == remote_id
+        assert row.status == "consumed"
+        assert row.dedup_key == unique_id
+        assert await PlatformA2APendingCall.consume(remote_id) is None
+
+
 class TestPushEndpoint:
+    async def test_ambiguous_push_does_not_consume_call(self, push_app: AsyncClient, unique_id: str) -> None:
+        row = await _register_pending(f"ambiguous-{unique_id}")
+        body = _push_body(row.a2a_task_id, "TASK_STATE_COMPLETED")
+        body["task"] = {"id": row.a2a_task_id, "status": {"state": "TASK_STATE_FAILED"}}
+        response = await push_app.post(
+            "/x/internal/a2a/push", json=body, headers={"Authorization": "Bearer tok"},
+        )
+        assert response.status_code == 400
+        after = await PlatformA2APendingCall.pending_by_id(row.a2a_task_id)
+        assert after is not None and after.status == "pending"
+
     async def test_open_state_acks_without_consume(
         self, push_app: AsyncClient, unique_id: str
     ) -> None:
@@ -471,6 +529,7 @@ class TestSweeper:
                         "id": data["id"],
                         "result": {
                             "id": params["id"],
+                            "contextId": "swept",
                             "status": {
                                 "state": "TASK_STATE_COMPLETED",
                                 "message": {

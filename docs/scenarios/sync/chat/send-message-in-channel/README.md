@@ -10,19 +10,19 @@
 
 Выберите канал в боковой панели. В центре должны появиться его лента и поле для нового сообщения.
 
-![Откройте нужный канал](send-message-in-channel--01-channel-selected-chat-opened.png)
+![Откройте нужный канал](send-message-in-channel--01-channel-chat-opened.png)
 
 ## Шаг 2. Найдите поле сообщения
 
 Найдите поле ввода внизу чата. Сообщение из него будет отправлено именно в открытый канал.
 
-![Найдите поле сообщения](send-message-in-channel--01-channel-selected-chat-opened.png)
+![Найдите поле сообщения](send-message-in-channel--02-message-field-ready.png)
 
 ## Шаг 3. Введите текст сообщения
 
 Введите текст и проверьте его перед отправкой. Это помогает избежать сообщения не в тот канал или с незавершённой формулировкой.
 
-![Введите текст сообщения](send-message-in-channel--01-channel-selected-chat-opened.png)
+![Введите текст сообщения](send-message-in-channel--03-message-text-entered.png)
 
 ## Шаг 4. Проверьте сообщение в ленте
 
@@ -30,4 +30,4 @@
 
 **Итог.** Вы умеете выбрать канал, подготовить сообщение и проверить его отправку.
 
-![Проверьте сообщение в ленте](send-message-in-channel--02-message-appears-in-the-feed.png)
+![Проверьте сообщение в ленте](send-message-in-channel--04-message-visible-in-feed.png)

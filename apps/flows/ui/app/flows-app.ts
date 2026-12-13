@@ -18,7 +18,7 @@ import { PlatformApp, renderPlatformAppShell } from '@platform/lib/base/Platform
 import { createRouterEffect } from '@platform/lib/events/effects/router.effect.js';
 
 import { flowsResource, flowUpdateOp, flowReloadFromBundleOp, flowVersionsListOp, flowContractSchemaOp,
-         flowStoreBundlesOp, flowValidateOp, branchCreateOp, branchUpdateOp,
+         flowCreateAssistantOp, flowStoreBundlesOp, flowValidateOp, branchCreateOp, branchUpdateOp,
          branchRemoveOp, flowVoiceSessionQueryOp, flowPreviewShareOp } from '../events/resources/flows.resource.js';
 import { flowUiSchemaOp, flowUiTemplatesOp, flowUiAssistOp } from '../events/resources/flow-ui.resource.js';
 import { toolsResource, toolsAllOp } from '../events/resources/tools.resource.js';
@@ -190,6 +190,7 @@ const FLOWS_ROUTES = [
     { key: 'list',                 path: '',                              titleKey: 'routes.list' },
     { key: 'platform_services',    path: 'services', parent: 'list',      titleKey: 'routes.platform_services' },
     { key: 'agent_skills',         path: 'skills', parent: 'list',        titleKey: 'routes.agent_skills' },
+    { key: 'flow_canvas',          path: 'drafts/:draftId/editor',      parent: 'list', titleKey: 'flow_create_modal.blank' },
     { key: 'flow_chat',            path: ':flowId',                       parent: 'list', titleKey: 'routes.flow_chat' },
     // Chat branch/session parent is list (not flow_chat): crumbs are Overview / <flow> [/ <branch>],
     // not Overview / Flow / Flow. Entity names come from chat-page current-label + trail.
@@ -222,6 +223,7 @@ const FLOW_CHAT_ROUTES = [
 
 const FLOWS_BOTTOM_NAV_HIDE_ON_ROUTES = [
     ...FLOW_CHAT_ROUTES,
+    'flow_canvas',
     'flow_editor',
     'flow_editor_branch',
     'flow_evaluation',
@@ -259,7 +261,7 @@ export class FlowsApp extends PlatformApp {
         flowUpdateOp,
         flowReloadFromBundleOp,
         flowVersionsListOp,
-        flowStoreBundlesOp,
+        flowCreateAssistantOp, flowStoreBundlesOp,
         flowContractSchemaOp,
         flowValidateOp,
         branchCreateOp,
@@ -541,7 +543,7 @@ export class FlowsApp extends PlatformApp {
                 return html`
                     ${this._flowsDesktopSidebarColumn()}
                     <div class="main">
-                        <platform-island padding=${this._flowsMobile ? 'none' : 'md'} ?safe-bottom=${this._flowsMobile}>
+                        <platform-island>
                             <platform-services-page></platform-services-page>
                         </platform-island>
                     </div>
@@ -555,7 +557,7 @@ export class FlowsApp extends PlatformApp {
                     <div class="main">
                         <platform-island
                             padding="none"
-                            ?safe-bottom=${this._flowsMobile}
+                            safe-bottom
                             ?content-no-scroll=${true}
                         >
                             <flows-chat-page
@@ -566,6 +568,8 @@ export class FlowsApp extends PlatformApp {
                         </platform-island>
                     </div>
                 `;
+            case 'flow_canvas':
+                return html`<flow-editor-page blank .flowId=${params.draftId} branch-id="base"></flow-editor-page>`;
             case 'flow_editor':
             case 'flow_editor_branch':
                 return html`
@@ -586,11 +590,7 @@ export class FlowsApp extends PlatformApp {
                 return html`
                     ${this._flowsDesktopSidebarColumn()}
                     <div class="main">
-                        <platform-island
-                            padding=${this._flowsMobile ? 'none' : 'md'}
-                            ?safe-bottom=${this._flowsMobile}
-                            ?content-no-scroll=${true}
-                        >
+                        <platform-island content-no-scroll>
                             <flows-agent-skills-page></flows-agent-skills-page>
                         </platform-island>
                     </div>
@@ -601,8 +601,8 @@ export class FlowsApp extends PlatformApp {
                     ${this._flowsDesktopSidebarColumn()}
                     <div class="main">
                         <platform-island
-                            padding=${this._flowsMobile ? 'none' : 'md'}
-                            ?safe-bottom=${this._flowsMobile}
+                            padding="desktop"
+                            safe-bottom
                         >
                             <flows-home-page></flows-home-page>
                         </platform-island>

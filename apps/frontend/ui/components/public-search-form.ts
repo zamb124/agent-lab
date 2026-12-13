@@ -28,6 +28,40 @@ export const publicSearchStyles = css`
         font: 500 20px/1.25 var(--font-sans);
         letter-spacing: 0;
     }
+    @media (max-width: 768px) {
+        .search-shell .tool-row {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            align-items: center;
+            gap: var(--space-1);
+            padding-top: var(--space-1);
+        }
+        .search-shell .mode-group {
+            display: grid;
+            grid-template-columns: auto minmax(0, 1.4fr) minmax(0, 1fr);
+            gap: var(--space-1);
+        }
+        .search-shell .mode-chip {
+            justify-content: center;
+            font-family: var(--font-sans);
+            font-size: var(--text-sm);
+            text-transform: none;
+            letter-spacing: var(--tracking-normal);
+            min-height: var(--control-height);
+            height: auto;
+            white-space: normal;
+            line-height: var(--leading-tight);
+            padding: var(--space-1);
+            min-width: var(--control-height);
+            overflow-wrap: anywhere;
+        }
+        .mode-chip platform-icon { display: none; }
+        .search-shell .icon-tool {
+            width: var(--control-height);
+            height: var(--control-height);
+        }
+        .search-shell .file-name { max-width: 11rem; }
+    }
 `;
 
 interface SearchForm {

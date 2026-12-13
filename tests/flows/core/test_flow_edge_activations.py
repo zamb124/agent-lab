@@ -1,174 +1,66 @@
-"""
-Тесты: emit edge_executed при переходах (линейно, параллель, AND-join).
-"""
+"""Переходы видны и в журнале исполнения, и в A2A-артефактах чата."""
 
 import pytest
+from a2a.types import TaskArtifactUpdateEvent
 
 from apps.flows.di import FlowsDi
+from apps.flows.src.durable_execution import EdgeActivatedPayload
 from apps.flows.src.flow_ui.templates import default_chat_document
+from apps.flows.src.models.a2a_projection import A2ATaskProjection
 from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import ResourceNode
-from apps.flows.src.state import ExecutionState
-from apps.flows.src.streaming import BaseEmitter
+from core.a2a import get_part_data
+from core.context import require_active_company
 from tests.flows.durable_runtime_harness import run_flow, workflow_state
 
-
-def _pass_node(node_id: str, *, di: FlowsDi) -> ResourceNode:
-    return ResourceNode(node_id, {"node_type": "resource"}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
+pytestmark = [pytest.mark.asyncio, pytest.mark.no_test_doubles]
 
 
-@pytest.mark.asyncio
-async def test_flow_emits_edge_executed_linear(
-    di: FlowsDi, unique_id: str, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("links", "join"),
+    [
+        ([("a", "b")], None),
+        ([("a", "b"), ("a", "c")], None),
+        ([("a", "b"), ("a", "d"), ("b", "c"), ("c", "d")], "d"),
+    ],
+    ids=["linear", "parallel", "delayed-join"],
+)
+async def test_edge_activation_order(
+    di: FlowsDi, unique_id: str, links: list[tuple[str, str]], join: str | None,
 ) -> None:
-    """После ноды A одно ребро A->B, одно edge_executed."""
+    execution = execution_context_for(di.node_constructor.workflow_runtime)
     nodes = {
-        "a": _pass_node("a", di=di),
-        "b": _pass_node("b", di=di),
+        node_id: ResourceNode(
+            node_id, {"node_type": "resource", "incoming_policy": "all" if node_id == join else "any"},
+            execution=execution, redis_client=di.node_constructor.redis_client,
+        )
+        for node_id in sorted({node for pair in links for node in pair})
     }
-    edges = [
-        {"from_node": "a", "to_node": "b"},
-        {"from_node": "b", "to_node": None},
-    ]
     flow = Flow(
-        flow_id=f"linear_{unique_id}",
-        name="linear",
-        entry="a",
-        nodes=nodes,
-        edges=edges,
-        interface=default_chat_document(),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+        flow_id=f"edges_{unique_id}", name="Transitions", entry="a", nodes=nodes,
+        edges=[{"from_node": source, "to_node": target} for source, target in links],
+        interface=default_chat_document(), execution=execution,
+        emitter_factory=di.node_constructor.emitter_factory,
     )
-    state_task = ExecutionState.model_validate(
-        {
-            **workflow_state(flow_id=flow.flow_id, unique_id=unique_id).model_dump(
-                exclude_none=False
-            ),
-            "task_id": f"t1-{unique_id}",
-            "context_id": f"c1-{unique_id}",
-            "session_id": f"{flow.flow_id}:c1-{unique_id}",
-        },
+    state = workflow_state(flow_id=flow.flow_id, unique_id=unique_id)
+    result = await run_flow(di=di, flow=flow, state=state)
+    assert result.join_arrived_preds == {}
+    expected = [(index, source, target) for index, (source, target) in enumerate(links)]
+    events = await A2ATaskProjection.list_events_after_sequence_asc(
+        company_id=require_active_company().company_id, task_id=state.task_id, after_sequence=0,
     )
-    calls: list[tuple[int, str, str]] = []
-
-    async def capture(
-        _self, edge_index: int, from_node: str, to_node: str
-    ) -> None:
-        calls.append((edge_index, from_node, to_node))
-
-    monkeypatch.setattr(BaseEmitter, "emit_edge_executed", capture, raising=True)
-
-    await run_flow(di=di, flow=flow, state=state_task)
-    ab_idx = 0
-    assert (ab_idx, "a", "b") in calls, f"expected a->b activation, got {calls!r}"
-
-
-@pytest.mark.asyncio
-async def test_flow_emits_two_edges_parallel(
-    di: FlowsDi, unique_id: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Два безусловных исходящих из одной ноды — два edge_executed."""
-    nodes = {
-        "a": _pass_node("a", di=di),
-        "b": _pass_node("b", di=di),
-        "c": _pass_node("c", di=di),
-    }
-    edges = [
-        {"from_node": "a", "to_node": "b"},
-        {"from_node": "a", "to_node": "c"},
-        {"from_node": "b", "to_node": None},
-        {"from_node": "c", "to_node": None},
+    observed = []
+    for item in events:
+        event = item.event
+        if isinstance(event, TaskArtifactUpdateEvent) and event.artifact.name.startswith("edge_executed_"):
+            data = get_part_data(event.artifact.parts[0])
+            assert isinstance(data, dict) and data["event"] == "edge_executed"
+            observed.append((data["edge_index"], data["from_node"], data["to_node"]))
+    assert observed == expected
+    history = await di.workflow_runtime.get_state_history(state.session_id)
+    recorded = [
+        (event.payload.edge_index, event.payload.from_node, event.payload.to_node)
+        for event in history.items if isinstance(event.payload, EdgeActivatedPayload)
     ]
-    flow = Flow(
-        flow_id=f"par_{unique_id}",
-        name="par",
-        entry="a",
-        nodes=nodes,
-        edges=edges,
-        interface=default_chat_document(),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
-    )
-    state = ExecutionState.model_validate(
-        {
-            **workflow_state(flow_id=flow.flow_id, unique_id=unique_id).model_dump(
-                exclude_none=False
-            ),
-            "task_id": f"t2-{unique_id}",
-            "context_id": f"c2-{unique_id}",
-            "session_id": f"{flow.flow_id}:c2-{unique_id}",
-        },
-    )
-    calls: list[tuple[int, str, str]] = []
-
-    async def capture(
-        _self, edge_index: int, from_node: str, to_node: str
-    ) -> None:
-        calls.append((edge_index, from_node, to_node))
-
-    monkeypatch.setattr(BaseEmitter, "emit_edge_executed", capture, raising=True)
-    await run_flow(di=di, flow=flow, state=state)
-    ab = (0, "a", "b")
-    ac = (1, "a", "c")
-    assert ab in calls and ac in calls, f"expected both branches, got {calls!r}"
-
-
-@pytest.mark.asyncio
-async def test_flow_emits_both_edges_on_and_join(
-    di: FlowsDi, unique_id: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """
-    0->1, 0->3, 1->2, 2->3; node 3 incoming_policy all — при открытии join два ребра к 3.
-    """
-    nodes = {
-        "0": _pass_node("0", di=di),
-        "1": _pass_node("1", di=di),
-        "2": _pass_node("2", di=di),
-        "3": ResourceNode(
-            "3",
-            {
-                "node_type": "resource",
-                "incoming_policy": "all",
-            },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
-        ),
-    }
-    edges = [
-        {"from_node": "0", "to_node": "1"},
-        {"from_node": "0", "to_node": "3"},
-        {"from_node": "1", "to_node": "2"},
-        {"from_node": "2", "to_node": "3"},
-        {"from_node": "3", "to_node": None},
-    ]
-    flow = Flow(
-        flow_id=f"join_{unique_id}",
-        name="join",
-        entry="0",
-        nodes=nodes,
-        edges=edges,
-        interface=default_chat_document(),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
-    )
-    state_task = ExecutionState.model_validate(
-        {
-            **workflow_state(flow_id=flow.flow_id, unique_id=unique_id).model_dump(
-                exclude_none=False
-            ),
-            "task_id": f"t3-{unique_id}",
-            "context_id": f"c3-{unique_id}",
-            "session_id": f"{flow.flow_id}:c3-{unique_id}",
-        },
-    )
-    calls: list[tuple[int, str, str]] = []
-
-    async def capture(
-        _self, edge_index: int, from_node: str, to_node: str
-    ) -> None:
-        calls.append((edge_index, from_node, to_node))
-
-    monkeypatch.setattr(BaseEmitter, "emit_edge_executed", capture, raising=True)
-    await run_flow(di=di, flow=flow, state=state_task)
-    to3_from_0 = [c for c in calls if c[1] == "0" and c[2] == "3"]
-    to3_from_2 = [c for c in calls if c[1] == "2" and c[2] == "3"]
-    assert len(to3_from_0) == 1, f"0->3 once, {calls!r}"
-    assert len(to3_from_2) == 1, f"2->3 once, {calls!r}"
+    assert recorded == expected

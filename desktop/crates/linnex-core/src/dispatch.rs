@@ -92,11 +92,19 @@ pub async fn execute(
     transfer: Option<&FileTransferClient>,
     args: &LocalToolArgs,
     confirmed: bool,
+    upload_hash: Option<&str>,
 ) -> Result<ToolOutput, ToolError> {
     match args {
         LocalToolArgs::LocalUploadFile(upload) => {
             let file_ref = require_transfer(transfer)?
-                .upload_file(jail, &upload.path, confirmed)
+                .upload_file(
+                    jail,
+                    &upload.path,
+                    confirmed,
+                    upload_hash.ok_or_else(|| {
+                        ToolError::Message("upload requires file approval".into())
+                    })?,
+                )
                 .await?;
             let file_id = file_ref.file_id.clone().ok_or_else(|| {
                 ToolError::Message("platform returned FileRef without file_id".into())
@@ -244,6 +252,7 @@ mod tests {
             None,
             &args("local_read", serde_json::json!({"path": "a.txt"})),
             false,
+            None,
         )
         .await
         .unwrap();
@@ -252,7 +261,7 @@ mod tests {
             "local_shell",
             serde_json::json!({"command": "echo dispatch-ok", "read_only": true}),
         );
-        let out = execute(&jail, None, &shell, true).await.unwrap();
+        let out = execute(&jail, None, &shell, true, None).await.unwrap();
         assert!(out.output.contains("dispatch-ok"), "{}", out.output);
         assert!(out.output.contains("[exit 0]"));
     }
@@ -262,7 +271,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let jail = WorkspaceJail::new(dir.path()).unwrap();
         let upload = args("local_upload_file", serde_json::json!({"path": "a.txt"}));
-        assert!(execute(&jail, None, &upload, true).await.is_err());
+        assert!(execute(&jail, None, &upload, true, None).await.is_err());
     }
 
     #[test]

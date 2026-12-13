@@ -1766,7 +1766,7 @@ def test_a2a_sample():
     URL тестового A2A sample из docker-compose-test.yaml.
     Контейнер слушает 8005, на хосте проброшен порт 18052.
     """
-    yield "http://localhost:18052"
+    return os.environ.get("TEST_A2A_SAMPLE_URL", "http://localhost:18052")
 
 
 @pytest_asyncio.fixture

@@ -7,6 +7,7 @@
 
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
+import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
@@ -71,6 +72,7 @@ export class FlowsVariablesModal extends PlatformModal {
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
+        responsiveTableStyles,
         css`
             .flows-vars-section { margin-bottom: var(--space-4); }
             .flows-vars-section:last-child { margin-bottom: 0; }
@@ -91,32 +93,8 @@ export class FlowsVariablesModal extends PlatformModal {
                 font-size: var(--text-sm);
                 line-height: 1.4;
             }
-            :host .modal.lg {
-                width: fit-content;
-                max-width: min(96vw, 1100px);
-                min-width: 0;
-            }
-            .flows-vars-table {
-                width: 100%;
-                border-collapse: collapse;
-                color: var(--text-secondary);
-            }
-            .flows-vars-table th,
-            .flows-vars-table td {
-                padding: var(--space-3);
-                text-align: left;
-                border-bottom: 1px solid var(--border-subtle);
-                vertical-align: middle;
-            }
-            .flows-vars-table th {
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                text-transform: uppercase;
-                letter-spacing: var(--tracking-wide);
-            }
-            .flows-vars-table td.actions {
-                white-space: nowrap;
-                text-align: right;
+            :host {
+                --modal-width: min(96vw, 1100px);
             }
             .flows-vars-actions {
                 display: inline-flex;
@@ -124,7 +102,6 @@ export class FlowsVariablesModal extends PlatformModal {
                 justify-content: flex-end;
                 gap: var(--space-1);
             }
-            .flows-vars-empty { padding: var(--space-4); text-align: center; color: var(--text-tertiary); }
             .flows-vars-badge {
                 font-size: var(--text-xs);
                 padding: 2px 6px;
@@ -212,12 +189,12 @@ export class FlowsVariablesModal extends PlatformModal {
     _renderFlowRow(entry: FlowVarEntry) {
         return html`
             <tr>
-                <td><code>${entry.key}</code></td>
-                <td>${entry.secret
+                <td data-label=${this.t('variables_modal.col_key')}><code>${entry.key}</code></td>
+                <td data-label=${this.t('variables_modal.col_value')}>${entry.secret
                     ? html`<em>${this.t('variables_modal.value_secret')}</em>`
                     : _stringifyVarValue(entry.value, false)}</td>
-                <td><span class="flows-vars-badge flow">${this.t('variables_modal.badge_flow')}</span></td>
-                <td class="actions">
+                <td data-label=${this.t('variables_modal.col_source')}><span class="flows-vars-badge flow">${this.t('variables_modal.badge_flow')}</span></td>
+                <td class="actions" data-label=${this.t('variables_modal.col_actions')}>
                     <div class="flows-vars-actions">
                         <platform-button
                             variant="ghost"
@@ -251,7 +228,7 @@ export class FlowsVariablesModal extends PlatformModal {
             return html`<platform-empty-state icon="database" title=${this.t('variables_modal.empty_flow')}></platform-empty-state>`;
         }
         return html`
-            <table class="flows-vars-table">
+            <table class="records-table">
                 <thead>
                     <tr>
                         <th>${this.t('variables_modal.col_key')}</th>

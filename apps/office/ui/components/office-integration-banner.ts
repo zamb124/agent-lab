@@ -21,7 +21,7 @@ export class OfficeIntegrationBanner extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         css`
-            :host { display: block; }
+            :host { display: flow-root; flex-shrink: 0; }
             .banner {
                 display: flex; align-items: flex-start;
                 gap: var(--space-3);
@@ -31,7 +31,7 @@ export class OfficeIntegrationBanner extends PlatformElement {
                 border-radius: var(--radius-lg);
                 color: var(--text-primary);
                 font-size: var(--text-sm);
-                margin-bottom: var(--space-4);
+                margin: var(--island-page-inset) var(--island-page-inset) 0;
             }
             .banner platform-icon { color: var(--warning); flex-shrink: 0; }
         `,

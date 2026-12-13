@@ -53,6 +53,7 @@ from core.ai.llm_models_service import LLMModelsService
 from core.ai.runtime import LLMRuntime
 from core.authz.service import AuthzService
 from core.billing.service import BillingService
+from core.clients.a2a_client import A2AClient
 from core.clients.loki_client import LokiClient
 from core.clients.rag_client import RagClient
 from core.clients.redis_client import RedisClient
@@ -240,6 +241,7 @@ class FlowsDi(
     ),
 ):
     service_client: ServiceClient
+    a2a_client: A2AClient
     tool_registry: ToolRegistry
     tool_tag_group_service: ToolTagGroupService
     llm_runtime: LLMRuntime

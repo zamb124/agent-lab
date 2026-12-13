@@ -12,16 +12,16 @@ import pytest
 from apps.flows.config import get_settings
 from apps.flows.src.services.mcp_sync import ensure_default_mcp_servers_for_company
 from core.integrations.mcp import mcp_tool_reference_id
+from tests.flows.integration.mcp_catalog_helpers import list_server_tools
 
 pytest_plugins = ["tests.search.conftest"]
 
 
 @pytest.mark.asyncio
-async def test_platform_search_mcp_test_endpoint(search_service, client, di) -> None:
-    """Default server `search` → POST .../test возвращает 3 tools через Search MCP."""
+async def test_platform_search_mcp_test_endpoint(search_service, client) -> None:
+    """Default server `search` → POST .../test возвращает 4 tools через Search MCP."""
     _ = search_service
-    runtime = di
-    servers = await ensure_default_mcp_servers_for_company(di=runtime)
+    servers = await ensure_default_mcp_servers_for_company()
     search_server = next(item for item in servers if item.server_id == "search")
     expected_url = f"{get_settings().server.get_service_url('search').rstrip('/')}/search/api/v1/mcp"
     assert search_server.url == expected_url
@@ -36,11 +36,10 @@ async def test_platform_search_mcp_test_endpoint(search_service, client, di) -> 
 
 
 @pytest.mark.asyncio
-async def test_platform_search_mcp_sync_endpoint(search_service, client, di) -> None:
+async def test_platform_search_mcp_sync_endpoint(search_service, client) -> None:
     """Default server `search` → POST .../sync upsert'ит tool references."""
     _ = search_service
-    runtime = di
-    _ = await ensure_default_mcp_servers_for_company(di=runtime)
+    _ = await ensure_default_mcp_servers_for_company()
 
     sync_response = await client.post("/flows/api/v1/mcp/servers/search/sync")
     assert sync_response.status_code == 200, sync_response.text
@@ -55,13 +54,7 @@ async def test_platform_search_mcp_sync_endpoint(search_service, client, di) -> 
         "search_suggest",
     ]
 
-    tools_response = await client.get("/flows/api/v1/tools/all?picker_category=mcp")
-    assert tools_response.status_code == 200
-    mcp_tools = [
-        tool
-        for tool in tools_response.json()["items"]
-        if tool.get("mcp_server_id") == "search"
-    ]
+    mcp_tools = await list_server_tools(client, "search")
     assert len(mcp_tools) == 4
     assert mcp_tool_reference_id("search", "meta_web_search") in {
         tool["tool_id"] for tool in mcp_tools

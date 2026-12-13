@@ -20,16 +20,16 @@ alwaysApply: true
 1. Владелец команды — первый сегмент `type`; владелец ⇔ непустой `<SVC>_OPERATIONS`.
 2. Push — факт изменения мира, а не ответ; у команды push может не быть.
 3. Имя push не совпадает с именем команды без суффикса: `sync/messages/send_requested` — команда, `sync/message/created` — push. `[без гейта]`
-4. Ручная публикация в Redis, вторая шина, HTTP «сервис → flows» для запуска flow и TaskIQ как транспорт команды запрещены.
+4. Для запуска flow действует `a2a.mdc`. Запрещены ручная публикация в Redis, вторая шина, HTTP «сервис → flows» для запуска flow и TaskIQ как транспорт команды.
 5. Сервис из `COMMAND_WS_SERVICES` объявляет UI-фабрики на `transport: 'ws'` → `ui_factories.mdc`.
 
 ## Операция op_*
 
 1. `async def op_<entity>_<verb>(payload, *, user: User, di: Di) -> Result | None` в `apps/<svc>/realtime/operations.py` или `realtime/<area>_operations.py`; один `op_*` на verb.
 2. Каталог — `<SVC>_OPERATIONS: dict[str, RegisteredOperation[<Svc>Di]]` в `apps/<svc>/realtime/command_router.py`, значения `Operation(payload_model, fn)` (`core/websocket/operation.py`); регистрирует `create_service_app(operations=...)`.
-3. Scope — только хелперы `core/request_scope.py` (`require_company`, `require_company_viewer`, `require_company_admin`, `require_system_admin`, `require_namespace`, `require_customer`, `optional_customer`) и `core.context`. Объектный Check, ветки и not-found — в сервисе → `main.mdc` § Куда писать код. `[без гейта]`
-4. Команда без аргументов принимает `core.websocket.EmptyPayload`; свой `<Svc>EmptyPayload` запрещён.
-5. `op_*`, общий для нескольких сервисов, живёт в `core/` и регистрируется каталогами сервисов: `core/namespace/operations.py::op_namespaces_list`, `core/identity/team_operations.py::op_team_members_list`.
+3. Scope — только хелперы `core/request_scope.py` и `core.context`. Объектный Check, ветки и not-found — в сервисе → `main.mdc` § Куда писать код. `[без гейта]`
+4. Для команды без аргументов — только `core.websocket.EmptyPayload`.
+5. Общие `op_*` из `core/` регистрируют каталоги сервисов.
 6. `op_*` ставит тяжёлую работу через `enqueue`; сама команда исполняется in-process. Шаблон `op_*` → `main.mdc` § Куда писать код.
 7. Команда с эффектом в леджере несёт `idempotency_key` в payload и исполняется через `run_in_lanes` → `database.mdc` § Полосы.
 
@@ -73,7 +73,7 @@ alwaysApply: true
 
 ## Service Kit DI
 
-DI — constructor injection с autowiring по типам (`core/di`), без service locator. Процесс описывает компоненты одним классом в `apps/<process>/di.py` (flows — `apps/flows/di.py`):
+DI — constructor injection с autowiring по типам (`core/di`), без service locator. Один класс на процесс в `apps/<process>/di.py`.
 
 ```python
 class WikiDi(PlatformDi):
@@ -85,7 +85,7 @@ Di = Annotated[WikiDi, http_di(WikiDi), task_di(WikiDi)]
 ### Модель
 
 1. Имя класса — `<Process>Di` от каталога (`idle` → `IdleDi`). Поле — компонент, который boundary читает как `di.<field>`; только аннотированные поля без defaults, методов и properties; поле без чтения запрещено.
-2. Воркер — `worker.py` (второй — `worker_<name>.py`) с DI каталога (`build_worker(..., di_class=FlowsDi)`). Задачи — `apps/<svc>/tasks/` (flows — `apps/flows/src/tasks/`). `idle`: `IdleDi` в `apps/idle/di.py`. Entrypoints каталога делят один `<Process>Di`.
+2. Все entrypoints каталога делят один `<Process>Di`. Воркеры и пути задач → `taskiq.mdc`.
 3. Kit находит зависимости по аннотациям `__init__`: параметр без default — зависимость, с default — настройка класса.
 4. Один ключ — один экземпляр на процесс; ключ — класс или `NewType`.
 5. Корни графа даёт runner: settings процесса (каждый класс MRO — наследник core `BaseSettings`), каждая уникальная секция core `BaseSettings` и `ProcessIdentity(service_name, files_route_segment)`. Компонент принимает нужную секцию, а не весь settings.
@@ -121,12 +121,12 @@ Di = Annotated[WikiDi, http_di(WikiDi), task_di(WikiDi)]
 5. Второй DI runtime (Dishka, dependency-injector, punq); process-scoped клиент в handler; импорт `di.py` другого процесса. Исключение: воркер импортирует recipe-кортеж из `di.py` владельца.
 6. `*Deps`, `*Context`, `*Runtime`, прячущий длинный constructor; допустим только cohesive контракт одного lifecycle домена (`FlowExecutionContext`), не раздающий сервисы.
 7. Маскировка цикла импортов или object graph через `TYPE_CHECKING`, lazy, provider, setter: цикл чинится слоями.
-8. `RedisClient` и `BrokerRedisClient` не аргумент функции: над Redis — компонент с клиентом в `__init__` (`CandidateCooldownStore`, `PlatformFreeModelsCache`, `SyncPresenceService`, `OnlyOfficeCallbackDedupe`, `KnowledgeImportTextStore`, `FileExtractCache`, `EgressRoutePreference`, `PushNotificationStore`, `SessionLockStore`, `BrowserPreviewSessions`, `InviteTokenService`). Без конструктора читается экземпляр процесса (`get_token_service`, `get_invite_token_service`, `get_push_channels`); нет экземпляра — падение. Browser preview ставит lifecycle flows. Шина — `PlatformEventsRedis`, чтение через `open_reader`. `RedisClient(` вне recipe запрещён.
+8. `RedisClient` и `BrokerRedisClient` передаются только в конструктор компонента. Без конструктора читается экземпляр процесса, его отсутствие — ошибка. Browser preview ставит lifecycle flows. Шина — `PlatformEventsRedis`, чтение через `open_reader`. `RedisClient(` вне recipe запрещён.
 
 ## Межсервисный доступ
 
 1. Модель владельца приоритетнее: процесс с доступом к БД peer-домена читает `await Model.method(...)`, а не REST за теми же строками и не поле DI.
-2. `ServiceClient` — когда контракт REST или БД недоступна. Он и `A2AClient` передают `X-Trace-Id`, `Authorization`, `X-Request-Id` и signed `X-Platform-Context-*` при `active_company`. `AuthMiddleware` применяет internal headers на любом пути. Конструктор принимает `ServiceClient`; tool, capability и сервис клиент не создают: `WikiClient`, `CrmClient`, `SyncClient`, `RagClient`, `GeoClient`, `SearchClient`, `SandboxClient`, `DatasourceClient`, `DataTableClient`, `DocumentsClient`, `FilesClient`, `StockClient`, `SecretsClient`, `SchedulerClient`. `FilesClient.service` — segment маршрута файлов. `GeoClient.company_id` — компания вызова без request-контекста.
+2. `ServiceClient` — когда контракт REST или БД недоступна. Он и `A2AClient` передают `X-Trace-Id`, `Authorization`, `X-Request-Id` и signed `X-Platform-Context-*` при `active_company`. `AuthMiddleware` применяет internal headers на любом пути. Конструктор принимает `ServiceClient`; tool, capability и сервис клиент не создают. `FilesClient.service` — segment маршрута файлов. `GeoClient.company_id` — компания вызова без request-контекста.
 3. Прямой `httpx2.AsyncClient` между сервисами, самодельный HTTP-клиент к peer за теми же таблицами и «тонкий» прокси без причины запрещены → `integrations.mdc`.
 
 ## Контекст запроса

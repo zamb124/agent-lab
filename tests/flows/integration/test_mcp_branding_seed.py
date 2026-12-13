@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from apps.flows.src.models.mcp_branding import MCPServerBranding
+from apps.flows.src.models.mcp_catalog import MCPCatalogEntry
 from apps.flows.src.services.mcp_branding_seed import seed_mcp_branding_from_bundle
 from core.context import clear_context, set_context
 from core.models.context_models import Context
@@ -76,9 +78,6 @@ async def test_mcp_branding_seed_catalog_generic_reuse_and_skip(
     catalog_id_a = f"seedGenA{unique_id}"
     catalog_id_b = f"seedGenB{unique_id}"
 
-    runtime = di
-    branding_repo = di.mcp_server_branding_repository
-
     entry_a = build_verified_catalog_entry(
         catalog_id=catalog_id_a,
         upstream_url="https://example.test/mcp-a",
@@ -91,9 +90,9 @@ async def test_mcp_branding_seed_catalog_generic_reuse_and_skip(
     _ = await persist_catalog_entry(entry=entry_b)
 
     for server_id in ("browser", "search", catalog_id_a, catalog_id_b):
-        existing = await branding_repo.get(server_id)
+        existing = await MCPServerBranding.get(server_id)
         if existing is not None:
-            _ = await branding_repo.delete(server_id)
+            _ = await MCPServerBranding.delete_by_id(server_id)
 
     target_server_ids = frozenset({"browser", "search", catalog_id_a, catalog_id_b})
 
@@ -101,7 +100,8 @@ async def test_mcp_branding_seed_catalog_generic_reuse_and_skip(
         set_context(_system_context())
         try:
             stats = await seed_mcp_branding_from_bundle(
-                runtime,
+                files_service=di.files_service,
+                mcp_branding_service=di.mcp_branding_service,
                 manifest_path=manifest_path,
                 server_ids=target_server_ids,
             )
@@ -112,9 +112,9 @@ async def test_mcp_branding_seed_catalog_generic_reuse_and_skip(
         assert stats.seeded == 4
         assert stats.skipped_existing == 0
 
-        browser_row = await branding_repo.get("browser")
-        row_a = await branding_repo.get(catalog_id_a)
-        row_b = await branding_repo.get(catalog_id_b)
+        browser_row = await MCPServerBranding.get("browser")
+        row_a = await MCPServerBranding.get(catalog_id_a)
+        row_b = await MCPServerBranding.get(catalog_id_b)
         assert browser_row is not None
         assert row_a is not None
         assert row_b is not None
@@ -124,7 +124,8 @@ async def test_mcp_branding_seed_catalog_generic_reuse_and_skip(
         set_context(_system_context())
         try:
             stats_second = await seed_mcp_branding_from_bundle(
-                runtime,
+                files_service=di.files_service,
+                mcp_branding_service=di.mcp_branding_service,
                 manifest_path=manifest_path,
                 server_ids=target_server_ids,
             )
@@ -138,7 +139,8 @@ async def test_mcp_branding_seed_catalog_generic_reuse_and_skip(
         set_context(_system_context())
         try:
             stats_force = await seed_mcp_branding_from_bundle(
-                runtime,
+                files_service=di.files_service,
+                mcp_branding_service=di.mcp_branding_service,
                 force=True,
                 server_ids=frozenset({"browser"}),
                 manifest_path=manifest_path,
@@ -150,8 +152,8 @@ async def test_mcp_branding_seed_catalog_generic_reuse_and_skip(
         assert stats_force.seeded == 1
     finally:
         for server_id in ("browser", "search", catalog_id_a, catalog_id_b):
-            existing = await branding_repo.get(server_id)
+            existing = await MCPServerBranding.get(server_id)
             if existing is not None:
-                _ = await branding_repo.delete(server_id)
-        _ = await runtime.mcp_catalog_repository.delete(catalog_id_a)
-        _ = await runtime.mcp_catalog_repository.delete(catalog_id_b)
+                _ = await MCPServerBranding.delete_by_id(server_id)
+        _ = await MCPCatalogEntry.delete_by_id(catalog_id_a)
+        _ = await MCPCatalogEntry.delete_by_id(catalog_id_b)

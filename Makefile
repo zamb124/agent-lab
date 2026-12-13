@@ -608,9 +608,40 @@ desktop-build:
 	npm run build:desktop-ui
 	cd desktop/src-tauri && npx tauri build
 
+# Отдельно от воспроизводимых сценариев с очередью ответов. Отправляются только синтетические данные.
+.PHONY: desktop-live-verify
+desktop-live-verify:
+	@case "$$LINNEX_DESKTOP_LIVE_PROVIDERS" in *[a-zA-Z]*) ;; *) echo "Укажите LINNEX_DESKTOP_LIVE_PROVIDERS, например groq,google" >&2; exit 2 ;; esac
+	uv run python -m scripts.testing.stack status
+	uv run pytest tests/flows/integration/test_desktop_agent_live.py -q --junitxml=reports/desktop/live.xml
+
+.PHONY: desktop-ui-verify
+desktop-ui-verify:
+	npm run typecheck:ui
+	npm run test:core-unit:fast -- tests/frontend_core/unit/flow-ui tests/frontend_core/unit/flows/editor-client-tools.spec.ts
+	npm run test:core-browser -- --files 'tests/frontend_core/browser/companion/*.spec.ts' 'tests/frontend_core/browser/flow-ui/*.spec.ts' 'tests/frontend_core/browser/flows/chat*.spec.ts'
+
 # Единая точка сдачи окна: живой стек (make test-up заранее) → e2e-бинарник → suite → coverage gate.
-desktop-verify:
+desktop-verify: desktop-ui-verify
 	uv run python -m scripts.testing.stack status
 	cd desktop && cargo build -p linnex-agent-app --features e2e
-	uv run pytest tests/ui/desktop/ -q
-	uv run python -m scripts.gates.desktop.coverage_matrix
+	uv run pytest \
+		tests/flows/api/test_company_assistant.py \
+		tests/flows/integration/test_agent_memory_experience.py \
+		tests/flows/integration/test_chat_workspace.py \
+		tests/flows/integration/test_client_tool_dispatch.py \
+		tests/flows/integration/test_client_tools_mixed_wave.py \
+		tests/flows/integration/test_lara_documents_skills_runtime.py \
+		tests/flows/integration/test_lara_memory_end_to_end.py \
+		tests/flows/integration/test_lara_memory_isolation.py \
+		tests/flows/integration/test_lara_worktracker_skills_runtime.py \
+		tests/flows/integration/test_memory_capture_scopes.py \
+		tests/scripts/test_desktop_coverage.py \
+		tests/flows/core/test_effective_llm_config_company.py \
+		tests/capabilities/test_sandbox_executor_unit.py::TestPythonExecutorInProcess \
+		-q --junitxml=reports/desktop/backend.xml
+	uv run pytest tests/ui/e2e/test_embed_autoload_browser.py tests/ui/e2e/test_embed_memory_brain.py \
+		tests/ui/e2e/test_landing_demo_chat_drawer.py -q --junitxml=reports/desktop/embed.xml
+	uv run pytest tests/ui/e2e/test_flows_director_workspace.py tests/ui/e2e/test_flows_invoice_reconciliation.py tests/flows/core/state/test_file_replay.py tests/files/test_concurrent_replace.py tests/office/test_onlyoffice_sessions.py -q -n1 --dist=loadfile --junitxml=reports/desktop/flows.xml
+	uv run pytest tests/ui/desktop/ -q --junitxml=reports/desktop/results.xml -o junit_suite_name=desktop-$$(git rev-parse HEAD)
+	uv run python -m scripts.gates.desktop.coverage_matrix --junit reports/desktop/results.xml --sha $$(git rev-parse HEAD)

@@ -151,7 +151,7 @@ export class OfficePublicPreviewPage extends PlatformPage {
                 .catalog-grid,
                 .status,
                 .error {
-                    padding: var(--island-page-inset-compact);
+                    padding: var(--island-page-inset);
                 }
             }
         `,

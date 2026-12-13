@@ -15,7 +15,6 @@
  */
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
-import { frontendIslandPageBodyStyles } from '../../styles/frontend-island-page-body.styles.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-empty-state.js';
@@ -187,7 +186,6 @@ export class FrontendTeamPage extends PlatformPage {
             .role-tag.owner { background: var(--accent); color: var(--text-on-accent); }
             platform-empty-state { margin-top: var(--space-4); }
         `,
-        frontendIslandPageBodyStyles,
     ];
 
     static override properties: PropertyDeclarations = {
@@ -433,7 +431,6 @@ export class FrontendTeamPage extends PlatformPage {
                 title=${this.t('team_page.title')}
                 subtitle=${this.t('team_page.subtitle')}
             ></page-header>
-            <div class="page-body">
             ${this._renderInviteToolbar()}
             ${this._renderRoleFilters()}
             ${loading && members.length === 0
@@ -442,7 +439,6 @@ export class FrontendTeamPage extends PlatformPage {
                     ? this._renderEmpty()
                     : this._renderMemberList(members)
             }
-            </div>
         `;
     }
 }

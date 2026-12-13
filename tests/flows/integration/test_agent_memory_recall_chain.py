@@ -19,12 +19,14 @@ from apps.flows.src.durable_execution import (
     SuperstepStartedPayload,
     WorkflowEventType,
 )
+from apps.flows.src.models.a2a_projection.task_event import A2ATaskEvent
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
+from apps.flows.src.models.resource import ResourceReference
 from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.nodes import LlmNode
 from core.config import get_settings
-from core.types import JsonObject
+from core.types import JsonObject, require_json_array, require_json_object
 from tests.flows.agent_skills_harness import company_scope, make_skill_state
 from tests.flows.durable_runtime_harness import ensure_workflow_started
 from tests.flows.integration.test_agent_skills_runtime import (
@@ -46,6 +48,7 @@ async def test_recall_chain_resolution_compile_crm_artifact(
     flow_id = f"recall_flow_{unique_id}"
     namespace = f"recall-mem-{unique_id}"
 
+    fact_name = f"Регламент отчётности {unique_id}"
     async with company_scope(company_id, unique_id, di=di):
         _ = await crm_di.namespace_template_service.ensure_namespace_from_template(
             namespace, None, "agent_memory"
@@ -53,7 +56,7 @@ async def test_recall_chain_resolution_compile_crm_artifact(
         # Посев факта каноничным сервисом — recall обязан найти его по тексту запроса
         await crm_di.entity_service.create_entity(
             entity_type="fact",
-            name="Регламент отчётности",
+            name=fact_name,
             description="Отчётность сдаётся до 5 числа каждого месяца",
             attributes={"kind": "world"},
             namespace=namespace,
@@ -69,19 +72,17 @@ async def test_recall_chain_resolution_compile_crm_artifact(
             tools=[],
             llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
             resources={
-                "memory": {
+                "memory": ResourceReference.model_validate({
                     "resource_type": "agent_memory",
                     "config": {"namespace": namespace},
-                },
-                # второй recall-only банк — мультибанк в живой форме: банки coexist,
-                # но recall один логический (capture-банк), оба в namespaces артефакта
-                "memory_aux": {
+                }),
+                "memory_aux": ResourceReference.model_validate({
                     "resource_type": "agent_memory",
                     "config": {"namespace": f"{namespace}-aux", "capture_enabled": False},
-                },
+                }),
             },
         )
-        state = make_skill_state(flow_id=flow_id, unique_id=unique_id, content="расскажи про регламент отчётности")
+        state = make_skill_state(flow_id=flow_id, unique_id=unique_id, content=fact_name)
         di = await _persist_runner_state(app, state)
         await ensure_workflow_started(
             di=di,
@@ -111,47 +112,10 @@ async def test_recall_chain_resolution_compile_crm_artifact(
 
         # (1) strict: memory source обязан попасть в registry, иначе цепь разорвана на входе
         registry = runner.llm_context_source_registry
-        if registry is None:
-            # диагностическая декомпозиция разрыва — какой именно гейт сработал
-            from apps.flows.src.runtime.agent_memory_resource import resolve_agent_memory_settings_for_runtime
-            from apps.flows.src.runtime.nodes import _config_resource_refs
-
-            node_refs = _config_resource_refs(node.config)
-            banks_direct = await resolve_agent_memory_settings_for_runtime(
-                flow_resources={}, skill_resources=None, node_resources_raw=node_refs
-            )
-            # плотная декомпозиция: что видит policy-резолв внутри ноды на самом деле
-            base_probe = node._create_default_config()
-            direct_policy = await node._resolve_effective_llm_context_policy(base_probe, state)
-            from apps.flows.src.runtime.llm_context_resource import resolve_llm_context_policy_for_runtime
-            manual_policy = await resolve_llm_context_policy_for_runtime(
-                llm_context_resource_key=None,
-                flow_resources={}, skill_resources=None,
-                node_resources_raw=node_refs,
-                node=base_probe.llm_context,
-            )
-            raise AssertionError(
-                "registry None; "
-                f"runner_policy={runner.llm_context_policy.mode if runner.llm_context_policy else None} "
-                f"direct_policy={direct_policy.mode} manual_policy={manual_policy.mode} "
-                f"base_llm_context={'yes' if base_probe.llm_context is not None else 'no'} "
-                f"node_refs={list(node_refs.keys())} banks_direct={len(banks_direct or [])} "
-                f"mem_ns={runner.memory_namespace}"
-            )
         assert registry is not None
         memory_sources = [s for s in registry.sources if s.name.startswith("memory.")]
         # один логический recall: CRM recall компани-вайд, веер давал бы идентичные наборы
         assert len(memory_sources) == 1, f"memory source count={len(memory_sources)}, sources={[s.name for s in registry.sources]}"
-
-        # Перехват recall на уровне реального CRM-клиента — доказательство, что recall дошёл
-        recall_calls: list[dict] = []
-        original_recall = di.node_constructor.crm_client.recall_memory
-
-        async def spy_recall(payload: dict) -> dict:
-            recall_calls.append(payload)
-            return await original_recall(payload)
-
-        memory_sources[0]._crm_client.recall_memory = spy_recall  # type: ignore[attr-defined]
 
         superstep_event = await di.workflow_runtime.record_state_event(
             state.session_id,
@@ -175,34 +139,23 @@ async def test_recall_chain_resolution_compile_crm_artifact(
             superstep_sequence=superstep_event.sequence,
         )
 
-        await _consume_runner(runner, state, content="расскажи про регламент отчётности")
+        await _consume_runner(runner, state, content=fact_name)
 
-        # (2) strict: recall обязан дойти до CRM с namespace банка
-        assert len(recall_calls) >= 1, "recall_memory НЕ дошёл до CRM — цепь разорвана в compile-контуре"
-        assert recall_calls[0]["namespace"] == namespace
+        rows = await A2ATaskEvent.objects.filter(company_id=company_id, task_id=state.task_id).all()
+        recalls: list[JsonObject] = []
+        for row in rows:
+            artifact = row.event_json.get("artifact")
+            if not isinstance(artifact, dict) or not str(artifact.get("name")).startswith("memory:recall:"):
+                continue
+            parts = require_json_array(artifact["parts"], "recall.parts")
+            assert len(parts) == 1
+            part = require_json_object(parts[0], "recall.part")
+            recalls.append(require_json_object(part["data"], "recall.data"))
 
-        # (3) strict: событие memory:recall:* обязано быть в durable A2A-контуре задачи —
-        # именно его ловит UI чата в каждом варианте хоста
-        from apps.flows.src.models.a2a_projection.task_event import A2ATaskEvent
-
-        # namespace содержит unique_id прогона — фильтр по содержимому артефакта
-        # однозначно отделяет события ЭТОГО прогона от residue прошлых в shared-компании
-        rows = await A2ATaskEvent.objects.filter(company_id=company_id).all()
-        memory_hits = [
-            row for row in rows
-            if "memory:recall:" in str((row.event_json or {}).get("artifact", {}).get("name", "") or row.event_json)
-            and namespace in str(row.event_json)
-        ]
-        assert len(memory_hits) >= 1, (
-            f"memory:recall artifact отсутствует в durable A2A-контуре; rows={len(rows)}"
-        )
-        # (4) strict: артефакт перечисляет все банки склеенной карты — мозги каждого
-        # банка разделяют общий recall, UI не дублирует идентичные чипы
-        artifact_parts = (memory_hits[0].event_json or {}).get("artifact", {}).get("parts") or []
-        part_data = artifact_parts[0].get("data", {}) if artifact_parts else {}
-        # оба банка склеенной карты обязаны присутствовать; чужие банки-копии в shared
-        # компании — легитимный результат fan-out recall, а не нарушение цепи
-        actual_namespaces = set(part_data.get("namespaces") or [])
-        assert {namespace, f"{namespace}-aux"} <= actual_namespaces, (
-            f"namespaces в артефакте: {part_data.get('namespaces')}"
-        )
+        assert len(recalls) == 1
+        recall = recalls[0]
+        assert recall["namespace"] == namespace
+        banks = require_json_array(recall["namespaces"], "recall.namespaces")
+        assert namespace in banks and f"{namespace}-aux" in banks
+        top = require_json_array(recall["top"], "recall.top")
+        assert fact_name in [require_json_object(hit, "recall.hit")["name"] for hit in top]

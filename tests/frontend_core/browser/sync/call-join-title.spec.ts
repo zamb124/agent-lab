@@ -11,9 +11,8 @@ import syncEn from '../../../../core/i18n/translations/en/sync.json' with { type
 import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '../../../../apps/sync/ui/pages/sync-call-join-page.js';
-import { type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/call-join-title.png';
 const TITLE = 'Стендап';
 const TOKEN = 'tok';
@@ -41,22 +40,6 @@ const callJoinAcceptOp = createAsyncOp({
         throw new Error('call join accept is not part of this test');
     },
 });
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedSync() {
     const bus = getPlatformBus();
@@ -99,7 +82,7 @@ describe('call join title', function () {
         bootstrapTestBus({ factories: [callJoinInfoOp, callJoinAcceptOp] });
         seedSync();
         getPlatformBus().dispatch(CoreEvents.AUTH_ASSUMED_ANONYMOUS, {}, { source: 'system' });
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 1400, height: 800 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

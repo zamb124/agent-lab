@@ -177,7 +177,7 @@ export class LegalPage extends PlatformPage {
         const total = spec.sections;
         const indices = Array.from({ length: total }, (_value, index) => index + 1);
         return html`
-            <cosmic-scope class="marketing-page-container">
+            <cosmic-scope reading class="marketing-page-container">
                 <landing-header></landing-header>
                 <section data-cosmic-chapter data-cosmic-hue="210" data-cosmic-label=${this._lt('title', undefined, ns)}>
                 <div class="marketing-content">

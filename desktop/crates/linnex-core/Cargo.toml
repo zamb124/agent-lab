@@ -11,6 +11,8 @@ workspace = true
 serde_json.workspace = true
 
 [dependencies]
+tempfile.workspace = true
+trash = "5.4.2"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -27,6 +29,7 @@ encoding_rs = "0.8"
 sha2 = "0.10"
 base64 = "0.22"
 uuid = { version = "1", features = ["v4"] }
+ring = "0.17"
 keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native-sync-persistent", "crypto-rust"] }
 futures-util = { version = "0.3", default-features = false }
 urlencoding = "2"
@@ -47,6 +50,5 @@ windows-sys = { version = "0.59", features = [
 landlock = "0.4"
 
 [dev-dependencies]
-tempfile.workspace = true
 tiny_http.workspace = true
 ts-rs = { version = "12", features = ["serde-json-impl"] }

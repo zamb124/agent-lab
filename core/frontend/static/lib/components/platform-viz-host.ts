@@ -11,6 +11,8 @@ import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResu
 import { PlatformElement } from '../platform-element/index.js';
 import { isPlainRecord } from '../events/payload.js';
 import './platform-echarts-host.js';
+import './platform-button.js';
+import { documentLabel } from './document-viewer-labels.js';
 import './platform-mermaid-host.js';
 
 interface VizOpenConfig extends Record<string, unknown> {
@@ -121,23 +123,6 @@ export class PlatformVizHost extends PlatformElement {
                 text-overflow: ellipsis;
                 white-space: nowrap;
             }
-            .meta {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-            }
-            button {
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--glass-solid-medium);
-                color: var(--text-secondary);
-                border-radius: var(--radius-sm);
-                padding: 4px 10px;
-                font: inherit;
-                font-size: var(--text-xs);
-                cursor: pointer;
-            }
-            button:hover {
-                color: var(--text-primary);
-            }
             .body {
                 display: flex;
                 flex: 1;
@@ -243,11 +228,10 @@ export class PlatformVizHost extends PlatformElement {
     override render(): TemplateResult {
         const doc = resolveDocument(this.openConfig, this.document);
         if (!doc) {
-            return html`<div class="state state-error">viz document required</div>`;
+            return html`<div class="state state-error">${documentLabel(this, 'invalid_chart')}</div>`;
         }
         const engine = doc.engine;
         const title = typeof doc.title === 'string' ? doc.title : 'Viz';
-        const kind = typeof doc.kind === 'string' ? doc.kind : '';
         const showBar = this.showToolbar === true && this.compact !== true;
         const fileId =
             (typeof this.fileId === 'string' && this.fileId) ||
@@ -275,17 +259,19 @@ export class PlatformVizHost extends PlatformElement {
                 ></platform-mermaid-host>
             `;
         } else {
-            body = html`<div class="state state-error">Unsupported engine: ${engine}</div>`;
+            body = html`<div class="state state-error">${documentLabel(this, 'invalid_chart')}</div>`;
         }
         return html`
             ${showBar
                 ? html`
                       <div class="toolbar">
                           <div class="title">${title}</div>
-                          <span class="meta">${kind} · ${engine}</span>
-                          <button type="button" @click=${this._export}>Export</button>
-                          ${fileId
-                              ? html`<button type="button" @click=${this._openFullscreen}>Open</button>`
+                          <platform-button variant="secondary" density="compact" @click=${this._export}>
+                              ${documentLabel(this, 'download')} ${engine === 'echarts' ? 'PNG' : 'SVG'}
+                          </platform-button>
+                          ${fileId && !this.openConfig
+                              ? html`<platform-button variant="ghost" density="compact" @click=${this._openFullscreen}>
+                                  ${documentLabel(this, 'open')}</platform-button>`
                               : nothing}
                       </div>
                   `

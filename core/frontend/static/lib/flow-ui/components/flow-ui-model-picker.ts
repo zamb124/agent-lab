@@ -5,7 +5,7 @@
 
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import type { LLMSelection } from '../../a2a/contract.gen.js';
-import type { FlowUiModelOption } from '../runtime/flow-ui-client.js';
+import type { FlowUiModelOption } from '../runtime/model-registry.js';
 import { flowUIText } from '../utils/text.js';
 import { flowUIGlyph } from '../utils/glyph.js';
 

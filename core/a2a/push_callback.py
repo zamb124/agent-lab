@@ -1,6 +1,6 @@
 """Callback-контракт A2A push: URL внутреннего endpoint'а и bearer-токен.
 
-Токен — случайный секрет на строку `PlatformA2APendingCall`; в Redis живёт
+Токен — случайный секрет на строку `PlatformA2APendingCall`; в PostgreSQL хранится
 только sha256-хеш. Провод — `TaskPushNotificationConfig.token` A2A 1.0:
 доставка (`send_webhook`) выставляет `Authorization: Bearer <token>`.
 """

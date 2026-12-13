@@ -561,9 +561,32 @@ export class ProductAgentsPage extends ProductLandingPage {
                     grid-template-columns: 1fr;
                 }
 
+                .agents-hero {
+                    padding: var(--space-8) var(--island-page-inset);
+                    background: linear-gradient(transparent, color-mix(in srgb, var(--marketing-cosmic-bg) 78%, transparent) 30%, transparent);
+                }
+                .agents-hero-badge {
+                    margin-bottom: var(--space-5);
+                    padding-inline: var(--space-3);
+                    text-wrap: balance;
+                }
+                .agents-hero-title {
+                    font-size: clamp(1.75rem, 8vw, 2.75rem);
+                    text-wrap: balance;
+                    line-height: 1.1;
+                    margin-bottom: var(--space-4);
+                }
+                .agents-hero-description {
+                    font-size: var(--text-base);
+                    line-height: var(--leading-normal);
+                    text-wrap: pretty;
+                    color: var(--marketing-cosmic-text);
+                    margin-bottom: var(--space-5);
+                }
                 .agents-hero-cta {
+                    gap: var(--space-2);
                     flex-direction: column;
-                    align-items: stretch;
+                    align-items: center;
                 }
             }
         `,

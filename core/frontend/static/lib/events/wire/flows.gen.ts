@@ -226,6 +226,25 @@ export interface AgentSkillUpdatePayload {
 }
 
 /**
+ * ArchiveProject
+ */
+export interface ArchiveProject {
+    "project_id": string;
+    "revision": number;
+    "action": "archive" | "restore";
+    [key: string]: unknown;
+}
+
+/**
+ * A company member supplies the role. The platform owns graph, skills and memory IDs.
+ */
+export interface AssistantCreateRequest {
+    "name": string;
+    "instructions": string;
+    [key: string]: unknown;
+}
+
+/**
  * Канонический статус транскрипции аудио.
  */
 export type AudioTranscriptionStatus = "idle" | "processing" | "done" | "failed";
@@ -578,6 +597,14 @@ export interface CapabilityManifest {
 }
 
 /**
+ * ChangeChatProjectPayload
+ */
+export interface ChangeChatProjectPayload {
+    "change": RenameProject | ArchiveProject | MoveChat;
+    [key: string]: unknown;
+}
+
+/**
  * Типы каналов для отправки сообщений.
  * 
  * Используется в ChannelNode и output_actions триггеров.
@@ -598,6 +625,8 @@ export interface ChatContext {
 export interface ChatProjectInfo {
     "project_id": string;
     "name": string;
+    "revision"?: number | undefined;
+    "archived"?: boolean | undefined;
     [key: string]: unknown;
 }
 
@@ -633,6 +662,7 @@ export interface ChatWorkspace {
  * ChatWorkspacePayload
  */
 export interface ChatWorkspacePayload {
+    "browse"?: ProjectFilter | null | undefined;
     "flow_id": string;
     "branch_id"?: string | undefined;
     "context_id": string;
@@ -685,20 +715,12 @@ export interface ChildWorkflowLink {
 export interface ClientToolCallSpec {
     "tool_call_id": string;
     "name": string;
+    "workspace_revision"?: string | null | undefined;
     "arguments"?: Record<string, JsonValue> | undefined;
     /**
      * LLM-нода, инициировавшая вызов; клиент показывает её в индикаторе исполнения
      */
     "node_id": string;
-    [key: string]: unknown;
-}
-
-/**
- * ClientToolClaimPayload
- */
-export interface ClientToolClaimPayload {
-    "task_id": string;
-    "device_name": string;
     [key: string]: unknown;
 }
 
@@ -725,6 +747,16 @@ export interface ClientToolHeartbeatPayload {
  */
 export interface ClientToolHeartbeatResponse {
     "ok": boolean;
+    [key: string]: unknown;
+}
+
+/**
+ * Каждый захват создаёт новый ID. Продление и освобождение используют тот же ID.
+ */
+export interface ClientToolLeasePayload {
+    "lease_id": string;
+    "task_id": string;
+    "device_name": string;
     [key: string]: unknown;
 }
 
@@ -775,15 +807,6 @@ export interface ClientToolPendingRecord {
  */
 export interface ClientToolRefreshResponse {
     "refreshed": boolean;
-    [key: string]: unknown;
-}
-
-/**
- * ClientToolReleasePayload
- */
-export interface ClientToolReleasePayload {
-    "task_id": string;
-    "device_name": string;
     [key: string]: unknown;
 }
 
@@ -1770,7 +1793,7 @@ export interface DurableStateAtPayload {
  *   - `{"type": "code", "language": "python|javascript|typescript|go|csharp", "code": str}`.
  * 
  * from_port — именованный out-порт исходной ноды (UI + валидация).
- * Для reflection: `approved` | `blocked`. Runtime ветвит только по condition.
+ * Для reflection порт совпадает с validation.exit_id, condition проверяется дополнительно.
  */
 export interface Edge {
     /**
@@ -2156,7 +2179,6 @@ export interface EvaluationCheckBuiltinMetric {
     "reference"?: string | null | undefined;
     "threshold"?: number | null | undefined;
     "judge_node_id"?: string | null | undefined;
-    "judge_node"?: Record<string, JsonValue> | null | undefined;
     [key: string]: unknown;
 }
 
@@ -2213,8 +2235,7 @@ export interface EvaluationCheckLength {
 export interface EvaluationCheckLlmJudge {
     "type": "llm_judge";
     "rubric_version_id": string;
-    "judge_node_id"?: string | null | undefined;
-    "judge_node"?: Record<string, JsonValue> | null | undefined;
+    "judge_node_id": string;
     [key: string]: unknown;
 }
 
@@ -2467,8 +2488,7 @@ export interface EvaluationInputInlineCode {
  */
 export interface EvaluationInputNode {
     "type": "node";
-    "node_id"?: string | null | undefined;
-    "node"?: Record<string, JsonValue> | null | undefined;
+    "node_id": string;
     [key: string]: unknown;
 }
 
@@ -2732,7 +2752,6 @@ export interface EvaluationPairwiseJudgeRequest {
     "scores"?: Record<string, number | boolean> | undefined;
     "feedback"?: string | undefined;
     "judge_node_id"?: string | null | undefined;
-    "judge_node"?: Record<string, JsonValue> | null | undefined;
     [key: string]: unknown;
 }
 
@@ -3499,6 +3518,7 @@ export interface ExecutionState {
      * Клиент сессии, который сам исполняет local_* этого хода (metadata.device_name)
      */
     "device_name"?: string | null | undefined;
+    "workspace_revision"?: string | null | undefined;
     /**
      * Имена client tools, которые клиент этого хода исполняет сам (metadata.client_tools); пусто — поверхность не заявлена
      */
@@ -5826,6 +5846,15 @@ export interface LaraActionOwner {
 }
 
 /**
+ * LaraDecisionPayload
+ */
+export interface LaraDecisionPayload {
+    "pending_action_id": string;
+    "context_id": string;
+    [key: string]: unknown;
+}
+
+/**
  * Канонический контракт confirm-first действия Lara, сохраняемый в Redis.
  */
 export interface LaraPendingAction {
@@ -6355,6 +6384,19 @@ export type MCPTransportType = "http" | "sse";
  * Zero-Guess: явно указываем как мержить - merge или replace.
  */
 export type MergeMode = "merge" | "replace";
+
+/**
+ * MoveChat
+ */
+export interface MoveChat {
+    "project_id": string;
+    "revision": number;
+    "action": "move";
+    "flow_id": string;
+    "context_id": string;
+    "previous_project_id": string | null;
+    [key: string]: unknown;
+}
 
 /**
  * Данные вложенного состояния для субагентов.
@@ -7265,6 +7307,14 @@ export interface PlatformEventFilterField {
 }
 
 /**
+ * ProjectFilter
+ */
+export interface ProjectFilter {
+    "project_id": string | null;
+    [key: string]: unknown;
+}
+
+/**
  * Запись истории изменений системного промпта.
  */
 export interface PromptHistoryItem {
@@ -7417,6 +7467,17 @@ export interface RegistryProviderOption {
 export interface ReloadFlowFromBundleResponse {
     "flow_id": string;
     "message": string;
+    [key: string]: unknown;
+}
+
+/**
+ * RenameProject
+ */
+export interface RenameProject {
+    "name": string;
+    "project_id": string;
+    "revision": number;
+    "action": "rename";
     [key: string]: unknown;
 }
 
@@ -8659,11 +8720,11 @@ export interface FlowsCommandMap {
     "flows/browser_preview/takeover_release_requested": { payload: BrowserPreviewSessionPayload; result: ControlHumanTakeoverResponse },
     "flows/browser_preview/takeover_requested": { payload: BrowserPreviewTakeoverPayload; result: ControlHumanTakeoverResponse },
     "flows/browser_preview/text_requested": { payload: BrowserPreviewTextPayload; result: ControlOkResponse },
-    "flows/client_tools/claim_requested": { payload: ClientToolClaimPayload; result: ClientToolClaimResponse },
+    "flows/client_tools/claim_requested": { payload: ClientToolLeasePayload; result: ClientToolClaimResponse },
     "flows/client_tools/heartbeat_requested": { payload: ClientToolHeartbeatPayload; result: ClientToolHeartbeatResponse },
     "flows/client_tools/pending_requested": { payload: ClientToolPendingPayload; result: ListResponse_ClientToolPendingItem_ },
-    "flows/client_tools/refresh_requested": { payload: ClientToolReleasePayload; result: ClientToolRefreshResponse },
-    "flows/client_tools/release_requested": { payload: ClientToolReleasePayload; result: ClientToolReleaseResponse },
+    "flows/client_tools/refresh_requested": { payload: ClientToolLeasePayload; result: ClientToolRefreshResponse },
+    "flows/client_tools/release_requested": { payload: ClientToolLeasePayload; result: ClientToolReleaseResponse },
     "flows/code/documentation_requested": { payload: CodeDocumentationPayload; result: CodeDocumentationResponse },
     "flows/code/editor_state_requested": { payload: CodeEditorStatePayload; result: Record<string, JsonValue> },
     "flows/code/execute_requested": { payload: ExecuteRequest; result: ExecuteResponse },
@@ -8770,6 +8831,7 @@ export interface FlowsCommandMap {
     "flows/flows/branch_create_requested": { payload: BranchCreateRequest; result: BranchMutationResponse },
     "flows/flows/branch_remove_requested": { payload: FlowsBranchIdPayload; result: BranchMutationResponse },
     "flows/flows/branch_update_requested": { payload: BranchUpdateRequest; result: BranchMutationResponse },
+    "flows/flows/create_assistant_requested": { payload: AssistantCreateRequest; result: FlowResponse },
     "flows/flows/create_requested": { payload: FlowCreateRequest; result: FlowResponse },
     "flows/flows/dataflow_inspect_requested": { payload: FlowDataflowInspectRequest; result: DataflowInspectResult },
     "flows/flows/item_requested": { payload: FlowsFlowIdPayload; result: FlowResponse },
@@ -8794,6 +8856,7 @@ export interface FlowsCommandMap {
     "flows/integrations/workspace_company_get_requested": { payload: EmptyPayload; result: GoogleWorkspaceCompanyCredentialPublic },
     "flows/integrations/workspace_company_put_requested": { payload: GoogleWorkspaceCompanyCredentialPut; result: GoogleWorkspaceCompanyCredentialPublic },
     "flows/lara/pending_actions_apply_requested": { payload: LaraPendingActionApplyPayload; result: LaraPendingAction },
+    "flows/lara/pending_actions_reject_requested": { payload: LaraDecisionPayload; result: LaraPendingAction },
     "flows/llm_context/resolve_parent_requested": { payload: LlmContextResolveParentRequest; result: LlmContextResolveParentResponse },
     "flows/logs/by_request_requested": { payload: ObservabilityLogsQueryPayload; result: ObservabilityLogsResponse },
     "flows/logs/by_session_requested": { payload: ObservabilityLogsQueryPayload; result: ObservabilityLogsResponse },
@@ -8834,6 +8897,7 @@ export interface FlowsCommandMap {
     "flows/resources/remove_requested": { payload: ResourceIdPayload; result: ResourceDeletedResponse },
     "flows/resources/update_requested": { payload: ResourceUpdatePayload; result: ResourceDefinition },
     "flows/schema/item_requested": { payload: EmptyPayload; result: FlowContractSchema },
+    "flows/sessions/change_project_requested": { payload: ChangeChatProjectPayload; result: ChatProjectInfo },
     "flows/sessions/create_project_requested": { payload: CreateChatProjectPayload; result: ChatProjectInfo },
     "flows/sessions/list_requested": { payload: SessionListPayload; result: OffsetPage_SessionConfig_ },
     "flows/sessions/remove_requested": { payload: SessionIdPayload; result: SessionDeletedResponse },
@@ -9252,6 +9316,9 @@ export interface FlowsEventMap {
     "flows/flows/branch_update_failed": PlatformCommandEventPayload,
     "flows/flows/branch_update_requested": PlatformCommandEventPayload,
     "flows/flows/branch_update_succeeded": PlatformCommandEventPayload,
+    "flows/flows/create_assistant_failed": PlatformCommandEventPayload,
+    "flows/flows/create_assistant_requested": PlatformCommandEventPayload,
+    "flows/flows/create_assistant_succeeded": PlatformCommandEventPayload,
     "flows/flows/create_failed": PlatformCommandEventPayload,
     "flows/flows/create_requested": PlatformCommandEventPayload,
     "flows/flows/create_succeeded": PlatformCommandEventPayload,
@@ -9325,6 +9392,9 @@ export interface FlowsEventMap {
     "flows/lara/pending_actions_apply_failed": PlatformCommandEventPayload,
     "flows/lara/pending_actions_apply_requested": PlatformCommandEventPayload,
     "flows/lara/pending_actions_apply_succeeded": PlatformCommandEventPayload,
+    "flows/lara/pending_actions_reject_failed": PlatformCommandEventPayload,
+    "flows/lara/pending_actions_reject_requested": PlatformCommandEventPayload,
+    "flows/lara/pending_actions_reject_succeeded": PlatformCommandEventPayload,
     "flows/llm_context/resolve_parent_failed": PlatformCommandEventPayload,
     "flows/llm_context/resolve_parent_requested": PlatformCommandEventPayload,
     "flows/llm_context/resolve_parent_succeeded": PlatformCommandEventPayload,
@@ -9445,6 +9515,9 @@ export interface FlowsEventMap {
     "flows/schema/item_failed": PlatformCommandEventPayload,
     "flows/schema/item_requested": PlatformCommandEventPayload,
     "flows/schema/item_succeeded": PlatformCommandEventPayload,
+    "flows/sessions/change_project_failed": PlatformCommandEventPayload,
+    "flows/sessions/change_project_requested": PlatformCommandEventPayload,
+    "flows/sessions/change_project_succeeded": PlatformCommandEventPayload,
     "flows/sessions/create_project_failed": PlatformCommandEventPayload,
     "flows/sessions/create_project_requested": PlatformCommandEventPayload,
     "flows/sessions/create_project_succeeded": PlatformCommandEventPayload,

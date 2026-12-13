@@ -23,15 +23,19 @@ async def shop_e2e_open_home(page: Page, shop_ui: AppUI) -> None:
     await expect(page.locator("shop-home-page .create")).to_be_visible(timeout=30_000)
 
 
-async def shop_e2e_create_shop(page: Page, name: str) -> None:
-    """Заполняет форму «Новый магазин» и отправляет → переход в раздел меню."""
+async def shop_e2e_create_shop(page: Page, name: str) -> str:
+    """Создаёт магазин, возвращает предложенный формой адрес витрины."""
     create = page.locator("shop-home-page .create")
     fields = create.locator("platform-field")
     await ui_set_platform_field(fields.nth(0), name)
+    address = create.locator(".hint").last
+    await expect(address).to_have_text(re.compile(r"^(?!my-shop\.)[a-z0-9-]+\.linnex\.io$"))
+    slug = (await address.inner_text()).removesuffix(".linnex.io")
     submit = create.locator("platform-button[variant='primary']")
     await expect(submit).to_be_enabled(timeout=5_000)
     await submit.click()
     await expect(page.locator("shop-menu-page")).to_be_visible(timeout=30_000)
+    return slug
 
 
 async def shop_e2e_add_category(page: Page, name: str) -> Locator:
@@ -110,10 +114,13 @@ async def shop_e2e_publish(page: Page, shop_ui: AppUI, slug: str) -> Locator:
     витрины соседних тестов, `.first` среди всех ссылок — чужая карточка.
     """
     await shop_e2e_open_home(page, shop_ui)
-    publish = page.locator("shop-home-page .publish-cta platform-button").first
+    card = page.locator("shop-home-page .card").filter(
+        has=page.get_by_text(f"{slug}.linnex.io", exact=True)
+    )
+    publish = card.locator(".publish-cta platform-button")
     await expect(publish).to_be_visible(timeout=15_000)
     await publish.click()
-    link = page.locator(f"shop-home-page a.hint[href*='public/s/{slug}']").first
+    link = card.locator(f"a.hint[href$='public/s/{slug}']")
     await expect(link).to_be_visible(timeout=30_000)
     return link
 

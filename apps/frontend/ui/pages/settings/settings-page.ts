@@ -13,7 +13,6 @@
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { formatDurationSeconds } from '@platform/lib/utils/format-duration.js';
-import { frontendIslandPageBodyStyles } from '../../styles/frontend-island-page-body.styles.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/glass-button.js';
@@ -159,9 +158,6 @@ export class FrontendSettingsPage extends PlatformPage {
         PlatformPage.styles,
         css`
             :host { display: block; container-type: inline-size; }
-            @media (max-width: 767px) {
-                :host { padding-bottom: var(--app-content-bottom-padding-mobile); }
-            }
 
             .tabs {
                 display: flex;
@@ -638,7 +634,6 @@ export class FrontendSettingsPage extends PlatformPage {
                 .score-form { grid-template-columns: 1fr; }
             }
         `,
-        frontendIslandPageBodyStyles,
     ];
 
     static override properties: PropertyDeclarations = {
@@ -2084,9 +2079,7 @@ export class FrontendSettingsPage extends PlatformPage {
         if (company === null || company === undefined) {
             return html`
                 <page-header title=${this.t('settings_page.title')}></page-header>
-                <div class="page-body">
                 <platform-empty-state loading></platform-empty-state>
-                </div>
             `;
         }
         if (!isPlainRecord(company)) {
@@ -2094,7 +2087,6 @@ export class FrontendSettingsPage extends PlatformPage {
         }
         return html`
             <page-header title=${this.t('settings_page.title')}></page-header>
-            <div class="page-body">
             ${this._renderTabs()}
             ${this._activeTab === 'company' ? this._renderCompanyTab(company) : ''}
             ${this._activeTab === 'ai_providers' ? this._renderAiProvidersTab() : ''}
@@ -2103,7 +2095,6 @@ export class FrontendSettingsPage extends PlatformPage {
             ${this._activeTab === 'security' ? this._renderSecurityTab() : ''}
             ${this._activeTab === 'integrations' ? this._renderIntegrationsTab() : ''}
             ${this._activeTab === 'storages' ? this._renderStoragesTab() : ''}
-            </div>
         `;
     }
 }

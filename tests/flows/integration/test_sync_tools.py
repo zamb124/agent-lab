@@ -12,7 +12,6 @@ import pytest
 from httpx2 import AsyncClient
 
 from apps.flows.src.state import ExecutionState
-from apps.flows.src.tools.authz_gate import bound_tool_authz_gate
 from apps.flows.src.tools.decorator import FunctionTool
 from apps.flows.tools.sync.sync_tools import sync_list_messages, sync_send_message
 from core.clients.service_client import ServiceClient, ServiceClientError
@@ -65,7 +64,7 @@ def _employee_context(employee_user: User, company):
 
 
 async def test_sync_send_and_list_as_member(
-    flows_service, sync_service, frontend_di, auth_token_system, unique_id
+    app, flows_service, sync_service, frontend_di, auth_token_system, unique_id
 ):
     _ = flows_service, sync_service, auth_token_system
     flow_id = f"synctool_{unique_id}"
@@ -100,9 +99,7 @@ async def test_sync_send_and_list_as_member(
         )
         assert mr.status_code in (200, 201), mr.text
 
-    with _employee_context(employee, company), contextmanager(bound_tool_authz_gate)(
-        frontend_di.authz_service
-    ):
+    with _employee_context(employee, company):
         sent = await _sync(sync_send_message).run(
             {"channel_id": channel_id, "text": f"hello from employee {unique_id}"},
             _state(unique_id, employee.user_id),
@@ -119,7 +116,7 @@ async def test_sync_send_and_list_as_member(
 
 
 async def test_sync_send_non_member_denied(
-    flows_service, sync_service, auth_token_system, unique_id, frontend_di
+    app, flows_service, sync_service, auth_token_system, unique_id, frontend_di
 ):
     _ = flows_service, sync_service
     emp_id = f"flow_employee_denied_{unique_id}"
@@ -145,9 +142,7 @@ async def test_sync_send_non_member_denied(
         name="Denied Worker",
         roles=["member"],
     )
-    with _employee_context(outsider, company), contextmanager(bound_tool_authz_gate)(
-        frontend_di.authz_service
-    ):
+    with _employee_context(outsider, company):
         with pytest.raises(ServiceClientError):
             await _sync(sync_send_message).run(
                 {"channel_id": channel_id, "text": "should be denied"},

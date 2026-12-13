@@ -50,6 +50,7 @@ class RuntimeFlowConfig(TypedDict, total=False):
 
 
 class RuntimeFlowProtocol(Protocol):
+    flow_id: str
     entry: str
     variables: JsonObject
     config: JsonObject
@@ -81,12 +82,7 @@ class ToolRegistryProtocol(Protocol):
         tool_ref: JsonObject | FlowToolReference | ToolReference | NodeConfig,
     ) -> BaseTool: ...
 
-    async def create_tool(
-        self,
-        tool_ref: str | JsonObject | FlowToolReference | ToolReference | NodeConfig,
-    ) -> BaseTool: ...
-
-    async def create_tools(
+    async def materialize_many(
         self,
         tool_refs: Sequence[str | JsonObject | FlowToolReference | ToolReference | NodeConfig],
     ) -> list[BaseTool]: ...

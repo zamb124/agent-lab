@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block scripts %}
+  {# Zensical treats hreflang URLs as site roots and requests a sitemap per article.
+     The header already links directly to the matching translation. #}
+  <script>
+    (() => {
+      const translations = document.head.querySelectorAll("link[rel=alternate][hreflang]");
+      translations.forEach(link => link.remove());
+      window.addEventListener("DOMContentLoaded", () => document.head.append(...translations), { once: true });
+    })();
+  </script>
+  {{ super() }}
+{% endblock %}

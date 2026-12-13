@@ -26,7 +26,6 @@ import '@platform/lib/components/platform-work-item-badge.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-button.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '../components/crm-mini-graph.js';
@@ -157,12 +156,6 @@ export class CRMEntityDetailPage extends PlatformPage {
                 overflow: hidden;
             }
 
-            .breadcrumbs-wrap {
-                flex-shrink: 0;
-                padding: 0 var(--space-4);
-                margin-top: var(--space-2);
-                margin-bottom: var(--space-2);
-            }
 
             .header-wrap {
                 flex-shrink: 0;
@@ -177,9 +170,6 @@ export class CRMEntityDetailPage extends PlatformPage {
                 gap: var(--space-2);
             }
             @media (max-width: 767px) {
-                :host(:not([embedded])) .breadcrumbs-wrap {
-                    display: none;
-                }
                 .detail-header-actions {
                     flex-wrap: nowrap;
                 }
@@ -513,9 +503,6 @@ export class CRMEntityDetailPage extends PlatformPage {
                 letter-spacing: 0.04em;
             }
 
-            :host([embedded]) .breadcrumbs-wrap {
-                display: none;
-            }
             :host([embedded]) .header-wrap {
                 padding: var(--space-4) var(--space-3) var(--space-2);
             }
@@ -963,14 +950,10 @@ export class CRMEntityDetailPage extends PlatformPage {
             this.embedded ? headerSubtitle : this._isMobile ? '' : headerSubtitle;
         return html`
             <div class="detail-shell">
-                <div class="breadcrumbs-wrap">
-                    <platform-breadcrumbs current-label=${entityLabel}></platform-breadcrumbs>
-                </div>
                 <div class="header-wrap">
-                    <page-header
+                    <page-header breadcrumb-label=${entityLabel}
                         title=${entityLabel}
                         subtitle=${headerSubtitleForBar}
-                        ?hide-mobile-menu=${this.embedded && this._isMobile}
                     >
                         <div slot="actions" class="detail-header-actions">
                             ${(() => {

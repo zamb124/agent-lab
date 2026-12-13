@@ -28,6 +28,7 @@ from apps.flows.src.state.mutation_policy import FROZEN_STATE_FIELDS
 from apps.flows.src.streaming import InMemoryEmitter
 from apps.flows.src.tools.code_tool import CodeTool
 from core.config import get_settings
+from core.context import require_context
 from core.errors import FrozenStateFieldError, ToolExecutionError
 from core.types import JsonObject
 from tests.flows.durable_runtime_harness import run_flow
@@ -110,7 +111,7 @@ def make_state(unique_id: str, **extra: object) -> ExecutionState:
     data: dict[str, object] = {
         "task_id": f"task_{unique_id}",
         "context_id": ctx_id,
-        "user_id": f"user_{unique_id}",
+        "user_id": require_context().user.user_id,
         "session_id": f"{flow_id}:{ctx_id}",
         "messages": [],
         "variables": {},

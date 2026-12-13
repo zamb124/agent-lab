@@ -1145,13 +1145,13 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                     display: block;
                 }
                 .breadcrumbs-wrap {
-                    padding-left: max(var(--space-2), env(safe-area-inset-left, 0px));
-                    padding-right: max(var(--space-2), env(safe-area-inset-right, 0px));
+                    padding-left: var(--platform-mobile-sticky-header-padding-left);
+                    padding-right: var(--platform-mobile-sticky-header-padding-right);
                     box-sizing: border-box;
                 }
                 .layout {
-                    padding-left: max(var(--space-2), env(safe-area-inset-left, 0px));
-                    padding-right: max(var(--space-2), env(safe-area-inset-right, 0px));
+                    padding-left: var(--platform-mobile-sticky-header-padding-left);
+                    padding-right: var(--platform-mobile-sticky-header-padding-right);
                     padding-bottom: max(var(--space-2), var(--platform-safe-bottom));
                     box-sizing: border-box;
                     min-width: 0;
@@ -1159,7 +1159,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 .mobile-tabs {
                     display: flex;
                     gap: var(--space-2);
-                    padding: var(--space-2) max(var(--space-2), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-2), env(safe-area-inset-left, 0px));
+                    padding: var(--space-2) var(--platform-mobile-sticky-header-padding-right) var(--space-2) var(--platform-mobile-sticky-header-padding-left);
                     flex-shrink: 0;
                     box-sizing: border-box;
                 }
@@ -1185,7 +1185,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 }
                 .mobile-tab:disabled { opacity: 0.4; cursor: default; }
                 .page-toolbar {
-                    padding: var(--space-2) max(var(--space-2), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-2), env(safe-area-inset-left, 0px));
+                    padding: var(--space-2) var(--platform-mobile-sticky-header-padding-right) var(--space-2) var(--platform-mobile-sticky-header-padding-left);
                     box-sizing: border-box;
                 }
                 .section-label { display: none; }
@@ -1821,7 +1821,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
     _renderMobileEntitiesHeader() {
         return html`
             <div class="entities-mobile-header-wrap">
-                <page-header
+                <page-header full-bleed
                     title=${this.t('entities.title')}
                     subtitle=""
                     .mobileToolbarMode=${this._mobileHeaderSearch ? 'search' : 'title'}
@@ -1840,50 +1840,48 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                         @change=${this._onSearchInput}
                     ></platform-modal-search-field>
                     </div>
-                    <div slot="actions">
-                        <button
-                            type="button"
-                            class="mobile-header-icon-btn"
-                            @click=${openCrmLaraAssistant}
-                            title=${this.t('lara.assistant')}
-                            aria-label=${this.t('lara.assistant')}
-                        >
-                            <platform-icon name="sparkle" size="18"></platform-icon>
-                        </button>
-                        <button
-                            type="button"
-                            class="mobile-header-icon-btn ${this._showFiltersPanel || this._hasExpandedFilters() ? 'active' : ''}"
-                            title=${this.t('entity_filters.panel_title')}
-                            @click=${() => { this._showFiltersPanel = !this._showFiltersPanel; }}
-                        >
-                            <platform-icon name="adjustment" size="18"></platform-icon>
-                        </button>
-                        <button
-                            type="button"
-                            class="mobile-header-icon-btn ${this._viewMode === 'table' ? 'active' : ''}"
-                            title=${this.t('entities_page.view_table')}
-                            aria-label=${this.t('entities_page.view_mode')}
-                            @click=${() => { this._setViewMode(this._viewMode === 'table' ? 'cards' : 'table'); }}
-                        >
-                            <platform-icon name="${this._viewMode === 'table' ? 'apps' : 'list'}" size="18"></platform-icon>
-                        </button>
-                        <button
-                            type="button"
-                            class="mobile-header-icon-btn"
-                            @click=${this._onCreateEntity}
-                            title=${this.t('create', {}, 'common')}
-                        >
-                            <platform-icon name="plus" size="18"></platform-icon>
-                        </button>
-                        <button
-                            type="button"
-                            class="mobile-header-icon-btn ${this._mobileHeaderSearch ? 'active' : ''}"
-                            @click=${this._toggleMobileHeaderSearch}
-                            title=${this.t('daily_notes_page.mobile_header_search')}
-                        >
-                            <platform-icon name="search" size="18"></platform-icon>
-                        </button>
-                    </div>
+                    <button slot="actions"
+                        type="button"
+                        class="mobile-header-icon-btn"
+                        @click=${this._onCreateEntity}
+                        title=${this.t('create', {}, 'common')}
+                    >
+                        <platform-icon name="plus" size="18"></platform-icon>
+                    </button>
+                    <button slot="actions"
+                        type="button"
+                        class="mobile-header-icon-btn ${this._mobileHeaderSearch ? 'active' : ''}"
+                        @click=${this._toggleMobileHeaderSearch}
+                        title=${this.t('daily_notes_page.mobile_header_search')}
+                    >
+                        <platform-icon name="search" size="18"></platform-icon>
+                    </button>
+                    <button slot="actions"
+                        type="button"
+                        class="mobile-header-icon-btn ${this._showFiltersPanel || this._hasExpandedFilters() ? 'active' : ''}"
+                        title=${this.t('entity_filters.panel_title')}
+                        @click=${() => { this._showFiltersPanel = !this._showFiltersPanel; }}
+                    >
+                        <platform-icon name="adjustment" size="18"></platform-icon>
+                    </button>
+                    <button slot="actions"
+                        type="button"
+                        class="mobile-header-icon-btn ${this._viewMode === 'table' ? 'active' : ''}"
+                        title=${this.t('entities_page.view_table')}
+                        aria-label=${this.t('entities_page.view_mode')}
+                        @click=${() => { this._setViewMode(this._viewMode === 'table' ? 'cards' : 'table'); }}
+                    >
+                        <platform-icon name="${this._viewMode === 'table' ? 'apps' : 'list'}" size="18"></platform-icon>
+                    </button>
+                    <button slot="actions"
+                        type="button"
+                        class="mobile-header-icon-btn"
+                        @click=${openCrmLaraAssistant}
+                        title=${this.t('lara.assistant')}
+                        aria-label=${this.t('lara.assistant')}
+                    >
+                        <platform-icon name="sparkle" size="18"></platform-icon>
+                    </button>
                 </page-header>
             </div>
         `;
@@ -2386,7 +2384,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
 
         return html`
             ${this._isMobile ? this._renderMobileEntitiesHeader() : nothing}
-            ${this._currentEntityId
+            ${this._isMobile || this._currentEntityId
                 ? nothing
                 : html`
                 <div class="breadcrumbs-wrap">

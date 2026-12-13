@@ -18,6 +18,7 @@ import {
     setPlatformNamespaceSelection,
 } from '@platform/lib/utils/platform-namespace.js';
 import '@platform/lib/components/platform-icon.js';
+import { renderLoadError } from '@platform/lib/components/platform-empty-state.js';
 import type { CSSResultGroup, TemplateResult } from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
@@ -108,6 +109,14 @@ export class OfficeWorkspacePickerSheet extends PlatformBottomSheet {
 
     override renderBody(): TemplateResult {
         const items = Array.isArray(this._namespaces.items) ? this._namespaces.items : [];
+        if (items.length === 0) {
+            if (this._namespaces.loading) return html`<platform-empty-state compact loading></platform-empty-state>`;
+            if (this._namespaces.error) {
+                return renderLoadError(this.t('workspace_picker.load_error'), this.t('workspace_picker.retry'),
+                    () => this._namespaces.load(null));
+            }
+            return html`<platform-empty-state compact title=${this.t('sidebar.namespace_empty_placeholder')}></platform-empty-state>`;
+        }
         const current = this._currentSelection();
         return html`
             <div class="ws-list">

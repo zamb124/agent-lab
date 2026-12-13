@@ -78,7 +78,7 @@ async def send_sync(
     assert response.status_code == 200, response.text
     body = response.json()
     assert "result" in body, body
-    return body["result"]
+    return body["result"]["task"]
 
 
 class TestPerNodeLlmMock:
@@ -272,7 +272,7 @@ class TestRealTaskiqWorkerPath:
             },
         )
         assert submit.status_code == 200, submit.text
-        submitted_id = require_jsonrpc_result(submit.json())["id"]
+        submitted_id = require_jsonrpc_result(submit.json())["task"]["id"]
 
         final_state = None
         for _ in range(120):

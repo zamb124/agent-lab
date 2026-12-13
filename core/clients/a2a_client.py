@@ -9,17 +9,14 @@ import httpx2
 from pydantic import Field
 
 from core.a2a.methods import CANCEL_TASK, GET_TASK, SEND_MESSAGE
-from core.a2a.task_json import extract_text_from_parts_json, extract_text_from_task_json
+from core.a2a.task_json import extract_text_from_parts_json, task_response_text
 from core.a2a.task_states import wire_task_state_to_platform
 from core.context import get_context
-from core.http import get_httpx_client
+from core.http import ProxyStrategy, get_httpx_client
 from core.internal_context_headers import build_internal_context_headers
-from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.test_scope import TEST_SCOPE_HEADER, resolve_test_scope
 from core.types import JsonObject, parse_json_object, require_json_object
-
-logger = get_logger(__name__)
 
 A2A_PROTOCOL_VERSION = "1.0"
 A2A_VERSION_HEADER = "A2A-Version"
@@ -49,25 +46,6 @@ def _extract_task_status_message(status_obj: JsonObject) -> str | None:
         return None
     message = require_json_object(message_value, "A2A result.status.message")
     return extract_text_from_parts_json(message.get("parts"))
-
-
-def _unwrap_send_message_task(result_payload: JsonObject) -> JsonObject:
-    """SendMessageResponse ProtoJSON oneof: `task` | `message`.
-
-    Official a2a-sdk wraps Task as `result.task`. Platform channel may still
-    return a bare Task ProtoJSON at `result` (status/artifacts at top level).
-    """
-    if "status" in result_payload or "artifacts" in result_payload or "history" in result_payload:
-        return result_payload
-    task_value = result_payload.get("task")
-    if isinstance(task_value, dict):
-        return require_json_object(task_value, "A2A result.task")
-    message_value = result_payload.get("message")
-    if isinstance(message_value, dict):
-        raise A2AClientError(
-            "A2A SendMessage returned Message payload; Task is required for this client"
-        )
-    raise A2AClientError("A2A response missing result.task / Task fields")
 
 
 def _require_artifacts(task_result: JsonObject) -> list[JsonObject]:
@@ -101,7 +79,7 @@ class A2AClient:
         headers: dict[str, str] | None = None,
     ) -> JsonObject:
         url = f"{base_url.rstrip('/')}/.well-known/agent-card.json"
-        merged_headers = dict(headers or {})
+        merged_headers = self.build_request_headers(headers, external=True)
         try:
             async with get_httpx_client(timeout=self.timeout) as client:
                 response = await client.get(url, headers=merged_headers)
@@ -126,6 +104,7 @@ class A2AClient:
         role: str = "ROLE_USER",
         metadata: JsonObject | None = None,
         headers: dict[str, str] | None = None,
+        external: bool = False,
         accepted_output_modes: Sequence[str] | None = None,
         timeout: float | None = None,
         return_immediately: bool = False,
@@ -169,7 +148,7 @@ class A2AClient:
             params=params_payload,
             headers=headers,
             timeout=timeout,
-            rpc_label="SendMessage",
+            external=external,
         )
 
     async def submit_task(
@@ -181,6 +160,7 @@ class A2AClient:
         metadata: JsonObject | None = None,
         headers: dict[str, str] | None = None,
         *,
+        external: bool = False,
         task_id: str | None = None,
         parts: Sequence[JsonObject] | None = None,
         push_config: JsonObject | None = None,
@@ -200,7 +180,6 @@ class A2AClient:
         if branch_id and branch_id != "default":
             final_metadata["branch"] = branch_id
 
-        logger.debug("a2a.submit_task", base_url=base_url, content_preview=content[:100])
         submit_timeout = min(
             _SEND_TASK_ENQUEUE_HTTP_TIMEOUT_SECONDS,
             self.timeout if timeout is None else timeout,
@@ -213,6 +192,7 @@ class A2AClient:
             metadata=final_metadata or None,
             headers=headers,
             timeout=submit_timeout,
+            external=external,
             return_immediately=True,
             push_config=push_config,
         )
@@ -223,6 +203,7 @@ class A2AClient:
         task_id: str,
         headers: dict[str, str] | None = None,
         *,
+        external: bool = False,
         timeout: float | None = None,
     ) -> A2ATaskResult:
         stripped_task_id = task_id.strip()
@@ -235,7 +216,7 @@ class A2AClient:
             params=params,
             headers=headers,
             timeout=timeout,
-            rpc_label="GetTask",
+            external=external,
         )
 
     async def cancel_task(
@@ -244,6 +225,7 @@ class A2AClient:
         task_id: str,
         headers: dict[str, str] | None = None,
         *,
+        external: bool = False,
         timeout: float | None = None,
     ) -> A2ATaskResult:
         stripped_task_id = task_id.strip()
@@ -256,7 +238,7 @@ class A2AClient:
             params=params,
             headers=headers,
             timeout=timeout,
-            rpc_label="CancelTask",
+            external=external,
         )
 
     async def _post_rpc(
@@ -267,44 +249,45 @@ class A2AClient:
         params: JsonObject,
         headers: dict[str, str] | None,
         timeout: float | None,
-        rpc_label: str,
+        external: bool,
     ) -> A2ATaskResult:
         url = base_url.rstrip("/")
+        request_id = str(uuid.uuid4())
         payload: JsonObject = {
             "jsonrpc": "2.0",
-            "id": str(uuid.uuid4()),
+            "id": request_id,
             "method": method,
             "params": params,
         }
-        request_headers = self.build_request_headers(headers)
+        request_headers = self.build_request_headers(headers, external=external)
         effective_timeout = self.timeout if timeout is None else timeout
         try:
             async with get_httpx_client(
                 timeout=effective_timeout,
-                follow_redirects=True,
+                strategy=ProxyStrategy.DIRECT_ONLY,
+                direct_attempts=1,
+                follow_redirects=False,
             ) as client:
                 response = await client.post(url, json=payload, headers=request_headers)
                 if response.status_code != 200:
                     raise A2AClientError(
-                        f"Failed {rpc_label} to {url}: {response.status_code} - {response.text}"
+                        f"Failed {method} to {url}: {response.status_code} - {response.text}"
                     )
-                result = parse_json_object(response.content, f"A2A {rpc_label} response")
-                if "error" in result:
-                    raise A2AClientError(f"A2A error: {result['error']}")
-                return self._parse_a2a_response(result)
+                result = parse_json_object(response.content, f"A2A {method} response")
+                return self._parse_a2a_response(result, method=method, request_id=request_id)
         except httpx2.HTTPError as exc:
             error_str = str(exc) or type(exc).__name__
             raise A2AClientError(
-                f"HTTP error {rpc_label} to {url}: {error_str}"
+                f"HTTP error {method} to {url}: {error_str}"
             ) from exc
         except ValueError as exc:
             raise A2AClientError(f"Invalid JSON response from {url}: {exc}") from exc
 
-    def build_request_headers(self, headers: dict[str, str] | None) -> dict[str, str]:
+    def build_request_headers(self, headers: dict[str, str] | None, *, external: bool = False) -> dict[str, str]:
         """Заголовки платформенного вызова: Bearer/внутренний контекст компании, trace, test scope, A2A-Version."""
         request_headers = dict(headers or {})
         has_explicit_auth = any(key.lower() == "authorization" for key in request_headers)
-        context = get_context()
+        context = None if external else get_context()
         if context:
             if context.auth_token and not has_explicit_auth:
                 request_headers["Authorization"] = f"Bearer {context.auth_token}"
@@ -326,7 +309,7 @@ class A2AClient:
             if context.language and "Accept-Language" not in request_headers:
                 request_headers["Accept-Language"] = context.language.value
 
-        test_scope = resolve_test_scope()
+        test_scope = None if external else resolve_test_scope()
         if test_scope is not None and TEST_SCOPE_HEADER not in request_headers:
             request_headers[TEST_SCOPE_HEADER] = test_scope
 
@@ -334,14 +317,25 @@ class A2AClient:
         request_headers[A2A_VERSION_HEADER] = A2A_PROTOCOL_VERSION
         return request_headers
 
-    def _parse_a2a_response(self, raw_response: JsonObject) -> A2ATaskResult:
-        task_result_value = raw_response.get("result")
-        result_payload = (
-            require_json_object(task_result_value, "A2A result")
-            if task_result_value is not None
-            else raw_response
-        )
-        task_result = _unwrap_send_message_task(result_payload)
+    def _parse_a2a_response(
+        self, raw_response: JsonObject, *, method: str, request_id: str
+    ) -> A2ATaskResult:
+        if raw_response.get("jsonrpc") != "2.0" or raw_response.get("id") != request_id:
+            raise A2AClientError("Invalid JSON-RPC version or response id")
+        if ("error" in raw_response) == ("result" in raw_response):
+            raise A2AClientError("A2A response requires exactly one of result or error")
+        if "error" in raw_response:
+            raise A2AClientError(f"A2A error: {raw_response['error']}")
+        payload = require_json_object(raw_response["result"], "A2A result")
+        if method == SEND_MESSAGE:
+            if "message" in payload or "task" not in payload:
+                raise A2AClientError("SendMessage requires result.task")
+            payload = require_json_object(payload["task"], "SendMessage.result.task")
+        task_result = payload
+        for field in ("id", "contextId"):
+            value = task_result.get(field)
+            if not isinstance(value, str) or not value.strip():
+                raise A2AClientError(f"A2A Task requires {field}")
 
         status_value = task_result.get("status")
         if status_value is None:
@@ -362,10 +356,7 @@ class A2AClient:
             raise A2AClientError(f"A2A task failed: {error_msg or 'unknown error'}")
 
         artifacts = _require_artifacts(task_result)
-        try:
-            response_text = extract_text_from_task_json(task_result)
-        except ValueError:
-            response_text = ""
+        response_text = task_response_text(task_result) or ""
 
         return A2ATaskResult(
             task=task_result,

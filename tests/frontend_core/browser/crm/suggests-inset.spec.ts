@@ -18,28 +18,12 @@ import { entitiesResource } from '../../../../apps/crm/ui/events/resources/entit
 import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '../../../../apps/crm/ui/pages/suggests-page.js';
-import { type TestEl } from '../helpers/dom.js';
+import { headerTitle, inset } from '../helpers/page-header.js';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/crm-suggests-inset.png';
 const TITLE = 'AI suggestions';
 const realRequest = platformWs.request;
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedCrm() {
     const bus = getPlatformBus();
@@ -54,23 +38,6 @@ function seedCrm() {
         { locale: 'en', default_namespace: 'crm' },
         { source: 'system' },
     );
-}
-
-function headerTitle(hostSelector: string): HTMLElement | null {
-    const host = document.querySelector(hostSelector);
-    if (!(host instanceof HTMLElement) || host.shadowRoot === null) return null;
-    const header = hostSelector === '#ref-header'
-        ? host
-        : host.shadowRoot.querySelector('page-header');
-    if (!(header instanceof HTMLElement) || header.shadowRoot === null) return null;
-    const title = header.shadowRoot.querySelector('.title');
-    return title instanceof HTMLElement ? title : null;
-}
-
-function inset(title: HTMLElement, islandSelector: string): number {
-    const island = document.querySelector(islandSelector);
-    if (!(island instanceof HTMLElement)) throw new Error(`${islandSelector} required`);
-    return Math.round(title.getBoundingClientRect().left - island.getBoundingClientRect().left);
 }
 
 describe('crm suggests inset', function () {
@@ -89,7 +56,7 @@ describe('crm suggests inset', function () {
             factories: [suggestsListOp, suggestResolveOp, suggestDismissOp, entitiesResource],
         });
         seedCrm();
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 1500, height: 800 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';
@@ -115,7 +82,8 @@ describe('crm suggests inset', function () {
         await waitUntil(
             () => headerTitle('#ref-header')?.textContent === TITLE
                 && headerTitle('crm-suggests-page')?.textContent === TITLE
-                && (document.querySelector('crm-suggests-page')?.shadowRoot?.textContent?.includes('Select a specific namespace') ?? false),
+                && document.querySelector('crm-suggests-page')?.shadowRoot
+                    ?.querySelector('platform-empty-state:not([loading])')?.getAttribute('title') === 'Choose a namespace to see suggestions.',
             'suggests ready',
             { timeout: 4000 },
         );
@@ -128,7 +96,7 @@ describe('crm suggests inset', function () {
         const page = document.querySelector('crm-suggests-page');
         if (!(page instanceof HTMLElement) || page.shadowRoot === null) throw new Error('page required');
         const content = page.shadowRoot.querySelector('.content');
-        const crumbs = page.shadowRoot.querySelector('.breadcrumbs-wrap');
+        const crumbs = page.shadowRoot.querySelector('page-header')?.shadowRoot?.querySelector('platform-breadcrumbs');
         if (!(content instanceof HTMLElement) || !(crumbs instanceof HTMLElement)) throw new Error('layout required');
         expect(getComputedStyle(content).paddingLeft).to.equal('0px');
         expect(getComputedStyle(crumbs).paddingLeft).to.equal('0px');

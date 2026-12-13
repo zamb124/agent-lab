@@ -12,26 +12,9 @@ import shopEn from '../../../../core/i18n/translations/en/shop.json' with { type
 import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '../../../../apps/shop/ui/components/shop-page-head.js';
-import { qs, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/page-title-metrics.png';
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedShop() {
     const bus = getPlatformBus();
@@ -75,7 +58,7 @@ describe('page title metrics', function () {
         setDefaultI18nNamespace('shop');
         bootstrapTestBus();
         seedShop();
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 2600, height: 900 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

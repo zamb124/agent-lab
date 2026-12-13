@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::auth_store::Credentials;
 use crate::contract::{
-    ClientToolClaimPayload, ClientToolClaimResponse, ClientToolPendingItemList,
-    ClientToolRefreshResponse, ClientToolReleasePayload, ClientToolReleaseResponse,
-    ClientToolResultItem, ClientToolResultsMessage, LLMSelection, CLIENT_TOOL_RESULTS_MEDIA_TYPE,
+    ClientToolClaimResponse, ClientToolLeasePayload, ClientToolPendingItemList,
+    ClientToolRefreshResponse, ClientToolReleaseResponse, ClientToolResultItem,
+    ClientToolResultsMessage, LLMSelection, CLIENT_TOOL_RESULTS_MEDIA_TYPE,
 };
 use crate::error::{CoreError, CoreResult};
 use crate::http;
@@ -69,6 +69,28 @@ pub struct FlowSummary {
 #[derive(Debug, Deserialize)]
 struct FlowPage {
     items: Vec<FlowSummary>,
+    total: usize,
+    limit: usize,
+    offset: usize,
+}
+
+impl FlowPage {
+    fn append_to(self, flows: &mut Vec<FlowSummary>) -> CoreResult<bool> {
+        if self.offset != flows.len() || self.limit == 0 || self.items.len() > self.limit {
+            return Err(CoreError::MalformedResponse {
+                operation: format!("GET {FLOWS_API}/flows"),
+                detail: format!(
+                    "invalid page at offset {} (expected {})",
+                    self.offset,
+                    flows.len()
+                ),
+            });
+        }
+        // total counts the company catalog, while items include only visible agents.
+        let full_page = self.items.len() == self.limit;
+        flows.extend(self.items);
+        Ok(full_page && flows.len() < self.total)
+    }
 }
 
 /// Метаданные хода: выбор модели пользователем и устройство, которое само исполняет `local_*`.
@@ -578,10 +600,18 @@ impl PlatformApi {
     }
 
     pub async fn list_flows(&self) -> CoreResult<Vec<FlowSummary>> {
-        let page: FlowPage = self
-            .rest_get(&format!("{FLOWS_API}/flows?limit=200"))
-            .await?;
-        Ok(page.items)
+        let mut flows = Vec::new();
+        loop {
+            let page: FlowPage = self
+                .rest_get(&format!(
+                    "{FLOWS_API}/flows?limit=200&offset={}",
+                    flows.len()
+                ))
+                .await?;
+            if !page.append_to(&mut flows)? {
+                return Ok(flows);
+            }
+        }
     }
 
     /// Модели чата, доступные компании (`flows/registry/models_list_requested`).
@@ -618,50 +648,64 @@ impl PlatformApi {
 
     pub async fn client_tools_claim(
         &self,
-        task_id: &str,
-        device_name: &str,
+        lease: &ClientToolLeasePayload,
     ) -> CoreResult<ClientToolClaimResponse> {
-        self.rest_post(
-            &format!("{FLOWS_API}/client-tools/claim"),
-            &ClientToolClaimPayload {
-                task_id: task_id.to_string(),
-                device_name: device_name.to_string(),
-            },
-        )
-        .await
+        let body = self
+            .rest_post(&format!("{FLOWS_API}/client-tools/claim"), lease)
+            .await?;
+        let claim = parse_claim(body);
+        if claim.is_err() {
+            self.client_tools_release(lease).await?;
+        }
+        claim
     }
 
-    /// Keep-alive владельца claim: lease продлевается, пока устройство исполняет волну
-    /// (approval может длиться дольше 600s lease). `refreshed=false` — claim потерян.
     pub async fn client_tools_refresh(
         &self,
-        task_id: &str,
-        device_name: &str,
+        lease: &ClientToolLeasePayload,
     ) -> CoreResult<ClientToolRefreshResponse> {
-        self.rest_post(
-            &format!("{FLOWS_API}/client-tools/refresh"),
-            &ClientToolReleasePayload {
-                task_id: task_id.to_string(),
-                device_name: device_name.to_string(),
-            },
-        )
-        .await
+        self.rest_post(&format!("{FLOWS_API}/client-tools/refresh"), lease)
+            .await
     }
 
     pub async fn client_tools_release(
         &self,
-        task_id: &str,
-        device_name: &str,
+        lease: &ClientToolLeasePayload,
     ) -> CoreResult<ClientToolReleaseResponse> {
-        self.rest_post(
-            &format!("{FLOWS_API}/client-tools/release"),
-            &ClientToolReleasePayload {
-                task_id: task_id.to_string(),
-                device_name: device_name.to_string(),
-            },
-        )
-        .await
+        self.rest_post(&format!("{FLOWS_API}/client-tools/release"), lease)
+            .await
     }
+}
+
+impl ClientToolLeasePayload {
+    pub fn new(task_id: &str, device_name: &str) -> Self {
+        Self {
+            task_id: task_id.to_owned(),
+            device_name: device_name.to_owned(),
+            lease_id: protocol_id("lease"),
+        }
+    }
+}
+
+/// Только явный null разрешает использовать папку диалогов без проекта.
+fn parse_claim(body: serde_json::Value) -> CoreResult<ClientToolClaimResponse> {
+    let missing = body.get("project_id").is_none();
+    let invalid = |detail: String| CoreError::MalformedResponse {
+        operation: "client-tools/claim".into(),
+        detail,
+    };
+    let claim: ClientToolClaimResponse =
+        serde_json::from_value(body).map_err(|e| invalid(e.to_string()))?;
+    if claim.granted
+        && (missing
+            || claim
+                .project_id
+                .as_ref()
+                .is_some_and(|id| id.trim().is_empty()))
+    {
+        return Err(invalid("missing or empty project_id".into()));
+    }
+    Ok(claim)
 }
 
 fn items_of(page: &serde_json::Value, what: &str) -> CoreResult<Vec<serde_json::Value>> {
@@ -913,6 +957,48 @@ impl A2aClient {
 mod tests {
     use super::*;
     use crate::contract::ClientToolOutcome;
+
+    #[test]
+    fn flow_pages_follow_visible_offsets_and_stop_on_short_page() {
+        let page = |offset, ids: &[&str]| {
+            serde_json::from_value::<FlowPage>(serde_json::json!({
+                "items": ids.iter().map(|id| serde_json::json!({"flow_id": id, "name": id})).collect::<Vec<_>>(),
+                "offset": offset, "limit": 2, "total": 8
+            })).unwrap()
+        };
+        let mut flows = Vec::new();
+        assert!(page(0, &["a", "b"]).append_to(&mut flows).unwrap());
+        assert!(page(0, &["a", "b"]).append_to(&mut flows).is_err());
+        assert!(!page(2, &["c"]).append_to(&mut flows).unwrap());
+        assert_eq!(
+            flows
+                .iter()
+                .map(|flow| flow.flow_id.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "b", "c"]
+        );
+    }
+
+    #[test]
+    fn project_scope_requires_explicit_null() {
+        use serde_json::json;
+        assert!(parse_claim(json!({"granted":true})).is_err());
+        assert!(parse_claim(json!({"granted":true, "project_id":" "})).is_err());
+        assert!(parse_claim(json!({"granted":false})).is_ok());
+        assert_eq!(
+            parse_claim(json!({"granted":true, "project_id":null}))
+                .unwrap()
+                .project_id,
+            None
+        );
+        assert_eq!(
+            parse_claim(json!({"granted":true, "project_id":"garden"}))
+                .unwrap()
+                .project_id
+                .as_deref(),
+            Some("garden")
+        );
+    }
 
     fn test_client(conn: PlatformConnection, flow_id: &str) -> A2aClient {
         let http = reqwest::Client::builder().no_proxy().build().unwrap();

@@ -32,7 +32,7 @@ def _metadata(unique_id: str) -> dict[str, Any]:
         "branch": "default",
         "variables": {
             "salutation": "hello-from-request-var",
-            "branch_id": f"runtime-branch-{unique_id}",
+            "target_branch_id": f"runtime-branch-{unique_id}",
             "extra": f"client-var-{unique_id}",
         },
     }
@@ -154,7 +154,7 @@ def _stream_terminal_state(frames: list[dict[str, Any]]) -> str:
 
 def _task_from_json_rpc(data: dict[str, Any]) -> dict[str, Any]:
     assert "error" not in data, data.get("error")
-    task = data.get("result")
+    task = data["result"]["task"]
     assert isinstance(task, dict)
     return task
 

@@ -122,7 +122,7 @@ DB_PROFILE=0 PYTEST_WORKERS_PROFILE=0 TEST_COVERAGE=0 make test   # без пр�
 Почему CRM e2e — 120 с с `func_only=False`: setup `crm_client` и note-analyze через `crm_worker` под `-n10` не укладываются в 60 с; module `pytestmark = timeout(20)` давал FAILED на call и ERROR на setup. Это потолок зависания, а не бюджет тела: poll `_analyze_note` — 90 с (`tests/crm/e2e/test_05_ai_analysis.py`), бюджет A2A GetTask — `analysis_a2a_timeout_seconds` (90 с, `apps/crm/config.py`). Долгий note-analyze лечится причиной:
 
 - очередь `flows_worker` (ёмкость, § Ёмкость стека);
-- лишний `GET /.well-known/agent-card.json`: `A2AClient.send_task` AgentCard не запрашивает (→ `a2a.mdc`);
+- `remote_flow` в одиночном шаге графа читает Agent Card для выбора push. Проверять один SendMessage и отсутствие новой отправки при resume → `a2a.mdc`.
 - `GET /flows/` не делает Check всего каталога: окна `page_viewable_flow_ids` и BatchCheck OpenFGA порциями; полный Check каталога под `-n10` занимает store, note-analyze висит до poll;
 - `MockLLM` не режет stream на 2–5 символов: каждый чанк — durable emit, мелкие чанки держат CRM analyze `llm_node` около 80 с;
 - CRM lifespan N granian: `session_advisory_lock` (`core/db/advisory_lock.py`, отдельное соединение) и UniqueViolation `company_mapping` как успех; `CompanyInitService.initialize_company` в pytest — insert-only (`reseed=False`);
@@ -164,7 +164,7 @@ DB_PROFILE=0 PYTEST_WORKERS_PROFILE=0 TEST_COVERAGE=0 make test   # без пр�
 
 ## Рецепты
 
-- **Полный E2E flows** (webhook → `process_flow_task` → LLM → channel HTTP): без `real_taskiq`; `sync_tools` исполняет `enqueue(TASK_PROCESS_FLOW, ...)` in-process, ответы — `mock_llm_redis`.
+- **Полный E2E flows** (webhook → `process_flow_task` → LLM → channel HTTP): без `real_taskiq`; `sync_tools` исполняет доставку `FlowDispatch` in-process, ответы — `mock_llm_redis`. Доставку через брокер и webhook проверять с `real_taskiq` и реальным HTTP.
 - **Воркер с MockLLM** (`@pytest.mark.real_taskiq` + `mock_llm_redis`): воркер читает FIFO после `init_worker_testing_mock_llm` (`core/tasks/worker_bootstrap.py`) на старте; пример — `tests/rag/test_index_file_extract_e2e.py` (+ `rag_worker`).
 - **Эмбеддинги RAG без внешнего API**: `PgVectorProvider` (`core/rag/providers/pgvector_provider.py`) создаёт детерминированный embedding-клиент при `is_testing()` или `rag.embedding.mock` (ENV `RAG__EMBEDDING__MOCK`); процессы стека получают `TESTING=true` из `scripts/testing/stack.py`.
 - **Исполняемый `llm_node` с MockLLM** — эталон `tests/flows/core/tools/test_google_docs_emulator_llm.py`.

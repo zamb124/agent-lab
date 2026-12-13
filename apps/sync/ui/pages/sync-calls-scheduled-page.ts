@@ -4,9 +4,9 @@ import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { resolveNonEmptyString } from '../_helpers/sync-id-resolvers.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
-import '@platform/lib/components/glass-card.js';
+import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-button.js';
-import '../components/sync-chat-header.js';
+import '@platform/lib/components/layout/page-header.js';
 
 function linkRows(value: unknown[]): Record<string, unknown>[] {
     const rows: Record<string, unknown>[] = [];
@@ -41,12 +41,6 @@ export class SyncCallsScheduledPage extends PlatformPage {
             flex: 1;
             min-height: 0;
             overflow-y: auto;
-            padding: var(--space-4);
-        }
-        .actions-row {
-            display: flex;
-            justify-content: flex-end;
-            margin-bottom: var(--space-3);
         }
         ul { list-style: none; padding: 0; margin: 0; }
         .item {
@@ -120,17 +114,15 @@ export class SyncCallsScheduledPage extends PlatformPage {
     override render(): TemplateResult {
         const items = this._resolveItems();
         return html`
-            <sync-chat-header
-                header-mode="list"
-                .listTitle=${this.t('calls_scheduled.title')}
-                .listSubtitle=${''}
-            ></sync-chat-header>
+            <page-header title=${this.t('calls_scheduled.title')}>
+                <platform-button slot="actions" variant="primary" @click=${this._onCreate}>
+                    ${this.t('calls_scheduled.action_create')}
+                </platform-button>
+            </page-header>
             <div class="body">
-                <div class="actions-row">
-                    <platform-button variant="primary" @click=${this._onCreate}>${this.t('calls_scheduled.action_create')}</platform-button>
-                </div>
                 ${items.length === 0 ? html`
-                    <p style="color: var(--text-secondary);">${this.t('calls_scheduled.empty')}</p>
+                    <platform-empty-state icon="calendar" title=${this.t('calls_scheduled.empty')}>
+                    </platform-empty-state>
                 ` : html`
                     <ul>
                         ${items.map((link: Record<string, unknown>) => html`

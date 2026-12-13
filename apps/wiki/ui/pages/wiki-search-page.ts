@@ -6,12 +6,12 @@
  * страницы, и пользователь сам выбирает, что ему нужно сейчас.
  */
 
+import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
-import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
 
 interface WikiSearchHit {
     wiki_page_id?: unknown;
@@ -73,7 +73,6 @@ export class WikiSearchPage extends PlatformPage {
 
     static override styles = [
         PlatformPage.styles,
-        pageTitleStyles,
         css`
             :host {
                 display: block;
@@ -82,14 +81,9 @@ export class WikiSearchPage extends PlatformPage {
             }
 
             .wrap {
-                max-width: var(--wiki-page-max-width);
-                margin: 0 auto;
                 padding: var(--island-page-inset);
             }
 
-            h1.title {
-                margin-bottom: var(--space-6);
-            }
 
             platform-segmented-control {
                 margin: var(--space-3) 0 var(--space-4);
@@ -130,12 +124,6 @@ export class WikiSearchPage extends PlatformPage {
                 overflow-wrap: anywhere;
             }
 
-            .state {
-                padding: var(--space-8);
-                text-align: center;
-                color: var(--text-tertiary);
-                font-size: var(--text-sm);
-            }
         `,
     ];
 
@@ -207,7 +195,7 @@ export class WikiSearchPage extends PlatformPage {
     override render() {
         return html`
             <div class="wrap">
-                <h1 class="title">${this.t('search.title')}</h1>
+                <page-header .title=${this.t('search.title')}></page-header>
                 <platform-modal-search-field
                     layout="fill" data-wiki-search-input
                     .placeholder=${this.t('search.placeholder')}
@@ -228,13 +216,13 @@ export class WikiSearchPage extends PlatformPage {
 
     private _renderResults() {
         if (this._query.trim() === '') {
-            return html`<div class="state">${this.t('search.hint')}</div>`;
+            return html`<platform-empty-state icon="search" hint=${this.t('search.hint')}></platform-empty-state>`;
         }
         if (this._search.busy && this._items.length === 0) {
             return html`<platform-empty-state loading></platform-empty-state>`;
         }
         if (this._items.length === 0) {
-            return html`<div class="state">${this.t('search.empty')}</div>`;
+            return html`<platform-empty-state icon="search" hint=${this.t('search.empty')}></platform-empty-state>`;
         }
         return html`
             <div class="count">${this.t('search.results_count', { count: this._items.length })}</div>

@@ -58,14 +58,18 @@ class WebDriver:
         capabilities: JsonObject = {
             "capabilities": {"alwaysMatch": {"browserName": "tauri", "tauri:options": {}}}
         }
-        response = await client.post("/session", json=capabilities)
-        body = parse_json_value(response.text, "webdriver new session")
-        assert isinstance(body, dict), f"ответ /session не объект: {body}"
-        value = body.get("value")
-        assert isinstance(value, dict), f"нет value в ответе: {body}"
-        session_id = value.get("sessionId")
-        assert isinstance(session_id, str) and session_id, f"нет sessionId: {body}"
-        return cls(client, session_id)
+        try:
+            response = await client.post("/session", json=capabilities)
+            body = parse_json_value(response.text, "webdriver new session")
+            assert isinstance(body, dict), f"ответ /session не объект: {body}"
+            value = body.get("value")
+            assert isinstance(value, dict), f"нет value в ответе: {body}"
+            session_id = value.get("sessionId")
+            assert isinstance(session_id, str) and session_id, f"нет sessionId: {body}"
+            return cls(client, session_id)
+        except BaseException:
+            await client.aclose()
+            raise
 
     async def close(self) -> None:
         try:

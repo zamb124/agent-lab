@@ -13,7 +13,6 @@ from pathlib import Path
 import pytest
 
 from apps.flows.src.models import FlowConfig
-from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.services.flows_loader import (
     find_bundle_flow_config,
     read_bundle_flow_config,
@@ -25,8 +24,6 @@ from tests.flows.durable_runtime_harness import run_flow, workflow_state
 # Базовая директория агентов
 AGENTS_DIR = Path(__file__).parent.parent.parent.parent / "apps" / "flows" / "bundles"
 
-# Agents с особой логикой - тестируются отдельно
-SKIP_FLOWS = {"example_external"}
 SIDE_EFFECT_NODE_TYPES = {"channel", "external_api", "flow", "mcp", "datasource", "remote_flow", "code_agent"}
 EXTERNAL_TOOL_PREFIXES = (
     "browser_",
@@ -61,50 +58,25 @@ FORBIDDEN_SANDBOX_CODE_TOKENS = (
 )
 
 
-def _get_flow_id(config: JsonObject) -> str | None:
-    """Возвращает flow_id из строгого bundle config."""
-    flow_id = config.get("flow_id")
-    return flow_id if isinstance(flow_id, str) and flow_id else None
-
-
-def _load_flow_config(flow_dir: Path) -> tuple[JsonObject, Path] | None:
-    config_path = find_bundle_flow_config(flow_dir)
-    if config_path is None:
-        return None
-    return read_bundle_flow_config(config_path), config_path
-
-
-def get_all_flow_ids() -> list[str]:
-    """Получает список ID всех flows из файлов flow.yaml/flow.json."""
-    flow_ids: list[str] = []
-    for flow_dir in AGENTS_DIR.iterdir():
-        if flow_dir.is_dir() and not flow_dir.name.startswith("_"):
-            loaded = _load_flow_config(flow_dir)
-            if loaded is not None:
-                config, _ = loaded
-                flow_id = _get_flow_id(config)
-                if flow_id and flow_id not in SKIP_FLOWS:
-                    flow_ids.append(flow_id)
-    return flow_ids
-
-
-def get_all_agent_configs_from_files() -> list[JsonObject]:
-    """Загружает все flow.yaml/flow.json напрямую из файлов."""
-    configs: list[JsonObject] = []
-    for flow_dir in AGENTS_DIR.iterdir():
-        if flow_dir.is_dir() and not flow_dir.name.startswith("_"):
-            loaded = _load_flow_config(flow_dir)
-            if loaded is not None:
-                config, config_path = loaded
-                flow_id = _get_flow_id(config)
-                if flow_id and flow_id not in SKIP_FLOWS:
-                    config["_path"] = str(config_path)
-                    configs.append(config)
+def _bundle_configs() -> dict[str, JsonObject]:
+    configs: dict[str, JsonObject] = {}
+    for folder in sorted(AGENTS_DIR.iterdir()):
+        if not folder.is_dir() or folder.name.startswith("_"):
+            continue
+        path = find_bundle_flow_config(folder)
+        if path is None:
+            continue
+        config = read_bundle_flow_config(path)
+        flow_id = config.get("flow_id")
+        assert isinstance(flow_id, str) and flow_id, path
+        assert flow_id not in configs, f"Duplicate flow_id {flow_id} in {path}"
+        configs[flow_id] = config
     return configs
 
 
-FLOW_IDS = get_all_flow_ids()
-ALL_FLOWS_FROM_FILES = get_all_agent_configs_from_files()
+BUNDLE_CONFIGS = _bundle_configs()
+FLOW_IDS = list(BUNDLE_CONFIGS)
+ALL_FLOWS_FROM_FILES = list(BUNDLE_CONFIGS.values())
 
 
 def _tool_id(raw_tool: JsonValue) -> str | None:
@@ -140,7 +112,7 @@ def _flow_external_requirements(config: JsonObject) -> list[str]:
         if not isinstance(raw_node, dict):
             requirements.add(f"{node_id}:invalid_node")
             continue
-        node_type = raw_node.get("type")
+        node_type = raw_node.get("node_type")
         if isinstance(node_type, str) and node_type in SIDE_EFFECT_NODE_TYPES:
             requirements.add(f"{node_id}:node:{node_type}")
 
@@ -169,8 +141,7 @@ def _flow_external_requirements(config: JsonObject) -> list[str]:
 
 EXTERNAL_REQUIREMENTS_BY_FLOW = {
     flow_id: requirements
-    for config in ALL_FLOWS_FROM_FILES
-    if (flow_id := _get_flow_id(config)) is not None
+    for flow_id, config in BUNDLE_CONFIGS.items()
     if (requirements := _flow_external_requirements(config))
 }
 EXECUTABLE_FLOW_IDS = [
@@ -215,28 +186,8 @@ class TestAllFlowConfigs:
 
         assert config is not None, f"Agent {flow_id} не загружен в БД"
 
-        # Конвертируем FlowConfig в dict для Flow.from_config
-        config_dict = {
-            "flow_id": config.flow_id,
-            "name": config.name,
-            "description": config.description or "",
-            "tags": config.tags,
-            "entry": config.entry,
-            "interface": config.interface.model_dump(mode="json"),
-            "nodes": config.nodes,
-            "edges": [
-                {
-                    "from_node": e.from_node,
-                    "to_node": e.to_node,
-                    "condition": (
-                        e.condition.model_dump(mode="json") if e.condition is not None else None
-                    ),
-                }
-                for e in config.edges
-            ],
-        }
-
-        flow = await Flow.from_config(config_dict, node_constructor=di.node_constructor, tool_registry=di.tool_registry, flow_factory=di.flow_factory)  # pyright: ignore[reportArgumentType]
+        flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
+        assert flow is not None
         assert flow.flow_id == config.flow_id
         assert flow.name == config.name
 
@@ -253,8 +204,8 @@ class TestAllFlowConfigs:
         from apps.flows.src.models.enums import NodeType
         valid_types = {t.value for t in NodeType}
         for node_id, node_config in config.nodes.items():
-            node_type = node_config.get("type")
-            assert isinstance(node_type, str), f"Node '{node_id}' must define type"
+            node_type = node_config.get("node_type")
+            assert isinstance(node_type, str), f"Node '{node_id}' must define node_type"
             assert node_type in valid_types, f"Invalid type '{node_type}' in node '{node_id}'"
 
 
@@ -264,9 +215,13 @@ class TestAllFlowsExecution:
     def test_external_execution_contract_is_explicit(self):
         """Flows с внешними side effects не попадают в generic execution smoke."""
         assert EXECUTABLE_FLOW_IDS
+        for kind in SIDE_EFFECT_NODE_TYPES:
+            assert _flow_external_requirements({"nodes": {"step": {"node_type": kind}}}) == [f"step:node:{kind}"]
         assert "psychologist_assistant" in EXTERNAL_REQUIREMENTS_BY_FLOW
         assert "simple_crawler" in EXTERNAL_REQUIREMENTS_BY_FLOW
         assert "lara" in EXTERNAL_REQUIREMENTS_BY_FLOW
+        assert "example_external" in EXTERNAL_REQUIREMENTS_BY_FLOW
+        assert "public_search" in EXTERNAL_REQUIREMENTS_BY_FLOW
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("flow_id", EXECUTABLE_FLOW_IDS)
@@ -292,7 +247,7 @@ class TestAllFlowsExecution:
             content="Тестовый запрос",
             messages=[],
         )
-        result = await run_flow(di=di, flow=flow, state=state)  # pyright: ignore[reportArgumentType]
+        result = await run_flow(di=di, flow=flow, state=state)
 
         # Проверяем что flow завершился
         assert result is not None
@@ -300,6 +255,19 @@ class TestAllFlowsExecution:
         # Agent с llm_node должен вернуть response
         if "response" in result:
             assert result["response"] is not None
+
+
+    @pytest.mark.asyncio
+    async def test_example_external_uses_real_a2a_sdk(self, app, di, test_a2a_sample, unique_id):
+        flow = await di.flow_factory.get_flow("example_external", tool_registry=di.tool_registry)
+        assert flow is not None
+        state = workflow_state(
+            flow_id=flow.flow_id, unique_id=unique_id, content=unique_id,
+            variables={"remote_url": test_a2a_sample, "remote_api_key": "test-api-key-12345"},
+        )
+        result = await run_flow(di=di, flow=flow, state=state)
+        assert result.response == f"Echo: {unique_id}"
+        assert result["remote_status"] == "completed"
 
 
 class TestFlowPromptContract:

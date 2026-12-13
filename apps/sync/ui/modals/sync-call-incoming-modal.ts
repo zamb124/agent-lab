@@ -46,7 +46,8 @@ export class SyncCallIncomingModal extends PlatformElement {
             position: fixed;
             top: var(--space-4);
             right: var(--space-4);
-            z-index: 9999;
+            z-index: var(--z-max);
+            width: min(22rem, calc(100% - 2 * var(--space-4)));
             display: none;
         }
         :host([open]) { display: block; }
@@ -55,14 +56,13 @@ export class SyncCallIncomingModal extends PlatformElement {
             border: 1px solid var(--glass-border-medium);
             border-radius: var(--radius-md);
             padding: var(--space-4);
-            min-width: 320px;
-            box-shadow: 0 8px 24px var(--glass-shadow-medium);
+            overflow-wrap: anywhere;
+            box-shadow: var(--glass-shadow-medium);
         }
         .head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
         .meta { color: var(--text-secondary); font-size: var(--text-xs); margin-bottom: var(--space-3); }
-        .actions { display: flex; gap: var(--space-2); }
-        .accept { background: var(--success); color: var(--text-on-accent); }
-        .decline { background: var(--error); color: white; }
+        .caller { font-weight: var(--font-semibold); }
+        .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
     `;
     private _accept: OpController;
     private _decline: OpController;
@@ -141,16 +141,16 @@ export class SyncCallIncomingModal extends PlatformElement {
                         <platform-user-chip user-id=${this.callerUserId} size="md" ?interactive=${false}></platform-user-chip>
                     ` : html`<platform-icon name="user" size="32"></platform-icon>`}
                     <div>
-                        <div style="font-weight: 600;">${callerName}</div>
+                        <div class="caller">${callerName}</div>
                         <div class="meta">${channelLabel}</div>
                     </div>
                 </div>
                 <div class="meta">${this.t('call_incoming.subtitle')}</div>
                 <div class="actions">
-                    <platform-button class="decline" @click=${this._onDecline}>
+                    <platform-button variant="ghost" danger @click=${this._onDecline}>
                         ${this.t('call_incoming.action_decline')}
                     </platform-button>
-                    <platform-button class="accept" @click=${this._onAccept}>
+                    <platform-button variant="primary" @click=${this._onAccept}>
                         ${this.t('call_incoming.action_accept')}
                     </platform-button>
                 </div>

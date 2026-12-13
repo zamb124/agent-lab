@@ -46,6 +46,7 @@ class _ScheduledTaskContentArgs(BaseModel):
 
 
 class ScheduleCronArgs(_ScheduledTaskContentArgs):
+    timezone: str = Field(..., min_length=1, description="Часовой пояс IANA, например Europe/Moscow. Уточни зону у пользователя, если она неизвестна.")
     cron: str = Field(
         ...,
         min_length=1,
@@ -95,6 +96,7 @@ class ListScheduledTasksArgs(BaseModel):
 )
 async def schedule_cron_task(
     cron: str,
+    timezone: str,
     content_type: str,
     content: str,
     tool_args: JsonObject | None = None,
@@ -110,6 +112,7 @@ async def schedule_cron_task(
         session_id=state.session_id,
         user_id=state.user_id,
         cron=cron,
+        timezone=timezone,
         content_type=ct,
         content=content,
         tool_args=tool_args,

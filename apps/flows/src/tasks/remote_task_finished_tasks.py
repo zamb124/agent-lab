@@ -3,7 +3,7 @@
 Webhook ``/internal/a2a/push`` consume'ит pending-ряд и ставит эту задачу.
 Она добирает финальный результат через каноничный ``GetTask``, записывает
 ``record_activity_completed`` по ``activity_id`` припаркованной durable
-activity и ставит ``process_flow_task(is_resume=True)`` — run loop реиграет
+activity и сохраняет команду продолжения через FlowDispatch. Движок повторяет
 ноду с persisted result.
 
 Идемпотентность: повторная доставка webhook или дубль sweeper'а находят
@@ -13,12 +13,15 @@ activity уже completed → ``record_activity_completed`` возвращает
 
 from __future__ import annotations
 
+from oxyde import atomic
+
 from apps.flows.di import Di
-from apps.flows.src.models.flow_dispatch import FlowRun
-from apps.flows.src.tasks.dispatch import enqueue_continuation
+from apps.flows.src.models.flow_dispatch import FlowDispatch, FlowRun
+from apps.flows.src.tasks.dispatch import deliver_turn
 from apps.flows.src.tasks.task_names import (
     TASK_FLOWS_REMOTE_TASK_FINISHED,
 )
+from core.a2a.remote_headers import open_remote_headers
 from core.a2a.submit import a2a_fetch_terminal_result, a2a_task_outcome
 from core.a2a.task_states import A2A_OPEN_TASK_STATES
 from core.clients.a2a_client import A2AClient, A2AClientError
@@ -40,6 +43,7 @@ async def _resolve_remote_outcome(
     a2a_base_url: str,
     company_id: str,
     user_id: str,
+    remote_headers_encrypted: str | None,
 ) -> JsonObject:
     """Финальный outcome remote-задачи для записи в durable activity.
 
@@ -56,6 +60,8 @@ async def _resolve_remote_outcome(
     try:
         result = await a2a_fetch_terminal_result(
             a2a_client=a2a_client,
+            headers=open_remote_headers(remote_headers_encrypted),
+            external=remote_headers_encrypted is not None,
             base_url=a2a_base_url,
             a2a_task_id=a2a_task_id,
             company_id=company_id,
@@ -73,7 +79,7 @@ async def _resolve_remote_outcome(
     if result.status in A2A_OPEN_TASK_STATES:
         return {
             "response": "",
-            "status": a2a_state,
+            "status": "failed",
             "artifacts": [],
             "error": (
                 f"Remote task still {result.status} at continuation"
@@ -103,6 +109,7 @@ async def flows_remote_task_finished(
     activity_id: str,
     user_id: str,
     context_data: JsonObject,
+    remote_headers_encrypted: str | None,
     *,
     di: Di,
 ) -> JsonObject:
@@ -123,43 +130,46 @@ async def flows_remote_task_finished(
         }
     else:
         outcome = await _resolve_remote_outcome(
-            a2a_client=A2AClient(),
+            a2a_client=di.a2a_client,
             a2a_task_id=a2a_task_id,
             a2a_state=a2a_state,
             a2a_payload=a2a_payload,
             a2a_base_url=a2a_base_url,
+            remote_headers_encrypted=remote_headers_encrypted,
             company_id=company_id,
             user_id=user_id,
         )
 
-    completed = await di.workflow_runtime.record_activity_completed(
-        activity_id=activity_id,
-        result_json={"result": outcome},
-    )
-    if not completed:
-        logger.info(
-            "flows.remote_task_finished.duplicate",
-            a2a_task_id=a2a_task_id,
+    async with atomic(using="flows"):
+        completed = await di.workflow_runtime.record_activity_completed(
             activity_id=activity_id,
+            result_json={"result": outcome},
         )
-        return {"resumed": False, "reason": "activity_already_completed"}
+        if not completed:
+            logger.info(
+                "flows.remote_task_finished.duplicate",
+                a2a_task_id=a2a_task_id,
+                activity_id=activity_id,
+            )
+            return {"resumed": False, "reason": "activity_already_completed"}
 
-    _ = await enqueue_continuation(FlowRun(
-        flow_id=flow_id,
-        session_id=session_id,
-        user_id=user_id,
-        content="",
-        branch_id=branch_id,
-        channel="a2a",
-        task_id=task_id,
-        context_id=context_id,
-        metadata={},
-        is_resume=True,
-        files=[],
-        context_data=context_data,
-        trace_context=None,
-        background_kind="a2a_remote_resume",
-    ))
+        dispatch = await FlowDispatch.stage(FlowRun(
+            flow_id=flow_id,
+            session_id=session_id,
+            user_id=user_id,
+            content="",
+            branch_id=branch_id,
+            channel="a2a",
+            task_id=task_id,
+            context_id=context_id,
+            metadata={},
+            is_resume=True,
+            files=[],
+            context_data=context_data,
+            trace_context=None,
+            background_kind="a2a_remote_resume",
+        ))
+    await deliver_turn(dispatch)
     logger.info(
         "flows.remote_task_finished.resumed",
         a2a_task_id=a2a_task_id,

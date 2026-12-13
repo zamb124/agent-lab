@@ -8,18 +8,22 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct WorkspaceInfo {
     pub workspace_folder: String,
+    pub revision: String,
     pub os_platform: String,
     pub default_shell: String,
     pub git_branch: Option<String>,
+    pub has_git: bool,
     pub workspace_has_agents_md: bool,
 }
 
-pub fn workspace_info(path: &Path) -> WorkspaceInfo {
+pub fn workspace_info(path: &Path, revision: String) -> WorkspaceInfo {
     WorkspaceInfo {
+        revision,
         workspace_folder: path.to_string_lossy().to_string(),
         os_platform: std::env::consts::OS.to_string(),
         default_shell: if cfg!(windows) { "powershell" } else { "sh" }.to_string(),
         git_branch: read_git_branch(path),
+        has_git: path.join(".git").exists(),
         workspace_has_agents_md: path.join("AGENTS.md").exists(),
     }
 }
@@ -48,7 +52,7 @@ mod tests {
     fn workspace_info_detects_shell_and_agents_md() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("AGENTS.md"), "# test").unwrap();
-        let info = workspace_info(dir.path());
+        let info = workspace_info(dir.path(), "test".into());
         assert!(info.workspace_has_agents_md);
         let expected_shell = if cfg!(windows) { "powershell" } else { "sh" };
         assert_eq!(info.default_shell, expected_shell);

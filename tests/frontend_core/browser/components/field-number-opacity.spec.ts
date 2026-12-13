@@ -154,8 +154,13 @@ describe('field number disabled opacity', function () {
         if (!(island instanceof HTMLElement) || island.shadowRoot === null) throw new Error('field island required');
         const content = island.shadowRoot.querySelector('.island-content');
         if (!(content instanceof HTMLElement)) throw new Error('island content required');
+        // При 900 px адаптивный отступ острова равен 2.5vw, при 1200 px достигает потолка.
+        expect(getComputedStyle(content).paddingTop).to.equal('22.5px');
+        expect(getComputedStyle(content).paddingLeft).to.equal('22.5px');
+        await setViewport({ width: 1200, height: 860 });
         expect(getComputedStyle(content).paddingTop).to.equal('24px');
         expect(getComputedStyle(content).paddingLeft).to.equal('24px');
+        await setViewport({ width: 900, height: 860 });
 
         const box = island.getBoundingClientRect();
         if (box.width < 280 || box.height < 160 || box.top < 0 || box.bottom > window.innerHeight) {

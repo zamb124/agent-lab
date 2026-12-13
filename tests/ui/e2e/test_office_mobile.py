@@ -102,8 +102,16 @@ async def test_office_mobile_documents_workflow(
         ui_page_system,
         label_en="Editor hides bottom nav",
         screenshot_name="editor-hides-bottom-nav",
-        details="Когда открыт редактор, нижняя навигация прячется — весь экран отдан документу. Панель вернётся сама, как только редактор закроется.",
-        details_en="When the editor is open, the bottom navigation hides — the whole screen is given to the document. The bar returns by itself once the editor closes.",
+        details=(
+            "**Демонстрация результата.** Когда открыт редактор, нижняя навигация прячется — весь экран отдан "
+            "документу. Панель вернётся сама, как только редактор закроется.\n\n"
+            "**Итог.** Чтобы вернуться к списку файлов на телефоне, закройте редактор."
+        ),
+        details_en=(
+            "**Result demonstration.** When the editor is open, the bottom navigation hides — the whole "
+            "screen is given to the document. The bar returns by itself once the editor closes.\n\n"
+            "**Summary.** Close the editor to return to the file list on your phone."
+        ),
         focus=None,
     )
     _ = file_id

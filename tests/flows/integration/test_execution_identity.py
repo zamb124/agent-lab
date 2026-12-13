@@ -69,7 +69,7 @@ async def test_regular_flow_returns_initiator(di, initiator_and_company, unique_
     ctx, _company, _company_id, initiator_id = initiator_and_company
     flow = _flow(f"regular_{unique_id}", enabled=False)
 
-    resolved = await resolve_execution_context(di, flow_config=flow, initiator_context=ctx)
+    resolved = await resolve_execution_context(flow_config=flow, initiator_context=ctx)
 
     assert resolved.is_employee is False
     assert resolved.initiator_user_id == initiator_id
@@ -80,7 +80,7 @@ async def test_employee_flow_switches_identity(di, initiator_and_company, unique
     ctx, _company, company_id, initiator_id = initiator_and_company
     flow_id = f"emp_exec_{unique_id}"
     await ensure_flow_employee(
-        di,
+        di.authz_service,
         flow_id=flow_id,
         company_id=company_id,
         name="AI Worker",
@@ -89,7 +89,7 @@ async def test_employee_flow_switches_identity(di, initiator_and_company, unique
     )
     flow = _flow(flow_id, enabled=True, curator=initiator_id)
 
-    resolved = await resolve_execution_context(di, flow_config=flow, initiator_context=ctx)
+    resolved = await resolve_execution_context(flow_config=flow, initiator_context=ctx)
 
     assert resolved.is_employee is True
     assert resolved.initiator_user_id == initiator_id
@@ -113,7 +113,7 @@ async def test_employee_not_provisioned_raises(di, initiator_and_company, unique
     ctx, _company, _company_id, _initiator_id = initiator_and_company
     flow = _flow(f"missing_emp_{unique_id}", enabled=True)
     with pytest.raises(ValueError):
-        await resolve_execution_context(di, flow_config=flow, initiator_context=ctx)
+        await resolve_execution_context(flow_config=flow, initiator_context=ctx)
 
 
 async def test_employee_user_not_employee_raises(di, initiator_and_company, unique_id):
@@ -129,7 +129,7 @@ async def test_employee_user_not_employee_raises(di, initiator_and_company, uniq
     await User.set(fake)
     flow = _flow(flow_id, enabled=True)
     with pytest.raises(ValueError):
-        await resolve_execution_context(di, flow_config=flow, initiator_context=ctx)
+        await resolve_execution_context(flow_config=flow, initiator_context=ctx)
     await User.delete_by_id(fake.user_id)
 
 
@@ -139,7 +139,6 @@ async def test_employee_requires_active_company(di, initiator_and_company, uniqu
     ctx_no_company = ctx.model_copy(update={"active_company": None})
     with pytest.raises(ValueError, match="active company"):
         await resolve_execution_context(
-            di,
             flow_config=flow,
             initiator_context=ctx_no_company,
         )
@@ -149,7 +148,7 @@ async def test_employee_not_member_raises(di, initiator_and_company, unique_id):
     ctx, _company, company_id, initiator_id = initiator_and_company
     flow_id = f"nonmember_emp_{unique_id}"
     await ensure_flow_employee(
-        di,
+        di.authz_service,
         flow_id=flow_id,
         company_id=company_id,
         name="AI Worker",
@@ -164,4 +163,4 @@ async def test_employee_not_member_raises(di, initiator_and_company, unique_id):
 
     flow = _flow(flow_id, enabled=True)
     with pytest.raises(ValueError):
-        await resolve_execution_context(di, flow_config=flow, initiator_context=ctx)
+        await resolve_execution_context(flow_config=flow, initiator_context=ctx)

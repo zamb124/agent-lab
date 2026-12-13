@@ -18,10 +18,11 @@ from core.models.identity_models import Company, User
 @pytest.mark.asyncio
 async def test_wiki_tool_raises_service_client_error(
     di: FlowsDi,
+    app: object,
     wiki_app: object,
     unique_id: str,
 ) -> None:
-    _ = wiki_app
+    _ = app, wiki_app
     user = await User.get("system")
     if user is None:
         raise RuntimeError("system user is required")

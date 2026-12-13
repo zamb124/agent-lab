@@ -145,8 +145,8 @@ describe('office nav rail disabled opacity', function () {
         const content = island.shadowRoot.querySelector('.island-content');
         const lockedContent = lockedIsland.shadowRoot.querySelector('.island-content');
         if (!(content instanceof HTMLElement) || !(lockedContent instanceof HTMLElement)) throw new Error('island content required');
-        expect(getComputedStyle(content).paddingTop).to.equal('24px');
-        expect(getComputedStyle(content).paddingLeft).to.equal('24px');
+        expect(getComputedStyle(content).paddingTop).to.equal('22.5px');
+        expect(getComputedStyle(content).paddingLeft).to.equal('22.5px');
         expect(getComputedStyle(lockedContent).paddingTop).to.equal(getComputedStyle(content).paddingTop);
         expect(getComputedStyle(lockedContent).paddingLeft).to.equal(getComputedStyle(content).paddingLeft);
         const box = island.getBoundingClientRect();

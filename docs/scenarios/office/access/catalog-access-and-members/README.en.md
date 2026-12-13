@@ -26,6 +26,8 @@ The catalog became shared: every company employee sees it without individual inv
 
 ## Step 4. Company member sees catalog
 
-Check through the colleague's eyes: the catalog shows in their tree and opens with the same content. Collaboration is set up — you both see the same documents.
+**Result demonstration.** Check through the colleague's eyes: the catalog shows in their tree and opens with the same content. Collaboration is set up — you both see the same documents.
+
+**Summary.** The member can now access the shared folder.
 
 ![Company member sees catalog](catalog-access-and-members--04-company-member-sees-catalog.png)

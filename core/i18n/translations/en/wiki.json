@@ -86,7 +86,7 @@
         "create_page": "New page",
         "recent_title": "Recently updated",
         "empty": "This workspace has no pages yet",
-        "empty_hint": "Create the first page — it will appear in the tree on the left"
+        "empty_hint": "Create your first page to add it to the page tree."
     },
     "search": {
         "title": "Search the knowledge base",

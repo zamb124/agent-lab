@@ -10,7 +10,7 @@ from httpx2 import AsyncClient
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.state.interrupt import HandoffMode, OperatorTaskInterrupt
 from core.context import get_context, reset_context, set_context
-from core.worktracker.models import UserActor, WorkItem
+from core.worktracker.models import UserActor, WorkItem, WorkItemResolution
 from tests.flows.durable_runtime_harness import run_flow, workflow_state
 from tests.flows.hitl_test_harness import hitl_flow_create_payload
 
@@ -166,3 +166,24 @@ async def test_takeover_complete_empty_resumes_via_platform_events(
     assert done.json()["state"] == "done"
     resumed = await _wait_hitl_interrupt_cleared(di, parked.session_id)
     assert resumed.interrupt is None
+
+
+@pytest.mark.parametrize("missing", ["context_id", "a2a_task_id", "resolved_by"])
+async def test_incomplete_operator_reply_rejected_before_resume(di, unique_id: str, missing: str):
+    context = get_context()
+    assert context is not None
+    binding = {
+        "flow_id": "flow", "branch_id": "default", "end_user_id": "customer",
+        "session_id": f"flow:{unique_id}", "context_id": unique_id, "a2a_task_id": unique_id,
+        "context_data_snapshot": {**context.to_dict(), "channel": "a2a"},
+    }
+    operator = UserActor(user_id="operator")
+    if missing == "resolved_by":
+        operator = None
+    else:
+        del binding[missing]
+    with pytest.raises(ValueError, match=missing):
+        await di.node_constructor.hitl_work_item_service.resume_from_completion(
+            work_item_id=unique_id, binding=binding,
+            resolution=WorkItemResolution(text="done", resolved_by=operator),
+        )

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from typing import ClassVar
 from urllib.parse import quote
 
@@ -13,6 +12,7 @@ from apps.office.services.document_type import (
 )
 from apps.office.services.file_binding_metadata import onlyoffice_document_type_for_binding_row
 from apps.office.services.onlyoffice_jwt import encode_download_token, encode_editor_config
+from apps.office.services.onlyoffice_sessions import OnlyOfficeSessions
 from apps.office.services.viewer_context import ViewerOpenContext
 from apps.office.services.viewer_handlers._office_customization import (
     onlyoffice_editor_customization_payload,
@@ -29,15 +29,11 @@ from core.office.platform_ai_claims import OFFICE_AI_JWT_CLAIM_KEY, OfficePlatfo
 from core.types import JsonObject
 
 
-def onlyoffice_document_key(file_id: str, checksum: str | None) -> str:
-    safe_checksum = re.sub(r"[^a-zA-Z0-9_-]", "", checksum or "")[:24]
-    if not safe_checksum:
-        return file_id
-    return f"{file_id}_{safe_checksum}"
-
-
 class OnlyOfficeViewerHandler:
     handler_id: ClassVar[DocumentViewerHandlerId] = "onlyoffice"
+
+    def __init__(self, sessions: OnlyOfficeSessions) -> None:
+        self._sessions: OnlyOfficeSessions = sessions
 
     def capabilities(self, *, file_record: FileRecord, integration_configured: bool) -> DocumentOpenCapabilities:
         _ = file_record
@@ -75,7 +71,7 @@ class OnlyOfficeViewerHandler:
             ttl_seconds=3600,
         )
         callback_url = f"{base}/documents/api/v1/onlyoffice/callback?token={quote(cb_ctx, safe='')}"
-        doc_key = onlyoffice_document_key(ctx.file_record.file_id, ctx.file_record.checksum)
+        doc_key = await self._sessions.join(ctx.file_record.file_id, ctx.file_record.checksum)
         editor_document_type = resolve_onlyoffice_document_type_for_editor(
             stored_onlyoffice_type,
             ctx.file_record.original_name,
@@ -102,7 +98,7 @@ class OnlyOfficeViewerHandler:
             "user": {"id": ctx.user_id, "name": ctx.user_name},
             "lang": ctx.editor_lang,
             "coEditing": {"mode": "fast"},
-            "customization": onlyoffice_editor_customization_payload(),
+            "customization": onlyoffice_editor_customization_payload(document_type=editor_document_type),
         }
         if enable_platform_ai:
             editor_config["plugins"] = {

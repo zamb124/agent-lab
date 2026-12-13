@@ -5,9 +5,7 @@ import { rowTitle } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
-import { frontendIslandPageBodyStyles } from '../../styles/frontend-island-page-body.styles.js';
 import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-button.js';
@@ -137,9 +135,8 @@ export class FrontendAccessPage extends PlatformPage {
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
-        frontendIslandPageBodyStyles,
         css`
-            :host { display: block; }
+            :host { display: block; container-type: inline-size; }
 
             .layout {
                 display: grid;
@@ -302,7 +299,7 @@ export class FrontendAccessPage extends PlatformPage {
                 padding: 0;
             }
 
-            @media (max-width: 767px) {
+            @container (max-width: 767px) {
                 .layout { grid-template-columns: 1fr; }
                 .layout[data-mobile-pane="picker"] .pane-detail { display: none; }
                 .layout[data-mobile-pane="detail"] .pane-master { display: none; }
@@ -624,33 +621,27 @@ export class FrontendAccessPage extends PlatformPage {
     override render(): TemplateResult {
         if (!this._canAdmin()) {
             return html`
-                <platform-breadcrumbs></platform-breadcrumbs>
                 <page-header
                     title=${this.t('access_page.title')}
                     subtitle=${this.t('access_page.subtitle')}
                 ></page-header>
-                <div class="page-body">
                     <platform-empty-state
                         icon="lock"
                         title=${this.t('access_page.forbidden_title')}
                         hint=${this.t('access_page.forbidden_description')}
                     ></platform-empty-state>
-                </div>
             `;
         }
         const ui = readExplorerUi(this._ui.value);
         return html`
-            <platform-breadcrumbs></platform-breadcrumbs>
             <page-header
                 title=${this.t('access_page.title')}
                 subtitle=${this.t('access_page.subtitle')}
             ></page-header>
-            <div class="page-body">
                 <div class="layout" data-mobile-pane=${ui.mobilePane}>
                     <section class="pane pane-master">${this._renderMaster()}</section>
                     <section class="pane pane-detail">${this._renderDetail()}</section>
                 </div>
-            </div>
         `;
     }
 

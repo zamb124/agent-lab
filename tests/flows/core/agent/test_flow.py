@@ -11,6 +11,7 @@ import pytest
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.flow_ui.templates import default_chat_document
+from apps.flows.src.models.execution_limits import get_graph_max_iterations
 from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import (
@@ -399,20 +400,21 @@ class TestFlowWithEdges:
             _ = await run_test_flow(di=di, flow=flow, unique_id=unique_id)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("node_type", ["function", "external_api"])
     async def test_flow_raises_on_infinite_loop(
-        self,
-        di: FlowsDi,
-        unique_id: str,
-        monkeypatch: pytest.MonkeyPatch,
-    ):
-        """Flow выбрасывает ошибку при бесконечном цикле."""
-        monkeypatch.setattr("apps.flows.src.runtime.flow.get_graph_max_iterations", lambda: 4)
-
+        self, di: FlowsDi, unique_id: str, node_type: str,
+    ) -> None:
+        """Цикл без лимита посещений узла завершается на реальном лимите графа."""
+        execution = execution_context_for(di.node_constructor.workflow_runtime)
         nodes: dict[str, BaseNode] = {
-            "a": patch_node("a", di=di),
-            "b": patch_node("b", di=di),
+            node_id: patch_node(node_id, di=di, node_type=node_type)
+            if node_type == "function"
+            else _PassthroughNonCodeNode(
+                node_id, config={"node_type": node_type}, execution=execution,
+                redis_client=di.node_constructor.redis_client,
+            )
+            for node_id in ("a", "b")
         }
-
         flow = Flow(
             flow_id="infinite",
             name="Infinite",
@@ -420,14 +422,17 @@ class TestFlowWithEdges:
             nodes=nodes,
             edges=[
                 {"from_node": "a", "to_node": "b"},
-                {"from_node": "b", "to_node": "a"},  # Бесконечный цикл
+                {"from_node": "b", "to_node": "a"},
             ],
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=execution,
+            emitter_factory=di.node_constructor.emitter_factory,
         )
 
-        with pytest.raises(FlowInfiniteLoopError):
+        with pytest.raises(FlowInfiniteLoopError) as exc_info:
             _ = await run_test_flow(di=di, flow=flow, unique_id=unique_id)
+        assert exc_info.value.payload["flow_id"] == flow.flow_id
+        assert exc_info.value.payload["max_iterations"] == get_graph_max_iterations()
 
     @pytest.mark.asyncio
     async def test_flow_node_call_limit_resets_each_run(
@@ -486,43 +491,6 @@ class TestFlowWithEdges:
             _ = await run_test_flow(di=di, flow=flow, unique_id=unique_id)
         assert exc_info.value.payload["node_id"] == "loop"
         assert exc_info.value.payload["limit"] == 3
-
-    @pytest.mark.asyncio
-    async def test_non_code_cycle_hits_flow_iteration_cap_not_node_limit(
-        self,
-        di: FlowsDi,
-        unique_id: str,
-        monkeypatch: pytest.MonkeyPatch,
-    ):
-        monkeypatch.setattr("apps.flows.src.runtime.flow.get_graph_max_iterations", lambda: 4)
-        nodes: dict[str, BaseNode] = {
-            "a": _PassthroughNonCodeNode(
-                "a",
-                config={"node_type": "external_api"},
-                execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
-            ),
-            "b": _PassthroughNonCodeNode(
-                "b",
-                config={"node_type": "external_api"},
-                execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
-            ),
-        }
-        flow = Flow(
-            flow_id="ncc",
-            name="ncc",
-            entry="a",
-            nodes=nodes,
-            edges=[
-                {"from_node": "a", "to_node": "b"},
-                {"from_node": "b", "to_node": "a"},
-            ],
-            interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
-        )
-        from core.errors import FlowInfiniteLoopError
-
-        with pytest.raises(FlowInfiniteLoopError):
-            _ = await run_test_flow(di=di, flow=flow, unique_id=unique_id)
 
     @pytest.mark.asyncio
     async def test_non_code_node_respects_max_visits_per_run(

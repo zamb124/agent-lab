@@ -173,8 +173,17 @@ async def test_office_share_catalog_and_document(
         ui_page_system,
         label_en="Document-level access",
         screenshot_name="document-level-access",
-        details="Доступ можно выдать точечно — на один документ, не открывая весь каталог. Остальные файлы каталога останутся закрытыми для этого участника.",
-        details_en="Access can be granted pointwise — to a single document without opening the whole catalog. The catalog's other files stay closed for this member.",
+        details=(
+            "**Демонстрация результата.** Доступ можно выдать точечно — на один документ, не открывая весь "
+            "каталог. Остальные файлы каталога останутся закрытыми для этого участника.\n\n"
+            "**Итог.** При выдаче прав проверяйте, что выбрано в окне доступа — папка или конкретный файл."
+        ),
+        details_en=(
+            "**Result demonstration.** Access can be granted pointwise — to a single document without opening "
+            "the whole catalog. The catalog's other files stay closed for this member.\n\n"
+            "**Summary.** Before granting access, check whether the sharing dialog names a folder or a single "
+            "file."
+        ),
         focus=None,
     )
     _ = file_id

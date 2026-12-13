@@ -209,7 +209,7 @@ def test_flow_config_rejects_timeout_above_service_cap(app, unique_id: str) -> N
     cap = get_flow_execution_wall_time_cap_seconds()
     from apps.flows.src.models.flow_config import Edge
 
-    with pytest.raises(ValueError, match="timeout: максимум"):
+    with pytest.raises(ValueError, match="flow_execution_wall_time_cap_seconds"):
         FlowConfig(
             flow_id=f"fx_{unique_id}",
             name="n",
@@ -225,7 +225,7 @@ def test_node_config_rejects_node_timeout_above_service_cap(app, unique_id: str)
     from apps.flows.src.models.enums import NodeType
 
     cap = get_node_execution_wall_time_cap_seconds()
-    with pytest.raises(ValueError, match="node_timeout_seconds: максимум"):
+    with pytest.raises(ValueError, match="node_execution_wall_time_cap_seconds"):
         NodeConfig(
             node_id=f"n_{unique_id}", node_type=NodeType.CODE, name="x", node_timeout_seconds=cap + 1
         )

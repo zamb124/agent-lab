@@ -23,20 +23,13 @@ def _load_catalog() -> list[dict[str, str]]:
     for entry in entries:
         if not isinstance(entry, dict):
             raise ValueError("catalog entry must be a mapping")
-        component = entry.get("component")
-        status = entry.get("status")
-        tier = entry.get("tier")
-        doc_slug = entry.get("doc_slug")
-        if not all(isinstance(v, str) and v for v in (component, status, tier, doc_slug)):
-            raise ValueError(f"invalid catalog entry: {entry!r}")
-        out.append(
-            {
-                "component": component,
-                "status": status,
-                "tier": tier,
-                "doc_slug": doc_slug,
-            }
-        )
+        fields: dict[str, str] = {}
+        for key in ("component", "status", "tier", "doc_slug"):
+            value = entry.get(key)
+            if not isinstance(value, str) or not value:
+                raise ValueError(f"invalid catalog entry: {entry!r}")
+            fields[key] = value
+        out.append(fields)
     return out
 
 
@@ -92,8 +85,13 @@ def _sync_component_readmes() -> None:
         dst.mkdir(parents=True, exist_ok=True)
         for name in ("README.md", "README.en.md"):
             source = src / name
+            target = dst / name
+            # Playwright пишет обе локали с кадрами. Заглушки нужны только до
+            # первого прогона, иначе make doc стирает ссылки на все снимки.
+            if target.is_file() and "![Step " in target.read_text(encoding="utf-8"):
+                continue
             if source.is_file():
-                (dst / name).write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+                target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
 
 
 def main() -> None:

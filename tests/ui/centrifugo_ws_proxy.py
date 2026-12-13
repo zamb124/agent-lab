@@ -16,6 +16,7 @@ session-loop воркера pytest, занятый тестом loop голод�
 from __future__ import annotations
 
 import asyncio
+import errno
 import logging
 import os
 import threading
@@ -44,6 +45,8 @@ _bind_error: OSError | None = None
 
 def _client_subprotocols(client: ServerConnection) -> list[Subprotocol]:
     """Субпротоколы из handshake клиента — прозрачно пробрасываются upstream."""
+    if client.request is None:
+        raise RuntimeError("UI E2E: WebSocket handshake is missing")
     raw = client.request.headers.get("Sec-WebSocket-Protocol", "")
     return [Subprotocol(v.strip()) for v in raw.split(",") if v.strip()]
 
@@ -81,8 +84,8 @@ async def _proxy_connection(client: ServerConnection, upstream_url: str) -> None
             return_when=asyncio.FIRST_COMPLETED,
         )
         for task in pending:
-            task.cancel()
-        await asyncio.gather(*pending, return_exceptions=True)
+            _ = task.cancel()
+        _ = await asyncio.gather(*pending, return_exceptions=True)
     finally:
         await upstream.close()
 
@@ -174,7 +177,18 @@ async def ensure_centrifugo_ws_proxy() -> None:
     daemon-потоке, остальные проверяют healthz и переиспользуют его.
     """
     global _proxy_thread, _proxy_foreign_owned, _bind_error
-    if _proxy_server is not None or _proxy_foreign_owned or _proxy_thread is not None:
+    if _proxy_server is not None and _proxy_thread is not None and _proxy_thread.is_alive():
+        return
+    if _proxy_foreign_owned:
+        # Владелец мог завершиться раньше остальных xdist-воркеров. Не
+        # открываем следующую страницу с заведомо недоступным realtime.
+        healthz = await _foreign_owner_holds_port()
+        if healthz is False:
+            return
+        if healthz is True:
+            raise RuntimeError(f"UI E2E: порт {_LISTEN_PORT} занят другим сервисом")
+        _proxy_foreign_owned = False
+    if _proxy_thread is not None and _proxy_thread.is_alive():
         return
     upstream_url = os.environ.get("CENTRIFUGO_WS_URL", _DEFAULT_UPSTREAM_URL)
     _bind_done.clear()
@@ -199,13 +213,13 @@ async def ensure_centrifugo_ws_proxy() -> None:
             return
         if (
             healthz is True
-            or _bind_error is not None
+            # При одновременном старте xdist порт уже занят победителем,
+            # но его первый ответ мог не успеть прийти до таймаута healthz.
+            or (_bind_error is not None and _bind_error.errno != errno.EADDRINUSE)
             or asyncio.get_running_loop().time() > deadline
         ):
             raise RuntimeError(
-                f"UI E2E: localhost:{_LISTEN_PORT} занят процессом, который не "
-                "отвечает как тестовый Centrifugo-прокси — остановите dev-стек "
-                "(make app) и перезапустите тесты"
+                f"UI E2E: localhost:{_LISTEN_PORT} не отвечает как тестовый Centrifugo-прокси"
             ) from _bind_error
         await asyncio.sleep(0.2)
 
@@ -215,6 +229,6 @@ async def stop_centrifugo_ws_proxy() -> None:
     global _proxy_server, _proxy_loop
     if _proxy_server is None or _proxy_loop is None:
         return
-    _proxy_loop.call_soon_threadsafe(_proxy_server.close)
+    _ = _proxy_loop.call_soon_threadsafe(_proxy_server.close)
     _proxy_server = None
     _proxy_loop = None

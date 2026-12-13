@@ -9,9 +9,8 @@ import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import documentsEn from '../../../../core/i18n/translations/en/documents.json' with { type: 'json' };
 import '../../../../apps/office/ui/pages/document-editor-page.js';
-import { type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/document-editor-stage.png';
 const TITLE = 'Untitled';
 
@@ -21,22 +20,6 @@ const documentEditorConfigOp = createAsyncOp({
     restMirror: { method: 'GET', path: '/documents/api/v1/documents/:file_id/editor-config' },
     request: () => new Promise(() => {}),
 });
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedDocuments() {
     const bus = getPlatformBus();
@@ -75,7 +58,7 @@ describe('document editor stage', function () {
         setDefaultI18nNamespace('documents');
         bootstrapTestBus({ factories: [documentEditorConfigOp] });
         seedDocuments();
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 1200, height: 700 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

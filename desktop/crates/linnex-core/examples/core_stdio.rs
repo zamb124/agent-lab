@@ -14,12 +14,12 @@ use std::time::Duration;
 use linnex_core::auth_store;
 use linnex_core::contract::ClientToolCallSpec;
 use linnex_core::error::{CoreError, CoreResult};
-use linnex_core::file_transfer::FileTransferClient;
+use linnex_core::execution::Execution;
 use linnex_core::login::{self, LoginError};
 use linnex_core::permission::PermissionMode;
 use linnex_core::platform_client::{PlatformApi, PlatformConnection};
 use linnex_core::routing::PumpTracker;
-use linnex_core::wave::{execute_wave, Approval, ApprovalDecision, ApprovalRequest, WaveHost};
+use linnex_core::wave::{Approval, ApprovalDecision, ApprovalRequest, WaveHost};
 use linnex_core::{prefs, routing};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -70,12 +70,18 @@ enum Request {
     Workspace {
         project_id: Option<String>,
     },
+    WorkspaceRepository {
+        project_id: Option<String>,
+        revision: String,
+        action: linnex_core::repository::RepositoryAction,
+    },
     SetWorkspace {
         project_id: Option<String>,
         path: PathBuf,
     },
     ListAgents,
     Wave {
+        task_id: Option<String>,
         project_id: Option<String>,
         flow_id: String,
         context_id: String,
@@ -111,11 +117,11 @@ struct StdioHost<'a> {
 }
 
 impl WaveHost for StdioHost<'_> {
-    fn permission_mode(&self) -> PermissionMode {
+    fn permission_mode(&self, _revision: Option<&str>) -> PermissionMode {
         self.mode.get()
     }
 
-    fn set_permission_mode(&self, mode: PermissionMode) {
+    fn set_permission_mode(&self, _revision: Option<&str>, mode: PermissionMode) {
         self.mode.set(mode);
     }
 
@@ -129,7 +135,7 @@ impl WaveHost for StdioHost<'_> {
             Err(_) => {
                 // Фиделити окну (GuiHost в host.rs): карточка без ответа — отмена вызова,
                 // агент узнаёт, что вызов не исполнен; тест снимает карточку по сигналу.
-                emit(&json!({ "approval_expired": { "tool_call_id": request.tool_call_id } }))
+                emit(&json!({ "approval_expired": { "approval_id": request.approval_id } }))
                     .map_err(|err| err.to_string())?;
                 return Ok(Approval::Cancelled);
             }
@@ -164,11 +170,21 @@ async fn handle(request: Request, stdin: &Stdin, tracker: &mut PumpTracker) -> C
             auth_store::clear()?;
             Ok(Value::Null)
         }
-        Request::Workspace { project_id } => Ok(json!(
-            prefs::workspace(project_id.as_deref())?.map(|(info, _)| info)
-        )),
-        Request::SetWorkspace { path, project_id } => {
-            Ok(json!(prefs::set_workspace(&path, project_id.as_deref())?))
+        Request::Workspace { project_id } => Ok(json!(prefs::WorkspaceScope::current(
+            project_id.as_deref()
+        )?
+        .info()?)),
+        Request::SetWorkspace { path, project_id } => Ok(json!(prefs::WorkspaceScope::current(
+            project_id.as_deref()
+        )?
+        .select(&path)?)),
+        Request::WorkspaceRepository {
+            project_id,
+            revision,
+            action,
+        } => {
+            let scope = prefs::WorkspaceScope::current(project_id.as_deref())?;
+            Ok(json!(scope.repository(&revision, action).await?))
         }
         Request::ListAgents => {
             let agents = PlatformApi::new(PlatformConnection::stored()?)?
@@ -177,6 +193,7 @@ async fn handle(request: Request, stdin: &Stdin, tracker: &mut PumpTracker) -> C
             Ok(json!(agents))
         }
         Request::Wave {
+            task_id,
             project_id,
             flow_id,
             context_id,
@@ -184,20 +201,19 @@ async fn handle(request: Request, stdin: &Stdin, tracker: &mut PumpTracker) -> C
             calls,
         } => {
             let session_id = format!("{flow_id}:{context_id}");
-            let transfer =
-                FileTransferClient::new(PlatformConnection::stored()?, flow_id, session_id)?;
+            let task_id = task_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+            let task = Execution::open(
+                &PlatformConnection::stored()?,
+                project_id.as_deref(),
+                &flow_id,
+                &session_id,
+                &task_id,
+            )?;
             let host = StdioHost {
                 mode: Cell::new(permission_mode),
                 stdin,
             };
-            let workspace = prefs::workspace(project_id.as_deref())?;
-            let results = execute_wave(
-                &host,
-                workspace.as_ref().and_then(|(_, jail)| jail.as_ref()),
-                Some(&transfer),
-                &calls,
-            )
-            .await;
+            let results = task.run(&host, &calls).await;
             Ok(json!({ "results": results, "permission_mode": host.mode.get() }))
         }
         Request::DispatchPending {
@@ -216,6 +232,14 @@ async fn handle(request: Request, stdin: &Stdin, tracker: &mut PumpTracker) -> C
 }
 
 fn main() -> CoreResult<()> {
+    // Playwright maps the test tenant to loopback. Keep the same Host and port
+    // in the Rust driver without depending on the system or public wildcard DNS.
+    if let Some(host) = std::env::args().nth(1) {
+        let builder = reqwest::Client::builder()
+            .no_proxy()
+            .resolve(&host, ([127, 0, 0, 1], 0).into());
+        linnex_core::http::init_client(builder)?;
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;

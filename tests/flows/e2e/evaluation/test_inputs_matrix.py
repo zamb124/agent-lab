@@ -133,64 +133,29 @@ async def test_a4_node_tester_persists_id_only(
         loaded = await get_case(client, suite.suite_id, case.case_id)
         assert loaded.turns[0].input.type == "node"
         assert loaded.turns[0].input.node_id == "eval_tester"
-        assert loaded.turns[0].input.node is None
+        assert "node" not in loaded.turns[0].input.model_dump()
     finally:
         _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
 
 
 @pytest.mark.asyncio
-async def test_a5_node_missing_node_id_errors(client: AsyncClient, unique_id: str) -> None:
-    flow_id = f"eval_a5_{unique_id}"
-    await create_echo_flow(client, flow_id)
-    try:
-        suite = await create_suite(client, flow_id, f"A5 suite {unique_id}")
-        case = await create_case(
-            client,
-            suite.suite_id,
-            name=f"A5 case {unique_id}",
-            turns=[node_input_turn([contains_check("Echo")], node_id=None, node=None)],
-        )
-        payload = await run_case_and_wait(client, suite_id=suite.suite_id, case_id=case.case_id)
-        assert_case_run_state(first_case_run(payload), EvaluationCaseRunState.ERROR)
-    finally:
-        _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
-
-
-@pytest.mark.asyncio
-async def test_a6_node_id_preferred_over_legacy_inline_node(
-    client: AsyncClient,
-    unique_id: str,
-    mock_llm_redis: Callable[[list[MockLLMQueuedResponse]], Awaitable[None]],
+@pytest.mark.parametrize("node_input", [
+    {"type": "node"},
+    {"type": "node", "node_id": "  "},
+    {"type": "node", "node_id": "eval_tester", "node": {"node_type": "llm_node"}},
+])
+async def test_reject_invalid_tester_on_create(
+    client: AsyncClient, unique_id: str, node_input: dict[str, object],
 ) -> None:
-    flow_id = f"eval_a6_{unique_id}"
+    flow_id = f"eval_invalid_input_{unique_id}"
     await create_echo_flow(client, flow_id)
     try:
-        await ensure_judge_and_tester_nodes(
-            client,
-            flow_id,
-            tester_prompt="Prefer flow tester node.",
+        suite = await create_suite(client, flow_id, f"Invalid tester {unique_id}")
+        response = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
+            json={"name": "Invalid tester", "branch_ids": "*", "turns": [{"input": node_input}]},
         )
-        suite = await create_suite(client, flow_id, f"A6 suite {unique_id}")
-        case = await create_case(
-            client,
-            suite.suite_id,
-            name=f"A6 case {unique_id}",
-            turns=[
-                node_input_turn(
-                    [contains_check("Echo")],
-                    node_id="eval_tester",
-                    node={
-                        "node_type": "llm_node",
-                        "prompt": "This inline node must not win.",
-                    },
-                )
-            ],
-        )
-        await mock_llm_redis([{"type": "text", "content": "from-flow-tester"}])
-        payload = await run_case_and_wait(client, suite_id=suite.suite_id, case_id=case.case_id)
-        case_run = first_case_run(payload)
-        assert_case_run_state(case_run, EvaluationCaseRunState.PASSED)
-        assert case_run.dialog[0].content == "from-flow-tester"
+        assert response.status_code in (400, 422), response.text
     finally:
         _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
 

@@ -573,13 +573,6 @@ def editor_embed_url(file_id: str, namespace: str) -> str:
     return f"/documents/embed/edit/{quote(file_id, safe='')}?namespace={quote(namespace, safe='')}"
 
 
-def onlyoffice_document_key(file_id: str, checksum: str | None) -> str:
-    safe_checksum = re.sub(r"[^a-zA-Z0-9_-]", "", checksum or "")[:24]
-    if not safe_checksum:
-        return file_id
-    return f"{file_id}_{safe_checksum}"
-
-
 def _document_mutation_lock_key(file_id: str) -> str:
     return f"office:document:{file_id}:mutation"
 
@@ -1682,7 +1675,7 @@ async def _apply_document_bytes_mutation(
                 "Server mutations are not available for this file type",
                       error_code='ws_invalid_payload',
                   )
-        document_key = onlyoffice_document_key(row.file_id, meta.checksum)
+        document_key = await di.onlyoffice_sessions.join(row.file_id, meta.checksum)
         force_code = await force_save_open_editor_if_needed(
             file_id=row.file_id,
             document_key=document_key,

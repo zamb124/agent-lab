@@ -54,7 +54,7 @@ export class PlatformZoneAddressPanel extends PlatformElement {
         _loading: { state: true },
         _failed: { state: true },
         _hoveredId: { state: true },
-        _collapsed: { state: true },
+        collapsed: { type: Boolean },
     };
 
     declare addressesOpName: FactoryNameOfKind<'async-op'> | null;
@@ -67,7 +67,7 @@ export class PlatformZoneAddressPanel extends PlatformElement {
     declare _loading: boolean;
     declare _failed: boolean;
     declare _hoveredId: number | null;
-    declare _collapsed: boolean;
+    declare collapsed: boolean;
 
     private _op: OpController | null = null;
     private _reqSeq = 0;
@@ -85,7 +85,7 @@ export class PlatformZoneAddressPanel extends PlatformElement {
         this._loading = false;
         this._failed = false;
         this._hoveredId = null;
-        this._collapsed = false;
+        this.collapsed = false;
     }
 
     static override styles: CSSResultGroup = css`
@@ -166,8 +166,7 @@ export class PlatformZoneAddressPanel extends PlatformElement {
             font-size: var(--font-size-sm, 13px);
             font-weight: 600;
             color: var(--text-secondary);
-            writing-mode: vertical-rl;
-            text-orientation: mixed;
+            font-variant-numeric: tabular-nums;
             max-height: 160px;
             overflow: hidden;
         }
@@ -371,8 +370,8 @@ export class PlatformZoneAddressPanel extends PlatformElement {
     }
 
     private _setCollapsed(collapsed: boolean): void {
-        if (this._collapsed === collapsed) return;
-        this._collapsed = collapsed;
+        if (this.collapsed === collapsed) return;
+        this.collapsed = collapsed;
         this.dispatchEvent(
             new CustomEvent('collapsed-changed', {
                 detail: { collapsed },
@@ -404,7 +403,7 @@ export class PlatformZoneAddressPanel extends PlatformElement {
     override render(): TemplateResult {
         const hasZone = this.zone !== null;
         const showPager = this._total > this.pageSize;
-        if (this._collapsed) {
+        if (this.collapsed) {
             return html`
                 <div class="rail">
                     <button

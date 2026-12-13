@@ -122,8 +122,7 @@ class EvaluationInputInlineCode(StrictBaseModel):
 
 class EvaluationInputNode(StrictBaseModel):
     type: Literal["node"]
-    node_id: str | None = None
-    node: JsonObject | None = None
+    node_id: str = Field(min_length=1, pattern=r"\S")
 
 EvaluationInput = Annotated[
     EvaluationInputText | EvaluationInputInlineCode | EvaluationInputNode,
@@ -207,8 +206,7 @@ class EvaluationCheckCode(StrictBaseModel):
 class EvaluationCheckLlmJudge(StrictBaseModel):
     type: Literal["llm_judge"]
     rubric_version_id: str = Field(min_length=1)
-    judge_node_id: str | None = None
-    judge_node: JsonObject | None = None
+    judge_node_id: str = Field(min_length=1, pattern=r"\S")
 
 class EvaluationCheckBuiltinMetric(StrictBaseModel):
     type: Literal["builtin_metric"]
@@ -217,8 +215,7 @@ class EvaluationCheckBuiltinMetric(StrictBaseModel):
     state_path: str | None = None
     reference: str | None = None
     threshold: float | None = Field(default=None, ge=0.0, le=10.0)
-    judge_node_id: str | None = None
-    judge_node: JsonObject | None = None
+    judge_node_id: str | None = Field(default=None, min_length=1, pattern=r"\S")
 
 EvaluationCheck = Annotated[
     EvaluationCheckContains
@@ -505,8 +502,7 @@ class EvaluationPairwiseJudgeRequest(StrictBaseModel):
     rubric_version_id: str | None = None
     scores: EvaluationScores = Field(default_factory=dict)
     feedback: str = ""
-    judge_node_id: str | None = None
-    judge_node: JsonObject | None = None
+    judge_node_id: str | None = Field(default=None, min_length=1, pattern=r"\S")
 
 class EvaluationMatrixCase(StrictBaseModel):
     case_id: str

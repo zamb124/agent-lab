@@ -1,9 +1,9 @@
 /**
  * Страница admin billing (system): scope компании, каталог цен, правила settlement, usage.
  */
+import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
-import { frontendIslandPageBodyStyles } from '../../styles/frontend-island-page-body.styles.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -204,6 +204,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
+        responsiveTableStyles,
         css`
             :host { display: block; }
 
@@ -361,35 +362,15 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 align-items: center;
             }
 
-            .table-wrap {
-                width: 100%;
-                overflow-x: auto;
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-sm);
-            }
-            table { width: 100%; border-collapse: collapse; min-width: 720px; }
-            th, td {
-                padding: var(--space-2) var(--space-3);
-                border-bottom: 1px solid var(--glass-border-subtle);
-                text-align: left;
-                font-size: var(--text-sm);
-                color: var(--text-primary);
-                vertical-align: top;
-            }
-            tr:last-child td { border-bottom: none; }
-            th {
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                text-transform: uppercase;
-                letter-spacing: 0.04em;
-                background: var(--glass-solid-medium);
+            .records-table { table-layout: auto; font-size: var(--text-sm); }
+            @media (min-width: 761px) {
+                .records-table-scroll:not(.compact-table) table { min-width: 720px; }
             }
             td.mono {
                 font-family: var(--font-mono);
                 color: var(--text-secondary);
                 overflow-wrap: anywhere;
             }
-            .compact-table table { min-width: 0; }
             .source {
                 display: inline-flex;
                 align-items: center;
@@ -621,7 +602,6 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 .company-meta { grid-template-columns: 1fr; }
             }
         `,
-        frontendIslandPageBodyStyles,
     ];
 
     constructor() {
@@ -883,8 +863,8 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 ${records.length === 0
                     ? html`<platform-empty-state icon="table" title=${this.t('platform_billing_page.empty')}></platform-empty-state>`
                     : html`
-                        <div class="table-wrap">
-                            <table>
+                        <div class="records-table-scroll">
+                            <table class="records-table">
                                 <thead><tr>
                                     <th>${this.t('platform_billing_page.col_company_id')}</th>
                                     <th>${this.t('platform_billing_page.col_name')}</th>
@@ -903,14 +883,14 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                         }
                                         return html`
                                         <tr>
-                                            <td class="mono">${companyId}</td>
-                                            <td>${displayText(r.name)}</td>
-                                            <td>${displayText(r.subdomain)}</td>
-                                            <td>${displayText(r.tariff_plan)}</td>
-                                            <td>${this._formatNumber(r.balance, 2)}</td>
-                                            <td>${this._formatNumber(r.monthly_budget, 2)}</td>
-                                            <td>${this._formatNumber(r.current_month_spent, 2)}</td>
-                                            <td>
+                                            <td class="mono" data-label=${this.t('platform_billing_page.col_company_id')}>${companyId}</td>
+                                            <td data-label=${this.t('platform_billing_page.col_name')}>${displayText(r.name)}</td>
+                                            <td data-label=${this.t('platform_billing_page.col_subdomain')}>${displayText(r.subdomain)}</td>
+                                            <td data-label=${this.t('platform_billing_page.col_tariff')}>${displayText(r.tariff_plan)}</td>
+                                            <td data-label=${this.t('platform_billing_page.col_balance')}>${this._formatNumber(r.balance, 2)}</td>
+                                            <td data-label=${this.t('platform_billing_page.col_monthly_budget')}>${this._formatNumber(r.monthly_budget, 2)}</td>
+                                            <td data-label=${this.t('platform_billing_page.col_spent_month')}>${this._formatNumber(r.current_month_spent, 2)}</td>
+                                            <td class="record-controls">
                                                 <div class="actions">
                                                     <button class="btn btn-secondary" @click=${() => this.openModal(FrontendBalanceGrantModal, { company_id: companyId })}>
                                                         <platform-icon name="chart" size="16"></platform-icon>
@@ -1055,8 +1035,8 @@ export class FrontendBillingAdminPage extends PlatformPage {
             return html`<platform-empty-state icon="table" title=${this.t('platform_billing_page.empty')}></platform-empty-state>`;
         }
         return html`
-            <div class="table-wrap">
-                <table>
+            <div class="records-table-scroll">
+                <table class="records-table">
                     <thead><tr>
                         <th>${this.t('platform_billing_page.price_col_category')}</th>
                         <th>${this.t('platform_billing_page.price_col_resource')}</th>
@@ -1066,10 +1046,10 @@ export class FrontendBillingAdminPage extends PlatformPage {
                     <tbody>
                         ${rows.map((r) => html`
                             <tr>
-                                <td>${r.category}</td>
-                                <td class="mono">${r.resource_name}</td>
-                                <td>${r.price}</td>
-                                ${showSource && typeof r.source === 'string' ? html`<td>${this._renderPriceSource(r.source)}</td>` : null}
+                                <td data-label=${this.t('platform_billing_page.price_col_category')}>${r.category}</td>
+                                <td class="mono" data-label=${this.t('platform_billing_page.price_col_resource')}>${r.resource_name}</td>
+                                <td data-label=${this.t('platform_billing_page.price_col_price')}>${r.price}</td>
+                                ${showSource && typeof r.source === 'string' ? html`<td data-label=${this.t('platform_billing_page.price_col_source')}>${this._renderPriceSource(r.source)}</td>` : null}
                             </tr>
                         `)}
                     </tbody>
@@ -1083,8 +1063,8 @@ export class FrontendBillingAdminPage extends PlatformPage {
             return html`<platform-empty-state icon="table" title=${this.t('platform_billing_page.empty')}></platform-empty-state>`;
         }
         return html`
-            <div class="table-wrap">
-                <table>
+            <div class="records-table-scroll">
+                <table class="records-table">
                     <thead><tr>
                         <th>${this.t('platform_billing_page.price_col_category')}</th>
                         <th>${this.t('platform_billing_page.price_col_resource')}</th>
@@ -1099,15 +1079,15 @@ export class FrontendBillingAdminPage extends PlatformPage {
                     <tbody>
                         ${rows.map((r) => html`
                             <tr>
-                                <td>${r.category}</td>
-                                <td class="mono">${r.resource_name}</td>
-                                <td>${this._formatNumber(r.static_base, 8)}</td>
-                                <td>${this._formatNumber(r.global_override, 8)}</td>
-                                ${showCompanyPricing ? html`<td>${this._formatNumber(r.company_override, 8)}</td>` : null}
-                                <td>${this._formatNumber(r.base_effective, 8)}</td>
-                                ${showCompanyPricing ? html`<td>${this._formatNumber(r.tariff_multiplier, 4)}</td>` : null}
-                                ${showCompanyPricing ? html`<td>${this._formatNumber(r.unit_effective, 8)}</td>` : null}
-                                <td>${this._renderPriceSource(r.source)}</td>
+                                <td data-label=${this.t('platform_billing_page.price_col_category')}>${r.category}</td>
+                                <td class="mono" data-label=${this.t('platform_billing_page.price_col_resource')}>${r.resource_name}</td>
+                                <td data-label=${this.t('platform_billing_page.price_col_static_base')}>${this._formatNumber(r.static_base, 8)}</td>
+                                <td data-label=${this.t('platform_billing_page.price_col_global_override')}>${this._formatNumber(r.global_override, 8)}</td>
+                                ${showCompanyPricing ? html`<td data-label=${this.t('platform_billing_page.price_col_company_override')}>${this._formatNumber(r.company_override, 8)}</td>` : null}
+                                <td data-label=${this.t('platform_billing_page.price_col_base_effective')}>${this._formatNumber(r.base_effective, 8)}</td>
+                                ${showCompanyPricing ? html`<td data-label=${this.t('platform_billing_page.price_col_tariff_multiplier')}>${this._formatNumber(r.tariff_multiplier, 4)}</td>` : null}
+                                ${showCompanyPricing ? html`<td data-label=${this.t('platform_billing_page.price_col_final_unit')}>${this._formatNumber(r.unit_effective, 8)}</td>` : null}
+                                <td data-label=${this.t('platform_billing_page.price_col_source')}>${this._renderPriceSource(r.source)}</td>
                             </tr>
                         `)}
                     </tbody>
@@ -1119,8 +1099,8 @@ export class FrontendBillingAdminPage extends PlatformPage {
     _renderPricesEditor(rows: PriceRow[], onChange: (rows: PriceRow[]) => void) {
         return html`
             ${rows.length === 0 ? html`<platform-empty-state icon="table" title=${this.t('platform_billing_page.price_override_empty')}></platform-empty-state>` : html`
-                <div class="table-wrap compact-table">
-                    <table>
+                <div class="records-table-scroll compact-table">
+                    <table class="records-table">
                         <thead><tr>
                             <th>${this.t('platform_billing_page.price_col_category')}</th>
                             <th>${this.t('platform_billing_page.price_col_resource')}</th>
@@ -1130,7 +1110,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                         <tbody>
                             ${rows.map((r, idx) => html`
                                 <tr>
-                                    <td>
+                                    <td data-label=${this.t('platform_billing_page.price_col_category')}>
                                         <platform-field
                                             type="string"
                                             mode="edit"
@@ -1149,7 +1129,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                             }}
                                         ></platform-field>
                                     </td>
-                                    <td>
+                                    <td data-label=${this.t('platform_billing_page.price_col_resource')}>
                                         <platform-field
                                             type="string"
                                             mode="edit"
@@ -1168,7 +1148,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                             }}
                                         ></platform-field>
                                     </td>
-                                    <td>
+                                    <td data-label=${this.t('platform_billing_page.price_col_price')}>
                                         <platform-field
                                             type="number"
                                             mode="edit"
@@ -1187,7 +1167,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                             }}
                                         ></platform-field>
                                     </td>
-                                    <td>
+                                    <td class="record-controls">
                                         <button class="btn btn-secondary" @click=${() => { rows.splice(idx, 1); onChange([...rows]); }}>
                                             <platform-icon name="trash" size="16"></platform-icon>
                                             ${this.t('platform_billing_page.price_remove_row')}
@@ -1708,8 +1688,8 @@ export class FrontendBillingAdminPage extends PlatformPage {
             return html`<platform-empty-state icon="table" title=${this.t('platform_billing_page.empty')}></platform-empty-state>`;
         }
         return html`
-            <div class="table-wrap">
-                <table>
+            <div class="records-table-scroll">
+                <table class="records-table">
                     <thead><tr>
                         <th>${this.t('platform_billing_page.rules_col_enabled')}</th>
                         <th>${this.t('platform_billing_page.rules_col_priority')}</th>
@@ -1721,12 +1701,12 @@ export class FrontendBillingAdminPage extends PlatformPage {
                     <tbody>
                         ${rules.map((rule) => html`
                             <tr>
-                                <td>${rule.enabled === false ? this.t('platform_billing_page.rules_disabled') : this.t('platform_billing_page.rules_enabled')}</td>
-                                <td>${rule.priority}</td>
-                                <td class="mono">${rule.rule_id}</td>
-                                <td class="mono">${this._formatMatch(rule.match)}</td>
-                                <td class="mono">${rule.resource_name}</td>
-                                <td class="mono">${rule.quantity_from}</td>
+                                <td data-label=${this.t('platform_billing_page.rules_col_enabled')}>${rule.enabled === false ? this.t('platform_billing_page.rules_disabled') : this.t('platform_billing_page.rules_enabled')}</td>
+                                <td data-label=${this.t('platform_billing_page.rules_col_priority')}>${rule.priority}</td>
+                                <td class="mono" data-label=${this.t('platform_billing_page.rules_col_rule')}>${rule.rule_id}</td>
+                                <td class="mono" data-label=${this.t('platform_billing_page.rules_col_match')}>${this._formatMatch(rule.match)}</td>
+                                <td class="mono" data-label=${this.t('platform_billing_page.rules_col_resource')}>${rule.resource_name}</td>
+                                <td class="mono" data-label=${this.t('platform_billing_page.rules_col_quantity')}>${rule.quantity_from}</td>
                             </tr>
                         `)}
                     </tbody>
@@ -2340,8 +2320,8 @@ export class FrontendBillingAdminPage extends PlatformPage {
                     : (items.length === 0
                         ? html`<platform-empty-state icon="table" title=${this.t('platform_billing_page.empty')}></platform-empty-state>`
                         : html`
-                            <div class="table-wrap">
-                                <table>
+                            <div class="records-table-scroll">
+                                <table class="records-table">
                                     <thead><tr>
                                         <th>${this.t('platform_billing_page.col_time')}</th>
                                         <th>${this.t('platform_billing_page.col_company')}</th>
@@ -2356,18 +2336,18 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                     <tbody>
                                         ${items.map((r: Record<string, unknown>) => html`
                                             <tr>
-                                                <td>${this._formatDate(r.timestamp)}</td>
-                                                <td>
+                                                <td data-label=${this.t('platform_billing_page.col_time')}>${this._formatDate(r.timestamp)}</td>
+                                                <td data-label=${this.t('platform_billing_page.col_company')}>
                                                     <div>${firstText([r.company_name, r.company_id])}</div>
                                                     <div class="hint">${displayText(r.company_id)}</div>
                                                 </td>
-                                                <td>${displayText(r.usage_type)}</td>
-                                                <td class="mono">${displayText(r.resource_name)}</td>
-                                                <td>${this._formatNumber(r.quantity, 0)}</td>
-                                                <td>${this._formatNumber(r.unit_cost, 8)}</td>
-                                                <td>${this._formatNumber(r.cost, 4)}</td>
-                                                <td class="mono">${typeof r.span_id === 'string' ? r.span_id.slice(0, 16) : ''}</td>
-                                                <td class="mono">${displayText(r.rule_id)}</td>
+                                                <td data-label=${this.t('platform_billing_page.col_type')}>${displayText(r.usage_type)}</td>
+                                                <td class="mono" data-label=${this.t('platform_billing_page.col_resource')}>${displayText(r.resource_name)}</td>
+                                                <td data-label=${this.t('platform_billing_page.col_quantity')}>${this._formatNumber(r.quantity, 0)}</td>
+                                                <td data-label=${this.t('platform_billing_page.col_unit_cost')}>${this._formatNumber(r.unit_cost, 8)}</td>
+                                                <td data-label=${this.t('platform_billing_page.col_cost')}>${this._formatNumber(r.cost, 4)}</td>
+                                                <td class="mono" data-label=${this.t('platform_billing_page.col_span')}>${typeof r.span_id === 'string' ? r.span_id.slice(0, 16) : ''}</td>
+                                                <td class="mono" data-label=${this.t('platform_billing_page.col_rule')}>${displayText(r.rule_id)}</td>
                                             </tr>
                                         `)}
                                     </tbody>
@@ -2418,11 +2398,9 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 title=${this.t('platform_billing_page.title')}
                 subtitle=${this.t('platform_billing_page.subtitle')}
             ></page-header>
-            <div class="page-body">
                 ${this._renderTabs()}
                 ${this._tab !== 'companies' ? this._renderCompanyScope() : null}
                 ${content}
-            </div>
         `;
     }
 }

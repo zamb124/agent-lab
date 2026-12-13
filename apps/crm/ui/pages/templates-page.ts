@@ -26,7 +26,6 @@ import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-icon-picker.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-palette-color-picker.js';
 import '@platform/lib/components/platform-help-hint.js';
@@ -215,11 +214,6 @@ export class CRMTemplatesPage extends PlatformPage {
                 min-height: 0;
                 overflow: hidden;
             }
-            @media (max-width: 767px) {
-                :host {
-                    padding: var(--island-page-inset-compact);
-                }
-            }
 
             .scroll {
                 flex: 1;
@@ -229,10 +223,6 @@ export class CRMTemplatesPage extends PlatformPage {
                 padding: 0;
             }
 
-            .breadcrumbs-wrap {
-                flex-shrink: 0;
-                padding: 0;
-            }
 
             .layout {
                 display: grid;
@@ -414,14 +404,6 @@ export class CRMTemplatesPage extends PlatformPage {
                 gap: var(--space-2);
                 flex-wrap: wrap;
             }
-
-
-
-
-
-
-
-
 
             .types-grid {
                 display: grid;
@@ -1081,9 +1063,6 @@ export class CRMTemplatesPage extends PlatformPage {
             : null;
         const types = selectedDetail && Array.isArray(selectedDetail.types) ? selectedDetail.types : [];
         return html`
-            <div class="breadcrumbs-wrap">
-                <platform-breadcrumbs></platform-breadcrumbs>
-            </div>
             <page-header
                 title=${this.t('templates_page.title')}
                 subtitle=${this.t('templates_page.subtitle')}

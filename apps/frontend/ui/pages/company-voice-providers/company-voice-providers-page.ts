@@ -14,7 +14,6 @@ import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-switch.js';
 import '@platform/lib/components/platform-help-hint.js';
 import { getPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js';
-import { frontendIslandPageBodyStyles } from '../../styles/frontend-island-page-body.styles.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -185,9 +184,8 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
     static i18nNamespace = 'frontend';
 
     static override styles: CSSResultGroup = [
-        frontendIslandPageBodyStyles,
         css`
-            :host { display: block; }
+            :host { display: block; container: voice / inline-size; }
 
             /* Вкладки */
             .tabs {
@@ -225,7 +223,7 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
             /* Карточки voice-провайдеров */
             .grid {
                 display: grid;
-                grid-template-columns: 1fr 1fr;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
                 gap: var(--space-4);
             }
 
@@ -280,12 +278,21 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
 
             .fields-grid {
                 display: grid;
-                grid-template-columns: 1fr 1fr 1fr;
+                grid-template-columns: repeat(3, minmax(0, 1fr));
                 gap: var(--space-3);
                 margin-bottom: var(--space-4);
             }
 
-            .fields-grid.two-col { grid-template-columns: 1fr 1fr; }
+            .fields-grid.two-col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+            @container voice (max-width: 42rem) {
+                .grid, .fields-grid, .fields-grid.two-col {
+                    grid-template-columns: minmax(0, 1fr);
+                }
+                .tabs, .row, .actions-row, .rule-item { flex-wrap: wrap; }
+                .tab-btn { flex: 1 1 auto; justify-content: center; padding-inline: var(--space-2); }
+                .grid, .pron-card { margin-inline: var(--space-2); }
+            }
 
             .toggles-row {
                 display: flex;

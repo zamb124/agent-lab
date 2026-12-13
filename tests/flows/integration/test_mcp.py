@@ -15,6 +15,7 @@ from apps.flows.src.models.mcp import MCPServerConfig, MCPTransportType
 from apps.flows.src.services.mcp_client import MCPClient, MCPClientError
 from apps.flows.src.services.platform_facades import call_mcp_tool, get_mcp_client
 from core.integrations.mcp import MCP_PROTOCOL_VERSION, MCPToolDefinition
+from tests.flows.integration.mcp_catalog_helpers import list_server_tools
 
 
 class TestMCPJsonrpcBodyParse:
@@ -219,10 +220,7 @@ class TestMCPSyncAPI:
         assert "input_schema" not in tools[0]
         tool_names = [t["tool_name"] for t in tools]
         print(f"Synced {len(tools)} tools: {tool_names}")
-        tools_resp = await client.get("/flows/api/v1/tools/all?picker_category=mcp")
-        assert tools_resp.status_code == 200
-        all_tools = tools_resp.json()["items"]
-        mcp_tools = [t for t in all_tools if t.get("mcp_server_id") == server_id]
+        mcp_tools = await list_server_tools(client, server_id)
         assert len(mcp_tools) > 0, "MCP tools должны появиться в общем списке"
         await client.delete(f"/flows/api/v1/mcp/servers/{server_id}")
 
@@ -414,7 +412,7 @@ class TestMCPNodeInGraph:
         )
         assert exec_resp.status_code == 200, exec_resp.text
         data = exec_resp.json()
-        task = data.get("result", {})
+        task = data["result"]["task"]
         status = task.get("status", {}).get("state")
         assert status in ["TASK_STATE_COMPLETED", "TASK_STATE_FAILED"], (
             f"Unexpected status: {status}"
@@ -506,7 +504,7 @@ class TestMCPToolInLlmNode:
         assert exec_resp.status_code == 200, exec_resp.text
         data = exec_resp.json()
         print(f"Full response: {data}")
-        task = data.get("result", {})
+        task = data["result"]["task"]
         status = task.get("status", {}).get("state")
         assert status in ["TASK_STATE_COMPLETED", "TASK_STATE_FAILED"], (
             f"Unexpected status: {status}, full: {data}"

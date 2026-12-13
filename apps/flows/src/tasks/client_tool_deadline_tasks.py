@@ -1,7 +1,7 @@
 """Sweeper дедлайна волн client tools: незахваченная волна закрывается синтетическим резюмом.
 
-Дедлайн незахваченной волны — 120 с (``WAVE_DEADLINE_SECONDS``), живой claim-lease её
-переармирует. Просроченная волна переводится в ``closing`` атомарно (``begin_closing``)
+Первый захват ожидается 120 с. После захвата локальной волны с привязкой папки
+модель ClientToolWave даёт устройству сутки на возврат с момента окончания аренды. Просроченная волна переводится в ``closing`` атомарно (``begin_closing``)
 и резюмируется синтетическим client_tool_results с cancelled-исходом каждого вызова:
 модель в том же ходу читает отмену и отвечает пользователю, terminal-проекция закрывает
 строку волны. Гонка с поздним коммитом Desktop решается дедлайном — строка уже closing.
@@ -86,7 +86,7 @@ async def _resume_wave_after_deadline(wave: ClientToolWave) -> bool:
 async def _publish_wave_closing(di: Di, wave: ClientToolWave) -> None:
     """Durable outbox-событие фазы closing: браузер перерисовывает баннер «закрывается»."""
     try:
-        task, _sequence = await A2ATaskProjection.require_any_task_with_sequence(
+        task, sequence = await A2ATaskProjection.require_any_task_with_sequence(
             company_id=wave.company_id,
             task_id=wave.task_id,
         )
@@ -95,7 +95,7 @@ async def _publish_wave_closing(di: Di, wave: ClientToolWave) -> None:
             event=build_wave_phase_event(
                 task,
                 phase="closing",
-                event_identity=f"client_tools:{wave.task_id}:closing",
+                source_sequence=sequence,
             ),
         )
     except Exception as exc:

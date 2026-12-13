@@ -452,7 +452,7 @@ async def test_embed_session_token_interface_then_ui_action_then_list_tasks(
     assert action_response.status_code == 200
     action_payload = action_response.json()
     assert "error" not in action_payload, action_payload
-    assert action_payload["result"]["contextId"] == context_id
+    assert action_payload["result"]["task"]["contextId"] == context_id
 
     list_response = await flows_client.post(
         f"/flows/api/v1/embed/{embed_id}",

@@ -12,7 +12,6 @@
  */
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
-import { frontendIslandPageBodyStyles } from '../../styles/frontend-island-page-body.styles.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/glass-card.js';
 import '@platform/lib/components/platform-empty-state.js';
@@ -112,9 +111,6 @@ export class FrontendBillingPage extends PlatformPage {
         PlatformPage.styles,
         css`
             :host { display: block; }
-            @media (max-width: 767px) {
-                :host { padding-bottom: var(--app-content-bottom-padding-mobile); }
-            }
             .grid {
                 display: grid;
                 grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
@@ -179,7 +175,6 @@ export class FrontendBillingPage extends PlatformPage {
             .status-tag.refunded { background: var(--warning); color: white; }
 
         `,
-        frontendIslandPageBodyStyles,
     ];
 
     constructor() {
@@ -488,7 +483,6 @@ export class FrontendBillingPage extends PlatformPage {
                     ${this.t('frontend_console.top_up')}
                 </button>
             </page-header>
-            <div class="page-body">
             ${loading
                 ? html`<platform-empty-state loading></platform-empty-state>`
                 : html`
@@ -497,7 +491,6 @@ export class FrontendBillingPage extends PlatformPage {
                     ${this._renderHistory(history)}
                 `
             }
-            </div>
         `;
     }
 }

@@ -2,10 +2,9 @@
  * WorktrackerPageHeader — unified page title + toolbar actions.
  */
 
-import { html, css, nothing } from 'lit';
+import '@platform/lib/components/layout/page-header.js';
+import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
 
 export class WorktrackerPageHeader extends PlatformElement {
     declare title: string;
@@ -20,31 +19,8 @@ export class WorktrackerPageHeader extends PlatformElement {
 
     static override styles = [
         PlatformElement.styles,
-        pageTitleStyles,
         css`
-            :host {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-2);
-                flex-shrink: 0;
-                margin-bottom: var(--space-6);
-            }
-            .row {
-                display: flex;
-                align-items: center;
-                gap: var(--space-3);
-                min-height: 40px;
-            }
-            .title {
-                flex: 1;
-                min-width: 0;
-            }
-            .actions {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                flex-shrink: 0;
-            }
+            :host { display: block; flex-shrink: 0; }
         `,
     ];
 
@@ -60,15 +36,9 @@ export class WorktrackerPageHeader extends PlatformElement {
             ? this.breadcrumbLabel
             : this.title;
         return html`
-            ${this.showBreadcrumbs ? html`
-                <platform-breadcrumbs current-label=${breadcrumb}></platform-breadcrumbs>
-            ` : nothing}
-            <div class="row">
-                <h1 class="title">${this.title}</h1>
-                <div class="actions">
-                    <slot name="actions"></slot>
-                </div>
-            </div>
+            <page-header .title=${this.title} .breadcrumbLabel=${this.showBreadcrumbs ? breadcrumb : ''}>
+                <slot name="actions" slot="actions"></slot>
+            </page-header>
         `;
     }
 }

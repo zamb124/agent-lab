@@ -50,7 +50,6 @@ export class CRMSettingsHubPage extends PlatformPage {
                 display: grid;
                 grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
                 gap: var(--space-4);
-                padding: var(--space-4);
             }
 
             .card {
@@ -130,12 +129,25 @@ export class CRMSettingsHubPage extends PlatformPage {
             @media (max-width: 767px) {
                 .grid {
                     grid-template-columns: 1fr;
-                    padding: var(--space-3);
-                    gap: var(--space-3);
+                    gap: var(--page-card-gap);
                 }
                 .card {
-                    padding: var(--space-4);
+                    display: grid;
+                    grid-template-columns: auto 1fr auto;
+                    column-gap: var(--space-3);
+                    row-gap: var(--space-1);
+                    padding: var(--space-3);
+                    align-items: center;
                 }
+                .card-icon {
+                    grid-row: 1 / 3;
+                    width: var(--control-height-compact);
+                    height: var(--control-height-compact);
+                    border-radius: var(--radius-md);
+                }
+                .card-title { font-size: var(--text-base); }
+                .card-description { grid-column: 2; line-height: 1.35; }
+                .card-arrow { grid-area: 1 / 3 / 3; align-self: center; }
             }
         `,
     ];
@@ -144,7 +156,6 @@ export class CRMSettingsHubPage extends PlatformPage {
         return html`
             <page-header
                 title=${this.t('settings_hub_page.title')}
-                subtitle=${this.t('settings_hub_page.subtitle')}
             ></page-header>
             <div class="scroll">
                 <div class="grid">

@@ -26,6 +26,8 @@ In the ⋯ menu choose Sessions. A table of past dialogs opens with last activit
 
 ## Step 4. Resume the saved conversation
 
-Click the chat icon next to the conversation. The previous reply is still in the thread, so you can pick up where you left off.
+**Result demonstration.** Click the chat icon next to the conversation. The previous reply is still in the thread, so you can pick up where you left off.
+
+**Summary.** The selected session keeps earlier replies alongside your new messages.
 
 ![Resume the saved conversation](find-past-sessions--04-session-reopened.png)

@@ -527,23 +527,33 @@ pub fn execute_delete(
     recursive: bool,
     sensitive_confirmed: bool,
 ) -> ToolResult {
+    recycle(jail, path, recursive, sensitive_confirmed, |item| {
+        trash::delete(item)
+            .map_err(|err| ToolError::Message(format!("cannot move to system trash: {err}")))
+    })
+}
+
+fn recycle(
+    jail: &WorkspaceJail,
+    path: &str,
+    recursive: bool,
+    sensitive_confirmed: bool,
+    move_to_trash: impl FnOnce(&Path) -> Result<(), ToolError>,
+) -> ToolResult {
     let resolved = jail.check_file_access(path, true, sensitive_confirmed)?;
     if resolved == jail.root() {
         return Err(ToolError::Message(
             "refusing to delete the workspace root".into(),
         ));
     }
-    if resolved.is_dir() {
-        if !recursive {
-            return Err(ToolError::Message(
-                "path is a directory; pass recursive=true after user confirmation".into(),
-            ));
-        }
-        fs::remove_dir_all(&resolved)?;
-    } else {
-        fs::remove_file(&resolved)?;
+    if resolved.is_dir() && !recursive {
+        return Err(ToolError::Message(
+            "path is a directory; pass recursive=true after user confirmation".into(),
+        ));
     }
-    Ok(format!("deleted {path}"))
+    // Never remove permanently when the platform cannot provide a recycle bin.
+    move_to_trash(&resolved)?;
+    Ok(format!("moved {path} to system trash"))
 }
 
 pub fn execute_mkdir(jail: &WorkspaceJail, path: &str) -> ToolResult {
@@ -774,8 +784,19 @@ mod tests {
         assert!(execute_move(&jail, "c.txt", "moved/b.txt", false).is_err());
         execute_mkdir(&jail, "d/e").unwrap();
         assert!(execute_delete(&jail, "d", false, false).is_err());
-        execute_delete(&jail, "d", true, false).unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        let saved = bin.path().join("d");
+        assert!(recycle(&jail, "d", true, false, |_| Err(ToolError::Message(
+            "offline".into()
+        )))
+        .is_err());
+        assert!(dir.path().join("d/e").exists());
+        recycle(&jail, "d", true, false, |item| {
+            Ok(fs::rename(item, &saved)?)
+        })
+        .unwrap();
         assert!(!dir.path().join("d").exists());
+        assert!(saved.join("e").exists());
         assert!(execute_delete(&jail, ".", true, false).is_err());
     }
 

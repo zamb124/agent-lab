@@ -313,6 +313,11 @@ export const workspacePaletteStyles = css`
             z-index: 10;
         }
     }
+    @container workspace (max-width: 26rem) {
+        .workspace-palette[data-expanded] {
+            bottom: calc(var(--space-2) + var(--platform-launcher-inline-end-inset, 0px));
+        }
+    }
 `;
 
 /** Always keep both ends of the toolbar reachable, including with keyboard focus. */

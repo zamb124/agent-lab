@@ -1,10 +1,10 @@
 # Account menu: theme, language and sign-out
 
-**Purpose:** complete “Account menu: theme, language and sign-out” confidently in the interface.
+**Purpose:** personalize the interface — dark or light theme, language, sign-out.
 
-**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.
+**Problems solved:** everything personal is collected in one menu — no need to hunt settings across services; theme and language apply instantly, no reload.
 
-**Result:** “Account menu: theme, language and sign-out” is complete and confirmed on the final screen.
+**Result:** the interface looks and speaks the way you prefer.
 
 ## Step 1. Open the account menu
 

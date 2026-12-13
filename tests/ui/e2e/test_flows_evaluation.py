@@ -125,8 +125,8 @@ async def test_flows_eval_first_case(
 
     await flows_eval_add_case_from_template(page, r"содержит|contains|fragment")
     case_editor = page.locator("flows-evaluation-case-editor").first
-    await expect(case_editor.locator("platform-field input").first).to_have_value(
-        re.compile(r"фрагмент|contains", re.I)
+    await expect(case_editor.get_by_role("textbox", name=re.compile(r"^(Название|Name)$", re.I))).to_have_value(
+        re.compile(r"фрагмент|contains", re.I), timeout=15_000
     )
     await scenario.step(
         "Добавьте кейс из шаблона",
@@ -236,13 +236,15 @@ async def test_flows_eval_run_compare(
         focus=None,
     )
 
+    toolbar = page.locator("flows-evaluation-run-toolbar").first
+    results_matrix = page.locator("flows-evaluation-results-matrix").first
+    headers = results_matrix.locator(".run-head")
     await flows_eval_run(page)
+    await expect(headers).to_have_count(1, timeout=30_000)
     await flows_eval_wait_run_finished(page)
-    run_status = (
-        page.locator("flows-evaluation-page")
-        .get_by_text(re.compile(r"pass|fail|успех|ошиб|done|готов", re.I))
-        .first
-    )
+    run_status = toolbar.locator(".status-pill")
+    first_run_id = await results_matrix.evaluate("el => el.selectedRunId")
+    assert first_run_id
     await expect(run_status).to_be_visible(timeout=60_000)
     await scenario.step(
         "Запустите первый прогон",
@@ -261,8 +263,15 @@ async def test_flows_eval_run_compare(
     )
 
     await flows_eval_run(page)
+    # Статус первого прогона ещё виден, пока обрабатывается запрос второго.
+    # Проверяем смену идентификатора и явно обновляем матрицу через панель.
+    await expect(results_matrix).not_to_have_js_property(
+        "selectedRunId", first_run_id, timeout=30_000
+    )
+    await toolbar.locator('platform-button:has(platform-icon[name="refresh"]) button').click()
+    await expect(headers).to_have_count(2, timeout=60_000)
+    await expect(headers.locator(".case-name").filter(has_text=first_run_id[:8])).to_have_count(1)
     await flows_eval_wait_run_finished(page)
-    results_matrix = page.locator("flows-evaluation-results-matrix").first
     await expect(results_matrix).to_be_visible(timeout=30_000)
     await scenario.step(
         "Запустите второй прогон для сравнения",
@@ -697,7 +706,7 @@ async def test_flows_eval_llm_judge_create_and_run(
     assert check.get("type") == "llm_judge"
     judge_node_id = check.get("judge_node_id")
     assert isinstance(judge_node_id, str) and len(judge_node_id) > 0
-    assert check.get("judge_node") is None
+    assert "judge_node" not in check
     flow = await flows_api_get_flow(flows_ui.origin, auth_token_system, flow_id)
     nodes = flow.get("nodes")
     assert isinstance(nodes, dict)

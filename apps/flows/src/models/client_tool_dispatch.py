@@ -34,7 +34,10 @@ class ClientToolPendingItem(StrictBaseModel):
     claimed_by: str | None = None
 
 
-class ClientToolClaimPayload(StrictBaseModel):
+class ClientToolLeasePayload(StrictBaseModel):
+    """Каждый захват создаёт новый ID. Продление и освобождение используют тот же ID."""
+
+    lease_id: str = Field(min_length=1, max_length=64, pattern=r"\S")
     task_id: str = Field(..., min_length=1)
     device_name: str = Field(..., min_length=1)
 
@@ -43,11 +46,6 @@ class ClientToolClaimResponse(StrictBaseModel):
     granted: bool
     project_id: str | None = None
     claimed_by: str | None = None
-
-
-class ClientToolReleasePayload(StrictBaseModel):
-    task_id: str = Field(..., min_length=1)
-    device_name: str = Field(..., min_length=1)
 
 
 class ClientToolReleaseResponse(StrictBaseModel):

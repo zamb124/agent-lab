@@ -150,8 +150,8 @@ class FlowDispatch(PlatformModel):
                 _ = await cls.objects.filter(dispatch_id=dispatch_id).update(
                     returning=False, using="flows", command_encrypted=None, deliver_at=None,
                 )
-                if await A2ATaskProjection.objects.filter(task_id=row.task_id, is_terminal=True).exists():
-                    return None
+            if await A2ATaskProjection.objects.filter(task_id=row.task_id, is_terminal=True).exists():
+                return None
             return run
 
     @classmethod

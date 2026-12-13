@@ -9,6 +9,7 @@
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
+import { live } from 'lit/directives/live.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
@@ -81,7 +82,6 @@ export class SyncChannelEditModal extends PlatformFormModal {
         _inviteEnabled: { state: true },
         _inviteUrl: { state: true },
         _inviteSubdomains: { state: true },
-        _inviteBusy: { state: true },
         _members: { state: true },
         /** Смена PNG из коллекции alohe при «обновить» для сгенерированного аватара. */
         _placeholderVariantNonce: { state: true },
@@ -94,10 +94,9 @@ export class SyncChannelEditModal extends PlatformFormModal {
     declare _transcribe: boolean;
     declare _speechToChat: boolean;
     declare _hydrated: boolean;
-    declare _inviteEnabled: boolean;
+    declare _inviteEnabled: boolean | null;
     declare _inviteUrl: string;
     declare _inviteSubdomains: string;
-    declare _inviteBusy: boolean;
     declare _members: Record<string, unknown>[];
     declare _placeholderVariantNonce: number;
 
@@ -272,10 +271,9 @@ export class SyncChannelEditModal extends PlatformFormModal {
         this._transcribe = false;
         this._speechToChat = false;
         this._hydrated = false;
-        this._inviteEnabled = false;
+        this._inviteEnabled = null;
         this._inviteUrl = '';
         this._inviteSubdomains = '';
-        this._inviteBusy = false;
         this._members = [];
         this._placeholderVariantNonce = 0;
         this._channels = this.useResource('sync/channels');
@@ -287,44 +285,47 @@ export class SyncChannelEditModal extends PlatformFormModal {
         this._inviteUpdateOp = this.useOp('sync/channel_invites_update');
     }
 
+    private _savedInviteSubdomains = '';
+    private get _inviteDomainsDirty(): boolean {
+        return this._inviteEnabled === true && this._inviteSubdomains !== this._savedInviteSubdomains;
+    }
+
     private _inviteGetOp: OpController;
     private _inviteUpdateOp: OpController;
 
     async _loadInviteSettings() {
         if (!this.channelId) return;
-        this._inviteBusy = true;
-        await this._inviteGetOp.run({ channel_id: this.channelId });
-        this._inviteBusy = false;
-        const data = this._inviteGetOp.lastResult;
-        if (!isPlainRecord(data)) return;
-        this._inviteEnabled = data.invite_enabled === true;
-        this._inviteUrl = typeof data.join_url === 'string' ? data.join_url : '';
-        const subs = data.allowed_company_subdomains;
-        this._inviteSubdomains = Array.isArray(subs) ? subs.filter((s) => typeof s === 'string').join(', ') : '';
+        const channelId = this.channelId;
+        const data = await this._inviteGetOp.run({ channel_id: channelId });
+        if (this.channelId === channelId) this._applyInviteSettings(data);
     }
 
-    async _saveInviteSettings(rotate: boolean) {
+    async _saveInviteSettings(rotate: boolean, enabled = this._inviteEnabled === true) {
         if (!this.channelId) return;
-        this._inviteBusy = true;
         const subdomains = this._inviteSubdomains
             .split(',')
             .map((s) => s.trim().toLowerCase())
             .filter((s) => s !== '');
-        await this._inviteUpdateOp.run({
-            channel_id: this.channelId,
+        const channelId = this.channelId;
+        const data = await this._inviteUpdateOp.run({
+            channel_id: channelId,
             body: {
-                invite_enabled: this._inviteEnabled,
+                invite_enabled: enabled,
                 allowed_subdomains: subdomains,
                 rotate,
             },
         });
-        this._inviteBusy = false;
-        const data = this._inviteUpdateOp.lastResult;
+        if (this.channelId === channelId) this._applyInviteSettings(data);
+        return isPlainRecord(data);
+    }
+
+    private _applyInviteSettings(data: unknown) {
         if (!isPlainRecord(data)) return;
         this._inviteEnabled = data.invite_enabled === true;
         this._inviteUrl = typeof data.join_url === 'string' ? data.join_url : '';
         const subs = data.allowed_company_subdomains;
-        this._inviteSubdomains = Array.isArray(subs) ? subs.filter((s) => typeof s === 'string').join(', ') : '';
+        this._savedInviteSubdomains = Array.isArray(subs) ? subs.filter((s) => typeof s === 'string').join(', ') : '';
+        this._inviteSubdomains = this._savedInviteSubdomains;
     }
 
     _copyInviteUrl() {
@@ -346,6 +347,10 @@ export class SyncChannelEditModal extends PlatformFormModal {
         super.updated?.(changed);
         if (changed.has('channelId')) {
             this._hydrated = false;
+            this._inviteEnabled = null;
+            this._inviteUrl = '';
+            this._inviteSubdomains = '';
+            this._savedInviteSubdomains = '';
             this._initialAvatarUrl = '';
             this._avatarDraftUrl = '';
             this._avatarIntent = 'unchanged';
@@ -368,11 +373,12 @@ export class SyncChannelEditModal extends PlatformFormModal {
                 this._transcribe = item.transcribe_voice_messages === true;
                 this._speechToChat = item.speech_to_chat_enabled === true;
                 this._hydrated = true;
-                await this._membersOp.run({ channel_id: this.channelId });
-                this._members = memberRows(this._membersOp.lastResult);
+                const channelId = this.channelId;
                 if (item.type !== 'direct' && item.type !== 'support') {
-                    await this._loadInviteSettings();
+                    void this._loadInviteSettings();
                 }
+                const members = await this._membersOp.run({ channel_id: channelId });
+                if (this.channelId === channelId && members !== null) this._members = memberRows(members);
             }
         }
     }
@@ -463,6 +469,8 @@ export class SyncChannelEditModal extends PlatformFormModal {
     override renderBody() {
         const item = this._currentChannel();
         const showAvatar = item !== undefined && item.type !== 'direct';
+        const inviteBusy = this.loading || this._inviteGetOp.busy || this._inviteUpdateOp.busy;
+        const inviteError = this._inviteGetOp.error ?? this._inviteUpdateOp.error;
         const busyAvatar = this._fileUpload.busy;
         const showRemoveAvatar = item !== undefined && this._avatarPreviewResolve(item).kind === 'remote';
         return html`
@@ -605,14 +613,16 @@ export class SyncChannelEditModal extends PlatformFormModal {
                         <span class="toggle-title">${this.t('channel_settings.invite_enable_label')}</span>
                     </div>
                     <platform-switch aria-label=${this.t('channel_settings.invite_enable_label')}
-                        .checked=${this._inviteEnabled}
-                        ?disabled=${this._inviteBusy}
+                        .checked=${live(this._inviteEnabled === true)}
+                        ?disabled=${inviteBusy || this._inviteEnabled === null}
                         @change=${(e: CustomEvent<{ value?: unknown }>) => {
-                            this._inviteEnabled = !!e.detail.value;
-                            void this._saveInviteSettings(false);
+                            void this._saveInviteSettings(false, !!e.detail.value);
                         }}
                     ></platform-switch>
                 </div>
+                ${inviteError && !inviteBusy ? html`
+                    <div class="form-error" role="alert">${this.t('action_failed', { detail: inviteError }, 'common')}</div>
+                ` : ''}
                 ${this._inviteEnabled && this._inviteUrl !== '' ? html`
                     <div class="toggle-row">
                         <div class="toggle-label invite-url-row">
@@ -621,6 +631,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
                         <button
                             type="button"
                             class="add-members-icon-btn"
+                            ?disabled=${inviteBusy || this._inviteDomainsDirty}
                             title=${this.t('channel_settings.invite_copy')}
                             aria-label=${this.t('channel_settings.invite_copy')}
                             @click=${() => this._copyInviteUrl()}
@@ -630,7 +641,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
                         <button
                             type="button"
                             class="add-members-icon-btn"
-                            ?disabled=${this._inviteBusy}
+                            ?disabled=${inviteBusy}
                             title=${this.t('channel_settings.invite_rotate')}
                             aria-label=${this.t('channel_settings.invite_rotate')}
                             @click=${() => void this._saveInviteSettings(true)}
@@ -646,11 +657,12 @@ export class SyncChannelEditModal extends PlatformFormModal {
                         pill-embed
                         label=${this.t('channel_settings.invite_whitelist_label')}
                         placeholder=${this.t('channel_settings.invite_whitelist_placeholder')}
+                        ?disabled=${inviteBusy}
                         .value=${this._inviteSubdomains}
                         @change=${(e: CustomEvent<{ value?: unknown }>) => {
                             if (!e.detail || typeof e.detail.value !== 'string') return;
                             this._inviteSubdomains = e.detail.value;
-                            void this._saveInviteSettings(false);
+                            this.isDirty = true;
                         }}
                     ></platform-field>
                     <div class="form-hint">${this.t('channel_settings.invite_whitelist_hint')}</div>
@@ -687,6 +699,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
     override renderFooter() {
         const saveBusy =
             this.loading
+            || this._inviteUpdateOp.busy
             || this._channelUpdate.busy
             || this._notificationsOp.busy
             || this._fileUpload.busy;
@@ -739,6 +752,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
         }
         this.loading = true;
         try {
+            if (this._inviteDomainsDirty && !await this._saveInviteSettings(false)) return;
             const ch = await this._channelUpdate.run({
                 channel_id: this.channelId,
                 body,

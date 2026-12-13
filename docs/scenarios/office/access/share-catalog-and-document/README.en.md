@@ -44,6 +44,8 @@ The public link is off — external access closed, the document is again visible
 
 ## Step 7. Document-level access
 
-Access can be granted pointwise — to a single document without opening the whole catalog. The catalog's other files stay closed for this member.
+**Result demonstration.** Access can be granted pointwise — to a single document without opening the whole catalog. The catalog's other files stay closed for this member.
+
+**Summary.** Before granting access, check whether the sharing dialog names a folder or a single file.
 
 ![Document-level access](share-catalog-and-document--07-document-level-access.png)

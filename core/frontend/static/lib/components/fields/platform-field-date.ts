@@ -79,6 +79,7 @@ export class PlatformFieldDate extends PlatformElement {
     }
 
     _onChange(e: Event): void {
+        e.stopPropagation();
         this.dispatchEvent(new CustomEvent('change', {
             detail: { value: changeValue(e) },
             bubbles: true,

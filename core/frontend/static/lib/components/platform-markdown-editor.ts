@@ -1049,7 +1049,6 @@ export class PlatformMarkdownEditor extends PlatformElement {
     }
 
     override async firstUpdated(): Promise<void> {
-        this._loadIcons();
         this._boundEscapeHandler = this._handleEscape.bind(this);
         this.useDomEvent(document, 'keydown', this._boundEscapeHandler);
         if (this._isComposeSurface()) {
@@ -1060,6 +1059,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
         if (this.viewMode === 'preview' && this.readonly) {
             return;
         }
+        this._loadIcons();
         await this._initCodeMirror();
     }
     

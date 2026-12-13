@@ -7,7 +7,7 @@ import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/flow-ui-workspace.js';
+import { leaveChatWorkspace } from '@platform/lib/components/flow-ui-workspace.js';
 import type { ChatSession } from '@platform/lib/flow-ui/runtime/session-page.js';
 import { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
@@ -32,19 +32,18 @@ export class ChatPage extends PlatformPage {
         sessionId: { type: String, attribute: 'session-id' },
         _contextId: { state: true },
         _conversation: { state: true },
-        _isMobile: { state: true },
+        _compactToolbar: { state: true },
     }
     declare flowId: string;
     declare branchId: string;
     declare sessionId: string;
     declare _contextId: string;
     declare _conversation: boolean;
-    declare _isMobile: boolean;
+    declare _compactToolbar: boolean;
 
     static override styles: CSSResultGroup = [PlatformPage.styles, css`
         :host { flex: 1; min-width: 0; min-height: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
         .chat-topbar {
-            flex: 0 0 auto;
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -56,7 +55,7 @@ export class ChatPage extends PlatformPage {
         .actions { display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }
         platform-flow-ui { flex: 1 1 0; min-height: 0; }
         @media (max-width: 767px) {
-            .chat-topbar { padding: var(--space-1) var(--island-page-inset-compact); min-height: 40px; }
+            .chat-topbar { padding: var(--space-1) var(--island-page-inset); min-height: 40px; }
             .chat-topbar .actions {
                 flex-shrink: 1;
                 min-width: 0;
@@ -79,7 +78,7 @@ export class ChatPage extends PlatformPage {
         this.sessionId = '';
         this._contextId = '';
         this._conversation = false;
-        this._isMobile = false;
+        this._compactToolbar = false;
         this._flows = this.useResource('flows/flows');
         this._userId = this.select((state) => {
             const id = state.auth.user?.user_id;
@@ -97,19 +96,19 @@ export class ChatPage extends PlatformPage {
 
     override connectedCallback(): void {
         super.connectedCallback();
-        this._checkMobile();
-        this._resizeObserver = new ResizeObserver(() => this._checkMobile());
-        this._resizeObserver.observe(this);
+        this._resizeObserver = new ResizeObserver(([entry]) => {
+            if (entry) this._compactToolbar = entry.contentRect.width < 540;
+        });
+        void this.updateComplete.then(() => {
+            const toolbar = this.renderRoot.querySelector('.chat-topbar');
+            if (toolbar) this._resizeObserver?.observe(toolbar);
+        });
     }
 
     override disconnectedCallback(): void {
         this._resizeObserver?.disconnect();
         this._resizeObserver = null;
         super.disconnectedCallback();
-    }
-
-    private _checkMobile(): void {
-        this._isMobile = window.innerWidth <= 767 || (this.offsetWidth > 0 && this.offsetWidth <= 767);
     }
 
     override willUpdate(changed: PropertyValues<this>): void {
@@ -296,10 +295,10 @@ export class ChatPage extends PlatformPage {
                         >
                             <platform-icon name="trace-timeline" size="15"></platform-icon>
                         </platform-button>
-                        <platform-button variant="secondary" density="compact" ?icon-only=${this._isMobile}
+                        <platform-button variant="secondary" density="compact" ?icon-only=${this._compactToolbar}
                             aria-label=${this.t('chat_page.interface_editor')} title=${this.t('chat_page.interface_editor')}
-                            @click=${() => this._editor()}>
-                            <platform-icon name="edit" size="15"></platform-icon>${this._isMobile ? nothing : ` ${this.t('chat_page.interface_editor')}`}
+                            @click=${(event: Event) => leaveChatWorkspace(event, () => this._editor())}>
+                            <platform-icon name="edit" size="15"></platform-icon>${this._compactToolbar ? nothing : ` ${this.t('chat_page.interface_editor')}`}
                         </platform-button>
                     </div>
                 </div>
@@ -308,6 +307,8 @@ export class ChatPage extends PlatformPage {
                     branch-id=${this._branch()}
                     context-id=${this._contextId}
                     company-id=${this._companyId.value}
+                    user-id=${this._userId.value}
+                    model-picker
                     base-url="/flows"
                     display="page"
                     profile="spa"

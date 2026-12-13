@@ -26,6 +26,8 @@ Name the agent Green Garden Assistant and describe what it does. An ID is genera
 
 ## Step 4. Check the new agent in the editor
 
-Check the agent name. In Studio, write the response instructions and select a model. If the graph opens, select the single response block. For a first test, ask the agent what the store sells.
+**Result demonstration.** Check the agent name. In Studio, write the response instructions and select a model. If the graph opens, select the single response block. For a first test, ask the agent what the store sells.
+
+**Summary.** The agent has been created. Save the settings and try a message in chat.
 
 ![Check the new agent in the editor](create-first-agent--04-new-agent-in-editor.png)

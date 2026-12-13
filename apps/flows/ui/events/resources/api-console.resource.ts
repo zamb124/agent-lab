@@ -15,21 +15,10 @@ import type { HttpRequestSpec } from '@platform/lib/events/http.js';
 import {
     consumeA2AStream as consumeA2aStream,
     isSettledTaskState as _isStreamBoundaryState,
-    resolveA2aContextId as _resolveStreamContextId,
-    resolveA2aTaskId as _resolveStreamTaskId,
-    unwrapA2aStreamResult as _unwrapA2aStreamResult,
 } from '@platform/lib/a2a/a2a-stream.js';
+import { a2aEndpointUrl, a2aRequestHeaders, buildGetTaskBody } from '@platform/lib/a2a/a2a-codec.js';
+import { applyA2AFrame, createA2ATaskAccumulator, taskBoundary } from '@platform/lib/a2a/a2a-task-accumulator.js';
 import { textFromParts as _extractA2aTextFromParts } from '@platform/lib/a2a/parts.js';
-
-interface ConsoleStream {
-    taskId: string | null;
-    contextId: string | null;
-    terminalState: string | null;
-    terminal: boolean;
-    responseChunks: string[];
-    reasoningChunks: string[];
-    frames: unknown[];
-}
 
 interface ConsoleJsonRpcResult {
     mode: string;
@@ -90,75 +79,6 @@ function _appendConsoleResultText(target: string[], text: unknown): void {
     target.push(text);
 }
 
-function _collectConsoleFrame(frame: unknown, stream: ConsoleStream): void {
-    if (!_isConsoleObject(frame)) {
-        return;
-    }
-    if (frame.error) {
-        throw _jsonRpcResponseError(frame);
-    }
-    stream.frames.push(frame);
-    const result = frame.result;
-    if (!_isConsoleObject(result)) {
-        return;
-    }
-
-    const nextTaskId = _resolveStreamTaskId(result, stream.taskId);
-    if (typeof nextTaskId === 'string' && nextTaskId.length > 0) {
-        stream.taskId = nextTaskId;
-    }
-    const nextContextId = _resolveStreamContextId(result, stream.contextId);
-    if (typeof nextContextId === 'string' && nextContextId.length > 0) {
-        stream.contextId = nextContextId;
-    }
-
-    const unwrapped = _unwrapA2aStreamResult(result);
-    if (!unwrapped) {
-        return;
-    }
-
-    if (unwrapped.frameKind === 'artifactUpdate') {
-        const artifact = unwrapped.event.artifact;
-        if (_isConsoleObject(artifact)) {
-            const text = _extractA2aTextFromParts(artifact.parts);
-            const dataText = _partsDataText(artifact.parts);
-            const artifactName = typeof artifact.name === 'string' ? artifact.name : 'response';
-            if (artifactName === 'reasoning') {
-                _appendConsoleResultText(stream.reasoningChunks, text);
-            } else {
-                _appendConsoleResultText(stream.responseChunks, text);
-                _appendConsoleResultText(stream.responseChunks, dataText);
-            }
-        }
-    }
-
-    if (unwrapped.frameKind === 'message') {
-        _appendConsoleResultText(stream.responseChunks, _extractA2aTextFromParts(unwrapped.event.parts));
-    }
-
-    if (unwrapped.frameKind !== 'statusUpdate') {
-        return;
-    }
-    const status = unwrapped.event.status;
-    if (!_isConsoleObject(status)) {
-        return;
-    }
-    const state = status.state;
-    if (typeof state === 'string') {
-        stream.terminalState = state;
-    }
-    const message = status.message;
-    if (stream.responseChunks.length === 0 && _isConsoleObject(message)) {
-        _appendConsoleResultText(
-            stream.responseChunks,
-            _extractA2aTextFromParts(message.parts),
-        );
-    }
-    if (_isStreamBoundaryState(stream.terminalState)) {
-        stream.terminal = true;
-    }
-}
-
 function _jsonRpcResponseError(frame: unknown): HttpError {
     const err = _isConsoleObject(frame) ? frame.error : null;
     let errMsg = 'a2a response error';
@@ -172,14 +92,7 @@ function _jsonRpcResponseError(frame: unknown): HttpError {
     return new HttpError(errMsg, 0, err);
 }
 
-function _consoleModeFromPayload(payload: Record<string, unknown>, body: Record<string, unknown>): 'stream' | 'sync' | 'async' {
-    if (typeof payload.mode === 'string' && payload.mode.length > 0) {
-        const mode = payload.mode.trim().toLowerCase();
-        if (mode === 'stream' || mode === 'sync' || mode === 'async') {
-            return mode;
-        }
-        throw new Error('flows/api_console_run: mode must be stream, sync or async');
-    }
+function _consoleMode(body: Record<string, unknown>): 'stream' | 'sync' | 'async' {
     if (body.method === 'SendStreamingMessage') {
         return 'stream';
     }
@@ -195,35 +108,6 @@ function _consoleModeFromPayload(payload: Record<string, unknown>, body: Record<
     throw new Error(
         'flows/api_console_run: body.method must be SendStreamingMessage or SendMessage',
     );
-}
-
-function _taskIdFromTask(task: unknown): string | null {
-    if (!_isConsoleObject(task)) {
-        return null;
-    }
-    if (typeof task.id === 'string' && task.id.length > 0) {
-        return task.id;
-    }
-    if (typeof task.taskId === 'string' && task.taskId.length > 0) {
-        return task.taskId;
-    }
-    if (typeof task.task_id === 'string' && task.task_id.length > 0) {
-        return task.task_id;
-    }
-    return null;
-}
-
-function _contextIdFromTask(task: unknown, fallbackContextId: string | null): string | null {
-    if (!_isConsoleObject(task)) {
-        return fallbackContextId;
-    }
-    if (typeof task.contextId === 'string' && task.contextId.length > 0) {
-        return task.contextId;
-    }
-    if (typeof task.context_id === 'string' && task.context_id.length > 0) {
-        return task.context_id;
-    }
-    return fallbackContextId;
 }
 
 function _statusStateFromTask(task: unknown): string | null {
@@ -268,31 +152,33 @@ function _consoleTaskText(task: unknown): { response_text: string; reasoning_tex
             _appendConsolePartsText(responseChunks, reasoningChunks, message.parts, 'response');
         }
     }
-    if (responseChunks.length === 0 && _isConsoleObject(task) && Array.isArray(task.parts)) {
-        _appendConsolePartsText(responseChunks, reasoningChunks, task.parts, 'response');
-    }
     return {
         response_text: responseChunks.join(''),
         reasoning_text: reasoningChunks.join(''),
     };
 }
 
-function _consoleResultFromJsonRpc(response: unknown, mode: string, fallbackContextId: string | null): ConsoleJsonRpcResult {
+function _consoleResultFromJsonRpc(response: unknown, mode: string, method: 'SendMessage' | 'GetTask'): ConsoleJsonRpcResult {
     if (!_isConsoleObject(response)) {
         throw new Error('flows/api_console_run: JSON-RPC response object required');
     }
     if (response.error) {
         throw _jsonRpcResponseError(response);
     }
-    const result = response.result;
-    if (!_isConsoleObject(result)) {
+    const payload = response.result;
+    if (method === 'SendMessage' && (!_isConsoleObject(payload) || 'message' in payload)) {
+        throw new Error('flows/api_console_run: SendMessage requires result.task');
+    }
+    const result = method === 'SendMessage' && _isConsoleObject(payload) ? payload.task : payload;
+    if (!_isConsoleObject(result) || typeof result.id !== 'string' || !result.id
+        || typeof result.contextId !== 'string' || !result.contextId || !_statusStateFromTask(result)) {
         throw new Error('flows/api_console_run: JSON-RPC result Task required');
     }
     const text = _consoleTaskText(result);
     return {
         mode,
-        task_id: _taskIdFromTask(result),
-        context_id: _contextIdFromTask(result, fallbackContextId),
+        task_id: result.id,
+        context_id: result.contextId,
         terminal_state: _statusStateFromTask(result),
         response_text: text.response_text,
         reasoning_text: text.reasoning_text,
@@ -307,31 +193,11 @@ function _consoleSleep(ms: number): Promise<void> {
     });
 }
 
-function _getTaskConsoleBody(taskId: string): Record<string, unknown> {
-    return {
-        jsonrpc: '2.0',
-        id: `get_${Date.now()}`,
-        method: 'GetTask',
-        params: { id: taskId, historyLength: 20 },
-    };
-}
-
-function _consoleAcceptForMode(mode: string) {
-    if (mode === 'stream') {
-        return 'text/event-stream';
-    }
-    return 'application/json';
-}
-
 function _consoleRequestEnvelope(flowId: string, body: unknown, mode: string): HttpRequestSpec {
     return {
-        url: `/flows/api/v1/${encodeURIComponent(flowId)}`,
+        url: a2aEndpointUrl({ baseUrl: '/flows', flowId }),
         method: 'POST',
-        headers: {
-            Accept: _consoleAcceptForMode(mode),
-            'Content-Type': 'application/json',
-            'A2A-Version': '1.0',
-        },
+        headers: a2aRequestHeaders({}, { stream: mode === 'stream' }),
         credentials: 'same-origin',
         body,
     };
@@ -352,13 +218,6 @@ function _consoleResponseEnvelope(envelope: unknown, bodyKind: string): ConsoleH
         raw_text: typeof envelope.raw === 'string' ? envelope.raw : '',
         body: envelope.body,
     };
-}
-
-function _httpEnvelopeBody(envelope: unknown): unknown {
-    if (!_isConsoleObject(envelope)) {
-        throw new Error('flows/api_console_run: HTTP response envelope required');
-    }
-    return envelope.body;
 }
 
 function _consoleStreamEvents(frames: readonly unknown[]) {
@@ -393,31 +252,25 @@ async function _pollConsoleAsyncTask(flowId: string, submittedResult: ConsoleExc
         if (attempt > 0) {
             await _consoleSleep(500);
         }
-        const pollBody = _getTaskConsoleBody(taskId);
+        const pollBody = buildGetTaskBody(taskId, 20);
         const pollRequest = _consoleRequestEnvelope(flowId, pollBody, 'sync');
         const pollEnvelope = await httpRequest({ ...pollRequest, returnMeta: true });
         const pollResponse = _consoleResponseEnvelope(pollEnvelope, 'json');
-        const frame = _httpEnvelopeBody(pollEnvelope);
+        const frame = pollResponse.body;
         pollExchanges.push({
             attempt: attempt + 1,
             request: pollRequest,
             response: pollResponse,
         });
         frames.push(frame);
-        if (!_isConsoleObject(frame)) {
-            continue;
-        }
-        if (frame.error) {
-            throw _jsonRpcResponseError(frame);
-        }
-        if (!_isConsoleObject(frame.result)) {
-            continue;
-        }
         latest = _consoleResultWithExchange(
-            _consoleResultFromJsonRpc(frame, 'async', submittedResult.context_id),
+            _consoleResultFromJsonRpc(frame, 'async', 'GetTask'),
             submittedResult.request,
             submittedResult.response,
         );
+        if (latest.task_id !== taskId || latest.context_id !== submittedResult.context_id) {
+            throw new Error('flows/api_console_run: GetTask identity changed');
+        }
         if (_isStreamBoundaryState(latest.terminal_state)) {
             return {
                 ...latest,
@@ -455,19 +308,13 @@ export const apiConsoleRunOp = createAsyncOp({
         if (!_isConsoleObject(body)) {
             throw new Error('flows/api_console_run: body required');
         }
-        const mode = _consoleModeFromPayload(payload, body);
-        const params = body.params;
-        const message = _isConsoleObject(params) ? params.message : null;
-        const contextId =
-            _isConsoleObject(message) && typeof message.contextId === 'string' && message.contextId.length > 0
-                ? message.contextId
-                : null;
+        const mode = _consoleMode(body);
         if (mode !== 'stream') {
             const request = _consoleRequestEnvelope(flowId, body, mode);
             const envelope = await httpRequest({ ...request, returnMeta: true });
             const response = _consoleResponseEnvelope(envelope, 'json');
             const result = _consoleResultWithExchange(
-                _consoleResultFromJsonRpc(_httpEnvelopeBody(envelope), mode, contextId),
+                _consoleResultFromJsonRpc(response.body, mode, 'SendMessage'),
                 request,
                 response,
             );
@@ -476,15 +323,10 @@ export const apiConsoleRunOp = createAsyncOp({
             }
             return result;
         }
-        const stream: ConsoleStream = {
-            taskId: null,
-            contextId,
-            terminalState: null,
-            terminal: false,
-            responseChunks: [],
-            reasoningChunks: [],
-            frames: [],
-        };
+        const accumulator = createA2ATaskAccumulator();
+        const frames: unknown[] = [];
+        let taskId: string | null = null;
+        let message: Record<string, unknown> | undefined;
         const request = _consoleRequestEnvelope(flowId, body, mode);
         const envelope = await consumeA2aStream(
             {
@@ -494,31 +336,40 @@ export const apiConsoleRunOp = createAsyncOp({
                 captureRaw: true,
             },
             (frame) => {
-                if (stream.terminal) {
-                    return;
-                }
-                _collectConsoleFrame(frame, stream);
+                if (!_isConsoleObject(frame)) throw new Error('flows/api_console_run: invalid frame');
+                if (frame.error) throw _jsonRpcResponseError(frame);
+                const applied = applyA2AFrame(accumulator, frame);
+                if (!applied.frameKind) throw new Error('flows/api_console_run: invalid stream result');
+                frames.push(frame);
+                if (applied.message) message = applied.message;
+                if (applied.changedTaskId) taskId = applied.changedTaskId;
             },
         );
+        const task = taskId ? accumulator.tasksById[taskId] : undefined;
+        if (!taskBoundary(task) && !message) throw new Error('flows/api_console_run: incomplete stream');
+        const contextId = task?.contextId ?? message?.contextId;
+        const text = task ? _consoleTaskText(task) : {
+            response_text: _extractA2aTextFromParts(message?.parts),
+            reasoning_text: '',
+        };
         const response = {
             ..._consoleResponseEnvelope(
                 { status: envelope?.status, statusText: envelope?.statusText, headers: envelope?.headers, raw: envelope?.raw, body: null },
                 'sse',
             ),
-            body: stream.frames,
+            body: frames,
         };
         return {
             mode,
-            task_id: stream.taskId,
-            context_id: stream.contextId,
-            terminal_state: stream.terminalState,
-            response_text: stream.responseChunks.join(''),
-            reasoning_text: stream.reasoningChunks.join(''),
+            task_id: taskId,
+            context_id: typeof contextId === 'string' ? contextId : null,
+            terminal_state: _statusStateFromTask(task),
+            ...text,
             request,
             response,
-            stream_events: _consoleStreamEvents(stream.frames),
-            frames: stream.frames,
-            raw: stream.frames,
+            stream_events: _consoleStreamEvents(frames),
+            frames,
+            raw: frames,
         };
     },
 });

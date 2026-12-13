@@ -84,7 +84,8 @@ class ChatProjectSession(CompanyScopedModel):
                 ORDER BY a.session_id, a.created_at DESC, a.task_id DESC
             ), page AS (
                 SELECT w.session_id, w.context_id, w.flow_id, coalesce(w.flow_branch_id, 'default') AS branch_id,
-                       w.user_id, w.updated_at AS last_activity, p.project_id, m.snippet, m.task_id AS match_task_id,
+                       w.user_id, w.updated_at AT TIME ZONE 'UTC' AS last_activity,
+                       p.project_id, m.snippet, m.task_id AS match_task_id,
                        count(*) OVER () AS total
                 FROM workflow_instances w
                 LEFT JOIN chat_project_sessions p ON p.company_id = w.company_id
@@ -99,8 +100,11 @@ class ChatProjectSession(CompanyScopedModel):
                 ORDER BY w.updated_at DESC, w.session_id LIMIT $8 OFFSET $9
             )
             SELECT page.*, coalesce(f.name, page.flow_id) AS flow_name,
-                   (SELECT left(jsonb_path_query_first(task_json,
-                       '$.history[*] ? (@.role == "ROLE_USER").parts[*].text') #>> '{}', 180)
+                   (SELECT left(coalesce(
+                       jsonb_path_query_first(task_json,
+                           '$.history[*] ? (@.role == "ROLE_USER").metadata.scheduled_title') #>> '{}',
+                       jsonb_path_query_first(task_json,
+                           '$.history[*] ? (@.role == "ROLE_USER").parts[*].text') #>> '{}'), 180)
                     FROM a2a_task_projections a
                     WHERE a.company_id = $1 AND a.owner_user_id = $2
                       AND a.flow_id = page.flow_id AND a.session_id = page.session_id

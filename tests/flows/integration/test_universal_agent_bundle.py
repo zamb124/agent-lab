@@ -22,6 +22,7 @@ from apps.flows.src.models import FlowConfig
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.state import ExecutionState
 from core.clients.llm.mock import MockLLM, MockLLMQueuedResponse
+from core.context import require_context
 from core.types import JsonObject, JsonValue
 from tests.fixtures.auth import service_client_asgi_auth_context
 from tests.flows.durable_runtime_harness import run_flow
@@ -142,7 +143,7 @@ async def test_universal_agent_calculator_tool(
     state = ExecutionState(
         task_id=f"task-{unique_id}",
         context_id=context_id,
-        user_id=f"user-{unique_id}",
+        user_id=require_context().user.user_id,
         session_id=f"{FLOW_ID}:{context_id}",
         content="Сколько будет 19 плюс 23?",
     )
@@ -173,7 +174,7 @@ async def test_universal_agent_ask_user_interrupt(
     state = ExecutionState(
         task_id=f"task-{unique_id}",
         context_id=context_id,
-        user_id=f"user-{unique_id}",
+        user_id=require_context().user.user_id,
         session_id=f"{FLOW_ID}:{context_id}",
         content="Нужна доставка, но адрес неясен",
     )
@@ -198,7 +199,7 @@ async def test_universal_agent_code_focus_skill_runs_calculator(
     state = ExecutionState(
         task_id=f"task-{unique_id}",
         context_id=context_id,
-        user_id=f"user-{unique_id}",
+        user_id=require_context().user.user_id,
         session_id=f"{FLOW_ID}:{context_id}",
         branch_id="code_focus",
         content="Сколько 6 умножить на 7?",
@@ -231,7 +232,7 @@ async def test_universal_agent_with_rag_create_namespace(
     state = ExecutionState(
         task_id=f"task-{unique_id}",
         context_id=context_id,
-        user_id=f"user-{unique_id}",
+        user_id=require_context().user.user_id,
         session_id=f"{FLOW_ID}:{context_id}",
         branch_id="with_rag",
         content=f"Создай RAG namespace с именем {ns}",
@@ -287,7 +288,7 @@ async def test_universal_agent_with_rag_ingest_and_search(
     state = ExecutionState(
         task_id=f"task-{unique_id}",
         context_id=context_id,
-        user_id=f"user-{unique_id}",
+        user_id=require_context().user.user_id,
         session_id=f"{FLOW_ID}:{context_id}",
         branch_id="with_rag",
         content="Создай namespace, добавь текст про zeta-9 и найди его поиском.",

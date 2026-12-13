@@ -92,8 +92,12 @@ async def test_user_edits_space_name(
     transcribe_switch = edit_modal.locator(".row").filter(
         has_text=re.compile(r"Авто-транскрипция голосовых|Auto-transcribe voice messages")
     ).locator("platform-switch")
-    await transcribe_switch.click()
-    await expect(transcribe_switch).to_have_attribute("checked", "", timeout=15_000)
+    toggle = transcribe_switch.get_by_role("switch")
+    if await toggle.is_checked():
+        await toggle.click()
+        await expect(toggle).not_to_be_checked()
+    await toggle.click()
+    await expect(toggle).to_be_checked()
     await scenario.step(
         "Включите авто-транскрипцию",
         ui_page_system,
@@ -136,7 +140,7 @@ async def test_user_edits_space_name(
     transcribe_switch = edit_modal.locator(".row").filter(
         has_text=re.compile(r"Авто-транскрипция голосовых|Auto-transcribe voice messages")
     ).locator("platform-switch")
-    await expect(transcribe_switch).to_have_attribute("checked", "", timeout=15_000)
+    await expect(transcribe_switch.get_by_role("switch")).to_be_checked(timeout=15_000)
     await scenario.step(
         "Проверьте сохранённую настройку",
         ui_page_system,

@@ -213,7 +213,7 @@ export class StockStockReportPage extends PlatformPage {
                 <page-header title=${this.t('report.title')}></page-header>
                 ${this._renderToolbar()}
                 ${allGroups.length === 0
-                    ? html`<platform-empty-state .message=${this.t('report.empty')}></platform-empty-state>`
+                    ? html`<platform-empty-state icon="box" title=${this.t('report.empty')}></platform-empty-state>`
                     : html`<div class="table-card"><div class="scroll"><table><thead><tr>
                         ${this._mode === 'product' ? html`<th>${this.t('report.col_location')}</th>` : html`<th>${this.t('report.col_product')}</th>`}
                         <th>${this.t('explorer.col_lot')}</th>

@@ -1,7 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { i18nReducer, initialI18nState, I18N_NAMESPACE_SET_REQUESTED } from '@platform/lib/events/reducers/i18n.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
-import { resolveInitialUiLocale } from '@platform/lib/utils/i18n-initial-locale.js';
+import { resolveFlowUILocale } from '@platform/lib/flow-ui/utils/text.js';
+import { resolveInitialUiLocale, readStoredUiLocale } from '@platform/lib/utils/i18n-initial-locale.js';
 
 import { testEvent as ev } from '../../helpers/bus-fixtures.js';
 
@@ -51,5 +52,28 @@ describe('i18nReducer', () => {
     it('тот же namespace → no-op', () => {
         const seeded = { ...initialI18nState, defaultNamespace: 'crm' };
         expect(i18nReducer(seeded, ev(I18N_NAMESPACE_SET_REQUESTED, { namespace: 'crm' }))).toBe(seeded);
+    });
+});
+
+describe('локаль оболочки и Flow UI', () => {
+    it('отличает выбор языка от одноимённого суффикса и пустого значения', () => {
+        vi.stubGlobal('localStorage', { getItem: () => ' ' });
+        try {
+            expect(readStoredUiLocale({ cookie: 'app_language=en; language= ru-RU ' })).toBe('ru-RU');
+            expect(readStoredUiLocale({ cookie: 'language= ' })).toBeUndefined();
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('хранилище опережает cookie, явный язык встроенного чата опережает хранилище', () => {
+        vi.stubGlobal('localStorage', { getItem: () => ' RU-ru ' });
+        try {
+            expect(readStoredUiLocale({ cookie: 'language=en' })).toBe('RU-ru');
+            expect(resolveFlowUILocale('auto')).toBe('ru');
+            expect(resolveFlowUILocale('en')).toBe('en');
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 });

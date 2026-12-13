@@ -167,7 +167,15 @@ async def test_platform_main_dashboard_user_menu_scenario(
         page,
         label_en="Calendar opens the fullscreen calendar. The modal stays inside the viewport and is ready to use.",
         screenshot_name="calendar-opens-the-fullscreen-calendar-the-modal-stays-inside-the-viewport-and-is-ready-to-use",
-        details="Календарь раскрывается на весь экран — встречи и события видны без прокрутки. Окно вписано в экран аккуратно, ничего не обрезано.",
-        details_en="The calendar expands full-screen — meetings and events visible without scrolling. The window fits the screen neatly, nothing is cut off.",
+        details=(
+            "**Демонстрация результата.** Календарь раскрывается на весь экран — встречи и события видны без "
+            "прокрутки. Окно вписано в экран аккуратно, ничего не обрезано.\n\n"
+            "**Итог.** Из меню профиля можно перейти к встречам и вернуться к рабочему столу."
+        ),
+        details_en=(
+            "**Result demonstration.** The calendar expands full-screen — meetings and events visible without "
+            "scrolling. The window fits the screen neatly, nothing is cut off.\n\n"
+            "**Summary.** Use the profile menu to open meetings and return to the dashboard."
+        ),
         focus=None,
     )

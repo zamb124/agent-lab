@@ -17,27 +17,10 @@ import {
 } from '../../../../apps/stock/ui/events/resources/stock-tsd.resource.js';
 import '@platform/lib/components/platform-bottom-sheet-stack.js';
 import '../../../../apps/stock/ui/pages/tsd/tsd-exception-sheet.js';
-import { settleAnimations, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, settleAnimations, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const TSD_STYLE_ID = 'tsd-exception-tracking-tokens';
 const SHOT = '/tmp/tsd-exception-label-tracking.png';
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function mountTsdTokens() {
     const style = document.createElement('style');
@@ -97,7 +80,7 @@ describe('tsd exception label tracking', function () {
             ],
         });
         seedTsd();
-        await loadTokens();
+        await ensureTokensLoaded();
         mountTsdTokens();
         await setViewport({ width: 420, height: 2000 });
         document.body.style.margin = '0';

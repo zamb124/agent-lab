@@ -48,7 +48,7 @@ async def test_push_config_crud_and_webhook_stream_response(
                 },
             )
             assert "error" not in send, send
-            task_id = send["result"]["id"]
+            task_id = send["result"]["task"]["id"]
             assert isinstance(task_id, str) and task_id.strip()
 
             listed = await post_rpc(
@@ -76,16 +76,7 @@ async def test_push_config_crud_and_webhook_stream_response(
             assert "error" not in got, got
 
             payload = await webhook.wait_payload(timeout=20.0)
-            assert "method" not in payload or payload.get("method") != "tasks/pushNotification"
-            # Payload is StreamResponse ProtoJSON (statusUpdate) or wrapped.
-            body = payload.get("result", payload)
-            if isinstance(body, dict) and (
-                "statusUpdate" in body or "task" in body or "artifactUpdate" in body
-            ):
-                _ = assert_valid_stream_result(body)
-            else:
-                # Some deliveries send statusUpdate at top level.
-                assert "statusUpdate" in payload or "status" in payload, payload
+            _ = assert_valid_stream_result(payload)
 
             deleted = await post_rpc(
                 client,

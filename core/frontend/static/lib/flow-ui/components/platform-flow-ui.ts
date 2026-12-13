@@ -24,16 +24,17 @@ import { normalizeFlowUIBranchId } from '../../a2a/a2a-codec.js';
 import { flowUIIsAbortError } from '../../a2a/a2a-stream.js';
 import type { LLMSelection } from '../../a2a/contract.gen.js';
 import { resolveAgentIdentityImageSrc } from '../runtime/agent-identity-image.js';
-import { persistLlmSelection, resolveLlmCatalogSelection } from '../runtime/llm-selection.js';
+import { chatProfileKey, persistLlmSelection, resolveLlmCatalogSelection } from '../runtime/llm-selection.js';
 import { sessionFiles } from '../runtime/conversation.js';
 import './flow-ui-memory-brains.js';
+import './flow-ui-skills.js';
 import { memoryActivityOfTasks, memoryBanksOfInterface } from '../runtime/memory-activity.js';
-import type { ClientToolsHandler, FlowUiModelOption, FlowUiSendInput } from '../runtime/flow-ui-client.js';
+import type { FlowUiModelOption } from '../runtime/model-registry.js';
+import { FlowUIClient, type ClientToolsHandler, type FlowUiSendInput } from '../runtime/flow-ui-client.js';
 import { openFlowUIBrowserPreview } from '../runtime/browser-preview.js';
 import { uploadSessionFiles } from '../runtime/session-file-upload.js';
-import { FlowUIClient } from '../runtime/flow-ui-client.js';
-import type { FlowUiBlock, FlowUiDocument, FlowUiHostLike, FlowUiPage, FlowUiRecord, FlowUiRenderContext } from '../runtime/flow-ui-store.js';
-import { FlowUIStore } from '../runtime/flow-ui-store.js';
+import { FlowUIStore, type FlowUiBlock, type FlowUiDocument, type FlowUiHostLike, type FlowUiPage, type FlowUiRecord, type FlowUiRenderContext } from '../runtime/flow-ui-store.js';
+import type { ConversationDrafts } from './flow-ui-conversation.js';
 import { assertHitlHostConfig, FlowUIHitlTransport, operatorTurnFromAction } from '../runtime/hitl-transport.js';
 import { operatorHandoffFromTasks } from '../runtime/operator-handoff-from-task.js';
 import { resolvedText } from '../runtime/templating.js';
@@ -55,7 +56,6 @@ import {
 import type { FlowUiInteractionPolicy, FlowUiStatus, HitlMode } from './platform-flow-ui-helpers.js';
 import { pageFillsViewport } from './flow-ui-page.js';
 import { buildFlowUiBlockContext } from './platform-flow-ui-block-context.js';
-import './flow-ui-page.js';
 import './flow-ui-conversation.js';
 import './flow-ui-error-boundary.js';
 import './flow-ui-turn-toasts.js';
@@ -68,17 +68,12 @@ import './flow-ui-run-trace.js';
 import './flow-ui-hitl-composer.js';
 import '../../components/platform-agent-plan.js';
 
-/** HTTP-статус из A2aError (interface/open/shape), иначе undefined. */
-function flowUIInterfaceStatus(error: unknown): number | undefined {
-    if (!isPlainRecord(error)) return undefined;
-    const status = error.status;
-    return typeof status === 'number' ? status : undefined;
-}
 import '../../components/platform-work-item-badge.js';
 
 export type { FlowUiInteractionPolicy } from './platform-flow-ui-helpers.js';
 
 export class PlatformFlowUI extends LitElement {
+    conversationDrafts?: ConversationDrafts | undefined;
     declare flowId: string;
     declare branchId: string;
     declare embedId: string;
@@ -95,6 +90,7 @@ export class PlatformFlowUI extends LitElement {
     declare interactionPolicy: FlowUiInteractionPolicy | null;
     declare drawerExpanded: boolean;
     declare companyId: string;
+    declare userId: string;
     declare voiceBaseUrl: string;
     declare platformUiOrigin: string;
     declare getRequestHeaders: (() => Promise<Record<string, string>> | Record<string, string>) | null;
@@ -108,8 +104,8 @@ export class PlatformFlowUI extends LitElement {
     declare voiceSessionActive: boolean;
     declare modelPicker: boolean;
     declare _status: FlowUiStatus;
-    declare _modelOptions: FlowUiModelOption[];
-    declare _llmSelection: LLMSelection | null;
+    declare modelOptions: FlowUiModelOption[];
+    declare llmSelection: LLMSelection | null;
     store: FlowUIStore;
     client: FlowUIClient | null;
     /** Исполнитель локальных инструментов (окно Linnex Agent): flow-ui передаёт его внутреннему FlowUIClient. */
@@ -140,6 +136,7 @@ export class PlatformFlowUI extends LitElement {
         interactionPolicy: { attribute: false },
         drawerExpanded: { type: Boolean, attribute: 'drawer-expanded', reflect: true },
         companyId: { type: String, attribute: 'company-id' },
+        userId: { type: String, attribute: 'user-id' },
         voiceBaseUrl: { type: String, attribute: 'voice-base-url' },
         platformUiOrigin: { type: String, attribute: 'platform-ui-origin' },
         getRequestHeaders: { attribute: false },
@@ -153,8 +150,8 @@ export class PlatformFlowUI extends LitElement {
         voiceSessionActive: { state: true },
         modelPicker: { type: Boolean, attribute: 'model-picker' },
         _status: { state: true },
-        _modelOptions: { state: true },
-        _llmSelection: { state: true },
+        modelOptions: { state: true },
+        llmSelection: { state: true },
     };
 
     static override styles = platformFlowUIStyles;
@@ -177,6 +174,7 @@ export class PlatformFlowUI extends LitElement {
         this.interactionPolicy = null;
         this.drawerExpanded = false;
         this.companyId = '';
+        this.userId = '';
         this.voiceBaseUrl = '';
         this.platformUiOrigin = '';
         this.getRequestHeaders = null;
@@ -188,8 +186,8 @@ export class PlatformFlowUI extends LitElement {
         this.sampleState = null;
         this.voiceSessionActive = false;
         this.modelPicker = false;
-        this._modelOptions = [];
-        this._llmSelection = null;
+        this.modelOptions = [];
+        this.llmSelection = null;
         this.store = new FlowUIStore();
         this.client = null;
         this.clientToolsHandler = null;
@@ -242,7 +240,9 @@ export class PlatformFlowUI extends LitElement {
         if (changed.has('pageId')) this._syncHostPage();
         const target = this.client.target;
         const hostContextId = typeof this.contextId === 'string' ? this.contextId.trim() : '';
-        const drift = (changed.has('flowId') && this.flowId !== target.flowId)
+        const drift = (changed.has('userId') && changed.get('userId') !== undefined)
+            || (changed.has('companyId') && changed.get('companyId') !== undefined)
+            || (changed.has('flowId') && this.flowId !== target.flowId)
             || (changed.has('embedId') && this.embedId !== target.embedId)
             || (changed.has('branchId') && normalizeFlowUIBranchId(this.branchId) !== target.branchId)
             || (changed.has('contextId') && hostContextId !== '' && hostContextId !== this.client.contextId);
@@ -265,6 +265,8 @@ export class PlatformFlowUI extends LitElement {
         void stopFlowUIVoiceSession(this);
         this.client?.dispose();
         this.client = null;
+        this.modelOptions = [];
+        this.llmSelection = null;
         this._status = 'idle';
     }
 
@@ -316,17 +318,20 @@ export class PlatformFlowUI extends LitElement {
                 this.contextId = conversation.context_id;
                 if (typeof conversation.branch_id === 'string' && conversation.branch_id.trim() !== '') this.branchId = conversation.branch_id;
             }
-            const client = new FlowUIClient({
+            const connection = {
                 baseUrl: this.baseUrl,
+                credentials: this.credentials === 'omit' ? 'omit' as const : 'include' as const,
+                getHeaders: () => (typeof this.getRequestHeaders === 'function' ? this.getRequestHeaders() : {}),
+            };
+            const client = new FlowUIClient({
+                ...connection,
                 flowId: this.flowId,
                 embedId: this.embedId,
                 branchId: this.branchId,
-                credentials: this.credentials === 'omit' ? 'omit' : 'include',
-                getHeaders: () => (typeof this.getRequestHeaders === 'function' ? this.getRequestHeaders() : {}),
                 getVariables: () => (typeof this.getExtraMetadataVariables === 'function' ? this.getExtraMetadataVariables() : null),
                 getBreakpoints: () => (typeof this.getBreakpoints === 'function' ? this.getBreakpoints() : null),
                 clientTools: this.clientToolsHandler,
-                getLlmSelection: () => this._llmSelection,
+                getLlmSelection: () => this.llmSelection,
                 store: this.store,
             });
             client.on('frame', (frame) => this._emit('flow-ui-a2a-frame', { contextId: client.contextId, frame }));
@@ -339,16 +344,24 @@ export class PlatformFlowUI extends LitElement {
                     workItemId: this.workItemId,
                     conversation: requireHitlConversation(this.interactionPolicy),
                     mode: this.interactionPolicy?.mode,
-                    baseUrl: this.baseUrl,
-                    credentials: this.credentials === 'omit' ? 'omit' : 'include',
-                    getHeaders: () => (typeof this.getRequestHeaders === 'function' ? this.getRequestHeaders() : {}),
+                    ...connection,
                 });
                 await this._hitl.attach(client);
             } else {
                 const trimmedContextId = this.contextId.trim();
                 await client.open({ contextId: trimmedContextId.length === 0 ? null : trimmedContextId, document: this.initialDocument });
                 if (client.disposed) return;
-                if (this.modelPicker) await this._loadModelOptions(client);
+                if (this.modelPicker && !this.embedId) {
+                    try {
+                        const options = await client.listChatModels();
+                        if (client.disposed) return;
+                        this.llmSelection = resolveLlmCatalogSelection(this._modelKey, options);
+                        this.modelOptions = options;
+                    } catch (error) {
+                        if (client.disposed) return;
+                        this._emit('flow-ui-error', { error, operation: 'model-catalog' });
+                    }
+                }
             }
             if (generation !== this._generation || this.client !== client) return;
             this.contextId = client.contextId === null ? '' : client.contextId;
@@ -359,9 +372,8 @@ export class PlatformFlowUI extends LitElement {
         } catch (error) {
             if (generation !== this._generation) return;
             if (flowUIIsAbortError(error)) return;
-            if (flowUIInterfaceStatus(error) === 404) {
-                // Ветки ассистента у сервиса нет — тихий unavailable,
-                // а не красный boundary в закрытом drawer.
+            if (typeof error === 'object' && error !== null && 'status' in error && error.status === 404) {
+                // Отсутствие ветки ассистента не ломает закрытый drawer.
                 this._status = 'unavailable';
                 this._emit('flow-ui-unavailable', { error });
                 return;
@@ -372,25 +384,15 @@ export class PlatformFlowUI extends LitElement {
         }
     }
 
-    private async _loadModelOptions(client: FlowUIClient) {
-        const options = await client.listChatModels();
-        if (client.disposed) return;
-        this._modelOptions = options;
-        this._llmSelection = resolveLlmCatalogSelection(this.flowId, options);
-    }
-
-    get modelOptions(): FlowUiModelOption[] {
-        return this._modelOptions;
-    }
-
-    get llmSelection(): LLMSelection | null {
-        return this._llmSelection;
+    private get _modelKey(): string {
+        if (this.embedId || !this.flowId) return '';
+        return chatProfileKey(this.baseUrl, this.companyId, this.userId, this.flowId);
     }
 
     /** `null` — модель компании по умолчанию. */
     selectLlm(selection: LLMSelection | null) {
-        this._llmSelection = selection;
-        persistLlmSelection(this.flowId, selection);
+        this.llmSelection = selection;
+        persistLlmSelection(this._modelKey, selection);
     }
 
     _onStoreChange() {
@@ -409,7 +411,7 @@ export class PlatformFlowUI extends LitElement {
 
     get capabilities(): FlowUiRecord {
         if (this.editing) return EDITING_CAPABILITIES;
-        const capabilities = flowRecord(this.interface === null ? undefined : this.interface.capabilities);
+        const capabilities = flowRecord(this.interface?.capabilities);
         if (!capabilities) throw new Error('platform-flow-ui: capabilities require interface');
         return capabilities;
     }
@@ -436,7 +438,7 @@ export class PlatformFlowUI extends LitElement {
     get effectiveReadonly() {
         if (this.readonly || this.editing) return true;
         if (this.profile === 'operator_handoff') return this.interactionPolicy?.can_send !== true;
-        const viewer = flowRecord(this.interface === null ? undefined : this.interface.viewer);
+        const viewer = flowRecord(this.interface?.viewer);
         if (viewer?.can_interact === false) return true;
         return this.userHandoff?.mode === 'single_reply';
     }
@@ -608,7 +610,7 @@ export class PlatformFlowUI extends LitElement {
         if (document !== null && document.pages.length > 1) return 'full';
         if (this.display === 'drawer') return 'minimal';
         if (this.profile === 'spa' || this.display === 'panel') {
-            const viewer = flowRecord(this.interface === null ? undefined : this.interface.viewer);
+            const viewer = flowRecord(this.interface?.viewer);
             return viewer?.can_share === true ? 'minimal' : 'none';
         }
         return 'full';
@@ -634,13 +636,15 @@ export class PlatformFlowUI extends LitElement {
         if (chromeMode === 'none') return nothing;
         const settings = this.store.conversationSettings();
         const files = settings.show_files_panel === false || this.capabilities.files === false ? [] : sessionFiles(this.store);
-        const viewer = flowRecord(this.interface === null ? undefined : this.interface.viewer);
+        const viewer = flowRecord(this.interface?.viewer);
         const share = html`<flow-ui-share-menu .host=${this} locale=${locale} ?can-share=${viewer?.can_share === true} embed-page-url=${this._embedPageUrl()}></flow-ui-share-menu>`;
         const memoryBanks = memoryBanksOfInterface(this.interface);
         const memoryEvents = memoryActivityOfTasks(this.store.orderedTasks());
         return html`<div class="top-actions">
+            ${this.sessionNavigation && viewer?.auth_mode === 'platform' && this.client
+                ? html`<flow-ui-skills .client=${this.client} locale=${locale}></flow-ui-skills>` : nothing}
             ${memoryBanks.length > 0 ? html`<flow-ui-memory-brains .banks=${memoryBanks} .events=${memoryEvents} .active=${this.store.taskRunning === true} locale=${locale} .networkleHref=${this._memoryNetworkleHref()}></flow-ui-memory-brains>` : nothing}
-            ${files.length > 0 ? html`<flow-ui-files-panel .files=${files} locale=${locale}></flow-ui-files-panel>` : nothing}
+            ${files.length > 0 ? html`<flow-ui-files-panel .platformUiOrigin=${this.platformUiOrigin} .files=${files} locale=${locale}></flow-ui-files-panel>` : nothing}
             ${this.effectiveReadonly && chromeMode === 'full' ? html`<span class="readonly-pill">${flowUIText(locale, 'read_only')}</span>` : nothing}
             <flow-ui-task-controls .active=${this.store.taskCancellable} .waiting=${!this.store.taskRunning} .canCancel=${this.capabilities.cancel === true && !this.effectiveReadonly} locale=${locale} @task-cancel=${() => this.cancelActiveTask()}></flow-ui-task-controls>
             ${this.display === 'drawer' ? this._drawerControls(locale, share, true) : share}
@@ -653,7 +657,6 @@ export class PlatformFlowUI extends LitElement {
             @drawer-expand-toggle=${() => this._emit('flow-ui-drawer-expand-toggle', { expanded: !this.drawerExpanded })} @drawer-close=${() => this._emit('flow-ui-drawer-close')}>${content}</flow-ui-drawer-controls>`;
     }
 
-    /** Отсчёт до дедлайна волны из metadata парковки; тикает раз в секунду, пока баннер awaiting. */
     /** Композер оператора, когда у интерфейса нет блока conversation. */
     private _hostComposer(locale: string, page: FlowUiPage | null) {
         if (this.profile !== 'operator_handoff' || this.effectiveReadonly || (page !== null && pageFillsViewport(page))) return nothing;

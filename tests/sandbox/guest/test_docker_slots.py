@@ -414,7 +414,7 @@ async def test_docker_farm_rebuild_and_ensure_lease(
             "params": {"message": {"parts": [{"text": "hello-docker-farm"}]}},
         }
         invoked = await docker_farm.invoke_a2a(flow_id, node_id, rpc)
-        result = invoked.get("result")
+        result = invoked["result"]["task"]
         if not isinstance(result, dict):
             raise AssertionError(f"farm invoke missing result: {invoked}")
         status = result.get("status")

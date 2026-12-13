@@ -5,6 +5,11 @@
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
+import {
+    a2aEndpointUrl, a2aRequestHeaders, buildGetTaskBody, buildSendMessageBody,
+    buildUserMessage, normalizeFlowUIBranchId,
+} from '@platform/lib/a2a/a2a-codec.js';
+import { A2A_PROTOCOL_VERSION, INTERRUPTED_TASK_STATES, TERMINAL_TASK_STATES } from '@platform/lib/a2a/constants.js';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import { buildScenarioDocumentationUrl } from '@platform/lib/utils/documentation-url.js';
@@ -82,18 +87,13 @@ function exampleForLanguage(examples: { curl: string; python: string; javascript
     throw new Error(`flows-api-console-modal: unknown language ${language}`);
 }
 
-function _apiBranchId(branchId: unknown) {
-    const raw = typeof branchId === 'string' && branchId.trim() !== '' ? branchId.trim() : 'base';
-    return raw === 'base' ? 'default' : raw;
-}
-
 function _safeToken(value: unknown) {
     const raw = typeof value === 'string' && value.trim() !== '' ? value.trim() : 'flow';
     return raw.replace(/[^a-zA-Z0-9_:-]/g, '_');
 }
 
-function _sampleContextId(flowId: string, branchId: unknown) {
-    return `api_${_safeToken(flowId)}_${_safeToken(_apiBranchId(branchId))}_demo`;
+function _sampleContextId(flowId: string, branchId: string) {
+    return `api_${_safeToken(flowId)}_${_safeToken(normalizeFlowUIBranchId(branchId))}_demo`;
 }
 
 function _normalizeVariable(raw: unknown) {
@@ -190,17 +190,6 @@ function _acceptForMode(mode: string) {
         return 'text/event-stream';
     }
     return 'application/json';
-}
-
-function _terminalStatesText() {
-    return 'TASK_STATE_COMPLETED, TASK_STATE_FAILED, TASK_STATE_INPUT_REQUIRED';
-}
-
-function _requestHeadersForMode(mode: string) {
-    return {
-        Accept: _acceptForMode(mode),
-        'Content-Type': 'application/json',
-    };
 }
 
 function _resultResponse(result: unknown) {
@@ -383,7 +372,7 @@ export class FlowsApiConsoleModal extends PlatformModal {
                 font-family: var(--font-mono);
                 font-size: var(--text-xs);
                 color: var(--text-primary);
-                overflow-wrap: unknownwhere;
+                overflow-wrap: anywhere;
             }
             .hero {
                 display: grid;
@@ -428,7 +417,7 @@ export class FlowsApiConsoleModal extends PlatformModal {
                 font-family: var(--font-mono);
                 font-size: var(--text-xs);
                 color: var(--text-primary);
-                overflow-wrap: unknownwhere;
+                overflow-wrap: anywhere;
             }
             .section {
                 display: grid;
@@ -552,7 +541,7 @@ export class FlowsApiConsoleModal extends PlatformModal {
                 font-family: var(--font-mono);
                 font-size: var(--text-xs);
                 color: var(--text-primary);
-                overflow-wrap: unknownwhere;
+                overflow-wrap: anywhere;
             }
             .pill-row {
                 display: flex;
@@ -656,7 +645,7 @@ export class FlowsApiConsoleModal extends PlatformModal {
                 color: var(--text-primary);
                 font-family: var(--font-mono);
                 font-size: var(--text-xs);
-                overflow-wrap: unknownwhere;
+                overflow-wrap: anywhere;
             }
             .api-json-editor {
                 height: 260px;
@@ -710,7 +699,7 @@ export class FlowsApiConsoleModal extends PlatformModal {
                 color: var(--text-primary);
                 font-family: var(--font-mono);
                 font-size: var(--text-xs);
-                overflow-wrap: unknownwhere;
+                overflow-wrap: anywhere;
             }
             .status-item[data-tone="ok"] {
                 border-color: var(--success-border);
@@ -729,7 +718,7 @@ export class FlowsApiConsoleModal extends PlatformModal {
                 padding: var(--space-3);
                 line-height: 1.55;
                 white-space: pre-wrap;
-                overflow-wrap: unknownwhere;
+                overflow-wrap: anywhere;
             }
             .response-tabs {
                 margin-bottom: var(--space-2);
@@ -747,7 +736,7 @@ export class FlowsApiConsoleModal extends PlatformModal {
                 color: var(--text-secondary);
                 line-height: 1.55;
                 white-space: pre-wrap;
-                overflow-wrap: unknownwhere;
+                overflow-wrap: anywhere;
                 min-height: 92px;
                 max-height: 220px;
                 overflow: auto;
@@ -767,9 +756,7 @@ export class FlowsApiConsoleModal extends PlatformModal {
                 line-height: 1.45;
             }
             @media (max-width: 1120px) {
-                .api-console-shell {
-                    grid-template-columns: 190px minmax(0, 1fr);
-                }
+                .api-console-shell,
                 .api-console-shell.run-focused {
                     grid-template-columns: 190px minmax(0, 1fr);
                 }
@@ -779,20 +766,27 @@ export class FlowsApiConsoleModal extends PlatformModal {
             }
             @media (max-width: 760px) {
                 .header-btn.docs-link {
-                    width: 28px;
+                    width: var(--platform-bottom-nav-tap-target);
                     padding: 0;
                 }
                 .header-btn.docs-link span {
                     display: none;
                 }
-                .api-console-shell {
+                .api-console-shell,
+                .api-console-shell.run-focused {
                     grid-template-columns: minmax(0, 1fr);
+                    grid-auto-rows: max-content;
+                    align-content: start;
+                    overflow: auto;
                 }
                 .metric-grid,
                 .steps {
                     grid-template-columns: minmax(0, 1fr);
                 }
-                .api-side {
+                .api-side,
+                .api-main,
+                .api-live {
+                    min-width: 0;
                     overflow: visible;
                 }
                 .run-workbench,
@@ -914,7 +908,7 @@ export class FlowsApiConsoleModal extends PlatformModal {
 
     _endpointPath() {
         const id = typeof this.flowId === 'string' && this.flowId.length > 0 ? this.flowId : ':flow_id';
-        return `/flows/api/v1/${encodeURIComponent(id)}`;
+        return a2aEndpointUrl({ baseUrl: '/flows', flowId: id });
     }
 
     _endpointUrl() {
@@ -933,69 +927,21 @@ export class FlowsApiConsoleModal extends PlatformModal {
         });
     }
 
-    _metadataForMode(variables: unknown) {
-        return {
-            branch: _apiBranchId(this.branchId),
-            variables,
-        };
-    }
-
-    _requestBody() {
-        const variables = _parseVariablesText(this._variablesText);
-        const messageId = `msg_${_safeToken(this.flowId)}_${Date.now()}`;
-        const mode = this._mode;
-        const params: Record<string, unknown> = {
-            message: {
-                messageId,
-                role: 'ROLE_USER',
-                parts: [{ text: this._messageText }],
-                contextId: this._contextId,
-            },
-            metadata: this._metadataForMode(variables),
-        };
-        if (mode === 'async') {
-            params.configuration = { returnImmediately: true };
-        }
-        return {
-            jsonrpc: '2.0',
-            id: `req_${Date.now()}`,
-            method: _methodForMode(mode),
-            params,
-        };
+    _requestBody(mode = this._mode, sample = false) {
+        const message = buildUserMessage({ text: this._messageText, contextId: this._contextId });
+        if (sample) message.messageId = 'msg_001';
+        const request = buildSendMessageBody(message, {
+            streaming: mode === 'stream',
+            returnImmediately: mode === 'async',
+            branchId: this.branchId,
+            variables: _parseVariablesText(this._variablesText),
+        });
+        if (sample) request.id = 'req_001';
+        return request;
     }
 
     _sampleBody(mode = this._mode) {
-        const variables = _parseVariablesText(this._variablesText);
-        const params: Record<string, unknown> = {
-            message: {
-                messageId: 'msg_001',
-                role: 'ROLE_USER',
-                parts: [{ text: this._messageText }],
-                contextId: this._contextId,
-            },
-            metadata: this._metadataForMode(variables),
-        };
-        if (mode === 'async') {
-            params.configuration = { returnImmediately: true };
-        }
-        return {
-            jsonrpc: '2.0',
-            id: 'req_001',
-            method: _methodForMode(mode),
-            params,
-        };
-    }
-
-    _getTaskBody() {
-        return {
-            jsonrpc: '2.0',
-            id: 'get_001',
-            method: 'GetTask',
-            params: {
-                id: this._contextId,
-                historyLength: 20,
-            },
-        };
+        return this._requestBody(mode, true);
     }
 
     _examples() {
@@ -1006,24 +952,25 @@ export class FlowsApiConsoleModal extends PlatformModal {
         const flowId = typeof this.flowId === 'string' && this.flowId.length > 0 ? this.flowId : 'your_flow_id';
         const baseUrl = endpoint.replace(this._endpointPath(), '');
         const accept = _acceptForMode(mode);
-        const getTaskBodyText = formatJsonPretty(this._getTaskBody());
+        const getTaskBodyText = formatJsonPretty({ ...buildGetTaskBody('TASK_ID', 20), id: 'get_001' });
+        const settled = JSON.stringify([...TERMINAL_TASK_STATES, ...INTERRUPTED_TASK_STATES]);
         const asyncCurlSuffix = mode === 'async'
-            ? `
-
-# Async returns status.state=TASK_STATE_SUBMITTED. Poll by contextId or task_id:
+            ? `)
+TASK_ID=$(printf '%s' "$SUBMITTED" | jq -er '.result.task.id') || exit 1
+POLL=$(printf '%s' ${_shellSingleQuote(getTaskBodyText)} | jq --arg id "$TASK_ID" '.params.id = $id')
 curl "$BASE_URL/flows/api/v1/${flowId}" \\
   -H "Authorization: Bearer $TOKEN" \\
-  -H "A2A-Version: 1.0" \\
+  -H "A2A-Version: ${A2A_PROTOCOL_VERSION}" \\
   -H "Accept: application/json" \\
   -H "Content-Type: application/json" \\
-  --data-raw ${_shellSingleQuote(getTaskBodyText)}`
+  --data-raw "$POLL"`
             : '';
         const syncPythonTail = mode === 'stream'
             ? `with requests.post(
     f"{base_url}/flows/api/v1/${flowId}",
     headers={
         "Authorization": f"Bearer {token}",
-        "A2A-Version": "1.0",
+        "A2A-Version": "${A2A_PROTOCOL_VERSION}",
         "Accept": "text/event-stream",
         "Content-Type": "application/json",
     },
@@ -1043,7 +990,7 @@ curl "$BASE_URL/flows/api/v1/${flowId}" \\
     f"{base_url}/flows/api/v1/${flowId}",
     headers={
         "Authorization": f"Bearer {token}",
-        "A2A-Version": "1.0",
+        "A2A-Version": "${A2A_PROTOCOL_VERSION}",
         "Accept": "application/json",
         "Content-Type": "application/json",
     },
@@ -1059,12 +1006,13 @@ print(json.dumps(frame["result"], ensure_ascii=False, indent=2))`;
             ? `
 
 poll_payload = ${getTaskBodyText}
+poll_payload["params"]["id"] = frame["result"]["task"]["id"]
 for _ in range(60):
     poll = requests.post(
         f"{base_url}/flows/api/v1/${flowId}",
         headers={
             "Authorization": f"Bearer {token}",
-            "A2A-Version": "1.0",
+            "A2A-Version": "${A2A_PROTOCOL_VERSION}",
             "Accept": "application/json",
             "Content-Type": "application/json",
         },
@@ -1072,18 +1020,22 @@ for _ in range(60):
         timeout=30,
     )
     poll.raise_for_status()
-    task = poll.json()["result"]
+    poll_frame = poll.json()
+    if "error" in poll_frame:
+        raise RuntimeError(poll_frame["error"])
+    task = poll_frame["result"]
     state = task["status"]["state"]
-    if state in {"TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_INPUT_REQUIRED"}:
+    if state in ${settled}:
         print(json.dumps(task, ensure_ascii=False, indent=2))
-        break`
+        break
+    time.sleep(1)`
             : '';
         const jsRequest = mode === 'stream'
             ? `const response = await globalThis["fetch"](\`\${baseUrl}/flows/api/v1/${flowId}\`, {
   method: "POST",
   headers: {
     Authorization: \`Bearer \${token}\`,
-    "A2A-Version": "1.0",
+    "A2A-Version": "${A2A_PROTOCOL_VERSION}",
     Accept: "text/event-stream",
     "Content-Type": "application/json",
   },
@@ -1113,7 +1065,7 @@ while (true) {
   method: "POST",
   headers: {
     Authorization: \`Bearer \${token}\`,
-    "A2A-Version": "1.0",
+    "A2A-Version": "${A2A_PROTOCOL_VERSION}",
     Accept: "application/json",
     "Content-Type": "application/json",
   },
@@ -1131,20 +1083,23 @@ console.log(frame.result);`;
             ? `
 
 const pollPayload = ${getTaskBodyText};
+pollPayload.params.id = frame.result.task.id;
 for (let i = 0; i < 60; i += 1) {
   const poll = await globalThis["fetch"](\`\${baseUrl}/flows/api/v1/${flowId}\`, {
     method: "POST",
     headers: {
       Authorization: \`Bearer \${token}\`,
-      "A2A-Version": "1.0",
+      "A2A-Version": "${A2A_PROTOCOL_VERSION}",
       Accept: "application/json",
       "Content-Type": "application/json",
     },
     body: JSON.stringify(pollPayload),
   });
   if (!poll.ok) throw new Error(await poll.text());
-  const task = (await poll.json()).result;
-  if (["TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_INPUT_REQUIRED"].includes(task.status.state)) {
+  const pollFrame = await poll.json();
+  if (pollFrame.error) throw new Error(JSON.stringify(pollFrame.error));
+  const task = pollFrame.result;
+  if (${settled}.includes(task.status.state)) {
     console.log(task);
     break;
   }
@@ -1156,19 +1111,20 @@ for (let i = 0; i < 60; i += 1) {
 `BASE_URL=${_shellSingleQuote(baseUrl)}
 TOKEN="<your_api_token>"
 
-curl ${mode === 'stream' ? '-N ' : ''}"$BASE_URL/flows/api/v1/${flowId}" \\
+${mode === 'async' ? 'SUBMITTED=$(' : ''}curl ${mode === 'stream' ? '-N ' : ''}"$BASE_URL/flows/api/v1/${flowId}" \\
   -H "Authorization: Bearer $TOKEN" \\
-  -H "A2A-Version: 1.0" \\
+  -H "A2A-Version: ${A2A_PROTOCOL_VERSION}" \\
   -H "Accept: ${accept}" \\
   -H "Content-Type: application/json" \\
   --data-raw ${_shellSingleQuote(bodyText)}${asyncCurlSuffix}`,
             python:
 `import json
+import time
 import requests
 
 base_url = "${baseUrl}"
 token = "<your_api_token>"
-payload = ${bodyText}
+payload = json.loads(${JSON.stringify(bodyText)})
 
 ${syncPythonTail}${asyncPythonSuffix}`,
             javascript:
@@ -1224,7 +1180,7 @@ ${jsRequest}${asyncJsSuffix}`,
             return;
         }
         try {
-            const result = await this._run.run({ flow_id: this.flowId, mode: this._mode, body });
+            const result = await this._run.run({ flow_id: this.flowId, body });
             this._result = result;
             this._resultView = 'response';
         } catch (err) {
@@ -1303,7 +1259,7 @@ ${jsRequest}${asyncJsSuffix}`,
                 </div>
                 <div>
                     <div class="endpoint-label">${this.t('api_console.branch')}</div>
-                    <div class="endpoint-value">${_apiBranchId(this.branchId)}</div>
+                    <div class="endpoint-value">${normalizeFlowUIBranchId(this.branchId)}</div>
                 </div>
                 <div>
                     <div class="endpoint-label">${this.t('api_console.protocol')}</div>
@@ -1378,7 +1334,7 @@ ${jsRequest}${asyncJsSuffix}`,
                     </div>
                     <div class="metric">
                         <span>${this.t('api_console.metric_branch')}</span>
-                        <code>${_apiBranchId(this.branchId)}</code>
+                        <code>${normalizeFlowUIBranchId(this.branchId)}</code>
                     </div>
                     <div class="metric">
                         <span>${this.t('api_console.metric_context')}</span>
@@ -1639,7 +1595,7 @@ ${jsRequest}${asyncJsSuffix}`,
 
     _renderRequestPreview() {
         const variablesText = _readVariablesText(this._variablesText);
-        const headers = _requestHeadersForMode(this._mode);
+        const headers = a2aRequestHeaders({}, { stream: this._mode === 'stream' });
         const bodyText = 'error' in variablesText
             ? variablesText.error
             : formatJsonPretty(this._sampleBody());

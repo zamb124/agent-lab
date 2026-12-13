@@ -1936,32 +1936,7 @@ export class PublicSearchPage extends PlatformPage {
                     font-size: 17px;
                 }
 
-                .tool-row {
-                    align-items: center;
-                    flex-direction: row;
-                    overflow-x: auto;
-                    padding-top: 6px;
-                    gap: 8px;
-                }
 
-                .search-head.is-active .tool-row {
-                    padding-top: 6px;
-                }
-
-                .mode-group {
-                    flex: 1 1 auto;
-                    overflow-x: auto;
-                    padding-bottom: 2px;
-                }
-
-                .side-tools {
-                    flex-shrink: 0;
-                    justify-content: flex-end;
-                }
-
-                .file-name {
-                    max-width: 180px;
-                }
 
                 .results-wrap {
                     width: 100%;

@@ -16,23 +16,27 @@ from typing import cast
 
 import httpx2 as httpx
 import pytest
-from playwright.async_api import ConsoleMessage, Locator, Page, expect
+from playwright.async_api import Locator, expect
 
+from apps.flows.src.models.client_tool_dispatch import ClientToolPendingItem
 from core.ai.models.model_record import AIModelRecord
 from core.ai.providers import AICapability
+from core.clients.a2a_client import A2AClient
 from core.clients.llm.mock import (
-    read_mock_llm_capture,
     setup_mock_responses_redis,
     start_mock_llm_capture,
 )
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
-from core.types import JsonObject, JsonValue, parse_json_value
+from core.pagination import ListResponse
+from core.types import parse_json_value
+from tests.ui.desktop import local_wave
 from tests.ui.desktop.harness import (
     DesktopBridge,
-    clear_user_client_tool_index,
+    close_pending_test_waves,
     open_agent_picker,
     open_companion,
+    open_workspace_chat_window,
 )
 from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_owner_user_id, ui_e2e_test_scope
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -43,68 +47,6 @@ _WORKSPACE_AGENT = "Workspace"
 async def _sign_in(shell: Locator) -> None:
     await shell.locator("button.cta").click()
     await expect(shell.locator(".bar")).to_be_visible(timeout=60_000)
-
-
-async def _sign_in_with_workspace(bridge: DesktopBridge) -> Locator:
-    shell = await open_companion(bridge.page, bridge)
-    await _sign_in(shell)
-    await shell.get_by_role("button", name="Выбрать папку").click()
-    await expect(shell.locator("flow-ui-workspace .folder")).to_have_text(bridge.workspace.name, timeout=10_000)
-    return shell
-
-
-def _local_tool_log(message: ConsoleMessage) -> bool:
-    return message.text.startswith("local-tool-invoke ")
-
-
-async def _invoke(page: Page, command: str, args: JsonObject) -> JsonValue:
-    """Команда IPC от имени окна — так её вызывает открытый чат."""
-    async with page.expect_console_message(_local_tool_log) as logged:
-        await page.evaluate(
-            """async ([cmd, args]) => {
-                console.log('local-tool-invoke ' + JSON.stringify(await window.__TAURI__.core.invoke(cmd, args)));
-            }""",
-            [command, args],
-        )
-    message = await logged.value
-    text = message.text
-    prefix = "local-tool-invoke "
-    if not text.startswith(prefix):
-        raise RuntimeError(f"local tool invoke log is missing, got {text!r}")
-    return parse_json_value(text.removeprefix(prefix), "local tool invoke")
-
-
-def _json_object(value: JsonValue, label: str) -> JsonObject:
-    if not isinstance(value, dict):
-        raise AssertionError(f"{label} не объект: {value}")
-    return value
-
-
-def _tool_texts(payload: JsonValue) -> tuple[str, str]:
-    if not isinstance(payload, list) or len(payload) != 1:
-        raise AssertionError(f"ожидался один результат инструмента: {payload}")
-    item = _json_object(payload[0], "результат инструмента")
-    outcome = item["outcome"]
-    output = item["output"]
-    if not isinstance(outcome, str) or not isinstance(output, str):
-        raise AssertionError(f"результат инструмента без текстовых outcome и output: {item}")
-    return outcome, output
-
-
-def _pending_task(item: JsonValue) -> tuple[str, JsonValue]:
-    record = _json_object(_json_object(item, "pending item")["record"], "pending record")
-    task_id = record["task_id"]
-    if not isinstance(task_id, str) or task_id == "":
-        raise AssertionError(f"pending record без task_id: {record}")
-    return task_id, record["device_name"]
-
-
-def _call(tool_call_id: str, name: str, arguments: JsonObject) -> JsonObject:
-    return {"tool_call_id": tool_call_id, "name": name, "arguments": arguments, "node_id": "main"}
-
-
-def _wave(calls: list[JsonObject]) -> JsonObject:
-    return {"flowId": "lara", "contextId": "scenario-context", "calls": calls}
 
 
 @pytest.mark.scenario(
@@ -200,11 +142,11 @@ async def test_desktop_companion_first_run(
         label_en="Workspace folder selected",
         details=(
             "Под полем ввода видно имя папки. Наведите указатель, чтобы увидеть полный путь. "
-            "Приложение запоминает эту папку для всех диалогов на компьютере."
+            "Перед началом работы проверьте, что выбрали папку с нужными документами."
         ),
         details_en=(
             "The folder name appears below the composer. Hover to see its full path. "
-            "The app remembers this folder for all chats on this computer."
+            "Before starting, check that the folder contains the documents you want to work with."
         ),
         focus=shell.locator("flow-ui-workspace .folder"),
     )
@@ -217,13 +159,13 @@ async def test_desktop_companion_first_run(
         details=(
             "Кнопка «Агенты» открывает агентов вашей компании. Выберите нужного — чат откроется с ним, "
             "а последний выбор приложение запомнит.\n\n"
-            "**Демонстрация результата.** На экране виден каталог агентов компании и выбранная рабочая папка.\n\n"
+            "**Демонстрация результата.** Открылся каталог агентов вашей компании.\n\n"
             "**Итог.** Приложение подключено, папка выбрана, агент готов к работе."
         ),
         details_en=(
             "The Agents button lists your company’s agents. Pick one and the chat opens with it; "
             "the app remembers the last choice.\n\n"
-            "**Result demonstration.** The screen shows the company agent catalog and the selected workspace folder.\n\n"
+            "**Result demonstration.** The screen shows your company’s agent catalog.\n\n"
             "**Summary.** The app is connected, the folder is selected and the agent is ready."
         ),
         focus=shell.locator(".cards"),
@@ -238,16 +180,13 @@ async def test_desktop_companion_first_run(
     title_en="Approving agent actions in Linnex Desktop",
     description=(
         "**Для чего:** контролировать изменения, которые агент вносит на вашем компьютере.\n\n"
-        "**Какие проблемы решает:** агент не меняет файлы и не выполняет команды молча — "
-        "вы видите точный diff до исполнения.\n\n"
-        "**Результат:** изменение применяется только после вашего согласия; авто-режим "
-        "включается и выключается одним кликом."
+        "**Какие проблемы решает:** перед правкой вы видите, какие строки отчёта изменятся.\n\n"
+        "**Результат:** вы разрешите правку в выбранной папке и вернёте запросы подтверждения."
     ),
     description_en=(
         "**Purpose:** control the changes the agent makes on your computer.\n\n"
-        "**Problems solved:** the agent never edits files or runs commands silently — you see the "
-        "exact diff before execution.\n\n"
-        "**Result:** a change applies only with your consent; auto mode toggles with one click."
+        "**Problems solved:** inspect the exact lines that will change in a report before approving an edit.\n\n"
+        "**Result:** approve an edit in the selected folder and restore approval prompts."
     ),
 )
 @pytest.mark.asyncio
@@ -257,16 +196,18 @@ async def test_desktop_companion_approval_flow(
     scenario: ScenarioRecorder, desktop: DesktopBridge
 ) -> None:
     page = desktop.page
-    shell = await _sign_in_with_workspace(desktop)
-    edit = _call(
+    shell = await open_workspace_chat_window(desktop)
+    edit = local_wave.call(
         "scenario-approval-1",
         "local_edit",
         {"path": "documents/отчёт.txt", "search_text": "на 12%", "replacement_text": "на 18%"},
     )
-    wave = asyncio.create_task(_invoke(page, "execute_local_tools", _wave([edit])))
+    wave = asyncio.create_task(local_wave.invoke(page, "execute_local_tools", local_wave.wave([edit])))
     card = shell.locator(".approval .card")
     await expect(card).to_be_visible(timeout=20_000)
     await expect(card.locator("pre")).to_contain_text("+Продажи за квартал выросли на 18%.")
+    always = card.get_by_role("button", name="Разрешать в этой папке до перезапуска", exact=True)
+    await expect(always).to_be_visible()
     await scenario.step(
         "Карточка подтверждения",
         page,
@@ -290,22 +231,23 @@ async def test_desktop_companion_approval_flow(
         screenshot_name="02-allow-everything",
         label_en="Turn on auto mode",
         details=(
-            "Кнопка «Разрешать всё до перезапуска» включает авто-режим для текущей сессии. "
-            "Одно следующее изменение можно разрешить отдельно, не отключая вопросы насовсем."
+            "Для одной правки нажмите «Разрешить». Чтобы агент мог продолжить работу в выбранной "
+            "папке без повторных запросов, нажмите «Разрешать в этой папке до перезапуска»."
         ),
         details_en=(
-            "“Allow everything until restart” turns on auto mode for the current session. "
-            "The next single change can still be allowed on its own."
+            "Choose Allow for one edit. To let the agent continue working in the selected folder "
+            "without repeated prompts, select Allow in this folder until restart."
         ),
-        focus=card.locator("button.always"),
+        focus=always,
     )
-    await card.locator("button.always").click()
+    await always.click()
     results = await wave
-    outcome, _output = _tool_texts(results)
+    outcome, _output = local_wave.single(results)
     assert outcome == "ok", results
     assert "на 18%" in (desktop.workspace / "documents" / "отчёт.txt").read_text(encoding="utf-8")
     badge = shell.locator(".banner.mode")
     await expect(badge).to_be_visible(timeout=10_000)
+    await expect(badge).to_have_text("Авто-режим")
     assert desktop.permission_mode == "allow_all"
     await scenario.step(
         "Авто-режим виден в шапке",
@@ -313,15 +255,14 @@ async def test_desktop_companion_approval_flow(
         screenshot_name="03-always-mode-badge",
         label_en="Auto mode indicator",
         details=(
-            "«Разрешать всё до перезапуска» включает авто-режим: агент действует без остановок, а "
-            "полоса «Авто-режим» в шапке напоминает об этом. Изменение чувствительных файлов "
-            "(ключи, .env) всё равно спросит. Клик по полосе возвращает подтверждения, перезапуск "
-            "приложения сбрасывает режим сам."
+            "Полоса «Авто-режим» вверху окна показывает, что разрешение действует. Удаление, "
+            "загрузка в Files и изменение чувствительных файлов по-прежнему требуют подтверждения. "
+            "Нажмите на полосу, чтобы вернуть запросы. При перезапуске режим отключится сам."
         ),
         details_en=(
-            "“Allow everything until restart” turns on auto mode: the agent acts without pauses and the "
-            "Auto mode bar in the header reminds you. Changes to sensitive files (keys, .env) still ask. "
-            "Clicking the bar restores approvals; restarting the app resets the mode."
+            "The Auto mode bar at the top of the window shows that the permission is active. "
+            "Deletions, uploads to Files and changes to sensitive files still require approval. "
+            "Click the bar to restore prompts. Restarting the app also turns off auto mode."
         ),
         focus=badge,
     )
@@ -372,13 +313,13 @@ async def test_desktop_companion_local_execution(
     scenario: ScenarioRecorder, desktop: DesktopBridge
 ) -> None:
     page = desktop.page
-    shell = await _sign_in_with_workspace(desktop)
-    read = await _invoke(
+    shell = await open_workspace_chat_window(desktop)
+    read = await local_wave.invoke(
         page,
         "execute_local_tools",
-        _wave([_call("exec-read-1", "local_read", {"path": "documents/отчёт.txt"})]),
+        local_wave.wave([local_wave.call("exec-read-1", "local_read", {"path": "documents/отчёт.txt"})]),
     )
-    outcome, output = _tool_texts(read)
+    outcome, output = local_wave.single(read)
     assert outcome == "ok", read
     assert "     1 Продажи за квартал выросли на 12%" in output
     await scenario.step(
@@ -398,12 +339,12 @@ async def test_desktop_companion_local_execution(
         ),
         focus=shell.locator("flow-ui-workspace .folder"),
     )
-    edit = _call(
+    edit = local_wave.call(
         "exec-edit-1",
         "local_edit",
         {"path": "documents/отчёт.txt", "search_text": "на 12%", "replacement_text": "на 18%"},
     )
-    wave = asyncio.create_task(_invoke(page, "execute_local_tools", _wave([edit])))
+    wave = asyncio.create_task(local_wave.invoke(page, "execute_local_tools", local_wave.wave([edit])))
     card = shell.locator(".approval .card")
     await expect(card).to_be_visible(timeout=20_000)
     await scenario.step(
@@ -437,16 +378,16 @@ async def test_desktop_companion_local_execution(
     )
     await card.locator("button.allow").click()
     edited = await wave
-    outcome, _output = _tool_texts(edited)
+    outcome, _output = local_wave.single(edited)
     assert outcome == "ok", edited
     content = (desktop.workspace / "documents" / "отчёт.txt").read_text(encoding="utf-8")
     assert "на 18%" in content and "на 12%" not in content, content
-    escape = await _invoke(
+    escape = await local_wave.invoke(
         page,
         "execute_local_tools",
-        _wave([_call("exec-escape-1", "local_read", {"path": "../../etc/passwd"})]),
+        local_wave.wave([local_wave.call("exec-escape-1", "local_read", {"path": "../../etc/passwd"})]),
     )
-    outcome, output = _tool_texts(escape)
+    outcome, output = local_wave.single(escape)
     assert outcome == "error", escape
     assert "escapes workspace root" in output
     await scenario.step(
@@ -503,7 +444,7 @@ async def test_desktop_companion_live_local_tool_roundtrip(
 ) -> None:
     page = desktop.page
     marker = "Живой ответ: отчёт прочитан с компьютера."
-    await clear_user_client_tool_index(
+    await close_pending_test_waves(
         company_id=ui_e2e_company_id(), user_id=ui_e2e_owner_user_id()
     )
     redis_client = RedisClient(get_settings().database.redis_url)
@@ -522,7 +463,7 @@ async def test_desktop_companion_live_local_tool_roundtrip(
         )
     finally:
         await redis_client.close()
-    shell = await _sign_in_with_workspace(desktop)
+    shell = await open_workspace_chat_window(desktop)
     await open_agent_picker(shell)
     await shell.locator("platform-field.search").get_by_role("searchbox").fill("workspace")
     agent = shell.locator(".agent", has_text=_WORKSPACE_AGENT).first
@@ -633,21 +574,21 @@ async def test_desktop_companion_live_local_tool_roundtrip(
 @pytest.mark.e2e
 @pytest.mark.timeout(300)
 async def test_desktop_companion_device_routing(
-    scenario: ScenarioRecorder, desktop: DesktopBridge
+    scenario: ScenarioRecorder, desktop: DesktopBridge, unique_id: str
 ) -> None:
     """Сессия браузера паркует волну без `device_name`; фоновый проход ядра её подхватывает.
 
-    Доказательная цепочка: park → dispatch-индекс → claim ядром → подтверждение в окне →
+    Доказательная цепочка: park → pending → claim ядром → подтверждение в окне →
     реальное изменение файла → client_tool_results → resume модели → запись снята.
     """
     page = desktop.page
     scope = ui_e2e_test_scope()
-    await clear_user_client_tool_index(
+    answer = "Готово: файл обновлён на вашем компьютере."
+    await close_pending_test_waves(
         company_id=ui_e2e_company_id(), user_id=ui_e2e_owner_user_id()
     )
     redis_client = RedisClient(get_settings().database.redis_url)
     try:
-        _ = await start_mock_llm_capture(redis_client, scope)
         await setup_mock_responses_redis(
             redis_client,
             [
@@ -660,13 +601,13 @@ async def test_desktop_companion_device_routing(
                         "replacement_text": "- позвонить поставщику\n- отправить отчёт в Worktracker",
                     },
                 },
-                {"type": "text", "content": "Готово: файл обновлён на вашем компьютере."},
+                {"type": "text", "content": answer},
             ],
             test_scope=scope,
         )
     finally:
         await redis_client.close()
-    shell = await _sign_in_with_workspace(desktop)
+    shell = await open_workspace_chat_window(desktop)
     await scenario.step(
         "Приложение подключено к компании",
         page,
@@ -697,13 +638,15 @@ async def test_desktop_companion_device_routing(
         "Content-Type": "application/json",
         "X-Test-Scope": scope,
     }
+    context_id = f"browser-{unique_id}"
     send_body = {
         "jsonrpc": "2.0",
         "id": "device-routing-test-1",
         "method": "SendStreamingMessage",
         "params": {
             "message": {
-                "messageId": "user-msg-1",
+                "messageId": unique_id,
+                "contextId": context_id,
                 "role": "ROLE_USER",
                 "parts": [{"text": "Обнови notes.md: добавь задачу про отчёт"}],
             }
@@ -727,19 +670,16 @@ async def test_desktop_companion_device_routing(
                 f"{desktop.host}/flows/api/v1/client-tools/pending", headers=headers
             )
             assert probe.status_code == 200, probe.text
-            pending_body = _json_object(parse_json_value(probe.text, "pending"), "pending")
-            items = pending_body["items"]
-            if not isinstance(items, list):
-                raise AssertionError(f"pending items не список: {pending_body}")
-            if items:
-                own_task_id, device_name = _pending_task(items[-1])
-                assert device_name is None, "волна браузера не принадлежит устройству"
+            waves = ListResponse[ClientToolPendingItem].model_validate_json(probe.content)
+            for item in waves.items:
+                if item.record.context_id == context_id:
+                    own_task_id = item.record.task_id
+                    break
+            if own_task_id:
                 break
             await page.wait_for_timeout(500)
         assert own_task_id, "pending-запись волны браузера не появилась"
 
-    # Подхват делает фоновая pump-петля моста — точная модель loop'а ядра в настоящем
-    # приложении; ручной dispatch здесь устарел и по определению возвращает 0.
     card = shell.locator(".approval .card")
     await expect(card).to_be_visible(timeout=30_000)
     await scenario.step(
@@ -775,32 +715,27 @@ async def test_desktop_companion_device_routing(
         focus=card.locator("button.allow"),
     )
     await card.locator("button.allow").click()
-    notes = (desktop.workspace / "documents" / "notes.md").read_text(encoding="utf-8")
-    assert "отправить отчёт в Worktracker" in notes, notes
     await session_task
-    # Resume после коммита результатов занимает секунды: волна исполняется в ядре,
-    # результаты едут на сервер, сервер резюмит flow — polling вместо one-shot чтения.
-    redis_client = RedisClient(get_settings().database.redis_url)
-    capture: list[JsonObject] = []
-    try:
-        for _ in range(40):
-            capture = await read_mock_llm_capture(redis_client, scope)
-            if len(capture) >= 2:
-                break
-            await page.wait_for_timeout(500)
-    finally:
-        await redis_client.close()
-    assert len(capture) >= 2, "resume не дошёл до модели за 20с — client_tool_results потерян"
+    api = A2AClient()
+    for _ in range(90):
+        result = await api.get_task(f"{desktop.host}/flows/api/v1/{flow_id}", own_task_id, headers, external=True)
+        if result.status == "completed":
+            break
+        assert result.status in {"submitted", "working", "input-required"}, result.status
+        await page.wait_for_timeout(500)
+    else:
+        pytest.fail("A2A task did not complete after the local edit")
+    assert result.task["contextId"] == context_id
+    assert answer in result.response
+    notes = (desktop.workspace / "documents" / "notes.md").read_text(encoding="utf-8")
+    assert notes.count("отправить отчёт в Worktracker") == 1, notes
     async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
         pending = await client.get(
             f"{desktop.host}/flows/api/v1/client-tools/pending", headers=headers
         )
         assert pending.status_code == 200, pending.text
-        pending_body = _json_object(parse_json_value(pending.text, "pending"), "pending")
-        pending_items = pending_body["items"]
-        if not isinstance(pending_items, list):
-            raise AssertionError(f"pending items не список: {pending_body}")
-        assert own_task_id not in [_pending_task(item)[0] for item in pending_items]
+        remaining = ListResponse[ClientToolPendingItem].model_validate_json(pending.content)
+        assert own_task_id not in {item.record.task_id for item in remaining.items}
     await scenario.step(
         "Файл изменён, диалог продолжился",
         page,
@@ -853,7 +788,7 @@ async def test_desktop_model_picker_selection_reaches_turn_llm(desktop: DesktopB
             [{"type": "text", "content": "Модель выбрана и применена."}],
             test_scope=scope,
         )
-        shell = await _sign_in_with_workspace(desktop)
+        shell = await open_workspace_chat_window(desktop)
         page = desktop.page
         chat = shell.locator("platform-flow-ui").first
         # Перехват исходящих кадров: metadata хода читаем на проводе, как её шлёт клиент.

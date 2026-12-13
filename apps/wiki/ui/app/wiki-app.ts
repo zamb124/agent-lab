@@ -102,7 +102,7 @@ const PUBLIC_ROUTE_KEYS = [PUBLIC_ROUTE_KEY, PUBLIC_PAGE_ROUTE_KEY];
 export class WikiApp extends PlatformApp {
     static defaultI18nNamespace = 'wiki';
     static topBarEnabled = true;
-    static topBarHideOnRoutes = PUBLIC_ROUTE_KEYS;
+    static topBarHideOnRoutes = [...PUBLIC_ROUTE_KEYS, 'wiki_home', 'wiki_search'];
     static bottomNavItems = WIKI_BOTTOM_NAV_ITEMS;
     static bottomNavHideOnRoutes = PUBLIC_ROUTE_KEYS;
     static platformAssistant = {
@@ -201,10 +201,8 @@ export class WikiApp extends PlatformApp {
             /* На мобиле дерево уезжает в bottom-sheet: две колонки на узком
                экране не помещаются, а нижняя навигация уже даёт вход в дерево. */
             @media (max-width: 767px) {
-                platform-resizable-split {
-                    display: block;
-                }
-                .sidebar {
+                platform-resizable-split::part(side),
+                platform-resizable-split::part(handle) {
                     display: none;
                 }
                 .main {

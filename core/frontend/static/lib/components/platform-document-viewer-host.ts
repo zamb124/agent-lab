@@ -10,8 +10,12 @@
 
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import { keyed } from 'lit/directives/keyed.js';
+import { isLinnexAgentWindow } from '../utils/tauri-desktop-bridge.js';
 import { isPlainRecord } from '../events/payload.js';
+import type { DocumentClient } from '../utils/document-client.js';
 import { PlatformElement } from '../platform-element/index.js';
+import { viewerLabels } from './document-viewer-labels.js';
 import './platform-onlyoffice-host.js';
 import './platform-document-text-viewer.js';
 import './platform-document-image-viewer.js';
@@ -68,10 +72,20 @@ export class PlatformDocumentViewerHost extends PlatformElement {
     declare fileId: string;
     declare viewMode: string;
     declare suspended: boolean;
+    declare documents?: DocumentClient;
+    private _officePort: MessagePort | undefined;
+    private _frameTimeout?: number;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         css`
+            .office-frame {
+                flex: 1;
+                width: 100%;
+                height: 100%;
+                min-height: 0;
+                border: 0;
+            }
             :host {
                 display: flex;
                 flex-direction: column;
@@ -91,6 +105,54 @@ export class PlatformDocumentViewerHost extends PlatformElement {
         this.fileId = '';
         this.viewMode = '';
         this.suspended = false;
+    }
+
+    private _closeFrame(): void {
+        window.clearTimeout(this._frameTimeout);
+        this._officePort?.close();
+        this._officePort = undefined;
+    }
+
+    override disconnectedCallback(): void {
+        this._closeFrame();
+        super.disconnectedCallback();
+    }
+
+    override updated(changed: PropertyValues): void {
+        super.updated(changed);
+        if (!changed.has('openConfig') && !changed.has('fileId')) return;
+        this._closeFrame();
+        const frame = this.renderRoot.querySelector('iframe.office-frame');
+        if (frame) this._frameTimeout = window.setTimeout(() => {
+            this._closeFrame();
+            this.emit('editor-error', { code: 'office_frame_timeout' });
+        }, 60000);
+    }
+
+    private _openFrame(event: Event): void {
+        const frame = event.currentTarget;
+        const config = this._onlyofficeHostConfig();
+        if (!(frame instanceof HTMLIFrameElement) || !frame.contentWindow || !config || !this.documents) return;
+        const fileId = this.fileId;
+        this._officePort?.close();
+        const { port1, port2 } = new MessageChannel();
+        this._officePort = port1;
+        port1.onmessage = ({ data }: MessageEvent<unknown>) => {
+            if (port1 !== this._officePort || !isPlainRecord(data)) return;
+            if (data.type === 'mounted') {
+                // From here on the common OnlyOffice host owns the document load deadline.
+                window.clearTimeout(this._frameTimeout);
+            } else if (data.type === 'ready') {
+                frame.setAttribute('data-ready', '');
+            } else if (data.type === 'state' && typeof data.dirty === 'boolean') {
+                this.emit('document-state', { fileId, dirty: data.dirty });
+            } else if (data.type === 'error') {
+                this._closeFrame();
+                this.emit('editor-error', { code: 'office_frame_error' });
+            }
+        };
+        frame.contentWindow.postMessage({ type: 'open-office', fileId, config },
+            this.documents.officeFrameUrl().origin, [port2]);
     }
 
     _textViewMode(payload: HandlerPayload): string {
@@ -202,6 +264,8 @@ export class PlatformDocumentViewerHost extends PlatformElement {
         if (openConfig.handler === 'data_table') {
             return html`
                 <platform-data-table-host
+                    .documents=${this.documents}
+                    .chrome=${viewerLabels().file_viewer}
                     .openConfig=${openConfig}
                     .fileId=${textOrEmpty(openConfig.file_id)}
                     ?suspended=${this.suspended}
@@ -222,6 +286,14 @@ export class PlatformDocumentViewerHost extends PlatformElement {
             const hostConfig = this._onlyofficeHostConfig();
             if (!hostConfig) {
                 return nothing;
+            }
+            if (isLinnexAgentWindow() && this.documents) {
+                return html`${keyed(openConfig, html`
+                    <iframe class="office-frame" title=${textOrEmpty(openConfig.original_name)}
+                        sandbox="allow-same-origin allow-scripts allow-downloads allow-forms"
+                        referrerpolicy="no-referrer" allow="clipboard-read; clipboard-write; fullscreen"
+                        src=${this.documents.officeFrameUrl().href} @load=${this._openFrame}></iframe>
+                `)}`;
             }
             return html`
                 <platform-onlyoffice-host

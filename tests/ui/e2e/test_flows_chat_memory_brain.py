@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
+import httpx2
 import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
@@ -22,11 +23,9 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_llm_payload,
     flows_open_chat_page,
 )
+from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
-from tests.ui.e2e_worker import ui_e2e_scope_headers
-
-import httpx2
 
 _DESKTOP = ViewportSize(width=1440, height=900)
 
@@ -39,7 +38,9 @@ def flows_chat_browser_stack_ready(flows_service, taskiq_worker):
 
 
 def _memory_payload(flow_id: str, bank_a: str, bank_b: str) -> dict:
-    payload = flows_llm_payload(flow_id, name="Помощник с памятью", prompt="Отвечай кратко и по делу.")
+    payload = flows_llm_payload(
+        flow_id, name="Помощник с памятью", prompt="Отвечай кратко и по делу."
+    )
     # Runtime-граница памяти ноды — один namespace (два разных банка на ноде —
     # ошибка resolution). Банк агента на ноде; банк клиента — flow-level,
     # чтобы мозгов в шапке было два, а исполнение честно работало с одним.
@@ -55,7 +56,9 @@ def _memory_payload(flow_id: str, bank_a: str, bank_b: str) -> dict:
     return payload
 
 
-async def _ensure_namespace(origin: str, auth_token: str, *, namespace: str, description: str) -> None:
+async def _ensure_namespace(
+    origin: str, auth_token: str, *, namespace: str, description: str
+) -> None:
     async with httpx2.AsyncClient(
         base_url=crm_api_origin(origin),
         cookies={"auth_token": auth_token},
@@ -70,7 +73,15 @@ async def _ensure_namespace(origin: str, auth_token: str, *, namespace: str, des
         raise AssertionError(f"POST namespaces failed: {response.status_code} {response.text}")
 
 
-async def _seed_fact(origin: str, auth_token: str, *, namespace: str, name: str, description: str) -> None:
+async def _seed_memory_entry(
+    origin: str,
+    auth_token: str,
+    *,
+    namespace: str,
+    name: str,
+    description: str,
+    question: str | None = None,
+) -> None:
     async with httpx2.AsyncClient(
         base_url=crm_api_origin(origin),
         cookies={"auth_token": auth_token},
@@ -80,11 +91,15 @@ async def _seed_fact(origin: str, auth_token: str, *, namespace: str, name: str,
         response = await client.post(
             f"{CRM_API_PREFIX}/entities",
             json={
-                "entity_type": "fact",
+                "entity_type": "mental_model" if question is not None else "fact",
                 "namespace": namespace,
                 "name": name,
                 "description": description,
-                "attributes": {"kind": "world"},
+                "attributes": (
+                    {"question": question, "answer": description}
+                    if question is not None
+                    else {"kind": "world"}
+                ),
             },
         )
     if response.status_code != 200:
@@ -100,6 +115,7 @@ async def _seed_fact(origin: str, auth_token: str, *, namespace: str, name: str,
     description=(
         "**Для чего:** видеть, что агент помнит и чем пользуется прямо во время "
         "разговора.\n\n"
+        "**Какие проблемы решает:** можно проверить, какие записи агент использовал в ответе.\n\n"
         "**Результат:** в шапке чата живут мозги банков памяти — они пульсируют, "
         "когда агент обращается к памяти. В ленте видно каждое обращение, а по "
         "клику на мозг открывается живой граф использованной памяти."
@@ -107,6 +123,7 @@ async def _seed_fact(origin: str, auth_token: str, *, namespace: str, name: str,
     description_en=(
         "**Purpose:** see what the agent remembers and uses right during the "
         "conversation.\n\n"
+        "**Problems solved:** check which records the agent used in its answer.\n\n"
         "**Result:** memory bank brains live in the chat header — they pulse "
         "when the agent recalls. Every recall is visible in the feed, and "
         "clicking a brain opens a live graph of the memory used in the session."
@@ -128,9 +145,16 @@ async def test_flows_chat_memory_brain(
     page = ui_page_system
     page.set_default_timeout(45_000)
     console_msgs: list[str] = []
-    page.on("console", lambda msg: console_msgs.append(
-        f"{msg.type}: {msg.text[:300]} at {urlsplit(msg.location['url']).path}"
-    ) if msg.type == "error" else None)
+    page.on(
+        "console",
+        lambda msg: (
+            console_msgs.append(
+                f"{msg.type}: {msg.text[:300]} at {urlsplit(msg.location['url']).path}"
+            )
+            if msg.type == "error"
+            else None
+        ),
+    )
     page.on("pageerror", lambda err: console_msgs.append(f"pageerror: {str(err)[:300]}"))
 
     flow_id = flows_doc_flow_id("chat_memory", unique_id)
@@ -141,24 +165,31 @@ async def test_flows_chat_memory_brain(
         auth_token_system,
         _memory_payload(flow_id, bank_a, bank_b),
     )
-    await _ensure_namespace(crm_ui.origin, auth_token_system, namespace=bank_a, description="Память агента.")
-    await _ensure_namespace(crm_ui.origin, auth_token_system, namespace=bank_b, description="Память клиента.")
-    # Факты с простыми ключевыми словами — recall по тексту находит их надёжно.
-    await _seed_fact(
+    await _ensure_namespace(
+        crm_ui.origin, auth_token_system, namespace=bank_a, description="Память агента."
+    )
+    await _ensure_namespace(
+        crm_ui.origin, auth_token_system, namespace=bank_b, description="Память клиента."
+    )
+    # CRM groups mental models before facts. The chip previews three entries,
+    # so seed the rule as a question and answer in the first group.
+    question = "Регламент отчётности пятницы"
+    await _seed_memory_entry(
         crm_ui.origin,
         auth_token_system,
         namespace=bank_a,
-        name="Регламент отчётности пятницы",
+        name=question,
+        question=question,
         description="Каждую пятницу агент напоминает про регламент отчётности: сводка до полудня.",
     )
-    await _seed_fact(
+    await _seed_memory_entry(
         crm_ui.origin,
         auth_token_system,
         namespace=bank_a,
         name="Поставщик зелени Луч",
         description="Поставщик Луч привозит зелень по вторникам, оплата постфактум.",
     )
-    await _seed_fact(
+    await _seed_memory_entry(
         crm_ui.origin,
         auth_token_system,
         namespace=bank_b,
@@ -169,9 +200,11 @@ async def test_flows_chat_memory_brain(
     # Русская локаль каноничным путём платформы: cookie language=ru — именно его
     # выставляет i18n-effect реальному пользователю. Без него голый headless-браузер
     # резолвит navigator en-US, и chrome flow-ui рендерится по-английски.
-    await page.context.add_cookies([
-        {"name": "language", "value": "ru", "url": flows_ui.origin},
-    ])
+    await page.context.add_cookies(
+        [
+            {"name": "language", "value": "ru", "url": flows_ui.origin},
+        ]
+    )
     # localStorage — каноничный сигнал платформенной локали, который auto-резолв
     # flow-ui читает детерминированно с самого первого рендера, без гонки тайминга
     # i18n-эффекта (chrome на русском грузится серверным профилем пользователя,
@@ -191,6 +224,7 @@ async def test_flows_chat_memory_brain(
         "Мозги памяти в шапке чата",
         page,
         screenshot_name="chat-brains-in-topbar",
+        focus=brains,
         label_en="Memory brains in the chat header",
         details=(
             "В правом верхнем углу чата — мозги банков памяти агента. У этого "
@@ -205,25 +239,27 @@ async def test_flows_chat_memory_brain(
         ),
     )
 
-    # Сообщение с ключевыми словами фактов — recall найдёт записи.
-    await flows_chat_send_message(page, "расскажи про регламент отчётности и поставщика зелени")
-    memory_chip = page.locator("flows-chat-page platform-flow-ui .fu-chip[data-kind='memory']").first
+    await flows_chat_send_message(page, question)
+    memory_chip = page.locator(
+        "flows-chat-page platform-flow-ui .fu-chip[data-kind='memory']"
+    ).first
     await expect(memory_chip).to_be_visible(timeout=120_000)
 
     await scenario.step(
         "В ленте видно: агент вспомнил память",
         page,
         screenshot_name="chat-memory-chip-in-feed",
+        focus=memory_chip,
         label_en="Memory recall visible in the feed",
         details=(
-            "Прямо в ленте разговора появляется фиолетовый бадж с мозгом: "
-            "«Вспомнил N из памяти». Вы всегда понимаете, что агент "
-            "пользуется памятью, а не выдумывает."
+            "Найдите в диалоге отметку «Вспомнил N из памяти». Число показывает, "
+            "сколько записей нашёл агент. Чтобы проверить ответ, откройте отметку "
+            "и сверьте найденные записи с вашим вопросом."
         ),
         details_en=(
-            "A purple badge with a brain appears right in the conversation "
-            "feed: 'Recalled N from memory'. You always understand that the "
-            "agent uses memory rather than making things up."
+            "Find the ‘Recalled N from memory’ label in the conversation. The number "
+            "shows how many entries the agent retrieved. Open it to compare the entries "
+            "with your question."
         ),
     )
 
@@ -231,22 +267,21 @@ async def test_flows_chat_memory_brain(
     await memory_chip.locator("summary").click()
     detail = page.locator("flows-chat-page platform-flow-ui .memory-detail").first
     await expect(detail).to_be_visible(timeout=5_000)
-    await expect(detail).to_contain_text("Регламент отчётности пятницы", timeout=5_000)
+    await expect(detail).to_contain_text(question, timeout=5_000)
 
     await scenario.step(
-        "Клик по баджу — что именно нашлось",
+        "Проверьте найденные записи",
         page,
         screenshot_name="chat-memory-chip-detail",
-        label_en="Click the badge — what exactly was found",
+        focus=detail,
+        label_en="Check the retrieved entries",
         details=(
-            "Клик по баджу раскрывает карточку: какие записи нашлись, их типы, "
-            "насколько они подходят и по каким каналам искала память. "
-            "Прозрачность до конца."
+            "В карточке видны первые три результата или меньше. Найдите запись "
+            "«Регламент отчётности пятницы». Проверьте её название, тип и способы поиска."
         ),
         details_en=(
-            "Clicking the badge expands a card: which entries were found, "
-            "their types, how well they match, and which channels memory "
-            "searched. Full transparency."
+            "The preview shows up to three results. Look for the Friday reporting rule "
+            "and check its title, type and retrieval methods."
         ),
     )
     # закрываем карточку, чтобы не перекрывала топбар
@@ -256,22 +291,21 @@ async def test_flows_chat_memory_brain(
     await brain_buttons.first.click()
     panel = page.locator("flows-chat-page platform-flow-ui flow-ui-memory-brains .panel")
     await expect(panel).to_be_visible(timeout=5_000)
-    await expect(panel).to_contain_text("Регламент отчётности пятницы", timeout=8_000)
+    await expect(panel).to_contain_text(question, timeout=8_000)
 
     await scenario.step(
         "Живой граф памяти по клику на мозг",
         page,
         screenshot_name="chat-memory-brain-panel",
+        focus=panel,
         label_en="Live memory graph on brain click",
         details=(
-            "Клик по мозгу открывает панель: записи, которые агент реально "
-            "использовал в этом разговоре, светятся пузырями вокруг мозга. "
-            "Внизу — лента активности памяти сессии."
+            "**Демонстрация результата.** Нажмите на значок памяти. На графе видна запись о пятничной отчётности.\n\n"
+            "**Итог.** По графу и ленте под ним можно проверить, что агент вспомнил в этом разговоре."
         ),
         details_en=(
-            "Clicking the brain opens a panel: entries the agent actually "
-            "used in this conversation glow as bubbles around the brain. "
-            "Below is the session memory activity feed."
+            "**Result demonstration.** Click the memory icon. The graph includes the Friday reporting record.\n\n"
+            "**Summary.** Use the graph and the feed below it to review what the agent recalled during this chat."
         ),
     )
 
@@ -280,8 +314,8 @@ async def test_flows_chat_memory_brain(
     # origin flows-сервиса, а /sw.js обслуживает только frontend-сервис (в проде один
     # домен, не воспроизводится). Браузерное сообщение SW не подавляется из JS.
     errors = [
-        m for m in errors
-        if "bad HTTP response code (404)" not in m
-        and "Failed to register a ServiceWorker" not in m
+        m
+        for m in errors
+        if "bad HTTP response code (404)" not in m and "Failed to register a ServiceWorker" not in m
     ]
     assert not errors, f"console errors: {errors[:4]}"

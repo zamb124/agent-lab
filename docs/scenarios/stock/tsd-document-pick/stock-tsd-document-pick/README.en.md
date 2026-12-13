@@ -49,9 +49,3 @@ The coffee line is done but the order is not: the terminal moves the operator st
 **Summary.** Document work: scan the order → «Start» → line hint → bin → product → qty → commit.
 
 ![Order closed — stock matches the document](stock-tsd-document-pick--07-tsd-document-done.png)
-
-## Step 8. The same terminal on a laptop
-
-The PWA is one bundle for all screens: on desktop the work screen is centered and does not stretch — the queue, shift stats and scan field keep the same layout as on the handheld.
-
-![The same terminal on a laptop](stock-tsd-document-pick--08-tsd-document-desktop.png)

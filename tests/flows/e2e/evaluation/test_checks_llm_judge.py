@@ -8,7 +8,6 @@ from dataclasses import dataclass
 import pytest
 from httpx2 import AsyncClient
 
-from apps.flows.src.evaluation.lab_service import EVALUATION_JUDGE_TOOL_NAME
 from apps.flows.src.models.evaluation_lab import (
     EvaluationCase,
     EvaluationCaseRunState,
@@ -326,8 +325,7 @@ async def test_c12_missing_rubric_version_rejected_on_create(
                             {
                                 "type": "llm_judge",
                                 "rubric_version_id": "",
-                                "judge_node_id": None,
-                                "judge_node": None,
+                                "judge_node_id": "eval_judge",
                             }
                         ],
                     )
@@ -369,38 +367,25 @@ async def test_c13_missing_judge_node_errors_on_run(
 
 
 @pytest.mark.asyncio
-async def test_c14_legacy_default_judge_without_node_id(
-    client: AsyncClient,
-    unique_id: str,
-    mock_llm_redis: Callable[[list[MockLLMQueuedResponse]], Awaitable[None]],
+@pytest.mark.parametrize("fields", [
+    {},
+    {"judge_node_id": " "},
+    {"judge_node_id": "eval_judge", "judge_node": {"node_type": "llm_node"}},
+])
+async def test_reject_invalid_judge_on_create(
+    client: AsyncClient, unique_id: str, fields: dict[str, object],
 ) -> None:
-    flow_id = f"eval_legacy_judge_{unique_id}"
+    flow_id = f"eval_invalid_judge_{unique_id}"
     await create_echo_flow(client, flow_id)
     try:
-        suite = await create_suite(client, flow_id, f"Legacy judge suite {unique_id}")
-        rubric = await create_rubric(client, flow_id, f"Legacy judge rubric {unique_id}")
-        case = await create_case(
-            client,
-            suite.suite_id,
-            name=f"Legacy judge case {unique_id}",
-            turns=[
-                text_turn(
-                    "ping",
-                    [judge_check(rubric.version.rubric_version_id, judge_node_id=None)],
-                )
-            ],
+        suite = await create_suite(client, flow_id, f"Invalid judge suite {unique_id}")
+        rubric = await create_rubric(client, flow_id, f"Invalid judge rubric {unique_id}")
+        check = {"type": "llm_judge", "rubric_version_id": rubric.version.rubric_version_id, **fields}
+        response = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
+            json={"name": "Invalid judge", "branch_ids": "*", "turns": [text_turn("ping", [check])]},
         )
-        await seed_judge_tool(
-            mock_llm_redis,
-            scores={"quality": 9.0},
-            passed=True,
-            feedback="legacy ok",
-        )
-        payload = await run_case_and_wait(client, suite_id=suite.suite_id, case_id=case.case_id)
-        case_run = first_case_run(payload)
-        assert_case_run_state(case_run, EvaluationCaseRunState.PASSED)
-        assert case_run.judge_feedback == "legacy ok"
-        assert EVALUATION_JUDGE_TOOL_NAME == "record_evaluation_judgment"
+        assert response.status_code in (400, 422), response.text
     finally:
         _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
 

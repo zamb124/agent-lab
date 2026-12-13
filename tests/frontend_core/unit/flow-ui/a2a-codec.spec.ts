@@ -4,6 +4,7 @@ import {
     a2aEndpointUrl,
     a2aRequestHeaders,
     buildCancelTaskBody,
+    buildGetTaskBody,
     buildListTasksBody,
     buildSendMessageBody,
     buildSubscribeTaskBody,
@@ -27,6 +28,19 @@ describe('flow-ui a2a codec', () => {
             '/flows/api/v1/demo/interface?branch_id=sales',
         );
         expect(flowUIShareCollectionUrl({ baseUrl: '/flows' })).toBe('/flows/api/v1/flow-ui/shares');
+    });
+
+    it('builds async SendMessage and polls the returned Task ID', () => {
+        const message = buildUserMessage({ contextId: 'dialog', text: 'ping' });
+        const body = buildSendMessageBody(message, { streaming: false, returnImmediately: true });
+        expect(body.method).toBe('SendMessage');
+        expect(body.params).toEqual({ message, configuration: { returnImmediately: true } });
+        expect(buildGetTaskBody('task', 0)).toMatchObject({
+            method: 'GetTask', params: { id: 'task', historyLength: 0 },
+        });
+        expect(() => buildGetTaskBody('', 10)).toThrow(/id is required/);
+        expect(() => buildGetTaskBody('task', -1)).toThrow(/historyLength/);
+        expect(() => buildSendMessageBody(message, { returnImmediately: true })).toThrow(/SendMessage/);
     });
 
     it('treats base and default as the same branch', () => {

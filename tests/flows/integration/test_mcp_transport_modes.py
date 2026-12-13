@@ -34,6 +34,7 @@ from tests.fixtures.mcp_registry_stub import build_registry_server_item
 from tests.flows.integration.mcp_catalog_helpers import (
     build_verified_catalog_entry,
     cleanup_catalog_and_server,
+    list_server_tools,
     mcp_catalog_settings,
     persist_catalog_entry,
 )
@@ -168,10 +169,7 @@ async def test_mcp_multi_tool_discovery_and_sync(client, mcp_modes_stub, unique_
     names = sorted(tool["tool_name"] for tool in sync_response.json()["tools"])
     assert names == ["alpha_tool", "beta-tool"]
 
-    tools_response = await client.get("/flows/api/v1/tools/all?picker_category=mcp")
-    mcp_tools = [
-        tool for tool in tools_response.json()["items"] if tool.get("mcp_server_id") == server_id
-    ]
+    mcp_tools = await list_server_tools(client, server_id)
     assert len(mcp_tools) == 2
 
     _ = await client.delete(f"/flows/api/v1/mcp/servers/{server_id}")
@@ -266,7 +264,9 @@ async def test_mcp_catalog_provision_includes_auth_required_entries(
     _ = await persist_catalog_entry(entry=entry)
 
     with mcp_catalog_settings(auto_provision="all_verified"):
-        stats = await provision_mcp_catalog_for_company(di=di)
+        stats = await provision_mcp_catalog_for_company(
+            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+        )
 
     assert stats.added == 1
     get_response = await client.get(f"/flows/api/v1/mcp/servers/{server_id}")
@@ -337,7 +337,7 @@ async def test_mcp_catalog_crawl_maps_streamable_http_to_http_transport(
         max_verify_per_crawl=0,
         auto_provision="disabled",
     ):
-        _ = await crawl_mcp_registry(di=di)
+        _ = await crawl_mcp_registry()
 
     entry = await MCPCatalogEntry.get(catalog_id)
     assert entry is not None
@@ -463,7 +463,7 @@ async def test_mcp_catalog_crawl_maps_sse_remote_to_sse_transport(
         max_verify_per_crawl=0,
         auto_provision="disabled",
     ):
-        _ = await crawl_mcp_registry(di=di)
+        _ = await crawl_mcp_registry()
 
     entry = await MCPCatalogEntry.get(catalog_id)
     assert entry is not None
@@ -503,7 +503,9 @@ async def test_mcp_catalog_provision_sse_transport_syncs_via_sse_upstream(
     _ = await persist_catalog_entry(entry=entry)
 
     with mcp_catalog_settings(auto_provision="all_verified"):
-        stats = await provision_mcp_catalog_for_company(di=di)
+        stats = await provision_mcp_catalog_for_company(
+            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+        )
     assert stats.added == 1
 
     get_response = await client.get(f"/flows/api/v1/mcp/servers/{server_id}")
@@ -533,7 +535,10 @@ async def test_mcp_wire_tool_meta_and_output_schema(mcp_modes_stub, unique_id: s
     url, _state = mcp_modes_stub(MCPStubMode(tools=[wire_tool]))
     server = _server_config(url=url, server_id=f"meta_{unique_id}")
     _ = await MCPServerConfig.set(server)
-    tool_ids, tools = await sync_mcp_server_tools(di=di, server_config=server)
+    tool_ids, tools = await sync_mcp_server_tools(
+        variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+        server_config=server,
+    )
     assert len(tool_ids) == 1
     discovered = tools[0]
     assert discovered.tool_name == "meta_tool"

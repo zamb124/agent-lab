@@ -176,6 +176,17 @@ class AgentSkill(CompanyScopedModel):
         return await cls.objects.order_by("agent_skill_id").limit(limit).offset(offset).all()
 
     @classmethod
+    async def existing_skill_ids(cls, ids: tuple[str, ...]) -> set[str]:
+        return set(await cls.by_ids(ids))
+
+    @classmethod
+    async def by_ids(cls, ids: tuple[str, ...]) -> dict[str, Self]:
+        if not ids:
+            return {}
+        rows = await cls.objects.filter(agent_skill_id__in=list(ids)).all()
+        return {row.agent_skill_id: row for row in rows}
+
+    @classmethod
     async def count_skills(cls) -> int:
         return await cls.objects.count()
 

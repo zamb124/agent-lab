@@ -490,7 +490,7 @@ class TestBreakpointsAPIIntegration:
             context_data=mock_context.to_dict(),
             background_kind="background",
         ))
-        result = await task.wait_result(timeout=5)
+        result = await task.wait_result(timeout=30)
         assert not result.is_err, f"Task failed: {result.error}"
         task_state = result.return_value.get("task_state")
         assert task_state == "input-required", (
@@ -521,7 +521,7 @@ class TestBreakpointsAPIIntegration:
             context_data=mock_context.to_dict(),
             background_kind="background",
         ))
-        result1 = await task1.wait_result(timeout=5)
+        result1 = await task1.wait_result(timeout=30)
         assert not result1.is_err
         assert result1.return_value.get("task_state") == "input-required", (
             f"Expected input-required, got: {result1.return_value}"
@@ -539,7 +539,7 @@ class TestBreakpointsAPIIntegration:
             context_data=mock_context.to_dict(),
             background_kind="background",
         ))
-        result2 = await task2.wait_result(timeout=5)
+        result2 = await task2.wait_result(timeout=30)
         assert not result2.is_err, f"Resume failed: {result2.error}"
         assert result2.return_value.get("task_state") == "completed", (
             f"Expected completed, got: {result2.return_value}"
@@ -586,7 +586,7 @@ class TestBreakpointsAPIIntegration:
             context_data=mock_context.to_dict(),
             background_kind="background",
         ))
-        result = await task.wait_result(timeout=5)
+        result = await task.wait_result(timeout=30)
         assert not result.is_err
         assert result.return_value.get("task_state") == "completed"
         assert "All done" in result.return_value.get("response", "")

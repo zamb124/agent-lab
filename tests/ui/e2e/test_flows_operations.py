@@ -368,12 +368,14 @@ async def test_flows_publish_and_operate(
         screenshot_name="raw-json-export",
         label_en="Export the JSON configuration",
         details=(
-            "Закройте сессии, нажмите «Изменить» на карточке агента и откройте JSON "
-            "в меню редактора. Перед выгрузкой проверьте название агента в конфигурации."
+            "**Демонстрация результата.** Закройте сессии, нажмите «Изменить» на карточке агента и откройте "
+            "JSON в меню редактора. Перед выгрузкой проверьте название агента в конфигурации.\n\n"
+            "**Итог.** У опубликованного агента доступны история сессий и конфигурация для выгрузки."
         ),
         details_en=(
-            "Close Sessions, click Edit on the agent card, and open JSON from the editor "
-            "menu. Check the agent name in the configuration before downloading."
+            "**Result demonstration.** Close Sessions, click Edit on the agent card, and open JSON from the "
+            "editor menu. Check the agent name in the configuration before downloading.\n\n"
+            "**Summary.** The published agent has a session history and an exportable configuration."
         ),
         focus=None,
     )
@@ -385,15 +387,15 @@ async def test_flows_publish_and_operate(
     doc_slug="voice-and-limits",
     title="Настраиваем голос и лимиты",
     description=(
-        "Ограничьте время выполнения агента двумя минутами и найдите настройки голоса для "
-        "отдельной ветки. Вам понадобится доступ к редактору и созданию веток. "
-        "В примере голосовой звонок не запускается."
+        "**Для чего:** задать время работы агента и выбрать голос для отдельной ветки.\n\n"
+        "**Какие проблемы решает:** настройки речи можно проверить без звонка.\n\n"
+        "**Результат:** лимит установлен на две минуты, настройки голоса открыты в ветке."
     ),
     title_en="Configure voice and limits",
     description_en=(
-        "Set a two-minute time limit and find the voice settings for a single branch. "
-        "You need permission to edit the agent and create branches. This example does not "
-        "start a voice call."
+        "**Purpose:** limit agent runtime and select a voice for one branch.\n\n"
+        "**Problems solved:** review speech settings without placing a call.\n\n"
+        "**Result:** the two-minute limit is set and speech settings are open in the branch."
     ),
 )
 @pytest.mark.asyncio
@@ -501,14 +503,16 @@ async def test_flows_voice_and_limits(
         screenshot_name="branch-speech-override",
         label_en="Check the branch voice settings",
         details=(
-            "Снова откройте «Лимиты и речь» и прокрутите до раздела «Речь ветки». "
-            "Чтобы использовать голос агента, оставьте «Как у агента». Для отдельного "
-            "голоса выберите провайдера в разделе ветки. Публикуйте изменения после проверки."
+            "**Демонстрация результата.** Снова откройте «Лимиты и речь» и прокрутите до раздела «Речь "
+            "ветки». Чтобы использовать голос агента, оставьте «Как у агента». Для отдельного голоса выберите "
+            "провайдера в разделе ветки. Публикуйте изменения после проверки.\n\n"
+            "**Итог.** Лимит времени задан для агента. Для каждой ветки можно выбрать свой голос."
         ),
         details_en=(
-            "Reopen Limits and speech and scroll to Branch speech. Keep Use agent settings "
-            "to inherit the agent’s voice. To use a different voice, choose a provider in the "
-            "branch section. Review your changes before publishing."
+            "**Result demonstration.** Reopen Limits and speech and scroll to Branch speech. Keep Use agent "
+            "settings to inherit the agent’s voice. To use a different voice, choose a provider in the branch "
+            "section. Review your changes before publishing.\n\n"
+            "**Summary.** The time limit applies to the agent. Each branch can have its own voice."
         ),
         focus=None,
     )

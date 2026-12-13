@@ -203,9 +203,9 @@ def test_edge_from_port_accepted() -> None:
         to_node="ok",
         from_port="approved",
         condition=SimpleEdgeCondition(
-            variable="validation.approved",
+            variable="validation.exit_id",
             operator="==",
-            value=True,
+            value="approved",
         ),
     )
     assert edge.from_port == "approved"

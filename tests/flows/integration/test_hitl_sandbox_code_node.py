@@ -112,7 +112,7 @@ async def test_code_node_hitl_operator_task_receives_durable_tool_context(
     _ = await di.work_item_service.complete(
         company_id="system",
         work_item_id=work_item.work_item_id,
-        resolution=WorkItemResolution(text=reply),
+        resolution=WorkItemResolution(text=reply, resolved_by=UserActor(user_id=system_user_id)),
     )
 
     deadline = asyncio.get_running_loop().time() + 30.0

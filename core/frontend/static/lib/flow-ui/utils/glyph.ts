@@ -8,9 +8,9 @@ import { html, svg } from 'lit';
 import { platformStaticSrc } from '../shell/brand-logo.js';
 
 const GLYPHS = Object.freeze(new Set([
-    'folder', 'monitor', 'search', 'panel-left', 'logout',
+    'git-commit', 'git-merge', 'git-pull-request', 'undo', 'forward', 'save', 'layers', 'folder', 'monitor', 'search', 'panel-left', 'logout',
     'alert-triangle', 'check', 'chevron-down', 'chevron-left', 'chevron-right', 'chevron-up', 'close', 'copy',
-    'download', 'file-text', 'git-branch', 'globe', 'info', 'list', 'mic', 'mic-off', 'minimize', 'paperclip',
+    'download', 'mail', 'calendar', 'file-text', 'git-branch', 'globe', 'info', 'list', 'mic', 'mic-off', 'minimize', 'paperclip',
     'pause', 'play', 'plus', 'refresh', 'rotate-ccw', 'send', 'share', 'square', 'trash', 'volume-off', 'volume-up',
 ]));
 
@@ -23,6 +23,9 @@ function strokeGlyph(size: number, inner: unknown) {
 const STROKE_GLYPHS: Record<string, (size: number) => unknown> = Object.freeze({
     'panel-left': (size: number) => strokeGlyph(size, svg`<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>`),
     copy: (size: number) => strokeGlyph(size, svg`<rect width="14" height="14" x="8" y="8" rx="2" ry="2" fill="none"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" fill="none"></path>`),
+    'git-commit': (size: number) => strokeGlyph(size, svg`<circle cx="12" cy="12" r="5"/><path d="M2 12h5m10 0h5"/>`),
+    'git-merge': (size: number) => strokeGlyph(size, svg`<circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8v13M6 8c0 5 4 10 9 10"/>`),
+    'git-pull-request': (size: number) => strokeGlyph(size, svg`<circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M6 8v8m12 0V9q0-4-4-4h-2m3-3-3 3 3 3"/>`),
     'git-branch': (size: number) => strokeGlyph(size, svg`<line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3" fill="none"></circle><circle cx="6" cy="18" r="3" fill="none"></circle><path d="M18 9a9 9 0 0 1-9 9" fill="none"></path>`),
     list: (size: number) => strokeGlyph(size, svg`<path d="M8 6h13" fill="none"></path><path d="M8 12h13" fill="none"></path><path d="M8 18h13" fill="none"></path><path d="M3 6h.01" fill="none"></path><path d="M3 12h.01" fill="none"></path><path d="M3 18h.01" fill="none"></path>`),
     check: (size: number) => strokeGlyph(size, svg`<path d="M20 6 9 17l-5-5" fill="none"></path>`),

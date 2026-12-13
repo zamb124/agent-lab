@@ -82,13 +82,18 @@ const GEO_ROUTES = [
     { key: 'sources',   path: 'sources',     titleKey: 'routes.sources' },
     { key: 'addresses', path: 'addresses',   titleKey: 'routes.addresses' },
     { key: 'route_lab', path: 'route-lab',   titleKey: 'routes.route_lab' },
-    { key: 'map_lab',   path: 'map-lab',     titleKey: 'routes.map_lab' },
+    { key: 'map_lab',   path: 'map-lab',     parent: 'overview', titleKey: 'routes.map_lab' },
 ];
 
 export class GeoApp extends PlatformApp {
     static defaultI18nNamespace = 'geo';
-    static bottomNavItems = [];
-    static bottomNavHideOnRoutes = [];
+    static bottomNavItems = [
+        { key: 'overview', routeKey: 'overview', icon: 'globe', labelKey: 'bottom_nav.overview' },
+        { key: 'sources', routeKey: 'sources', icon: 'layers', labelKey: 'bottom_nav.sources' },
+        { key: 'addresses', routeKey: 'addresses', icon: 'pin', labelKey: 'bottom_nav.addresses' },
+        { key: 'route_lab', routeKey: 'route_lab', icon: 'circular-connection', labelKey: 'bottom_nav.route_lab' },
+        { key: 'profile', sheet: 'platform.service_switcher', icon: 'user', labelKey: 'bottom_nav.profile' },
+    ];
     static platformAssistant = {
         branchId: 'geo',
         serviceId: 'geo',

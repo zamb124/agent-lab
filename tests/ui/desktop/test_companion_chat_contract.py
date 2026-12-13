@@ -8,36 +8,21 @@ terminal state и лента UI. Класс багов «ход завис на�
 
 from __future__ import annotations
 
+import re
 import shutil
+from pathlib import Path
 
 import pytest
 from playwright.async_api import expect
 
-from core.clients.llm.mock import MockLLMQueuedResponse, setup_mock_responses_redis
-from core.clients.redis_client import RedisClient
-from core.config import get_settings
 from tests.ui.desktop.assertions import assert_turn_completes
-from tests.ui.desktop.harness import DesktopBridge, open_companion, open_signed_in_chat
-from tests.ui.e2e_worker import ui_e2e_test_scope
-
-SKILL_LOAD: MockLLMQueuedResponse = {
-    "type": "tool_call",
-    "tool": "load_agent_skill",
-    "args": {"agent_skill_id": "desktop-workspace"},
-}
-
-
-async def _queue(responses: list[MockLLMQueuedResponse]) -> None:
-    redis_client = RedisClient(get_settings().database.redis_url)
-    try:
-        await setup_mock_responses_redis(redis_client, responses, test_scope=ui_e2e_test_scope())
-    finally:
-        await redis_client.close()
-
-
-async def _open_signed_in_chat(desktop: DesktopBridge):
-    _shell, chat, composer = await open_signed_in_chat(desktop)
-    return chat, composer
+from tests.ui.desktop.harness import (
+    WORKSPACE_SKILL,
+    DesktopBridge,
+    open_companion,
+    open_signed_in_chat,
+    queue_responses,
+)
 
 
 @pytest.mark.asyncio
@@ -51,12 +36,12 @@ async def test_desktop_turn_survives_invalid_tool_arguments(desktop: DesktopBrid
     регрессия класса «агент не отвечает».
     """
     final_answer = f"invalid-args-final-{unique_id}"
-    await _queue([
+    await queue_responses([
         # path отсутствует вовсе + постороннее поле: двойное нарушение модели LocalReadArgs.
         {"type": "tool_call", "tool": "local_read", "args": {"bogus": 1, "offset": "не-число"}},
         {"type": "text", "content": final_answer},
     ])
-    chat, composer = await _open_signed_in_chat(desktop)
+    _, chat, composer = await open_signed_in_chat(desktop)
     await composer.fill("прочитай файл")
     await composer.press("Enter")
 
@@ -69,12 +54,12 @@ async def test_desktop_turn_survives_invalid_tool_arguments(desktop: DesktopBrid
 async def test_desktop_turn_survives_unknown_tool(desktop: DesktopBridge, unique_id: str) -> None:
     """LLM галлюцинирует несуществующий tool — сервер отвечает ошибкой, ход закрывается."""
     final_answer = f"unknown-tool-final-{unique_id}"
-    await _queue([
-        SKILL_LOAD,
+    await queue_responses([
+        WORKSPACE_SKILL,
         {"type": "tool_call", "tool": "local_teleport", "args": {"where": "mars"}},
         {"type": "text", "content": final_answer},
     ])
-    chat, composer = await _open_signed_in_chat(desktop)
+    _, chat, composer = await open_signed_in_chat(desktop)
     await composer.fill("телепортируй файл")
     await composer.press("Enter")
 
@@ -87,12 +72,12 @@ async def test_desktop_turn_survives_unknown_tool(desktop: DesktopBridge, unique
 async def test_desktop_turn_survives_local_tool_jail_error(desktop: DesktopBridge, unique_id: str) -> None:
     """Валидный вызов, но путь вне workspace — ошибка исполнения возвращается модели, ход закрыт."""
     final_answer = f"jail-error-final-{unique_id}"
-    await _queue([
-        SKILL_LOAD,
+    await queue_responses([
+        WORKSPACE_SKILL,
         {"type": "tool_call", "tool": "local_read", "args": {"path": "../../etc/passwd"}},
         {"type": "text", "content": final_answer},
     ])
-    chat, composer = await _open_signed_in_chat(desktop)
+    _, chat, composer = await open_signed_in_chat(desktop)
     await composer.fill("прочитай ../etc/passwd")
     await composer.press("Enter")
 
@@ -111,8 +96,8 @@ async def test_desktop_turn_surfaces_model_error(desktop: DesktopBridge) -> None
     Если продукт здесь зависает или молчит — это и есть баг класса «агент не отвечает».
     """
     # tool_call без имени тула — MockLLM обязан бросить ValueError по своему контракту.
-    await _queue([{"type": "tool_call", "args": {"path": "x"}}])
-    chat, composer = await _open_signed_in_chat(desktop)
+    await queue_responses([{"type": "tool_call", "args": {"path": "x"}}])
+    _, chat, composer = await open_signed_in_chat(desktop)
     await composer.fill("привет")
     await composer.press("Enter")
 
@@ -137,11 +122,11 @@ async def test_desktop_second_turn_settles_cleanly(desktop: DesktopBridge, uniqu
     """
     first_answer = f"first-{unique_id}"
     second_answer = f"second-{unique_id}"
-    await _queue([
+    await queue_responses([
         {"type": "text", "content": first_answer},
         {"type": "text", "content": second_answer},
     ])
-    chat, composer = await _open_signed_in_chat(desktop)
+    _, chat, composer = await open_signed_in_chat(desktop)
     await composer.fill("первый вопрос")
     await composer.press("Enter")
     await assert_turn_completes(desktop.page, chat, first_answer, timeout_seconds=90)
@@ -163,8 +148,8 @@ async def test_desktop_local_tool_without_workspace_closes_turn(desktop: Desktop
     set_workspace: состояние по умолчанию — папка не выбрана.
     """
     final_answer = f"no-workspace-final-{unique_id}"
-    await _queue([
-        SKILL_LOAD,
+    await queue_responses([
+        WORKSPACE_SKILL,
         {"type": "tool_call", "tool": "local_write", "args": {"path": "x.txt", "content": "x"}},
         {"type": "text", "content": final_answer},
     ])
@@ -196,11 +181,11 @@ async def test_desktop_submit_during_typing_is_not_lost(desktop: DesktopBridge, 
     """
     first_answer = f"typing-first-{unique_id}"
     second_answer = f"typing-second-{unique_id}"
-    await _queue([
+    await queue_responses([
         {"type": "text", "content": first_answer},
         {"type": "text", "content": second_answer},
     ])
-    chat, composer = await _open_signed_in_chat(desktop)
+    _, chat, composer = await open_signed_in_chat(desktop)
     await composer.fill("первый вопрос")
     await composer.press("Enter")
     # Ход активен (typing): Enter не отправляет, текст остаётся в composer.
@@ -228,12 +213,12 @@ async def test_desktop_workspace_folder_deleted_closes_turn(desktop: DesktopBrid
     текстом, ход доезжает до terminal.
     """
     final_answer = f"deleted-folder-final-{unique_id}"
-    await _queue([
-        SKILL_LOAD,
+    await queue_responses([
+        WORKSPACE_SKILL,
         {"type": "tool_call", "tool": "local_write", "args": {"path": "x.txt", "content": "x"}},
         {"type": "text", "content": final_answer},
     ])
-    chat, composer = await _open_signed_in_chat(desktop)
+    _, chat, composer = await open_signed_in_chat(desktop)
     # Папка удалена из-под выбранного workspace — честное удаление с диска.
     shutil.rmtree(desktop.workspace)
 
@@ -256,14 +241,14 @@ async def test_desktop_cancel_turn_interrupts_wave(desktop: DesktopBridge, uniqu
     диалог продолжает отвечать.
     """
     followup_answer = f"after-cancel-{unique_id}"
-    await _queue([
-        SKILL_LOAD,
+    await queue_responses([
+        WORKSPACE_SKILL,
         {"type": "tool_call", "tool": "local_write", "args": {"path": "wave-1.txt", "content": "1"}},
         {"type": "tool_call", "tool": "local_write", "args": {"path": "wave-2.txt", "content": "2"}},
         {"type": "tool_call", "tool": "local_write", "args": {"path": "wave-3.txt", "content": "3"}},
         {"type": "text", "content": "не должно доехать"},
     ])
-    chat, composer = await _open_signed_in_chat(desktop)
+    _, chat, composer = await open_signed_in_chat(desktop)
     desktop.permission_mode = "allow_all"
     await composer.fill("создай три файла")
     await composer.press("Enter")
@@ -292,7 +277,7 @@ async def test_desktop_cancel_turn_interrupts_wave(desktop: DesktopBridge, uniqu
     assert not (desktop.workspace / "wave-3.txt").exists(), "зомби-волна дошла до wave-3"
     # Инвариант 3: диалог не заклинен — следующее сообщение получает ответ. Re-queue после
     # доказанного зомби-окна: остаток FIFO заменяется, follow-up не наследует хвост волны.
-    await _queue([{"type": "text", "content": followup_answer}])
+    await queue_responses([{"type": "text", "content": followup_answer}])
     await composer.fill("ты ещё здесь?")
     await composer.press("Enter")
     await assert_turn_completes(desktop.page, chat, followup_answer, timeout_seconds=90)
@@ -309,12 +294,12 @@ async def test_desktop_reload_during_wave_keeps_state(desktop: DesktopBridge, un
     финальный ответ — история durable, а не привязана к lifetime страницы.
     """
     final_answer = f"reload-final-{unique_id}"
-    await _queue([
-        SKILL_LOAD,
+    await queue_responses([
+        WORKSPACE_SKILL,
         {"type": "tool_call", "tool": "local_write", "args": {"path": "durable.txt", "content": "durable"}},
         {"type": "text", "content": final_answer},
     ])
-    chat, composer = await _open_signed_in_chat(desktop)
+    _, chat, composer = await open_signed_in_chat(desktop)
     desktop.permission_mode = "allow_all"
     await composer.fill("создай durable.txt")
     await composer.press("Enter")
@@ -338,13 +323,13 @@ async def test_desktop_selects_previous_chat(desktop: DesktopBridge, unique_id: 
     """Новый чат отделён от старого. Выбор из каталога переживает перезапуск окна."""
     question = f"Первый диалог {unique_id}"
     answer = f"Ответ {unique_id}"
-    await _queue([{"type": "text", "content": answer}])
+    await queue_responses([{"type": "text", "content": answer}])
     shell, chat, composer = await open_signed_in_chat(desktop)
     await composer.fill(question)
     await composer.press("Enter")
     await assert_turn_completes(desktop.page, chat, answer, timeout_seconds=60)
     panel = shell.locator("flow-ui-workspace")
-    first = panel.locator("button.session", has_text=question)
+    first = panel.get_by_title(question, exact=True)
     await expect(first).to_have_attribute("aria-current", "page", timeout=15_000)
     await panel.locator('platform-button[data-action="reset-context"]').click()
     await expect(chat.locator(".bubble.assistant")).to_have_count(0)
@@ -356,3 +341,52 @@ async def test_desktop_selects_previous_chat(desktop: DesktopBridge, unique_id: 
     _ = await desktop.page.reload(wait_until="domcontentloaded")
     await expect(chat.locator(".bubble.assistant", has_text=answer)).to_be_visible(timeout=30_000)
     await expect(first).to_have_attribute("aria-current", "page")
+    await expect(panel.locator(".folder")).to_have_text(desktop.workspace.name)
+    assert not [message for message in desktop.console_messages if message.startswith("pageerror:")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(180)
+async def test_desktop_compare_documents_draft(
+    desktop: DesktopBridge, tmp_path: Path, unique_id: str
+) -> None:
+    """Два документа без выбора рабочей папки. Подсказка оставляет время уточнить запрос."""
+    answer = f"Проверка сроков {unique_id}"
+    await queue_responses([{"type": "text", "content": answer}])
+    shell = await open_companion(desktop.page, desktop)
+    await shell.locator("button.cta").click()
+    chat = shell.locator("platform-flow-ui").first
+    composer = chat.locator('textarea[data-canon="composer"]').first
+    await expect(chat.get_by_role("button", name="Написать письмо")).to_be_visible(timeout=60_000)
+    original, update = tmp_path / "Договор.txt", tmp_path / "Дополнение.md"
+    _ = original.write_text("Доставка до 15 ноября.", encoding="utf-8")
+    _ = update.write_text("Доставка до 20 ноября.", encoding="utf-8")
+    async with desktop.page.expect_file_chooser() as chosen:
+        await chat.get_by_role("button", name="Прикрепить файлы").click()
+    await (await chosen.value).set_files([original, update])
+    await chat.get_by_role("button", name="Сравнить файлы").click()
+    await expect(composer).to_be_focused()
+    await expect(composer).to_have_value(re.compile("Сравни вложения"))
+    chips = chat.locator(".composer .composer-file-chip")
+    await expect(chips).to_have_count(2)
+    await expect(chat.locator(".bubble.user")).to_have_count(0)
+    question = " Покажи, как изменился срок доставки."
+    await desktop.page.keyboard.insert_text(question)
+    await composer.press("Enter")
+    await assert_turn_completes(desktop.page, chat, answer, timeout_seconds=60)
+    await expect(chat.locator(".bubble.user")).to_have_count(1)
+    await expect(chat.locator(".bubble.user")).to_contain_text(question.strip())
+    await expect(chips).to_have_count(0)
+    files = chat.locator("flow-ui-files-panel")
+    await files.locator("button.trigger").click()
+    for document in (original, update):
+        await expect(files.locator("button.file-row", has_text=document.name)).to_be_visible()
+    await files.locator("button.file-row", has_text=update.name).click()
+    preview = shell.locator(".workspace-document")
+    await expect(preview.get_by_text("Доставка до 20 ноября.", exact=False).first).to_be_visible(
+        timeout=15_000
+    )
+    await preview.locator(".document-close").click()
+    await expect(preview).not_to_be_visible()
+    await expect(chat.locator(".bubble.assistant", has_text=answer)).to_be_visible()

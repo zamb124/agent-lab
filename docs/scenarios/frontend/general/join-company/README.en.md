@@ -1,10 +1,10 @@
 # Join a company via an invite link
 
-**Purpose:** complete “Join a company via an invite link” confidently in the interface.
+**Purpose:** accept a company invitation by link — from the first click to the company appearing in your list.
 
-**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.
+**Problems solved:** no separate registration needed — the invitation link leads through a clear acceptance screen; before joining you see which company invites you and who invited you.
 
-**Result:** “Join a company via an invite link” is complete and confirmed on the final screen.
+**Result:** the company appeared in your list — you are on the team.
 
 ## Step 1. Open the invite link
 

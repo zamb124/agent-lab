@@ -901,7 +901,7 @@ class TestMessagesFilter:
             variables={},
         )
 
-        result = node._get_filtered_messages(state)
+        result = node.get_filtered_messages(state)
 
         assert len(result) == 3
 
@@ -949,7 +949,7 @@ class TestMessagesFilter:
             variables={},
         )
 
-        result = node._get_filtered_messages(state)
+        result = node.get_filtered_messages(state)
 
         assert len(result) == 2
         assert result[0].message_id == "1"
@@ -1008,7 +1008,7 @@ class TestMessagesFilter:
             variables={},
         )
 
-        result = node._get_filtered_messages(state)
+        result = node.get_filtered_messages(state)
 
         assert len(result) == 3
         ids = [m.message_id for m in result]
@@ -1052,7 +1052,7 @@ class TestMessagesFilter:
             variables={},
         )
         full_before = len(state.messages)
-        filtered = node._get_filtered_messages(state)
+        filtered = node.get_filtered_messages(state)
         assert len(filtered) < full_before
         state.messages.append(
             build_assistant_message("reply", "test_node", None, context_id="c", task_id="t")

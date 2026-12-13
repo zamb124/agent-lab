@@ -216,10 +216,6 @@ export class CRMNamespaceModal extends PlatformFormModal {
             .meta-row strong { color: var(--text-primary); font-weight: 600; }
 
 
-            .modal-actions {
-                display: none !important;
-            }
-
             .namespace-integrations {
                 display: flex;
                 flex-wrap: wrap;
@@ -1347,9 +1343,6 @@ export class CRMNamespaceModal extends PlatformFormModal {
         `;
     }
 
-    override renderFooter(): TemplateResult {
-        return html``;
-    }
 }
 
 customElements.define('crm-namespace-modal', CRMNamespaceModal);

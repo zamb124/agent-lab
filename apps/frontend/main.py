@@ -64,6 +64,7 @@ from apps.frontend.services.flow_ui_shared_session_html import (
     build_flow_ui_shared_session_html,
 )
 from apps.frontend.services.seo_snapshot_service import SeoSnapshotService
+from core.a2a.client_tools import LINNEX_AGENT_WEBVIEW_ORIGINS
 from core.ai.runtime import invalidate_voice_platform_pronunciation_cache
 from core.app import create_service_app
 from core.app.health_payload import build_health_payload
@@ -262,7 +263,9 @@ async def frontend_startup(
 # Приложение собирает create_service_app: middleware и FrontendDi.
 _frontend_settings = get_frontend_settings()
 _frontend_cors_regex = _frontend_settings.cors_allow_origin_regex
-_frontend_cors_origins = list(_frontend_settings.cors_allow_origins)
+_frontend_cors_origins = list(
+    dict.fromkeys([*_frontend_settings.cors_allow_origins, *LINNEX_AGENT_WEBVIEW_ORIGINS])
+)
 if _frontend_cors_regex is None and _frontend_settings.server.debug and not is_testing():
     _frontend_cors_regex = _FRONTEND_DEV_CORS_ORIGIN_REGEX
 

@@ -27,7 +27,8 @@ export class NamespacesPage extends PlatformPage {
             :host { display: flex; flex-direction: column; height: 100%; }
             .grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+                grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+                align-content: start;
                 gap: var(--space-6);
                 flex-grow: 1;
             }

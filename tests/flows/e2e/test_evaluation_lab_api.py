@@ -120,10 +120,7 @@ from core.tracing.models import Span
 from core.types import JsonObject
 from core.websocket import WsCommandError
 from tests.fixtures.ai_provider_defaults import make_test_company
-
-flows_worker_broker = queue_broker("flows_worker")
-if flows_worker_broker is None:
-    raise RuntimeError("flows_worker broker is not registered")
+from tests.flows.e2e.evaluation.helpers import ensure_judge_and_tester_nodes
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.real_taskiq]
 
@@ -508,6 +505,9 @@ def _taskiq_context(
     task_id: str,
     labels: dict[str, object],
 ) -> TaskiqContext:
+    flows_worker_broker = queue_broker("flows_worker")
+    if flows_worker_broker is None:
+        raise RuntimeError("flows_worker broker is not registered")
     return TaskiqContext(
         message=TaskiqMessage(
             task_id=task_id,
@@ -1430,79 +1430,19 @@ class TestEvaluationLabAPI:
             )
             assert not missing_trace.passed
 
-            inline_input_node = await service._resolve_input_node(
-                EvaluationInputNode(
-                    type="node",
-                    node={
-                        "node_id": "inline_input",
-                        "node_type": NodeType.LLM_NODE.value,
-                        "prompt": "Inline input prompt",
-                    },
-                ),
-                state,
-            )
-            assert inline_input_node.prompt == "Inline input prompt"
-
-            flow_input_node = await service._resolve_input_node(
-                EvaluationInputNode(type="node", node_id="echo"),
-                state,
-            )
-            assert flow_input_node.node_id == "echo"
-
+            with pytest.raises(EvaluationLabValidationError, match="evaluation_role=tester"):
+                await service._evaluation_node("echo", state, role="tester")
             stored_node = NodeConfig(
                 node_id=f"stored_judge_{unique_id}",
                 node_type=NodeType.LLM_NODE,
-                prompt="Stored judge prompt",
+                store={"evaluation_role": "judge"},
             )
             _ = await NodeConfig.set(stored_node)
             try:
-                stored_input_node = await service._resolve_input_node(
-                    EvaluationInputNode(type="node", node_id=stored_node.node_id),
-                    state,
-                )
-                assert stored_input_node.prompt == "Stored judge prompt"
-
-                assert await service._judge_prompt(
-                    EvaluationCheckLlmJudge(
-                        type="llm_judge",
-                        rubric_version_id="rubric-version",
-                        judge_node={
-                            "node_id": "inline_judge",
-                            "node_type": NodeType.LLM_NODE.value,
-                            "prompt": "Inline judge prompt",
-                        },
-                    ),
-                    state,
-                ) == "Inline judge prompt"
-                assert await service._judge_prompt(
-                    EvaluationCheckLlmJudge(
-                        type="llm_judge",
-                        rubric_version_id="rubric-version",
-                        judge_node_id=stored_node.node_id,
-                    ),
-                    state,
-                ) == "Stored judge prompt"
-                assert await service._judge_prompt(
-                    EvaluationCheckLlmJudge(
-                        type="llm_judge",
-                        rubric_version_id="rubric-version",
-                    ),
-                    state,
-                ) == (
-                    "You are a strict evaluator. Score the assistant response against the rubric. "
-                    "You must call the record_evaluation_judgment tool exactly once. "
-                    "Do not answer with free-form text."
-                )
+                with pytest.raises(PlatformNotFoundError, match="Evaluation node not found"):
+                    await service._evaluation_node(stored_node.node_id, state, role="judge")
             finally:
                 _ = await NodeConfig.delete_by_id(stored_node.node_id)
-
-            with pytest.raises(EvaluationLabValidationError):
-                await service._resolve_input_node(EvaluationInputNode(type="node"), state)
-            with pytest.raises(PlatformNotFoundError):
-                await service._resolve_input_node(
-                    EvaluationInputNode(type="node", node_id=f"missing-node-{unique_id}"),
-                    state,
-                )
 
             missing_flow_case = _case(
                 case_id=f"case-missing-flow-{unique_id}",
@@ -1572,7 +1512,7 @@ class TestEvaluationLabAPI:
             assert created_run.run.taskiq_task_id is not None
             run_payload = await _wait_for_run(client, created_run.run.run_id)
             assert run_payload.run.state == EvaluationRunState.PASSED, (
-                run_payload.run.error_message
+                run_payload.case_runs
             )
             assert run_payload.run.passed_case_runs == 1
             assert run_payload.run.flow_config_version
@@ -2121,7 +2061,7 @@ class TestEvaluationLabAPI:
             )
             gate_task_result = EvaluationRunWithCases.model_validate(gate_task_payload)
             gate_run = await _wait_for_run_gate_state(client, gate_task_result.run.run_id)
-            assert gate_run.run.state == EvaluationRunState.PASSED, gate_run.run.error_message
+            assert gate_run.run.state == EvaluationRunState.PASSED, gate_run.case_runs
             assert gate_run.run.gate_state == "passed"
 
             with pytest.raises(ValueError, match="Context is required"):
@@ -2410,7 +2350,7 @@ class TestEvaluationLabAPI:
             assert cycle.run is not None
             gate_run_payload = await _wait_for_run_gate_state(client, cycle.run.run_id)
             assert gate_run_payload.run.state == EvaluationRunState.PASSED, (
-                gate_run_payload.run.error_message
+                gate_run_payload.case_runs
             )
             assert gate_run_payload.run.gate_state == "passed"
 
@@ -2723,6 +2663,7 @@ class TestEvaluationLabAPI:
         await _create_code_flow(client, flow_id)
         service: EvaluationLabService = di.evaluation_lab_service
         try:
+            await ensure_judge_and_tester_nodes(client, flow_id, tester_prompt="")
             suite = await _create_suite(client, flow_id, f"LLM judge suite {unique_id}")
             rubric = await _create_rubric(
                 client,
@@ -2755,21 +2696,13 @@ class TestEvaluationLabAPI:
                         {
                             "input": {
                                 "type": "node",
-                                "node": {
-                                    "node_id": "input_generator",
-                                    "node_type": "llm_node",
-                                    "prompt": "Generate concise evaluation input",
-                                },
+                                "node_id": "eval_tester",
                             },
                             "checks": [
                                 {
                                     "type": "llm_judge",
                                     "rubric_version_id": rubric.version.rubric_version_id,
-                                    "judge_node": {
-                                        "node_id": "judge_node",
-                                        "node_type": "llm_node",
-                                        "prompt": "Score strictly as JSON only",
-                                    },
+                                    "judge_node_id": "eval_judge",
                                 }
                             ],
                         }
@@ -2805,13 +2738,7 @@ class TestEvaluationLabAPI:
 
             mock_llm_with_queue([{"type": "text", "content": "default prompt input"}])
             default_prompt_input = await service._input_to_text(
-                EvaluationInputNode(
-                    type="node",
-                    node={
-                        "node_id": "default_input_generator",
-                        "node_type": "llm_node",
-                    },
-                ),
+                EvaluationInputNode(type="node", node_id="eval_tester"),
                 state,
                 dialog,
                 usage,
@@ -2834,6 +2761,7 @@ class TestEvaluationLabAPI:
             threshold_outcome = await service._check_llm_judge(
                     EvaluationCheckLlmJudge(
                         type="llm_judge",
+                        judge_node_id="eval_judge",
                         rubric_version_id=rubric.version.rubric_version_id,
                     ),
                 state,
@@ -2861,6 +2789,7 @@ class TestEvaluationLabAPI:
                 await service._check_llm_judge(
                     EvaluationCheckLlmJudge(
                         type="llm_judge",
+                        judge_node_id="eval_judge",
                         rubric_version_id=rubric.version.rubric_version_id,
                     ),
                     state,
@@ -2987,14 +2916,12 @@ class TestEvaluationLabAPI:
                             "input": {
                                 "type": "node",
                                 "node_id": "eval_tester",
-                                "node": None,
                             },
                             "checks": [
                                 {
                                     "type": "llm_judge",
                                     "rubric_version_id": rubric.version.rubric_version_id,
                                     "judge_node_id": "eval_judge",
-                                    "judge_node": None,
                                 }
                             ],
                         }
@@ -3007,7 +2934,7 @@ class TestEvaluationLabAPI:
             assert case.turns[0].input.node_id == "eval_tester"
             assert case.turns[0].checks[0].type == "llm_judge"
             assert case.turns[0].checks[0].judge_node_id == "eval_judge"
-            assert case.turns[0].checks[0].judge_node is None
+            assert "judge_node" not in case.turns[0].checks[0].model_dump()
 
             run_response = await client.post(
                 "/flows/api/v1/evaluation/runs",
@@ -3028,15 +2955,10 @@ class TestEvaluationLabAPI:
             updated_flow = await FlowConfig.current_for_flow(flow_id)
             assert updated_flow is not None
             resolution_state = _state(flow_id, f"{unique_id}-flow-judge", updated_flow.version)
-            prompt = await service._judge_prompt(
-                EvaluationCheckLlmJudge(
-                    type="llm_judge",
-                    rubric_version_id=rubric.version.rubric_version_id,
-                    judge_node_id="eval_judge",
-                ),
-                resolution_state,
-            )
-            assert prompt == "Flow-owned judge prompt. Call the judgment tool once."
+            judge = await service._evaluation_node("eval_judge", resolution_state, role="judge")
+            assert judge.prompt == "Flow-owned judge prompt. Call the judgment tool once."
+            with pytest.raises(EvaluationLabValidationError, match="evaluation_role=judge"):
+                await service._evaluation_node("eval_tester", resolution_state, role="judge")
         finally:
             _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
 

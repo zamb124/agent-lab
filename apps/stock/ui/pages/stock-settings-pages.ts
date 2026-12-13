@@ -1,7 +1,7 @@
 /**
  * Конфигурационные страницы склада — один паттерн на все справочники:
  * `page-header` с CTA «Создать» → `stock-entity-form-modal`, тулбар
- * с compact-combobox склада, таблица `StockItemsResponse` в `.table-card`,
+ * с compact-combobox склада, таблица `StockItemsResponse` в `.records-table-scroll`,
  * toggle-апдейты через update-опы.
  *
  * Элементы: stock-warehouses-page, stock-storage-types-page,
@@ -22,6 +22,7 @@ import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-button.js';
+import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { stockPageStyles } from '../styles/stock-page.styles.js';
 import { StockEntityFormModal } from '../modals/stock-entity-form-modal.js';
 import type { StockEntityFormField } from '../modals/stock-entity-form-modal.js';
@@ -73,6 +74,7 @@ abstract class StockSettingsPageBase extends PlatformPage {
     static override styles = [
         PlatformPage.styles,
         stockPageStyles,
+        responsiveTableStyles,
     ];
 
     protected abstract config: EntityConfig;
@@ -161,24 +163,27 @@ abstract class StockSettingsPageBase extends PlatformPage {
         });
     }
 
-    protected _renderTable(columns: Column[], items: PlainRow[], emptyKey = 'settings.empty'): TemplateResult {
+    protected _renderTable(columns: Column[], items: PlainRow[], hint = ''): TemplateResult {
         return html`
-            <div class="table-card"><div class="scroll">
+            <div class="records-table-scroll">
                 ${items.length === 0
-                    ? html`<platform-empty-state .message=${this.t(emptyKey)}></platform-empty-state>`
+                    ? html`<platform-empty-state icon="layers" title=${this.t('settings.empty')} .hint=${hint}></platform-empty-state>`
                     : html`
-                        <table><thead><tr>
+                        <table class="records-table"><thead><tr>
                             ${columns.map((c) => html`<th class=${c.num === true ? 'num' : ''}>${c.labelKey !== '' ? this.t(c.labelKey) : ''}</th>`)}
                         </tr></thead><tbody>
                             ${items.map((row) => html`
                                 <tr class=${this.config.onRowClick !== undefined ? 'clickable' : ''}
                                     @click=${() => this.config.onRowClick?.(row)}>
-                                    ${columns.map((c) => html`<td class=${c.num === true ? 'num' : ''}>${c.render !== undefined ? c.render(row) : (row[c.key] ?? '—')}</td>`)}
+                                    ${columns.map((c) => html`<td
+                                        class=${c.labelKey === '' ? 'record-controls' : c.num === true ? 'num' : ''}
+                                        data-label=${c.labelKey === '' ? '' : this.t(c.labelKey)}
+                                    >${c.render !== undefined ? c.render(row) : (row[c.key] ?? '—')}</td>`)}
                                 </tr>
                             `)}
                         </tbody></table>
                     `}
-            </div></div>
+            </div>
         `;
     }
 
@@ -214,11 +219,13 @@ abstract class StockSettingsPageBase extends PlatformPage {
     protected renderExtra(): TemplateResult | '' { return ''; }
 
     override render() {
+        const items = this.items();
+        const subtitle = this.config.subtitleKey === undefined ? '' : this.t(this.config.subtitleKey);
         return html`
             <div class="wrap">
                 <page-header
                     title=${this.t(this.config.titleKey)}
-                    subtitle=${this.config.subtitleKey !== undefined ? this.t(this.config.subtitleKey) : ''}
+                    subtitle=${items.length ? subtitle : ''}
                 >
                     ${this._createOp !== null ? html`
                         <platform-button slot="actions" variant="primary" data-create @click=${() => this._openCreate()}>
@@ -228,7 +235,7 @@ abstract class StockSettingsPageBase extends PlatformPage {
                     ` : ''}
                 </page-header>
                 ${this._renderToolbar()}
-                ${this._renderTable(this.config.columns, this.items())}
+                ${this._renderTable(this.config.columns, items, subtitle)}
                 ${this.renderExtra()}
             </div>
         `;
@@ -1005,10 +1012,10 @@ export class StockWavesPage extends StockSettingsPageBase {
         return html`
             ${this._renderSection('waves.open_lines')}
             ${lines.length === 0
-                ? html`<platform-empty-state .message=${this.t('waves.no_open_lines')}></platform-empty-state>`
+                ? html`<platform-empty-state icon="layers" title=${this.t('waves.no_open_lines')}></platform-empty-state>`
                 : html`
-                    <div class="table-card"><div class="scroll">
-                        <table><thead><tr>
+                    <div class="records-table-scroll">
+                        <table class="records-table"><thead><tr>
                             <th></th>
                             <th>${this.t('waves.col_product')}</th>
                             <th>${this.t('waves.col_source')}</th>
@@ -1019,17 +1026,17 @@ export class StockWavesPage extends StockSettingsPageBase {
                                 const id = row.move_line_id as string;
                                 return html`
                                 <tr>
-                                    <td><input type="checkbox" aria-label=${txt(row, 'product_name') !== '—' ? txt(row, 'product_name') : txt(row, 'product_id')} data-line=${id}
+                                    <td class="record-controls"><input type="checkbox" aria-label=${txt(row, 'product_name') !== '—' ? txt(row, 'product_name') : txt(row, 'product_id')} data-line=${id}
                                         .checked=${this._selected.has(id)}
                                         @change=${(e: Event) => this._toggleLine(id, (e.target as HTMLInputElement).checked)} /></td>
-                                    <td>${txt(row, 'product_name') !== '—' ? txt(row, 'product_name') : txt(row, 'product_id')}</td>
-                                    <td>${txt(row, 'source_location_name') !== '—' ? txt(row, 'source_location_name') : txt(row, 'source_location_id')}</td>
-                                    <td>${txt(row, 'dest_location_name') !== '—' ? txt(row, 'dest_location_name') : txt(row, 'dest_location_id')}</td>
-                                    <td class="num">${row.qty_open ?? row.quantity ?? '—'}</td>
+                                    <td data-label=${this.t('waves.col_product')}>${txt(row, 'product_name') !== '—' ? txt(row, 'product_name') : txt(row, 'product_id')}</td>
+                                    <td data-label=${this.t('waves.col_source')}>${txt(row, 'source_location_name') !== '—' ? txt(row, 'source_location_name') : txt(row, 'source_location_id')}</td>
+                                    <td data-label=${this.t('waves.col_dest')}>${txt(row, 'dest_location_name') !== '—' ? txt(row, 'dest_location_name') : txt(row, 'dest_location_id')}</td>
+                                    <td class="num" data-label=${this.t('waves.col_qty')}>${row.qty_open ?? row.quantity ?? '—'}</td>
                                 </tr>`;
                             })}
                         </tbody></table>
-                    </div></div>
+                    </div>
                     <div class="control-row wave-create-bar">
                         <platform-field type="string" mode="edit" pill-density="dense" class="grow"
                             .placeholder=${this.t('waves.name_placeholder')}

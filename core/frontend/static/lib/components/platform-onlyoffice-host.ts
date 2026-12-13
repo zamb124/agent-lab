@@ -42,7 +42,6 @@ declare global {
 }
 
 const BOOT_WATCH_TIMEOUT_MS = 120_000;
-const UI_FALLBACK_TIMEOUT_MS = 2_500;
 const ONLYOFFICE_IFRAME_ALLOW_FEATURES = ['clipboard-read', 'clipboard-write', 'fullscreen', 'unload'];
 
 function ooFrameIdKey(id: string): string {
@@ -143,7 +142,6 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
     private _docEditor: OnlyOfficeDocEditor | null;
     private _configKey: string | null;
     private _bootWatchTimer: ReturnType<typeof setTimeout> | null;
-    private _uiFallbackTimer: ReturnType<typeof setTimeout> | null;
     private _ooPlaceholder: HTMLElement | null;
     private _ooAnchor: Element | null;
     private _ooResizeObserver: ResizeObserver | null;
@@ -165,6 +163,11 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
                 min-height: 0;
                 height: 100%;
                 max-height: min(100dvh, var(--app-vh, 100vh));
+            }
+            ::slotted([slot="office-surface"]) {
+                width: 100%;
+                height: 100%;
+                overflow: hidden;
             }
             .editor-host {
                 position: relative;
@@ -225,6 +228,10 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
                 0% { background-position: 100% 0; }
                 100% { background-position: -100% 0; }
             }
+            @media (prefers-reduced-motion: reduce) {
+                .editor-loading-overlay .paper-line,
+                .editor-loading-overlay .paper-sheet::after { animation: none; }
+            }
             .oo-doc-root {
                 flex: 1;
                 min-width: 0;
@@ -246,7 +253,6 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
         this._docEditor = null;
         this._configKey = null;
         this._bootWatchTimer = null;
-        this._uiFallbackTimer = null;
         this._ooPlaceholder = null;
         this._ooAnchor = null;
         this._ooResizeObserver = null;
@@ -288,7 +294,7 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
     }
 
     override disconnectedCallback(): void {
-        this._clearAllEditorTimers();
+        this._clearBootWatch();
         super.disconnectedCallback();
         this._destroyEditor();
     }
@@ -335,20 +341,6 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
         }
     }
 
-    _clearAllEditorTimers(): void {
-        this._clearBootWatch();
-        if (this._uiFallbackTimer != null) {
-            clearTimeout(this._uiFallbackTimer);
-            this._uiFallbackTimer = null;
-        }
-    }
-
-    _markEditorUiVisible(): void {
-        this._clearAllEditorTimers();
-        this._initializing = false;
-        this.requestUpdate();
-    }
-
     _detachOoBodyObserver(): void {
         if (this._ooBodyObserver) {
             this._ooBodyObserver.disconnect();
@@ -369,6 +361,7 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
         if (this._ooPlaceholder && this._ooPlaceholder.parentNode) {
             this._ooPlaceholder.remove();
         }
+        if (this._ooIframeMount?.parentNode === this) this._ooIframeMount.remove();
         this._ooPlaceholder = null;
         this._ooAnchor = null;
         this._ooIframeMount = null;
@@ -538,6 +531,16 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
         this._teardownOoDom();
         this._ooAnchor = anchor;
         this._ooPlaceholder = placeholder;
+        // DocsAPI resolves its target by document ID. A top-level host can expose
+        // that ID directly and keep the editor in place for its entire lifetime.
+        if (this.getRootNode() === document) {
+            const surface = document.createElement('div');
+            surface.slot = 'office-surface';
+            surface.append(placeholder);
+            this.append(surface);
+            this._ooIframeMount = surface;
+            return;
+        }
         this._ooIframeMount = iframeMountEl;
         document.body.appendChild(placeholder);
         this._ooBodyObserver = new MutationObserver(() => {
@@ -623,7 +626,7 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
             this._emitError('bad_config', null);
             return;
         }
-        this._clearAllEditorTimers();
+        this._clearBootWatch();
         this._destroyEditor();
         this._initializing = true;
         try {
@@ -633,7 +636,7 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
                 throw new Error('DocsAPI.DocEditor is not available after api.js load');
             }
             await this.updateComplete;
-            await new Promise<unknown>((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            // WKWebView can suspend animation frames. A mounted, sized surface is ready immediately.
             if (!this.isConnected) return;
             const host = this.renderRoot.querySelector('.editor-host');
             const target = this.renderRoot.querySelector('#oo-editor-target');
@@ -645,7 +648,9 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
                 if (r.width >= 200 && r.height >= 80) break;
                 await new Promise<unknown>((resolve) => requestAnimationFrame(resolve));
             }
-            target.innerHTML = '';
+            const surface = document.createElement('slot');
+            surface.name = 'office-surface';
+            target.replaceChildren(surface);
             _ooEmbedCounter += 1;
             const placeholder = document.createElement('div');
             placeholder.id = `oo-embed-${_ooEmbedCounter}-${Date.now()}`;
@@ -653,7 +658,7 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
             this._syncOoLayout();
             const claims = parseJwtPayloadClaims(token);
             const onFatal = (code: string, detail: unknown) => {
-                this._clearAllEditorTimers();
+                this._clearBootWatch();
                 this._destroyEditor();
                 this._initializing = false;
                 this.requestUpdate();
@@ -664,9 +669,11 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
                 token,
                 type: typeof claims.type === 'string' ? claims.type : 'desktop',
                 events: {
-                    onAppReady: () => this._markEditorUiVisible(),
-                    onDocumentReady: () => this._markEditorUiVisible(),
-                    onInfo: () => this._markEditorUiVisible(),
+                    onDocumentReady: () => {
+                        this._clearBootWatch();
+                        this._initializing = false;
+                        this.emit('editor-ready', { fileId: this.fileId });
+                    },
                     onDocumentStateChange: (event: { data?: unknown } | null) => {
                         this._emitDocumentState(Boolean(event && event.data));
                     },
@@ -706,13 +713,6 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
                     this._syncOoLayout();
                 });
             });
-            this._uiFallbackTimer = setTimeout(() => {
-                this._uiFallbackTimer = null;
-                if (this._initializing) {
-                    this._initializing = false;
-                    this.requestUpdate();
-                }
-            }, UI_FALLBACK_TIMEOUT_MS);
             this._bootWatchTimer = setTimeout(() => {
                 this._bootWatchTimer = null;
                 if (!this._initializing) return;

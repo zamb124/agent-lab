@@ -10,7 +10,12 @@ pub fn client() -> CoreResult<reqwest::Client> {
     if let Some(client) = CLIENT.get() {
         return Ok(client.clone());
     }
-    let built = reqwest::Client::builder()
+    init_client(reqwest::Client::builder())
+}
+
+/// Configure the process client once, before the first platform request.
+pub fn init_client(builder: reqwest::ClientBuilder) -> CoreResult<reqwest::Client> {
+    let built = builder
         // Прод-логи различают клиентов: pending/claim/refresh без UA были слепой зоной инцидента.
         .user_agent(concat!("linnex-desktop/", env!("CARGO_PKG_VERSION")))
         .build()

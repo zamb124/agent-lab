@@ -136,7 +136,7 @@ export class StockMovesPage extends PlatformPage {
                     </label>
                 </div>
                 ${this._moves.items.length === 0 && !this._moves.loading
-                    ? html`<platform-empty-state .message=${this.t('moves.empty')}></platform-empty-state>`
+                    ? html`<platform-empty-state icon="truck" title=${this.t('moves.empty')}></platform-empty-state>`
                     : html`<div class="table-card"><div class="scroll"><table><thead><tr>
                         <th>${this.t('moves.col_date')}</th>
                         <th>${this.t('moves.col_product')}</th>

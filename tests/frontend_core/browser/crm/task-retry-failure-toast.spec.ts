@@ -2,6 +2,7 @@
  * Повтор задачи CRM: отказ транспорта — красный тост с текстом ошибки, не info.
  */
 
+import { ensureTokensLoaded } from '../helpers/dom.js';
 import { elementUpdated, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { getPlatformBus } from '@platform/lib/events/index.js';
@@ -13,27 +14,10 @@ import { taskRetryOp } from '../../../../apps/crm/ui/events/resources/tasks.reso
 import '../../../../core/frontend/static/lib/components/glass-toast.js';
 import type { GlassToast } from '../../../../core/frontend/static/lib/components/glass-toast.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/crm-task-retry-failed.png';
 const FAILURE = 'retry rejected';
 
 const realRequest = platformWs.request;
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function errorToast(): { type: string; message: string } | null {
     const notify = getPlatformBus().getState().notify;
@@ -53,7 +37,7 @@ describe('crm task retry failure toast', () => {
         setDefaultI18nNamespace('crm');
         platformWs.request = () => Promise.reject(new WsTransportError(FAILURE, 'unavailable'));
         bootstrapTestBus({ factories: [taskRetryOp] });
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 520, height: 280 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

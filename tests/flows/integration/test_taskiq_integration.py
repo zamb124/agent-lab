@@ -183,8 +183,8 @@ class TestTaskIQToolExecution:
                 "required": ["x"],
             },
         }
-        tool1 = await di.tool_registry.create_tool(calculator_tool_config)
-        tool2 = await di.tool_registry.create_tool(tool2_config)
+        tool1 = await di.tool_registry.materialize(calculator_tool_config)
+        tool2 = await di.tool_registry.materialize(tool2_config)
         node_config = NodeConfig(
             node_id="test_node", name="Test Node", node_type="llm_node", prompt="Test"
         )
@@ -438,5 +438,5 @@ class TestTaskIQAPIIntegration:
         assert response.status_code == 200
         data = response.json()
         assert "result" in data
-        assert data["result"]["status"]["state"] == "TASK_STATE_COMPLETED"
-        assert "Hello A2A TaskIQ" in data["result"]["status"]["message"]["parts"][0]["text"]
+        assert data["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED"
+        assert "Hello A2A TaskIQ" in data["result"]["task"]["status"]["message"]["parts"][0]["text"]

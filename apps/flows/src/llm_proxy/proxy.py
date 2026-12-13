@@ -11,7 +11,7 @@ from __future__ import annotations
 import base64
 import json
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from typing import ClassVar, Literal
 from urllib.parse import urlparse
@@ -226,51 +226,11 @@ LLM_PROXY_EXCEPTION_HANDLERS: tuple[tuple[type[Exception], ExceptionHandler], ..
 )
 
 
-def _llm_proxy_option_value(option: str | JsonObject) -> str | None:
-    if isinstance(option, str):
-        normalized = option.strip()
-        return normalized if normalized else None
-    value = option.get("value")
-    if isinstance(value, str):
-        normalized = value.strip()
-        return normalized if normalized else None
-    return None
-
-
-def _resolve_llm_proxy_auto_mock_bridge(requested_model: str) -> ResolvedAIModel | None:
-    """Узкий testing-bridge: auto → mock только при llm_proxy_use_mock_auto (стек E2E)."""
-    if requested_model != LINNEX_LLM_AUTO_MODEL:
-        return None
-    if not get_settings().llm_proxy_use_mock_auto:
-        return None
-    return resolve_ai_model(
-        AICapability.LLM_CHAT,
-        selection=AISelection(provider="mock", model="mock-gpt-4"),
-        include_platform_default=False,
-    )
-
-
-def _resolve_llm_proxy_model(requested_model: str) -> ResolvedAIModel:
-    bridged = _resolve_llm_proxy_auto_mock_bridge(requested_model)
-    if bridged is not None:
-        return bridged
+def _llm_proxy_selection(requested_model: str, *, use_mock_auto: bool) -> AISelection:
     if requested_model == LINNEX_LLM_AUTO_MODEL:
-        resolved = resolve_ai_model(
-            AICapability.LLM_CHAT,
-            selection=AISelection(
-                provider=LINNEX_LLM_PROVIDER,
-                model=LINNEX_LLM_AUTO_MODEL,
-            ),
-            include_platform_default=False,
-        )
-        if resolved is None:
-            raise WsCommandError(
-                "unavailable",
-                "linnex_llm is unavailable for the company",
-                error_code="linnex_llm_unavailable",
-            )
-        return resolved
-
+        if use_mock_auto:
+            return AISelection(provider="mock", model="mock-gpt-4")
+        return AISelection(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_AUTO_MODEL)
     if requested_model == IMAGE_AUTO_MODEL_ID:
         raise WsCommandError(
             "ws_invalid_payload",
@@ -293,12 +253,21 @@ def _resolve_llm_proxy_model(requested_model: str) -> ResolvedAIModel:
             error_code="llm_proxy_model_invalid",
         )
     provider, model_id = parsed_ref
+    return AISelection(provider=provider, model=model_id)
+
+
+def _resolve_llm_proxy_model(requested_model: str, *, use_mock_auto: bool) -> ResolvedAIModel:
+    selection = _llm_proxy_selection(requested_model, use_mock_auto=use_mock_auto)
     resolved = resolve_ai_model(
-        AICapability.LLM_CHAT,
-        selection=AISelection(provider=provider, model=model_id),
-        include_platform_default=False,
+        AICapability.LLM_CHAT, selection=selection, include_platform_default=False,
     )
     if resolved is None:
+        if selection.provider == LINNEX_LLM_PROVIDER:
+            raise WsCommandError(
+                "unavailable",
+                "linnex_llm is unavailable for the company",
+                error_code="linnex_llm_unavailable",
+            )
         raise WsCommandError(
             "unavailable",
             f"LLM model {requested_model!r} is unavailable for the company",
@@ -309,22 +278,11 @@ def _resolve_llm_proxy_model(requested_model: str) -> ResolvedAIModel:
 
 
 async def read_llm_proxy_model_ids(llm_models_service: LLMModelsService) -> list[str]:
-    model_ids: list[str] = []
-    seen: set[str] = set()
-
-    def append_model_id(model_id: str) -> None:
-        if model_id in seen:
-            return
-        seen.add(model_id)
-        model_ids.append(model_id)
-
-    append_model_id(LINNEX_LLM_AUTO_MODEL)
-    append_model_id(IMAGE_AUTO_MODEL_ID)
-
-    lara_branches = await load_lara_branch_ids()
-    for lara_model_id in list_lara_branch_model_ids(lara_branches):
-        append_model_id(lara_model_id)
-
+    model_ids = [
+        LINNEX_LLM_AUTO_MODEL,
+        IMAGE_AUTO_MODEL_ID,
+        *list_lara_branch_model_ids(await load_lara_branch_ids()),
+    ]
     configured_providers = llm_models_service.get_configured_providers_by_capability(
         AICapability.LLM_CHAT,
     )
@@ -337,26 +295,8 @@ async def read_llm_proxy_model_ids(llm_models_service: LLMModelsService) -> list
             provider,
             AICapability.LLM_CHAT,
         )
-        for record in catalog_records:
-            append_model_id(linnex_llms_model_ref(record.provider, record.model_id))
-
-    if len(model_ids) == 2 + len(lara_branches):
-        linnex_llm_options = await llm_models_service.get_model_ids_by_provider_capability(
-            LINNEX_LLM_PROVIDER,
-            AICapability.LLM_CHAT,
-        )
-        for option in linnex_llm_options:
-            option_value = _llm_proxy_option_value(option)
-            if option_value is not None:
-                append_model_id(option_value)
-
-    if not model_ids:
-        raise WsCommandError(
-            "unavailable",
-            "LLM proxy model catalog is unavailable",
-            error_code="llm_proxy_catalog_unavailable",
-        )
-    return model_ids
+        model_ids.extend(linnex_llms_model_ref(record.provider, record.model_id) for record in catalog_records)
+    return list(dict.fromkeys(model_ids))
 
 
 def _validate_requested_llm_proxy_model(requested_model: str, allowed_model_ids: set[str]) -> str:
@@ -680,40 +620,43 @@ async def _stream_llm_proxy_sse(
     if state is None:
         raise RuntimeError("LLM proxy stream produced no final state")
 
-    tool_calls_json = state.tool_calls_json()
-    finish_reason = "tool_calls" if tool_calls_json else "stop"
+    for chunk in _finish_llm_proxy_sse(
+        state,
+        completion_id=completion_id,
+        response_model_id=response_model_id,
+        provider=llm.llm_provider,
+        cost_origin=llm.billing.cost_origin if isinstance(llm, LLMClient) else COST_ORIGIN_PLATFORM,
+    ):
+        yield chunk
 
+
+def _finish_llm_proxy_sse(
+    state: _LlmProxyCallState,
+    *,
+    completion_id: str,
+    response_model_id: str,
+    provider: str | None,
+    cost_origin: str,
+) -> Iterator[bytes]:
+    """Сериализация результата, статистики и единственного завершения потока."""
+    delta: JsonObject = {}
+    finish_reason = "stop"
     if state.stream_error is not None:
-        finish_reason = "stop"
-        yield sse_data_line(
-            build_chat_completion_chunk(
-                completion_id=completion_id,
-                model_id=response_model_id,
-                delta={
-                    "content": _llm_proxy_error_message(
-                        state.stream_error,
-                        response_model_id,
-                        provider=_llm_proxy_error_provider(state, llm.llm_provider),
-                    ),
-                },
-            )
+        delta["content"] = _llm_proxy_error_message(
+            state.stream_error,
+            response_model_id,
+            provider=_llm_proxy_error_provider(state, provider),
         )
-    elif tool_calls_json:
-        yield sse_data_line(
-            build_chat_completion_chunk(
-                completion_id=completion_id,
-                model_id=response_model_id,
-                delta={"tool_calls": tool_calls_json},
-            )
-        )
+    elif tool_calls := state.tool_calls_json():
+        delta["tool_calls"] = list(tool_calls)
+        finish_reason = "tool_calls"
     elif not state.content_parts:
+        delta["content"] = "Модель не вернула ответ. Попробуйте ещё раз или смените модель."
+
+    if delta:
         yield sse_data_line(
             build_chat_completion_chunk(
-                completion_id=completion_id,
-                model_id=response_model_id,
-                delta={
-                    "content": ("Модель не вернула ответ. Попробуйте ещё раз или смените модель."),
-                },
+                completion_id=completion_id, model_id=response_model_id, delta=delta,
             )
         )
 
@@ -724,9 +667,7 @@ async def _stream_llm_proxy_sse(
             usage=_build_usage_payload(
                 input_tokens=state.input_tokens,
                 output_tokens=state.output_tokens,
-                cost_origin=(
-                    llm.billing.cost_origin if isinstance(llm, LLMClient) else COST_ORIGIN_PLATFORM
-                ),
+                cost_origin=cost_origin,
             ),
         )
     )
@@ -887,7 +828,9 @@ async def dispatch_chat_completions(
             )
         )
 
-    resolved = _resolve_llm_proxy_model(requested_model)
+    resolved = _resolve_llm_proxy_model(
+        requested_model, use_mock_auto=get_settings().llm_proxy_use_mock_auto,
+    )
     llm = await _prepare_llm_proxy_client(
         body=body,
         resolved=resolved,

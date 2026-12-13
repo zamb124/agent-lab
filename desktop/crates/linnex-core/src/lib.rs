@@ -11,6 +11,7 @@ pub mod contract;
 pub mod device;
 pub mod dispatch;
 pub mod error;
+pub mod execution;
 pub mod file_transfer;
 pub mod http;
 pub mod local_tools;
@@ -20,6 +21,8 @@ pub mod paths;
 pub mod permission;
 pub mod platform_client;
 pub mod prefs;
+mod recovery;
+pub mod repository;
 pub mod routing;
 pub mod session_registry;
 pub mod wave;
@@ -29,9 +32,30 @@ pub mod workspace_jail;
 pub use error::{CoreError, CoreResult};
 pub use workspace_jail::WorkspaceJail;
 
+fn sha256_hex(value: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(value))
+}
+
 /// Изоляция тестов: хранилище ключей и каталог конфигурации уходят во временную папку.
 #[cfg(test)]
 pub(crate) mod test_env {
+    pub(crate) fn login() -> crate::auth_store::Credentials {
+        let credentials = crate::auth_store::Credentials {
+            host: "https://example.test".into(),
+            account: crate::contract::DesktopAuthExchanged {
+                api_key: "test".into(),
+                company_id: "company".into(),
+                company_name: "Company".into(),
+                company_subdomain: None,
+                user_id: "user".into(),
+                user_name: "User".into(),
+            },
+        };
+        crate::auth_store::save(&credentials).unwrap();
+        credentials
+    }
+
     pub(crate) fn guard() -> std::sync::MutexGuard<'static, ()> {
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let guard = LOCK

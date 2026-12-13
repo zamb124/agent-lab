@@ -44,6 +44,8 @@ Before running the agent, check its memory right here: type a question and see e
 
 ## Step 7. Agent memory opened in NetWorkle
 
-You have landed in the memory feed — ordinary NetWorkle graph records. Everything the agent remembered is here: facts about people, agreements, preferences. If the bank did not exist yet, it was created automatically at the moment of the click. Any record can be found with the search above.
+**Result demonstration.** You have landed in the memory feed — ordinary NetWorkle graph records. Everything the agent remembered is here: facts about people, agreements, preferences. If the bank did not exist yet, it was created automatically at the moment of the click. Any record can be found with the search above.
+
+**Summary.** You can review the selected agent’s records in NetWorkle.
 
 ![Agent memory opened in NetWorkle](agent-memory-transition--07-memory-feed-opened.png)

@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import pytest
 
+from apps.office.di import OfficeDi
 from apps.office.services.viewer_context import ViewerOpenContext
 from apps.office.services.viewer_handlers._urls import download_url_for_context
 from apps.office.services.viewer_handlers.binary_handler import BinaryViewerHandler
 from apps.office.services.viewer_handlers.image_handler import ImageViewerHandler
 from apps.office.services.viewer_handlers.text_handler import TextViewerHandler
-from apps.office.services.viewer_service import DocumentViewerService
 from core.documents.viewer.resolver import (
     resolve_file_category_for_upload,
     resolve_viewer_handler_id,
@@ -21,23 +21,26 @@ from core.files.object_storage import PLATFORM_STORAGE_ID
 from core.files.types import FileCategory
 
 
-def _sample_file_record(**overrides: object) -> FileRecord:
-    base = {
-        "file_id": "f-json",
-        "provider": "seaweedfs",
-        "original_name": "package-lock.json",
-        "content_type": "application/json",
-        "file_size": 1200,
-        "checksum": "abc",
-        "storage_id": PLATFORM_STORAGE_ID,
-        "s3_key": "k",
-        "download_url": "/files/download/f-json",
-        "company_id": "c1",
-        "uploaded_by": "u1",
-        "is_public": False,
-    }
-    base.update(overrides)
-    return FileRecord(**base)
+def _sample_file_record(
+    *,
+    file_id: str = "f-json",
+    original_name: str = "package-lock.json",
+    content_type: str = "application/json",
+    file_size: int = 1200,
+) -> FileRecord:
+    return FileRecord(
+        file_id=file_id,
+        original_name=original_name,
+        content_type=content_type,
+        file_size=file_size,
+        checksum="abc",
+        storage_id=PLATFORM_STORAGE_ID,
+        s3_key="k",
+        download_url=f"/files/download/{file_id}",
+        company_id="c1",
+        uploaded_by="u1",
+        is_public=False,
+    )
 
 
 def test_download_url_for_context_uses_browser_host_not_callback() -> None:
@@ -198,7 +201,7 @@ def test_resolve_file_category_png() -> None:
 
 def test_resolve_viewer_handler_onlyoffice_requires_integration() -> None:
     with pytest.raises(ValueError, match="office_integration_not_configured"):
-        resolve_viewer_handler_id(
+        _ = resolve_viewer_handler_id(
             file_category=FileCategory.OFFICE_DOC.value,
             onlyoffice_eligible=True,
             integration_configured=False,
@@ -316,10 +319,11 @@ def test_binary_handler_capabilities() -> None:
     assert caps.preview is False
 
 
-def test_viewer_service_resolve_handler_id_unavailable_on_missing_integration() -> None:
-    service = DocumentViewerService()
+@pytest.mark.asyncio
+async def test_viewer_service_resolve_handler_id_unavailable_on_missing_integration(office_di: OfficeDi) -> None:
+    service = office_di.viewer_service
     with pytest.raises(PlatformUnavailableError, match="office_integration_not_configured"):
-        service.resolve_handler_id(
+        _ = service.resolve_handler_id(
             file_category=FileCategory.OFFICE_DOC.value,
             original_name="doc.docx",
             content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",

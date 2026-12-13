@@ -51,11 +51,11 @@ export class GlassModal extends PlatformElement {
             @keyframes glassModalPanelIn {
                 from {
                     opacity: 0;
-                    transform: translate(-50%, calc(-50% + 12px)) scale(0.97);
+                    transform: translate(-50%, calc(var(--panel-shift-y) + 12px)) scale(0.97);
                 }
                 to {
                     opacity: 1;
-                    transform: translate(-50%, -50%) scale(1);
+                    transform: translate(-50%, var(--panel-shift-y)) scale(1);
                 }
             }
 
@@ -71,11 +71,11 @@ export class GlassModal extends PlatformElement {
             @keyframes glassModalPanelOut {
                 from {
                     opacity: 1;
-                    transform: translate(-50%, -50%) scale(1);
+                    transform: translate(-50%, var(--panel-shift-y)) scale(1);
                 }
                 to {
                     opacity: 0;
-                    transform: translate(-50%, calc(-50% + 8px)) scale(0.98);
+                    transform: translate(-50%, calc(var(--panel-shift-y) + 8px)) scale(0.98);
                 }
             }
 
@@ -135,7 +135,7 @@ export class GlassModal extends PlatformElement {
             :host([open][skip-enter-motion]:not([closing])) .modal {
                 animation: none !important;
                 opacity: 1;
-                transform: translate(-50%, -50%) scale(1);
+                transform: translate(-50%, var(--panel-shift-y)) scale(1);
             }
 
             :host([closing]) .modal-overlay {
@@ -156,8 +156,9 @@ export class GlassModal extends PlatformElement {
              */
             .modal {
                 position: absolute;
-                left: 50%;
-                top: 50%;
+                --panel-shift-y: -50%;
+                left: var(--drag-left, 50%);
+                top: var(--drag-top, 50%);
                 z-index: 1;
                 width: 90%;
                 max-width: var(--modal-width, min(500px, 100%));
@@ -178,7 +179,7 @@ export class GlassModal extends PlatformElement {
 
                 box-shadow: var(--glass-shadow-strong);
 
-                transform: translate(-50%, calc(-50% + 12px)) scale(0.97);
+                transform: translate(-50%, calc(var(--panel-shift-y) + 12px)) scale(0.97);
                 opacity: 0;
                 contain: layout paint style;
                 transition:
@@ -195,7 +196,7 @@ export class GlassModal extends PlatformElement {
 
             :host([open]:not([closing])) .modal:not(.panel-enter-active) {
                 opacity: 1;
-                transform: translate(-50%, -50%) scale(1);
+                transform: translate(-50%, var(--panel-shift-y)) scale(1);
             }
 
             :host([closing]) .modal {
@@ -207,7 +208,7 @@ export class GlassModal extends PlatformElement {
                 animation: none !important;
                 transform-origin: center center;
                 transform:
-                    translate(-50%, -50%)
+                    translate(-50%, var(--panel-shift-y))
                     translate3d(var(--modal-flip-x, 0px), var(--modal-flip-y, 0px), 0)
                     scale(var(--modal-flip-scale-x, 1), var(--modal-flip-scale-y, 1));
                 transition:
@@ -217,7 +218,7 @@ export class GlassModal extends PlatformElement {
             }
 
             .modal.fullscreen-morph.fullscreen-morph-run {
-                transform: translate(-50%, -50%) translate3d(0, 0, 0) scale(1);
+                transform: translate(-50%, var(--panel-shift-y)) translate3d(0, 0, 0) scale(1);
             }
 
             :host([open]) .modal.dragging {
@@ -243,10 +244,10 @@ export class GlassModal extends PlatformElement {
             }
 
             .modal.fullscreen {
-                width: min(96vw, 100vw - 1.5rem) !important;
-                max-width: min(96vw, 100vw - 1.5rem) !important;
-                height: min(94vh, 100dvh - 1.5rem) !important;
-                max-height: min(94vh, 100dvh - 1.5rem) !important;
+                width: min(96vw, 100vw - 1.5rem);
+                max-width: min(96vw, 100vw - 1.5rem);
+                height: min(94vh, 100dvh - 1.5rem);
+                max-height: min(94vh, 100dvh - 1.5rem);
                 border-radius: var(--radius-lg);
                 --modal-content-radius: var(--radius-lg);
             }
@@ -257,7 +258,7 @@ export class GlassModal extends PlatformElement {
                 align-items: center;
                 justify-content: space-between;
                 gap: var(--space-3);
-                padding: var(--space-4) var(--space-4) 0 var(--space-4);
+                padding: var(--space-4) var(--space-6) 0;
                 z-index: 2;
                 cursor: grab;
                 user-select: none;
@@ -271,19 +272,15 @@ export class GlassModal extends PlatformElement {
 
             .modal-title {
                 flex: 1;
+                min-width: 0;
                 font-size: var(--text-xl);
                 font-weight: var(--font-semibold);
                 color: var(--text-primary);
                 margin: 0;
                 letter-spacing: var(--tracking-tight);
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
-            }
-
-            .modal-title:has(> .modal-subtitle) {
                 white-space: normal;
                 overflow-wrap: anywhere;
+                text-wrap: balance;
             }
 
             .modal-title > .modal-subtitle {
@@ -428,6 +425,12 @@ export class GlassModal extends PlatformElement {
                 margin-right: var(--modal-content-inset);
             }
 
+            .modal-actions:has(> platform-button) {
+                flex-flow: row wrap;
+                justify-content: flex-end;
+                gap: var(--space-2);
+            }
+
             .modal-actions > .form-actions {
                 width: 100%;
                 flex-wrap: wrap;
@@ -465,8 +468,8 @@ export class GlassModal extends PlatformElement {
                 .modal.fullscreen {
                     width: 100%;
                     max-width: 100%;
-                    height: 100dvh;
-                    max-height: 100dvh;
+                    height: var(--app-vh, 100dvh);
+                    max-height: var(--app-vh, 100dvh);
                     border-radius: 0;
                     margin: 0;
                 }
@@ -491,7 +494,7 @@ export class GlassModal extends PlatformElement {
                 }
 
                 .modal-header {
-                    padding: var(--space-3) var(--space-3) 0 var(--space-3);
+                    padding: var(--space-3) var(--space-5) 0;
                 }
 
                 .modal-content {
@@ -505,8 +508,34 @@ export class GlassModal extends PlatformElement {
             }
 
             @media (max-width: 480px) {
-                .modal {
-                    border-radius: var(--radius-xl);
+                .modal:not(.fullscreen) {
+                    --panel-shift-y: -100%;
+                    --modal-width: 100%;
+                    left: 50%;
+                    top: 100%;
+                    width: 100%;
+                    max-width: 100%;
+                    max-height: calc(var(--app-vh, 100dvh) - max(var(--space-3), var(--platform-safe-top)));
+                    border-radius: var(--platform-bottom-sheet-radius) var(--platform-bottom-sheet-radius) 0 0;
+                    padding-bottom: var(--platform-safe-bottom);
+                    transform-origin: bottom center;
+                }
+
+                .modal .modal-content {
+                    min-block-size: 0;
+                    overscroll-behavior: contain;
+                }
+
+                .header-buttons {
+                    gap: var(--space-1);
+                    flex-wrap: wrap;
+                    justify-content: flex-end;
+                    max-width: 100%;
+                }
+
+                .header-btn {
+                    width: var(--platform-bottom-nav-tap-target);
+                    height: var(--platform-bottom-nav-tap-target);
                 }
 
                 .modal.fullscreen {
@@ -514,7 +543,15 @@ export class GlassModal extends PlatformElement {
                 }
 
                 .modal-header {
-                    padding: var(--space-2) var(--space-2) 0 var(--space-2);
+                    padding: var(--space-3) var(--space-4) 0;
+                    gap: var(--space-2);
+                    cursor: default;
+                    flex-wrap: wrap;
+                }
+
+                .modal-title {
+                    flex: 1 1 8rem;
+                    font-size: var(--text-lg);
                 }
 
                 .modal.fullscreen .modal-header {
@@ -533,9 +570,7 @@ export class GlassModal extends PlatformElement {
                 }
 
                 .modal-actions {
-                    padding: var(--space-2);
-                    padding-top: 0;
-                    padding-bottom: max(var(--space-2), env(safe-area-inset-bottom, 0px));
+                    padding: var(--space-3) var(--space-2) var(--space-4);
                     flex-direction: column;
                 }
 
@@ -546,9 +581,6 @@ export class GlassModal extends PlatformElement {
                     flex-direction: column;
                 }
 
-                .modal-title {
-                    font-size: var(--text-lg);
-                }
             }
 
             @media (prefers-reduced-motion: reduce) {
@@ -769,7 +801,7 @@ export class GlassModal extends PlatformElement {
     }
 
     _handleMouseDown(e: MouseEvent): void {
-        if (this._isFullscreen) return;
+        if (this._isFullscreen || window.matchMedia('(max-width: 480px)').matches) return;
         if (e.button !== 0) {
             return;
         }
@@ -977,6 +1009,8 @@ export class GlassModal extends PlatformElement {
         return '';
     }
 
+    protected get saveInFooter(): boolean { return false; }
+
     renderSaveHeaderButton(): TemplateResult | string {
         return html``;
     }
@@ -985,6 +1019,11 @@ export class GlassModal extends PlatformElement {
         const { onClick, disabled = false, title } = options;
         if (!title) {
             throw new Error('GlassModal._renderHeaderSaveIcon: title is required');
+        }
+        if (this.saveInFooter) {
+            return html`<platform-button variant="primary" ?disabled=${disabled} @click=${onClick}>
+                ${title}
+            </platform-button>`;
         }
         const saveClass = this.headerSavePrimary ? 'header-save-btn--primary' : '';
         return html`
@@ -1011,7 +1050,7 @@ export class GlassModal extends PlatformElement {
 
     _getModalStyle(): string {
         if (this._position.x !== null && this._position.y !== null && !this._isFullscreen) {
-            return `position: fixed; left: ${this._position.x}px; top: ${this._position.y}px; z-index: 2; transform: translate(-50%, -50%) ${this.open || this.closing ? 'scale(1)' : 'scale(0.95)'};`;
+            return `--drag-left: ${this._position.x}px; --drag-top: ${this._position.y}px;`;
         }
         return '';
     }
@@ -1041,7 +1080,7 @@ export class GlassModal extends PlatformElement {
                         <h2 class="modal-title">${this.renderHeader()}</h2>
                         <div class="header-buttons">
                             ${this.renderHeaderActions()}
-                            ${this.renderSaveHeaderButton()}
+                            ${this.saveInFooter ? '' : this.renderSaveHeaderButton()}
                             <button
                                 class="header-btn fullscreen-btn"
                                 @click=${this.toggleFullscreen}

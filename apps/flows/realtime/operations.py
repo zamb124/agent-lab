@@ -38,6 +38,7 @@ from apps.flows.src.models.execution_limits import get_graph_max_iterations
 from apps.flows.src.models.flow_api import (
     FLOW_NODE_TYPE_CARDS,
     FLOW_RESOURCE_TYPE_CARDS,
+    AssistantCreateRequest,
     BulkDeleteNodesRequest,
     BulkDeleteNodesResponse,
     FlowCreateRequest,
@@ -61,6 +62,7 @@ from apps.flows.src.models.flow_api import (
     ValidationErrorResponse,
 )
 from apps.flows.src.models.flow_speech_settings import FlowSpeechSettings
+from apps.flows.src.services.assistant_template import build_assistant_flow
 from apps.flows.src.services.flow_dataflow_inspector import inspect_flow_dataflow
 from apps.flows.src.services.flow_employee_provisioning import (
     remove_flow_employee,
@@ -78,6 +80,7 @@ from apps.flows.src.services.flows_loader import (
     load_tools_to_db,
     read_bundle_flow_config,
 )
+from apps.flows.src.services.platform_assistant_skills import seed_platform_assistant_skills
 from core.ai.runtime import resolve_voice_tts_ws_voice
 from core.authz.errors import AuthzDenied
 from core.authz.models import AuthzCheckItem, AuthzObject, AuthzSubject
@@ -768,6 +771,19 @@ async def op_flows_item(
     )
 
 
+async def op_flows_create_assistant(
+    payload: AssistantCreateRequest,
+    *,
+    user: User,
+    di: Di,
+) -> FlowResponse:
+    _ = user
+    scope = await require_company_member(di)
+    graph = build_assistant_flow(payload, _flows_root() / "bundles")
+    _ = await seed_platform_assistant_skills(di.files_service, scope.company_id, missing_only=True)
+    return await _create_flow(graph, di)
+
+
 async def op_flows_create(
     payload: FlowCreateRequest,
     *,
@@ -776,6 +792,10 @@ async def op_flows_create(
 ) -> FlowResponse:
     _ = user
     _ = await require_company_member(di)
+    return await _create_flow(payload, di)
+
+
+async def _create_flow(payload: FlowCreateRequest, di: Di) -> FlowResponse:
     try:
         variables = flow_variable_models(payload.variables, "variables")
     except ValueError as exc:

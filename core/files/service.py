@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from uuid import uuid4
 
 from core.authz.service import AuthzService
 from core.config import get_settings
@@ -267,8 +268,10 @@ class FilesService:
         if record.company_id is None or record.company_id == "":
             raise ValueError("file has no company")
         digest = hashlib.sha256(data).hexdigest()
+        # Two authors can submit identical bytes for the same revision. A losing
+        # compare-and-swap must only remove the object uploaded by that attempt.
         replacement_key = object_key(
-            record.company_id, record.file_id, digest[:16], record.original_name
+            record.company_id, record.file_id, uuid4().hex, record.original_name
         )
         s3 = await FileGate().client_for_storage_id(record.storage_id, record=record)
         _ = await s3.upload_bytes(

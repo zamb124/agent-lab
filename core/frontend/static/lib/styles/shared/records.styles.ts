@@ -99,6 +99,68 @@ export const emptyActions = css`
     color: var(--text-tertiary);
 `;
 
+const compactTableStyles = css`
+    .records-table-scroll {
+        overflow: visible;
+        border: none;
+        background: transparent;
+    }
+    .records-table,
+    .records-table thead,
+    .records-table tbody,
+    .records-table tr,
+    .records-table td {
+        display: block;
+        width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+    }
+    .records-table thead {
+        display: none;
+    }
+    .records-table tbody {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--page-card-gap);
+    }
+    .records-table tr {
+        padding: var(--space-2) var(--space-4);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-lg);
+        background: var(--glass-solid-subtle);
+    }
+    .records-table td {
+        display: grid;
+        grid-template-columns: minmax(5.5rem, 32%) minmax(0, 1fr);
+        gap: var(--space-2);
+        padding: var(--space-2) 0;
+        align-items: baseline;
+        overflow-wrap: anywhere;
+        font-size: var(--text-ui);
+        border-top: none;
+    }
+    .records-table td::before {
+        content: attr(data-label);
+        color: var(--text-secondary);
+        font-size: var(--text-xs);
+        font-weight: var(--font-semibold);
+        text-transform: uppercase;
+        letter-spacing: var(--tracking-wide);
+    }
+    .records-table td[colspan],
+    .records-table td.record-controls {
+        display: block;
+        padding-top: var(--space-2);
+    }
+    .records-table td[colspan]::before,
+    .records-table td.record-controls::before {
+        display: none;
+    }
+    .record-actions {
+        justify-content: flex-start;
+    }
+`;
+
 /** Label each ordinary cell with data-label for the compact card layout. */
 export const responsiveTableStyles = css`
     .records-table-scroll {
@@ -187,61 +249,10 @@ export const responsiveTableStyles = css`
         gap: var(--space-2);
         flex-wrap: wrap;
     }
-    @media (max-width: 760px) {
-        .records-table-scroll {
-            overflow: visible;
-            border: none;
-            background: transparent;
-        }
-        .records-table,
-        .records-table thead,
-        .records-table tbody,
-        .records-table tr,
-        .records-table td {
-            display: block;
-            width: 100%;
-            min-width: 0;
-            box-sizing: border-box;
-        }
-        .records-table thead {
-            display: none;
-        }
-        .records-table tbody {
-            display: grid;
-            gap: var(--space-2);
-        }
-        .records-table tr {
-            padding: var(--space-2);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-lg);
-            background: var(--glass-solid-subtle);
-        }
-        .records-table td {
-            display: grid;
-            grid-template-columns: minmax(5.5rem, 32%) minmax(0, 1fr);
-            gap: var(--space-2);
-            padding: var(--space-2) 0;
-            border-top: none;
-        }
-        .records-table td::before {
-            content: attr(data-label);
-            color: var(--text-tertiary);
-            font-size: var(--text-xs);
-            font-weight: var(--font-semibold);
-            text-transform: uppercase;
-            letter-spacing: var(--tracking-wide);
-        }
-        .records-table td[colspan],
-        .records-table td.record-controls {
-            display: block;
-            padding-top: var(--space-2);
-        }
-        .records-table td[colspan]::before,
-        .records-table td.record-controls::before {
-            display: none;
-        }
-        .record-actions {
-            justify-content: flex-start;
-        }
+    @media (max-width: 767px) {
+        ${compactTableStyles}
+    }
+    @container (max-width: 767px) {
+        ${compactTableStyles}
     }
 `;

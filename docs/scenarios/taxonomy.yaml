@@ -3,73 +3,66 @@
 
 service_order:
   - platform
-  - sync
   - flows
-  - worktracker
-  - crm
-  - rag
-  - frontend
+  - sync
   - office
-  - desktop
   - wiki
+  - rag
+  - crm
+  - worktracker
   - shop
   - stock
   - geo
+  - desktop
+  - frontend
 
 learning_paths:
   - id: new-user
-    label_ru: Новый пользователь
-    label_en: New user
-    intro_ru: >-
-      Если вы впервые на Платформе — пройдите эти шаги по порядку: войти на сайт,
-      открыть Dashboard и разобраться с меню аккаунта.
-    intro_en: >-
-      First time on the Platform? Follow these steps in order: sign in, open the Dashboard,
-      and learn the account menu.
+    label_ru: Первые шаги в Linnex
+    label_en: First steps in Linnex
+    intro_ru: Войдите в аккаунт, выберите компанию и найдите нужный сервис.
+    intro_en: Sign in, choose your company and find your way around.
     steps:
-      - label_ru: Основные инструкции — вход, Dashboard и меню
-        label_en: Platform basics — sign-in, Dashboard, and user menu
+      - label_ru: Войти в аккаунт
+        label_en: Sign in
+        href: scenarios/frontend/sign-in/
+      - label_ru: Выбрать компанию
+        label_en: Choose a company
+        href: scenarios/frontend/select-company/
+      - label_ru: Открыть главную и меню профиля
+        label_en: Explore the dashboard and profile menu
         href: scenarios/platform/main-dashboard-user-menu/
-      - label_ru: Sync — создать тематический канал
-        label_en: Sync — create a topic channel
-        href: scenarios/sync/create-topic-channel/
+      - label_ru: Найти нужный сервис
+        label_en: Find a service
+        href: scenarios/frontend/services-hub/
 
-  - id: developer
-    label_ru: Разработчик
-    label_en: Developer
-    intro_ru: >-
-      Минимальный путь для интеграции: быстрый старт с A2A, затем справочник API
-      и инструкция по API Console в Flows.
-    intro_en: >-
-      Minimum integration path: A2A quickstart, API reference, and the Flows API Console guide.
+  - id: flows
+    label_ru: Первый ИИ-агент
+    label_en: Your first AI agent
+    intro_ru: Соберите агента из шаблона и проверьте его ответы в чате перед публикацией.
+    intro_en: Build an agent from a template and test it in chat before publishing.
     steps:
-      - label_ru: Быстрый старт — первый запрос к агенту
-        label_en: Quickstart — first agent request
-        href: quickstart/
-      - label_ru: Flows — знакомство и первый агент
-        label_en: Flows — home tour and first agent
-        href: scenarios/flows/flows-home-tour/
-      - label_ru: Flows — первый запрос через API Console
-        label_en: Flows — first request via API Console
-        href: scenarios/flows/api-first-request/
-      - label_ru: Flows — встраивание агента на сайт
-        label_en: Flows — embed the agent on a site
-        href: scenarios/flows/embed-agent-on-site/
-      - label_ru: UI Kit — каталог core-компонентов
-        label_en: UI Kit — core component catalog
-        href: scenarios/platform/ui-kit/
-      - label_ru: Справочник API
-        label_en: API reference
-        href: api/
+      - label_ru: Создание первого агента
+        label_en: Create your first agent
+        href: scenarios/flows/create-first-agent/
+      - label_ru: Студия и схема редактора
+        label_en: Studio and canvas editor modes
+        href: scenarios/flows/agent-focus-vs-canvas/
+      - label_ru: Настройка ответов агента
+        label_en: Shape agent answers
+        href: scenarios/flows/configure-agent-answers/
+      - label_ru: Тест агента в чате
+        label_en: Test the agent in chat
+        href: scenarios/flows/test-agent-in-chat/
+      - label_ru: Публикация и управление
+        label_en: Publish and operate
+        href: scenarios/flows/publish-and-operate/
 
   - id: sync-team
-    label_ru: Команда в Sync
-    label_en: Team in Sync
-    intro_ru: >-
-      Для команд, которые работают в чате: создайте канал, отправьте сообщение
-      и настройте ссылку на звонок.
-    intro_en: >-
-      For teams using chat: create a channel, send a message, and schedule a call link.
+    label_ru: Общение в Sync
+    label_en: Team chat in Sync
+    intro_ru: Соберите команду в одном канале и договоритесь о звонке.
+    intro_en: Bring your team into a channel and schedule a call.
     steps:
       - label_ru: Создание канала
         label_en: Create a channel
@@ -81,62 +74,30 @@ learning_paths:
         label_en: Schedule a call link
         href: scenarios/sync/scheduled-call-link/
 
-  - id: flows
-    label_ru: Flows — агенты и графы
-    label_en: Flows — agents and graphs
-    intro_ru: >-
-      Путь от знакомства с главной Flows до опубликованного агента: каталог, создание,
-      студия и канва, настройка ответов, Skills, тест в чате, инструменты и публикация.
-    intro_en: >-
-      From the Flows home tour to a published agent: catalog, creation, Studio vs canvas,
-      answer setup, Skills, chat testing, tools, and publishing.
+  - id: office-documents
+    label_ru: Совместная работа в Office
+    label_en: Collaborate in Office
+    intro_ru: Загрузите документ, внесите правки и откройте доступ коллегам.
+    intro_en: Upload a document, edit it and share it with colleagues.
     steps:
-      - label_ru: Знакомство с главной и каталогом
-        label_en: Home tour and agent catalog
-        href: scenarios/flows/flows-home-tour/
-      - label_ru: Создание первого агента
-        label_en: Create your first agent
-        href: scenarios/flows/create-first-agent/
-      - label_ru: Студия и схема редактора
-        label_en: Studio and canvas editor modes
-        href: scenarios/flows/agent-focus-vs-canvas/
-      - label_ru: Настройка ответов агента
-        label_en: Shape agent answers
-        href: scenarios/flows/configure-agent-answers/
-      - label_ru: Подключение Skills к агенту
-        label_en: Attach Skills to the agent
-        href: scenarios/flows/attach-skills-to-agent/
-      - label_ru: Тест агента в чате
-        label_en: Test the agent in chat
-        href: scenarios/flows/test-agent-in-chat/
-      - label_ru: Как настроить проверку качества и увидеть вердикт в чате
-        label_en: Configure quality review and see the verdict in chat
-        href: scenarios/flows/reflection-result-in-chat/
-      - label_ru: Активация Skill в чате
-        label_en: Skill unlocks in chat
-        href: scenarios/flows/skills-unlock-in-chat/
-      - label_ru: Инструменты агента
-        label_en: Agent tools
-        href: scenarios/flows/add-agent-tools/
-      - label_ru: План агента через Skill
-        label_en: Agent plan via Skill
-        href: scenarios/flows/agent-plan-via-skill/
-      - label_ru: План агента через инструменты
-        label_en: Agent plan via tools
-        href: scenarios/flows/agent-plan-via-tools/
-      - label_ru: Публикация и управление
-        label_en: Publish and operate
-        href: scenarios/flows/publish-and-operate/
+      - label_ru: Каталоги и пространство
+        label_en: Workspaces and catalogs
+        href: scenarios/office/workspace-and-catalogs/
+      - label_ru: Создание и загрузка документов
+        label_en: Create and upload documents
+        href: scenarios/office/create-and-upload-documents/
+      - label_ru: Редактирование в OnlyOffice
+        label_en: Edit in OnlyOffice
+        href: scenarios/office/edit-in-onlyoffice/
+      - label_ru: Поделиться каталогом или документом
+        label_en: Share a folder or document
+        href: scenarios/office/share-catalog-and-document/
 
   - id: flows-skills
-    label_ru: Flows — Skills
-    label_en: Flows — Skills
-    intro_ru: >-
-      Короткий путь по процедурам агента: библиотека Skills, подключение к ноде,
-      активация в чате и копия Skill.
-    intro_en: >-
-      A short path through agent procedures: Skills library, node attach, chat unlock,
-      and Skill duplication.
+    label_ru: Навыки агента
+    label_en: Agent skills
+    intro_ru: Научите агента выполнять процедуру и проверьте, когда он применяет навык.
+    intro_en: Teach an agent a procedure and check when the skill activates.
     steps:
       - label_ru: Создаём Skill в библиотеке
         label_en: Create a Skill in the library
@@ -158,27 +119,23 @@ learning_paths:
         href: scenarios/flows/agent-plan-via-tools/
 
   - id: worktracker-operators
-    label_ru: Операторы и HITL
-    label_en: Operators and HITL
-    intro_ru: >-
-      Полный маршрут передачи диалога человеку: настройка очереди, входящие оператора,
-      ожидание покупателя, перехват диалога, маршрутизация задач и наблюдение в истории.
-    intro_en: >-
-      Full operator handoff path: queue setup, operator inbox, customer waiting,
-      dialog takeover, task routing, and tracing in run history.
+    label_ru: Передача диалога оператору
+    label_en: Hand off a conversation
+    intro_ru: Настройте очередь и проследите путь обращения от агента до ответа человека.
+    intro_en: Set up a queue and follow a conversation from agent to operator.
     steps:
-      - label_ru: Передача сложного случая оператору
-        label_en: Escalate a hard case to an operator
-        href: scenarios/flows/escalate-to-operator/
       - label_ru: Настройка очереди операторов
         label_en: Set up an operator queue
         href: scenarios/worktracker/setup-operator-queue/
-      - label_ru: Входящие и ответ клиенту
-        label_en: Operator inbox and customer reply
-        href: scenarios/worktracker/operator-inbox-single-reply/
+      - label_ru: Передача сложного случая оператору
+        label_en: Escalate a hard case to an operator
+        href: scenarios/flows/escalate-to-operator/
       - label_ru: Что видит покупатель при ожидании
         label_en: What the customer sees while waiting
         href: scenarios/flows/customer-waits-for-operator/
+      - label_ru: Входящие и ответ клиенту
+        label_en: Operator inbox and customer reply
+        href: scenarios/worktracker/operator-inbox-single-reply/
       - label_ru: Перехват диалога оператором
         label_en: Operator dialog takeover
         href: scenarios/worktracker/operator-takeover-dialog/
@@ -198,41 +155,28 @@ learning_paths:
         label_en: Operator handoff in run history
         href: scenarios/flows/trace-operator-handoff/
 
-  - id: office-documents
-    label_ru: Документы Office
-    label_en: Office documents
-    intro_ru: >-
-      Работа с документами на /documents: от первого пространства и каталога
-      до редактирования в OnlyOffice и публикации ссылки.
-    intro_en: >-
-      Working with documents at /documents: from the first workspace and catalog
-      to OnlyOffice editing and sharing a public link.
+  - id: developer
+    label_ru: Интеграция через API
+    label_en: API integration
+    intro_ru: Для этого маршрута нужен готовый агент. Начните с консоли Flows, затем отправьте запрос из своего приложения.
+    intro_en: You need an existing agent. Try the Flows console first, then call the agent from your app.
     steps:
-      - label_ru: Office — полная инструкция
-        label_en: Office — complete guide
-        href: scenarios/office/documents-complete-guide/
-      - label_ru: Каталоги и пространство
-        label_en: Workspaces and catalogs
-        href: scenarios/office/workspace-and-catalogs/
-      - label_ru: Создание и загрузка документов
-        label_en: Create and upload documents
-        href: scenarios/office/create-and-upload-documents/
-      - label_ru: Редактирование в OnlyOffice
-        label_en: Edit in OnlyOffice
-        href: scenarios/office/edit-in-onlyoffice/
-      - label_ru: Каталоги и пространство
-        label_en: Workspaces and catalogs
-        href: scenarios/office/workspace-and-catalogs/
+      - label_ru: Проверить запрос в консоли Flows
+        label_en: Try the Flows API console
+        href: scenarios/flows/api-first-request/
+      - label_ru: Вызвать агента через A2A
+        label_en: Call an agent via A2A
+        href: quickstart/
+      - label_ru: Встроить агента на сайт
+        label_en: Embed an agent on your site
+        href: scenarios/flows/embed-agent-on-site/
 
 services:
   platform:
-    label_ru: Основные инструкции
-    label_en: Platform Basics
-    intro_ru: >-
-      Базовые шаги для нового пользователя: вход на сайт, Dashboard, список сервисов
-      и меню аккаунта.
-    intro_en: >-
-      Basic steps for a new user: site entry, Dashboard, service list, and account menu.
+    label_ru: Основы Linnex
+    label_en: Linnex basics
+    intro_ru: Вход, профиль, календарь и почта
+    intro_en: Sign-in, profile, calendar and email
     featured_slug: main-dashboard-user-menu
     tags:
       onboarding:
@@ -251,11 +195,8 @@ services:
   sync:
     label_ru: Sync
     label_en: Sync
-    intro_ru: >-
-      Рабочий чат команды: пространства, каналы, личные диалоги, треды, файлы,
-      упоминания, настройки и звонки.
-    intro_en: >-
-      Team chat: spaces, channels, direct messages, threads, files, mentions, settings, and calls.
+    intro_ru: Каналы, личные сообщения и звонки
+    intro_en: Channels, direct messages and calls
     featured_slug: create-topic-channel
     tags:
       spaces:
@@ -286,13 +227,8 @@ services:
   flows:
     label_ru: Flows
     label_en: Flows
-    intro_ru: >-
-      ИИ-агенты и графы: от знакомства с главной и создания первого агента до
-      настройки нод, тестирования, триггеров, API, публикации, проверки качества
-      и работы с операторами.
-    intro_en: >-
-      AI agents and graphs: from the home tour and first agent to node setup,
-      testing, triggers, API, publishing, quality evaluation, and operator handoff.
+    intro_ru: Создание и настройка ИИ-агентов
+    intro_en: Build and configure AI agents
     featured_slug: flows-home-tour
     tags:
       getting-started:
@@ -339,16 +275,16 @@ services:
         label_ru: Передача оператору
         label_en: Operator handoff
         order: 10
+      agent-memory:
+        label_ru: Память агента
+        label_en: Agent memory
+        order: 11
 
   worktracker:
     label_ru: Операторы
     label_en: Operators
-    intro_ru: >-
-      Работа операторов с задачами от агентов: очереди поддержки, входящие,
-      ответы клиенту, перехват диалога, маршрутизация и канбан-доски.
-    intro_en: >-
-      Operators handling agent tasks: support queues, inbox, customer replies,
-      dialog takeover, routing, and kanban boards.
+    intro_ru: Очереди и передача диалога человеку
+    intro_en: Queues and human handoff
     featured_slug: operator-inbox-single-reply
     tags:
       operators:
@@ -367,11 +303,8 @@ services:
   crm:
     label_ru: NetWorkle
     label_en: NetWorkle
-    intro_ru: >-
-      Записная книжка и CRM: оболочка сервиса и настройки. Подробные сценарии
-      по сущностям и графу — в следующих итерациях.
-    intro_en: >-
-      CRM notebook and settings shell. Detailed entity and graph scenarios are coming next.
+    intro_ru: Контакты, заметки и связи в CRM
+    intro_en: CRM contacts, notes and relationships
     featured_slug: crm-first-entity
     tags:
       getting-started:
@@ -402,12 +335,8 @@ services:
   rag:
     label_ru: RAG
     label_en: RAG
-    intro_ru: >-
-      Семантический поиск и документы. Сейчас — оболочка сервиса; пошаговые сценарии
-      загрузки и поиска добавляются через tests/ui.
-    intro_en: >-
-      Semantic search and documents. Service shell is documented; upload and search
-      scenarios are added via tests/ui.
+    intro_ru: Индексация и поиск по документам
+    intro_en: Document indexing and semantic search
     featured_slug: rag-first-namespace
     tags:
       getting-started:
@@ -428,12 +357,10 @@ services:
         order: 4
 
   frontend:
-    label_ru: Frontend
-    label_en: Frontend
-    intro_ru: >-
-      Платформенная оболочка и публичные страницы.
-    intro_en: >-
-      Platform shell and public pages.
+    label_ru: Управление компанией
+    label_en: Company settings
+    intro_ru: Команда, права доступа и оплата
+    intro_en: Team, permissions and billing
     featured_slug: dashboard-tour
     tags:
       getting-started:
@@ -452,12 +379,8 @@ services:
   office:
     label_ru: Office
     label_en: Office
-    intro_ru: >-
-      Документы и file explorer на маршруте /documents: пространства, каталоги,
-      загрузка, редактор OnlyOffice, доступ и публичные ссылки.
-    intro_en: >-
-      Documents and file explorer at /documents: workspaces, catalogs, upload,
-      OnlyOffice editor, access control, and public links.
+    intro_ru: Документы, каталоги и общий доступ
+    intro_en: Documents, folders and sharing
     featured_slug: documents-complete-guide
     tags:
       getting-started:
@@ -504,12 +427,8 @@ services:
   desktop:
     label_ru: Linnex Desktop
     label_en: Linnex Desktop
-    intro_ru: >-
-      Десктопный компаньон: первый запуск, выбор рабочей папки,
-      подтверждение действий агента и работа с локальными файлами.
-    intro_en: >-
-      Desktop companion: first launch, workspace selection,
-      agent action approval, and local file workflows.
+    intro_ru: Работа с агентом на компьютере
+    intro_en: Work with an agent on your computer
     featured_slug: desktop-companion-first-run
     tags:
       getting-started:
@@ -520,12 +439,8 @@ services:
   wiki:
     label_ru: Wiki
     label_en: Wiki
-    intro_ru: >-
-      База знаний на маршруте /wiki: дерево страниц пространства, блочный
-      редактор, поиск по тексту и по смыслу, доступ и публичные ссылки.
-    intro_en: >-
-      Knowledge base at /wiki: the workspace page tree, block editor,
-      text and semantic search, access control, and public links.
+    intro_ru: Страницы и базы знаний команды
+    intro_en: Team pages and knowledge bases
     featured_slug: wiki-complete-guide
     tags:
       getting-started:
@@ -548,12 +463,8 @@ services:
   shop:
     label_ru: Магазин
     label_en: Shop
-    intro_ru: >-
-      Онлайн-витрина компании: создание магазина, меню с модификаторами,
-      публикация витрины, заказы, акции, доставка и отзывы покупателей.
-    intro_en: >-
-      Company storefront: create a shop, menu with modifiers, publish the
-      storefront, orders, promos, delivery zones, and customer reviews.
+    intro_ru: Витрина, заказы и доставка
+    intro_en: Storefront, orders and delivery
     featured_slug: shop-first-store
     tags:
       getting-started:
@@ -591,13 +502,9 @@ services:
 
   stock:
     label_ru: Склад
-    label_en: Stock
-    intro_ru: >-
-      Складской учёт: локации и склады, каталог товаров, приход и перемещения,
-      журнал движений и денежная оценка запасов.
-    intro_en: >-
-      Inventory management: locations and warehouses, product catalog,
-      receipts and transfers, move ledger, and stock valuation.
+    label_en: Inventory
+    intro_ru: Учёт товаров и перемещение запасов
+    intro_en: Stock levels and transfers
     featured_slug: stock-overview
     tags:
       getting-started:
@@ -644,6 +551,62 @@ services:
         label_ru: Полный цикл склада
         label_en: Full warehouse lifecycle
         order: 20
+      tsd-hid-scan:
+        label_ru: "ТСД: работа со сканером"
+        label_en: "Scanner: barcode input"
+        order: 8
+      tsd-receive-multiline:
+        label_ru: "ТСД: приёмка нескольких позиций"
+        label_en: "Scanner: multi-item receipts"
+        order: 10
+      tsd-putaway:
+        label_ru: "ТСД: размещение товара"
+        label_en: "Scanner: putaway"
+        order: 11
+      tsd-inquiry:
+        label_ru: "ТСД: справка по штрихкоду"
+        label_en: "Scanner: barcode lookup"
+        order: 12
+      tsd-move:
+        label_ru: "ТСД: перемещение товара"
+        label_en: "Scanner: stock transfers"
+        order: 13
+      tsd-container-move:
+        label_ru: "ТСД: перемещение паллет"
+        label_en: "Scanner: pallet transfers"
+        order: 14
+      tsd-count:
+        label_ru: "ТСД: пересчёт остатков"
+        label_en: "Scanner: stock counts"
+        order: 15
+      tsd-count-zero:
+        label_ru: "ТСД: пустые ячейки"
+        label_en: "Scanner: empty bins"
+        order: 16
+      tsd-document-pick:
+        label_ru: "ТСД: сборка по накладной"
+        label_en: "Scanner: order picking"
+        order: 21
+      tsd-document-pack:
+        label_ru: "ТСД: упаковка"
+        label_en: "Scanner: packing"
+        order: 22
+      tsd-document-ship:
+        label_ru: "ТСД: отгрузка"
+        label_en: "Scanner: shipping"
+        order: 23
+      tsd-document-container-move:
+        label_ru: "ТСД: перемещение тары по накладной"
+        label_en: "Scanner: container transfers"
+        order: 24
+      tsd-document:
+        label_ru: "ТСД: возврат товара"
+        label_en: "Scanner: returns"
+        order: 25
+      tsd-offline-outbox:
+        label_ru: "ТСД: работа без связи"
+        label_en: "Scanner: offline mode"
+        order: 26
       tsd-task-switch:
         label_ru: "ТСД: смена задания"
         label_en: "Scanner (TSD): task switching"
@@ -652,12 +615,8 @@ services:
   geo:
     label_ru: Geo
     label_en: Geo
-    intro_ru: >-
-      Гео-движок компании: справочник адресов, источники геоданных
-      и маршрутная лаборатория с картой.
-    intro_en: >-
-      Company geo engine: address directory, geodata sources,
-      and the route lab with a live map.
+    intro_ru: Адреса, карты и маршруты
+    intro_en: Addresses, maps and routes
     featured_slug: route-lab
     tags:
       addresses:

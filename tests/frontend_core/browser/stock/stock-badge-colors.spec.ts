@@ -288,7 +288,7 @@ describe('stock status badge colors', function () {
         }
         expect(getComputedStyle(days).color).to.equal(getComputedStyle(bad).color);
         expect(getComputedStyle(section).letterSpacing).to.equal(getComputedStyle(track).letterSpacing);
-        expect(getComputedStyle(side).paddingTop).to.equal('12px');
+        expect(getComputedStyle(side).paddingTop).to.equal('24px');
         await shoot(side, DUE_SHOT);
     });
 });

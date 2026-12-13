@@ -63,11 +63,20 @@ def show_action_preview(
 ) -> FlowUIRender:
     """Черновик действия с кнопкой подтверждения; клик уходит ui-action ``apply_action``."""
     blocks: list[FlowUIBlockModel] = [
-        FlowUIActionPreview(block_id=card_id, title=title, summary=summary, parameters=parameters),
+        FlowUIActionPreview(
+            block_id=card_id, title=title, summary=summary,
+            parameters={**parameters, "pending_action_id": apply_payload["pending_action_id"]},
+        ),
         FlowUIButton(
             block_id=f"{card_id}-apply",
             label=apply_label,
             action=FlowUIActionSpec(name=apply_action, payload=apply_payload),
+        ),
+        FlowUIButton(
+            block_id=f"{card_id}-reject",
+            label="Отклонить",
+            variant="secondary",
+            action=FlowUIActionSpec(name="reject_pending_action", payload=apply_payload),
         ),
     ]
     return render_conversation(state, blocks)

@@ -10,6 +10,7 @@ from apps.office.services.document_lifecycle import document_title
 from apps.office.services.document_type import supports_onlyoffice_viewer
 from apps.office.services.file_binding_metadata import resolve_binding_metadata
 from apps.office.services.office_access_service import PublicLinkTarget
+from apps.office.services.onlyoffice_sessions import OnlyOfficeSessions
 from apps.office.services.viewer_context import OfficeViewerLinkPermission, ViewerOpenContext
 from apps.office.services.viewer_handlers.binary_handler import BinaryViewerHandler
 from apps.office.services.viewer_handlers.data_table_handler import DataTableViewerHandler
@@ -76,9 +77,9 @@ def browser_document_server_url(raw_url: str, public_origin: str) -> str:
 
 
 class DocumentViewerService:
-    def __init__(self) -> None:
+    def __init__(self, onlyoffice_sessions: OnlyOfficeSessions) -> None:
         self._handlers: dict[DocumentViewerHandlerId, _OfficeViewerHandler] = {
-            "onlyoffice": OnlyOfficeViewerHandler(),
+            "onlyoffice": OnlyOfficeViewerHandler(onlyoffice_sessions),
             "image": ImageViewerHandler(),
             "media": MediaViewerHandler(),
             "text": TextViewerHandler(),

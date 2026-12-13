@@ -30,6 +30,7 @@ from tests.ui.e2e.stock_e2e_helpers import (
     tsd_seed_stock,
     tsd_seed_warehouse,
     tsd_wait_step,
+    tsd_warehouse_card,
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -90,11 +91,7 @@ async def test_stock_tsd_receive(
     product_2 = seed["product_2"]
 
     # --- Выбор склада ---
-    card = page.locator(
-        "stock-tsd-home-page .warehouse-card",
-        has_text=f"Склад {unique_id[:4]}",
-    )
-    await expect(card).to_be_visible(timeout=30_000)
+    card = await tsd_warehouse_card(page, unique_id)
     await scenario.step(
         "Выберите склад на терминале",
         page,
@@ -148,7 +145,9 @@ async def test_stock_tsd_receive(
     run = page.locator("stock-tsd-run")
     await expect(run).to_be_visible(timeout=15_000)
     # Товар уже отсканирован — машина ждёт ячейку-приёмник.
+    await tsd_wait_step(page, "dest")
     await tsd_scan(page, f"BIN-A-{unique_id[:6]}")
+    await tsd_wait_step(page, "quantity")
     await expect(run.locator(".qty-panel")).to_be_visible(timeout=15_000)
     await tsd_qty(page, "5")
     await expect(run.locator(".commit-btn")).to_be_visible(timeout=15_000)
@@ -183,7 +182,9 @@ async def test_stock_tsd_receive(
     await sheet.locator(".action[data-action='receive']").click()
     await expect(sheet).to_have_count(0, timeout=15_000)
     await expect(run).to_be_visible(timeout=15_000)
+    await tsd_wait_step(page, "dest")
     await tsd_scan(page, f"BIN-B-{unique_id[:6]}")
+    await tsd_wait_step(page, "quantity")
     await expect(run.locator(".qty-panel")).to_be_visible(timeout=15_000)
     await tsd_qty(page, "12")
     await expect(run.locator(".commit-btn")).to_be_visible(timeout=15_000)
@@ -312,6 +313,7 @@ async def test_stock_tsd_move(
     await scenario.step(
         "Отсканируйте товар — видно, где он лежит",
         page,
+        focus=sheet.locator(".name"),
         screenshot_name="tsd-move-card",
         label_en="Scan a product — see where it sits",
         details=(
@@ -336,6 +338,15 @@ async def test_stock_tsd_move(
     # Машина ждёт источник: оператор сканирует ячейку, из которой берёт.
     await tsd_scan(page, f"BIN-A-{unique_id[:6]}")
     await tsd_wait_step(page, "dest")
+    await scenario.step(
+        "Сканируйте ячейку назначения",
+        page,
+        focus=run.locator(".run-head"),
+        screenshot_name="move-destination",
+        label_en="Scan the destination bin",
+        details="После ячейки отправления отсканируйте штрихкод ячейки, куда переносите товар.",
+        details_en="After scanning the source bin, scan the barcode of the destination bin.",
+    )
     await tsd_scan(page, f"BIN-B-{unique_id[:6]}")
     await expect(run.locator(".qty-panel")).to_be_visible(timeout=15_000)
     await tsd_qty(page, "2")
@@ -343,6 +354,7 @@ async def test_stock_tsd_move(
     await scenario.step(
         "Источник → приёмник → количество → проводка",
         page,
+        focus=run.locator(".commit-btn"),
         screenshot_name="tsd-move-review",
         label_en="Source → destination → quantity → commit",
         details=(
@@ -388,6 +400,7 @@ async def test_stock_tsd_move(
     await scenario.step(
         "Отсканируйте ячейку-приёмник — товар на месте",
         page,
+        focus=sheet.locator(".name"),
         screenshot_name="tsd-move-bin-b",
         label_en="Scan the destination bin — stock is there",
         details=(
@@ -490,6 +503,7 @@ async def test_stock_tsd_count(
     await scenario.step(
         "Отсканируйте ячейку — учётное содержимое",
         page,
+        focus=sheet.locator(".name"),
         screenshot_name="tsd-count-sheet",
         label_en="Scan a bin — book contents",
         details=(
@@ -512,29 +526,48 @@ async def test_stock_tsd_count(
     await expect(run).to_be_visible(timeout=15_000)
     await tsd_scan(page, f"BC-1-{unique_id[:6]}")
     await expect(run.locator(".qty-panel")).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Введите фактический остаток",
+        page,
+        focus=run.locator(".qty-panel"),
+        screenshot_name="first-count",
+        label_en="Enter the actual count",
+        details="Отсканируйте первый товар и укажите, сколько единиц нашли в ячейке.",
+        details_en="Scan the first product and enter the number of units in the bin.",
+    )
     await tsd_qty(page, "4")
     # После первой строки машина снова ждёт товар — ячейка удержана.
     await tsd_wait_step(page, "review")
     await tsd_scan(page, f"BC-2-{unique_id[:6]}")
     await tsd_wait_step(page, "quantity")
+    await scenario.step(
+        "Перейдите ко второму товару",
+        page,
+        focus=run.locator(".qty-panel"),
+        screenshot_name="next-count",
+        label_en="Count the second product",
+        details="Сканируйте следующий товар из этой же ячейки и укажите его количество.",
+        details_en="Scan the next product in the same bin and enter its quantity.",
+    )
     await tsd_qty(page, "7")
     await expect(run.locator(".commit-btn")).to_be_visible(timeout=15_000)
     await expect(run.locator(".line-row")).to_have_count(2, timeout=15_000)
     await scenario.step(
         "Пересчитайте товары подряд — строки в одну проводку",
         page,
+        focus=run.locator(".commit-btn"),
         screenshot_name="tsd-count-review",
         label_en="Count products in a row — one commit",
         details=(
-            "Пересчёт идёт потоком: скан товара → фактическое "
-            "количество → следующий товар. Ячейка удерживается между "
-            "строками — пересканировать её не нужно. Review показывает "
-            "обе строки перед проводкой."
+            "**Демонстрация результата.** Пересчёт идёт потоком: скан товара → фактическое количество → "
+            "следующий товар. Ячейка удерживается между строками — пересканировать её не нужно. Review "
+            "показывает обе строки перед проводкой.\n\n"
+            "**Итог.** Проверьте количество по каждой строке перед подтверждением пересчёта."
         ),
         details_en=(
-            "Counting is a flow: scan product → counted quantity → "
-            "next product. The bin stays between lines — no need to "
-            "rescan it. Review shows both lines before commit."
+            "**Result demonstration.** Counting is a flow: scan product → counted quantity → next product. "
+            "The bin stays between lines — no need to rescan it. Review shows both lines before commit.\n\n"
+            "**Summary.** Check each line’s quantity before confirming the count."
         ),
     )
     await tsd_commit(page)
@@ -646,6 +679,7 @@ async def test_stock_tsd_container_move(
     await scenario.step(
         "Отсканируйте паллету — видно её груз",
         page,
+        focus=sheet.locator(".name"),
         screenshot_name="tsd-container-card",
         label_en="Scan a pallet — see its load",
         details=(
@@ -665,8 +699,26 @@ async def test_stock_tsd_container_move(
     await expect(sheet).to_have_count(0, timeout=15_000)
     run = page.locator("stock-tsd-run")
     await expect(run).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Выберите место для паллеты",
+        page,
+        focus=run.locator(".run-head"),
+        screenshot_name="pallet-destination",
+        label_en="Choose a destination for the pallet",
+        details="Нажмите на перемещение тары и считайте штрихкод новой ячейки.",
+        details_en="Select the container move action and scan the new bin.",
+    )
     await tsd_scan(page, f"BIN-B-{unique_id[:6]}")
     await expect(run.locator(".commit-btn")).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Подтвердите перемещение",
+        page,
+        focus=run.locator(".commit-btn"),
+        screenshot_name="pallet-confirm",
+        label_en="Confirm the move",
+        details="Проверьте ячейку назначения и подтвердите перенос всей паллеты.",
+        details_en="Check the destination bin and confirm the move for the entire pallet.",
+    )
     await tsd_commit(page)
 
     # --- Паллета переподвешена под ячейку Б, остаток поехал с ней ---
@@ -680,6 +732,7 @@ async def test_stock_tsd_container_move(
     await scenario.step(
         "Паллета под новой ячейкой — груз на месте",
         page,
+        focus=None,
         screenshot_name="tsd-container-moved",
         label_en="Pallet under the new bin — load intact",
         details=(
@@ -812,6 +865,7 @@ async def test_stock_tsd_document_pick(
     await scenario.step(
         "Очередь — свободные задания можно взять руками",
         page,
+        focus=None,
         screenshot_name="tsd-document-queue",
         label_en="Queue — free tasks can be picked manually",
         details=(
@@ -840,6 +894,7 @@ async def test_stock_tsd_document_pick(
     await scenario.step(
         "Отсканируйте накладную — карточка документа",
         page,
+        focus=sheet.locator(".name"),
         screenshot_name="tsd-document-card",
         label_en="Scan the order — document card",
         details=(
@@ -871,6 +926,7 @@ async def test_stock_tsd_document_pick(
     await scenario.step(
         "Терминал подсказывает первую позицию накладной",
         page,
+        focus=expected,
         screenshot_name="tsd-document-expected",
         label_en="The terminal suggests the first order line",
         details=(
@@ -895,6 +951,7 @@ async def test_stock_tsd_document_pick(
     await scenario.step(
         "Перезагрузка терминала — сессия и подсказка на месте",
         page,
+        focus=None,
         screenshot_name="tsd-document-reload",
         label_en="Terminal reload — session and hint restored",
         details=(
@@ -925,6 +982,7 @@ async def test_stock_tsd_document_pick(
     await scenario.step(
         "Коммит части позиции — терминал предлагает добрать остаток",
         page,
+        focus=None,
         screenshot_name="tsd-document-continuation",
         label_en="Partial commit — the terminal suggests the remainder",
         details=(
@@ -958,6 +1016,7 @@ async def test_stock_tsd_document_pick(
     await scenario.step(
         "Документ продолжается — следующая позиция уже предложена",
         page,
+        focus=None,
         screenshot_name="tsd-document-next-line",
         label_en="The document continues — the next line is suggested",
         details=(
@@ -992,6 +1051,7 @@ async def test_stock_tsd_document_pick(
     await scenario.step(
         "Накладная закрыта — остатки сошлись с документом",
         page,
+        focus=None,
         screenshot_name="tsd-document-done",
         label_en="Order closed — stock matches the document",
         details=(
@@ -1016,23 +1076,6 @@ async def test_stock_tsd_document_pick(
     await expect(page.locator("stock-tsd-home-page")).to_be_visible(timeout=15_000)
     await page.locator("stock-tsd-home-page").evaluate(
         "(el) => el.scrollTo(0, 0)"
-    )
-    await scenario.step(
-        "Тот же терминал на ноутбуке",
-        page,
-        screenshot_name="tsd-document-desktop",
-        label_en="The same terminal on a laptop",
-        details=(
-            "PWA — один бандл на все экраны: на десктопе рабочий стол "
-            "центрирован и не растягивается — очередь, статистика смены "
-            "и скан-поле остаются в той же компоновке, что на терминале."
-        ),
-        details_en=(
-            "The PWA is one bundle for all screens: on desktop the "
-            "work screen is centered and does not stretch — the queue, "
-            "shift stats and scan field keep the same layout as on "
-            "the handheld."
-        ),
     )
 
 
@@ -1150,6 +1193,15 @@ async def test_stock_tsd_document_pack(
     await tsd_scan(page, f"DOC-{unique_id[:6]}")
     sheet = page.locator("stock-tsd-entity-sheet")
     await expect(sheet).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Откройте накладную на упаковку",
+        page,
+        focus=sheet.locator("button.action"),
+        screenshot_name="pack-order",
+        label_en="Open the packing order",
+        details="Отсканируйте накладную и начните упаковку из карточки документа.",
+        details_en="Scan the order and start packing from its card.",
+    )
     await sheet.locator("button.action").click()
     # scan_open с повтором: 2×15s бюджета операции под параллельным
     # прогоном — оператор физически ждёт, пока терминал отвечает.
@@ -1163,6 +1215,7 @@ async def test_stock_tsd_document_pack(
     await scenario.step(
         "Скан товара — терминал ждёт тару",
         page,
+        focus=run.locator(".run-head"),
         screenshot_name="tsd-pack-product",
         label_en="Scan the product — terminal awaits the box",
         details=(
@@ -1180,6 +1233,15 @@ async def test_stock_tsd_document_pack(
     await tsd_wait_step(page, "quantity")
     await tsd_qty(page, "3")
     await expect(run.locator(".commit-btn")).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Проверьте количество в коробе",
+        page,
+        focus=run.locator(".commit-btn"),
+        screenshot_name="pack-confirm",
+        label_en="Check the quantity in the box",
+        details="После сканирования короба укажите три единицы и подтвердите упаковку.",
+        details_en="After scanning the box, enter three units and confirm packing.",
+    )
     await tsd_commit(page)
 
     # --- Остаток переехал с ячейки в короб ---
@@ -1194,6 +1256,7 @@ async def test_stock_tsd_document_pack(
     await scenario.step(
         "Скан короба — товар внутри",
         page,
+        focus=sheet.locator(".name"),
         screenshot_name="tsd-pack-box",
         label_en="Scan the box — the product is inside",
         details=(
@@ -1310,6 +1373,15 @@ async def test_stock_tsd_document_ship(
     await tsd_scan(page, f"DOC-{unique_id[:6]}")
     sheet = page.locator("stock-tsd-entity-sheet")
     await expect(sheet).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Откройте отгрузку",
+        page,
+        focus=sheet.locator("button.action"),
+        screenshot_name="ship-order",
+        label_en="Open the shipment",
+        details="Считайте штрихкод накладной и начните отгрузку из карточки.",
+        details_en="Scan the order barcode and start shipping from the card.",
+    )
     await sheet.locator("button.action").click()
     # scan_open с повтором: 2×15s бюджета операции под параллельным
     # прогоном — оператор физически ждёт, пока терминал отвечает.
@@ -1323,6 +1395,7 @@ async def test_stock_tsd_document_ship(
     await scenario.step(
         "Скан отгрузочной зоны — плечо готово к проводке",
         page,
+        focus=run.locator(".commit-btn"),
         screenshot_name="tsd-ship-review",
         label_en="Scan the shipping zone — the leg is ready",
         details=(
@@ -1346,6 +1419,15 @@ async def test_stock_tsd_document_ship(
     # следующая исполнимая строка накладной уже предложена ---
     await expect(run).to_be_visible(timeout=15_000)
     await tsd_wait_step(page, "start")
+    await scenario.step(
+        "Проверьте следующую позицию",
+        page,
+        focus=run.locator(".run-head"),
+        screenshot_name="ship-next",
+        label_en="Check the next item",
+        details="Когда терминал покажет следующую позицию, подтвердите её сканированием зоны отгрузки.",
+        details_en="When the next item appears, scan the shipping area to confirm it.",
+    )
     await tsd_scan(page, f"BIN-B-{unique_id[:6]}")
     await expect(run.locator(".commit-btn")).to_be_visible(timeout=15_000)
     await tsd_commit(page)
@@ -1359,6 +1441,7 @@ async def test_stock_tsd_document_ship(
     await scenario.step(
         "Накладная отгружена — обе позиции сошлись",
         page,
+        focus=None,
         screenshot_name="tsd-ship-done",
         label_en="Order shipped — both lines reconciled",
         details=(
@@ -1456,6 +1539,15 @@ async def test_stock_tsd_putaway(
     await tsd_scan(page, f"BC-1-{unique_id[:6]}")
     sheet = page.locator("stock-tsd-entity-sheet")
     await expect(sheet).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Откройте размещение",
+        page,
+        focus=sheet.locator("[data-action='putaway']"),
+        screenshot_name="putaway-product",
+        label_en="Start putaway",
+        details="Отсканируйте товар и выберите размещение в карточке.",
+        details_en="Scan the product and select putaway on the card.",
+    )
     await sheet.locator("[data-action='putaway']").click()
     await expect(sheet).to_have_count(0, timeout=15_000)
     run = page.locator("stock-tsd-run")
@@ -1465,11 +1557,21 @@ async def test_stock_tsd_putaway(
     await tsd_wait_step(page, "location")
     await tsd_scan(page, f"BIN-A-{unique_id[:6]}")
     await tsd_wait_step(page, "dest")
+    await scenario.step(
+        "Считайте код целевой ячейки",
+        page,
+        focus=run.locator(".run-head"),
+        screenshot_name="putaway-destination",
+        label_en="Scan the target bin",
+        details="После исходной ячейки отсканируйте ячейку для хранения товара.",
+        details_en="After scanning the source bin, scan the storage bin.",
+    )
     await tsd_scan(page, f"BIN-B-{unique_id[:6]}")
     await tsd_wait_step(page, "quantity")
     await scenario.step(
         "Размещение набрано — ячейка приёмник подтверждена сканом",
         page,
+        focus=run.locator(".qty-panel"),
         screenshot_name="tsd-putaway-steps",
         label_en="Putaway captured — destination bin scanned",
         details=(
@@ -1502,6 +1604,7 @@ async def test_stock_tsd_putaway(
     await scenario.step(
         "Скан ячейки хранения — товар размещён",
         page,
+        focus=sheet.locator(".name"),
         screenshot_name="tsd-putaway-done",
         label_en="Scan the storage bin — the product is put away",
         details=(
@@ -2106,6 +2209,7 @@ async def test_stock_tsd_inquiry_rescan(
     await scenario.step(
         "Скан товара — карточка с остатками",
         page,
+        focus=sheet.locator(".name"),
         screenshot_name="tsd-inquiry-product",
         label_en="Product scan — card with stock",
         details=(
@@ -2129,6 +2233,15 @@ async def test_stock_tsd_inquiry_rescan(
     await expect(sheet).to_contain_text(f"Чай листовой {unique_id[:4]}", timeout=30_000)
     await expect(sheet).not_to_contain_text(f"Кофе зерновой {unique_id[:4]}")
 
+    await scenario.step(
+        "Отсканируйте второй товар",
+        page,
+        focus=sheet.locator(".name"),
+        screenshot_name="next-product",
+        label_en="Scan a second product",
+        details="Оставьте карточку открытой. После сканирования чая его название сменит название кофе.",
+        details_en="Keep the card open. Scanning the tea replaces the coffee details with the tea details.",
+    )
     # --- Скан ячейки поверх открытой карточки: содержимое подменилось ---
     await tsd_scan(page, f"BIN-A-{unique_id[:6]}")
     await expect(sheet).to_have_count(1, timeout=15_000)
@@ -2137,6 +2250,7 @@ async def test_stock_tsd_inquiry_rescan(
     await scenario.step(
         "Скан ячейки — карточка переключилась на её содержимое",
         page,
+        focus=sheet.locator(".name"),
         screenshot_name="tsd-inquiry-bin",
         label_en="Bin scan — the card switched to its contents",
         details=(
@@ -2164,6 +2278,7 @@ async def test_stock_tsd_inquiry_rescan(
     await scenario.step(
         "Скан техники — привязана к смене из карточки",
         page,
+        focus=chip,
         screenshot_name="tsd-inquiry-resource",
         label_en="Equipment scan — bound to the shift from the card",
         details=(
@@ -2269,12 +2384,30 @@ async def test_stock_tsd_receive_multiline(
     await tsd_scan(page, f"BC-1-{unique_id[:6]}")
     sheet = page.locator("stock-tsd-entity-sheet")
     await expect(sheet).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Откройте приёмку",
+        page,
+        focus=sheet.locator(".action[data-action='receive']"),
+        screenshot_name="multiple-start",
+        label_en="Start receiving",
+        details="Отсканируйте первый товар и выберите приёмку в карточке.",
+        details_en="Scan the first product and choose the receiving action.",
+    )
     await sheet.locator(".action[data-action='receive']").click()
     await expect(sheet).to_have_count(0, timeout=15_000)
     run = page.locator("stock-tsd-run")
     await expect(run).to_be_visible(timeout=15_000)
     await tsd_scan(page, f"BIN-A-{unique_id[:6]}")
     await expect(run.locator(".qty-panel")).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Введите первую строку",
+        page,
+        focus=run.locator(".qty-panel"),
+        screenshot_name="multiple-first",
+        label_en="Enter the first line",
+        details="После сканирования ячейки укажите пять единиц первого товара. Перейдите к следующему товару.",
+        details_en="After scanning the bin, enter five units for the first product and continue to the next product.",
+    )
     await tsd_qty(page, "5")
     # Review: скан второго товара добавляет строку — направление
     # каждой строки подтверждается явным сканом ячейки (физика: куда
@@ -2296,6 +2429,7 @@ async def test_stock_tsd_receive_multiline(
     await scenario.step(
         "Три строки в review — одна проводка",
         page,
+        focus=run.locator(".commit-btn"),
         screenshot_name="tsd-receive-multiline-review",
         label_en="Three lines in review — one posting",
         details=(
@@ -2323,6 +2457,7 @@ async def test_stock_tsd_receive_multiline(
     await scenario.step(
         "Остатки: три позиции на одной ячейке",
         page,
+        focus=None,
         screenshot_name="tsd-receive-multiline-done",
         label_en="Stock: three items on one bin",
         details=(
@@ -2417,17 +2552,36 @@ async def test_stock_tsd_count_zero(
     await tsd_scan(page, f"BIN-A-{unique_id[:6]}")
     sheet = page.locator("stock-tsd-entity-sheet")
     await expect(sheet).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Начните пересчёт ячейки",
+        page,
+        focus=sheet.locator(".action[data-action='count']"),
+        screenshot_name="empty-start",
+        label_en="Start a bin count",
+        details="Считайте штрихкод пустой ячейки и выберите пересчёт.",
+        details_en="Scan the empty bin and choose the count action.",
+    )
     await sheet.locator(".action[data-action='count']").click()
     await expect(sheet).to_have_count(0, timeout=15_000)
     run = page.locator("stock-tsd-run")
     await expect(run).to_be_visible(timeout=15_000)
     await tsd_scan(page, f"BC-1-{unique_id[:6]}")
     await expect(run.locator(".qty-panel")).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Укажите нулевой остаток",
+        page,
+        focus=run.locator(".qty-panel"),
+        screenshot_name="empty-quantity",
+        label_en="Enter a zero count",
+        details="Отсканируйте код товара, которого нет в ячейке, и введите 0.",
+        details_en="Scan the code for the missing product and enter 0.",
+    )
     await tsd_qty(page, "0")
     await expect(run.locator(".commit-btn")).to_be_visible(timeout=15_000)
     await scenario.step(
         "Факт 0 принят — review показывает расхождение",
         page,
+        focus=run.locator(".commit-btn"),
         screenshot_name="tsd-count-zero-review",
         label_en="Fact 0 accepted — review shows the variance",
         details=(
@@ -2453,6 +2607,7 @@ async def test_stock_tsd_count_zero(
     await scenario.step(
         "Факт нуля лёг на остаток — расхождение видно",
         page,
+        focus=None,
         screenshot_name="tsd-count-zero-done",
         label_en="Zero fact on the stock — variance visible",
         details=(
@@ -2533,7 +2688,24 @@ async def test_stock_tsd_hid_scan(
     await page.set_viewport_size(TSD_VIEWPORT)
     await tsd_open(page, stock_ui)
     await tsd_seed_warehouse(page, unique_id)
-    await tsd_pick_warehouse(page, unique_id)
+    warehouse = await tsd_warehouse_card(page, unique_id)
+    await scenario.step(
+        "Выберите склад", page, focus=warehouse,
+        screenshot_name="warehouse", label_en="Select your warehouse",
+        details="Сверьте название и код склада с заданием на смену. Нажмите на карточку склада.",
+        details_en="Match the warehouse name and code to your shift assignment and tap its card.",
+    )
+    await warehouse.click()
+    heading = page.locator("stock-tsd-home-page .head h1")
+    await expect(heading).to_contain_text(f"Склад {unique_id[:4]}")
+    await scenario.step(
+        "Отсканируйте штрихкод товара", page, focus=heading,
+        screenshot_name="ready", label_en="Scan the product barcode",
+        details="Убедитесь, что вверху выбран нужный склад. Считайте этикетку сканером в режиме HID. "
+        "Настройте сканер так, чтобы он отправлял Enter после кода.",
+        details_en="Check the active warehouse at the top. Scan the label in HID mode. "
+        "Configure the scanner to send Enter after each barcode.",
+    )
 
     # --- HID-burst: keydown-пачка быстрее 40 мс + Enter-суффикс ---
     # page.keyboard.type эмитирует trusted-события с задержкой —
@@ -2544,26 +2716,27 @@ async def test_stock_tsd_hid_scan(
     await expect(sheet).to_be_visible(timeout=15_000)
     await expect(sheet).to_contain_text(f"Кофе зерновой {unique_id[:4]}", timeout=15_000)
     await scenario.step(
-        "HID-ввод распознан как скан — карточка открылась",
+        "Сверьте название товара с этикеткой",
         page,
+        focus=sheet.locator(".name"),
+        screenshot_name="product-name", label_en="Match the product name to the label",
+        details="Карточка открывается автоматически. Если название расходится с этикеткой, проверьте штрихкод.",
+        details_en="The card opens automatically. If the product name differs from the label, check the barcode.",
+    )
+    await expect(sheet.locator(".actions")).to_be_visible()
+    await scenario.step(
+        "Проверьте доступные операции",
+        page,
+        focus=sheet.locator(".actions"),
         screenshot_name="tsd-hid-scan-card",
-        label_en="HID input recognised as a scan — card opened",
+        label_en="Check the available actions",
         details=(
-            "**Демонстрация результата.** Символы пришли пачкой по "
-            "15 мс и закрылись Enter — эвристика сканера сработала, "
-            "текстовое поле не понадобилось. Тот же код руками "
-            "(медленнее порога) остался бы обычным набором.\n\n"
-            "**Итог.** Аппаратный сканер «из коробки» — без "
-            "DataWedge и без полей ввода."
+            "**Демонстрация результата.** В карточке товара появились кнопки складских операций.\n\n"
+            "**Итог.** Терминал распознал штрихкод без ручного поиска. Теперь можно выбрать операцию."
         ),
         details_en=(
-            "**Result demonstration.** Characters arrived in a "
-            "15 ms burst closed by Enter — the scanner heuristic "
-            "fired, no text field needed. The same code typed by "
-            "hand (slower than the threshold) would stay plain "
-            "typing.\n\n"
-            "**Summary.** A hardware scanner works out of the box "
-            "— no DataWedge, no input fields."
+            "**Result demonstration.** Warehouse actions are available on the product card.\n\n"
+            "**Summary.** The terminal recognised the barcode without a manual search. Choose the next action."
         ),
     )
 
@@ -2636,12 +2809,30 @@ async def test_stock_tsd_offline_outbox(
     await tsd_scan(page, f"BC-1-{unique_id[:6]}")
     sheet = page.locator("stock-tsd-entity-sheet")
     await expect(sheet).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Выберите приёмку",
+        page,
+        focus=sheet.locator(".action[data-action='receive']"),
+        screenshot_name="offline-receive",
+        label_en="Choose receiving",
+        details="Откройте товар сканированием и начните приёмку, пока терминал подключён к сети.",
+        details_en="Scan the product and start receiving while the terminal is connected.",
+    )
     await sheet.locator(".action[data-action='receive']").click()
     await expect(sheet).to_have_count(0, timeout=15_000)
     run = page.locator("stock-tsd-run")
     await expect(run).to_be_visible(timeout=15_000)
     await tsd_scan(page, f"BIN-A-{unique_id[:6]}")
     await expect(run.locator(".qty-panel")).to_be_visible(timeout=15_000)
+    await scenario.step(
+        "Укажите количество",
+        page,
+        focus=run.locator(".qty-panel"),
+        screenshot_name="offline-quantity",
+        label_en="Enter the quantity",
+        details="Отсканируйте ячейку и укажите девять единиц товара.",
+        details_en="Scan the bin and enter nine units.",
+    )
     await tsd_qty(page, "9")
     await expect(run.locator(".commit-btn")).to_be_visible(timeout=15_000)
 
@@ -2666,6 +2857,7 @@ async def test_stock_tsd_offline_outbox(
     await scenario.step(
         "Без связи коммит встал в outbox",
         page,
+        focus=banner,
         screenshot_name="tsd-offline-enqueued",
         label_en="Offline commit queued in the outbox",
         details=(
@@ -2709,6 +2901,7 @@ async def test_stock_tsd_offline_outbox(
     await scenario.step(
         "Связь вернулась — документ доехал один раз",
         page,
+        focus=None,
         screenshot_name="tsd-offline-drained",
         label_en="Back online — the document shipped exactly once",
         details=(
@@ -2858,6 +3051,7 @@ async def test_stock_tsd_document_container_move(
     await scenario.step(
         "Накладная резервировала паллету целиком",
         page,
+        focus=sheet.locator(".name"),
         screenshot_name="tsd-doc-container-card",
         label_en="The order reserved the whole pallet",
         details=(
@@ -2882,11 +3076,21 @@ async def test_stock_tsd_document_container_move(
     # ПОСЛЕ скана, ждать его до скана бессмысленно.
     await tsd_scan(page, f"PAL-{unique_id[:6]}")
     await tsd_wait_step(page, "dest")
+    await scenario.step(
+        "Укажите место назначения",
+        page,
+        focus=run.locator(".run-head"),
+        screenshot_name="container-target",
+        label_en="Set the destination",
+        details="После сканирования паллеты считайте код ячейки назначения.",
+        details_en="After scanning the pallet, scan the destination bin.",
+    )
     await tsd_scan(page, f"BIN-B-{unique_id[:6]}")
     await expect(run.locator(".commit-btn")).to_be_visible(timeout=15_000)
     await scenario.step(
         "Поток просил тару, затем приёмник",
         page,
+        focus=run.locator(".commit-btn"),
         screenshot_name="tsd-doc-container-review",
         label_en="The flow asked for the container, then destination",
         details=(
@@ -2916,6 +3120,7 @@ async def test_stock_tsd_document_container_move(
     await scenario.step(
         "Паллета под новой ячейкой — товар ехал внутри",
         page,
+        focus=None,
         screenshot_name="tsd-doc-container-done",
         label_en="Pallet under the new bin — goods rode inside",
         details=(
@@ -3059,6 +3264,7 @@ async def test_stock_tsd_task_switch(
     await expect(page.locator(".task-card").first).to_be_visible(timeout=15_000)
     # Release — fire-and-forget команда из _exitRun: ждём, пока
     # захват реально снимется на backend, а не полагаемся на тик.
+    claimed = []
     for _ in range(20):
         queue = await stock_rest(
             page, "POST", "/move-lines/queue", {"warehouse_id": warehouse_id}

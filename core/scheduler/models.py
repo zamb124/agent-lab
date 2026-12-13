@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import ClassVar, Self, override
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from oxyde import Field as DbField
 from oxyde import Index
@@ -48,6 +49,12 @@ class PlatformScheduleCreateRequest(FlexibleBaseModel):
         if self.schedule_type == PlatformScheduleType.CRON:
             if not self.cron:
                 raise ValueError("cron is required for schedule_type=cron")
+            if len(self.cron.split()) != 5:
+                raise ValueError("cron requires five fields")
+            try:
+                _ = ZoneInfo(self.timezone)
+            except (ValueError, ZoneInfoNotFoundError) as exc:
+                raise ValueError("Unknown schedule timezone") from exc
             return self
         if self.schedule_type == PlatformScheduleType.INTERVAL:
             if self.interval_seconds is None:
@@ -257,6 +264,7 @@ class PlatformRedisScheduleSnapshot(FlexibleBaseModel):
     status: ScheduledTaskStatus
     task_name: str
     cron: str | None = None
+    cron_offset: str | timedelta | None = None
     interval_seconds: int | None = None
     run_at: datetime | None = None
     taskiq_task_id: str | None = None

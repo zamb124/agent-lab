@@ -62,8 +62,12 @@ async def desktop(
     node = cast(pytest.Item, request.node)
     pack = EvidencePack(str(node.nodeid))
     workspace = make_mock_workspace()
+    recording = node.get_closest_marker("scenario") is not None
+    if recording:
+        # Имя реальной рабочей папки видно под полем ввода на каждом кадре.
+        workspace = workspace.rename(tmp_path / "Отчёты")
     traffic = CoreTrafficLogger(pack)
-    driver = await CoreDriver.start(tmp_path, traffic=traffic)
+    driver = await CoreDriver.start(tmp_path, origin=frontend_ui.origin, traffic=traffic)
     bridge = DesktopBridge(
         ui_page_system,
         driver,
@@ -85,7 +89,9 @@ async def desktop(
         lambda err: bridge.console_messages.append(f"pageerror: {str(err)[:300]}"),
     )
     _ = await page.add_init_script(A2A_PROBE_JS)
-    await page.set_viewport_size(_WINDOW)
+    await page.set_viewport_size(
+        ViewportSize(width=1440, height=900) if recording else _WINDOW
+    )
     try:
         bridge.start_dispatch_pump()
         try:

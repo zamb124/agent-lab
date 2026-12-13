@@ -1,9 +1,8 @@
 ---
-title: "Быстрый старт"
+title: "Первый запрос к агенту через API"
 description: "Первый запрос к агенту Платформы через A2A JSON-RPC."
 ---
 
-<p class="docs-page-kicker">Quickstart</p>
 <p class="docs-lead">За несколько минут проверьте Agent Card, отправьте сообщение агенту и перейдите к полной API-документации.</p>
 
 <div class="docs-api-strip">
@@ -25,10 +24,6 @@ export PLATFORM_BASE_URL="https://linnex.io/flows/api/v1/${PLATFORM_FLOW_ID}"
 !!! tip
 
     Для серверных интеграций используйте API token в заголовке `Authorization: Bearer ...`. Для встроенных виджетов доступен короткоживущий embed session token.
-
-!!! note "Legacy-домен"
-
-    На `linnex.io` те же пути API и контракт JSON-RPC. Подставьте `https://linnex.io/flows/api/v1/{flow_id}` вместо `linnex.io`, если интеграция привязана к legacy apex.
 
 ## 2. Получите Agent Card
 
@@ -123,12 +118,12 @@ curl -N -X POST "${PLATFORM_BASE_URL}" \
 ## Дальше
 
 <div class="docs-card-grid docs-card-grid-compact">
-  <a class="docs-card" href="../api/flows/">
+  <a class="docs-card" href="api/flows/">
     <span class="docs-card-kicker">API</span>
     <h2>Flows Public API</h2>
     <p>Полная страница A2A методов, branches, variables, files и задач.</p>
   </a>
-  <a class="docs-card" href="../scenarios/">
+  <a class="docs-card" href="scenarios/">
     <span class="docs-card-kicker">UI</span>
     <h2>Инструкции интерфейса</h2>
     <p>Проверьте, как ключевые пользовательские пути выглядят в продукте.</p>

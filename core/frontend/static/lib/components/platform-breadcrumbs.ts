@@ -1,6 +1,7 @@
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
+import { getDefaultI18nNamespace } from '../utils/i18n-namespace.js';
 import { CoreEvents } from '../events/contract.js';
 import type { RouterRoute } from '../events/reducers/router.js';
 import type { SelectController } from '../events/select-controller.js';
@@ -104,6 +105,20 @@ export class PlatformBreadcrumbs extends PlatformElement {
                 color: var(--text-primary);
             }
 
+            .service { min-width: 0; flex: 0 2 auto; }
+            .breadcrumbs.root, .service, .service + .breadcrumb-separator { display: none; }
+            @media (max-width: 767px) {
+                .breadcrumbs, .breadcrumbs.root {
+                    display: flex;
+                    font-size: var(--text-xs);
+                    line-height: 1.25;
+                    margin: 0;
+                    gap: var(--space-1);
+                    height: var(--space-5);
+                }
+                .service, .service + .breadcrumb-separator { display: block; }
+                .breadcrumb-item { min-height: var(--space-5); }
+            }
             :host([compact]) .breadcrumbs {
                 margin-bottom: 0;
             }
@@ -217,11 +232,12 @@ export class PlatformBreadcrumbs extends PlatformElement {
         const chain = this._buildChain(router.routes, router.routeKey);
         const trimmedCurrent = typeof this.currentLabel === 'string' ? this.currentLabel.trim() : '';
         const trail = this._trailSegments();
-        // Цепочка из одного узла дублирует заголовок страницы и не несёт навигации,
-        // поэтому показываем крошки только когда есть хотя бы один родитель,
-        // либо когда страница даёт динамический хвост через current-label или trail.
         if (chain.length === 0) return html``;
-        if (chain.length === 1 && trimmedCurrent.length === 0 && trail.length === 0) return html``;
+        const root = chain.length === 1 && !trimmedCurrent && !trail.length;
+        const service = getDefaultI18nNamespace();
+        const serviceName = chain.length === 1 && service
+            ? this.t(`apps.${service}.name`, {}, 'platform')
+            : '';
 
         const routeSegments = chain.map((route) => ({
             label: this._resolveLabel(route),
@@ -239,7 +255,11 @@ export class PlatformBreadcrumbs extends PlatformElement {
             : [...routeSegments, ...trail];
 
         return html`
-            <nav class="breadcrumbs" aria-label="Breadcrumb">
+            <nav class="breadcrumbs ${root ? 'root' : ''}" aria-label="Breadcrumb">
+                ${serviceName && serviceName !== segments[0]?.label ? html`
+                    <span class="breadcrumb-label service">${serviceName}</span>
+                    <span class="breadcrumb-separator" aria-hidden="true">${this._separator}</span>
+                ` : ''}
                 ${segments.map((segment, index) => {
                     const isLast = index === segments.length - 1;
                     return html`

@@ -84,23 +84,25 @@ async def send_task(request: JsonRpcRequest) -> dict[str, Any]:
         "jsonrpc": "2.0",
         "id": request.id,
         "result": {
-            "id": task_id,
-            "contextId": context_id,
-            "status": {
-                "state": "TASK_STATE_COMPLETED",
-                "message": {
-                    "messageId": str(uuid.uuid4()),
-                    "role": "ROLE_AGENT",
-                    "parts": [{"text": response_text}],
+            "task": {
+                "id": task_id,
+                "contextId": context_id,
+                "status": {
+                    "state": "TASK_STATE_COMPLETED",
+                    "message": {
+                        "messageId": str(uuid.uuid4()),
+                        "role": "ROLE_AGENT",
+                        "parts": [{"text": response_text}],
+                    },
                 },
+                "artifacts": [
+                    {
+                        "artifactId": str(uuid.uuid4()),
+                        "name": "response",
+                        "parts": [{"text": response_text}],
+                    }
+                ],
             },
-            "artifacts": [
-                {
-                    "artifactId": str(uuid.uuid4()),
-                    "name": "response",
-                    "parts": [{"text": response_text}],
-                }
-            ],
         },
     }
 

@@ -148,7 +148,15 @@ describe('cards, text, dialogue and error text', () => {
     });
 
     it('returns an error text only for failed tasks, detailed when configured and present', () => {
-        const failed = task({ status: { state: 'TASK_STATE_FAILED', message: { role: 'ROLE_AGENT', parts: [{ text: 'Budget exceeded' }] } } });
+        const failed = task({
+            status: { state: 'TASK_STATE_FAILED', message: { role: 'ROLE_AGENT', parts: [{ text: 'Budget exceeded' }] } },
+            artifacts: [dataArtifact('node_error_parse', { error: 'Cannot read spreadsheet' })],
+        });
+        const summary = conversationTurn(failed, DEFAULT_SETTINGS, 'en');
+        expect(summary.error).toBe('The request could not be completed');
+        expect(summary.activity).toEqual([]);
+        const details = conversationTurn(failed, { ...DEFAULT_SETTINGS, errors: 'detailed' }, 'en');
+        expect(details.activity.map(item => item.label)).toEqual(['Cannot read spreadsheet']);
         expect(taskErrorText(failed, DEFAULT_SETTINGS, 'en')).toBe('The request could not be completed');
         expect(taskErrorText(failed, { ...DEFAULT_SETTINGS, errors: 'detailed' }, 'en')).toBe('Budget exceeded');
         const silentFailure = task({ status: { state: 'TASK_STATE_FAILED' } });
@@ -202,7 +210,7 @@ describe('conversationTurn', () => {
         expect(oauthTurn.interrupt).toMatchObject({ kind: 'oauth_required', question: '', authUrl: 'https://auth' });
     });
 
-    it('shows an ask_user answer from task history and keeps pending until that text arrives', () => {
+    it('shows an ask_user answer without acknowledging another message with the same text', () => {
         const asking = task({
             status: { state: 'TASK_STATE_INPUT_REQUIRED' },
             history: [
@@ -240,7 +248,7 @@ describe('conversationTurn', () => {
         }) } });
         expect(store.pending).not.toBeNull();
         store.applyFrame({ result: { task: asking } });
-        expect(store.pending).toBeNull();
+        expect(store.pending?.messageId).toBe('local');
         const resumed = conversationTurns(store, DEFAULT_SETTINGS, 'ru')[0];
         if (resumed === undefined) throw new Error('conversation turn is required');
         expect(resumed.entries.map((entry) => entry.text)).toEqual([
@@ -302,7 +310,7 @@ describe('deriveTurnToasts', () => {
     }
 
     it('shows a working toast with the last three non-error activity labels while the task runs', () => {
-        const artifacts = ['a', 'b', 'c', 'd'].map((name) => dataArtifact('tool_call', { tool: `tool_${name}`, tool_call_id: name }));
+        const artifacts = ['a', 'b', 'c', 'd'].map((name) => dataArtifact('tool_call', { tool: `tool_${name}`, tool_call_id: name }, `tool_call_${name}`));
         artifacts.push(dataArtifact('node_error_x', { error: 'boom' }));
         const store = storeWith(task({ status: { state: 'TASK_STATE_WORKING' }, artifacts }));
         const toasts = deriveTurnToasts(store, DEFAULT_SETTINGS, 'en', { allowCancel: true });

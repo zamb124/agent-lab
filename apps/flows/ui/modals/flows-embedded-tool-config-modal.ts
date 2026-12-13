@@ -527,9 +527,6 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
         return html`<div class="body-wrap graph-modal-body">${ed}</div>`;
     }
 
-    override renderFooter() {
-        return html``;
-    }
 }
 
 customElements.define('flows-embedded-tool-config-modal', FlowsEmbeddedToolConfigModal);

@@ -32,7 +32,7 @@ describe('flows-flow-canvas dataflow smoke', () => {
         const item = { nodeType: 'datasource', connectorId: 'mysql', resourceType: '' };
         canvas.insertFromPalette(item);
         canvas.insertFromPalette(item);
-        const nodes = Object.values(canvas._nodes()).filter(isPlainObject);
+        const nodes = Object.values<unknown>(canvas._nodes()).filter(isPlainObject);
         expect(nodes).to.have.length(2);
         expect(nodes[0]).to.include({ node_type: 'datasource', connector_id: 'mysql' });
         expect(nodes[1]).to.include({ node_type: 'datasource', connector_id: 'mysql' });

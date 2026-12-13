@@ -10,6 +10,7 @@ import pytest
 from httpx2 import ASGITransport, AsyncClient
 
 from apps.flows.src.models import ExternalAgentStatus, FlowConfig, FlowType
+from tests.flows.conftest import persist_owned_flow
 from tests.flows.fixtures.external_agent.main import external_agent_app
 
 
@@ -203,10 +204,10 @@ class TestA2AClientWithRealAgent:
 
         result = response.json()
         assert "result" in result
-        assert result["result"]["status"]["state"] == "TASK_STATE_COMPLETED"
+        assert result["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED"
 
         response_text = ""
-        for part in result["result"]["status"]["message"]["parts"]:
+        for part in result["result"]["task"]["status"]["message"]["parts"]:
             text = part.get("text")
             if isinstance(text, str):
                 response_text += text
@@ -235,9 +236,8 @@ class TestExternalAgentsAPI:
             name="API Test Agent",
             status=ExternalAgentStatus.ACTIVE,
         )
-        await FlowConfig.create_version(agent)
+        await persist_owned_flow(di, agent)
 
-        # API для external agents теперь объединен с основным agents API
         response = await client.get("/flows/api/v1/flows/api_test_agent")
         assert response.status_code == 200
 
@@ -256,9 +256,8 @@ class TestExternalAgentsAPI:
             name="Delete Test Agent",
             status=ExternalAgentStatus.ACTIVE,
         )
-        await FlowConfig.create_version(agent)
+        await persist_owned_flow(di, agent)
 
-        # API для external agents теперь объединен с основным agents API
         response = await client.delete("/flows/api/v1/flows/delete_test_agent")
         assert response.status_code == 200
 

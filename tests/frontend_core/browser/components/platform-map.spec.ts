@@ -8,7 +8,7 @@
  * (TerraDraw рисует боевым путём: pointer-события на canvas).
  */
 
-import { fixture, html, expect, elementUpdated, aTimeout, waitUntil } from '../helpers/render.js';
+import { fixture, html, expect, elementUpdated, aTimeout, waitUntil, nextFrame } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
@@ -313,6 +313,39 @@ describe('platform-map', function () {
         expect(layerPanel!.textContent).to.include('Дороги');
     });
 
+    it('на узкой карте панель адресов оставляет карту видимой и раскрывается по кнопке', async () => {
+        const el = await fixture<MapEl>(
+            html`<platform-map style="display:block;height:480px;width:365px"
+                .config=${{ interactive: true, addressesPanel: { zone: ZONE }, controls: { search: true } }}
+            ></platform-map>`,
+        );
+        const panel = el.shadowRoot.querySelector('platform-zone-address-panel');
+        if (!(panel instanceof HTMLElement)) throw new Error('address panel required');
+        await waitUntil(() => !!panel.shadowRoot?.querySelector('[data-action="panel-expand"]'));
+        const rail = panel.getBoundingClientRect();
+        expect(rail.width).to.be.lessThan(60);
+        expect(rail.height).to.be.lessThan(140);
+        const search = el.shadowRoot.querySelector('.pm-search');
+        const expand = panel.shadowRoot?.querySelector('[data-action="panel-expand"]');
+        if (!(expand instanceof HTMLButtonElement) || !search) throw new Error('map controls required');
+        expect(search.getBoundingClientRect().left).to.be.greaterThan(rail.right);
+        expand.click();
+        await waitUntil(() => panel.getBoundingClientRect().width > 200);
+        expect(panel.shadowRoot?.querySelector('input[type=search]')).to.exist;
+        // На той же стороне порога сохраняем ручной выбор пользователя.
+        el.style.width = '390px';
+        await nextFrame();
+        await nextFrame();
+        expect(panel.getBoundingClientRect().width).to.be.greaterThan(200);
+        el.style.width = '900px';
+        await nextFrame();
+        await nextFrame();
+        expect(panel.getBoundingClientRect().width).to.be.greaterThan(200);
+        el.style.width = '320px';
+        await waitUntil(() => panel.getBoundingClientRect().width < 60);
+        expect(search.getBoundingClientRect().left).to.be.greaterThan(panel.getBoundingClientRect().right);
+    });
+
     it('toggle слоя → geo/map/toggle + pm-layer-toggle', async () => {
         const el = await mapEl({ interactive: true, controls: { layers: true } });
         await waitUntil(
@@ -472,12 +505,11 @@ describe('platform-map', function () {
                 composed: true,
             }),
         );
-        await aTimeout(600);
-        const pinned = (map.getSource('pm-building-hl-3d') as
+        const pinned = () => (map.getSource('pm-building-hl-3d') as
             | { serialize(): { data?: { features?: { properties?: { h?: number } }[] } } }
             | undefined)?.serialize().data?.features?.[0];
-        expect(pinned, 'здание закреплено в pm-building-hl-3d').to.exist;
-        expect(pinned!.properties?.h ?? 0, 'экструзия выросла').to.be.greaterThan(10);
+        await waitUntil(() => (pinned()?.properties?.h ?? 0) > 10, 'экструзия выросла', { timeout: 5_000 });
+        expect(pinned(), 'здание закреплено в pm-building-hl-3d').to.exist;
         expect(map.getLayer('pm-building-hl-3d'), 'fill-extrusion слой').to.exist;
         // Экструзия реально нарисована — фича видна queryRenderedFeatures на слое.
         await waitUntil(

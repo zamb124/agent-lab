@@ -40,7 +40,7 @@ class WorkflowEvent(PlatformModel):
     sequence: int = DbField(ge=1)
     event_type: WorkflowEventType = DbField()
     payload: JsonObject = DbField(db_type="JSONB")
-    state_delta: JsonObject = DbField(db_type="JSONB")
+    state_delta: str = DbField(db_type="TEXT")
     next_state_hash: str = DbField()
     created_at: datetime = DbField()
     schema_version: int = DbField(default=1)

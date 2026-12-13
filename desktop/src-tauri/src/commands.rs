@@ -5,10 +5,11 @@ use std::time::Duration;
 
 use linnex_core::auth_store::{self, Credentials};
 use linnex_core::contract::{ClientToolCallSpec, ClientToolResultItem};
-use linnex_core::file_transfer::FileTransferClient;
+use linnex_core::execution::Execution;
 use linnex_core::permission::PermissionMode;
 use linnex_core::platform_client::{FlowSummary, PlatformApi, PlatformConnection};
-use linnex_core::wave::{self, ApprovalDecision};
+use linnex_core::repository::{RepositoryAction, RepositoryReview};
+use linnex_core::wave::{ApprovalDecision, WaveHost};
 use linnex_core::workspace::WorkspaceInfo;
 use linnex_core::{brand, device, login, prefs};
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
@@ -90,8 +91,10 @@ pub async fn login(app: AppHandle) -> Result<Credentials, IpcError> {
 }
 
 #[tauri::command]
-pub async fn logout() -> Result<(), IpcError> {
+pub fn logout(state: State<'_, AppState>) -> Result<(), IpcError> {
     auth_store::clear()?;
+    lock(&state.approvals).clear();
+    lock(&state.permission_modes).clear();
     Ok(())
 }
 
@@ -102,7 +105,7 @@ pub fn get_device_name() -> String {
 
 #[tauri::command]
 pub async fn get_workspace(project_id: Option<String>) -> Result<Option<WorkspaceInfo>, IpcError> {
-    Ok(prefs::workspace(project_id.as_deref())?.map(|(info, _)| info))
+    Ok(prefs::WorkspaceScope::current(project_id.as_deref())?.info()?)
 }
 
 /// `None` — пользователь закрыл диалог без выбора.
@@ -111,24 +114,45 @@ pub async fn pick_workspace_folder(
     app: AppHandle,
     project_id: Option<String>,
 ) -> Result<Option<WorkspaceInfo>, IpcError> {
+    let scope = prefs::WorkspaceScope::current(project_id.as_deref())?;
     let Some(picked) = app.dialog().file().blocking_pick_folder() else {
         return Ok(None);
     };
     let folder = picked
         .into_path()
         .map_err(|err| IpcError::internal(err.to_string()))?;
-    Ok(Some(prefs::set_workspace(&folder, project_id.as_deref())?))
+    Ok(Some(scope.select(&folder)?))
 }
 
 #[tauri::command]
-pub fn get_permission_mode(state: State<'_, AppState>) -> PermissionMode {
-    let mode = *lock(&state.permission_mode);
-    mode
+pub async fn workspace_repository(
+    project_id: Option<String>,
+    revision: String,
+    action: RepositoryAction,
+) -> Result<RepositoryReview, IpcError> {
+    Ok(prefs::WorkspaceScope::current(project_id.as_deref())?
+        .repository(&revision, action)
+        .await?)
 }
 
 #[tauri::command]
-pub fn set_permission_mode(state: State<'_, AppState>, mode: PermissionMode) {
-    *lock(&state.permission_mode) = mode;
+pub fn get_permission_mode(
+    app: AppHandle,
+    project_id: Option<String>,
+) -> Result<PermissionMode, IpcError> {
+    let binding = prefs::WorkspaceScope::current(project_id.as_deref())?.binding()?;
+    Ok(GuiHost::new(app).permission_mode(binding.as_ref().map(|b| b.revision.as_str())))
+}
+
+#[tauri::command]
+pub fn set_permission_mode(
+    app: AppHandle,
+    project_id: Option<String>,
+    mode: PermissionMode,
+) -> Result<(), IpcError> {
+    let binding = prefs::WorkspaceScope::current(project_id.as_deref())?.binding()?;
+    GuiHost::new(app).set_permission_mode(binding.as_ref().map(|b| b.revision.as_str()), mode);
+    Ok(())
 }
 
 /// Волна открытого чата: исполняется ядром, подтверждения — карточками окна.
@@ -137,28 +161,33 @@ pub async fn execute_local_tools(
     app: AppHandle,
     flow_id: String,
     context_id: String,
+    task_id: String,
     project_id: Option<String>,
     calls: Vec<ClientToolCallSpec>,
 ) -> Result<Vec<ClientToolResultItem>, IpcError> {
     let session_id = format!("{flow_id}:{context_id}");
-    let transfer = FileTransferClient::new(PlatformConnection::stored()?, flow_id, session_id)?;
-    let workspace = prefs::workspace(project_id.as_deref())?;
-    let jail = workspace.as_ref().and_then(|(_, jail)| jail.as_ref());
-    Ok(wave::execute_wave(&GuiHost::new(app), jail, Some(&transfer), &calls).await)
+    let task = Execution::open(
+        &PlatformConnection::stored()?,
+        project_id.as_deref(),
+        &flow_id,
+        &session_id,
+        &task_id,
+    )?;
+    Ok(task.run(&GuiHost::new(app), &calls).await)
 }
 
 #[tauri::command]
 pub fn resolve_approval(
     state: State<'_, AppState>,
-    tool_call_id: String,
+    approval_id: String,
     decision: ApprovalDecision,
 ) -> Result<(), IpcError> {
     let sender = lock(&state.approvals)
-        .remove(&tool_call_id)
-        .ok_or_else(|| IpcError::domain(format!("approval {tool_call_id} is not pending")))?;
+        .remove(&approval_id)
+        .ok_or_else(|| IpcError::domain(format!("approval {approval_id} is not pending")))?;
     sender
         .send(decision)
-        .map_err(|_| IpcError::domain(format!("approval {tool_call_id} is no longer awaited")))
+        .map_err(|_| IpcError::domain(format!("approval {approval_id} is no longer awaited")))
 }
 
 #[tauri::command]

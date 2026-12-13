@@ -257,7 +257,7 @@ describe('office documents explorer root', () => {
 
         const toolbar = qs(shadow(page), 'office-file-toolbar');
         expect(toolbar.actionsDisabled).to.equal(true);
-        const uploadBtn = qs(shadow(toolbar), '.actions .btn-primary');
+        const uploadBtn = qs(shadow(toolbar), '.btn-primary');
         expect(uploadBtn.disabled).to.equal(true);
 
         const flowsRow = rootRows.find((row) => row.getAttribute('file-name') === 'Flows');

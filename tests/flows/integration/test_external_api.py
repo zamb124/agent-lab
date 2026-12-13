@@ -169,7 +169,7 @@ class TestExternalAPINode:
 
     @pytest.mark.asyncio
     async def test_external_api_node_over_http(self, di, external_api_server, unique_id):
-        """ExternalAPINode с ASGI транспортом."""
+        """ExternalAPINode выполняет POST к локальному серверу."""
         node = ExternalAPINode(
             node_id="echo_node",
             config={

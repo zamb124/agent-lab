@@ -18,7 +18,7 @@ from core.types import JsonObject
 from core.worktracker.models import UserActor, WorkItem, WorkItemState
 from tests.flows._a2a_v1 import A2A_HEADERS, SEND_MESSAGE, a2a_rpc, a2a_text_message
 from tests.flows.durable_runtime_harness import run_flow, workflow_state
-from tests.flows.hitl_test_harness import llm_hitl_flow_create_payload
+from tests.flows.hitl_test_harness import assert_operator_task, llm_hitl_flow_create_payload
 
 pytestmark = [
     pytest.mark.asyncio,
@@ -46,30 +46,6 @@ def _hitl_tool_call(*, queue_slug: str, mode: HandoffMode, unique_id: str) -> Js
 
 def _message_texts(state: ExecutionState) -> list[str]:
     return [get_message_text(message) for message in state.messages]
-
-
-def _task_interrupt_kind(task: object) -> str | None:
-    if not isinstance(task, dict):
-        raise AssertionError(f"A2A task must be object, got {type(task)}")
-    status = task.get("status")
-    if not isinstance(status, dict):
-        return None
-    message = status.get("message")
-    metadata: object = {}
-    if isinstance(message, dict) and isinstance(message.get("metadata"), dict):
-        metadata = message["metadata"]
-    elif isinstance(task.get("metadata"), dict):
-        metadata = task["metadata"]
-    if not isinstance(metadata, dict):
-        return None
-    interrupt = metadata.get("platform_interrupt")
-    if not isinstance(interrupt, dict):
-        return None
-    body = interrupt.get("body")
-    if not isinstance(body, dict):
-        return None
-    kind = body.get("kind")
-    return kind if isinstance(kind, str) else None
 
 
 async def _wait_state(
@@ -245,9 +221,7 @@ async def test_llm_node_hitl_takeover_user_append_operator_ask_then_empty_comple
     assert send.status_code == 200, send.text
     body = send.json()
     assert "error" not in body, body
-    task = body["result"]
-    assert task["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
-    assert _task_interrupt_kind(task) == "operator_task"
+    assert_operator_task(body["result"]["task"])
 
     operator_text = f"уточнение {unique_id}"
     ask = await client.post(
@@ -333,9 +307,7 @@ async def test_a2a_send_parks_llm_node_hitl_operator_task(
     assert send.status_code == 200, send.text
     body = send.json()
     assert "error" not in body, body
-    task = body["result"]
-    assert task["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
-    assert _task_interrupt_kind(task) == "operator_task"
+    assert_operator_task(body["result"]["task"])
     session_id = f"{flow_id}:{context_id}"
     parked = await di.workflow_runtime.get_state(session_id)
     assert parked is not None

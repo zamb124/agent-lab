@@ -14,7 +14,7 @@ Create a topic channel for the joint work — it becomes the shared space with t
 
 ## Step 2. Enable the invite and set the company domain
 
-In channel settings enable the invite link and put the partner company domain into the whitelist — only its members can join. Copy the link and send it to the partner.
+In channel settings enable the invite link and put the partner company domain in the allowed companies list. Save the settings before sharing the link.
 
 ![Enable the invite and set the company domain](cross-company-invite-join--02-invite-enabled-whitelist.png)
 

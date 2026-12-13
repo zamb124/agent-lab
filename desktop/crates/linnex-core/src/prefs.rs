@@ -8,8 +8,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::contract::LLMSelection;
 use crate::paths;
+use crate::sha256_hex;
 use crate::workspace::{workspace_info, WorkspaceInfo};
 use crate::workspace_jail::WorkspaceJail;
+use crate::{auth_store, CoreError, CoreResult};
 
 const PREFS_FILE: &str = "prefs.json";
 
@@ -61,38 +63,100 @@ pub fn update(change: impl FnOnce(&mut Prefs)) -> Result<Prefs, PrefsError> {
     Ok(prefs)
 }
 
-/// Выбранная рабочая папка и jail над ней. Папка выбрана, но недоступна (удалена,
-/// отмонтирована) — jail деградирует в None, а не в Err: execute_wave отвечает агенту
-/// ошибкой на каждый вызов и волна закрывается, вместо молчаливого зависания всего
-/// dispatch-канала. Выбор пользователя в prefs сохраняется — папка может вернуться
-/// (съёмный диск, сетевая шара).
-pub fn workspace(
-    project_id: Option<&str>,
-) -> Result<Option<(WorkspaceInfo, Option<WorkspaceJail>)>, PrefsError> {
-    let mut prefs = load()?;
-    let folder = match project_id {
-        Some(id) => prefs.project_folders.remove(id),
-        None => prefs.workspace_folder,
-    };
-    let Some(folder) = folder else {
-        return Ok(None);
-    };
-    let jail = WorkspaceJail::new(&folder).ok();
-    Ok(Some((workspace_info(&folder), jail)))
+/// Привязка живёт на этом устройстве. У старых настроек нет владельца,
+/// поэтому до явного выбора новым профилем они не используются.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Binding {
+    pub folder: PathBuf,
+    pub revision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternate: Option<PathBuf>,
 }
 
-/// Новая рабочая папка сохраняется, только если над ней строится jail.
-pub fn set_workspace(folder: &Path, project_id: Option<&str>) -> Result<WorkspaceInfo, PrefsError> {
-    WorkspaceJail::new(folder)?;
-    update(|prefs| match project_id {
-        Some(id) => {
-            prefs
-                .project_folders
-                .insert(id.to_owned(), folder.to_path_buf());
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkspaceScope {
+    pub(crate) profile: String,
+    pub(crate) project_id: Option<String>,
+}
+
+impl WorkspaceScope {
+    pub fn current(project_id: Option<&str>) -> CoreResult<Self> {
+        let credentials = auth_store::load()?.ok_or(CoreError::NotSignedIn)?;
+        Ok(Self::for_account(&credentials, project_id))
+    }
+
+    pub(crate) fn for_account(
+        credentials: &auth_store::Credentials,
+        project_id: Option<&str>,
+    ) -> Self {
+        let account = &credentials.account;
+        Self {
+            profile: sha256_hex(
+                serde_json::json!([
+                    credentials.host.trim_end_matches('/'),
+                    account.company_id,
+                    account.user_id
+                ])
+                .to_string()
+                .as_bytes(),
+            ),
+            project_id: project_id.map(str::to_owned),
         }
-        None => prefs.workspace_folder = Some(folder.to_path_buf()),
-    })?;
-    Ok(workspace_info(folder))
+    }
+
+    fn path(&self) -> CoreResult<PathBuf> {
+        let key = sha256_hex(&serde_json::to_vec(&self.project_id)?);
+        Ok(paths::config_dir()?
+            .join("workspaces")
+            .join(&self.profile)
+            .join(format!("{key}.json")))
+    }
+
+    pub fn binding(&self) -> CoreResult<Option<Binding>> {
+        match std::fs::read(self.path()?) {
+            Ok(raw) => Ok(Some(serde_json::from_slice(&raw)?)),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    pub fn info(&self) -> CoreResult<Option<WorkspaceInfo>> {
+        Ok(self
+            .binding()?
+            .filter(|item| item.folder.is_dir())
+            .map(|item| workspace_info(&item.folder, item.revision)))
+    }
+
+    pub fn select(&self, folder: &Path) -> CoreResult<WorkspaceInfo> {
+        self.bind(folder, None)
+    }
+
+    pub(crate) fn bind(
+        &self,
+        folder: &Path,
+        previous: Option<&Binding>,
+    ) -> CoreResult<WorkspaceInfo> {
+        static WRITE: Mutex<()> = Mutex::new(());
+        let _guard = WRITE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if Self::current(self.project_id.as_deref())? != *self {
+            return Err(CoreError::NotSignedIn);
+        }
+        if let Some(original) = previous {
+            if self.binding()?.as_ref() != Some(original) {
+                return Err(std::io::Error::other("project folder changed").into());
+            }
+        }
+        let jail = WorkspaceJail::new(folder)?;
+        let binding = Binding {
+            folder: jail.root().to_path_buf(),
+            revision: uuid::Uuid::new_v4().to_string(),
+            alternate: previous.map(|b| b.folder.clone()),
+        };
+        paths::write_atomic(&self.path()?, &serde_json::to_vec(&binding)?)?;
+        Ok(workspace_info(&binding.folder, binding.revision))
+    }
 }
 
 #[cfg(test)]
@@ -128,20 +192,44 @@ mod tests {
     }
 
     #[test]
-    fn project_folders_never_fall_back_to_the_default() {
+    fn project_folders_do_not_cross_accounts_hosts_or_projects() {
         let _env = crate::test_env::guard();
+        let mut credentials = crate::test_env::login();
         let root = tempfile::tempdir().unwrap();
         let a = tempfile::tempdir().unwrap();
         let b = tempfile::tempdir().unwrap();
-        let default = set_workspace(root.path(), None).unwrap();
-        let first = set_workspace(a.path(), Some("a")).unwrap();
-        let second = set_workspace(b.path(), Some("b")).unwrap();
-        assert!(workspace(Some("c")).unwrap().is_none());
+        update(|prefs| prefs.workspace_folder = Some(root.path().into())).unwrap();
+        let current = |project| WorkspaceScope::current(project).unwrap();
+        assert_eq!(current(None).info().unwrap(), None);
+        let default = current(None).select(root.path()).unwrap();
+        let first = current(Some("a")).select(a.path()).unwrap();
+        let second = current(Some("b")).select(b.path()).unwrap();
+        assert!(current(Some("c")).info().unwrap().is_none());
         for (id, expected) in [(Some("a"), first), (Some("b"), second), (None, default)] {
-            let (info, jail) = workspace(id).unwrap().unwrap();
-            assert_eq!(info.workspace_folder, expected.workspace_folder);
-            assert!(jail.is_some());
+            assert_eq!(current(id).info().unwrap().unwrap(), expected);
         }
+        let original = credentials.clone();
+        let picker = current(Some("a"));
+        for key in 0..3 {
+            credentials = original.clone();
+            match key {
+                0 => credentials.host.push_str("-other"),
+                1 => credentials.account.company_id.push('2'),
+                _ => credentials.account.user_id.push('2'),
+            }
+            auth_store::save(&credentials).unwrap();
+            assert!(current(None).info().unwrap().is_none());
+            assert!(current(Some("a")).info().unwrap().is_none());
+            assert!(picker.select(b.path()).is_err());
+        }
+        auth_store::save(&original).unwrap();
+        assert_eq!(
+            current(Some("a")).binding().unwrap().unwrap().folder,
+            WorkspaceJail::new(a.path()).unwrap().root()
+        );
+        drop(a);
+        assert!(current(Some("a")).info().unwrap().is_none());
+        assert!(current(None).info().unwrap().is_some());
     }
 
     #[test]

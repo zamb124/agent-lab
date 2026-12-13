@@ -9,18 +9,17 @@ ENV VIRTUAL_ENV=/opt/venv
 ENV PATH="/opt/venv/bin:${PATH}"
 RUN uv python install 3.14t && uv venv --python 3.14t "${VIRTUAL_ENV}"
 
-COPY apps/test_a2a_sample ./apps/test_a2a_sample
-COPY apps/__init__.py ./apps/
-
 ARG PIP_INDEX_URL=https://pypi-mirror.gitverse.ru/simple
 RUN n=0; until uv pip install --python "${VIRTUAL_ENV}/bin/python" --index-url "${PIP_INDEX_URL}" \
-      granian>=2.8.6 \
-      "httpx2[http2]>=2.16.0" \
+      "granian>=2.8.6" \
       "a2a-sdk[fastapi]>=1.0,<2"; do \
       n=$((n + 1)); \
       if [ "$n" -ge 5 ]; then exit 1; fi; \
       sleep $((n * 15)); \
     done
+
+COPY apps/test_a2a_sample ./apps/test_a2a_sample
+COPY apps/__init__.py ./apps/
 
 EXPOSE 8005
 

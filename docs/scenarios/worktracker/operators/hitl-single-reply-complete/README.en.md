@@ -14,7 +14,9 @@ The card shows Conversation with user and a hint: reply to the customer only via
 
 ## Step 2. Reply and complete the task
 
-Type the reply under the conversation and click Reply and complete. The task closes and the answer goes to the customer — not via the activity thread.
+**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+
+**Summary.** This stage is complete; continue to the next action in the guide.
 
 ![Reply and complete the task](hitl-single-reply-complete--02-single-reply-completed.png)
 
@@ -22,12 +24,14 @@ Type the reply under the conversation and click Reply and complete. The task clo
 
 Make sure the text answers the customer and contains no internal note. After completion it goes straight to the customer chat.
 
-![Review the reply before sending](hitl-single-reply-complete--03-customer-sees-single-reply.png)
+![Review the reply before sending](hitl-single-reply-complete--03-checkpoint-1.png)
 
 ## Step 4. Verify the reply in the customer chat
 
 **Result demonstration.** The customer chat shows the operator reply. The waiting banner clears after the task completes.
 
+**Result demonstration.** The completed result is visible on screen.
+
 **Summary.** In single-reply mode write only in Reply and complete; Activity is for internal team notes.
 
-![Verify the reply in the customer chat](hitl-single-reply-complete--03-customer-sees-single-reply.png)
+![Verify the reply in the customer chat](hitl-single-reply-complete--04-customer-sees-single-reply.png)

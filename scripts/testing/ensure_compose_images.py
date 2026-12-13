@@ -118,6 +118,7 @@ def a2a_content_hash() -> str:
         [
             PROJECT_ROOT / "apps" / "test_a2a_sample" / "Dockerfile",
             PROJECT_ROOT / "apps" / "test_a2a_sample" / "main.py",
+            PROJECT_ROOT / "apps" / "test_a2a_sample" / "simple_agent.py",
         ]
     )
 

@@ -8,7 +8,7 @@ import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
-import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
+import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
 import syncRu from '../../../../core/i18n/translations/ru/sync.json' with { type: 'json' };
@@ -147,6 +147,30 @@ describe('channel avatar overlay opacity', function () {
         platformWs.request = realRequest;
         document.querySelectorAll('sync-channel-edit-modal, platform-modal-stack').forEach((node) => node.remove());
         fixtureCleanup();
+    });
+
+    it('показывает ошибку и возвращает состояние переключателя при отказе сохранения', async () => {
+        platformWs.request = (opts) => {
+            if (opts.type === 'sync/channel_invites/update_requested') return Promise.reject(new WsTransportError('invite update failed', 'unavailable'));
+            if (opts.type === 'sync/channels/list_members_requested') return Promise.resolve({ items: [] });
+            return Promise.resolve({ invite_enabled: false });
+        };
+        getPlatformBus().dispatch(channelsResource.events.LIST_LOADED, { items: [GROUP] }, { source: 'local' });
+        const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+        getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, {
+            kind: 'sync.channel_edit',
+            props: { channelId: GROUP.channel_id, skipEnterMotion: true },
+        });
+        await elementUpdated(stack);
+        const root = shadow(channelModal());
+        seedSync();
+        const toggle = () => root.querySelector('platform-switch[aria-label="Ссылка-приглашение активна"]')
+            ?.shadowRoot?.querySelector<HTMLButtonElement>('button');
+        await waitUntil(() => toggle()?.disabled === false, 'переключатель приглашений');
+        toggle()?.click();
+        await waitUntil(() => root.querySelector('.form-error[role=alert]') !== null, 'ошибка приглашения');
+        expect(toggle()?.getAttribute('aria-checked')).to.equal('false');
+        expect(root.querySelector('.invite-url-text')).to.equal(null);
     });
 
     it('кнопки аватара в загрузке берут общую непрозрачность', async () => {

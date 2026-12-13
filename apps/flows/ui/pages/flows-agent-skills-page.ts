@@ -9,7 +9,6 @@ import type { OpController, ResourceController } from '@platform/lib/base/use-re
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 import '../components/agent-skills/flows-agent-skills-list.js';
@@ -49,7 +48,6 @@ export class FlowsAgentSkillsPage extends PlatformPage {
             :host {
                 display: flex;
                 flex-direction: column;
-                gap: var(--space-3);
                 height: 100%;
                 min-height: 0;
                 box-sizing: border-box;
@@ -60,22 +58,6 @@ export class FlowsAgentSkillsPage extends PlatformPage {
                 justify-content: center;
                 min-height: 100%;
                 padding: var(--space-4);
-            }
-            .header-actions {
-                display: flex;
-                flex-wrap: wrap;
-                gap: var(--space-2);
-            }
-            @media (max-width: 767px) {
-                .breadcrumbs-wrap {
-                    padding: 0
-                        var(--platform-mobile-sticky-header-padding-right)
-                        0
-                        var(--platform-mobile-sticky-header-padding-left);
-                }
-                .detail {
-                    padding-bottom: var(--app-content-bottom-padding-mobile);
-                }
             }
         `,
     ];
@@ -217,18 +199,15 @@ export class FlowsAgentSkillsPage extends PlatformPage {
         const items = asArray(this._skills.items);
         const hasSelection = typeof this._selectedId === 'string' && this._selectedId.length > 0;
         return html`
-            <div class="breadcrumbs-wrap"><platform-breadcrumbs></platform-breadcrumbs></div>
             <page-header title=${this.t('agent_skills.page_title')} subtitle=${this.t('agent_skills.page_subtitle')}>
-                <div slot="actions" class="header-actions">
-                    <platform-button variant="secondary" density="compact" @click=${this._openImport}>
-                        <platform-icon name="upload" size="16"></platform-icon>
-                        ${this.t('agent_skills.action_import')}
-                    </platform-button>
-                    <platform-button variant="primary" density="compact" @click=${this._openCreate}>
-                        <platform-icon name="plus" size="16"></platform-icon>
-                        ${this.t('agent_skills.action_create')}
-                    </platform-button>
-                </div>
+                <platform-button slot="actions" variant="secondary" density="compact" @click=${this._openImport}>
+                    <platform-icon name="upload" size="16"></platform-icon>
+                    ${this.t('agent_skills.action_import')}
+                </platform-button>
+                <platform-button slot="actions" variant="primary" density="compact" @click=${this._openCreate}>
+                    <platform-icon name="plus" size="16"></platform-icon>
+                    ${this.t('agent_skills.action_create')}
+                </platform-button>
             </page-header>
             <div class="master-detail" data-selected=${String(hasSelection)}>
                 <div class="master">

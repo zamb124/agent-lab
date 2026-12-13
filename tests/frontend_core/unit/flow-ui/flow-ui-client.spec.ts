@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FlowUIClient } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
+import type { ClientToolsInterruptWire } from '@platform/lib/flow-ui/runtime/client-tools-interrupt.js';
 import { FlowUIStore } from '@platform/lib/flow-ui/runtime/flow-ui-store.js';
 import type { FlowUiDocument } from '@platform/lib/flow-ui/runtime/flow-ui-store.js';
 import { dig, digOr, prop } from '../../helpers/prop.js';
@@ -112,7 +113,7 @@ interface RpcCall {
     credentials: unknown;
 }
 
-type RpcHandler = (params: Record<string, unknown>, init: { method?: string; signal?: AbortSignal }, body: unknown) => unknown;
+type RpcHandler = (params: Record<string, unknown>, init: { method?: string; signal?: AbortSignal; keepalive?: boolean }, body: unknown) => unknown;
 
 function fakeServer() {
     const calls: RpcCall[] = [];
@@ -403,6 +404,7 @@ describe('FlowUIClient.send', () => {
         await client.send({ action: { action: 'submit', source: 'btn', fields: { name: 'Bob' } } });
         // Flow не подтвердил state — локальная правка остаётся, пользователь не теряет ввод
         expect(client.store.edits).toEqual({ note: 'keep me', name: 'Bob' });
+        expect(client.store.pending).toBeNull();
         await expect(client.send({ text: 'x', action: { action: 'a', source: 'b' } })).rejects.toThrow(/cannot be combined/);
         expect(client.streaming).toBe(false);
     });
@@ -600,11 +602,11 @@ describe('FlowUIClient tail, cancel, context and share', () => {
 
 describe('FlowUIClient client-tools claim choreography', () => {
 
-    function clientToolsInterruptFrame(taskId: string, contextId: string) {
+    function clientToolsInterruptFrame(taskId: string, contextId: string, callId = 'c1') {
         return statusFrame(taskId, 'TASK_STATE_INPUT_REQUIRED', {
             contextId,
             message: {
-                messageId: 'int-1',
+                messageId: `int-${callId}`,
                 role: 'ROLE_AGENT',
                 parts: [{ text: 'working' }],
                 metadata: {
@@ -613,7 +615,7 @@ describe('FlowUIClient client-tools claim choreography', () => {
                         body: {
                             kind: 'client_tools',
                             question: 'Выполнить на компьютере?',
-                            calls: [{ tool_call_id: 'c1', name: 'local_write', arguments: { path: 'a.txt' }, node_id: 'main' }],
+                            calls: [{ tool_call_id: callId, name: 'local_write', arguments: { path: 'a.txt' }, node_id: 'main', workspace_revision: 'unbound' }],
                         },
                     },
                 },
@@ -622,7 +624,7 @@ describe('FlowUIClient client-tools claim choreography', () => {
     }
 
     function claimResult(granted: boolean) {
-        return jsonResponse({ granted, claimed_by: granted ? 'dev-1' : 'other' });
+        return jsonResponse({ granted, claimed_by: granted ? 'dev-1' : 'other', project_id: null });
     }
 
     it('claims the wave server-side before executing and does not release a completed wave', async () => {
@@ -639,7 +641,10 @@ describe('FlowUIClient client-tools claim choreography', () => {
         const executions: string[] = [];
         const clientTools = {
             deviceName: 'dev-1',
-            execute: async (_interrupt: unknown, projectId: string | null) => {
+            workspaceRevision: () => 'unbound',
+            execute: async (interrupt: unknown, projectId: string | null, taskId?: string | null) => {
+                expect(interrupt).toMatchObject({ calls: [{ workspace_revision: 'unbound' }] });
+                expect(taskId).toBe('t1');
                 order.push('execute');
                 executions.push(String(projectId));
                 return [{ tool_call_id: 'c1', result: 'done' }];
@@ -658,7 +663,7 @@ describe('FlowUIClient client-tools claim choreography', () => {
         await client.send({ text: 'запиши файл' });
         await flush();
 
-        // Claim строго до исполнения: взаимное исключение с pump'ом — серверный SET NX.
+        expect(dig(server.rpcCalls('SendStreamingMessage')[0], 'body', 'params', 'metadata', 'workspace_revision')).toBe('unbound');
         expect(order.slice(0, 2)).toEqual(['claim', 'execute']);
         expect(executions).toEqual(['project-a']);
         const claimCalls = server.calls.filter((call) => typeof call.url === 'string' && call.url.includes('client-tools/claim'));
@@ -666,13 +671,21 @@ describe('FlowUIClient client-tools claim choreography', () => {
         // Результаты уехали вторым ходом в ту же задачу, волна завершена.
         expect(server.rpcCalls('SendStreamingMessage')).toHaveLength(2);
         expect(dig(server.rpcCalls('SendStreamingMessage')[1], 'body', 'params', 'message', 'taskId')).toBe('t1');
-        // Завершённая волна не release'ится: она ушла из индекса, протухший claim собирает TTL.
         expect(order).not.toContain('release');
     });
 
-    it('backs off without executing when the server refuses the claim', async () => {
+    it.each([
+        { granted: false },
+        { granted: true },
+        { granted: true, project_id: ' ' },
+    ])('does not execute a refused or unscoped claim %j', async (claim) => {
         const server = fakeServer();
-        server.handlers['client-tools/claim'] = () => claimResult(false);
+        server.handlers['client-tools/claim'] = () => jsonResponse(claim);
+        let releases = 0;
+        server.handlers['client-tools/release'] = () => {
+            releases += 1;
+            return jsonResponse({ released: true });
+        };
         let executed = 0;
         const client = createClient({
             clientTools: {
@@ -692,16 +705,128 @@ describe('FlowUIClient client-tools claim choreography', () => {
         await client.send({ text: 'запиши файл' });
         await flush();
 
-        // Отказ claim'а — волна у другого исполнителя: не исполняем и не коммитим результаты.
+        expect(releases).toBe(claim.granted ? 1 : 0);
         expect(executed).toBe(0);
         expect(server.rpcCalls('SendStreamingMessage')).toHaveLength(1);
+    });
+
+    it('claims every device wave separately when the same Task requests more tools', async () => {
+        const server = fakeServer();
+        const order: string[] = [];
+        const leaseIds = new Set<string>();
+        let wave = 0;
+        server.handlers['client-tools/claim'] = payload => {
+            const id = dig(payload, 'lease_id');
+            if (typeof id !== 'string' || !id.trim()) throw new Error('Missing lease ID');
+            leaseIds.add(id);
+            order.push('claim');
+            return claimResult(true);
+        };
+        const client = createClient({ clientTools: {
+            deviceName: 'dev-1',
+            workspaceRevision: () => 'unbound',
+            execute: async (interrupt: ClientToolsInterruptWire) => {
+                const [call] = interrupt.calls;
+                if (!call) throw new Error("Expected a device call");
+                const id = call.tool_call_id;
+                order.push(id);
+                return [{ tool_call_id: id, result: 'done' }];
+            },
+        } });
+        await client.open();
+        server.handlers.SendStreamingMessage = (params, init) => {
+            const contextId = String(submittedMessage(params).contextId);
+            wave += 1;
+            const event = wave <= 2
+                ? clientToolsInterruptFrame('t1', contextId, `c${wave}`)
+                : statusFrame('t1', 'TASK_STATE_COMPLETED', { contextId });
+            return sseResponse([event], init.signal);
+        };
+        await client.send({ text: 'two steps' });
+        expect(order).toEqual(['claim', 'c1', 'claim', 'c2']);
+        expect(leaseIds.size).toBe(2);
+        expect(server.rpcCalls('SendStreamingMessage')).toHaveLength(3);
+    });
+
+    it('hands off on pagehide once and discards a late IPC response', async () => {
+        const page = new EventTarget();
+        vi.stubGlobal('addEventListener', page.addEventListener.bind(page));
+        vi.stubGlobal('removeEventListener', page.removeEventListener.bind(page));
+        const server = fakeServer();
+        let acquired: unknown;
+        const releases: unknown[] = [];
+        server.handlers['client-tools/claim'] = payload => {
+            acquired = payload;
+            return claimResult(true);
+        };
+        server.handlers['client-tools/release'] = (payload, init) => {
+            expect(init.keepalive).toBe(true);
+            releases.push(payload);
+            return jsonResponse({ released: true });
+        };
+        const client = createClient({ clientTools: {
+            deviceName: 'dev-1',
+            execute: async () => {
+                page.dispatchEvent(new Event('pagehide'));
+                return [{ tool_call_id: 'c1', result: 'late' }];
+            },
+        } });
+        await client.open();
+        server.handlers.SendStreamingMessage = (params, init) =>
+            sseResponse([clientToolsInterruptFrame('t1', String(submittedMessage(params).contextId))], init.signal);
+        await client.send({ text: 'сохрани' });
+        page.dispatchEvent(new Event('pagehide'));
+        expect(dig(acquired, 'lease_id')).toBeTruthy();
+        expect(releases).toEqual([acquired]);
+        expect(server.rpcCalls('SendStreamingMessage')).toHaveLength(1);
+    });
+
+    it('recovers only a previous window’s lease after a lost release, once and under the same profile', async () => {
+        const data = new Map<string, string>();
+        vi.stubGlobal('localStorage', {
+            getItem: (key: string) => data.get(key) ?? null,
+            setItem: (key: string, value: string) => data.set(key, value),
+            removeItem: (key: string) => data.delete(key),
+        });
+        const server = fakeServer();
+        const releases: unknown[] = [];
+        server.handlers['client-tools/claim'] = () => claimResult(true);
+        server.handlers['client-tools/release'] = payload => {
+            releases.push(payload);
+            if (releases.length === 1) throw new Error('window destroyed');
+            return jsonResponse({ released: true });
+        };
+        const reopen = (scope: string) => createClient({ clientTools: {
+            deviceName: 'dev-1', leaseScope: () => scope, execute: async () => [],
+        } }).open();
+        const client = createClient({ clientTools: {
+            deviceName: 'dev-1', leaseScope: () => 'anna',
+            execute: async () => {
+                await reopen('anna');
+                expect(releases).toHaveLength(0);
+                throw new Error('offline');
+            },
+        } });
+        await client.open();
+        server.handlers.SendStreamingMessage = (params, init) =>
+            sseResponse([clientToolsInterruptFrame('t1', String(submittedMessage(params).contextId))], init.signal);
+        await expect(client.send({ text: 'секретное письмо' })).rejects.toThrow('offline');
+        expect([...data.values()].join('')).not.toContain('секретное письмо');
+        await reopen('boris');
+        expect(releases).toHaveLength(1);
+        await reopen('anna');
+        await reopen('anna');
+        expect(releases).toEqual([releases[0], releases[0]]);
+        expect(data.size).toBe(0);
     });
 
     it('releases the claim when execution fails mid-drain', async () => {
         const server = fakeServer();
         server.handlers['client-tools/claim'] = () => claimResult(true);
         const releases: unknown[] = [];
-        server.handlers['client-tools/release'] = (payload) => {
+        let survivesReload = false;
+        server.handlers['client-tools/release'] = (payload, init) => {
+            survivesReload = init.keepalive === true;
             releases.push(payload);
             return jsonResponse({ released: true });
         };
@@ -724,17 +849,19 @@ describe('FlowUIClient client-tools claim choreography', () => {
 
         // Незавершённый drain отпускает claim: волна parked, её подхватит recovery.
         expect(releases).toHaveLength(1);
+        expect(survivesReload).toBe(true);
         expect(dig(releases[0], 'task_id')).toBe('t1');
         expect(dig(releases[0], 'device_name')).toBe('dev-1');
     });
 
-    it('executes without any claim when the surface has no device identity', async () => {
+    it.each([false, true])('enforces the tool limit only for an extra wave (extra=%s)', async (extra) => {
         const server = fakeServer();
         server.handlers['client-tools/claim'] = () => {
             throw new Error('claim must not be called for null deviceName');
         };
         let executed = 0;
         const client = createClient({
+            maxClientToolRounds: 1,
             clientTools: {
                 deviceName: null,
                 execute: async () => {
@@ -746,13 +873,15 @@ describe('FlowUIClient client-tools claim choreography', () => {
         await client.open();
         server.handlers.SendStreamingMessage = (params, init) => {
             const message = submittedMessage(params);
-            if (message.taskId === undefined) {
+            if (message.taskId === undefined || extra) {
                 return sseResponse([clientToolsInterruptFrame('t1', String(message.contextId))], init.signal);
             }
             return sseResponse([statusFrame(String(message.taskId), 'TASK_STATE_COMPLETED', { contextId: String(message.contextId) })], init.signal);
         };
 
-        await client.send({ text: 'запиши файл' });
+        const turn = client.send({ text: 'запиши файл' });
+        if (extra) await expect(turn).rejects.toThrow(/rounds exceeded limit 1/);
+        else await turn;
         await flush();
 
         expect(executed).toBe(1);

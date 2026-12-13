@@ -12,9 +12,8 @@ import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { WikiApp } from '../../../../apps/wiki/ui/app/wiki-app.js';
 import wikiEn from '../../../../core/i18n/translations/en/wiki.json' with { type: 'json' };
 import '../../../../apps/wiki/ui/pages/wiki-page-view.js';
-import { qs, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT_PENDING = '/tmp/wiki-page-save-pending.png';
 const SHOT_FAILED = '/tmp/wiki-page-save-failed.png';
 const PAGE_ID = 'wpg_1';
@@ -51,22 +50,6 @@ const PAGE = {
 };
 
 const realRequest = platformWs.request;
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedWikiTranslations() {
     const bus = getPlatformBus();
@@ -131,7 +114,7 @@ describe('wiki page save failure', function () {
         };
         bootstrapTestBus({ factories: WikiApp.factories });
         seedWikiTranslations();
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 900, height: 700 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

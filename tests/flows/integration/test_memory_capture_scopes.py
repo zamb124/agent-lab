@@ -3,7 +3,7 @@
 
 Доказываем на реальной инфраструктуре (CRM, OpenFGA):
 1. placement-матрица: agent в банк, session в банк со штампом, user в personal,
-   fallback в банк с честной причиной при отсутствии инициатора или пространства
+   без инициатора или его личного пространства автоматической записи нет
 2. retain в personal namespace: write-path принимает личное пространство,
    типы памяти материализуются лениво, заметка создаётся идемпотентно
 3. round-trip: записанное в personal читается recall'ом с subject_user_id
@@ -38,9 +38,8 @@ def test_placement_agent_scope_writes_bank_with_agent_stamp() -> None:
         initiator_user_id="user-1",
         personal_namespace_available=True,
     )
+    assert placement is not None
     assert placement.namespace == "bank"
-    assert placement.effective_scope == "agent"
-    assert placement.fallback_reason is None
     assert placement.stamp["scope"] == "agent"
     assert placement.stamp["flow_id"] == "flow-1"
     assert "session_id" not in placement.stamp
@@ -54,8 +53,8 @@ def test_placement_session_scope_writes_bank_with_session_stamp() -> None:
         initiator_user_id=None,
         personal_namespace_available=False,
     )
+    assert placement is not None
     assert placement.namespace == "bank"
-    assert placement.effective_scope == "session"
     assert placement.stamp["scope"] == "session"
     assert placement.stamp["session_id"] == "flow-1:ctx-9"
     assert placement.stamp["flow_id"] == "flow-1"
@@ -68,36 +67,28 @@ def test_placement_user_scope_writes_personal_namespace() -> None:
         initiator_user_id="ivan-42",
         personal_namespace_available=True,
     )
+    assert placement is not None
     assert placement.namespace == "user-ivan-42"
-    assert placement.effective_scope == "user"
     assert placement.stamp["scope"] == "user"
     assert placement.stamp["subject_user_id"] == "ivan-42"
 
 
-def test_placement_user_scope_fallback_without_initiator() -> None:
+@pytest.mark.parametrize("initiator", [None, "", "  ", "guest-ext"])
+@pytest.mark.parametrize("available", [False, True])
+@pytest.mark.parametrize("scope", ["agent", "session", "user"])
+def test_capture_never_changes_scope(scope: str, initiator: str | None, available: bool) -> None:
     placement = build_memory_capture_placement(
-        config=_config("user"),
+        config=_config(scope),
         session_id="flow-1:ctx-1",
-        initiator_user_id=None,
-        personal_namespace_available=False,
+        initiator_user_id=initiator,
+        personal_namespace_available=available,
     )
-    assert placement.namespace == "bank"
-    assert placement.effective_scope == "agent"
-    assert placement.fallback_reason == "no_initiator"
-    assert placement.stamp["scope"] == "agent"
-    assert placement.stamp["capture_fallback_reason"] == "no_initiator"
-
-
-def test_placement_user_scope_fallback_without_personal_namespace() -> None:
-    placement = build_memory_capture_placement(
-        config=_config("user"),
-        session_id="flow-1:ctx-1",
-        initiator_user_id="guest-ext",
-        personal_namespace_available=False,
-    )
-    assert placement.namespace == "bank"
-    assert placement.fallback_reason == "no_personal_namespace"
-    assert placement.stamp["capture_fallback_reason"] == "no_personal_namespace"
+    if scope == "user" and (not available or not initiator or not initiator.strip()):
+        assert placement is None
+        return
+    assert placement is not None
+    assert placement.stamp["scope"] == scope
+    assert placement.namespace == ("user-guest-ext" if scope == "user" else "bank")
 
 
 def _user_context(company_id: str, user_id: str, tag: str) -> Context:
@@ -143,33 +134,26 @@ async def test_retain_into_personal_namespace_round_trip(
         from core.namespace.membership import ensure_personal_namespace_for_user
 
         await ensure_personal_namespace_for_user(crm_di.namespace_service, user_row)
-        personal_ns = f"user-{user_1}"
-
-        # retain в personal namespace — раньше 409 conflict, теперь user-scope write-path.
-        # Типы памяти материализуются лениво внутри retain, явный вызов не нужен.
-        key = f"cap-retain-{unique_id}"
-        marker = f"маркер-предпочтения-{unique_id}"
-        first = await crm_di.task_service.retain_memory(
-            MemoryRetainRequest(
-                namespace=personal_ns,
-                content=f"Иван любит короткие демо по вторникам. {marker}",
-                idempotency_key=key,
-                title="LLM window user-scope",
-                metadata={"scope": "user", "subject_user_id": user_1},
-            )
+        placement = build_memory_capture_placement(
+            config=_config("user", bank),
+            session_id=f"flow-1:{unique_id}",
+            initiator_user_id=user_1,
+            personal_namespace_available=await di.namespace_service.get(f"user-{user_1}") is not None,
         )
+        assert placement is not None
+        personal_ns = placement.namespace
+        assert personal_ns == f"user-{user_1}"
+        request = MemoryRetainRequest(
+            namespace=personal_ns,
+            content=f"Иван любит короткие демо по вторникам. маркер-предпочтения-{unique_id}",
+            idempotency_key=f"cap-retain-{unique_id}",
+            title="LLM window user-scope",
+            metadata=dict(placement.stamp),
+        )
+        first = await crm_di.task_service.retain_memory(request)
         assert first.created is True
         assert first.namespace == personal_ns
-
-        # идемпотентность: повтор с тем же ключом — та же заметка, не вторая
-        second = await crm_di.task_service.retain_memory(
-            MemoryRetainRequest(
-                namespace=personal_ns,
-                content=f"Иван любит короткие демо по вторникам. {marker}",
-                idempotency_key=key,
-                title="LLM window user-scope",
-            )
-        )
+        second = await crm_di.task_service.retain_memory(request)
         assert second.created is False
         assert second.note_id == first.note_id
 

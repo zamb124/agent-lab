@@ -2,12 +2,10 @@
 
 Одна строка = одна припаркованная волна ``ClientToolsInterrupt`` (local_* вызовы,
 исполняемые клиентом на машине пользователя). Строка пишется в той же транзакции,
-что ``RunTerminal`` ledger-событие (`in_tx_projections`), поэтому состояние волны
-переживает потерю Redis; Redis хранит только presence устройств.
+что и событие ``RunTerminal``. Redis хранит только присутствие устройств.
 
-Claim — lease в той же строке: атомарный условный ``UPDATE`` (не check-then-act).
-Пока claim жив, исполнитель продлевает его ``refresh_claim`` (keep-alive во время
-approval); дедлайн всегда ``max(parked_at, claim_until) + WAVE_DEADLINE_AFTER_CLAIM_SECONDS``.
+Исполнитель получает аренду под блокировкой строки и продлевает её через
+``refresh_claim``. Отсчёт дедлайна начинается после истечения аренды.
 Незахваченную волну закрывает sweeper дедлайна синтетическим результатом.
 """
 
@@ -52,12 +50,6 @@ class ClientToolWaveCloseReason(StrEnum):
     failed = "failed"
 
 
-def wave_deadline_after(now: datetime, claim_until: datetime | None) -> datetime:
-    """Дедлайн волны: конец активного claim-lease (или parked_at) + 120 с."""
-    base = claim_until if claim_until is not None and claim_until > now else now
-    return base + timedelta(seconds=WAVE_DEADLINE_SECONDS)
-
-
 class ClientToolWave(PlatformModel):
     """Припаркованная волна client tools. Таблица ``client_tool_waves`` в flows.
 
@@ -93,6 +85,7 @@ class ClientToolWave(PlatformModel):
     parked_at: datetime = DbField()
     deadline_at: datetime = DbField()
     claimed_by: str | None = DbField(default=None, max_length=255)
+    lease_id: str | None = DbField(default=None, max_length=64)
     claim_until: datetime | None = DbField(default=None)
     close_reason: ClientToolWaveCloseReason | None = DbField(default=None, max_length=32)
     closed_at: datetime | None = DbField(default=None)
@@ -105,6 +98,20 @@ class ClientToolWave(PlatformModel):
         if value is None:
             return None
         return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+    def active_claim_owner(self, now: datetime) -> str | None:
+        """Идентификатор устройства с действующей арендой волны."""
+        if self.claim_until is None or self.claim_until <= now:
+            return None
+        return self.claimed_by
+
+    def _renew_delivery(self, now: datetime, lease: datetime | None) -> None:
+        """Локальный результат принадлежит устройству, где уже мог произойти эффект."""
+        local = any(call.workspace_revision is not None for call in self.call_specs())
+        if local and self.claimed_by is not None:
+            self.device_name = self.claimed_by
+        self.claim_until = lease
+        self.deadline_at = (lease or now) + (timedelta(days=1) if local else timedelta(seconds=WAVE_DEADLINE_SECONDS))
 
     def call_specs(self) -> list[ClientToolCallSpec]:
         """Типизированные спеки вызовов волны."""
@@ -128,18 +135,19 @@ class ClientToolWave(PlatformModel):
     ) -> Self:
         """Создать или освежить pending-строку волны; вызов внутри транзакции RunTerminal.
 
-        Повторная парковка (replay/повторный terminal того же хода) не сдвигает
-        ``parked_at`` и не сбрасывает claim: строка обновляется только если её нет
-        или она уже closed. Дедлайн — parked_at + 120 с.
+        Повтор той же волны сохраняет аренду и дедлайн. Следующий набор
+        tool_call_id в этой Task получает собственную аренду и новый дедлайн.
         """
         if company_id.strip() == "":
             raise ValueError("company_id is required")
         if task_id.strip() == "":
             raise ValueError("task_id is required")
         now = utcnow()
-        existing = await cls.objects.filter(task_id=task_id).first()
-        if existing is not None and existing.status != ClientToolWaveStatus.closed:
-            return existing
+        existing = await cls.objects.filter(task_id=task_id).for_update().get_or_none()
+        if existing is not None:
+            previous_ids = [call["tool_call_id"] for call in existing.calls]
+            if previous_ids == [call["tool_call_id"] for call in calls]:
+                return existing
         row = cls(
             task_id=task_id,
             company_id=company_id,
@@ -211,19 +219,21 @@ class ClientToolWave(PlatformModel):
         task_id: str,
         device_name: str,
         now: datetime,
+        lease_id: str,
     ) -> Self | None:
         """Атомарный lease-claim: один победитель, нет check-then-act.
 
-        Условия: волна pending; claim свободен, истёк или принадлежит этому же
-        устройству; волна либо не self-bound, либо bound этому устройству.
+        Имя устройства задаёт привязку. Окно и фоновый процесс одного устройства
+        конкурируют за одну аренду. Действующую аренду продлевает только refresh.
         Проигравшая гонка и нарушение условий — None. Пустые аргументы — ValueError.
         """
+        if not lease_id.strip():
+            raise ValueError("lease_id is required")
         if task_id.strip() == "":
             raise ValueError("task_id is required")
         if device_name.strip() == "":
             raise ValueError("device_name is required")
         claim_until = now + timedelta(seconds=CLAIM_TTL_SECONDS)
-        deadline_at = wave_deadline_after(now, claim_until)
         async with atomic(using="flows"):
             row = await cls.objects.filter(task_id=task_id).for_update().get_or_none()
             if row is None:
@@ -233,16 +243,11 @@ class ClientToolWave(PlatformModel):
                 return None
             if wave.device_name is not None and wave.device_name != device_name:
                 return None
-            if (
-                wave.claimed_by is not None
-                and wave.claim_until is not None
-                and wave.claim_until >= now
-                and wave.claimed_by != device_name
-            ):
+            if wave.active_claim_owner(now) is not None:
                 return None
             wave.claimed_by = device_name
-            wave.claim_until = claim_until
-            wave.deadline_at = deadline_at
+            wave.lease_id = lease_id
+            wave._renew_delivery(now, claim_until)
             _ = await wave.save()
             return wave
 
@@ -253,12 +258,15 @@ class ClientToolWave(PlatformModel):
         task_id: str,
         device_name: str,
         now: datetime,
+        lease_id: str,
     ) -> bool:
         """Продлить lease владельцем живого claim. Потерянный/чужой/протухший — False.
 
-        ``deadline_at`` переармируется на ``claim_until + 120s``: живой исполнитель
+        ``deadline_at`` переармируется после окончания аренды: живой исполнитель
         бессрочно держит волну (пользователь может долго думать над approval).
         """
+        if not lease_id.strip():
+            raise ValueError("lease_id is required")
         if task_id.strip() == "":
             raise ValueError("task_id is required")
         if device_name.strip() == "":
@@ -270,13 +278,10 @@ class ClientToolWave(PlatformModel):
             wave = cls.model_validate(row)
             if wave.status != ClientToolWaveStatus.pending:
                 return False
-            if wave.claimed_by != device_name:
-                return False
-            if wave.claim_until is None or wave.claim_until < now:
+            if wave.active_claim_owner(now) != device_name or wave.lease_id != lease_id:
                 return False
             claim_until = now + timedelta(seconds=CLAIM_TTL_SECONDS)
-            wave.claim_until = claim_until
-            wave.deadline_at = wave_deadline_after(now, claim_until)
+            wave._renew_delivery(now, claim_until)
             _ = await wave.save()
             return True
 
@@ -287,12 +292,14 @@ class ClientToolWave(PlatformModel):
         task_id: str,
         device_name: str,
         now: datetime,
+        lease_id: str,
     ) -> bool:
         """Освободить claim владельцем (коммит результатов не удался). Нет claim — False.
 
-        Дедлайн переармируется на ``now + 120s``: волна снова доступна любому
-        устройству владельца до дедлайна.
+        Для локальной операции повторная доставка остаётся за первым исполнителем.
         """
+        if not lease_id.strip():
+            raise ValueError("lease_id is required")
         if task_id.strip() == "":
             raise ValueError("task_id is required")
         if device_name.strip() == "":
@@ -304,11 +311,11 @@ class ClientToolWave(PlatformModel):
             wave = cls.model_validate(row)
             if wave.status != ClientToolWaveStatus.pending:
                 return False
-            if wave.claimed_by != device_name:
+            if wave.active_claim_owner(now) != device_name or wave.lease_id != lease_id:
                 return False
             wave.claimed_by = None
-            wave.claim_until = None
-            wave.deadline_at = now + timedelta(seconds=WAVE_DEADLINE_SECONDS)
+            wave.lease_id = None
+            wave._renew_delivery(now, None)
             _ = await wave.save()
             return True
 
@@ -339,11 +346,7 @@ class ClientToolWave(PlatformModel):
                 continue
             if wave.status != ClientToolWaveStatus.pending:
                 continue
-            if (
-                wave.claimed_by is None
-                or wave.claim_until is None
-                or wave.claim_until < now
-            ):
+            if wave.active_claim_owner(now) is None:
                 due.append(wave)
         return due[:limit]
 
@@ -406,6 +409,7 @@ class ClientToolWave(PlatformModel):
             wave.status = ClientToolWaveStatus.closed
             wave.closed_at = utcnow()
             wave.claimed_by = None
+            wave.lease_id = None
             wave.claim_until = None
             _ = await wave.save()
             return True

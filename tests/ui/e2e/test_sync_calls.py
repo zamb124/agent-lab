@@ -14,6 +14,7 @@ from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_open_with_namespace,
     sync_sidebar_channel_nav,
 )
+from tests.ui.e2e.ui_gallery import capture_dialog
 from tests.ui.harness import AppUI, ui_set_platform_field
 from tests.ui.scenario_doc import ScenarioRecorder
 
@@ -61,6 +62,8 @@ async def test_user_starts_channel_call_overlay(
         "() => document.querySelector('sync-call-overlay-modal')?._status === 'active'",
         timeout=60_000,
     )
+    await expect(overlay.locator(".stage")).to_be_visible()
+    await capture_dialog(ui_page_system, "sync", "sync.call_overlay", "desktop")
 
 
 @pytest.mark.asyncio

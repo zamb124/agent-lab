@@ -1,8 +1,8 @@
 """Personal chat catalogue transport, shared by REST and realtime."""
 
-from datetime import datetime
+from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import AwareDatetime, Field
 
 from core.models import StrictBaseModel
 from core.pagination import OffsetPage
@@ -11,15 +11,40 @@ from core.pagination import OffsetPage
 class ChatProjectInfo(StrictBaseModel):
     project_id: str
     name: str
+    revision: int = 1
+    archived: bool = False
 
 
 class CreateChatProjectPayload(StrictBaseModel):
     name: str = Field(min_length=1, max_length=100)
 
-    @field_validator("name", mode="before")
-    @classmethod
-    def trim_name(cls, value: object) -> object:
-        return value.strip() if isinstance(value, str) else value
+
+class ProjectChange(StrictBaseModel):
+    project_id: str = Field(min_length=1)
+    revision: int = Field(ge=1)
+
+
+class RenameProject(ProjectChange, CreateChatProjectPayload):
+    action: Literal["rename"]
+
+
+class ArchiveProject(ProjectChange):
+    action: Literal["archive", "restore"]
+
+
+class MoveChat(ProjectChange):
+    action: Literal["move"]
+    flow_id: str = Field(min_length=1)
+    context_id: str = Field(min_length=1)
+    previous_project_id: str | None
+
+
+class ChangeChatProjectPayload(StrictBaseModel):
+    change: RenameProject | ArchiveProject | MoveChat = Field(discriminator="action")
+
+
+class ProjectFilter(StrictBaseModel):
+    project_id: str | None
 
 
 class StartProjectChatPayload(StrictBaseModel):
@@ -32,6 +57,7 @@ class ChatContext(StrictBaseModel):
 
 
 class ChatWorkspacePayload(StrictBaseModel):
+    browse: ProjectFilter | None = None
     flow_id: str = Field(min_length=1)
     branch_id: str = "default"
     context_id: str = Field(min_length=1)
@@ -49,7 +75,7 @@ class ChatSessionRow(StrictBaseModel):
     user_id: str
     project_id: str | None
     first_message: str | None
-    last_activity: datetime
+    last_activity: AwareDatetime
     snippet: str | None
     match_task_id: str | None
 

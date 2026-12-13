@@ -23,16 +23,13 @@ extra_javascript = [
 
 [project.extra]
 homepage = "/"
-platform_home_title = "На главную"
+platform_home_title = "В Linnex"
 nav_docs_title = "Документация"
-nav_start_here_title = "Начни отсюда"
-nav_quickstart_title = "Быстрый старт"
-nav_api_title = "API"
+nav_start_here_title = "Обучение"
 nav_instructions_title = "Инструкции"
-ask_ai_title = "Ask AI"
+ask_ai_title = "Спросить ИИ"
 ask_ai_aria_label = "Открыть AI-помощника по документации"
-llms_title = "LLMs.txt"
-alternate = [
+languages = [
     { name = "English", link = "/documentation/en/", lang = "en" },
     { name = "Русский", link = "/documentation/", lang = "ru" },
 ]
@@ -45,6 +42,8 @@ logo = "assets/logo.svg"
 favicon = "assets/logo.svg"
 features = [
   "navigation.footer",
+  "navigation.path",
+  "content.code.copy",
   "navigation.top",
   "navigation.indexes",
 ]
@@ -66,6 +65,8 @@ primary = "custom"
 accent = "custom"
 toggle.icon = "octicons/sun-24"
 toggle.name = "Переключить на светлую тему"
+
+[project.markdown_extensions.attr_list]
 
 [project.markdown_extensions.toc]
 permalink = true

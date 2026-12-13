@@ -50,4 +50,5 @@ class TestPermissionsCutover:
             headers={"X-Internal-Service-Key": "test-internal-service-key"},
         )
         data = response.json()
-        assert "error" in data or "result" in data
+        assert response.status_code == 403
+        assert data["code"] == "authz_denied"

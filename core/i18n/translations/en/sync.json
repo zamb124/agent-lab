@@ -435,7 +435,7 @@
         "err_members_array": "Expected an array of channel members.",
         "err_upload_response": "Invalid file upload response (missing file_id or url).",
         "err_no_channel": "No channel selected.",
-        "err_pick_namespace": "Pick a namespace in the selector on the left first.",
+        "err_pick_namespace": "Select a namespace first.",
         "err_name_required": "Channel name is required.",
         "err_channel_id": "channelId is required.",
         "notifications": "Notifications",
@@ -471,11 +471,11 @@
         "invite_rotate": "Rotate link (the old one stops working)",
         "invite_whitelist_label": "Allowed companies",
         "invite_whitelist_placeholder": "company subdomains, comma-separated",
-        "invite_whitelist_hint": "Empty — any company may join. Otherwise only the listed domains."
+        "invite_whitelist_hint": "Separate domains with commas and click Save. An empty list allows any company to join."
     },
     "namespace_settings": {
         "title": "Namespace sync settings",
-        "no_namespace": "Pick a namespace in the selector on the left first.",
+        "no_namespace": "Select a namespace first.",
         "transcribe_voice_messages_label": "Auto-transcribe voice messages",
         "transcribe_voice_messages_desc": "Every new voice message in this namespace's channels is automatically queued for STT.",
         "speech_to_chat_label": "Speech-to-channel during calls",

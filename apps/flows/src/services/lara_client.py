@@ -57,7 +57,7 @@ class LaraClient:
             card_id=f"crm-note-preview-{action.pending_action_id}",
             title="Создание заметки CRM",
             summary="Черновик создания заметки готов. Подтвердите применение.",
-            parameters=action_payload,
+            parameters=action.payload,
             apply_action="apply_pending_action",
             apply_payload={"pending_action_id": action.pending_action_id, "capability": "crm.note"},
             apply_label="Создать заметку",

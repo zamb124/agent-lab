@@ -4,10 +4,11 @@ import asyncio
 from datetime import timedelta
 
 import pytest
-from a2a.types import Message, Part, Role, TaskState
+from a2a.types import Message, Part, Role, TaskState, TaskStatusUpdateEvent
 
 from apps.flows.src.models.a2a_projection import A2ATaskProjection
 from apps.flows.src.models.flow_dispatch import FlowDispatch, FlowRun
+from apps.flows.src.streaming.base import canceled_status
 from core.a2a import message_to_json_dict
 from core.context import require_context
 from core.utils.time import utcnow
@@ -75,3 +76,22 @@ async def test_relay_recovers_committed_turn_without_initial_publish(unique_id: 
     )
     assert [d.dispatch_id for d in first + second].count(dispatch.dispatch_id) == 1
     assert await FlowDispatch.claim(session_id=run.session_id, dispatch_id=dispatch.dispatch_id) == run
+
+
+async def test_cancel_fences_queued_turn_and_internal_continuation(unique_id: str) -> None:
+    company_id, run, _ = _turn(unique_id)
+    _, _, turn = await FlowDispatch.accept_turn(run, company_id=company_id)
+    assert turn is not None
+    continuation = await FlowDispatch.stage(run.model_copy(update={"message": None, "is_resume": True}))
+    await A2ATaskProjection.append_event(
+        company_id=company_id,
+        event_identity=f"terminal:{run.task_id}:canceled",
+        event=TaskStatusUpdateEvent(
+            task_id=run.task_id, context_id=run.context_id, status=canceled_status(run.task_id),
+        ),
+    )
+    for dispatch in (turn, continuation):
+        assert await FlowDispatch.claim(session_id=run.session_id, dispatch_id=dispatch.dispatch_id) is None
+    assert not await FlowDispatch.objects.filter(dispatch_id=continuation.dispatch_id).exists()
+    receipt = await FlowDispatch.objects.filter(dispatch_id=turn.dispatch_id).get()
+    assert receipt.command_encrypted is None

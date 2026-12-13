@@ -11,6 +11,7 @@ from tests.flows._a2a_v1 import A2A_HEADERS, SEND_MESSAGE, a2a_rpc, a2a_text_mes
 from tests.flows._flow_ui_session import a2a_send, ui_action_message
 from tests.flows.a2a_conformance.helpers.flows import delete_flow
 from tests.flows.hitl_test_harness import (
+    assert_operator_task,
     hitl_flow_create_payload,
     park_hitl_session,
 )
@@ -18,47 +19,6 @@ from tests.flows.hitl_test_harness import (
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(60, func_only=True)]
 
 HITL_API = "/flows/api/v1/hitl"
-
-
-def _task_interrupt_kind(task: object) -> str | None:
-    if not isinstance(task, dict):
-        raise AssertionError(f"A2A task must be object, got {type(task)}")
-    status = task.get("status")
-    if not isinstance(status, dict):
-        return None
-    message = status.get("message")
-    metadata = {}
-    if isinstance(message, dict) and isinstance(message.get("metadata"), dict):
-        metadata = message["metadata"]
-    elif isinstance(task.get("metadata"), dict):
-        metadata = task["metadata"]
-    interrupt = metadata.get("platform_interrupt")
-    if not isinstance(interrupt, dict):
-        return None
-    body = interrupt.get("body")
-    if not isinstance(body, dict):
-        return None
-    kind = body.get("kind")
-    return kind if isinstance(kind, str) else None
-
-
-def _task_status_text(task: object) -> str:
-    if not isinstance(task, dict):
-        raise AssertionError(f"A2A task must be object, got {type(task)}")
-    status = task.get("status")
-    if not isinstance(status, dict):
-        return ""
-    message = status.get("message")
-    if not isinstance(message, dict):
-        return ""
-    parts = message.get("parts")
-    if not isinstance(parts, list):
-        return ""
-    chunks: list[str] = []
-    for part in parts:
-        if isinstance(part, dict) and isinstance(part.get("text"), str):
-            chunks.append(part["text"])
-    return "".join(chunks)
 
 
 async def _create_hitl_flow(
@@ -114,10 +74,8 @@ async def test_a2a_user_message_appends_during_hitl_takeover(
     assert send.status_code == 200, send.text
     body = send.json()
     assert "error" not in body, body
-    task = body["result"]
-    assert task["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
-    assert _task_interrupt_kind(task) == "operator_task"
-    assert text not in _task_status_text(task)
+    task = body["result"]["task"]
+    assert_operator_task(task, excluded_text=text)
 
     snapshot = await client.get(f"{HITL_API}/{parked.work_item_id}/conversation")
     assert snapshot.status_code == 200, snapshot.text
@@ -170,9 +128,7 @@ async def test_ui_action_appends_during_hitl_takeover(
                 payload={"text": text},
             ),
         )
-        assert submitted["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
-        assert _task_interrupt_kind(submitted) == "operator_task"
-        assert text not in _task_status_text(submitted)
+        assert_operator_task(submitted, excluded_text=text)
         snapshot = await client.get(f"{HITL_API}/{parked.work_item_id}/conversation")
         assert snapshot.status_code == 200, snapshot.text
         user_turns = [t for t in snapshot.json()["turns"] if t["role"] == "user"]

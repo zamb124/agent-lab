@@ -1,23 +1,39 @@
 # Geo: admin edits an address
 
-The administrator searches for an address, edits the house number in the editor modal, sees the patch in the audit tab and reverts it.
+**Purpose:** correct an inaccurate address in the company directory.
 
-## Step 1. Addresses page opened: search, tabs, empty table
+**Problems solved:** an administrator can find a record, make a reasoned edit, inspect the audit trail, and safely undo the change.
 
-![Addresses page opened: search, tabs, empty table](admin-edit-address--01-addresses-page-opened-search-tabs-empty-table.png)
+**Result:** the address is corrected, the change appears in the audit trail, and the original value is restored.
 
-## Step 2. Search 'Tverskaya': addresses of the active generation found
+## Step 1. Open the address directory
 
-![Search 'Tverskaya': addresses of the active generation found](admin-edit-address--02-search-tverskaya-addresses-of-the-active-generation-found.png)
+Open the «Addresses» section. The search field and directory and audit tabs are at the top; the table fills after a search.
 
-## Step 3. Editor modal: address fields and mini-map with marker
+![Open the address directory](admin-edit-address--01-addresses-directory.png)
 
-![Editor modal: address fields and mini-map with marker](admin-edit-address--03-editor-modal-address-fields-and-mini-map-with-marker.png)
+## Step 2. Find an address on Tverskaya Street
 
-## Step 4. Audit tab: patch recorded with reason and actor
+Enter «Tverskaya» in the search field. Matching addresses appear in the table; choose the first row to correct.
 
-![Audit tab: patch recorded with reason and actor](admin-edit-address--04-audit-tab-patch-recorded-with-reason-and-actor.png)
+![Find an address on Tverskaya Street](admin-edit-address--02-address-search-results.png)
 
-## Step 5. Revert: address restored to the source value
+## Step 3. Open the address editor
 
-![Revert: address restored to the source value](admin-edit-address--05-revert-address-restored-to-the-source-value.png)
+Click the edit button in the address row. The dialog shows address fields and a mini-map marker so you can verify the selected point.
+
+![Open the address editor](admin-edit-address--03-address-editor.png)
+
+## Step 4. Check the audit entry
+
+After saving, open the «Edit audit» tab. The new row shows the correction, the supplied reason, and the change author.
+
+![Check the audit entry](admin-edit-address--04-address-audit-entry.png)
+
+## Step 5. Revert the edit and verify the address
+
+**Result demonstration.** Click revert on the audit entry, return to the directory, and repeat the search. The row shows the original house number «1» again.
+
+**Summary.** You can now correct addresses, inspect their change history, and restore source data.
+
+![Revert the edit and verify the address](admin-edit-address--05-address-restored.png)

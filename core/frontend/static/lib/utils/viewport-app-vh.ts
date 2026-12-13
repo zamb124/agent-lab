@@ -3,6 +3,7 @@
  * чтобы fixed-layout и 100%-высота совпадали с видимой областью iOS Safari при съезжающих панелях.
  */
 
+import { ensureInputVisibleInVisualViewport } from './ensure-input-visible-in-visual-viewport.js';
 import { installNativeAppShellLinkCapture, installNativeAppShellWindowOpenPatch } from './native-app-shell.js';
 
 
@@ -55,6 +56,7 @@ function applyVisualViewportCssVars() {
         return;
     }
 
+    const shrank = _lastAppliedViewport.vh !== null && vh < _lastAppliedViewport.vh;
     _lastAppliedViewport = {
         vh,
         vw,
@@ -66,6 +68,14 @@ function applyVisualViewportCssVars() {
     root.style.setProperty('--app-vw', `${vw}px`);
     root.style.setProperty('--vv-offset-top', `${offsetTop}px`);
 
+    if (shrank) {
+        // The focus owner can be several shadow roots below the modal scroll area.
+        let field = document.activeElement;
+        while (field?.shadowRoot?.activeElement) field = field.shadowRoot.activeElement;
+        if (field instanceof HTMLElement && field.matches('input, textarea, [contenteditable="true"]')) {
+            ensureInputVisibleInVisualViewport(field);
+        }
+    }
     if (keyboardLikely) {
         root.setAttribute('data-keyboard-visual', '1');
     } else {

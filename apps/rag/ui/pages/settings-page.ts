@@ -8,7 +8,6 @@
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
 import '../components/provider-selector.js';
 
 export class SettingsPage extends PlatformPage {
@@ -18,7 +17,6 @@ export class SettingsPage extends PlatformPage {
         PlatformPage.styles,
         css`
             :host { display: flex; flex-direction: column; height: 100%; }
-            .breadcrumbs-wrap { flex-shrink: 0; margin-bottom: var(--space-3); }
             .settings-grid { display: grid; gap: var(--space-4); }
             .setting-card {
                 padding: var(--space-5);
@@ -43,9 +41,6 @@ export class SettingsPage extends PlatformPage {
 
     override render() {
         return html`
-            <div class="breadcrumbs-wrap">
-                <platform-breadcrumbs></platform-breadcrumbs>
-            </div>
             <page-header
                 title=${this.t('settings_view.header_title')}
                 subtitle=${this.t('settings_view.header_subtitle')}

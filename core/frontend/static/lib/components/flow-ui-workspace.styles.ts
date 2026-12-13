@@ -10,6 +10,39 @@ export const workspaceStyles = css`
     * { box-sizing: border-box; }
     aside, section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
     section { flex: 1; container-type: inline-size; }
+    .workspace-document {
+        display: flex; flex-direction: column; min-width: 0; min-height: 0;
+        position: relative; width: var(--document-width); background: var(--bg-primary); border-inline-start: 1px solid var(--border-subtle);
+    }
+    .document-divider {
+        position: absolute; inset: 0 auto 0 -5px; width: 10px; z-index: 1;
+        cursor: col-resize; touch-action: none;
+    }
+    .document-divider:is(:hover, :focus-visible, :active)::after {
+        content: ''; position: absolute; inset: 0 4px; background: var(--accent);
+    }
+    .workspace-document[data-cover] {
+        position: absolute; inset: 0; z-index: 13; width: 100%; border: none;
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+    .workspace-document header {
+        padding-inline: var(--space-3); gap: var(--space-2); border-bottom: 1px solid var(--border-subtle);
+    }
+    .workspace-document header strong {
+        flex: 1; min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+        font-size: var(--text-ui); font-weight: var(--font-semibold);
+    }
+    .workspace-document header :is(a,button) {
+        display: inline-flex; justify-content: center; align-items: center;
+        min-width: 40px; min-height: 40px; color: var(--text-primary); border-radius: var(--radius-md);
+    }
+    .workspace-document header :is(a,button):hover { background: var(--bg-secondary); }
+    .workspace-document p { padding: var(--space-3); margin: 0; }
+    .workspace-document [role=alert] { color: var(--text-primary); background: var(--bg-secondary); }
+    .workspace-document platform-document-viewer-host { overflow: hidden; }
+    @media (pointer: coarse) {
+        .workspace-document header :is(a,button) { min-width: 44px; min-height: 44px; }
+    }
     aside {
         width: clamp(284px, 26%, 332px); background: var(--bg-secondary);
         padding: 0 var(--space-3) var(--space-3); border-inline-end: 1px solid var(--border-subtle);
@@ -19,7 +52,7 @@ export const workspaceStyles = css`
         box-shadow: var(--glass-shadow-strong);
     }
     .shade { position: absolute; inset: 0; z-index: 11; background: color-mix(in srgb, var(--text-primary) 16%, transparent); }
-    header, .heading, .context, .context > *, button {
+    header, .heading, .context, .context > :not(dialog), button {
         display: flex; align-items: center; gap: var(--space-2); min-width: 0;
     }
     header, .heading { min-height: 54px; flex-shrink: 0; }
@@ -51,11 +84,29 @@ export const workspaceStyles = css`
     .draft { gap: var(--space-1); margin-bottom: var(--space-2); }
     .draft platform-field { min-width: 0; flex: 1; }
     .save { color: var(--accent); }
+    .entry, .actions { display: flex; align-items: center; min-width: 0; }
+    .entry > :first-child { flex: 1; }
+    .options { justify-content: center; min-width: 34px; min-height: 36px; }
+    .actions { flex-wrap: wrap; padding: var(--space-2); border-radius: var(--radius-md);
+        background: var(--bg-tertiary); font-size: var(--text-sm); overflow-wrap: anywhere; }
+    .actions small, summary { color: var(--text-secondary); padding: var(--space-2); }
+    summary { cursor: pointer; }
+    @media (hover: hover) {
+        .entry:not(:hover, :focus-within) .options[aria-expanded=false] { opacity: 0; }
+    }
     .project { width: 100%; text-align: start; gap: var(--space-3); min-height: 38px; }
     .project[aria-pressed=true] { color: var(--text-primary); background: var(--bg-tertiary); font-weight: var(--font-medium); }
     .dot { background: var(--accent); border-radius: 50%; width: 6px; height: 6px; margin-inline: auto var(--space-1); flex: none; }
     .count { margin: var(--space-4) var(--space-2) 0; color: var(--text-secondary); font-size: var(--text-sm); }
     .session { display: grid; grid-template-columns: minmax(0, 1fr) auto; width: 100%; min-height: 38px; text-align: start; color: var(--text-primary); }
+    .resume-session {
+        align-self: center; max-width: min(92%, 560px); min-height: 40px;
+        padding: var(--space-2) var(--space-3); background: var(--bg-secondary);
+        border: 1px solid var(--border-subtle); border-radius: var(--radius-full);
+        font-size: var(--text-sm);
+    }
+    .resume-session strong { flex: none; color: var(--text-primary); font-weight: var(--font-semibold); }
+    .resume-session span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .current-project { align-self: center; max-width: 90%; font-size: var(--text-sm); }
     .current-project span, .project span, .session span, .context span span, .folder span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .session[aria-current] { background: var(--accent-subtle); color: var(--accent); font-weight: var(--font-medium); }
@@ -75,11 +126,86 @@ export const workspaceStyles = css`
         font-size: var(--text-sm); color: var(--text-secondary);
     }
     .context .device { flex: none; }
+    .context .access { flex: none; max-width: 36%; }
+    .access span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .access-panel {
+        width: min(420px, 92vw); max-height: 85dvh; margin: auto; padding: var(--space-4);
+        color: var(--text-primary); background: var(--bg-elevated); border: 1px solid var(--border-default);
+        border-radius: var(--radius-xl); box-shadow: var(--glass-shadow-strong); overflow-wrap: anywhere;
+    }
+    .access-panel::backdrop { background: color-mix(in srgb, var(--text-primary) 18%, transparent); }
+    .access-panel p { margin: var(--space-1) 0 var(--space-3); }
+    .access-panel button[aria-pressed] {
+        width: 100%; text-align: start; color: var(--text-primary); padding: var(--space-3); justify-content: space-between;
+    }
+    .access-panel button[aria-pressed=true] { background: var(--accent-subtle); color: var(--accent); }
+    .access-panel small { display: block; font-size: var(--text-sm); color: var(--text-secondary); margin-block-start: var(--space-1); }
     .branch { margin-inline-start: auto; max-width: 30%; }
+    .branch span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .repository { width: min(650px, 94vw); overflow: auto; overscroll-behavior: contain; }
+    .repository .revision { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
+    .repository code { margin-inline-start: auto; color: var(--text-secondary); }
+    .repository pre {
+        max-height: 32dvh; margin: var(--space-2) 0; overflow: auto; background: var(--bg-secondary);
+        padding: var(--space-3); border-radius: var(--radius-md); font: var(--text-sm)/1.55 var(--font-mono);
+    }
+    .repo-heading, .repo-tools, .repo-file summary { display: flex; align-items: center; gap: var(--space-2); }
+    .repo-tools { gap: var(--space-1); }
+    .repository button { flex: none; inline-size: 34px; block-size: 34px; padding: 0; justify-content: center; }
+    .repo-path { color: var(--text-secondary); flex: 1; min-width: 0; }
+    .repository [data-action=repo-confirm], .repository [data-action=repo-change] {
+        background: var(--accent-subtle); color: var(--accent);
+    }
+    .repository [data-action=repo-restore]:hover { background: color-mix(in srgb, var(--error) 12%, transparent); }
+    .repo-confirm { display: flex; gap: var(--space-2); align-items: center;
+        padding: var(--space-2); background: var(--bg-secondary); border-radius: var(--radius-md); }
+    .repository :is(.repo-confirm,.repo-action) p { margin: 0; flex: 1; }
+    .repo-heading { color: var(--text-secondary); padding-block: var(--space-3); }
+    .repo-file { position: relative; border-block-start: 1px solid var(--border-subtle); }
+    .repo-file .file-tools { position: absolute; inset-inline-end: 0; top: 2px; }
+    .repo-file summary { min-height: 38px; padding-block: 0; color: var(--text-primary); font-weight: var(--font-medium); }
+    .repo-file:has(.file-tools) summary { margin-inline-end: 40px; }
+    .repo-file:has([data-action=repo-transfer]) summary { margin-inline-end: 80px; }
+    @media (pointer: coarse), (max-width: 560px) {
+        .repository button { inline-size: 44px; block-size: 44px; }
+        .repo-file summary { min-height: 48px; }
+        .repo-file:has(.file-tools) summary { margin-inline-end: 48px; }
+        .repo-file:has([data-action=repo-transfer]) summary { margin-inline-end: 96px; }
+    }
+    .repo-file summary::-webkit-details-marker { display: none; }
+    .repo-file summary::before { content: ""; width: 6px; height: 6px; flex: none;
+        border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+    .repo-file details[open] summary::before { transform: rotate(45deg); }
+    .repo-file summary:hover { background: var(--bg-secondary); border-radius: var(--radius-md); }
+    .repo-file summary span:first-child { flex: 1; min-width: 0; }
+    .repo-file summary span:not(:first-child) { font: var(--text-sm) var(--font-mono); }
+    .repo-file .added, .repo-done { color: var(--success); }
+    .repo-file .removed { color: var(--error); }
+    .repo-file .hunk { color: var(--text-secondary); }
+    .repo-file pre { padding-inline: 0; tab-size: 4; }
+    .repo-file pre span { display: block; width: max-content; min-width: 100%; padding-inline: var(--space-3); }
+    .repo-file pre :is(.added,.removed) { background: color-mix(in srgb, currentColor 9%, transparent); }
+    .repo-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+        margin-top: var(--space-2); padding: var(--space-1); background: var(--bg-secondary); border-radius: var(--radius-md); }
+    .hunk-block { background: var(--bg-secondary); margin-bottom: var(--space-2); border-radius: var(--radius-md); }
+    .hunk-block pre { margin: 0; padding-top: 0; border-radius: 0 0 var(--radius-md) var(--radius-md); }
+    .repo-tools.hunk-tools { background: var(--bg-secondary); border-radius: var(--radius-md); }
+    .repo-tools.hunk-tools code { flex: 1; min-width: 0; padding-inline: var(--space-2); }
+    .repo-form { display: grid; gap: var(--space-2); padding-block: var(--space-3); }
+    .repo-form platform-field, .repo-form p { min-width: 0; }
+    .repo-form .repo-confirm { align-items: stretch; flex-direction: column; padding: var(--space-3); }
+    .repo-form .repo-tools { justify-content: flex-end; }
+    .repo-form small { line-height: 1.5; }
+    .repository .repo-url { display: block; user-select: text; color: var(--accent); }
+    .repo-action { display: flex; align-items: center; gap: var(--space-3); border-block-start: 1px solid var(--border-subtle); margin-top: var(--space-4); padding-top: var(--space-3); }
     .folder { font-weight: var(--font-medium); color: var(--text-primary); }
     @container (max-width: 560px) {
         .context .device { display: none; }
-        .folder, .toggle { min-height: 44px; }
+        .context > button, .toggle, .access-panel button { min-height: 44px; min-width: 44px; justify-content: center; }
+        .context span.branch, .context button.branch span { display: none; }
+        .context button.branch { flex: none; margin-inline-start: 0; }
+        .context .access { margin-inline-start: auto; max-width: 48%; }
     }
-    .overlay button { min-height: 44px; }
+    .overlay button { min-height: 44px; min-width: 44px; }
+    .overlay .options, .overlay .toggle, .overlay .add, .overlay .heading button { justify-content: center; }
 `;

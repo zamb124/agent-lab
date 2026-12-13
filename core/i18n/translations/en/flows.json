@@ -221,7 +221,7 @@
     "lang_curl": "curl",
     "lang_javascript": "JS",
     "lang_python": "Python",
-    "live_text": "The run uses the same A2A endpoint from the current browser session. Examples on the left update from these same fields.",
+    "live_text": "The run uses the same A2A endpoint from the current browser session. Examples update when you edit these fields.",
     "live_title": "Live run",
     "method_cancel": "Cancel execution. id can be task_id or contextId.",
     "method_card": "GetExtendedAgentCard when configured; otherwise JSON-RPC error (no silent fallback).",
@@ -1642,6 +1642,15 @@
     "open_chat_title": "Open chat"
   },
   "flow_create_modal": {
+    "blank": "Blank canvas",
+    "blank_hint": "Start from scratch. Add steps from the library and connect them on the canvas.",
+    "director": "Executive report",
+    "director_hint": "Compare two weeks of sales. Get a chart, an Excel workbook and a Word summary.",
+    "blank_default": "New agent",
+    "save_draft": "Save draft",
+    "draft_saved": "Draft saved in this tab",
+    "first_node": "Add the first step from the library to create your agent.",
+    "pick_entry": "Select a starting step on the canvas.",
     "action_install": "Install",
     "action_return": "Back",
     "bundles_empty": "Bundle store is empty",
@@ -1715,7 +1724,7 @@
     "card_title": "Limits and speech"
   },
   "flows_empty_state": {
-    "body": "Pick a flow in the sidebar to open chat or editor, or create a new one.",
+    "body": "Pick a flow from the list to open chat or editor, or create a new one.",
     "header_title": "Flows",
     "title": "Select a flow"
   },
@@ -2673,6 +2682,7 @@
     "open_full": "Full response"
   },
   "node_run_result_modal": {
+    "cleared": "Run results cleared",
     "copy": "Copy",
     "copy_aria": "Copy selected value",
     "empty_diff": "No matching changes",

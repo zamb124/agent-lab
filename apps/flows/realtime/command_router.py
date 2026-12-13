@@ -161,8 +161,10 @@ from apps.flows.realtime.hitl_operations import (
     op_flows_hitl_conversation_send,
 )
 from apps.flows.realtime.lara_operations import (
+    LaraDecisionPayload,
     LaraPendingActionApplyPayload,
     op_flows_lara_pending_actions_apply,
+    op_flows_lara_pending_actions_reject,
 )
 from apps.flows.realtime.llm_context_operations import op_flows_llm_context_resolve_parent
 from apps.flows.realtime.mcp_operations import (
@@ -211,6 +213,7 @@ from apps.flows.realtime.operations import (
     op_flows_branch_remove,
     op_flows_branch_update,
     op_flows_create,
+    op_flows_create_assistant,
     op_flows_dataflow_inspect,
     op_flows_exception_absorb_allow_names,
     op_flows_execution_limits,
@@ -245,6 +248,7 @@ from apps.flows.realtime.resource_operations import (
 )
 from apps.flows.realtime.schema_operations import op_flows_schema
 from apps.flows.realtime.session_operations import (
+    op_flows_sessions_change_project,
     op_flows_sessions_create_project,
     op_flows_sessions_list,
     op_flows_sessions_remove,
@@ -288,15 +292,15 @@ from apps.flows.src.models.agent_skill import (
     AgentSkillUpdatePayload,
 )
 from apps.flows.src.models.chat_workspace import (
+    ChangeChatProjectPayload,
     ChatWorkspacePayload,
     CreateChatProjectPayload,
     StartProjectChatPayload,
 )
 from apps.flows.src.models.client_tool_dispatch import (
-    ClientToolClaimPayload,
     ClientToolHeartbeatPayload,
+    ClientToolLeasePayload,
     ClientToolPendingPayload,
-    ClientToolReleasePayload,
 )
 from apps.flows.src.models.code_api import (
     CodeDocumentationPayload,
@@ -365,6 +369,7 @@ from apps.flows.src.models.evaluation_lab import (
     EvaluationTraceCaseCreateRequest,
 )
 from apps.flows.src.models.flow_api import (
+    AssistantCreateRequest,
     BulkDeleteNodesRequest,
     FlowCreateRequest,
     FlowMetadataRequest,
@@ -467,6 +472,9 @@ logger = get_logger(__name__)
 FLOWS_OPERATIONS: dict[str, RegisteredOperation[FlowsDi]] = {
     "flows/flows/list_requested": Operation(payload_model=FlowsListPayload, fn=op_flows_list),
     "flows/flows/item_requested": Operation(payload_model=FlowsFlowIdPayload, fn=op_flows_item),
+    "flows/flows/create_assistant_requested": Operation(
+        payload_model=AssistantCreateRequest, fn=op_flows_create_assistant
+    ),
     "flows/flows/create_requested": Operation(payload_model=FlowCreateRequest, fn=op_flows_create),
     "flows/flows/update_requested": Operation(payload_model=FlowCreateRequest, fn=op_flows_update),
     "flows/flows/remove_requested": Operation(payload_model=FlowsFlowIdPayload, fn=op_flows_remove),
@@ -687,19 +695,22 @@ FLOWS_OPERATIONS: dict[str, RegisteredOperation[FlowsDi]] = {
         payload_model=ClientToolPendingPayload, fn=op_flows_client_tools_pending
     ),
     "flows/client_tools/claim_requested": Operation(
-        payload_model=ClientToolClaimPayload, fn=op_flows_client_tools_claim
+        payload_model=ClientToolLeasePayload, fn=op_flows_client_tools_claim
     ),
     "flows/client_tools/release_requested": Operation(
-        payload_model=ClientToolReleasePayload, fn=op_flows_client_tools_release
+        payload_model=ClientToolLeasePayload, fn=op_flows_client_tools_release
     ),
     "flows/client_tools/refresh_requested": Operation(
-        payload_model=ClientToolReleasePayload, fn=op_flows_client_tools_refresh
+        payload_model=ClientToolLeasePayload, fn=op_flows_client_tools_refresh
     ),
     "flows/client_tools/heartbeat_requested": Operation(
         payload_model=ClientToolHeartbeatPayload, fn=op_flows_client_tools_heartbeat
     ),
     "flows/sessions/workspace_requested": Operation(
         payload_model=ChatWorkspacePayload, fn=op_flows_sessions_workspace
+    ),
+    "flows/sessions/change_project_requested": Operation(
+        payload_model=ChangeChatProjectPayload, fn=op_flows_sessions_change_project
     ),
     "flows/sessions/create_project_requested": Operation(
         payload_model=CreateChatProjectPayload, fn=op_flows_sessions_create_project
@@ -1120,6 +1131,10 @@ FLOWS_OPERATIONS: dict[str, RegisteredOperation[FlowsDi]] = {
     "flows/lara/pending_actions_apply_requested": Operation(
         payload_model=LaraPendingActionApplyPayload,
         fn=op_flows_lara_pending_actions_apply,
+    ),
+    "flows/lara/pending_actions_reject_requested": Operation(
+        payload_model=LaraDecisionPayload,
+        fn=op_flows_lara_pending_actions_reject,
     ),
     "flows/company/init_requested": Operation(
         payload_model=CompanyInitPayload,

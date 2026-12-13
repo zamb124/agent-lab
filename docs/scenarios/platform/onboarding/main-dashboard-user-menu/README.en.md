@@ -44,6 +44,8 @@ The menu bottom: help, language switch, light/dark theme and sign-out. The inter
 
 ## Step 7. Calendar opens the fullscreen calendar. The modal stays inside the viewport and is ready to use.
 
-The calendar expands full-screen — meetings and events visible without scrolling. The window fits the screen neatly, nothing is cut off.
+**Result demonstration.** The calendar expands full-screen — meetings and events visible without scrolling. The window fits the screen neatly, nothing is cut off.
+
+**Summary.** Use the profile menu to open meetings and return to the dashboard.
 
 ![Calendar opens the fullscreen calendar. The modal stays inside the viewport and is ready to use.](main-dashboard-user-menu--07-calendar-opens-the-fullscreen-calendar-the-modal-stays-inside.png)

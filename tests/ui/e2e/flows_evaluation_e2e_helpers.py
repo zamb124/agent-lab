@@ -61,9 +61,13 @@ async def flows_eval_open_templates_menu(page: Page) -> None:
 async def flows_eval_add_case_from_template(page: Page, template_pattern: str) -> None:
     await flows_eval_open_templates_menu(page)
     toolbar = page.locator("flows-evaluation-run-toolbar").first
-    template = toolbar.locator(".template-item").filter(has_text=re.compile(template_pattern)).first
+    pattern = re.compile(template_pattern, re.I)
+    template = toolbar.locator(".template-item").filter(has_text=pattern).first
     await expect(template).to_be_visible(timeout=10_000)
     await template.click()
+    # Панель редактора видна и до ответа сервера, пока в ней пустой черновик.
+    saved_case = page.locator("flows-evaluation-suite-sidebar .case-list .row-title").filter(has_text=pattern)
+    await expect(saved_case.first).to_be_visible(timeout=30_000)
     editor = page.locator("flows-evaluation-case-editor").first
     await expect(editor).to_be_visible(timeout=10_000)
 
@@ -114,7 +118,8 @@ async def flows_eval_compare_runs(page: Page) -> None:
         if await inner.is_enabled():
             break
     await expect(inner).to_be_enabled(timeout=3_000)
-    await compare.evaluate("(el) => el.click()")
+    await inner.click()
+    await expect(panel.locator(".diff-row").first).to_be_visible(timeout=30_000)
 
 
 async def flows_eval_set_baseline(page: Page) -> None:

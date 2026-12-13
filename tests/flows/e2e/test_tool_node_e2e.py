@@ -25,7 +25,7 @@ def _msg(text: str, context_id: str | None = None) -> Dict[str, Any]:
 
 def get_task_from_response(data: Dict[str, Any]) -> Dict[str, Any]:
     """Извлекает Task из JSON-RPC response."""
-    return data.get("result", {})
+    return data["result"]["task"]
 
 
 def get_task_state(task: Dict[str, Any]) -> str:

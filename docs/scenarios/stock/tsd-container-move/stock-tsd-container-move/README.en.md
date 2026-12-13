@@ -12,10 +12,22 @@ A container is a location too: the pallet card shows the stock inside. «Move» 
 
 ![Scan a pallet — see its load](stock-tsd-container-move--01-tsd-container-card.png)
 
-## Step 2. Pallet under the new bin — load intact
+## Step 2. Choose a destination for the pallet
+
+Select the container move action and scan the new bin.
+
+![Choose a destination for the pallet](stock-tsd-container-move--02-pallet-destination.png)
+
+## Step 3. Confirm the move
+
+Check the destination bin and confirm the move for the entire pallet.
+
+![Confirm the move](stock-tsd-container-move--03-pallet-confirm.png)
+
+## Step 4. Pallet under the new bin — load intact
 
 **Result demonstration.** The pallet was re-hung under bin B in one operation — stock stayed bound to the container, nothing had to be «unpacked».
 
 **Summary.** Moving a container: scan pallet → «Move» → scan destination bin → commit.
 
-![Pallet under the new bin — load intact](stock-tsd-container-move--02-tsd-container-moved.png)
+![Pallet under the new bin — load intact](stock-tsd-container-move--04-tsd-container-moved.png)

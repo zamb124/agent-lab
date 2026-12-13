@@ -163,11 +163,7 @@ class ShortLinkService:
         row = await PlatformShortLink.get(code)
         if row is None:
             return None
-        now = datetime.now(UTC)
-        expires_at = row.expires_at
-        if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=UTC)
-        if expires_at <= now:
+        if row.expires_at <= datetime.now(UTC):
             return None
 
         if row.kind == SHORT_LINK_KIND_SYNC_CALL_JOIN:
@@ -196,11 +192,7 @@ class ShortLinkService:
         row = await PlatformShortLink.get(code)
         if row is None:
             return None
-        now = datetime.now(UTC)
-        expires_at = row.expires_at
-        if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=UTC)
-        if expires_at <= now:
+        if row.expires_at <= datetime.now(UTC):
             return None
         if row.kind != SHORT_LINK_KIND_COMPANY_INVITE:
             return None

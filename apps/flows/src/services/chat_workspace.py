@@ -5,6 +5,7 @@ from uuid import uuid4
 from apps.flows.src.models.chat_project import ChatProject
 from apps.flows.src.models.chat_project_session import ChatProjectSession
 from apps.flows.src.models.chat_workspace import (
+    ChangeChatProjectPayload,
     ChatContext,
     ChatProjectInfo,
     ChatWorkspace,
@@ -25,7 +26,12 @@ class ChatWorkspaceService:
         self, scope: CompanyScope, payload: CreateChatProjectPayload
     ) -> ChatProjectInfo:
         project = await ChatProject.create(scope.company_id, scope.user_id, payload.name)
-        return ChatProjectInfo(project_id=project.project_id, name=project.name)
+        return project.info()
+
+    async def change_project(
+        self, scope: CompanyScope, payload: ChangeChatProjectPayload
+    ) -> ChatProjectInfo | None:
+        return await ChatProject.change(scope, payload.change)
 
     async def start_project_chat(
         self, scope: CompanyScope, payload: StartProjectChatPayload
@@ -43,17 +49,21 @@ class ChatWorkspaceService:
         project_id = await ChatProjectSession.project_for_session(
             scope.company_id, scope.user_id, f"{payload.flow_id}:{payload.context_id}"
         )
+        browse = payload.browse
+        selected = project_id if browse is None else browse.project_id
+        if selected is not None and not any(item.project_id == selected for item in projects):
+            raise PlatformNotFoundError("Project not found")
         flow_ids = [payload.flow_id]
-        if payload.q.strip() or project_id is not None:
+        if payload.q.strip() or selected is not None:
             flow_ids = await self._access.filter_viewable_flow_ids(
                 await ChatProjectSession.history_flow_ids(scope),
                 company_id=scope.company_id,
                 user_id=scope.user_id,
             )
         return ChatWorkspace(
-            projects=[ChatProjectInfo(project_id=p.project_id, name=p.name) for p in projects],
+            projects=[p.info() for p in projects],
             active_project_id=project_id,
             sessions=await ChatProjectSession.history_by_last_activity_desc(
-                scope, payload, project_id, flow_ids
+                scope, payload, selected, flow_ids
             ),
         )

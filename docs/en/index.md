@@ -1,75 +1,48 @@
 ---
-title: "Platform Documentation"
-description: "Platform documentation hub: quickstart, API reference, guides, and generated UI instructions."
+title: "Linnex documentation"
+description: "Step-by-step Linnex guides. Build an AI agent, set up team services or integrate with the API."
+hide: [toc, footer]
 ---
 
-<div class="docs-home">
-  <p class="docs-page-kicker">Platform Docs</p>
-  <p class="docs-lead">Documentation for the AI agent, Flows, Sync, NetWorkle, and RAG platform. Start with a working A2A request, browse generated API reference, or inspect UI instructions with real screenshots.</p>
-  <div class="docs-hero-actions">
-    <a class="docs-button docs-button-primary" href="quickstart/">Start building</a>
-    <a class="docs-button" href="api/">Open API</a>
-  </div>
-  <div class="docs-home-visual">
-    <div class="docs-product-shot">
-      <img src="scenarios/sync/spaces/create-space/screenshots/001.png" alt="Sync interface on the Platform">
-    </div>
-    <div class="docs-endpoint-panel">
-      <span class="docs-method">POST</span>
-      <code>/flows/api/v1/{flow_id}</code>
-      <p>JSON-RPC calls for agent messages, streaming responses, and task control.</p>
-    </div>
-  </div>
+<div class="docs-welcome">
+  <h1>Linnex documentation</h1>
+  <p>Get to know Linnex, build AI agents and connect them to your apps with the API.</p>
+  <button type="button" class="docs-find" aria-haspopup="dialog">Search documentation</button>
 </div>
 
-## Sections
-
-<div class="docs-card-grid">
-  <a class="docs-card docs-card-primary" href="quickstart/">
-    <span class="docs-card-kicker">Start</span>
-    <h2>Quickstart</h2>
-    <p>The shortest path to the first A2A JSON-RPC request.</p>
+<div class="docs-section">
+  <h2>Get started</h2>
+  <a href="start-here/">All learning paths</a>
+</div>
+<div class="docs-routes">
+  <a href="scenarios/frontend/sign-in/">
+    <img src="assets/images/guide.svg" alt="" width="78" height="64">
+    <strong>First steps in Linnex</strong>
+    <span>Sign in, choose your company and find the service you need.</span>
   </a>
-  <a class="docs-card" href="scenarios/platform/">
-    <span class="docs-card-kicker">Basics</span>
-    <h2>Platform Basics</h2>
-    <p>Site entry, Dashboard, service list, and user menu for new users.</p>
+  <a href="scenarios/flows/create-first-agent/">
+    <img src="assets/images/agent.svg" alt="" width="78" height="64">
+    <strong>Build an AI agent</strong>
+    <span>Choose a template, configure responses and test your agent in chat.</span>
   </a>
-  <a class="docs-card" href="scenarios/platform/ui-kit/">
-    <span class="docs-card-kicker">UI</span>
-    <h2>UI Kit</h2>
-    <p>Catalog of core platform-* components: buttons, fields, modals, layout, and playground preview.</p>
-  </a>
-  <a class="docs-card" href="api/">
-    <span class="docs-card-kicker">Reference</span>
-    <h2>API Reference</h2>
-    <p>Generated from OpenAPI for Flows, Frontend, and public services.</p>
-  </a>
-  <a class="docs-card" href="scenarios/">
-    <span class="docs-card-kicker">E2E</span>
-    <h2>Instructions</h2>
-    <p>UI checks, steps, and screenshots generated from instruction README files.</p>
-  </a>
-  <a class="docs-card" href="start-here/">
-    <span class="docs-card-kicker">Start</span>
-    <h2>Start here</h2>
-    <p>Curated paths for new users, developers, and teams using Sync.</p>
+  <a href="quickstart/">
+    <img src="assets/images/terminal.svg" alt="" width="78" height="64">
+    <strong>Your first API request</strong>
+    <span>Connect an existing agent to your app and send it a message.</span>
   </a>
 </div>
 
-## Build Pipeline
+<div class="docs-section">
+  <h2>Services and tools</h2>
+  <a href="scenarios/">All guides</a>
+</div>
+<div class="docs-services">
+<!-- services -->
+</div>
 
-<div class="docs-path-grid">
-  <div>
-    <strong>1. OpenAPI</strong>
-    <p>Schemas in <code>docs/openapi</code> are converted into API Markdown pages.</p>
-  </div>
-  <div>
-    <strong>2. Instructions</strong>
-    <p><code>README.md</code>, <code>README.en.md</code>, and screenshots are assembled into product instruction sections.</p>
-  </div>
-  <div>
-    <strong>3. Production</strong>
-    <p>Zensical builds the static portal into <code>documentation-dist</code>, then the full Docker image ships it.</p>
-  </div>
+<div class="docs-section"><h2>For developers</h2></div>
+<div class="docs-resources">
+  <a href="api/">API reference</a>
+  <a href="scenarios/platform/ui-kit/">UI Kit components</a>
+  <a href="llms.txt">llms.txt</a>
 </div>

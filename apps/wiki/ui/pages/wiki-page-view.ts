@@ -14,6 +14,7 @@
  */
 
 import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { pageTitleTypography } from '@platform/lib/styles/shared/page-title.styles.js';
 import { toolbarAction } from '../styles/wiki-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -335,10 +336,7 @@ export class WikiPageView extends PlatformPage {
                 background: transparent;
                 color: var(--text-primary);
                 font-family: inherit;
-                font-size: var(--text-3xl);
-                font-weight: var(--font-bold);
-                line-height: 1.12;
-                letter-spacing: var(--tracking-tight);
+                ${pageTitleTypography}
                 outline: none;
             }
 

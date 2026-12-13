@@ -169,7 +169,7 @@ class TestLlmNodeTracing:
         assert "error" not in result, f"JSON-RPC error: {result}"
 
         # Извлекаем task_id из результата для поиска spans
-        task_result = result.get("result", {})
+        task_result = result["result"]["task"]
         task_id = task_result.get("id")
 
         spans = await _wait_spans(
@@ -267,7 +267,7 @@ class TestLlmNodeTracing:
         result = response.json()
 
         # Проверяем что вернулся interrupt
-        task_result = result.get("result", {})
+        task_result = result["result"]["task"]
         task_id = task_result.get("id")
         status = task_result.get("status", {})
         assert status.get("state") == "TASK_STATE_INPUT_REQUIRED", \
@@ -339,7 +339,7 @@ class TestLlmNodeTracing:
 
         assert response.status_code == 200, f"API error: {response.text}"
         result = response.json()
-        task_id = result.get("result", {}).get("id")
+        task_id = result["result"]["task"].get("id")
 
         spans = await _wait_spans(di, task_id, "example_react")
 
@@ -410,7 +410,7 @@ class TestGraphFlowTracing:
 
         assert response.status_code == 200, f"API error: {response.text}"
         result = response.json()
-        task_id = result.get("result", {}).get("id")
+        task_id = result["result"]["task"].get("id")
 
         spans = await _wait_spans(
             di,
@@ -488,7 +488,7 @@ class TestGraphFlowTracing:
 
         assert response.status_code == 200, f"API error: {response.text}"
         result = response.json()
-        task_id = result.get("result", {}).get("id")
+        task_id = result["result"]["task"].get("id")
 
         spans = await _wait_spans(
             di,
@@ -557,7 +557,7 @@ class TestGraphFlowTracing:
 
         assert response.status_code == 200, f"API error: {response.text}"
         result = response.json()
-        task_id = result.get("result", {}).get("id")
+        task_id = result["result"]["task"].get("id")
 
         spans = await _wait_spans(
             di,
@@ -634,7 +634,7 @@ class TestSpanAttributes:
 
         assert response.status_code == 200
         result = response.json()
-        task_id = result.get("result", {}).get("id")
+        task_id = result["result"]["task"].get("id")
 
         spans = await _wait_spans(di, task_id, "example_react")
 
@@ -708,7 +708,7 @@ class TestSpanHierarchy:
 
         assert response.status_code == 200
         result = response.json()
-        task_id = result.get("result", {}).get("id")
+        task_id = result["result"]["task"].get("id")
 
         spans = await _wait_spans(di, task_id, "example_react")
 
@@ -781,7 +781,7 @@ class TestTracingAPI:
         assert response.status_code == 200, f"API error: {response.text}"
 
         result = response.json()
-        task_id = result.get("result", {}).get("id")
+        task_id = result["result"]["task"].get("id")
         assert task_id, f"Не получили task_id из ответа: {result}"
 
         deadline = time.monotonic() + 8.0

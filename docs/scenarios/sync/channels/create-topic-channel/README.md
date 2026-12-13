@@ -10,13 +10,13 @@
 
 Откройте Sync и найдите боковую панель. Здесь отображаются доступные каналы и кнопка создания нового канала.
 
-![Откройте список чатов Sync](create-topic-channel--01-sync-space-selected.png)
+![Откройте список чатов Sync](create-topic-channel--01-chat-list-opened.png)
 
 ## Шаг 2. Открыто создание канала
 
 Нажмите кнопку создания канала в боковой панели. В открывшейся форме можно задать имя и параметры будущего обсуждения.
 
-![Открыто создание канала](create-topic-channel--02-channel-creation-opened.png)
+![Открыто создание канала](create-topic-channel--02-channel-form-opened.png)
 
 ## Шаг 3. Введено название канала
 
@@ -30,4 +30,4 @@
 
 **Итог.** Вы умеете создавать тематический канал и проверять, что он доступен команде.
 
-![Канал появился в сайдбаре](create-topic-channel--04-channel-appeared-in-the-sidebar.png)
+![Канал появился в сайдбаре](create-topic-channel--04-channel-visible-in-sidebar.png)

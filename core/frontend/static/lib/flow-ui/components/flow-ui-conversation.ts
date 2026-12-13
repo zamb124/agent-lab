@@ -9,7 +9,7 @@ import { formatFileSize } from '../../utils/format-file-size.js';
 import { blockStyles, renderBlocks } from '../blocks/registry.js';
 import { activityChips } from '../blocks/platform.js';
 import type { LLMSelection } from '../../a2a/contract.gen.js';
-import type { FlowUiModelOption } from '../runtime/flow-ui-client.js';
+import type { FlowUiModelOption } from '../runtime/model-registry.js';
 import type { FlowUiRecord, FlowUiRenderContext } from '../runtime/flow-ui-store.js';
 import type { FlowUIStore } from '../runtime/flow-ui-store.js';
 import type { ConversationTurn, ConversationTurnDialogueItem, FlowUiSettings } from '../runtime/conversation.js';
@@ -90,7 +90,10 @@ function fileInput(event: Event): HTMLInputElement {
 }
 
 /** Поверхность ``<platform-flow-ui>``, нужная ленте и композеру. */
+export type ConversationDrafts = Map<string, { text: string; files: File[] }>;
+
 export interface FlowUiConversationHost {
+    conversationDrafts?: ConversationDrafts | undefined;
     store: FlowUIStore;
     locale: string;
     /** Разрешённая локаль рендера: 'ru' | 'en' — НЕ сырое 'auto' атрибута. */
@@ -137,6 +140,7 @@ export class FlowUIConversation extends LitElement {
     private _unsubscribe: (() => void) | null;
     private _stickToBottom: boolean;
     private _dragDepth: number;
+    private _drafts?: ConversationDrafts | undefined;
     private _draftContext: string | null = null;
 
     static override properties = {
@@ -185,11 +189,15 @@ export class FlowUIConversation extends LitElement {
     }
 
     protected override willUpdate() {
-        const context = this.host?.store.contextId;
-        if (context === undefined || this._draftContext === context) return;
+        const contextId = this.host?.store.contextId;
+        const context = contextId ? JSON.stringify([contextId, this.blockId]) : null;
+        const drafts = this.host?.conversationDrafts;
+        if (this._draftContext === context && this._drafts === drafts) return;
         this._draftContext = context;
-        this._text = '';
-        this._files = [];
+        this._drafts = drafts;
+        const saved = context ? drafts?.get(context) : undefined;
+        this._text = saved?.text ?? '';
+        this._files = saved?.files ?? [];
         this._sendFailed = false;
         this._stickToBottom = true;
         const field = this.renderRoot.querySelector('textarea');
@@ -198,6 +206,16 @@ export class FlowUIConversation extends LitElement {
 
     override updated(changed: PropertyValues<this>) {
         if (changed.has('host')) this._subscribe();
+        const key = this._draftContext;
+        if (key && this._drafts && (changed.has('_text') || changed.has('_files'))) {
+            this._drafts.delete(key);
+            if (this._text || this._files.length) {
+                this._drafts.set(key, { text: this._text, files: this._files });
+            }
+        }
+        if (changed.has('_text') && !this._text) {
+            this.renderRoot.querySelector('textarea')?.style.removeProperty('height');
+        }
         const feed = this.renderRoot.querySelector<HTMLElement>('.task-feed');
         const store = this.host?.store;
         if (feed && store?.revealTaskId) {
@@ -268,6 +286,9 @@ export class FlowUIConversation extends LitElement {
         const files = this._files;
         if (text === '' && files.length === 0) return;
         const contextId = host.contextId;
+        const key = this._draftContext;
+        const drafts = this._drafts;
+        if (key) drafts?.delete(key);
         this._sending = true;
         this._sendFailed = false;
         this._text = '';
@@ -276,7 +297,10 @@ export class FlowUIConversation extends LitElement {
         try {
             await host.sendText(text, files);
         } catch (error) {
-            if (this.host !== host || host.contextId !== contextId) return;
+            if (!this.isConnected || this.host !== host || host.contextId !== contextId || this._drafts !== drafts) {
+                if (key && drafts && !drafts.has(key)) drafts.set(key, { text: draft, files });
+                return;
+            }
             // A newer draft belongs to the user, even if the earlier request failed.
             if (this._text === '' && this._files.length === 0) {
                 this._text = draft;
@@ -473,6 +497,21 @@ export class FlowUIConversation extends LitElement {
         </article>`;
     }
 
+    private _usePrompt(text: string, immediate: boolean) {
+        const field = this.renderRoot.querySelector('textarea');
+        if (!field || field.readOnly || field.value || this._text || this._sending || this.editing) return;
+        // A published shortcut may submit its own text, never a user's draft or attachments.
+        if (immediate && !this._files.length) {
+            this._text = text;
+            void this._send();
+            return;
+        }
+        field.value = text;
+        field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+        field.focus({ preventScroll: true });
+        field.setSelectionRange(text.length, text.length);
+    }
+
     private _greeting() {
         const greeting = this._label(this.settings.greeting);
         const prompts = (Array.isArray(this.settings.suggested_prompts) ? this.settings.suggested_prompts : [])
@@ -481,12 +520,25 @@ export class FlowUIConversation extends LitElement {
         const title = this._heroTitle();
         const start = !this.editing && !this.host?.effectiveReadonly && greeting === '' && prompts.length === 0
             && this.host?.sessionNavigation === true;
+        const attached = this._files.length > 0;
+        const ideas: [string, string][] = attached
+            ? [['summary', 'file-text'], ['dates', 'calendar'], this._files.length > 1 ? ['compare', 'layers'] : ['questions', 'search']]
+            : [['letter', 'mail'], ['plan', 'list'], ['explain', 'search']];
+        const canSuggest = !this._text && !this._sending && !this.host?.store.turnActive && !this.host?.store.streaming
+            && !this.host?.userHandoff && !this.host?.hitlMode;
         return html`<div class="greeting" ?data-start=${start}>
             <img class="greeting-mark" src=${this._identitySrc()} alt="">
-            ${start || title !== '' ? html`<h2 class="greeting-title">${start ? flowUIText(this._locale, 'chat_start') : title}</h2>` : nothing}
+            ${start || title !== '' ? html`<h2 class="greeting-title">${start ? flowUIText(this._locale, attached ? 'chat_files_start' : 'chat_start') : title}</h2>` : nothing}
             ${greeting !== '' ? html`<p>${greeting}</p>` : nothing}
-            ${prompts.length > 0 ? html`<div class="fu-prompts">${prompts.map((prompt) => html`<button type="button" ?disabled=${this.host?.effectiveReadonly ?? true}
-                @click=${() => { this._text = prompt; void this._send(); }}>${prompt}</button>`)}</div>` : ''}
+            ${canSuggest && (prompts.length || start) ? html`<div class="fu-prompts" role="group"
+                aria-label=${flowUIText(this._locale, 'chat_ideas')}>
+                ${prompts.length ? prompts.map(prompt => html`<button type="button" ?disabled=${this.host?.effectiveReadonly ?? true}
+                    @click=${() => this._usePrompt(prompt, true)}>${prompt}</button>`)
+                : ideas.map(([key, icon]) => html`<button type="button"
+                    @click=${() => this._usePrompt(flowUIText(this._locale, 'idea_' + key + '_draft'), false)}>
+                    ${flowUIGlyph(icon, 16, this.host?.platformUiOrigin)}${flowUIText(this._locale, 'idea_' + key)}
+                </button>`)}
+            </div>` : nothing}
         </div>`;
     }
 
@@ -537,15 +589,17 @@ export class FlowUIConversation extends LitElement {
                 @keydown=${(event: KeyboardEvent) => this._onKeydown(event)}
                 @paste=${(event: ClipboardEvent) => this._onComposerPaste(event, filesAllowed)}></textarea>
             <div class="actions">
-                ${filesAllowed ? html`<label class="icon-btn" title=${flowUIText(locale, 'attach_files')}>
-                    ${flowUIGlyph('paperclip', 16, host.platformUiOrigin)}
+                ${filesAllowed ? html`<button type="button" class="icon-btn" title=${flowUIText(locale, 'attach_files')}
+                    aria-label=${flowUIText(locale, 'attach_files')}
+                    @click=${() => this.renderRoot.querySelector<HTMLInputElement>('input[type=file]')?.click()}>
+                    ${flowUIGlyph('paperclip', 16, host.platformUiOrigin)}</button>
                     <input type="file" multiple hidden @change=${(event: Event) => {
                         const input = fileInput(event);
                         const picked = input.files;
                         this._appendComposerFiles(picked === null ? [] : Array.from(picked));
                         input.value = '';
                     }}>
-                </label>` : ''}
+                ` : nothing}
                 ${voiceAllowed ? html`<button type="button" class="icon-btn composer-voice-session" aria-pressed=${host.voiceSessionActive ? 'true' : 'false'}
                     aria-label=${voiceLabel} title=${voiceLabel}
                     @click=${() => host.toggleVoiceSession()}>${flowUIGlyph(host.voiceSessionActive ? 'mic-off' : 'mic', 16, host.platformUiOrigin)}</button>` : ''}

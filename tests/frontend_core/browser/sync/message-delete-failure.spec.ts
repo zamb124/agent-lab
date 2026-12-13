@@ -23,9 +23,8 @@ import {
 import syncEn from '../../../../core/i18n/translations/en/sync.json' with { type: 'json' };
 import '../../../../apps/sync/ui/components/sync-message-bubble.js';
 import '../../../../apps/sync/ui/components/sync-selection-bar.js';
-import { q, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, q, shadow, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT_DELETING = '/tmp/sync-message-deleting.png';
 const SHOT_FAILED = '/tmp/sync-message-delete-failed.png';
 const CHANNEL_ID = 'ch-del';
@@ -55,22 +54,6 @@ const MESSAGE = {
 };
 
 const realRequest = platformWs.request;
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedSyncTranslations() {
     const bus = getPlatformBus();
@@ -115,7 +98,7 @@ describe('sync message delete failure', () => {
         bus.dispatch('sync/chat_ui/selection_toggled', null);
         bus.dispatch('sync/chat_ui/message_selection_toggled', { messageId: MESSAGE_ID });
         seedSyncTranslations();
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 480, height: 360 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

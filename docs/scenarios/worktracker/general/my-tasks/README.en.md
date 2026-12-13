@@ -22,12 +22,14 @@ Clicking a row opens the task card on the right: description, status and discuss
 
 Before creating, review the personal task title and description. They make the expected action clear when you return later.
 
-![Review the new task fields](my-tasks--03-my-task-created.png)
+![Review the new task fields](my-tasks--03-checkpoint-7.png)
 
 ## Step 4. Create a personal task
 
 **Result demonstration.** The + button in the header creates a task assigned to you right away — it appears in the list at once. A handy way to record promises to yourself: call, check, send.
 
+**Result demonstration.** The completed result is visible on screen.
+
 **Summary.** Now you know where your work lives: the My tasks list shows assigned items and lets you add your own in a second.
 
-![Create a personal task](my-tasks--03-my-task-created.png)
+![Create a personal task](my-tasks--04-my-task-created.png)

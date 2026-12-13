@@ -117,9 +117,9 @@ it('recall чип несёт структурную деталь для раск
 
     it('memory-бадж раскрывается карточкой с сущностями, скорами и метаданными', async () => {
         const html = await renderActivityChips([{
-            id: 'x', kind: 'memory', status: 'done', label: 'Вспомнил 2 из памяти', detail: '',
+            id: 'x', kind: 'memory', status: 'done', label: 'Вспомнил 5 из памяти', detail: '',
             memory: {
-                kind: 'recall', namespace: 'agent-memory', hitCount: 2, writtenCount: 0,
+                kind: 'recall', namespace: 'agent-memory', hitCount: 5, writtenCount: 0,
                 durationMs: 42, channels: ['text', 'semantic'],
                 entities: [
                     { name: 'Решение по закупке', entityType: 'fact', score: 0.9 },
@@ -130,6 +130,7 @@ it('recall чип несёт структурную деталь для раск
         expect(html).to.contain('fu-memory-chip');
         expect(html).to.contain('<details');
         expect(html).to.contain('memory-detail');
+        expect(html).to.contain('Показано 2 из 5');
         expect(html).to.contain('Решение по закупке');
         expect(html).to.contain('Поставщик Луч');
         expect(html).to.contain('data-type="fact"');

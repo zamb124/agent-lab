@@ -34,6 +34,7 @@ import { graphViewSlice } from '../../../../apps/crm/ui/events/resources/graph-v
 import { noteComposeSlice } from '../../../../apps/crm/ui/events/resources/note-compose.resource.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 import '../../../../apps/crm/ui/components/note-card-view.js';
+import '@platform/lib/components/platform-modal-stack.js';
 import '../../../../apps/crm/ui/modals/entity-delete-modal.js';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
@@ -568,10 +569,6 @@ describe('crm note create — memory capture zero step', function () {
         // удаление сущности графа. Плюс подтверждение деструктивное по дизайну:
         // кнопка btn-danger — забывание необратимо, и интерфейс честно краснеет.
         const removePayloads: Array<Record<string, unknown>> = [];
-        const realReq = platformWs.request;
-        const prevMock = platformWs.request;
-        void prevMock;
-        // Расширяем mock этой спеки: get отдаёт заметку, remove захватываем
         const baseRequest = platformWs.request;
         platformWs.request = ((opts: { type: string; payload?: unknown }) => {
             if (opts.type === 'crm/entities/remove_requested') {
@@ -590,17 +587,15 @@ describe('crm note create — memory capture zero step', function () {
         }) as typeof platformWs.request;
 
         try {
-            const stage = await fixture<TestEl>(html`
-                <crm-entity-delete-modal
-                    open
-                    entityId="note-forget-1"
-                    redirectRoute="notes"
-                ></crm-entity-delete-modal>
-            `);
-            void stage;
             seedCrm();
             seedCompanyNamespaceSelection('c-test', 'agent-brain');
-
+            const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+            getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, {
+                kind: 'crm.entity_delete',
+                props: { entityId: 'note-forget-1', redirectRoute: 'notes', skipEnterMotion: true },
+            });
+            await elementUpdated(stack);
+            await waitUntil(() => !!document.querySelector('crm-entity-delete-modal'), 'delete modal opened');
             const modal = document.querySelector('crm-entity-delete-modal');
             if (!(modal instanceof HTMLElement) || !modal.shadowRoot) throw new Error('delete modal required');
 
@@ -633,8 +628,9 @@ describe('crm note create — memory capture zero step', function () {
             const wire = removePayloads[0];
             if (wire === undefined) throw new Error('remove payload required');
             expect(wire.entity_id).to.equal('note-forget-1');
+            await waitUntil(() => !modal.isConnected, 'confirmation closed after deletion');
         } finally {
-            platformWs.request = realReq;
+            platformWs.request = baseRequest;
         }
     });
 

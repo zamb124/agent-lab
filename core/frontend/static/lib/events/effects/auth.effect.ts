@@ -8,7 +8,7 @@
  *   auth/company/switch_requested         → POST /api/auth/switch-company         → AUTH_COMPANY_SWITCHED
  *   auth/oauth/start_requested            → GET  /api/auth/login/<provider>       → AUTH_OAUTH_REDIRECTED
  *   auth/providers/load_requested         → GET  /api/auth/providers              → AUTH_PROVIDERS_LOADED|_FAILED
- *   auth/demo/status_requested            → GET  /api/auth/demo/status            → AUTH_DEMO_STATUS_LOADED
+ *   auth/demo/status_requested            → GET  /api/auth/demo/status            → AUTH_DEMO_STATUS_LOADED|_FAILED
  *   auth/demo/login_requested             → POST /api/auth/login/demo             → AUTH_DEMO_LOGIN_SUCCEEDED|_FAILED
  *   auth/profile/update_requested         → PUT  /api/auth/me                     → AUTH_PROFILE_UPDATED
  *   auth/service_attrs/load_requested     → GET  /api/auth/me/attrs/<service>     → AUTH_SERVICE_ATTRS_LOADED
@@ -32,6 +32,7 @@ export const CoreAuthEvents = Object.freeze({
     PROVIDERS_LOADED:              'auth/providers/loaded',
     PROVIDERS_LOAD_FAILED:         'auth/providers/load_failed',
     DEMO_STATUS_REQUESTED:         'auth/demo/status_requested',
+    DEMO_STATUS_FAILED:            'auth/demo/status_failed',
     DEMO_STATUS_LOADED:            'auth/demo/status_loaded',
     DEMO_LOGIN_REQUESTED:          'auth/demo/login_requested',
     DEMO_LOGIN_SUCCEEDED:          'auth/demo/login_succeeded',
@@ -217,8 +218,12 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
             }
 
             case CoreAuthEvents.DEMO_STATUS_REQUESTED: {
-                const r = await httpRequest({ method: 'GET', url: `${base}/api/auth/demo/status` });
-                ctx.dispatch(CoreAuthEvents.DEMO_STATUS_LOADED, r, { causation_id: event.id, source: 'http' });
+                try {
+                    const status = await httpRequest({ method: 'GET', url: `${base}/api/auth/demo/status` });
+                    ctx.dispatch(CoreAuthEvents.DEMO_STATUS_LOADED, status, { causation_id: event.id, source: 'http' });
+                } catch (err) {
+                    ctx.dispatch(CoreAuthEvents.DEMO_STATUS_FAILED, { message: errorMessage(err) }, { causation_id: event.id, source: 'http' });
+                }
                 return;
             }
 

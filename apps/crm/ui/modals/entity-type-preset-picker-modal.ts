@@ -164,6 +164,7 @@ export class CRMEntityTypePresetPickerModal extends PlatformModal {
                 flex-shrink: 0;
             }
             .content-area {
+                container: presets / inline-size;
                 height: min(70vh, 600px);
                 overflow: hidden;
                 box-sizing: border-box;
@@ -264,9 +265,26 @@ export class CRMEntityTypePresetPickerModal extends PlatformModal {
             }
             .grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+                grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
                 gap: var(--space-3);
                 align-content: start;
+            }
+            @container presets (max-width: 36rem) {
+                .shell { flex-direction: column; gap: var(--space-2); }
+                .sidebar {
+                    flex: none;
+                    flex-direction: row;
+                    overflow: auto hidden;
+                    overscroll-behavior-inline: contain;
+                    padding: 0;
+                    border: 0;
+                }
+                .cat-btn {
+                    flex: none;
+                    width: auto;
+                    min-height: var(--platform-bottom-nav-tap-target);
+                    white-space: nowrap;
+                }
             }
             .card {
                 display: flex;

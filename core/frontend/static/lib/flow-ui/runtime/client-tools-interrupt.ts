@@ -1,0 +1,66 @@
+import type { A2aAccumulatedTask } from '../../a2a/a2a-task-accumulator.js';
+import type { ClientToolCallSpec } from '../../a2a/contract.gen.js';
+import { isPlainRecord } from '../../events/payload.js';
+import { frameRecord, statusState } from './frame-readers.js';
+
+export interface ClientToolsInterruptWire {
+    kind: 'client_tools';
+    question: string;
+    calls: ClientToolCallSpec[];
+    /**
+     * Фаза волны из ``metadata.platform_client_tools`` (I7): awaiting_device — живая
+     * проекция ждёт устройство; executing — устройство исполняет; closing — дедлайн
+     * закрывает волну синтетикой. События фаз durable, tail видит смену без reload.
+     */
+    phase: 'awaiting_device' | 'executing' | 'closing';
+    device: string | null;
+    /** ISO-дедлайн ожидания устройства из metadata парковки (UX-отсчёт, enforcement на сервере). */
+    deadlineAt: string | null;
+}
+
+/** platform_interrupt.body.kind === 'client_tools' у parked Task после завершения стрима. */
+export function clientToolsInterruptOf(task: A2aAccumulatedTask | null | undefined): ClientToolsInterruptWire | null {
+    if (task === null || task === undefined) return null;
+    const status = task.status;
+    if (!isPlainRecord(status)) return null;
+    if (statusState(status) !== 'TASK_STATE_INPUT_REQUIRED') return null;
+    const message = frameRecord(status.message, 'status.message');
+    const metadata = message === undefined ? undefined : frameRecord(message.metadata, 'status.message.metadata');
+    const interrupt = metadata === undefined ? undefined : frameRecord(metadata.platform_interrupt, 'platform_interrupt');
+    const body = interrupt === undefined ? undefined : frameRecord(interrupt.body, 'platform_interrupt.body');
+    if (body === undefined || body.kind !== 'client_tools') return null;
+    if (!Array.isArray(body.calls) || body.calls.length === 0) {
+        throw new Error('flow-ui: client_tools interrupt requires non-empty calls');
+    }
+    const calls: ClientToolCallSpec[] = body.calls.map((raw: unknown, index: number) => {
+        const spec = frameRecord(raw, `calls[${index}]`);
+        if (spec === undefined || typeof spec.tool_call_id !== 'string' || spec.tool_call_id === ''
+            || typeof spec.name !== 'string' || spec.name === ''
+            || typeof spec.node_id !== 'string' || spec.node_id === '') {
+            throw new Error('flow-ui: client_tools call spec requires tool_call_id, name and node_id');
+        }
+        const revision = spec.workspace_revision;
+        if (revision != null && (typeof revision !== 'string' || !revision)) {
+            throw new Error('flow-ui: invalid workspace revision');
+        }
+        const args = frameRecord(spec.arguments, `calls[${index}].arguments`);
+        return {
+            tool_call_id: spec.tool_call_id,
+            name: spec.name,
+            arguments: args === undefined ? {} : args,
+            node_id: spec.node_id,
+            ...(revision == null ? {} : { workspace_revision: revision }),
+        };
+    });
+    const waveMeta = metadata === undefined ? undefined : frameRecord(metadata.platform_client_tools, 'platform_client_tools');
+    const phaseRaw = waveMeta?.phase;
+    const phase = phaseRaw === 'executing' || phaseRaw === 'closing' ? phaseRaw : 'awaiting_device';
+    return {
+        kind: 'client_tools',
+        question: typeof body.question === 'string' ? body.question : '',
+        calls,
+        phase,
+        device: typeof waveMeta?.device === 'string' && waveMeta.device !== '' ? waveMeta.device : null,
+        deadlineAt: typeof waveMeta?.deadline_at === 'string' && waveMeta.deadline_at !== '' ? waveMeta.deadline_at : null,
+    };
+}

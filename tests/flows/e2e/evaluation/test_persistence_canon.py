@@ -44,7 +44,6 @@ async def test_case_persists_judge_and_tester_node_ids_only(
                 "input": {
                     "type": "node",
                     "node_id": "eval_tester",
-                    "node": None,
                 },
                 "checks": [judge_check(rubric.version.rubric_version_id)],
             }
@@ -58,7 +57,7 @@ async def test_case_persists_judge_and_tester_node_ids_only(
     assert loaded.turns[0].input.node_id == "eval_tester"
     assert loaded.turns[0].checks[0].type == "llm_judge"
     assert loaded.turns[0].checks[0].judge_node_id == "eval_judge"
-    assert loaded.turns[0].checks[0].judge_node is None
+    assert "judge_node" not in loaded.turns[0].checks[0].model_dump()
 
     flow_response = await client.get(f"/flows/api/v1/flows/{flow_id}")
     assert flow_response.status_code == 200, flow_response.text

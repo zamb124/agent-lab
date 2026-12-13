@@ -1,6 +1,8 @@
 """Нормализация входа триггера и запуск flow через canonical ingress."""
 
-from apps.flows.src.models import TriggerConfig
+from datetime import datetime
+
+from apps.flows.src.models import TriggerConfig, TriggerType
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.services.flow_ingress_service import FlowIngressService
 from apps.flows.src.triggers.input_mapper import InputMapper
@@ -66,6 +68,12 @@ class TriggerExecutor:
             final_metadata[key] = value
 
         channel_name = "telegram" if trigger_type == "telegram" else "a2a"
+        scheduled_title: str | None = None
+        if trigger.type == TriggerType.CRON:
+            tick = payload.get("logical_tick_at")
+            scheduled_title = trigger.name.strip()
+            if isinstance(tick, str):
+                scheduled_title += f" · {datetime.fromisoformat(tick):%Y-%m-%d %H:%M}"
         task = await self._flow_ingress_service.start_text(
             flow_id=flow_id,
             context=inbound_context,
@@ -74,6 +82,7 @@ class TriggerExecutor:
             task_id=task_id,
             branch_id=trigger.branch_id,
             metadata=final_metadata,
+            scheduled_title=scheduled_title,
             channel_name=channel_name,
         )
 

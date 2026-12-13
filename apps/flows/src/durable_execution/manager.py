@@ -245,15 +245,17 @@ class DurableWorkflowRuntime:
                 raise ValueError(f"Workflow instance not found: {session_id!r}")
             state_json = projection_json(state)
             try:
-                result = await WorkflowInstance.append_state_transition(
+                result, = await WorkflowInstance.append_state_transitions(
                     company_id=company_id,
                     session_id=session_id,
-                    event_type=event_type,
-                    payload=payload,
-                    state_delta=build_state_delta(state, state),
-                    state_json=state_json,
-                    status=status,
-                    snapshot=False,
+                    transitions=[WorkflowStateTransitionWrite(
+                        event_type=event_type,
+                        payload=payload,
+                        state_delta=ExecutionStateDelta(),
+                        state_json=state_json,
+                        status=status,
+                        snapshot=False,
+                    )],
                     expected_head_sequence=expected_head_sequence,
                     expected_execution_branch_id=expected_execution_branch_id,
                 )
@@ -304,15 +306,17 @@ class DurableWorkflowRuntime:
             after.messages.append(message)
             state_json = projection_json(after)
             try:
-                result = await WorkflowInstance.append_state_transition(
+                result, = await WorkflowInstance.append_state_transitions(
                     company_id=company_id,
                     session_id=session_id,
-                    event_type=WorkflowEventType.conversation_message_appended,
-                    payload=payload,
-                    state_delta=build_state_delta(state, after),
-                    state_json=state_json,
-                    status=status,
-                    snapshot=False,
+                    transitions=[WorkflowStateTransitionWrite(
+                        event_type=WorkflowEventType.conversation_message_appended,
+                        payload=payload,
+                        state_delta=build_state_delta(state, after),
+                        state_json=state_json,
+                        status=status,
+                        snapshot=False,
+                    )],
                     expected_head_sequence=expected_head_sequence,
                     expected_execution_branch_id=expected_execution_branch_id,
                 )
@@ -391,20 +395,22 @@ class DurableWorkflowRuntime:
             status = workflow_status or current_status
             payload = payload_factory(before, after)
             try:
-                result = await WorkflowInstance.append_state_transition(
+                result, = await WorkflowInstance.append_state_transitions(
                     company_id=company_id,
                     session_id=session_id,
-                    event_type=event_type,
-                    payload=self._resolve_event_payload(event_type, payload),
-                    state_delta=delta,
-                    state_json=state_json,
-                    status=status,
-                    snapshot=self._should_snapshot(
-                        requested=snapshot,
+                    transitions=[WorkflowStateTransitionWrite(
                         event_type=event_type,
-                        delta=delta,
-                        expected_head_sequence=expected_sequence,
-                    ),
+                        payload=self._resolve_event_payload(event_type, payload),
+                        state_delta=delta,
+                        state_json=state_json,
+                        status=status,
+                        snapshot=self._should_snapshot(
+                            requested=snapshot,
+                            event_type=event_type,
+                            delta=delta,
+                            expected_head_sequence=expected_sequence,
+                        ),
+                    )],
                     expected_head_sequence=expected_sequence,
                     expected_execution_branch_id=expected_branch_id,
                 )
@@ -435,42 +441,10 @@ class DurableWorkflowRuntime:
         payload: WorkflowEventPayload | None = None,
         snapshot: bool = False,
     ) -> WorkflowAppendResult:
-        st = ExecutionState.model_validate(state) if isinstance(state, dict) else state
-        company_id = self._company_id()
-        before, expected_head_sequence, expected_execution_branch_id, _status = (
-            await self._load_head_for_append(
-                company_id=company_id,
-                session_id=session_id,
-            )
+        event = WorkflowStateEventSpec(
+            state=state, event_type=event_type, payload=payload, snapshot=snapshot,
         )
-        state_json = projection_json(st)
-        delta = build_state_delta(before, st)
-        result = await WorkflowInstance.append_state_transition(
-            company_id=company_id,
-            session_id=session_id,
-            event_type=event_type,
-            payload=self._resolve_event_payload(event_type, payload),
-            state_delta=delta,
-            state_json=state_json,
-            status=WorkflowStatus.running,
-            snapshot=self._should_snapshot(
-                requested=snapshot,
-                event_type=event_type,
-                delta=delta,
-                expected_head_sequence=expected_head_sequence,
-            ),
-            expected_head_sequence=expected_head_sequence,
-            expected_execution_branch_id=expected_execution_branch_id,
-        )
-        await self._cache_projection(
-            company_id=company_id,
-            session_id=session_id,
-            state_json=state_json,
-            head_sequence=result.sequence,
-            head_state_hash=result.state_hash,
-            execution_branch_id=result.execution_branch_id,
-            status=WorkflowStatus.running,
-        )
+        result, = await self.record_state_events(session_id, [event])
         return result
 
     async def record_state_events(
@@ -599,18 +573,20 @@ class DurableWorkflowRuntime:
         # Волна client tools проецируется в той же транзакции, что RunTerminal (I5):
         # nested atomic внутри append_state_transition — savepoint, откат общий.
         async with atomic(using="flows"):
-            result = await WorkflowInstance.append_state_transition(
+            result, = await WorkflowInstance.append_state_transitions(
                 company_id=company_id,
                 session_id=session_id,
-                event_type=WorkflowEventType.run_terminal,
-                payload=RunTerminalPayload(
-                    terminal_task_state=terminal_task_state,
-                    terminal_task_error=error,
-                ),
-                state_delta=delta,
-                state_json=state_json,
-                status=status,
-                snapshot=True,
+                transitions=[WorkflowStateTransitionWrite(
+                    event_type=WorkflowEventType.run_terminal,
+                    payload=RunTerminalPayload(
+                        terminal_task_state=terminal_task_state,
+                        terminal_task_error=error,
+                    ),
+                    state_delta=delta,
+                    state_json=state_json,
+                    status=status,
+                    snapshot=True,
+                )],
                 expected_head_sequence=expected_head_sequence,
                 expected_execution_branch_id=expected_execution_branch_id,
             )
@@ -1126,30 +1102,32 @@ class DurableWorkflowRuntime:
                 return
             state_json = projection_json(state)
             try:
-                result = await WorkflowInstance.append_state_transition(
+                result, = await WorkflowInstance.append_state_transitions(
                     company_id=record.company_id,
                     session_id=record.session_id,
-                    event_type=event_type,
-                    payload=ActivityLifecyclePayload(
-                        activity_id=record.activity_id,
-                        activity_attempt_id=record.activity_attempt_id,
-                        activity_type=record.activity_type,
-                        activity_status=record.status,
-                        node_id=record.node_id,
-                        tool_call_id=record.tool_call_id,
-                        input_hash=record.input_hash,
-                        idempotency_key=record.idempotency_key,
-                        side_effect_policy=record.side_effect_policy,
-                        attempt=record.attempt,
-                        lease_until=(
-                            record.lease_until.isoformat() if record.lease_until else None
+                    transitions=[WorkflowStateTransitionWrite(
+                        event_type=event_type,
+                        payload=ActivityLifecyclePayload(
+                            activity_id=record.activity_id,
+                            activity_attempt_id=record.activity_attempt_id,
+                            activity_type=record.activity_type,
+                            activity_status=record.status,
+                            node_id=record.node_id,
+                            tool_call_id=record.tool_call_id,
+                            input_hash=record.input_hash,
+                            idempotency_key=record.idempotency_key,
+                            side_effect_policy=record.side_effect_policy,
+                            attempt=record.attempt,
+                            lease_until=(
+                                record.lease_until.isoformat() if record.lease_until else None
+                            ),
+                            error=record.error,
                         ),
-                        error=record.error,
-                    ),
-                    state_delta=build_state_delta(state, state),
-                    state_json=state_json,
-                    status=status or WorkflowStatus.running,
-                    snapshot=False,
+                        state_delta=ExecutionStateDelta(),
+                        state_json=state_json,
+                        status=status or WorkflowStatus.running,
+                        snapshot=False,
+                    )],
                     expected_head_sequence=expected_head_sequence,
                     expected_execution_branch_id=expected_execution_branch_id,
                 )

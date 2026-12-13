@@ -1,6 +1,6 @@
 """Модели flow-расписаний: представление платформенного расписания для ExecutionState."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 
 from pydantic import Field
@@ -29,6 +29,7 @@ class ScheduledTaskInfo(FlexibleBaseModel):
     content_type: ContentType = Field(..., description="Тип контента")
 
     # Конфигурация расписания
+    timezone: str = Field(description="Часовой пояс IANA в планировщике")
     cron: str | None = Field(default=None, description="Cron выражение")
     interval_minutes: int | None = Field(default=None, description="Интервал в минутах")
     run_at: datetime | None = Field(default=None, description="Время запуска (one_time)")
@@ -39,7 +40,7 @@ class ScheduledTaskInfo(FlexibleBaseModel):
     description: str | None = Field(default=None, description="Описание задачи")
 
     status: ScheduledTaskStatus = Field(default=ScheduledTaskStatus.PENDING)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     executed_at: datetime | None = Field(default=None)
     next_run: datetime | None = Field(default=None, description="Следующий запуск")
     error_message: str | None = Field(default=None, description="Сообщение об ошибке при FAILED")

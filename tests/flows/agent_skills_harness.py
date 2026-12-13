@@ -6,14 +6,20 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from pydantic import TypeAdapter
+
 from apps.flows.di import FlowsDi
 from apps.flows.src.models.flow_config import FlowConfig
+from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.services.flows_loader import FlowsLoader
 from apps.flows.src.services.platform_assistant_skills import (
     LARA_PLATFORM_SKILL_ROOTS,
+    PLATFORM_ASSISTANT_SEED_SKILL_IDS,
+    seed_platform_assistant_skills,
 )
 from apps.flows.src.state import ExecutionState
 from core.authz.company_sync import sync_company_member_roles
+from core.clients.llm.mock import MockLLMQueuedResponse
 from core.context import clear_context, get_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
@@ -122,72 +128,32 @@ def node_tool_ids(main_node: JsonObject | object) -> list[str]:
     return ids
 
 
-async def ensure_platform_assistant_flow(di: FlowsDi) -> FlowConfig:
-    return await ensure_flow_bundle(di, "platform_assistant")
-
-
 async def prepare_lara_runtime(di: FlowsDi, company_id: str) -> FlowConfig:
     """Полная конфигурация исполнения Lara после инициализации компании CRM."""
-    from apps.flows.src.services.platform_assistant_skills import seed_platform_assistant_skills
-
     flow = await ensure_lara_flow(di)
-    _ = await seed_platform_assistant_skills(di.files_service, company_id)
-    await di.agent_memory_provisioner.ensure_flow_shape(
-        resources=flow.resources, branches=flow.branches, nodes=flow.nodes
-    )
+    await seed_lara_skills(di, company_id)
     return flow
 
 
 async def ensure_lara_flow(di: FlowsDi) -> FlowConfig:
-    return await ensure_flow_bundle(di, "lara")
-
-
-async def ensure_flow_bundle(di: FlowsDi, flow_id: str) -> FlowConfig:
     loader = FlowsLoader(
         bundles_dir=_BUNDLES_DIR,
         registry_path=_REGISTRY_PATH,
         flow_access_service=di.flow_access_service,
+        agent_memory_provisioner=di.agent_memory_provisioner,
     )
-    loader.load_registry_yaml()
-    await loader.preload_nodes_to_cache(flow_id)
-    loaded_id = await loader._load_flow_bundle(flow_id)
-    if loaded_id is None:
-        raise AssertionError(f"Failed to load {flow_id} bundle")
+    flow_id = await loader.reload_flow_bundle("lara")
     loaded = await FlowConfig.current_for_flow(flow_id)
     if loaded is None:
         raise AssertionError(f"{flow_id} missing after bundle load")
     return loaded
 
 
-def assert_platform_assistant_attach(flow: FlowConfig) -> None:
-    _assert_skill_roots_attach(flow, flow_id_label="platform_assistant")
-
-
 def assert_lara_attach(flow: FlowConfig) -> None:
-    _assert_skill_roots_attach(flow, flow_id_label="lara")
-    forbidden_tools = {
-        "crm_search_entities",
-        "crm_create_entity",
-        "flows_patch_node",
-        "flows_patch_flow",
-        "flows_read_context",
-        "flows_get_node",
-        "flows_list_nodes",
-        "create_file",
-        "read_file",
-        "ui_render",
-        "create_viz",
-        "docs_search",
-    }
-    nodes = flow.nodes
-    if nodes is None:
-        raise AssertionError("lara has no nodes")
-    main = nodes.get("main")
-    if main is None:
-        raise AssertionError("lara missing main node")
-    tool_ids = set(node_tool_ids(main))
-    assert tool_ids == {"ask_user"}
-    assert not (tool_ids & forbidden_tools)
+    assert flow.flow_id == "lara"
+    main = flow.nodes["main"]
+    assert node_agent_skills(main) == list(LARA_PLATFORM_SKILL_ROOTS)
+    assert node_tool_ids(main) == ["ask_user"]
     device_standing = {"ask_user"}
     for branch_id, branch in (flow.branches or {}).items():
         if branch.nodes is None:
@@ -204,28 +170,86 @@ def assert_lara_attach(flow: FlowConfig) -> None:
             )
 
 
-def _assert_skill_roots_attach(flow: FlowConfig, *, flow_id_label: str) -> None:
-    nodes = flow.nodes
-    if nodes is None:
-        raise AssertionError(f"{flow_id_label} has no nodes")
-    main = nodes.get("main")
-    if main is None:
-        raise AssertionError(f"{flow_id_label} missing main node")
-    assert node_agent_skills(main) == list(LARA_PLATFORM_SKILL_ROOTS)
-    tool_ids = node_tool_ids(main)
-    assert "ask_user" in tool_ids
-    assert "create_file" not in tool_ids
-    assert "create_viz" not in tool_ids
-    assert "load_agent_skill" not in tool_ids
+_JSON_OBJECT_ADAPTER: TypeAdapter[JsonObject] = TypeAdapter(JsonObject)
+
+
+async def seed_lara_skills(di: FlowsDi, company_id: str = "system") -> None:
+    seeded = await seed_platform_assistant_skills(
+        di.files_service,
+        company_id,
+    )
+    assert seeded == len(PLATFORM_ASSISTANT_SEED_SKILL_IDS)
+
+
+def tool_json(value: JsonValue) -> JsonObject:
+    if isinstance(value, str):
+        return _JSON_OBJECT_ADAPTER.validate_json(value)
+    return _JSON_OBJECT_ADAPTER.validate_python(value)
+
+
+def load_skills(*skill_ids: str) -> list[MockLLMQueuedResponse]:
+    return [
+        {
+            "type": "tool_call",
+            "tool": "load_agent_skill",
+            "args": {"agent_skill_id": skill_id},
+        }
+        for skill_id in skill_ids
+    ]
+
+
+def text_response(content: str) -> MockLLMQueuedResponse:
+    return {"type": "text", "content": content}
+
+
+def tool_call(tool: str, **args: object) -> MockLLMQueuedResponse:
+    return {"type": "tool_call", "tool": tool, "args": dict(args)}
+
+
+def captured_tool_names(call: JsonObject) -> set[str]:
+    raw_tools = call.get("tools")
+    names: set[str] = set()
+    if not isinstance(raw_tools, list):
+        return names
+    for tool in raw_tools:
+        if not isinstance(tool, dict):
+            continue
+        direct_name = tool.get("name")
+        if isinstance(direct_name, str) and direct_name.strip():
+            names.add(direct_name)
+            continue
+        function = tool.get("function")
+        if isinstance(function, dict):
+            function_name = function.get("name")
+            if isinstance(function_name, str) and function_name.strip():
+                names.add(function_name)
+    return names
+
+
+async def require_lara_flow(
+    di: FlowsDi,
+    *,
+    branch_id: str,
+) -> Flow:
+    _ = await ensure_lara_flow(di)
+    flow = await di.flow_factory.get_flow("lara", branch_id=branch_id, tool_registry=di.tool_registry)
+    assert flow is not None
+    return flow
 
 
 __all__ = [
+    "captured_tool_names",
+    "load_skills",
+    "require_lara_flow",
+    "seed_lara_skills",
+    "text_response",
+    "tool_call",
+    "tool_json",
+
     "assert_lara_attach",
-    "assert_platform_assistant_attach",
     "company_scope",
-    "ensure_flow_bundle",
+    "prepare_lara_runtime",
     "ensure_lara_flow",
-    "ensure_platform_assistant_flow",
     "make_skill_state",
     "mock_load_skill_then_calculator",
     "node_agent_skills",

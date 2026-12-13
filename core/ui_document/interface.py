@@ -5,7 +5,10 @@ Runtime state и артефакты сюда не входят — они иду
 
 from __future__ import annotations
 
+from operator import is_none
 from typing import Literal
+
+from pydantic import Field
 
 from core.models.base import StrictBaseModel
 from core.models.embed_models import EmbedInterfaceLook
@@ -39,6 +42,19 @@ class FlowInterfaceMemoryBank(StrictBaseModel):
     name: str
 
 
+class FlowSkillActions(StrictBaseModel):
+    name: str
+    actions: list[str]
+    restricted: int
+    unresolved: int
+
+
+class FlowSkillCatalog(StrictBaseModel):
+    skills: list[FlowSkillActions]
+    missing: int
+    desktop_online: bool
+
+
 class FlowInterfaceResponse(StrictBaseModel):
     flow_id: str
     branch_id: str
@@ -48,6 +64,7 @@ class FlowInterfaceResponse(StrictBaseModel):
     capabilities: FlowInterfaceCapabilities
     flow_identity: FlowInterfaceIdentity
     memory_banks: list[FlowInterfaceMemoryBank] = []
+    skill_catalog: FlowSkillCatalog | None = Field(default=None, exclude_if=is_none)
 
 
 __all__ = [
@@ -56,4 +73,6 @@ __all__ = [
     "FlowInterfaceMemoryBank",
     "FlowInterfaceResponse",
     "FlowInterfaceViewer",
+    "FlowSkillActions",
+    "FlowSkillCatalog",
 ]

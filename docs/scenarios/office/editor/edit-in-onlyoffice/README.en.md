@@ -32,6 +32,8 @@ The document is reopened — and all edits are in place. Autosave works: nothing
 
 ## Step 5. Document Server integration active
 
-Document Server is connected and serves editing. The integration status is visible in settings — a green indicator means editors work normally.
+**Result demonstration.** Document Server is connected and serves editing. The integration status is visible in settings — a green indicator means editors work normally.
+
+**Summary.** Open the document from its folder to resume editing.
 
 ![Document Server integration active](edit-in-onlyoffice--05-document-server-integration-active.png)

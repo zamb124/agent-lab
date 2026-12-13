@@ -26,9 +26,15 @@ function isElementVerticallyVisibleInVisualViewport(inputEl: HTMLElement): boole
  * @param {HTMLElement} node
  * @returns {HTMLElement | null}
  */
-function findScrollableAncestor(node: Element | null): HTMLElement | null {
-    let current = node ? node.parentElement : null;
-    while (current !== null) {
+function findScrollableAncestor(node: Element): HTMLElement | null {
+    let current: Element = node;
+    while (true) {
+        const root = current.getRootNode();
+        const parent: Element | null = current.assignedSlot ?? current.parentElement
+            ?? (root instanceof ShadowRoot ? root.host : null);
+        if (!parent) return null;
+        current = parent;
+        if (!(current instanceof HTMLElement)) continue;
         const style = window.getComputedStyle(current);
         const overflowY = style.overflowY;
         if (
@@ -37,9 +43,7 @@ function findScrollableAncestor(node: Element | null): HTMLElement | null {
         ) {
             return current;
         }
-        current = current.parentElement;
     }
-    return null;
 }
 
 /**
@@ -116,15 +120,14 @@ export function ensureInputVisibleInVisualViewport(inputEl: HTMLElement, options
         return;
     }
     const block = options && options.block === 'center' ? 'center' : 'nearest';
-    if (isElementVerticallyVisibleInVisualViewport(inputEl)) {
-        return;
-    }
     const scrollContainer = findScrollableAncestor(inputEl);
     if (scrollContainer !== null) {
         scrollContainerToRevealInput(scrollContainer, inputEl, block);
         return;
     }
-    scrollWindowToRevealInput(inputEl, block);
+    if (!isElementVerticallyVisibleInVisualViewport(inputEl)) {
+        scrollWindowToRevealInput(inputEl, block);
+    }
 }
 
 /**
@@ -145,7 +148,7 @@ export function bindInputVisibleInVisualViewport(inputEl: HTMLElement, options?:
     }
 
     const reveal = () => {
-        if (document.activeElement !== inputEl) {
+        if (!inputEl.matches(':focus')) {
             return;
         }
         ensureInputVisibleInVisualViewport(inputEl, options);

@@ -9,6 +9,7 @@
  * Statuses: pending, paused, executed, cancelled, failed
  * (см. ScheduledTaskStatus в core/scheduler/models.py).
  */
+import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { statusChip } from '../styles/frontend-shared.styles.js';
 import { html, css } from 'lit';
 
@@ -60,7 +61,6 @@ function shownCount(value: unknown): number | string {
     return 0;
 }
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
-import { frontendIslandPageBodyStyles } from '../styles/frontend-island-page-body.styles.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
@@ -76,40 +76,32 @@ const STATUSES = Object.freeze(['pending', 'paused', 'executed', 'cancelled', 'f
 export class FrontendSchedulerTasksPage extends PlatformPage {
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
+        responsiveTableStyles,
         css`
-            :host { display: block; }
+            :host { display: block; container-type: inline-size; }
 
             .filters {
-                display: flex; gap: var(--space-2); flex-wrap: wrap;
+                display: grid;
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                gap: var(--space-2);
                 margin-bottom: var(--space-4);
                 padding: var(--space-3);
                 background: var(--glass-solid-subtle);
                 border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-md);
             }
-            .filters label { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-xs); color: var(--text-tertiary); }
-            .filters select, .filters input { min-width: 140px; }
-
-
-            table { width: 100%; border-collapse: collapse; }
-            th, td {
-                padding: var(--space-3);
-                border-bottom: 1px solid var(--glass-border-subtle);
-                text-align: left;
-                vertical-align: middle;
+            @container (max-width: 640px) {
+                .filters { grid-template-columns: minmax(0, 1fr); }
             }
-            th {
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                text-transform: uppercase; letter-spacing: 0.05em;
+
+            .records-table td { font-size: var(--text-sm); }
+            @container (min-width: 768px) {
+                .records-table th:last-child { width: 28%; }
             }
-            td { color: var(--text-primary); font-size: var(--text-sm); }
-            td.actions { text-align: right; white-space: nowrap; }
-            td.actions button + button { margin-left: var(--space-2); }
             td.schedule-task-id { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-tertiary); }
             td code { font-family: var(--font-mono); font-size: var(--text-xs); background: var(--glass-solid-subtle); padding: 2px 6px; border-radius: var(--radius-sm); }
 
-            .status-tag { ${statusChip} }
+            .status-tag { ${statusChip} justify-self: start; }
             .status-tag.pending { background: var(--accent); color: var(--text-on-accent); }
             .status-tag.paused { background: var(--warning); color: white; }
             .status-tag.executed { background: var(--success); color: white; }
@@ -134,7 +126,6 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
             }
             platform-empty-state { margin-top: var(--space-4); }
         `,
-        frontendIslandPageBodyStyles,
     ];
 
     static override properties: PropertyDeclarations = {
@@ -374,22 +365,24 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
         const lifecycleBusy = this._lifecycleBusy();
         return html`
             <tr aria-busy=${busy ? 'true' : 'false'}>
-                <td class="schedule-task-id">${scheduleTaskId}</td>
-                <td>${displayText(task.target_service)}</td>
-                <td>${displayText(task.task_name)}</td>
-                <td><code>${this._formatSchedule(task)}</code></td>
-                <td><span class="status-tag ${status}">${status}</span></td>
-                <td>${nextLabel}</td>
-                <td class="actions">
-                    <button class="btn btn-ghost" ?disabled=${lifecycleBusy} @click=${() => this._runNow(task)}>${this.t('scheduler_page.run_now')}</button>
-                    <button class="btn btn-ghost"
-                        ?disabled=${lifecycleBusy}
-                        @click=${() => status === 'paused' ? this._resumeTask(task) : this._pauseTask(task)}
-                    >
-                        ${status === 'paused' ? this.t('scheduler_page.resume') : this.t('scheduler_page.pause')}
-                    </button>
-                    <button class="btn btn-ghost btn-danger" ?disabled=${lifecycleBusy} @click=${() => this._cancelTask(task)}>${this.t('scheduler_page.cancel')}</button>
-                    <button class="btn btn-ghost" @click=${() => this._toggleRedis(task)}>${this.t('scheduler_page.redis_open')}</button>
+                <td data-label=${this.t('scheduler_page.th_id')} class="schedule-task-id">${scheduleTaskId}</td>
+                <td data-label=${this.t('scheduler_page.th_service')}>${displayText(task.target_service)}</td>
+                <td data-label=${this.t('scheduler_page.th_task')}>${displayText(task.task_name)}</td>
+                <td data-label=${this.t('scheduler_page.th_schedule')}><code>${this._formatSchedule(task)}</code></td>
+                <td data-label=${this.t('scheduler_page.th_status')}><span class="status-tag ${status}">${status}</span></td>
+                <td data-label=${this.t('scheduler_page.next_run')}>${nextLabel}</td>
+                <td class="record-controls">
+                    <div class="record-actions">
+                        <button class="btn btn-ghost" ?disabled=${lifecycleBusy} @click=${() => this._runNow(task)}>${this.t('scheduler_page.run_now')}</button>
+                        <button class="btn btn-ghost"
+                            ?disabled=${lifecycleBusy}
+                            @click=${() => status === 'paused' ? this._resumeTask(task) : this._pauseTask(task)}
+                        >
+                            ${status === 'paused' ? this.t('scheduler_page.resume') : this.t('scheduler_page.pause')}
+                        </button>
+                        <button class="btn btn-ghost btn-danger" ?disabled=${lifecycleBusy} @click=${() => this._cancelTask(task)}>${this.t('scheduler_page.cancel')}</button>
+                        <button class="btn btn-ghost" @click=${() => this._toggleRedis(task)}>${this.t('scheduler_page.redis_open')}</button>
+                    </div>
                 </td>
             </tr>
             ${busy
@@ -414,14 +407,13 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
                     ${this.t('scheduler_page.create')}
                 </button>
             </page-header>
-            <div class="page-body">
             ${this._renderFilters()}
             ${loading && list.length === 0
                 ? html`<platform-empty-state loading></platform-empty-state>`
                 : list.length === 0
                     ? this._renderEmpty()
                     : html`
-                        <table>
+                        <table class="records-table">
                             <thead><tr>
                                 <th>${this.t('scheduler_page.th_id')}</th>
                                 <th>${this.t('scheduler_page.th_service')}</th>
@@ -437,7 +429,6 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
                         </table>
                     `
             }
-            </div>
         `;
     }
 }

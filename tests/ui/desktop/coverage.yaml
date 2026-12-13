@@ -10,6 +10,8 @@
 features:
   login:
     title: "Вход, выход, сессия"
+    l4:
+      - tests/ui/desktop/test_native_window.py::test_native_window_opens_and_shows_login
     l2:
       - tests/frontend_core/browser/companion/companion-shell.spec.ts
     l3:
@@ -27,9 +29,13 @@ features:
 
   workspace:
     title: "Рабочая папка"
+    unit:
+      - desktop/crates/linnex-core/src/prefs.rs
     l2:
+      - tests/frontend_core/browser/flow-ui/workspace.spec.ts
       - tests/frontend_core/browser/companion/companion-shell.spec.ts
     l3:
+      - tests/ui/desktop/test_companion_chat_contract.py::test_desktop_selects_previous_chat
       - tests/ui/desktop/test_companion_scenarios.py::test_desktop_companion_first_run
     corners:
       - name: "чат работает без папки, local_* возвращают агенту ошибку"
@@ -38,6 +44,13 @@ features:
       - name: "папка удалена между запусками"
         l3:
           - tests/ui/desktop/test_companion_chat_contract.py::test_desktop_workspace_folder_deleted_closes_turn
+
+  document_draft:
+    title: "Сравнение документов без рабочей папки и проверка запроса перед отправкой"
+    l2:
+      - tests/frontend_core/browser/flow-ui/workspace.spec.ts
+    l3:
+      - tests/ui/desktop/test_companion_chat_contract.py::test_desktop_compare_documents_draft
 
   agents:
     title: "Каталог агентов и переключение"
@@ -59,8 +72,14 @@ features:
           - tests/ui/desktop/test_companion_scenarios.py::test_desktop_model_picker_selection_reaches_turn_llm
 
   chat_contract:
+    l2:
+      - tests/frontend_core/browser/flow-ui/conversation-send-opacity.spec.ts
+    unit:
+      - tests/frontend_core/unit/flow-ui/session-page.spec.ts
+      - tests/frontend_core/unit/flow-ui/flow-ui-client.spec.ts
     title: "Ход диалога — строгий инвариант terminal+visible (инцидент «нет ответа»)"
     l3:
+      - tests/ui/desktop/test_companion_chat_contract.py::test_desktop_second_turn_settles_cleanly
       - tests/ui/desktop/test_companion_memory.py::test_desktop_companion_lara_memory_journey
     corners:
       - name: "синтаксическая ошибка тула / невалидные аргументы — волна закрывается ошибкой, UI не висит"
@@ -87,7 +106,10 @@ features:
       - desktop/crates/linnex-core/src/local_tools.rs
       - desktop/crates/linnex-core/src/workspace_jail.rs
     l3:
+      - tests/ui/desktop/test_companion_scenarios.py::test_desktop_companion_local_execution
       - tests/ui/desktop/test_companion_workspace_files.py::test_desktop_workspace_read_list_edit_types
+      - tests/ui/desktop/test_companion_workspace_files.py::test_workspace_move_and_delete_decisions
+      - tests/ui/desktop/test_companion_workspace_files.py::test_workspace_files_round_trip
     corners:
       - name: "jail escape, бинарный, несуществующий, битый regex, write за пределы"
         l3:
@@ -100,6 +122,8 @@ features:
 
   approvals:
     title: "Подтверждения действий"
+    unit:
+      - desktop/crates/linnex-core/src/wave.rs
     l2:
       - tests/frontend_core/browser/companion/companion-shell.spec.ts
     l3:
@@ -120,13 +144,16 @@ features:
 
   device_routing:
     title: "Подхват волн браузерных сессий фоном"
+    unit:
+      - desktop/crates/linnex-core/src/execution.rs
     l3:
       - tests/ui/desktop/test_companion_scenarios.py::test_desktop_companion_device_routing
       - tests/ui/desktop/test_companion_scenarios.py::test_desktop_companion_live_local_tool_roundtrip
     corners:
       - name: "self-bound волна переживает гибель shell-driven исполнителя — pump crash recovery"
         l3:
-          - tests/ui/desktop/test_companion_offline.py::test_desktop_self_bound_wave_recovers_after_executor_death
+          - tests/ui/desktop/test_companion_offline.py::test_desktop_self_bound_wave_recovers_after_executor_death[error]
+          - tests/ui/desktop/test_companion_offline.py::test_desktop_self_bound_wave_recovers_after_executor_death[window-reload]
 
   memory:
     title: "Память Lara — recall/retain/панель (инцидент-регрессия: не срезается сверху)"
@@ -136,7 +163,7 @@ features:
       - tests/ui/desktop/test_companion_memory.py::test_desktop_companion_lara_memory_journey
 
   permission_modes:
-    title: "Режимы подтверждений ask/allow_edit/allow_all"
+    title: "Режимы подтверждений ask/auto_edit/allow_all"
     l2:
       - tests/frontend_core/browser/companion/companion-shell.spec.ts
 
@@ -149,12 +176,14 @@ features:
       - name: "платформа недоступна для фонового dispatch — цикл живёт, ошибки в лог"
         l3:
           - tests/ui/desktop/test_companion_offline.py::test_desktop_dispatch_survives_platform_outage
+          - tests/ui/desktop/test_companion_offline.py::test_desktop_denied_web_write_after_outage
 
   window_shell:
     title: "Трей, single-instance, hide-to-tray, updater-баннер (только настоящее окно)"
-    # xdist: native L4-тесты осмысленно последовательны — один WebDriver-порт 4445 на хост
-    # и single-instance lock приложения не параллелятся по построению (исключение из
-    # канона testing.mdc, ресурсная сериализация, не shared state).
+    l3:
+      - tests/ui/desktop/test_companion_theme.py::test_desktop_theme_override_persists_window_reload
+    # Каждый сценарий получает свой порт и экземпляр. Внутри сценария повторный запуск
+    # использует тот же идентификатор. Фокус и нативная клавиатура общие для сеанса ОС.
     l2:
       - tests/frontend_core/browser/companion/companion-shell.spec.ts
     corners:

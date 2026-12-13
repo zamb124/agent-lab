@@ -18,6 +18,9 @@
 
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
+import '@platform/lib/components/flow-ui-assistant-create.js';
+import { flowUIText, resolveFlowUILocale } from '@platform/lib/flow-ui/utils/text.js';
+import type { AssistantCreateRequest } from '@platform/lib/events/wire/flows.gen.js';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/platform-button.js';
@@ -149,6 +152,11 @@ type FlowCreateSelection =
     | { kind: 'preset'; preset: FlowPreset }
     | { kind: 'bundle'; bundle: FlowBundle };
 
+function generateFlowId(prefix: string): string {
+    return prefix + '_' + Array.from(crypto.getRandomValues(new Uint8Array(12)),
+        byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 function bundleTitle(bundle: FlowBundle): string {
     return typeof bundle.name === 'string' && bundle.name !== '' ? bundle.name : bundle.bundle_id;
 }
@@ -221,6 +229,7 @@ export class FlowsFlowCreateModal extends PlatformFormModal {
             .form .picked-sub { font-size: var(--text-xs); color: var(--text-tertiary); }
         `,
     ];
+    private readonly _assistant = this.useOp('flows/flow_create_assistant');
     private _flows: ControllerFor<'flows/flows'>;
     private _bundlesOp: ControllerFor<'flows/flow_store_bundles'>;
     private _installOp: ControllerFor<'flows/flow_reload_from_bundle'>;
@@ -287,7 +296,7 @@ export class FlowsFlowCreateModal extends PlatformFormModal {
     _selectBundle(bundle: FlowBundle) {
         this._selection = { kind: 'bundle', bundle };
         this._identity = {
-            id: bundle.bundle_id,
+            id: bundle.bundle_id === 'director_report' ? generateFlowId('director') : bundle.bundle_id,
             name: bundleTitle(bundle),
             description: typeof bundle.description === 'string' ? bundle.description : '',
         };
@@ -331,31 +340,65 @@ export class FlowsFlowCreateModal extends PlatformFormModal {
     }
 
     override renderBody() {
+        if (this._step === 3) return html`<flow-ui-assistant-create
+            .createAssistant=${async (payload: AssistantCreateRequest) => {
+                this.loading = true;
+                try {
+                    const result = await this._assistant.run(payload);
+                    return result?.flow_id ?? null;
+                } finally {
+                    this.loading = false;
+                }
+            }}
+            @assistant-edited=${() => { this.isDirty = true; }}
+            @assistant-cancel=${() => { this.isDirty = false; this._backToStep1(); }}
+            @assistant-created=${(event: CustomEvent<string>) => {
+                this.closeAfterSave();
+                this.navigate('flow_editor', { flowId: event.detail });
+            }}></flow-ui-assistant-create>`;
         if (this._step === 2) return this._renderForm();
         return this._renderCatalog();
     }
 
     _renderCatalog() {
         const presets = this._filteredPresets();
-        const bundles = this._filteredBundles();
+        const locale = resolveFlowUILocale();
+        const title = flowUIText(locale, 'assistant_title');
+        const summary = flowUIText(locale, 'assistant_summary');
+        const assistant = this._matchQuery(title) || this._matchQuery(summary);
+        const matches = this._filteredBundles();
+        const featured = matches.filter(item => item.bundle_id === 'director_report');
+        const bundles = matches.filter(item => item.bundle_id !== 'director_report');
         const hasStoreSection = this._bundlesOp.busy || this._bundlesOp.error !== null || bundles.length > 0;
         return html`
-            <div class="section-title">${this.t('flow_create_modal.section_scratch')}</div>
             <div class="picker-grid">
-                ${presets.length === 0
-                    ? html`<platform-empty-state icon="search" title=${this.t('flow_create_modal.empty_search')}></platform-empty-state>`
-                    : presets.map((p) => html`
-                        <platform-picker-card
-                            value=${p.id}
-                            title=${this.t(p.titleKey)}
-                            subtitle=${this.t(p.descriptionKey)}
-                            icon=${p.icon}
-                            .iconBackground=${resolveFlowPresetGradient(p.id)}
-                            @select=${() => this._selectPreset(p)}
-                        >
-                        </platform-picker-card>
-                    `)}
+                ${assistant ? html`<platform-picker-card value="assistant" title=${title} subtitle=${summary}
+                    icon="agent" .iconBackground=${resolveFlowCoverGradient('assistant')}
+                    @select=${() => { this._step = 3; }}></platform-picker-card>` : nothing}
+                ${featured.map(bundle => html`<platform-picker-card value=${bundle.bundle_id}
+                    title=${this.t('flow_create_modal.director')} subtitle=${this.t('flow_create_modal.director_hint')}
+                    icon="file-text" .iconBackground=${resolveFlowCoverGradient(bundle.bundle_id)}
+                    @select=${() => this._selectBundle(bundle)}></platform-picker-card>`)}
+                <platform-picker-card value="canvas" data-action="blank-canvas"
+                    title=${this.t('flow_create_modal.blank')} subtitle=${this.t('flow_create_modal.blank_hint')}
+                    icon="plus" .iconBackground=${resolveFlowCoverGradient('canvas')}
+                    @select=${() => {
+                        const draftId = generateFlowId('canvas');
+                        this.closeAfterSave();
+                        this.navigate('flow_canvas', { draftId });
+                    }}></platform-picker-card>
             </div>
+            ${presets.length ? html`
+                <div class="section-title">${this.t('flow_create_modal.section_scratch')}</div>
+                <div class="picker-grid">
+                    ${presets.map(p => html`<platform-picker-card value=${p.id} title=${this.t(p.titleKey)}
+                        subtitle=${this.t(p.descriptionKey)} icon=${p.icon}
+                        .iconBackground=${resolveFlowPresetGradient(p.id)}
+                        @select=${() => this._selectPreset(p)}></platform-picker-card>`)}
+                </div>` : nothing}
+            ${!assistant && !matches.length && !presets.length && !hasStoreSection
+                ? html`<platform-empty-state icon="search" title=${this.t('flow_create_modal.empty_search')}></platform-empty-state>`
+                : nothing}
 
             ${hasStoreSection ? html`
                 <div class="section-title">${this.t('flow_create_modal.section_store')}</div>
@@ -470,6 +513,7 @@ export class FlowsFlowCreateModal extends PlatformFormModal {
     }
 
     override renderFooter() {
+        if (this._step === 3) return html``;
         if (this._step === 1) return super.renderFooter();
         const validId = FLOW_ID_PATTERN.test(this._identity.id);
         const valid = validId && this._validEndpoint && this._identity.name.trim().length > 0 && !this._flows.createInFlight && !this._installOp.busy;

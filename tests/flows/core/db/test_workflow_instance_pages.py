@@ -16,7 +16,6 @@ from apps.flows.src.durable_execution.models.contracts import (
 )
 from apps.flows.src.durable_execution.models.workflow_event import WorkflowEvent
 from apps.flows.src.durable_execution.models.workflow_instance import WorkflowInstance
-from core.types import require_json_object
 
 
 def _instance(
@@ -57,10 +56,7 @@ def _event(
         sequence=sequence,
         event_type=WorkflowEventType.run_started,
         payload=workflow_event_payload_json(RunStartedPayload()),
-        state_delta=require_json_object(
-            ExecutionStateDelta().model_dump(mode="json"),
-            "WorkflowEvent.state_delta",
-        ),
+        state_delta=ExecutionStateDelta().model_dump_json(),
         next_state_hash="b" * 64,
         created_at=created_at,
     )

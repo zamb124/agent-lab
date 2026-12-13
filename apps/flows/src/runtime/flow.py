@@ -148,9 +148,9 @@ class Flow:
         self.edges: list[Edge] = [Edge.model_validate(edge) for edge in edges]
 
         # Индекс edges по from_node
-        self._edges_by_from: dict[str, list[Edge]] = {}
-        for edge in self.edges:
-            self._edges_by_from.setdefault(edge.from_node, []).append(edge)
+        self._edges_by_from: dict[str, list[tuple[int, Edge]]] = {}
+        for index, edge in enumerate(self.edges):
+            self._edges_by_from.setdefault(edge.from_node, []).append((index, edge))
 
         self._join_required: dict[str, frozenset[str]] = self._build_join_required_predecessors()
 
@@ -306,86 +306,16 @@ class Flow:
             )
         return policy
 
-    def _edge_index(self, edge: Edge) -> int:
-        """Индекс ребра в `self.edges` (тот же порядок, что в конфиге flow/skill)."""
-        for i, e in enumerate(self.edges):
-            if e is edge:
-                return i
-        for i, e in enumerate(self.edges):
-            if e == edge:
-                return i
-        raise ValueError(
-            f"Flow {self.flow_id!r}: edge not in edges list: {edge!r}"
-        )
-
-    async def _iter_active_transitions_detailed(
-        self, from_node: str, state: ExecutionState
-    ) -> list[tuple[str, bool, int]]:
-        """Исходящие активные переходы: (to_node, contributes_to_join, edge_index)."""
-        edges = self._edges_by_from.get(from_node, [])
-        out: list[tuple[str, bool, int]] = []
-        for edge in edges:
-            to_node = edge.to_node
-            if to_node is None:
-                continue
-            edge_idx = self._edge_index(edge)
-            condition = edge.condition
-            try:
-                if condition is None:
-                    active = True
-                else:
-                    active = await self._evaluate_condition(
-                        condition,
-                        state,
-                        edge_index=edge_idx,
-                        from_node=from_node,
-                        to_node=to_node,
-                    )
-            except Exception as exc:
-                raise EdgeConditionError(edge_idx, from_node, to_node, exc) from exc
-            if not active:
-                continue
-            out.append(
-                (
-                    to_node,
-                    edge.contributes_to_join,
-                    edge_idx,
-                )
+    async def _edge_is_active(self, index: int, edge: Edge, state: ExecutionState) -> bool:
+        if edge.condition is None:
+            return True
+        target = edge.to_node if edge.to_node is not None else "END"
+        try:
+            return await self._evaluate_condition(
+                edge.condition, state, edge_index=index, from_node=edge.from_node, to_node=target
             )
-        return out
-
-    async def _iter_active_transitions(
-        self, from_node: str, state: ExecutionState
-    ) -> list[tuple[str, bool]]:
-        """Исходящие переходы, для которых условие ребра выполнено: (to_node, contributes_to_join)."""
-        transitions = await self._iter_active_transitions_detailed(from_node, state)
-        return [(a[0], a[1]) for a in transitions]
-
-    async def _first_active_edge_index(
-        self, from_node: str, to_node: str, state: ExecutionState
-    ) -> int:
-        """Первое активное ребро from_node -> to_node по текущему state."""
-        for edge in self._edges_by_from.get(from_node, []):
-            if edge.to_node != to_node:
-                continue
-            edge_idx = self._edge_index(edge)
-            condition = edge.condition
-            try:
-                if condition is None:
-                    return edge_idx
-                if await self._evaluate_condition(
-                    condition,
-                    state,
-                    edge_index=edge_idx,
-                    from_node=from_node,
-                    to_node=to_node,
-                ):
-                    return edge_idx
-            except Exception as exc:
-                raise EdgeConditionError(edge_idx, from_node, to_node, exc) from exc
-        raise ValueError(
-            f"Flow {self.flow_id!r}: no active edge {from_node!r} -> {to_node!r}"
-        )
+        except Exception as exc:
+            raise EdgeConditionError(index, edge.from_node, target, exc) from exc
 
     async def run(self, state: ExecutionState) -> ExecutionState:
         """
@@ -427,7 +357,6 @@ class Flow:
                 state.hitl_handoff_correlation_id = None
         elif not state.current_nodes:
             state.current_nodes = [self.entry]
-        state.remote_wait = None
 
         state.variables = {**self.variables, **state.variables}
         state.node_history = {}
@@ -799,7 +728,6 @@ class Flow:
                     )
 
                     if not next_nodes:
-                        await self._raise_if_premature_completion(current_nodes, state)
                         logger.debug("flows.runtime.completed", flow_id=self.flow_id)
                         state.current_nodes = []
                         _ = await self._checkpoint_state_events(
@@ -832,7 +760,7 @@ class Flow:
                         )
 
                     completed_nodes = list(current_nodes)
-                    current_nodes = list(next_nodes)
+                    current_nodes = next_nodes
                     state.current_nodes = current_nodes
                     transition_specs.append(
                         WorkflowStateEventSpec(
@@ -931,114 +859,62 @@ class Flow:
 
     async def _collect_next_wave_targets(
         self, completed_ids: list[str], state: ExecutionState
-    ) -> tuple[set[str], list[tuple[int, str, str]]]:
-        """
-        Следующая волна нод: incoming_policy=all ждёт всех предков
-        (рёбра с contributes_to_join); иначе — как раньше (первый пришедший).
-
-        Второй элемент — (edge_index, from_node, to_node) для UI (подсветка рёбер).
-        """
-        pending: dict[str, set[str]] = {
-            t: set(preds) for t, preds in (state.join_arrived_preds or {}).items()
-        }
-        immediate: set[str] = set()
+    ) -> tuple[list[str], list[tuple[int, str, str]]]:
+        """Evaluate each outgoing edge once, in graph order, including conditional END."""
+        pending = {key: set(preds) for key, preds in state.join_arrived_preds.items()}
+        ready: dict[str, None] = {}
         activations: list[tuple[int, str, str]] = []
-
-        for pred_id in completed_ids:
-            for target, contributes, edge_idx in await self._iter_active_transitions_detailed(
-                pred_id, state
-            ):
-                policy = self._incoming_policy(target)
-                if policy == "any":
-                    immediate.add(target)
-                    activations.append((edge_idx, pred_id, target))
+        for source in completed_ids:
+            outgoing = self._edges_by_from.get(source, [])
+            matched = False
+            for index, edge in outgoing:
+                if not await self._edge_is_active(index, edge, state):
                     continue
-                if not contributes:
-                    immediate.add(target)
-                    activations.append((edge_idx, pred_id, target))
+                matched = True
+                target = edge.to_node
+                if target is None:
                     continue
-                required = self._join_required.get(target, frozenset())
-                if not required:
-                    immediate.add(target)
-                    activations.append((edge_idx, pred_id, target))
-                    continue
-                arrived = pending.setdefault(target, set())
-                arrived.add(pred_id)
-                if required <= arrived:
-                    immediate.add(target)
-                    _ = pending.pop(target, None)
-                    for p in sorted(required):
-                        ei = await self._first_active_edge_index(p, target, state)
-                        activations.append((ei, p, target))
-                    continue
-                # AND-join: ждём остальных предков — edge_executed не эмитим
-
-        state.join_arrived_preds = {k: sorted(v) for k, v in pending.items()}
-        return immediate, activations
-
-    def _node_has_structural_successor(self, node_id: str) -> bool:
-        """Есть ли исходящее ребро к ноде (to не null); связи только в END (to null) не считаются."""
-        for edge in self._edges_by_from.get(node_id, []):
-            if edge.to_node is not None:
-                return True
-        return False
-
-    def _all_structural_outgoing_edges_are_conditional(self, node_id: str) -> bool:
-        """Все переходы к нодам (to не null) с условием; иначе есть безусловный выход на ноду."""
-        structural: list[Edge] = [
-            e
-            for e in self._edges_by_from.get(node_id, [])
-            if e.to_node is not None
-        ]
-        if not structural:
-            return False
-        return all(e.condition is not None for e in structural)
-
-    async def _raise_if_premature_completion(
-        self,
-        completed_ids: list[str],
-        state: ExecutionState,
-    ) -> None:
-        """
-        Нельзя тихо завершить flow, если остался незакрытый AND-join
-        или нода с несработавшими исходящими рёбрами к другим нодам.
-        """
-        pending = state.join_arrived_preds or {}
-        if pending:
-            details: JsonArray = []
-            for target in sorted(pending.keys()):
-                arrived = set(pending.get(target) or [])
-                required = set(self._join_required.get(target, frozenset()))
-                arrived_payload: JsonArray = [node_id for node_id in sorted(arrived)]
-                required_payload: JsonArray = [node_id for node_id in sorted(required)]
-                detail: JsonObject = {
-                    "target": target,
-                    "arrived": arrived_payload,
-                    "required": required_payload,
-                }
-                details.append(detail)
-            raise FlowPrematureCompletionError(
-                self.flow_id,
-                "incomplete_and_join",
-                last_nodes=list(completed_ids),
-                extra={"pending_joins": details},
-            )
-
-        for node_id in completed_ids:
-            if not self._node_has_structural_successor(node_id):
-                continue
-            active = await self._iter_active_transitions(node_id, state)
-            if not active:
-                if self._all_structural_outgoing_edges_are_conditional(node_id):
-                    reason = "no_conditional_match"
+                activations.append((index, source, target))
+                if edge.contributes_to_join and self._incoming_policy(target) == "all":
+                    pending.setdefault(target, set()).add(source)
                 else:
-                    reason = "no_active_outgoing_edge"
+                    ready[target] = None
+            if outgoing and not matched:
                 raise FlowPrematureCompletionError(
-                    self.flow_id,
-                    reason,
-                    last_nodes=list(completed_ids),
-                    extra={"stuck_at": node_id},
+                    self.flow_id, "no_conditional_match", last_nodes=list(completed_ids),
+                    extra={"stuck_at": source},
                 )
+
+        for target, arrived in list(pending.items()):
+            if self._join_required[target] <= arrived:
+                ready[target] = None
+                del pending[target]
+        state.join_arrived_preds = {key: sorted(preds) for key, preds in pending.items()}
+        if not ready and pending:
+            self._raise_incomplete_join(completed_ids, pending)
+        return list(ready), activations
+
+    def _raise_incomplete_join(
+        self, completed_ids: list[str], pending: dict[str, set[str]]
+    ) -> None:
+        details: JsonArray = []
+        for target in sorted(pending.keys()):
+            arrived = pending[target]
+            required = self._join_required[target]
+            arrived_payload: JsonArray = [node_id for node_id in sorted(arrived)]
+            required_payload: JsonArray = [node_id for node_id in sorted(required)]
+            detail: JsonObject = {
+                "target": target,
+                "arrived": arrived_payload,
+                "required": required_payload,
+            }
+            details.append(detail)
+        raise FlowPrematureCompletionError(
+            self.flow_id,
+            "incomplete_and_join",
+            last_nodes=list(completed_ids),
+            extra={"pending_joins": details},
+        )
 
     async def _check_breakpoint(
         self,
@@ -1138,22 +1014,6 @@ class Flow:
                 "validation": state.validation,
             }
         )
-
-    async def _find_next_nodes(self, from_node: str, state: ExecutionState) -> list[str]:
-        """
-        Находит следующие ноды по edges.
-
-        Возвращает ВСЕ ноды, для которых condition выполняется.
-        Edge без condition - безусловный переход.
-        Если несколько нод - параллельное выполнение.
-        """
-        seen: set[str] = set()
-        ordered: list[str] = []
-        for to_node, _ in await self._iter_active_transitions(from_node, state):
-            if to_node not in seen:
-                seen.add(to_node)
-                ordered.append(to_node)
-        return ordered
 
     async def _evaluate_condition(
         self,

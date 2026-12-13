@@ -431,6 +431,14 @@ class LaraFacade:
             apply_fn=_apply,
         )
 
+    async def reject_pending_action(
+        self, *, pending_action_id: str, context_id: str,
+    ) -> LaraPendingAction:
+        company_id, user_id, context_id = self._require_runtime_ids(_MinimalLaraToolState(context_id))
+        return await self._action_engine.reject_action(
+            company_id=company_id, user_id=user_id, context_id=context_id, pending_action_id=pending_action_id,
+        )
+
     async def apply_pending_action_from_http(
         self,
         *,

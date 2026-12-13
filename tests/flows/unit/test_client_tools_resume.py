@@ -37,6 +37,17 @@ def _spec(call_id: str, name: str = "local_read") -> ClientToolCallSpec:
     return ClientToolCallSpec(tool_call_id=call_id, name=name, arguments={"path": "a.txt"}, node_id="node-1")
 
 
+def test_workspace_binding_is_explicit_only_for_local_desktop_actions() -> None:
+    call = _spec("read")
+    web = call.for_executor(device_name=None, workspace_revision=None)
+    assert web.model_dump(mode="json")["workspace_revision"] == "on_device"
+    assert call.for_executor(device_name="pc", workspace_revision="unbound").workspace_revision == "unbound"
+    assert call.for_executor(device_name="ide", workspace_revision=None).workspace_revision is None
+    browser = _spec("other", "editor_update")
+    assert browser.for_executor(device_name="pc", workspace_revision="unbound") is browser
+    assert call.workspace_revision is None
+
+
 def _ok(call_id: str, output: str, files: list[FileRef] | None = None) -> ClientToolResultItem:
     return ClientToolResultItem(
         tool_call_id=call_id,

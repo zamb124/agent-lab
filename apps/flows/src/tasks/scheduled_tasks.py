@@ -255,7 +255,7 @@ async def _execute_tool_call_task(
     tool_args: ToolArguments,
 ) -> JsonObject:
     """Выполняет tool_call task — только инлайн-тулы из tool_repository."""
-    tool = await di.tool_registry.create_tool({"tool_id": tool_name})
+    tool = await di.tool_registry.materialize({"tool_id": tool_name})
 
     state = ExecutionState.create(
         task_id=str(uuid.uuid4()),

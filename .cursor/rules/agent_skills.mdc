@@ -28,8 +28,9 @@ Agent Skill — запись каталога с progressive disclosure для `
 4. Скрипты skill — только через существующие tools и sandbox; FS в процессе нет.
 5. Skill ссылается только на существующие `tool_refs`; без tool контракта body ведёт по UI и не заявляет исполнение.
 6. Lara (`flow_id=lara`) — один ассистент SPA; каталог Tier-1 один на все branches; branches отличаются focus prompt и standing tools; standing tool — только `ask_user`; доменные tools появляются только после load.
-7. Standing UI context Lara — только id и скаляры; тела нод и документов читаются tools после load.
-8. Общие leaves (`document-workspace`, `web-research`, `work-tracking`, `team-directory`, `agent-planning`, …) живут под `platform-workspace` и подключаются через `depends_on`; копия tool pack между service skills запрещена.
+7. Агент компании из имени и роли — `op_flows_create_assistant` → `build_assistant_flow` из поставляемой Lara. Доступ участника компании, общая проверка и создание flow, отдельный банк памяти компании на агент. Установленные навыки при создании сохраняются (`missing_only`). Права, ветки и сохранённые данные Lara не переносятся. Проверка — `tests/flows/api/test_company_assistant.py`.
+8. Standing UI context Lara — только id и скаляры; тела нод и документов читаются tools после load.
+9. Общие leaves (`document-workspace`, `web-research`, `work-tracking`, `team-directory`, `agent-planning`, …) живут под `platform-workspace` и подключаются через `depends_on`; копия tool pack между service skills запрещена.
 
 ## UI
 

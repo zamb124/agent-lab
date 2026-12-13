@@ -182,6 +182,8 @@
         "today": "Today"
     },
     "document_viewer": {
+        "invalid_chart": "Unable to read this visualization.",
+        "open": "Open",
         "download": "Download",
         "html_preview": "HTML preview",
         "load_failed": "Could not load file ({status})",
@@ -189,6 +191,8 @@
         "missing_download_url": "Download URL is missing",
         "missing_stream_url": "Stream URL is missing",
         "save_failed": "Save failed ({status})",
+        "save": "Save",
+        "save_network_error": "Connection failed. Try saving again.",
         "save_hint": "Press Ctrl+S / Cmd+S to save",
         "saved": "Saved",
         "saving": "Saving…",
@@ -408,7 +412,6 @@
         "lara_task_failed": "Lara task failed",
         "layer_not_found": "Value layer not found",
         "linnex_llm_unavailable": "Platform LLM is unavailable for the company",
-        "llm_proxy_catalog_unavailable": "LLM model catalog is unavailable",
         "llm_proxy_chat_post_only": "chat/completions accepts POST only",
         "llm_proxy_data_invalid": "proxy.data must be a JSON object",
         "llm_proxy_images_post_only": "images/generations accepts POST only",
@@ -621,7 +624,14 @@
         "truncated_hint": "Showing an excerpt; the full file is processed on the server during import."
     },
     "file_viewer": {
-        "close_failed": "Could not save changes before closing",
+        "resize_document": "Document width",
+        "close": "Close file",
+        "show_chat": "Show conversation",
+        "unavailable": "Could not open the file. Check your connection and access.",
+        "retry": "Retry",
+        "unsaved": "Save your edits in the editor before closing.",
+        "save_close": "Save and close",
+        "close_failed": "Save not confirmed. The document is still open. Try again.",
         "data_table_add_column": "Add column",
         "data_table_add_column_submit": "Add",
         "data_table_add_row": "Add row",
@@ -813,6 +823,7 @@
         "view_modes": "View mode"
     },
     "menu": {
+        "more_actions": "More actions",
         "agent_download": "Download {platformName} Desktop",
         "apps": "Apps",
         "calendar": "Calendar",

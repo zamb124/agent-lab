@@ -383,7 +383,7 @@ class HandoffOrchestratorService:
             dict(child_state.handback_return_variables),
         )
 
-        parent_flow_id = parent_session_id.split(":", 1)[0]
+        parent_flow_id = parent_state.session_flow_id
         tool_call = (
             parent_state.interrupt.system.tool_call
             if parent_state.interrupt is not None

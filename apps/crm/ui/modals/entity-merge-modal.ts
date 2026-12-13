@@ -289,6 +289,14 @@ export class CRMEntityMergeModal extends PlatformModal {
             }
             .single-value.empty { color: var(--text-tertiary); font-style: italic; }
 
+            @media (max-width: 600px) {
+                .field-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+                .field-row .label, .field-row .single-value {
+                    grid-column: 1 / -1;
+                    overflow-wrap: anywhere;
+                }
+            }
+
             .empty-section { ${emptyBlock} }
 
             .tags-row {
@@ -337,7 +345,6 @@ export class CRMEntityMergeModal extends PlatformModal {
     constructor() {
         super();
         this.size = 'lg';
-        this.headerSavePrimary = true;
         this.entityIdA = '';
         this.entityIdB = '';
 
@@ -479,17 +486,6 @@ export class CRMEntityMergeModal extends PlatformModal {
 
     override renderHeader() {
         return this.t('entity_merge_modal.header');
-    }
-
-    override renderSaveHeaderButton() {
-        const ready = this._bothLoaded() && !this._mergeOp.busy;
-        return this._renderHeaderSaveIcon({
-            onClick: () => this._onSubmit(),
-            disabled: !ready,
-            title: this._mergeOp.busy
-                ? this.t('entity_merge_modal.submitting')
-                : this.t('entity_merge_modal.submit'),
-        });
     }
 
     _formatValue(value: unknown): TemplateResult {

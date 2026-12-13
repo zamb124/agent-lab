@@ -25,7 +25,7 @@ from core.capabilities.tokens import (
     execution_token_exp,
     issue_execution_token,
 )
-from core.types import JsonObject, JsonValue, require_json_object
+from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
 from core.utils.tokens import get_token_service
 from tests.realtime.centrifugo_ws import connect_centrifugo, rpc_platform_event
 
@@ -134,7 +134,7 @@ class LiveCtx:
 
 
 def _json(response: Response, label: str) -> JsonObject:
-    return require_json_object(response.json(), label)
+    return parse_json_object(response.text, label)
 
 
 def _str_field(payload: JsonObject, key: str) -> str:
@@ -298,12 +298,47 @@ async def _setup_flows_list(ctx: LiveCtx) -> JsonObject:
     return {"limit": 50, "offset": 0}
 
 
+async def _setup_chat_workspace(ctx: LiveCtx) -> JsonObject:
+    return {**await _setup_flow_id(ctx), "context_id": f"workspace-{_token(ctx)}"}
+
+
+async def _setup_create_project(ctx: LiveCtx) -> JsonObject:
+    return {"name": f"Project {_token(ctx)}"}
+
+
+async def _create_chat_project(ctx: LiveCtx) -> JsonObject:
+    response = await ctx.client.post(
+        f"{_API}/sessions/projects", headers=ctx.headers, json=await _setup_create_project(ctx)
+    )
+    return await _expect_json(response, ok=(200,), label="create_project")
+
+
+async def _setup_project_chat(ctx: LiveCtx) -> JsonObject:
+    project = await _create_chat_project(ctx)
+    return {**await _setup_flow_id(ctx), "project_id": _str_field(project, "project_id")}
+
+
+async def _setup_change_project(ctx: LiveCtx) -> JsonObject:
+    project = await _create_chat_project(ctx)
+    return {
+        "change": {
+            "action": "rename", "project_id": _str_field(project, "project_id"),
+            "revision": project["revision"], "name": f"Renamed {_token(ctx)}",
+        }
+    }
+
+
 async def _setup_sessions_list(ctx: LiveCtx) -> JsonObject:
     return {"limit": 50, "offset": 0, "flow_id": f"live-sessions-{ctx.unique_id}"}
 
 
 async def _limit_tools_all(_ctx: LiveCtx) -> JsonObject:
     return {"limit": 20, "offset": 0, "q": "agent_plan_write"}
+
+
+async def _setup_assistant_create(ctx: LiveCtx) -> JsonObject:
+    ctx.marker = f"Assistant {_token(ctx)}"
+    return {"name": ctx.marker, "instructions": "Prepare project reports"}
 
 
 async def _setup_flow_create(ctx: LiveCtx) -> JsonObject:
@@ -374,7 +409,7 @@ async def _setup_version(ctx: LiveCtx) -> JsonObject:
             "base_version": _str_field(current, "version"),
         },
     )
-    await _expect_json(put, ok=(200,), label="flow_version_seed")
+    _ = await _expect_json(put, ok=(200,), label="flow_version_seed")
     listed = await ctx.client.get(f"{_API}/flows/{flow_id}/versions", headers=ctx.headers)
     page = await _expect_json(listed, ok=(200,), label="versions_list")
     items = page.get("items")
@@ -406,7 +441,7 @@ async def _setup_branch_update(ctx: LiveCtx) -> JsonObject:
         headers=ctx.headers,
         json={k: v for k, v in payload.items() if k != "flow_id"},
     )
-    await _expect_json(created, ok=(200, 201), label="branch_create")
+    _ = await _expect_json(created, ok=(200, 201), label="branch_create")
     name = f"Live branch upd {_token(ctx)}"
     ctx.marker = name
     return {**payload, "name": name, "description": name}
@@ -419,7 +454,7 @@ async def _setup_branch_remove(ctx: LiveCtx) -> JsonObject:
         headers=ctx.headers,
         json={k: v for k, v in payload.items() if k != "flow_id"},
     )
-    await _expect_json(created, ok=(200, 201), label="branch_create")
+    _ = await _expect_json(created, ok=(200, 201), label="branch_create")
     return {"flow_id": _str_field(payload, "flow_id"), "branch_id": _str_field(payload, "branch_id")}
 
 
@@ -464,7 +499,7 @@ async def _setup_dataflow(ctx: LiveCtx) -> JsonObject:
 async def _setup_tool_id(ctx: LiveCtx) -> JsonObject:
     payload = await _setup_tool_create(ctx)
     created = await ctx.client.post(f"{_API}/tools/", headers=ctx.headers, json=payload)
-    await _expect_json(created, ok=(200, 201), label="tool_create")
+    _ = await _expect_json(created, ok=(200, 201), label="tool_create")
     return {"tool_id": _str_field(payload, "tool_id")}
 
 
@@ -486,7 +521,7 @@ async def _setup_tool_create(ctx: LiveCtx) -> JsonObject:
 async def _setup_tool_remove(ctx: LiveCtx) -> JsonObject:
     payload = await _setup_tool_create(ctx)
     created = await ctx.client.post(f"{_API}/tools/", headers=ctx.headers, json=payload)
-    await _expect_json(created, ok=(200, 201), label="tool_create")
+    _ = await _expect_json(created, ok=(200, 201), label="tool_create")
     return {"tool_id": _str_field(payload, "tool_id")}
 
 
@@ -517,7 +552,7 @@ async def _setup_trigger_item(ctx: LiveCtx) -> JsonObject:
         headers=ctx.headers,
         json={k: v for k, v in payload.items() if k != "flow_id"},
     )
-    await _expect_json(created, ok=(200, 201), label="trigger_create")
+    _ = await _expect_json(created, ok=(200, 201), label="trigger_create")
     return {"flow_id": _str_field(payload, "flow_id"), "trigger_id": _str_field(payload, "trigger_id")}
 
 
@@ -726,7 +761,7 @@ async def _setup_client_tools_heartbeat(ctx: LiveCtx) -> JsonObject:
 
 
 async def _setup_client_tools_missing(ctx: LiveCtx) -> JsonObject:
-    return {"task_id": f"missing-live-client-tools-{_token(ctx)}", "device_name": "live-device"}
+    return {"task_id": f"missing-live-client-tools-{_token(ctx)}", "device_name": "live-device", "lease_id": "live-lease"}
 
 
 async def _setup_session_missing(_ctx: LiveCtx) -> JsonObject:
@@ -1518,6 +1553,10 @@ _CASES: dict[str, OpCase] = {
         "GET", f"{_API}/flows/", "query", _setup_flows_list, same=True, compare="marker_row",
     ),
     "flows/flows/item_requested": _op("GET", f"{_API}/flows/{{flow_id}}", "none", _setup_flow_id, same=True),
+    "flows/flows/create_assistant_requested": _op(
+        "POST", f"{_API}/flows/assistants", "body", _setup_assistant_create, same=False,
+        compare="succeeded_only",
+    ),
     "flows/flows/create_requested": _op("POST", f"{_API}/flows/", "body", _setup_flow_create, same=False),
     "flows/flows/update_requested": _op(
         "PUT", f"{_API}/flows/{{flow_id}}", "body", _setup_flow_update, same=True,
@@ -1873,6 +1912,18 @@ _CASES: dict[str, OpCase] = {
     "flows/client_tools/refresh_requested": _op(
         "POST", f"{_API}/client-tools/refresh", "body", _setup_client_tools_missing, same=True,
         expect="failed",
+    ),
+    "flows/sessions/workspace_requested": _op(
+        "POST", f"{_API}/sessions/workspace", "body", _setup_chat_workspace, same=True,
+    ),
+    "flows/sessions/create_project_requested": _op(
+        "POST", f"{_API}/sessions/projects", "body", _setup_create_project, same=False,
+    ),
+    "flows/sessions/change_project_requested": _op(
+        "POST", f"{_API}/sessions/projects/change", "body", _setup_change_project, same=False,
+    ),
+    "flows/sessions/start_project_chat_requested": _op(
+        "POST", f"{_API}/sessions/project-chats", "body", _setup_project_chat, same=True,
     ),
     "flows/sessions/list_requested": _op(
         "GET", f"{_API}/sessions/", "query", _setup_sessions_list, same=True,
@@ -2723,6 +2774,14 @@ _CASES: dict[str, OpCase] = {
         same=True,
         expect="failed",
     ),
+    "flows/lara/pending_actions_reject_requested": _op(
+        "POST",
+        f"{_API}/lara/pending-actions/reject",
+        "body",
+        _setup_lara,
+        same=True,
+        expect="failed",
+    ),
     "flows/company/init_requested": _op(
         "POST",
         f"{_API}/company/init",
@@ -2784,6 +2843,7 @@ async def _ws_command(
     timeout_sec: float = 25.0,
 ) -> JsonObject:
     token_data = get_token_service().validate_token(auth_token)
+    assert token_data is not None
     event_id = str(uuid.uuid4())
     succeeded = canonical_type.removesuffix("_requested") + "_succeeded"
     failed = canonical_type.removesuffix("_requested") + "_failed"
@@ -2817,18 +2877,25 @@ async def _ws_command(
     assert stored.json()["type"] == canonical_type
     terminal_http = await realtime_session_client.get(f"/realtime/api/v1/events/{event_id}/terminal")
     assert terminal_http.status_code == 200, terminal_http.text
-    terminal = require_json_object(terminal_http.json(), "terminal")
+    terminal = _json(terminal_http, "terminal")
     assert terminal["type"] == terminal_ws["type"]
-    assert terminal["meta"]["causation_id"] == event_id
+    assert require_json_object(terminal["meta"], "meta")["causation_id"] == event_id
     return terminal_ws
 
 
-def _query_params(payload: JsonObject, path_params: dict[str, str]) -> dict[str, JsonValue]:
-    query: dict[str, JsonValue] = {}
+def _query_params(
+    payload: JsonObject, path_params: dict[str, str], *, only: set[str] | None = None,
+) -> dict[str, str | int | float | bool | list[str]]:
+    query: dict[str, str | int | float | bool | list[str]] = {}
     for key, value in payload.items():
-        if key in path_params or value is None:
+        if key in path_params or value is None or (only is not None and key not in only):
             continue
-        query[key] = value
+        if isinstance(value, (str, int, float, bool)):
+            query[key] = value
+        elif isinstance(value, list) and all(isinstance(item, str) for item in value):
+            query[key] = [item for item in value if isinstance(item, str)]
+        else:
+            raise AssertionError(f"unsupported query parameter: {key}")
     return query
 
 
@@ -2841,7 +2908,8 @@ async def _rest_command(
     expect: ExpectMode,
 ) -> JsonObject:
     path_params: dict[str, str] = {}
-    for key in _PATH_PLACEHOLDER.findall(rest.url):
+    for match in _PATH_PLACEHOLDER.finditer(rest.url):
+        key = match.group(1)
         raw = payload.get(key)
         if isinstance(raw, int) and key == "sequence":
             path_params[key] = str(raw)
@@ -2849,19 +2917,19 @@ async def _rest_command(
         path_params[key] = _str_field(payload, key)
     url = rest.url.format(**path_params)
     json_body: JsonObject | None = None
-    query: dict[str, JsonValue] | None = None
+    query = None
     query_keys = set(rest.query_keys)
     if rest.strategy == "body":
         json_body = dict(payload)
     elif rest.strategy == "body_minus_path":
-        body = {
+        body: JsonObject = {
             k: v
             for k, v in payload.items()
             if k not in path_params and k not in query_keys and v is not None
         }
         json_body = body
         if query_keys:
-            query = {k: v for k, v in payload.items() if k in query_keys and v is not None}
+            query = _query_params(payload, path_params, only=query_keys)
     elif rest.strategy == "query":
         query = _query_params(payload, path_params)
     elif rest.strategy == "none":
@@ -2993,6 +3061,23 @@ async def test_flows_op_ws_rest_identical(
         payload=rest_payload,
         expect=case.expect,
     )
+    if canonical_type == "flows/flows/create_assistant_requested":
+        assert _str_field(ws_result, "flow_id") != _str_field(rest_result, "flow_id")
+        assert ws_result["name"] == ws_marker and rest_result["name"] == rest_marker
+        for key in ("entry", "nodes", "edges", "branches", "interface", "description", "hidden"):
+            assert _normalize(ws_result[key]) == _normalize(rest_result[key]), key
+        banks = [
+            require_json_object(require_json_object(item["variables"], "variables")["assistant_memory_namespace"], "bank")["value"]
+            for item in (ws_result, rest_result)
+        ]
+        assert banks[0] != banks[1] and "lara-memory" not in banks
+        return
+    if canonical_type in ("flows/sessions/create_project_requested", "flows/sessions/change_project_requested"):
+        assert _str_field(ws_result, "project_id") != _str_field(rest_result, "project_id")
+        ws_result = {k: v for k, v in ws_result.items() if k != "project_id"}
+        rest_result = {k: v for k, v in rest_result.items() if k != "project_id"}
+    if canonical_type == "flows/sessions/start_project_chat_requested":
+        assert _str_field(ws_result, "context_id") != _str_field(rest_result, "context_id")
     if case.compare == "marker_row":
         if ws_marker is None or rest_marker is None:
             raise AssertionError("marker_row compare requires marker")

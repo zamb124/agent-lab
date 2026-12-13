@@ -7,13 +7,16 @@ RunTerminal); сервис из DI процесса читает её напря
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from datetime import timedelta
 
 import pytest
+from a2a.types import Message, Task, TaskState, TaskStatus
 from httpx2 import AsyncClient
 
 from apps.flows.di import FlowsDi
+from apps.flows.src.models.a2a_projection import A2ATaskProjection
 from apps.flows.src.models.client_tool_dispatch import (
     ClientToolClaimResponse,
     ClientToolReleaseResponse,
@@ -23,6 +26,8 @@ from apps.flows.src.models.client_tool_wave import (
     ClientToolWave,
     ClientToolWaveCloseReason,
 )
+from apps.flows.src.services.client_tool_wave_events import build_wave_phase_event
+from core.a2a import mapping_from_struct
 from core.a2a.client_tools import ClientToolCallSpec
 from core.a2a.methods import CANCEL_TASK
 from core.clients.llm import MockLLM
@@ -35,12 +40,13 @@ from tests.flows.a2a_conformance.helpers.flows import delete_flow
 from tests.flows.a2a_conformance.helpers.rpc import post_rpc, send_message
 
 
-def _spec(task_id: str) -> list[JsonObject]:
+def _spec(task_id: str, revision: str | None = None) -> list[JsonObject]:
     return [
         ClientToolCallSpec(
             tool_call_id=f"call-{task_id}",
             name="local_read",
             arguments={"path": "a.txt"},
+            workspace_revision=revision,
             node_id="main",
         ).model_dump(mode="json")
     ]
@@ -52,6 +58,8 @@ async def _park(
     company_id: str,
     user_id: str,
     device_name: str | None = None,
+    round_id: str | None = None,
+    revision: str | None = None,
 ) -> ClientToolWave:
     return await ClientToolWave.upsert_parked(
         task_id=task_id,
@@ -61,7 +69,7 @@ async def _park(
         flow_id="flow-a",
         branch_id="default",
         context_id=f"ctx-{task_id}",
-        calls=_spec(task_id),
+        calls=_spec(task_id if round_id is None else round_id, revision),
         question="Выполнить на компьютере?",
         device_name=device_name,
         context_data={},
@@ -88,7 +96,7 @@ async def test_pending_list_is_scoped_to_user_and_company(
     _ = await _park(foreign_user, company_id=company_id, user_id=f"user2-{unique_id}")
     _ = await _park(foreign_company, company_id=f"co2-{unique_id}", user_id=user_id)
     try:
-        claimed = await ClientToolWave.claim(task_id=late, device_name=f"laptop-{unique_id}", now=utcnow())
+        claimed = await ClientToolWave.claim(task_id=late, lease_id="lease", device_name=f"laptop-{unique_id}", now=utcnow())
         assert claimed is not None
 
         pending = await di.client_tool_dispatch_service.list_pending(company_id=company_id, user_id=user_id)
@@ -103,25 +111,118 @@ async def test_pending_list_is_scoped_to_user_and_company(
         await _clear(early, late, foreign_user, foreign_company)
 
 
+async def test_same_device_executes_successive_waves_without_event_collision(unique_id: str) -> None:
+    company = f"company-{unique_id}"
+    task = Task(id=f"task-{unique_id}", context_id=unique_id, status=TaskStatus(state=TaskState.TASK_STATE_INPUT_REQUIRED))
+    assert await A2ATaskProjection.ensure_task(
+        company_id=company, session_id=unique_id, flow_id="assistant", owner_user_id=unique_id, task=task,
+    )
+    for number in (1, 2):
+        current, sequence = await A2ATaskProjection.require_any_task_with_sequence(company_id=company, task_id=task.id)
+        current.status.message.CopyFrom(Message(message_id=f"request-{number}"))
+        for expected in (True, False):
+            event = build_wave_phase_event(current, phase="executing", device_name="laptop", source_sequence=sequence)
+            identity = mapping_from_struct(event.metadata)["platformEventId"]
+            assert isinstance(identity, str)
+            result = await A2ATaskProjection.append_event(company_id=company, event=event, event_identity=identity)
+            assert result.was_created is expected
+            assert result.sequence == sequence + 1
+
+
+async def test_recovery_of_local_results_stays_on_the_executing_device(unique_id: str) -> None:
+    task = f"recovery-{unique_id}"
+    now = utcnow()
+    _ = await _park(task, company_id=f"company-{unique_id}", user_id=unique_id, revision="on_device")
+    try:
+        first = await ClientToolWave.claim(task_id=task, lease_id="lease", device_name="A", now=now)
+        assert first and first.device_name == "A"
+        assert await ClientToolWave.refresh_claim(task_id=task, lease_id="lease", device_name="A", now=now)
+        assert await ClientToolWave.release_claim(task_id=task, lease_id="lease", device_name="A", now=now)
+        later = now + timedelta(hours=3)
+        assert not await ClientToolWave.claim(task_id=task, lease_id="lease", device_name="B", now=later)
+        resumed = await ClientToolWave.claim(task_id=task, lease_id="new", device_name="A", now=later)
+        assert resumed and resumed.deadline_at >= later + timedelta(days=1)
+    finally:
+        await _clear(task)
+
+
 async def test_claim_first_device_wins(di: FlowsDi, unique_id: str) -> None:
-    """Первое устройство закрепляет волну и может повторить claim до истечения аренды."""
+    """Действующая аренда исключает повторный запуск с любого устройства."""
     company_id = f"co-{unique_id}"
     user_id = f"user-{unique_id}"
     task_id = f"t-claim-{unique_id}"
     _ = await _park(task_id, company_id=company_id, user_id=user_id)
     service = di.client_tool_dispatch_service
     try:
-        first = await service.claim(company_id=company_id, user_id=user_id, task_id=task_id, device_name="macbook-a")
-        second = await service.claim(company_id=company_id, user_id=user_id, task_id=task_id, device_name="macbook-b")
-        again = await service.claim(company_id=company_id, user_id=user_id, task_id=task_id, device_name="macbook-a")
+        first = await service.claim(company_id=company_id, user_id=user_id, task_id=task_id, lease_id="lease", device_name="macbook-a")
+        second = await service.claim(company_id=company_id, user_id=user_id, task_id=task_id, lease_id="new", device_name="macbook-b")
+        again = await service.claim(company_id=company_id, user_id=user_id, task_id=task_id, lease_id="new", device_name="macbook-a")
 
         assert (first, second, again) == (
             ClientToolClaimResponse(granted=True, claimed_by="macbook-a"),
             ClientToolClaimResponse(granted=False, claimed_by="macbook-a"),
-            ClientToolClaimResponse(granted=True, claimed_by="macbook-a"),
+            ClientToolClaimResponse(granted=False, claimed_by="macbook-a"),
         )
     finally:
         await _clear(task_id)
+
+
+async def test_window_and_dispatch_pump_share_one_lease(di: FlowsDi, unique_id: str) -> None:
+    company_id, user_id, task_id = f"co-{unique_id}", f"user-{unique_id}", f"race-{unique_id}"
+    _ = await _park(task_id, company_id=company_id, user_id=user_id, device_name="laptop")
+    service = di.client_tool_dispatch_service
+    try:
+        leases = [str(attempt) for attempt in range(8)]
+        replies = await asyncio.gather(*(
+            service.claim(company_id=company_id, user_id=user_id, task_id=task_id, device_name="laptop", lease_id=lease)
+            for lease in leases
+        ))
+        winners = [lease for lease, reply in zip(leases, replies, strict=True) if reply.granted]
+        assert len(winners) == 1
+        winner = winners[0]
+        releases = await asyncio.gather(*(
+            ClientToolWave.release_claim(task_id=task_id, device_name="laptop", lease_id=lease, now=utcnow())
+            for lease in leases if lease != winner
+        ))
+        assert not any(releases)
+        assert await ClientToolWave.refresh_claim(task_id=task_id, device_name="laptop", lease_id=winner, now=utcnow())
+        assert await ClientToolWave.release_claim(task_id=task_id, device_name="laptop", lease_id=winner, now=utcnow())
+    finally:
+        await _clear(task_id)
+
+
+async def test_reloaded_window_cannot_release_new_owner_on_same_device(unique_id: str) -> None:
+    task = f"resume-{unique_id}"
+    now = utcnow()
+    try:
+        _ = await _park(task, company_id="co", user_id=unique_id, device_name="pc", revision="folder")
+        assert await ClientToolWave.claim(task_id=task, device_name="pc", lease_id="old", now=now)
+        assert await ClientToolWave.release_claim(task_id=task, device_name="pc", lease_id="old", now=now)
+        assert await ClientToolWave.claim(task_id=task, device_name="pc", lease_id="new", now=now)
+        for stale in ("old", "other"):
+            assert not await ClientToolWave.release_claim(task_id=task, device_name="pc", lease_id=stale, now=now)
+            assert not await ClientToolWave.refresh_claim(task_id=task, device_name="pc", lease_id=stale, now=now)
+        assert await ClientToolWave.refresh_claim(task_id=task, device_name="pc", lease_id="new", now=now)
+        assert await ClientToolWave.release_claim(task_id=task, device_name="pc", lease_id="new", now=now)
+    finally:
+        await _clear(task)
+
+
+async def test_next_wave_in_same_task_requires_its_own_claim(unique_id: str) -> None:
+    company, user, task = f"co-{unique_id}", f"u-{unique_id}", f"rounds-{unique_id}"
+    try:
+        first = await _park(task, company_id=company, user_id=user)
+        assert await ClientToolWave.claim(task_id=task, lease_id="lease", device_name="pc", now=utcnow())
+        repeat = await _park(task, company_id=company, user_id=user)
+        assert repeat.claimed_by == "pc" and repeat.lease_id == "lease"
+        assert repeat.parked_at == first.parked_at
+        second = await _park(task, company_id=company, user_id=user, round_id="second")
+        assert second.claimed_by is None and second.lease_id is None
+        assert second.calls == _spec("second")
+        assert await ClientToolWave.claim(task_id=task, lease_id="second", device_name="pc", now=utcnow())
+        assert not await ClientToolWave.release_claim(task_id=task, lease_id="lease", device_name="pc", now=utcnow())
+    finally:
+        await _clear(task)
 
 
 async def test_wave_of_session_client_is_claimed_only_by_that_client(
@@ -135,8 +236,8 @@ async def test_wave_of_session_client_is_claimed_only_by_that_client(
     _ = await _park(task_id, company_id=company_id, user_id=user_id, device_name=session_device)
     service = di.client_tool_dispatch_service
     try:
-        other = await service.claim(company_id=company_id, user_id=user_id, task_id=task_id, device_name="macbook-b")
-        own = await service.claim(company_id=company_id, user_id=user_id, task_id=task_id, device_name=session_device)
+        other = await service.claim(company_id=company_id, user_id=user_id, task_id=task_id, lease_id="lease", device_name="macbook-b")
+        own = await service.claim(company_id=company_id, user_id=user_id, task_id=task_id, lease_id="lease", device_name=session_device)
 
         assert (other, own) == (
             ClientToolClaimResponse(granted=False, claimed_by=None),
@@ -155,11 +256,11 @@ async def test_release_only_by_claiming_device_then_wave_is_claimable_again(
     _ = await _park(task_id, company_id=company_id, user_id=user_id)
     service = di.client_tool_dispatch_service
     try:
-        _ = await service.claim(company_id=company_id, user_id=user_id, task_id=task_id, device_name="macbook-a")
+        _ = await service.claim(company_id=company_id, user_id=user_id, task_id=task_id, lease_id="lease", device_name="macbook-a")
 
-        intruder = await service.release(company_id=company_id, user_id=user_id, task_id=task_id, device_name="intruder")
-        owner = await service.release(company_id=company_id, user_id=user_id, task_id=task_id, device_name="macbook-a")
-        retry = await service.claim(company_id=company_id, user_id=user_id, task_id=task_id, device_name="macbook-b")
+        intruder = await service.release(company_id=company_id, user_id=user_id, task_id=task_id, lease_id="lease", device_name="intruder")
+        owner = await service.release(company_id=company_id, user_id=user_id, task_id=task_id, lease_id="lease", device_name="macbook-a")
+        retry = await service.claim(company_id=company_id, user_id=user_id, task_id=task_id, lease_id="new", device_name="macbook-b")
 
         assert (intruder, owner, retry) == (
             ClientToolReleaseResponse(released=False),
@@ -176,7 +277,7 @@ async def test_canceled_wave_rejects_late_device_operations(di: FlowsDi, unique_
     task_id = f"t-canceled-{unique_id}"
     service = di.client_tool_dispatch_service
     _ = await _park(task_id, company_id=company_id, user_id=user_id)
-    device = dict(company_id=company_id, user_id=user_id, task_id=task_id, device_name="macbook-a")
+    device = dict(company_id=company_id, user_id=user_id, task_id=task_id, lease_id="lease", device_name="macbook-a")
     try:
         assert (await service.claim(**device)).granted
         assert await ClientToolWave.close(task_id=task_id, reason=ClientToolWaveCloseReason.canceled)
@@ -206,6 +307,7 @@ async def test_foreign_wave_is_not_found(di: FlowsDi, unique_id: str, action: st
                         user_id=intruder_user_id,
                         task_id=task_id,
                         device_name="macbook-a",
+                        lease_id="lease",
                     )
                 else:
                     _ = await service.release(
@@ -213,6 +315,7 @@ async def test_foreign_wave_is_not_found(di: FlowsDi, unique_id: str, action: st
                         user_id=intruder_user_id,
                         task_id=task_id,
                         device_name="macbook-a",
+                        lease_id="lease",
                     )
 
         wave = await ClientToolWave.by_task_id(task_id)
@@ -228,18 +331,18 @@ async def test_refresh_claim_only_owner_extends(unique_id: str) -> None:
     _ = await _park(task_id, company_id=f"co-{unique_id}", user_id=f"user-{unique_id}")
     now = utcnow()
     try:
-        assert await ClientToolWave.refresh_claim(task_id=task_id, device_name="macbook-a", now=now) is False
+        assert await ClientToolWave.refresh_claim(task_id=task_id, lease_id="lease", device_name="macbook-a", now=now) is False
 
-        assert await ClientToolWave.claim(task_id=task_id, device_name="macbook-a", now=now) is not None
+        assert await ClientToolWave.claim(task_id=task_id, lease_id="lease", device_name="macbook-a", now=now) is not None
         stored = await ClientToolWave.by_task_id(task_id)
         assert stored is not None and stored.claim_until is not None
         assert stored.claim_until == now + timedelta(seconds=CLAIM_TTL_SECONDS)
         assert stored.deadline_at > stored.claim_until > stored.parked_at
-        assert await ClientToolWave.refresh_claim(task_id=task_id, device_name="macbook-a", now=now) is True
-        assert await ClientToolWave.refresh_claim(task_id=task_id, device_name="macbook-b", now=now) is False
+        assert await ClientToolWave.refresh_claim(task_id=task_id, lease_id="lease", device_name="macbook-a", now=now) is True
+        assert await ClientToolWave.refresh_claim(task_id=task_id, lease_id="lease", device_name="macbook-b", now=now) is False
 
-        assert await ClientToolWave.release_claim(task_id=task_id, device_name="macbook-a", now=now) is True
-        assert await ClientToolWave.refresh_claim(task_id=task_id, device_name="macbook-a", now=now) is False
+        assert await ClientToolWave.release_claim(task_id=task_id, lease_id="lease", device_name="macbook-a", now=now) is True
+        assert await ClientToolWave.refresh_claim(task_id=task_id, lease_id="lease", device_name="macbook-a", now=now) is False
     finally:
         await _clear(task_id)
 
@@ -250,12 +353,13 @@ async def test_claim_lease_expiry_allows_recovery_by_same_device(unique_id: str)
     _ = await _park(task_id, company_id=f"co-{unique_id}", user_id=f"user-{unique_id}")
     now = utcnow()
     try:
-        assert await ClientToolWave.claim(task_id=task_id, device_name="macbook-a", now=now) is not None
-        # Чужое устройство внутри живого lease не проходит, после истечения — проходит.
+        assert await ClientToolWave.claim(task_id=task_id, lease_id="lease", device_name="macbook-a", now=now) is not None
         inside = now + timedelta(seconds=CLAIM_TTL_SECONDS - 1)
-        assert await ClientToolWave.claim(task_id=task_id, device_name="macbook-b", now=inside) is None
-        expired = now + timedelta(seconds=CLAIM_TTL_SECONDS + 1)
-        assert await ClientToolWave.claim(task_id=task_id, device_name="macbook-a", now=expired) is not None
+        assert await ClientToolWave.claim(task_id=task_id, lease_id="lease", device_name="macbook-b", now=inside) is None
+        expired = now + timedelta(seconds=CLAIM_TTL_SECONDS)
+        assert not await ClientToolWave.refresh_claim(task_id=task_id, lease_id="lease", device_name="macbook-a", now=expired)
+        assert not await ClientToolWave.release_claim(task_id=task_id, lease_id="lease", device_name="macbook-a", now=expired)
+        assert await ClientToolWave.claim(task_id=task_id, lease_id="new", device_name="macbook-a", now=expired) is not None
     finally:
         await _clear(task_id)
 
@@ -274,7 +378,7 @@ async def test_expired_deadline_wave_is_due_for_sweep(unique_id: str) -> None:
             assert wave is not None
             wave.deadline_at = now - timedelta(seconds=1)
             _ = await wave.save()
-        assert await ClientToolWave.claim(task_id=claimed_id, device_name="macbook-a", now=now) is not None
+        assert await ClientToolWave.claim(task_id=claimed_id, lease_id="lease", device_name="macbook-a", now=now) is not None
 
         due_ids = [wave.task_id for wave in await ClientToolWave.list_due_by_deadline_asc(now=now)]
 
@@ -294,7 +398,7 @@ async def test_rest_claim_of_foreign_wave_is_404(
     task_id = f"t-rest-foreign-{unique_id}"
     _ = await _park(task_id, company_id="system", user_id=f"owner-{unique_id}")
 
-    response = await client.post(_CLAIM_URL, json={"task_id": task_id, "device_name": "macbook-a"})
+    response = await client.post(_CLAIM_URL, json={"task_id": task_id, "lease_id": "lease", "device_name": "macbook-a"})
 
     assert response.status_code == 404, response.text
     assert parse_json_object(response.content, "claim.error")["error_code"] == "not_found"
@@ -341,6 +445,7 @@ async def test_parked_wave_carries_device_name_of_session_client(
     flow_id = f"client_tools_dispatch_{unique_id}"
     context_id = f"ctx-dispatch-{unique_id}"
     session_device = f"ide-{unique_id}"
+    revision = "9cd86638-0639-4bfa-8bfc-9665e6e77a60"
     await _create_local_read_flow(client, flow_id)
     _ = mock_llm_with_queue([{"type": "tool_call", "tool": "local_read", "args": {"path": "notes.txt"}}])
     poll = await client.get(_PENDING_URL, params={"device_name": session_device})
@@ -351,7 +456,7 @@ async def test_parked_wave_carries_device_name_of_session_client(
             flow_id,
             "прочитай notes.txt",
             context_id=context_id,
-            metadata={"device_name": session_device},
+            metadata={"device_name": session_device, "workspace_revision": revision},
         )
         assert require_json_object(task["status"], "task.status")["state"] == "TASK_STATE_INPUT_REQUIRED"
         task_id = task["id"]
@@ -362,6 +467,7 @@ async def test_parked_wave_carries_device_name_of_session_client(
         [item] = _pending_for_context(parse_json_object(pending.content, "pending"), context_id)
         record = require_json_object(item["record"], "pending.record")
         calls = require_json_array(record["calls"], "pending.record.calls")
+        assert require_json_object(calls[0], "pending.call")["workspace_revision"] == revision
         assert {
             "task_id": record["task_id"],
             "flow_id": record["flow_id"],
@@ -376,9 +482,11 @@ async def test_parked_wave_carries_device_name_of_session_client(
             "claimed_by": None,
         }
 
-        other = await client.post(_CLAIM_URL, json={"task_id": task_id, "device_name": f"laptop-{unique_id}"})
-        own = await client.post(_CLAIM_URL, json={"task_id": task_id, "device_name": session_device})
-        released = await client.post(_RELEASE_URL, json={"task_id": task_id, "device_name": session_device})
+        missing = await client.post(_CLAIM_URL, json={"task_id": task_id, "device_name": session_device})
+        assert missing.status_code == 422, missing.text
+        other = await client.post(_CLAIM_URL, json={"task_id": task_id, "lease_id": "lease", "device_name": f"laptop-{unique_id}"})
+        own = await client.post(_CLAIM_URL, json={"task_id": task_id, "lease_id": "lease", "device_name": session_device})
+        released = await client.post(_RELEASE_URL, json={"task_id": task_id, "lease_id": "lease", "device_name": session_device})
         assert [
             (other.status_code, parse_json_object(other.content, "claim.other")),
             (own.status_code, parse_json_object(own.content, "claim.own")),
@@ -391,7 +499,7 @@ async def test_parked_wave_carries_device_name_of_session_client(
 
         canceled = await post_rpc(client, flow_id, CANCEL_TASK, {"id": task_id})
         assert "error" not in canceled, canceled
-        device = {"task_id": task_id, "device_name": session_device}
+        device = {"task_id": task_id, "lease_id": "lease", "device_name": session_device}
         for path, expected in (
             (_CLAIM_URL, {"granted": False, "claimed_by": None, "project_id": None}),
             ("/flows/api/v1/client-tools/refresh", {"refreshed": False}),

@@ -8,7 +8,7 @@
  *   error:         string|null
  *   lastValidatedAt: number|null
  *   providers:     { list, loading, error }
- *   demo:          { enabled, email }
+ *   demo:          { enabled, email, status }
  *   serviceAttrs:  { [service]: object }
  *   sessionEndCause: null | 'logout' | 'lost_session' — последняя причина unauthenticated (для UX редиректа)
  */
@@ -37,7 +37,7 @@ export interface AuthState {
     error: string | null;
     lastValidatedAt: number | null;
     providers: AuthProvidersState;
-    demo: { enabled: boolean; email: string | null; loaded: boolean };
+    demo: { enabled: boolean; email: string | null; status: 'idle' | 'loading' | 'ready' | 'failed' };
     serviceAttrs: Record<string, Record<string, unknown>>;
     sessionEndCause: string | null;
 }
@@ -66,14 +66,14 @@ function providerItems(value: unknown, eventType: string): Record<string, unknow
     return items;
 }
 
-export const initialAuthState: AuthState = Object.freeze({
+export const initialAuthState: AuthState = Object.freeze<AuthState>({
     status: 'unknown',
     user: null,
     activeCompanyId: null,
     error: null,
     lastValidatedAt: null,
     providers: { list: [], loading: false, error: null },
-    demo: { enabled: false, email: null, loaded: false },
+    demo: { enabled: false, email: null, status: 'idle' },
     serviceAttrs: {},
     sessionEndCause: null,
 });
@@ -149,6 +149,10 @@ export function authReducer(state: AuthState = initialAuthState, event: Platform
             const msg = (payloadFields(event)).message;
             return { ...state, providers: { ...state.providers, loading: false, error: typeof msg === 'string' ? msg : null } };
 
+        case CoreAuthEvents.DEMO_STATUS_REQUESTED:
+            return { ...state, demo: { ...initialAuthState.demo, status: 'loading' } };
+        case CoreAuthEvents.DEMO_STATUS_FAILED:
+            return { ...state, demo: { ...initialAuthState.demo, status: 'failed' } };
         case CoreAuthEvents.DEMO_STATUS_LOADED: {
             const p = payloadFields(event);
             return {
@@ -156,7 +160,7 @@ export function authReducer(state: AuthState = initialAuthState, event: Platform
                 demo: {
                     enabled: !!p.enabled,
                     email: typeof p.email === 'string' ? p.email : null,
-                    loaded: true,
+                    status: 'ready',
                 },
             };
         }

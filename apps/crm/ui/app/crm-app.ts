@@ -244,7 +244,6 @@ export class CRMApp extends PlatformApp {
     private _companiesLoadingSel: SelectController<boolean>;
     private _laraActiveCompanySel: SelectController<string | null>;
     private _laraSummary: OpController;
-    private _crmMobile: boolean;
 
     constructor() {
         super();
@@ -252,34 +251,6 @@ export class CRMApp extends PlatformApp {
         this._companiesLoadingSel = this.select((s) => s.companies.loading);
         this._laraActiveCompanySel = this.select((s) => s.auth.activeCompanyId);
         this._laraSummary = this.useOp('crm/lara_summary');
-        this._crmMobile =
-            typeof window !== 'undefined' &&
-            typeof window.matchMedia === 'function' &&
-            window.matchMedia('(max-width: 767px)').matches;
-    }
-
-    override async connectedCallback(): Promise<void> {
-        await super.connectedCallback();
-        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-            return;
-        }
-        const mql = window.matchMedia('(max-width: 767px)');
-        this.useDomEvent(mql, 'change', () => {
-            const next = mql.matches;
-            if (next !== this._crmMobile) {
-                this._crmMobile = next;
-                this.requestUpdate();
-            }
-        });
-        const next = mql.matches;
-        if (next !== this._crmMobile) {
-            this._crmMobile = next;
-            this.requestUpdate();
-        }
-    }
-
-    override disconnectedCallback(): void {
-        super.disconnectedCallback();
     }
 
     static factories = [
@@ -505,16 +476,16 @@ export class CRMApp extends PlatformApp {
             case 'relationship_types':  content = html`<crm-relationship-types-page></crm-relationship-types-page>`; break;
             default:                    content = html`<crm-daily-notes-page></crm-daily-notes-page>`; break;
         }
-        const mobileIslandFullBleed = this._crmMobile;
         const graphIslandFullBleed = routeKey === 'graph';
-        const islandPadding = mobileIslandFullBleed || graphIslandFullBleed ? 'none' : 'md';
+        const mobileFullBleed = routeKey === 'notes' || routeKey === 'note' || routeKey === 'entities' || routeKey === 'entity';
+        const islandPadding = graphIslandFullBleed ? 'none' : mobileFullBleed ? 'desktop' : 'md';
         const islandContentNoScroll = graphIslandFullBleed || routeKey === 'entities' || routeKey === 'entity' || routeKey === 'tasks' || routeKey === 'task';
         return html`
             <div class="sidebar"><crm-sidebar></crm-sidebar></div>
             <div class="main">
                 <platform-island
                     padding=${islandPadding}
-                    ?safe-bottom=${mobileIslandFullBleed}
+                    safe-bottom
                     ?content-no-scroll=${islandContentNoScroll}
                 >${content}</platform-island>
             </div>

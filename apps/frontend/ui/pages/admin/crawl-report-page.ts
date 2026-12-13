@@ -1,9 +1,9 @@
 /**
  * Crawl report — мониторинг platform crawl pipeline (system company).
  */
+import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
-import { frontendIslandPageBodyStyles } from '../../styles/frontend-island-page-body.styles.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { FrontendCrawlUrlDetailModal } from '../../modals/crawl-url-detail-modal.js';
 import { FrontendCrawlDomainAddModal } from '../../modals/crawl-domain-add-modal.js';
@@ -105,8 +105,9 @@ const ACTIVE_POLL_MS = 5000;
 export class FrontendCrawlReportPage extends PlatformPage {
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
+        responsiveTableStyles,
         css`
-            :host { display: block; }
+            :host { display: block; container: crawl-report / inline-size; }
 
             .control-panel {
                 display: grid;
@@ -252,21 +253,12 @@ export class FrontendCrawlReportPage extends PlatformPage {
                 right: var(--space-3);
                 z-index: 1;
             }
-            table { width: 100%; border-collapse: collapse; }
-            th, td {
-                padding: var(--space-2) var(--space-3);
-                border-bottom: 1px solid var(--glass-border-subtle);
-                text-align: left;
-                vertical-align: top;
+            .records-table { table-layout: auto; font-size: var(--text-sm); }
+            @container crawl-report (max-width: 44rem) {
+                .control-panel { grid-template-columns: minmax(0, 1fr); }
+                .control-fields .field { min-width: 0; }
+                .control-actions { justify-content: flex-start; }
             }
-            th {
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                text-transform: uppercase;
-                letter-spacing: var(--tracking-wide);
-                background: color-mix(in srgb, var(--glass-solid-medium) 60%, transparent);
-            }
-            td { color: var(--text-primary); font-size: var(--text-sm); }
             tr.data-row:hover { background: var(--glass-solid-medium); }
             tr.data-row.row-updated {
                 animation: crawl-row-highlight 1.5s ease-out;
@@ -332,7 +324,6 @@ export class FrontendCrawlReportPage extends PlatformPage {
             }
 
         `,
-        frontendIslandPageBodyStyles,
     ];
 
     static override properties: PropertyDeclarations = {
@@ -987,7 +978,7 @@ export class FrontendCrawlReportPage extends PlatformPage {
             `);
         }
         return this._renderTableShell(refreshing, html`
-            <table>
+            <table class="records-table">
                 <thead>
                     <tr>
                         <th>${this.t('crawl_report_page.col_domain')}</th>
@@ -1002,15 +993,15 @@ export class FrontendCrawlReportPage extends PlatformPage {
                 <tbody>
                     ${items.map((row) => html`
                         <tr class=${this._rowClass('domains', row.crawl_domain_id)}>
-                            <td>
+                            <td data-label=${this.t('crawl_report_page.col_domain')}>
                                 <button type="button" class="domain-link" @click=${() => this._viewDomainUrls(row.domain)}>${row.domain}</button>
                             </td>
-                            <td>${this._categoryTag(row.category)}</td>
-                            <td>${this._statusTag(row.status)}</td>
-                            <td>${this._formatDt(row.last_crawled_at)}</td>
-                            <td>${this._formatDt(row.next_crawl_after)}</td>
-                            <td class="mono">${textOrDash(row.last_error)}</td>
-                            <td>
+                            <td data-label=${this.t('crawl_report_page.col_category')}>${this._categoryTag(row.category)}</td>
+                            <td data-label=${this.t('crawl_report_page.col_status')}>${this._statusTag(row.status)}</td>
+                            <td data-label=${this.t('crawl_report_page.col_last_crawled')}>${this._formatDt(row.last_crawled_at)}</td>
+                            <td data-label=${this.t('crawl_report_page.col_next_crawl')}>${this._formatDt(row.next_crawl_after)}</td>
+                            <td class="mono" data-label=${this.t('crawl_report_page.col_error')}>${textOrDash(row.last_error)}</td>
+                            <td class="record-controls">
                                 ${this._renderDomainActions(row)}
                             </td>
                         </tr>
@@ -1033,7 +1024,7 @@ export class FrontendCrawlReportPage extends PlatformPage {
             `);
         }
         return this._renderTableShell(refreshing, html`
-            <table>
+            <table class="records-table">
                 <thead>
                     <tr>
                         <th>${this.t('crawl_report_page.col_domain')}</th>
@@ -1049,18 +1040,18 @@ export class FrontendCrawlReportPage extends PlatformPage {
                 <tbody>
                     ${items.map((row) => html`
                         <tr class=${this._rowClass('urls', row.crawl_url_id)}>
-                            <td>
+                            <td data-label=${this.t('crawl_report_page.col_domain')}>
                                 <button type="button" class="domain-link" @click=${() => this._viewDomainUrls(row.domain)}>${row.domain}</button>
                             </td>
-                            <td class="mono">
+                            <td class="mono" data-label=${this.t('crawl_report_page.col_url')}>
                                 <button type="button" class="url-link" @click=${() => this._openUrlDetail(row)}>${row.url}</button>
                             </td>
-                            <td>${this._statusTag(row.crawl_status)}</td>
-                            <td>${this._enrichmentCell(row)}</td>
-                            <td>${this._transportTag(typeof row.fetch_transport === 'string' ? row.fetch_transport : '')}</td>
-                            <td>${this._formatDt(row.last_crawled_at)}</td>
-                            <td class="mono">${textOrDash(row.last_error)}</td>
-                            <td>
+                            <td data-label=${this.t('crawl_report_page.col_status')}>${this._statusTag(row.crawl_status)}</td>
+                            <td data-label=${this.t('crawl_report_page.col_enrichment')}>${this._enrichmentCell(row)}</td>
+                            <td data-label=${this.t('crawl_report_page.col_transport')}>${this._transportTag(typeof row.fetch_transport === 'string' ? row.fetch_transport : '')}</td>
+                            <td data-label=${this.t('crawl_report_page.col_last_crawled')}>${this._formatDt(row.last_crawled_at)}</td>
+                            <td class="mono" data-label=${this.t('crawl_report_page.col_error')}>${textOrDash(row.last_error)}</td>
+                            <td class="record-controls">
                                 <div class="actions-cell">
                                     <button type="button" class="btn btn-secondary sm" @click=${() => this._openUrlDetail(row)}>
                                         ${this.t('crawl_report_page.view_url_detail')}
@@ -1090,7 +1081,7 @@ export class FrontendCrawlReportPage extends PlatformPage {
             `);
         }
         return this._renderTableShell(refreshing, html`
-            <table>
+            <table class="records-table">
                 <thead>
                     <tr>
                         <th>${this.t('crawl_report_page.col_started')}</th>
@@ -1105,13 +1096,13 @@ export class FrontendCrawlReportPage extends PlatformPage {
                 <tbody>
                     ${items.map((row) => html`
                         <tr class=${this._rowClass('jobs', row.crawl_job_id)}>
-                            <td>${this._formatDt(row.started_at)}</td>
-                            <td>${this._statusTag(row.status)}</td>
-                            <td>${this._triggerLabel(row.trigger)}</td>
-                            <td>${row.urls_fetched}</td>
-                            <td>${row.urls_indexed}</td>
-                            <td>${row.urls_enriched}</td>
-                            <td>${row.errors}</td>
+                            <td data-label=${this.t('crawl_report_page.col_started')}>${this._formatDt(row.started_at)}</td>
+                            <td data-label=${this.t('crawl_report_page.col_status')}>${this._statusTag(row.status)}</td>
+                            <td data-label=${this.t('crawl_report_page.col_trigger')}>${this._triggerLabel(row.trigger)}</td>
+                            <td data-label=${this.t('crawl_report_page.col_fetched')}>${row.urls_fetched}</td>
+                            <td data-label=${this.t('crawl_report_page.col_indexed')}>${row.urls_indexed}</td>
+                            <td data-label=${this.t('crawl_report_page.col_enriched')}>${row.urls_enriched}</td>
+                            <td data-label=${this.t('crawl_report_page.col_errors')}>${row.errors}</td>
                         </tr>
                     `)}
                 </tbody>
@@ -1151,7 +1142,6 @@ export class FrontendCrawlReportPage extends PlatformPage {
                 title=${this.t('crawl_report_page.title')}
                 subtitle=${this.t('crawl_report_page.subtitle')}
             ></page-header>
-            <div class="page-body">
                 <section class="control-panel">
                     <div>
                         <div class="control-fields">
@@ -1256,7 +1246,6 @@ export class FrontendCrawlReportPage extends PlatformPage {
                 ` : null}
 
                 ${this._renderTabContent()}
-            </div>
         `;
     }
 }

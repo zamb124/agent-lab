@@ -111,3 +111,32 @@ async def test_cancellation_fences_late_worker_and_allows_next_turn(di, unique_i
     loaded = await runtime.get_state(session_id)
     assert loaded is not None
     assert loaded.task_id == restored.task_id
+
+
+@pytest.mark.asyncio
+async def test_replay_preserves_search_scores_and_json_types(di, unique_id: str) -> None:
+    """Воспроизведение снимка и дельты должно сохранять хеш даже без Redis."""
+    runtime = di.workflow_runtime
+    session_id = f"precision:{unique_id}"
+    company = require_context().active_company
+    assert company is not None
+    key = f"flows:workflow_projection:{company.company_id}:{session_id}"
+    state = create_initial_state(
+        task_id=f"task-{unique_id}", context_id=unique_id, session_id=session_id,
+        user_id=require_context().user.user_id, content="search",
+    )
+    event = WorkflowEventType.state_projection_committed
+    state.variables["results"] = [{"score": 1 / 65, "selected": 1}]
+    await runtime.save_state(session_id, state, event_type=event, snapshot=True)
+    await di.redis_client.delete(key)
+    restored = await runtime.get_state(session_id)
+    assert restored is not None
+    assert restored.variables["results"] == state.variables["results"]
+
+    restored.variables["results"] = [{"score": 1 / 65, "selected": True}]
+    restored.variables["next_score"] = 1 / 70
+    await runtime.save_state(session_id, restored, event_type=event, snapshot=False)
+    await di.redis_client.delete(key)
+    replayed = await runtime.get_state(session_id)
+    assert replayed is not None
+    assert json.dumps(replayed.variables, sort_keys=True) == json.dumps(restored.variables, sort_keys=True)

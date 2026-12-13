@@ -146,14 +146,6 @@ export class OfficeFileDetailsPanel extends PlatformElement {
                 display: block;
                 margin-bottom: var(--space-1);
             }
-            @media (max-width: 767px) {
-                :host {
-                    width: 100%;
-                    min-width: 0;
-                    border-left: none;
-                    border-top: 1px solid var(--glass-border-subtle);
-                }
-            }
         `,
     ];
 

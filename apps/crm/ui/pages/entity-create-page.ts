@@ -11,7 +11,6 @@ import { toolbarAction } from '../styles/crm-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-spinner.js';
 import { CRMEntityCard } from '../components/entity-card.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -50,31 +49,9 @@ export class CRMEntityCreatePage extends PlatformPage {
                 width: 100%;
                 overflow: hidden;
             }
-            .breadcrumbs-wrap {
-                flex-shrink: 0;
-                padding: 0;
-                margin-top: var(--space-2);
-                margin-bottom: var(--space-2);
-            }
             .header-wrap {
                 flex-shrink: 0;
                 padding: 0;
-            }
-            @media (max-width: 767px) {
-                :host {
-                    box-sizing: border-box;
-                    padding-top: var(--island-page-inset-compact);
-                    padding-bottom: var(--island-page-inset-compact);
-                    padding-left: max(var(--island-page-inset-compact), env(safe-area-inset-left, 0px));
-                    padding-right: max(var(--island-page-inset-compact), env(safe-area-inset-right, 0px));
-                }
-            }
-            .create-header-actions {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                justify-content: flex-end;
-                gap: var(--space-2);
             }
             .body {
                 flex: 1;
@@ -159,33 +136,28 @@ export class CRMEntityCreatePage extends PlatformPage {
     override render(): TemplateResult {
         return html`
             <div class="create-shell">
-                <div class="breadcrumbs-wrap">
-                    <platform-breadcrumbs current-label=${this.t('routes.entity_new')}></platform-breadcrumbs>
-                </div>
                 <div class="header-wrap">
-                    <page-header title=${this.t('entity_detail_page.create_title')}>
-                        <div slot="actions" class="create-header-actions">
-                            <button
-                                type="button"
-                                class="toolbar-pill toolbar-pill-ghost"
-                                @click=${() => this._onToolbarCancel()}
-                            >
-                                ${this.t('entity_modal.action_cancel')}
-                            </button>
-                            <button
-                                type="button"
-                                class="toolbar-pill toolbar-pill-primary"
-                                ?disabled=${this._saveDisabled || this._submitting}
-                                @click=${() => this._onToolbarSave()}
-                            >
-                                ${this._submitting
-                                    ? html`<platform-spinner size="xs"></platform-spinner>`
-                                    : nothing}
-                                ${this._submitting
-                                    ? this.t('entity_modal.action_saving')
-                                    : this.t('entity_modal.action_create')}
-                            </button>
-                        </div>
+                    <page-header breadcrumb-label=${this.t('routes.entity_new')} title=${this.t('entity_detail_page.create_title')}>
+                        <button slot="actions"
+                            type="button"
+                            class="toolbar-pill toolbar-pill-primary"
+                            ?disabled=${this._saveDisabled || this._submitting}
+                            @click=${() => this._onToolbarSave()}
+                        >
+                            ${this._submitting
+                                ? html`<platform-spinner size="xs"></platform-spinner>`
+                                : nothing}
+                            ${this._submitting
+                                ? this.t('entity_modal.action_saving')
+                                : this.t('entity_modal.action_create')}
+                        </button>
+                        <button slot="actions"
+                            type="button"
+                            class="toolbar-pill toolbar-pill-ghost"
+                            @click=${() => this._onToolbarCancel()}
+                        >
+                            ${this.t('entity_modal.action_cancel')}
+                        </button>
                     </page-header>
                 </div>
                 <div class="body">

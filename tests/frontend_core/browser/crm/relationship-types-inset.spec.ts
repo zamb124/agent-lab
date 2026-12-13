@@ -13,28 +13,11 @@ import { relationshipTypesResource } from '../../../../apps/crm/ui/events/resour
 import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '../../../../apps/crm/ui/pages/relationship-types-page.js';
-import { type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/crm-relationship-types-inset.png';
 const TITLE = 'Relationship types';
 const realRequest = platformWs.request;
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedCrm() {
     const bus = getPlatformBus();
@@ -82,7 +65,7 @@ describe('crm relationship types inset', function () {
         };
         bootstrapTestBus({ factories: [relationshipTypesResource] });
         seedCrm();
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 1400, height: 800 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';
@@ -121,7 +104,7 @@ describe('crm relationship types inset', function () {
         const page = document.querySelector('crm-relationship-types-page');
         if (!(page instanceof HTMLElement) || page.shadowRoot === null) throw new Error('page required');
         const scroll = page.shadowRoot.querySelector('.scroll');
-        const crumbs = page.shadowRoot.querySelector('.breadcrumbs-wrap');
+        const crumbs = page.shadowRoot.querySelector('page-header')?.shadowRoot?.querySelector('platform-breadcrumbs');
         if (!(scroll instanceof HTMLElement) || !(crumbs instanceof HTMLElement)) throw new Error('layout required');
         expect(getComputedStyle(scroll).paddingLeft).to.equal('0px');
         expect(getComputedStyle(crumbs).paddingLeft).to.equal('0px');

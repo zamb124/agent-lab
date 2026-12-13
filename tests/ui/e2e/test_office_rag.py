@@ -136,7 +136,15 @@ async def test_office_catalog_rag_and_semantic_search(
         ui_page_system,
         label_en="Document opened from search result",
         screenshot_name="document-opened-from-search-result",
-        details="Документ открылся прямо из результатов поиска — не нужно идти в каталог и искать его вручную. Путь от запроса до файла занимает два клика.",
-        details_en="The document opened straight from the search results — no need to go to the catalog and look for it manually. The path from query to file takes two clicks.",
+        details=(
+            "**Демонстрация результата.** Документ открылся прямо из результатов поиска — не нужно идти в "
+            "каталог и искать его вручную. Путь от запроса до файла занимает два клика.\n\n"
+            "**Итог.** Сверьте текст в открытом документе с фрагментом из выдачи."
+        ),
+        details_en=(
+            "**Result demonstration.** The document opened straight from the search results — no need to go "
+            "to the catalog and look for it manually. The path from query to file takes two clicks.\n\n"
+            "**Summary.** Compare the open document with the excerpt in the search results."
+        ),
         focus=None,
     )

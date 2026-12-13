@@ -244,8 +244,7 @@ class TestApplySkill:
         main_to_nodes = {e.to_node for e in main_edges}
         assert main_to_nodes == {"step2", "step3"}
 
-    def test_apply_skill_unknown_skill(self, di):
-        """Неизвестный skill возвращает базовый конфиг."""
+    def test_apply_branch_rejects_unknown_branch(self, di):
         config = FlowConfig(
             flow_id="test",
             name="Test",
@@ -254,8 +253,8 @@ class TestApplySkill:
             edges=[Edge(from_node="main", to_node=None)],
             branches={"known": BranchConfig(name="Known", entry="other")},
         )
-        effective = di.flow_factory.apply_branch(config, "unknown")
-        assert effective["entry"] == "main"
+        with pytest.raises(ValueError, match="Unknown branch"):
+            di.flow_factory.apply_branch(config, "unknown")
 
     def test_apply_skill_default_without_skills(self, di):
         """default skill при пустых skills."""

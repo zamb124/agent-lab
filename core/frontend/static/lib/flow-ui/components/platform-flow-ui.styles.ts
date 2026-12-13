@@ -76,6 +76,11 @@ export const platformFlowUIStyles = css`
         }
         :host([data-chrome="minimal"]) .top-actions,
         :host([data-chrome="none"]) .top-actions { pointer-events: auto; }
+        :host([data-chrome="minimal"]) .shell:has(flow-ui-files-panel) {
+            grid-template-rows: auto minmax(0, 1fr);
+            & > .topbar { position: relative; inset: auto; padding: var(--flow-ui-space-2) var(--flow-ui-space-3); }
+            & > .viewport { grid-row: 2; }
+        }
         :host([display='drawer']) .topbar {
             cursor: grab;
             touch-action: none;
@@ -163,6 +168,15 @@ export const platformFlowUIStyles = css`
                 position: relative; inset: auto; padding: 6px 10px 0; cursor: auto;
             }
             :host([display='drawer'][data-chrome="minimal"]) .viewport { grid-row: 2; }
+            @container style(--embed-compact: 1) {
+                :host([display='drawer'][data-chrome="minimal"]) .shell {
+                    grid-template-rows: minmax(0, 1fr);
+                }
+                :host([display='drawer'][data-chrome="minimal"]) .topbar {
+                    position: absolute; inset: 0 env(safe-area-inset-right) auto auto; padding: 0 6px;
+                }
+                :host([display='drawer'][data-chrome="minimal"]) .viewport { grid-row: 1; }
+            }
         }
         :host([display="inline"]) {
             border-radius: var(--flow-ui-radius-lg);

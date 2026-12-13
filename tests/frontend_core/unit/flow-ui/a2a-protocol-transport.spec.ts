@@ -158,10 +158,13 @@ describe('consumeA2AStream', () => {
 });
 
 describe('frame helpers', () => {
-    it('unwraps every frame kind and a bare task snapshot', () => {
+    it('requires exactly one StreamResponse variant', () => {
         expect(unwrapA2aStreamResult({ statusUpdate: { taskId: 't' } })).toEqual({ frameKind: 'statusUpdate', event: { taskId: 't' } });
         expect(unwrapA2aStreamResult({ message: { messageId: 'm' } })).toEqual({ frameKind: 'message', event: { messageId: 'm' } });
-        expect(unwrapA2aStreamResult({ id: 't', status: { state: 'TASK_STATE_WORKING' } })).toEqual({ frameKind: 'task', event: { id: 't', status: { state: 'TASK_STATE_WORKING' } } });
+        const task = { id: 't', status: { state: 'TASK_STATE_WORKING' } };
+        expect(unwrapA2aStreamResult({ task })).toEqual({ frameKind: 'task', event: task });
+        expect(unwrapA2aStreamResult(task)).toBeNull();
+        expect(unwrapA2aStreamResult({ task, message: {} })).toBeNull();
         expect(unwrapA2aStreamResult({ id: 't' })).toBeNull();
         expect(unwrapA2aStreamResult({})).toBeNull();
         expect(unwrapA2aStreamResult(null)).toBeNull();

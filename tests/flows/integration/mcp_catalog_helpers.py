@@ -22,6 +22,7 @@ from apps.flows.src.models.mcp_catalog import (
 )
 from core.config.base import BaseSettings
 from core.config.models import MCPCatalogConfig
+from core.types import JsonObject
 
 
 class AllowlistYamlEntry(TypedDict):
@@ -146,3 +147,12 @@ def write_allowlist_yaml(*, path: Path, entries: list[AllowlistYamlEntry]) -> No
         if auth_policy is not None:
             lines.append(f"  auth_policy: {auth_policy}")
     _ = path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+async def list_server_tools(client: AsyncClient, server_id: str) -> list[JsonObject]:
+    """Ограничиваем выборку конкретным сервером до пагинации каталога."""
+    response = await client.get(
+        "/flows/api/v1/tools/all",
+        params={"picker_category": "mcp", "q": f"mcp:{server_id}:"},
+    )
+    assert response.status_code == 200
+    return [item for item in response.json()["items"] if item["mcp_server_id"] == server_id]

@@ -8,7 +8,7 @@ import { fixture, fixtureCleanup, html, expect } from '../helpers/render.js';
 import { resetPlatformState } from '../helpers/reset.js';
 import { bootstrapFlowsEditor } from '../../helpers/flows-dataflow-fixtures.js';
 import '../../../../apps/flows/ui/components/editor/flows-node-ai-helper.js';
-import type { ClientToolsInterruptWire } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
+import type { ClientToolsInterruptWire } from '@platform/lib/flow-ui/runtime/client-tools-interrupt.js';
 
 function seedEditorWithPositions(bus: { dispatch: (type: string, payload: unknown) => void }) {
     bus.dispatch('flows/editor/flow_loaded', {

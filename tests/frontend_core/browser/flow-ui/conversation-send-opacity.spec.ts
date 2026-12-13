@@ -141,8 +141,14 @@ describe('conversation send disabled opacity', function () {
         const root = conversationOf(host);
         const field = composerField(root);
         field.focus();
+        const shortcut = qs<HTMLButtonElement>(shadow(root), '.fu-prompts button');
+        let sent = false;
+        host.sendText = async () => { sent = true; };
         typeComposer(field, 'Мой вопрос');
         await elementUpdated(root);
+        shortcut.click();
+        expect(sent).to.equal(false);
+        expect(field.value).to.equal('Мой вопрос');
         const viewport = window.visualViewport;
         if (!viewport) throw new Error('visual viewport required');
         try {
@@ -163,6 +169,16 @@ describe('conversation send disabled opacity', function () {
             const controls = qs(shadow(host), 'flow-ui-drawer-controls');
             const close = qs(shadow(controls), 'button:not([aria-pressed])');
             expect(close.getBoundingClientRect().top).to.be.within(30, 60);
+            Object.defineProperty(viewport, 'height', { configurable: true, value: -8 });
+            viewport.dispatchEvent(new Event('resize'));
+            expect(getComputedStyle(composerCard(root)).order).to.equal('-1');
+            const compactSend = send.getBoundingClientRect();
+            expect(compactSend.top).to.be.below(12);
+            expect(compactSend.right).to.be.at.most(close.getBoundingClientRect().left);
+            expect(field.value).to.equal('Мой вопрос');
+            Object.defineProperty(viewport, 'height', { configurable: true, value: 460 });
+            viewport.dispatchEvent(new Event('resize'));
+            expect(getComputedStyle(composerCard(root)).order).to.equal('0');
             close.click();
             await elementUpdated(drawer);
             expect(drawer.open).to.equal(false);
@@ -236,7 +252,7 @@ describe('conversation send disabled opacity', function () {
         expect(field.placeholder).to.equal('Напишите сообщение');
         expect(field.readOnly).to.equal(false);
         expect(shadow(root).querySelector('button.composer-voice-session')).to.equal(null);
-        expect(shadow(root).querySelector('label.icon-btn')).to.equal(null);
+        expect(shadow(root).querySelector('input[type=file]')).to.equal(null);
         const prompt = shadow(root).querySelector('.fu-prompts button');
         if (!(prompt instanceof HTMLButtonElement)) throw new Error('suggested prompt required');
         expect(prompt.disabled).to.equal(false);

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from apps.flows.di import FlowsDi
+from apps.flows.src.contracts import RuntimeFlowProtocol
 from apps.flows.src.durable_execution import (
     NodeCompletedPayload,
     NodeScheduledPayload,
@@ -10,7 +11,6 @@ from apps.flows.src.durable_execution import (
     WorkflowEventType,
     build_state_delta,
 )
-from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import BaseNode
 from apps.flows.src.state import ExecutionState
 from core.types import JsonObject
@@ -69,9 +69,10 @@ async def ensure_workflow_started(
 async def run_flow(
     *,
     di: FlowsDi,
-    flow: Flow,
+    flow: RuntimeFlowProtocol | None,
     state: ExecutionState,
 ) -> ExecutionState:
+    assert flow is not None
     await ensure_workflow_started(
         di=di,
         state=state,

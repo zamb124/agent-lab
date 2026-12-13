@@ -1,10 +1,10 @@
 # Contact support
 
-**Purpose:** complete “Contact support” confidently in the interface.
+**Purpose:** contact support right from the platform — the request form on one page.
 
-**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.
+**Problems solved:** no need to look for a support email or chat — the form is always at hand; the request goes with your account context, so answers come faster.
 
-**Result:** “Contact support” is complete and confirmed on the final screen.
+**Result:** the request filled and sent — the answer will arrive in your platform.
 
 ## Step 1. Open the support page
 

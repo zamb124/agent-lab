@@ -435,7 +435,7 @@
         "err_members_array": "Ожидался массив участников канала.",
         "err_upload_response": "Некорректный ответ загрузки файла (нет file_id или url).",
         "err_no_channel": "Канал не выбран.",
-        "err_pick_namespace": "Сначала выбери пространство в селекте слева.",
+        "err_pick_namespace": "Сначала выбери пространство.",
         "err_name_required": "Имя канала обязательно.",
         "err_channel_id": "channelId обязателен.",
         "notifications": "Уведомления",
@@ -471,11 +471,11 @@
         "invite_rotate": "Перевыпустить ссылку (старая перестанет работать)",
         "invite_whitelist_label": "Разрешённые компании",
         "invite_whitelist_placeholder": "subdomain компании через запятую",
-        "invite_whitelist_hint": "Пусто — вступить может любая компания. Иначе — только перечисленные домены."
+        "invite_whitelist_hint": "Укажите домены через запятую и нажмите «Сохранить». Если оставить поле пустым, вступить сможет любая компания."
     },
     "namespace_settings": {
         "title": "Sync-настройки пространства",
-        "no_namespace": "Сначала выбери пространство в селекте слева.",
+        "no_namespace": "Сначала выбери пространство.",
         "transcribe_voice_messages_label": "Авто-транскрипция голосовых",
         "transcribe_voice_messages_desc": "Каждое новое голосовое сообщение в каналах этого пространства автоматически уходит на STT.",
         "speech_to_chat_label": "Речь звонка в ленту",

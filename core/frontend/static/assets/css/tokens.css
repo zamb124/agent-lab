@@ -21,13 +21,13 @@
     --platform-mobile-sticky-header-z-index: 30;
     --platform-mobile-sticky-header-padding-top: max(var(--space-2), var(--platform-safe-top));
     --platform-mobile-sticky-header-padding-bottom: var(--space-2);
-    --platform-mobile-sticky-header-padding-right: max(var(--space-3), env(safe-area-inset-right, 0px));
-    --platform-mobile-sticky-header-padding-left: max(var(--space-3), env(safe-area-inset-left, 0px));
+    --platform-mobile-sticky-header-padding-right: max(var(--island-page-inset), env(safe-area-inset-right, 0px));
+    --platform-mobile-sticky-header-padding-left: max(var(--island-page-inset), env(safe-area-inset-left, 0px));
     --platform-mobile-sticky-header-row-min-height: 44px;
 
     /* Mobile shell 2026 — platform-bottom-nav (Liquid Glass капсула, <= 767px) */
     --platform-bottom-nav-height: 64px;
-    --platform-bottom-nav-inset: var(--space-4);
+    --platform-bottom-nav-inset: clamp(var(--space-2), 2.5vw, var(--space-4));
     --platform-bottom-nav-radius: var(--radius-2xl);
     --platform-bottom-nav-z-index: 25;
     --platform-bottom-nav-tap-target: 48px;
@@ -41,11 +41,7 @@
     --platform-bottom-sheet-z-index: 1010;
     --platform-bottom-sheet-scrim: rgba(0, 0, 0, 0.45);
 
-    /*
-     * Нижний padding контента на мобиле, чтобы плавающая капсула bottom-nav
-     * не перекрывала последние элементы (списки, FAB).
-     * Сервисные страницы навешивают это значение на корневой контейнер.
-     */
+    /* PlatformApp резервирует место один раз при видимой навигации. */
     --app-content-bottom-padding-mobile: calc(
         var(--platform-bottom-nav-height)
         + var(--platform-bottom-nav-inset) * 2
@@ -267,8 +263,9 @@
     --space-12: 3rem;
 
     /* Внутренний край документа на острове: и padding="md", и собственные .wrap страниц. */
-    --island-page-inset: var(--space-6);
-    --island-page-inset-compact: var(--space-2);
+    --island-page-inset: clamp(var(--space-4), 2.5vw, var(--space-6));
+    --page-section-gap: var(--island-page-inset);
+    --page-card-gap: var(--space-3);
     --space-16: 4rem;
 
     /* Выключенная строка остаётся на месте, но читается слабее активной. */
@@ -814,6 +811,13 @@
         rgba(255, 255, 255, 0.08) 50%,
         transparent 100%
     );
+}
+
+@media (max-width: 767px) {
+    :root {
+        --island-page-inset: var(--space-2);
+        --page-card-gap: var(--space-2);
+    }
 }
 
 /*

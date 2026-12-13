@@ -8,11 +8,13 @@ from apps.flows.realtime.operations import (
     require_view_flow,
 )
 from apps.flows.src.models.chat_workspace import (
+    ChangeChatProjectPayload,
     ChatContext,
     ChatProjectInfo,
     ChatWorkspace,
     ChatWorkspacePayload,
     CreateChatProjectPayload,
+    MoveChat,
     StartProjectChatPayload,
 )
 from apps.flows.src.models.session_config import (
@@ -25,6 +27,7 @@ from core.errors.boundary import PlatformNotFoundError
 from core.models.identity_models import User
 from core.pagination import OffsetPage
 from core.websocket import (
+    raise_conflict,
     raise_not_found,
 )
 
@@ -71,7 +74,23 @@ async def op_flows_sessions_workspace(
     _ = user
     scope = await require_company_member(di)
     _ = await require_view_flow(di, payload.flow_id)
-    return await di.chat_workspace_service.workspace(scope, payload)
+    try:
+        return await di.chat_workspace_service.workspace(scope, payload)
+    except PlatformNotFoundError as exc:
+        raise_not_found(exc)
+
+
+async def op_flows_sessions_change_project(
+    payload: ChangeChatProjectPayload, *, user: User, di: Di
+) -> ChatProjectInfo:
+    _ = user
+    scope = await require_company_member(di)
+    if isinstance(payload.change, MoveChat):
+        _ = await require_view_flow(di, payload.change.flow_id)
+    result = await di.chat_workspace_service.change_project(scope, payload)
+    if result is None:
+        raise_conflict(ValueError("Project changed or conversation in progress. Refresh and try again."))
+    return result
 
 
 async def op_flows_sessions_create_project(

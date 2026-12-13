@@ -164,7 +164,7 @@ class ToolRegistry:
     # Методы создания tools
     # =========================================================================
 
-    async def materialize(self, tool_ref: ToolMaterializeInput) -> BaseTool:
+    async def materialize(self, tool_ref: str | ToolMaterializeInput) -> BaseTool:
         """
         Единая материализация runnable tool.
 
@@ -180,6 +180,8 @@ class ToolRegistry:
         5. Непустой ``code`` → CodeTool.
         6. иначе ValueError
         """
+        if isinstance(tool_ref, str):
+            raise ValueError(f"Tool '{tool_ref}' passed as string. Use a structured tool reference.")
         if isinstance(tool_ref, NodeConfig):
             return await self._create_node_as_tool(tool_ref)
         if isinstance(tool_ref, FlowToolReference):
@@ -237,38 +239,10 @@ class ToolRegistry:
         if has_inline_code:
             return self._create_code_tool_from_config(ref)
 
-        raise ValueError(f"Tool config requires 'type' or 'code' field: {ref.tool_id}")
+        raise ValueError(f"Tool config requires 'node_type' or 'code' field: {ref.tool_id}")
 
-    async def create_tool(self, tool_ref: str | ToolMaterializeInput) -> BaseTool:
-        """Алиас на ``materialize``; строки запрещены (инлайн через FlowsLoader)."""
-        if isinstance(tool_ref, str):
-            raise ValueError(
-                f"Tool '{tool_ref}' passed as string. All tools must be inline with code. "
-                + "Flow must be assembled with FlowsLoader which inlines all tools."
-            )
-        return await self.materialize(tool_ref)
-
-    async def create_tools(self, tool_refs: Sequence[str | ToolMaterializeInput]) -> list[BaseTool]:
-        """
-        Создает список tools из конфигов (CodeTool / нода как tool).
-
-        Аргументы:
-            tool_refs: Список dict-конфигов или ToolReference
-
-        Возвращает:
-            Список BaseTool
-        """
-        tools: list[BaseTool] = []
-
-        for ref in tool_refs:
-            if isinstance(ref, str):
-                raise ValueError(
-                    f"Tool '{ref}' passed as string. All tools must be inline with code. "
-                    + "Flow must be assembled with FlowsLoader which inlines all tools."
-                )
-            tools.append(await self.materialize(ref))
-
-        return tools
+    async def materialize_many(self, tool_refs: Sequence[str | ToolMaterializeInput]) -> list[BaseTool]:
+        return [await self.materialize(ref) for ref in tool_refs]
 
     def _create_code_tool_from_config(self, config: ToolReference) -> BaseTool:
         """

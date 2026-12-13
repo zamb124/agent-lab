@@ -547,6 +547,8 @@ async def sync_e2e_open_message_context_menu(
         timeout=15_000,
     )
     if require_own:
+        # После подтверждения отправки временный пузырь заменяется серверным.
+        await expect(bubble.locator(".delivery-pending")).to_have_count(0, timeout=30_000)
         # data-own появляется после сверки sender с auth — без него Delete/Edit скрыты.
         await expect(bubble).to_have_attribute("data-own", "", timeout=15_000)
     menu = page.locator("sync-message-context-menu platform-popover[open]")

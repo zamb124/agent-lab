@@ -27,7 +27,7 @@ alwaysApply: false
 4. Обмен OAuth `code`, userinfo, refresh у Yandex/Google/GitHub/Apple — `request_public_oauth` (попытки напрямую, затем блок `PROXY_ONLY`, затем снова напрямую).
 5. Внешний агент — только A2A 1.0 (`a2a.mdc`): `remote_flow` с direct URL, Skill ID (`branch_id` → `params.metadata.branch`), `metadata_template` → `params.metadata` через `MappingResolver`; endpoint обязан отдавать `GET /.well-known/agent-card.json` и принимать PascalCase JSON-RPC с `A2A-Version: 1.0`; регистрация — `flow_discovery` (`apps/flows/src/services/flow_discovery.py`).
 6. Нода `external_api`: входы — `input_mapping`; значения подставляются в `{ключ}` URL и мержатся поверх `body_template`; заголовки и тело поддерживают `@state:`/`@var:` (вложенные пути `@var:a.b.c`); для вызова как tool — `parameters_schema`.
-7. OAuth-поток: `build_auth_url(..., flow_context=...)` кладёт контекст flow в state; callback `GET /{server.name}/api/v1/integrations/oauth/callback` после `complete_oauth` возобновляет flow `enqueue(TASK_PROCESS_FLOW, is_resume=True, ...)` → `flows_runtime.mdc` § Прерывания; редирект — на допустимый `return_origin` (`is_allowed_integration_return_origin`) или `platform_public_base_url` + `return_path`.
+7. OAuth-поток: `build_auth_url(..., flow_context=...)` кладёт контекст flow в state; callback `GET /{server.name}/api/v1/integrations/oauth/callback` после `complete_oauth` возобновляет flow `enqueue_continuation(FlowRun(..., is_resume=True))` → `flows_runtime.mdc` § Прерывания; редирект — на допустимый `return_origin` (`is_allowed_integration_return_origin`) или `platform_public_base_url` + `return_path`.
 8. Ошибка после `complete_oauth` (`GuidedIntegrationError`, `ValueError`) — JSON (`detail`, `code`, `guided`) или HTML (`oauth_callback_prefers_html_response`); локаль — `oauth_ui_locale` из state, затем cookie/`Accept-Language`.
 9. Команды credentials и Google Workspace company SA — `op_integrations_*` (`core/integrations/operations.py`) + REST `core/api/integrations.py`.
 10. `company_id` credentials — только из `get_context().active_company`; flow не подменяет его через `input_mapping` или `state.variables`.
@@ -39,6 +39,7 @@ alwaysApply: false
 2. `GET/OPTIONS /frontend/api/platform/brand` не проксируется: роутер бренда есть на каждом сервисе.
 3. Префиксы OnlyOffice (`/web-apps`, `/common`, `/cache`, `/fonts`, `/sdkjs`, `/downloadfile`, `/{semver}-{hex}/...`) при `server.document_server_dev_upstream_url` уходят на Document Server с `Host` браузера → `office.mdc`.
 4. В production прокси не включается.
+5. Внутри одного ASGI-приложения соединения переиспользуются через транспорт HTTPX2. Заголовки и cookie берутся из конкретного запроса. Общего хранилища cookie нет. Пул закрывается при остановке приложения.
 
 ## Запреты
 

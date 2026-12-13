@@ -36,7 +36,7 @@ from apps.flows.src.a2a.share_task_redaction import (
     task_for_share_viewer,
 )
 from apps.flows.src.a2a.task_projection_service import A2ATaskProjectionService
-from apps.flows.src.channels.base import BaseChannel
+from apps.flows.src.channels.base import BaseChannel, requested_branch_id
 from apps.flows.src.channels.types import ChannelRequestContext, PreparedTaskParams
 from apps.flows.src.contracts import (
     ChannelRegistryProtocol,
@@ -74,6 +74,7 @@ from core.a2a import (
 )
 from core.a2a.client_tools import client_tool_results_from_message
 from core.a2a.pending_call import PlatformA2APendingCall
+from core.a2a.remote_headers import open_remote_headers
 from core.authz.service import AuthzService
 from core.clients.a2a_client import A2AClient, A2AClientError
 from core.clients.redis_client import RedisClient
@@ -141,17 +142,6 @@ def _message_metadata(params: SendMessageRequest) -> JsonObject | None:
     return mapping_from_struct(params.metadata)
 
 
-def _branch_id_from_message_metadata(metadata: JsonObject | None) -> str:
-    if not metadata:
-        return "default"
-    branch = metadata.get("branch")
-    if branch is None:
-        return "default"
-    if not isinstance(branch, str) or not branch.strip():
-        raise ValueError("a2a.message.metadata.branch must be a non-empty string")
-    return branch.strip()
-
-
 def _stream_event_for_share_viewer(
     event: StreamEvent, grant: FlowUIShareGrant | None
 ) -> StreamEvent:
@@ -171,6 +161,7 @@ class A2AChannel(BaseChannel):
         context: Context | None = None,
         flow_config: FlowConfig | None = None,
         *,
+        a2a_client: A2AClient,
         variables_service: VariablesService,
         authz_service: AuthzService,
         workflow_runtime: DurableWorkflowRuntime,
@@ -200,6 +191,7 @@ class A2AChannel(BaseChannel):
             channel_registry=channel_registry,
             mail_service=mail_service,
         )
+        self._a2a_client: A2AClient = a2a_client
         self._flow_ui_share_service: FlowUIShareService = flow_ui_share_service
         self._hitl_conversation_service: HitlConversationService = hitl_conversation_service
         self._files_service: FilesService = files_service
@@ -238,7 +230,7 @@ class A2AChannel(BaseChannel):
         if grant_id is None:
             await self.check_permissions(
                 require_context().user.user_id,
-                _branch_id_from_message_metadata(metadata),
+                requested_branch_id(metadata) or "default",
             )
             return None
         # Любое сообщение продолжает чужую сессию — нужен editor grant на её context_id.
@@ -683,9 +675,10 @@ class A2AChannel(BaseChannel):
             service="flows", parent_task_id=cancel_task_id
         )
         for child in canceled_children:
+            headers = open_remote_headers(child.continuation_kwargs.get("remote_headers_encrypted"))
             with contextlib.suppress(A2AClientError):
-                _ = await A2AClient().cancel_task(
-                    child.base_url, child.a2a_task_id
+                _ = await self._a2a_client.cancel_task(
+                    child.base_url, child.a2a_task_id, headers=headers, external=headers is not None,
                 )
 
         cancel_event = TaskStatusUpdateEvent(

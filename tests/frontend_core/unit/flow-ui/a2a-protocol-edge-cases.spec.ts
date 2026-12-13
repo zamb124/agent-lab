@@ -1,6 +1,6 @@
 /**
  * Граничные случаи протокольного слоя: дедупликация кадров по platformEventId и коллизии,
- * глубокое слияние metadata статусов, смешение camel/snake идентификаторов артефактов,
+ * глубокое слияние metadata статусов, строгий формат идентификаторов артефактов,
  * неполный scope кадра, валидация file Parts, UUID v4, редкие схемы свойств редактора.
  */
 
@@ -40,7 +40,7 @@ describe('a2a task accumulator edge cases', () => {
         const accumulator = createA2ATaskAccumulator();
         const first = statusUpdate('t1', 'TASK_STATE_WORKING', { metadata: { platformEventId: 'evt-1' } });
         applyA2AFrame(accumulator, first);
-        applyA2AFrame(accumulator, statusUpdate('t1', 'TASK_STATE_COMPLETED', { metadata: { platform_event_id: 'evt-2' } }));
+        applyA2AFrame(accumulator, statusUpdate('t1', 'TASK_STATE_COMPLETED', { metadata: { platformEventId: 'evt-2' } }));
         // Повторная доставка того же события не откатывает статус назад
         const redelivered = applyA2AFrame(accumulator, structuredClone(first));
         expect(redelivered).toEqual({ accumulator, changedTaskId: 't1', frameKind: 'statusUpdate' });
@@ -71,23 +71,34 @@ describe('a2a task accumulator edge cases', () => {
         expect(() => applyA2AFrame(accumulator, { result: { task: { status: { state: 'TASK_STATE_WORKING' } } } })).toThrow(/Task snapshot has no id/);
     });
 
-    it('accepts snake_case wire ids on snapshots but refuses to append across identifier styles', () => {
+    it('rejects non-ProtoJSON identifiers without recording a failed event', () => {
         const accumulator = createA2ATaskAccumulator();
+        const update = {
+            task_id: 't1', context_id: 'c1', metadata: { platformEventId: 'e1' },
+            artifact: { artifactId: 'a', parts: [] },
+        };
+        expect(() => applyA2AFrame(accumulator, { result: { artifactUpdate: update } })).toThrow(/scope/);
+        expect(accumulator.eventFingerprints.size).toBe(0);
+        expect(() => applyA2AFrame(accumulator, { result: { task: {
+            id: 't1', context_id: 'c1',
+        } } })).toThrow(/scope/);
+        const task = { id: 't1', contextId: 'c1', status: { state: 'TASK_STATE_WORKING' } };
+        expect(() => applyA2AFrame(accumulator, { result: { task: {
+            ...task, artifacts: [{ artifact_id: 'a' }],
+        } } })).toThrow(/artifactId/);
+        expect(accumulator.taskOrder).toEqual([]);
         applyA2AFrame(accumulator, { result: { task: {
-            id: 't1', context_id: 'c1', status: { state: 'TASK_STATE_WORKING' },
-            artifacts: [{ artifact_id: 'a', parts: [{ text: 'x' }] }, { parts: [{ text: 'no id, skipped' }] }],
+            ...task, artifacts: [{ artifactId: 'a', parts: [{ text: 'x' }] }],
         } } });
-        const task = accumulator.tasksById['t1'];
-        if (!task) throw new Error('task t1 missing');
-        expect(task.contextId).toBe('c1');
-        expect(task.artifacts).toHaveLength(1);
-        expect(task.artifactsById['a']?.parts).toEqual([{ text: 'x' }]);
-        expect(() => applyA2AFrame(accumulator, { result: { artifactUpdate: { task_id: 't1', context_id: 'c1', append: true, artifact: { artifactId: 'a', parts: [{ text: 'y' }] } } } })).toThrow(/artifact identity changed while appending/);
-        // Без append артефакт заменяется целиком независимо от стиля идентификатора
-        applyA2AFrame(accumulator, { result: { artifactUpdate: { task_id: 't1', context_id: 'c1', append: false, last_chunk: true, artifact: { artifactId: 'a', parts: [{ text: 'z' }] } } } });
-        expect(task.artifactsById['a']).toEqual({ artifactId: 'a', parts: [{ text: 'z' }] });
-        expect(task.artifacts).toEqual([task.artifactsById['a']]);
-        expect(() => applyA2AFrame(accumulator, { result: { artifactUpdate: { taskId: 't1', contextId: 'c1', append: true, artifact: { artifactId: 'a', parts: [] } } } })).toThrow(/artifact a is closed/);
+        const replacement = {
+            taskId: 't1', contextId: 'c1', metadata: update.metadata, lastChunk: true,
+            artifact: { artifactId: 'a', parts: [{ text: 'z' }] },
+        };
+        applyA2AFrame(accumulator, { result: { artifactUpdate: replacement } });
+        expect(accumulator.tasksById['t1']?.artifacts).toEqual([replacement.artifact]);
+        expect(() => applyA2AFrame(accumulator, { result: { artifactUpdate: {
+            ...replacement, metadata: {}, append: true,
+        } } })).toThrow(/artifact a is closed/);
     });
 
     it('reports task boundaries and serializes closed artifact ids', () => {

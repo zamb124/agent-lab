@@ -15,12 +15,14 @@ from apps.idle.tasks.task_names import (
     TASK_A2A_CALL_FINISHED,
     TASK_A2A_PENDING_SWEEP_TICK,
 )
+from core.a2a.continuation import enqueue_outcome
 from core.a2a.pending_call import (
     A2A_STATE_DEADLINE_EXCEEDED,
     CONSUMED_RETENTION_SECONDS,
     PlatformA2APendingCall,
 )
 from core.a2a.pending_join import PlatformA2APendingJoin
+from core.a2a.remote_headers import open_remote_headers
 from core.a2a.submit import a2a_fetch_terminal_result, a2a_task_outcome
 from core.a2a.task_states import A2A_OPEN_TASK_STATES
 from core.clients.a2a_client import A2AClient, A2AClientError
@@ -37,8 +39,11 @@ async def _resolve_sweep_outcome(
     row: PlatformA2APendingCall, a2a_client: A2AClient
 ) -> tuple[str, JsonObject]:
     """(a2a_state, payload): реальный терминал если remote уже ответил, иначе deadline."""
+    headers = open_remote_headers(row.continuation_kwargs.get("remote_headers_encrypted"))
     try:
         result = await a2a_fetch_terminal_result(
+            headers=headers,
+            external=headers is not None,
             a2a_client=a2a_client,
             base_url=row.base_url,
             a2a_task_id=row.a2a_task_id,
@@ -57,6 +62,8 @@ async def _resolve_sweep_outcome(
             _ = await a2a_client.cancel_task(
                 row.base_url,
                 row.a2a_task_id,
+                headers=headers,
+                external=headers is not None,
                 timeout=10.0,
             )
         except A2AClientError as exc:
@@ -76,18 +83,9 @@ async def _sweep_pending_calls(now: datetime, a2a_client: A2AClient) -> JsonObje
         if expired is None:
             skipped += 1
             continue
-        a2a_state, a2a_payload = await _resolve_sweep_outcome(expired, a2a_client)
         try:
-            _ = await enqueue_dynamic(
-                expired.continuation_task,
-                {
-                    "a2a_task_id": expired.a2a_task_id,
-                    "a2a_state": a2a_state,
-                    "a2a_payload": a2a_payload,
-                    "a2a_base_url": expired.base_url,
-                    **expired.continuation_kwargs,
-                },
-            )
+            a2a_state, a2a_payload = await _resolve_sweep_outcome(expired, a2a_client)
+            await enqueue_outcome(expired, a2a_state, a2a_payload)
         except Exception as exc:
             _ = await PlatformA2APendingCall.restore_pending(expired.a2a_task_id)
             logger.error(

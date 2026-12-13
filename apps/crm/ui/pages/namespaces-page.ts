@@ -18,7 +18,6 @@ import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { setPlatformNamespaceSelection } from '@platform/lib/utils/platform-namespace.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-empty-state.js';
-import '@platform/lib/components/platform-breadcrumbs.js';
 import '@platform/lib/components/platform-icon.js';
 import type {
     CSSResultGroup,
@@ -56,18 +55,7 @@ export class CRMNamespacesPage extends PlatformPage {
                 min-height: 0;
                 overflow: hidden;
             }
-            @media (max-width: 767px) {
-                :host {
-                    padding: var(--island-page-inset-compact);
-                }
-            }
 
-            .breadcrumbs-wrap {
-                flex-shrink: 0;
-                padding: 0;
-                margin-top: var(--space-2);
-                margin-bottom: var(--space-2);
-            }
 
             .header-wrap {
                 flex-shrink: 0;
@@ -213,9 +201,6 @@ export class CRMNamespacesPage extends PlatformPage {
         const items = this._namespaces.items;
         const loading = this._namespaces.loading && items.length === 0;
         return html`
-            <div class="breadcrumbs-wrap">
-                <platform-breadcrumbs></platform-breadcrumbs>
-            </div>
             <div class="header-wrap">
                 <page-header
                     title=${this.t('namespaces_page.title')}

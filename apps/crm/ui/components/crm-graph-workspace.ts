@@ -565,10 +565,10 @@ export class CRMGraphWorkspace extends PlatformElement {
                 }
                 crm-graph-legend {
                     left: 8px;
-                    bottom: calc(var(--app-content-bottom-padding-mobile, 96px) + var(--space-2));
+                    bottom: var(--space-2);
                 }
                 .graph-empty-import-cta {
-                    bottom: calc(var(--app-content-bottom-padding-mobile, 96px) + var(--space-2));
+                    bottom: var(--space-2);
                 }
                 .overlay-meta { display: none; }
                 .mindmap-overlay-title { max-width: 100%; }

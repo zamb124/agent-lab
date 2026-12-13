@@ -7,6 +7,7 @@ from fastapi import APIRouter, Path, Query
 
 from apps.flows.di import Di
 from apps.flows.realtime.session_operations import (
+    op_flows_sessions_change_project,
     op_flows_sessions_create_project,
     op_flows_sessions_list,
     op_flows_sessions_remove,
@@ -14,6 +15,7 @@ from apps.flows.realtime.session_operations import (
     op_flows_sessions_workspace,
 )
 from apps.flows.src.models.chat_workspace import (
+    ChangeChatProjectPayload,
     ChatContext,
     ChatProjectInfo,
     ChatWorkspace,
@@ -79,6 +81,11 @@ async def workspace(di: Di, payload: ChatWorkspacePayload) -> ChatWorkspace:
 @router.post("/projects", response_model=ChatProjectInfo)
 async def create_project(di: Di, payload: CreateChatProjectPayload) -> ChatProjectInfo:
     return await op_flows_sessions_create_project(payload, user=require_context().user, di=di)
+
+
+@router.post("/projects/change", response_model=ChatProjectInfo)
+async def change_project(di: Di, payload: ChangeChatProjectPayload) -> ChatProjectInfo:
+    return await op_flows_sessions_change_project(payload, user=require_context().user, di=di)
 
 
 @router.post("/project-chats", response_model=ChatContext)

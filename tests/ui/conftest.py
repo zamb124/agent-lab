@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Generator
+from pathlib import Path
 
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, BrowserContext, Page, async_playwright
+from playwright.async_api import Browser, BrowserContext, Page, ViewportSize, async_playwright
 
 from tests.ui.apps import SERVICE_UI_REGISTRY
 from tests.ui.auth_worker_fixtures import (
@@ -17,12 +18,23 @@ from tests.ui.auth_worker_fixtures import (
 )
 from tests.ui.browser_auth import add_auth_token_cookie
 from tests.ui.centrifugo_ws_proxy import ensure_centrifugo_ws_proxy
+from tests.ui.doc_publication import PENDING_GUIDE, stage_guide
 from tests.ui.e2e_worker import publish_ui_e2e_worker_env, ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 from tests.ui.perf.collector import get_current_collector
 from tests.ui.personas import ANONYMOUS_UI_USER, UiPersona, UiTestUser, ui_test_user_from_token
 from tests.ui.scenario_doc import ScenarioRecorder
 from tests.ui.subdomain_setup import ensure_ui_subdomain_mappings
+
+
+@pytest_asyncio.fixture
+async def native_window_slot() -> AsyncIterator[None]:
+    """Reserve focus before the scenario deadline, including application restarts."""
+    from tests.ui.desktop.native import native_window_lock
+
+    async with native_window_lock():
+        yield
+
 
 _FORCE_LIGHT_THEME_INIT_SCRIPT = """
 (() => {
@@ -69,16 +81,34 @@ async def auth_token_company2_user2(frontend_di, auth_token_company2: str) -> st
     return await create_ui_e2e_company2_member_token(frontend_di)
 
 
-@pytest_asyncio.fixture
-async def scenario(request: pytest.FixtureRequest) -> ScenarioRecorder:
-    """Пишет README RU/EN и именованные PNG рядом: docs/scenarios/<service>/<tag>/<slug>/."""
+@pytest.fixture
+def scenario(request: pytest.FixtureRequest, tmp_path: Path) -> ScenarioRecorder:
+    """Снимаем во временный каталог, оставляя опубликованную инструкцию доступной."""
     rec = ScenarioRecorder.from_pytest_node(request.node)
-    yield rec
-    rec.finalize()
+    stage_guide(request.node, tmp_path, rec)
+    return rec
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_makereport(item: pytest.Item) -> Generator[None, pytest.TestReport, pytest.TestReport]:
+    report = yield
+    guide = item.stash.get(PENDING_GUIDE, None)
+    if guide is not None and report.when == "call":
+        guide.passed = report.passed
+    return report
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item: pytest.Item) -> Generator[None, None, None]:
+    # В частности, ошибка консоли в teardown desktop отменяет публикацию.
+    yield
+    guide = item.stash.get(PENDING_GUIDE, None)
+    if guide is not None:
+        guide.publish()
 
 
 @pytest_asyncio.fixture(scope="session")
-async def _browser_session() -> Browser:
+async def _browser_session() -> AsyncIterator[Browser]:
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(
             headless=True,
@@ -163,19 +193,19 @@ async def _open_browser_context(
     browser: Browser,
     *,
     with_test_scope: bool = True,
+    mobile: bool = False,
 ) -> BrowserContext:
     # Документационные скриншоты снимаем в том же кадре, что и marketing shots:
     # 1440×900 @2x → PNG 2880×1800 (tests/ui/shots/conftest.py).
-    context_kwargs: dict[str, object] = {
-        "color_scheme": "light",
-        "viewport": {"width": 1440, "height": 900},
-        "device_scale_factor": 2,
-    }
-    if with_test_scope:
-        # Authenticated SPA + MockLLM. Anonymous/embed (внешний origin) — без
-        # X-Test-Scope: иначе CORS preflight на embed API падает до Allow-Headers.
-        context_kwargs["extra_http_headers"] = ui_e2e_scope_headers()
-    context = await browser.new_context(**context_kwargs)
+    context = await browser.new_context(
+        color_scheme="light",
+        viewport=ViewportSize(width=390, height=844) if mobile else ViewportSize(width=1440, height=900),
+        device_scale_factor=2,
+        is_mobile=mobile,
+        has_touch=mobile,
+        # У анонимных embed-виджетов заголовок вызывает лишний CORS preflight.
+        extra_http_headers=ui_e2e_scope_headers() if with_test_scope else None,
+    )
     await ensure_centrifugo_ws_proxy()
     await context.add_init_script(_FORCE_LIGHT_THEME_INIT_SCRIPT)
     # Office share / copy link; без grant headless clipboard.writeText падает.
@@ -197,7 +227,7 @@ async def _close_browser_context(context: BrowserContext) -> None:
 
 
 @pytest_asyncio.fixture
-async def page(_browser_session: Browser) -> Page:
+async def page(_browser_session: Browser) -> AsyncIterator[Page]:
     """Браузер без cookie — редирект на логин / embed host без X-Test-Scope."""
     context = await _open_browser_context(_browser_session, with_test_scope=False)
     p = await context.new_page()
@@ -211,36 +241,46 @@ async def ui_page_anonymous(page: Page) -> Page:
     return page
 
 
-async def _authenticated_page(browser: Browser, token: str) -> tuple[Page, BrowserContext]:
-    context = await _open_browser_context(browser)
+async def _authenticated_page(browser: Browser, token: str, *, mobile: bool = False) -> tuple[Page, BrowserContext]:
+    context = await _open_browser_context(browser, mobile=mobile)
     await add_auth_token_cookie(context, token)
     page = await context.new_page()
     return page, context
 
 
 @pytest_asyncio.fixture
-async def ui_page_system(_browser_session: Browser, auth_token_system: str) -> Page:
+async def ui_mobile_page(_browser_session: Browser, auth_token_system: str) -> AsyncIterator[Page]:
+    """Телефон с touch-событиями и обработкой viewport из HTML приложения."""
+    page, ctx = await _authenticated_page(_browser_session, auth_token_system, mobile=True)
+    try:
+        yield page
+    finally:
+        await _close_browser_context(ctx)
+
+
+@pytest_asyncio.fixture
+async def ui_page_system(_browser_session: Browser, auth_token_system: str) -> AsyncIterator[Page]:
     page, ctx = await _authenticated_page(_browser_session, auth_token_system)
     yield page
     await _close_browser_context(ctx)
 
 
 @pytest_asyncio.fixture
-async def ui_page_system_member(_browser_session: Browser, auth_token_system_user2: str) -> Page:
+async def ui_page_system_member(_browser_session: Browser, auth_token_system_user2: str) -> AsyncIterator[Page]:
     page, ctx = await _authenticated_page(_browser_session, auth_token_system_user2)
     yield page
     await _close_browser_context(ctx)
 
 
 @pytest_asyncio.fixture
-async def ui_page_company2(_browser_session: Browser, auth_token_company2: str) -> Page:
+async def ui_page_company2(_browser_session: Browser, auth_token_company2: str) -> AsyncIterator[Page]:
     page, ctx = await _authenticated_page(_browser_session, auth_token_company2)
     yield page
     await _close_browser_context(ctx)
 
 
 @pytest_asyncio.fixture
-async def ui_page_company2_member(_browser_session: Browser, auth_token_company2_user2: str) -> Page:
+async def ui_page_company2_member(_browser_session: Browser, auth_token_company2_user2: str) -> AsyncIterator[Page]:
     page, ctx = await _authenticated_page(_browser_session, auth_token_company2_user2)
     yield page
     await _close_browser_context(ctx)

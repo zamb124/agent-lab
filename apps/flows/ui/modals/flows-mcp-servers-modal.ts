@@ -254,33 +254,6 @@ export class FlowsMcpServersModal extends PlatformModal {
         glassStyles,
         pickerGridStyles,
         css`
-            .flows-header-action-create {
-                display: none;
-            }
-            .mcp-title-row platform-modal-search-field {
-                margin-left: auto;
-            }
-            .mcp-title-row {
-                display: flex;
-                align-items: center;
-                gap: var(--space-3);
-                min-width: 0;
-                width: 100%;
-                font-size: var(--text-sm);
-                line-height: 1.2;
-            }
-            .mcp-title-text {
-                flex-shrink: 0;
-                font-size: var(--text-xl);
-                font-weight: var(--font-semibold);
-                letter-spacing: var(--tracking-tight);
-                color: var(--text-primary);
-            }
-            .modal-title:has(.mcp-title-row) {
-                white-space: normal;
-                overflow: visible;
-                text-overflow: clip;
-            }
             .mcp-cards {
                 display: flex;
                 flex-direction: column;
@@ -639,7 +612,6 @@ export class FlowsMcpServersModal extends PlatformModal {
 
     constructor() {
         super();
-        this.headerSavePrimary = true;
         this.size = 'lg';
         this._view = 'list';
         this._listTab = 'installed';
@@ -1963,20 +1935,9 @@ export class FlowsMcpServersModal extends PlatformModal {
                 ? this.t('mcp_servers_modal.title_form_edit')
                 : this.t('mcp_servers_modal.title_form_add');
         }
-        if (this._view === 'branding') {
-            return html`
-                <div class="mcp-title-row">
-                    <span class="mcp-title-text">${this.t('mcp_servers_modal.branding_title')}</span>
-                    ${this._renderHeaderSearch()}
-                </div>
-            `;
-        }
-        return html`
-            <div class="mcp-title-row">
-                <span class="mcp-title-text">${this.t('mcp_servers_modal.title')}</span>
-                ${this._renderHeaderSearch()}
-            </div>
-        `;
+        return this._view === 'branding'
+            ? this.t('mcp_servers_modal.branding_title')
+            : this.t('mcp_servers_modal.title');
     }
 
     override renderHeaderActions() {
@@ -1984,6 +1945,7 @@ export class FlowsMcpServersModal extends PlatformModal {
             const addLabel = this.t('mcp_servers_modal.action_add');
             const showAdd = this._listTab === 'installed';
             return html`
+                ${this._renderHeaderSearch()}
                 ${showAdd
                     ? html`
                         <platform-button
@@ -2001,6 +1963,7 @@ export class FlowsMcpServersModal extends PlatformModal {
         }
         if (this._view === 'branding') {
             return html`
+                ${this._renderHeaderSearch()}
                 <platform-button
                     variant="ghost"
                     icon-only
@@ -2060,22 +2023,6 @@ export class FlowsMcpServersModal extends PlatformModal {
                 ${saveLabel}
             </platform-button>
         `;
-    }
-
-    override renderSaveHeaderButton() {
-        if (this._view !== 'form') {
-            return html``;
-        }
-        const isEdit = typeof this._editing === 'string' && this._editing.length > 0;
-        const saveLabel = isEdit
-            ? this.t('common.action_save')
-            : this.t('mcp_servers_modal.action_add');
-        const disabled = !this._formCanSave() || this._saving;
-        return this._renderHeaderSaveIcon({
-            onClick: () => { this._save(); },
-            disabled,
-            title: saveLabel,
-        });
     }
 
     override renderBody() {

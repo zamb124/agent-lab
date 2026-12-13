@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use agent_client_protocol as acp;
 use linnex_core::contract::{
-    ClientToolCallSpec, ClientToolOutcome, ClientToolPendingRecord, ClientToolResultItem,
-    LocalToolArgs,
+    ClientToolCallSpec, ClientToolLeasePayload, ClientToolOutcome, ClientToolPendingRecord,
+    ClientToolResultItem, LocalToolArgs,
 };
 use linnex_core::dispatch::Preview;
 use linnex_core::permission::PermissionMode;
@@ -40,11 +40,11 @@ pub struct AcpWaveHost<'a> {
 }
 
 impl WaveHost for AcpWaveHost<'_> {
-    fn permission_mode(&self) -> PermissionMode {
+    fn permission_mode(&self, _revision: Option<&str>) -> PermissionMode {
         self.mode.get()
     }
 
-    fn set_permission_mode(&self, mode: PermissionMode) {
+    fn set_permission_mode(&self, _revision: Option<&str>, mode: PermissionMode) {
         self.mode.set(mode);
     }
 
@@ -258,7 +258,7 @@ pub async fn claim_own_wave(
     api: &PlatformApi,
     context_id: &str,
     device_name: &str,
-) -> Result<Option<ClientToolPendingRecord>, String> {
+) -> Result<Option<(ClientToolPendingRecord, ClientToolLeasePayload)>, String> {
     let pending = api
         .client_tools_pending(device_name)
         .await
@@ -273,8 +273,9 @@ pub async fn claim_own_wave(
     else {
         return Ok(None);
     };
+    let lease = ClientToolLeasePayload::new(&record.task_id, device_name);
     let claim = api
-        .client_tools_claim(&record.task_id, device_name)
+        .client_tools_claim(&lease)
         .await
         .map_err(|err| err.to_string())?;
     if !claim.granted {
@@ -285,7 +286,7 @@ pub async fn claim_own_wave(
         );
         return Ok(None);
     }
-    Ok(Some(record))
+    Ok(Some((record, lease)))
 }
 
 #[cfg(test)]
@@ -347,6 +348,8 @@ mod tests {
 
     fn write_request() -> ApprovalRequest {
         ApprovalRequest {
+            approval_id: "approval".into(),
+            origin: None,
             tool_call_id: "tc-1".into(),
             name: "local_write".into(),
             arguments: serde_json::json!({"path": "a.txt", "content": "new"})

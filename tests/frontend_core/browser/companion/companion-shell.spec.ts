@@ -4,6 +4,7 @@
  * рендерит правильные экраны, передаёт правильные props и отвечает на события окна.
  */
 
+import type { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
 import { installFetchMock } from '../helpers/fake-fetch.js';
 import { searchControl } from '../helpers/dom.js';
 import { elementUpdated, expect, fixture, html, waitUntil } from '../helpers/render.js';
@@ -77,12 +78,74 @@ describe('companion-shell', () => {
         expect(chat.getAttribute('base-url')).to.equal('http://platform.test/flows');
     });
 
+    it('показывает обложки из FLOWS на сервере текущей сессии и сохраняет абсолютный адрес', async () => {
+        const { shell, mock } = await renderShell();
+        mock.respond('get_session', credentialsFixture());
+        mock.respond('list_agents', [
+            { ...agentFixture('a', 'A'), store_card_image_url: '/flows/api/v1/files/download/card' },
+            { ...agentFixture('b', 'B'), store_card_image_url: 'https://cdn.test/card.png' },
+        ]);
+        await waitUntil(() => !!q(shell.renderRoot, '.agent img'), 'picker');
+        const cards = Array.from(shell.renderRoot.querySelectorAll<HTMLImageElement>('.agent img'));
+        expect(cards.map(card => card.src)).to.deep.equal([
+            'http://platform.test/flows/api/v1/files/download/card', 'https://cdn.test/card.png',
+        ]);
+    });
+
     it('последний выбранный агент восстанавливается из storage', async () => {
-        window.localStorage.setItem('platform:frontend:companion.agent', 'workspace-agent');
+        window.localStorage.setItem('platform:frontend:companion.contexts', JSON.stringify({
+            [JSON.stringify(['http://platform.test', 'company-test', 'user-test'])]: 'workspace-agent',
+        }));
         const { shell, mock } = await renderShell();
         enterChat(mock);
         await waitUntil(() => q(shell.renderRoot, 'platform-flow-ui') !== null, 'chat did not open');
         expect(q(shell.renderRoot, 'platform-flow-ui')!.getAttribute('flow-id')).to.equal('workspace-agent');
+    });
+
+    it('не подставляет контекст соседнего сервера, компании и ветки', async () => {
+        const scope = ['http://platform.test', 'company-test', 'user-test', 'lara'];
+        window.localStorage.setItem('platform:frontend:companion.contexts', JSON.stringify({
+            [JSON.stringify(scope)]: 'dev',
+            [JSON.stringify([...scope, 'default'])]: 'other-branch',
+            [JSON.stringify(['https://other.test', ...scope.slice(1), 'dev'])]: 'other-host',
+            [JSON.stringify([scope[0], 'other', ...scope.slice(2), 'dev'])]: 'other-company',
+            'user-test/lara': 'no-owner',
+        }));
+        const { shell, mock } = await renderShell();
+        enterChat(mock);
+        await waitUntil(() => !!q(shell.renderRoot, 'platform-flow-ui'), 'chat');
+        const chat = q(shell.renderRoot, 'platform-flow-ui')!;
+        expect(chat.getAttribute('branch-id')).to.equal('dev');
+        expect(chat.getAttribute('context-id')).to.equal('');
+    });
+
+    it('создаёт агента через общую форму и открывает его в текущей компании', async () => {
+        const { shell, mock } = await renderShell();
+        enterChat(mock);
+        await waitUntil(() => !!q(shell.renderRoot, '.agent-switch'), 'no agent');
+        shell.renderRoot.querySelector<HTMLElement>('.agent-switch')!.click();
+        await elementUpdated(shell);
+        shell.renderRoot.querySelector<HTMLElement>('[data-action=new-assistant]')!.click();
+        await elementUpdated(shell);
+        const form = q(shell.renderRoot, 'flow-ui-assistant-create')!;
+        const root = form.shadowRoot!;
+        const submit = root.querySelector<HTMLElement>('[data-action=create]')!;
+        expect(submit.hasAttribute('disabled')).to.equal(true);
+        for (const [key, value] of [['name', '  Forecast '], ['instructions', ' Compare sales ']]) {
+            q(root, '[data-field=' + key + ']')!.dispatchEvent(new CustomEvent('change', { detail: { value } }));
+        }
+        await elementUpdated(form);
+        catalog = installFetchMock();
+        const url = new URL('/flows/api/v1/flows/assistants', credentialsFixture().host).href;
+        catalog.respondJson('POST', url, { flow_id: 'agent_forecast', name: 'Forecast', description: 'Compare sales' });
+        submit.click();
+        submit.click();
+        await waitUntil(() => !!q(shell.renderRoot, 'platform-flow-ui[flow-id="agent_forecast"]'), 'created chat');
+        const calls = catalog.calls.filter(call => call.url === url);
+        expect(calls).to.have.length(1);
+        expect(JSON.parse(String(calls[0]!.init.body))).to.deep.equal({name: 'Forecast', instructions: 'Compare sales'});
+        expect(calls[0]!.init.credentials).to.equal('omit');
+        expect(calls[0]!.init.redirect).to.equal('error');
     });
 
     it('пикер фильтрует агентов и открывает выбранного', async () => {
@@ -120,12 +183,19 @@ describe('companion-shell', () => {
         });
         const { shell, mock } = await renderShell();
         enterChat(mock);
+        // An incomplete binding after reload must not break chat or grant local access.
+        mock.respond('get_workspace', { revision: 'missing-path' });
         const folder = () => shell.renderRoot.querySelector('flow-ui-workspace')?.shadowRoot?.querySelector<HTMLButtonElement>('.folder');
         await waitUntil(() => !!folder(), 'folder control missing');
         await waitUntil(() => mock.callsTo('get_workspace').some(call => call.args.projectId === 'garden') && !folder()?.disabled, 'project not activated');
+        await waitUntil(() => !!q(shell.renderRoot, '.notice[role=alert]'), 'invalid folder notice');
+        const currentChat = q(shell.renderRoot, 'platform-flow-ui') as PlatformFlowUI;
+        expect(currentChat.clientToolsHandler?.workspaceRevision?.()).to.equal('unbound');
         expect(folder()?.getAttribute('aria-description')).to.have.length.greaterThan(0);
         mock.respond('pick_workspace_folder', {
             workspace_folder: '/tmp/workspace',
+            has_git: true,
+            revision: '6f7cd927-f23e-4b3d-b180-a743fde06d48',
             os_platform: 'macos',
             default_shell: 'zsh',
             git_branch: null,
@@ -134,12 +204,79 @@ describe('companion-shell', () => {
         folder()?.click();
         await waitUntil(() => folder()?.title.startsWith('/tmp/workspace') === true, 'path did not update');
         expect(folder()?.textContent?.trim()).to.equal('workspace');
+        const chat = shell.renderRoot.querySelector<PlatformFlowUI>('platform-flow-ui')!;
+        const variables = chat.getExtraMetadataVariables?.();
+        expect(variables).to.include({ workspace_folder: '.' });
+        expect(chat.clientToolsHandler?.workspaceRevision?.()).to.equal('6f7cd927-f23e-4b3d-b180-a743fde06d48');
+        expect(JSON.stringify(variables)).not.to.contain('/tmp/workspace');
         expect(mock.callsTo('get_workspace').map(call => call.args.projectId)).to.deep.equal(['garden']);
         expect(mock.callsTo('pick_workspace_folder')[0]?.args.projectId).to.equal('garden');
         mock.respond('pick_workspace_folder', null);
         folder()?.click();
         await waitUntil(() => mock.callsTo('pick_workspace_folder').length === 2 && !folder()?.disabled, 'cancel');
         expect(folder()?.title).to.contain('/tmp/workspace');
+        const root = shell.renderRoot.querySelector('flow-ui-workspace')!.shadowRoot!;
+        mock.respond('set_permission_mode', null);
+        await waitUntil(() => !!root.querySelector('.access:enabled'), 'access disabled');
+        root.querySelector<HTMLButtonElement>('.access')!.click();
+        const dialog = root.querySelector<HTMLDialogElement>('.access-panel')!;
+        expect(dialog.open).to.equal(true);
+        expect(dialog.textContent).to.contain('Garden · /tmp/workspace');
+        dialog.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')[1]!.click();
+        await waitUntil(() => mock.callsTo('set_permission_mode').length === 1, 'mode not selected');
+        expect(mock.callsTo('set_permission_mode')[0]!.args).to.deep.equal({ mode: 'auto_edit', projectId: 'garden' });
+        expect(dialog.open).to.equal(false);
+        const review = root.querySelector<HTMLDialogElement>('.repository')!;
+        const git = root.querySelector<HTMLButtonElement>('button.branch')!;
+        expect(review.open).to.equal(false);
+        expect(mock.callsTo('workspace_repository')).to.have.length(0);
+        mock.respond('workspace_repository', new Error('git unavailable'));
+        git.click();
+        await waitUntil(() => !!review.querySelector('[role=alert]'), 'Git error');
+        const folderInfo = {
+            git_branch: 'main', workspace_folder: '/tmp/workspace', has_git: true,
+            revision: '6f7cd927-f23e-4b3d-b180-a743fde06d48', os_platform: 'macos',
+            default_shell: 'zsh', workspace_has_agents_md: false,
+        };
+        const head = 'a'.repeat(40);
+        const source = { workspace: folderInfo, status: ' M file.txt', head, alternate: null,
+            truncated: false, base: head, checkpoint: null, published: null,
+            branches: { targets: {}, destinations: [], subject: '', digest: null },
+            changes: [{ label: 'file.txt', id: 'diff-id', editable: true, header: '', hunks: ['+<b>Local only</b>'] }] };
+        mock.respond('workspace_repository', source);
+        review.querySelector<HTMLButtonElement>('button')!.click();
+        const change = () => review.querySelector<HTMLElement>('[data-action=repo-change]');
+        await waitUntil(() => !!change(), 'inspection');
+        expect(review.textContent).to.include('+<b>Local only</b>');
+        expect(review.querySelector('b')).to.equal(null);
+        expect(JSON.stringify(chat.getExtraMetadataVariables?.())).not.to.include('Local only');
+        const action = (kind: string) => review.querySelector<HTMLButtonElement>(`[data-action=repo-${kind}]`);
+        review.querySelector<HTMLElement>('.repo-file summary')!.click();
+        expect(review.querySelector('.added')?.textContent).to.equal('+1');
+        action('restore')?.click();
+        await waitUntil(() => !!action('confirm'), 'review restoration');
+        expect(mock.callsTo('workspace_repository').at(-1)?.args.action).to.deep.equal({ kind: 'inspect' });
+        mock.respond('workspace_repository', { ...source, changes: [], status: '' });
+        action('confirm')?.click();
+        await waitUntil(() => !!review.querySelector('.repo-done'), 'restored');
+        expect(mock.callsTo('workspace_repository').at(-1)?.args.action).to.deep.equal({ kind: 'restore', base: head, id: 'diff-id', hunk: null });
+        const copy = { ...folderInfo, git_branch: 'linnex/copy', workspace_folder: '/tmp/copy',
+            revision: '9284972d-b892-43d0-8037-12aeb4339d66' };
+        mock.respond('workspace_repository', { ...source, workspace: copy, alternate: folderInfo.workspace_folder, changes: [], status: '' });
+        change()?.click();
+        await waitUntil(() => folder()?.title.startsWith('/tmp/copy') === true && !review.querySelector('pre'), 'isolation');
+        expect(mock.callsTo('workspace_repository').at(-1)?.args).to.deep.equal({
+            action: { kind: 'isolate', base: head }, projectId: 'garden', revision: folderInfo.revision,
+        });
+        expect(chat.clientToolsHandler?.workspaceRevision?.()).to.equal(copy.revision);
+        mock.respond('workspace_repository', { ...source, alternate: copy.workspace_folder });
+        change()?.click();
+        await waitUntil(() => folder()?.title.startsWith('/tmp/workspace') === true, 'switch');
+        expect(mock.callsTo('workspace_repository').at(-1)?.args).to.deep.equal({
+            action: { kind: 'switch' }, projectId: 'garden', revision: copy.revision,
+        });
+        review.close();
+        await waitUntil(() => !review.querySelector('pre'), 'patch discarded');
     });
 
     it('logout очищает состояние и возвращает экран входа', async () => {
@@ -189,6 +326,24 @@ describe('companion-shell', () => {
             'explanation did not clear after re-login');
     });
 
+    it('ошибка входа подсказывает следующий шаг и исчезает после повтора', async () => {
+        const { shell, mock } = await renderShell();
+        mock.respond('get_session', null);
+        await waitUntil(() => q(shell.renderRoot, 'button.cta') !== null, 'login');
+        mock.respond('login', { kind: 'login', message: 'platform host unreachable: http://internal' });
+        const login = q(shell.renderRoot, 'button.cta') as HTMLButtonElement;
+        login.click();
+        await waitUntil(() => q(shell.renderRoot, '[role="alert"]') !== null, 'notice');
+        const notice = q(shell.renderRoot, '[role="alert"]')!;
+        expect(notice.textContent).to.match(/Check your internet connection|Проверьте подключение/);
+        expect(notice.textContent).not.to.contain('internal');
+        expect(login.disabled).to.equal(false);
+        mock.respond('login', credentialsFixture());
+        mock.respond('list_agents', []);
+        login.click();
+        await waitUntil(() => q(shell.renderRoot, '.banner.notice') === null, 'notice cleared');
+    });
+
     it('несессионный отказ IPC — баннер, а не выталкивание во вход', async () => {
         const { shell, mock } = await renderShell();
         mock.respond('get_session', null);
@@ -206,18 +361,78 @@ describe('companion-shell', () => {
         mock.respond('resolve_approval', null);
         await waitUntil(() => q(shell.renderRoot, 'platform-flow-ui') !== null, 'chat did not open');
         mock.emit('desktop://approval-request', {
+            approval_id: 'decision-1',
+            origin: { project_id: 'project-a', folder: '/work/a', session_id: 'session-a', task_id: 'task-a' },
             tool_call_id: 'call-1',
             name: 'local_shell',
             arguments: { command: 'rm -rf build' },
             preview: null,
         });
         await waitUntil(() => q(shell.renderRoot, '.approval .card') !== null, 'approval card missing');
+        const origin = q(shell.renderRoot, '.card .origin')!.textContent;
+        for (const part of ['project-a', '/work/a', 'session-a', 'task-a']) expect(origin).to.contain(part);
+        mock.emit('desktop://approval-request', {
+            approval_id: 'decision-2', tool_call_id: 'call-1', name: 'local_shell',
+            arguments: { command: 'pwd' }, preview: null,
+            origin: { project_id: 'project-b', folder: '/work/b', session_id: 'session-b', task_id: 'task-b' },
+        });
         expect(q(shell.renderRoot, '.card pre')!.textContent).to.contain('rm -rf build');
+        const details = q(shell.renderRoot, '.origin details') as HTMLDetailsElement;
+        expect(details.open).to.equal(false);
+        expect(q(shell.renderRoot, '.card h3')!.textContent).to.match(/команду|command/i);
+        details.open = true;
         (q(shell.renderRoot, '.card .allow') as HTMLElement).click();
+        await waitUntil(() => !!q(shell.renderRoot, '.card .origin')?.textContent?.includes('project-b'), 'next card');
+        expect((q(shell.renderRoot, '.origin details') as HTMLDetailsElement).open).to.equal(false);
+        expect(q(shell.renderRoot, '.card .deny:focus')).to.exist;
+        mock.emit('desktop://approval-expired', 'decision-2');
         await waitUntil(() => q(shell.renderRoot, '.approval') === null, 'card did not close');
         const resolves = mock.callsTo('resolve_approval');
         expect(resolves.length).to.equal(1);
-        expect(resolves[0]!.args).to.deep.equal({ toolCallId: 'call-1', decision: 'approve' });
+        expect(resolves[0]!.args).to.deep.equal({ approvalId: 'decision-1', decision: 'approve' });
+    });
+
+    it('перенос папки в корзину всегда требует отдельного решения', async () => {
+        const { shell, mock } = await renderShell();
+        enterChat(mock);
+        mock.respond('resolve_approval', null);
+        await waitUntil(() => !!q(shell.renderRoot, 'platform-flow-ui'), 'chat did not open');
+        mock.emit('desktop://approval-request', {
+            approval_id: 'recycle', tool_call_id: 'file', name: 'local_delete',
+            arguments: { path: 'reports', recursive: true }, preview: null,
+        });
+        await waitUntil(() => !!q(shell.renderRoot, 'dialog[open]'), 'dialog did not open');
+        const dialog = q(shell.renderRoot, 'dialog')!;
+        expect(dialog.textContent).to.match(/содержимым|contents/i);
+        expect(dialog.querySelector('.target')?.textContent).to.equal('reports');
+        expect(dialog.querySelector('pre')).to.equal(null);
+        expect(dialog.querySelector('.always')).to.equal(null);
+        (dialog.querySelector('.deny') as HTMLButtonElement).click();
+        await waitUntil(() => mock.callsTo('resolve_approval').length === 1, 'missing decision');
+        expect(mock.callsTo('resolve_approval')[0]!.args.decision).to.equal('reject');
+    });
+
+    it('загрузка в Files показывает получателя и требует отдельного решения', async () => {
+        const { shell, mock } = await renderShell();
+        enterChat(mock);
+        mock.respond('resolve_approval', null);
+        await waitUntil(() => !!q(shell.renderRoot, 'platform-flow-ui'), 'chat did not open');
+        mock.emit('desktop://approval-request', {
+            approval_id: 'upload-1', tool_call_id: 'file-1', name: 'local_upload_file',
+            arguments: { path: 'docs/report.pdf' }, preview: null,
+            origin: { server: 'https://example.org', flow_id: 'lara', project_id: 'a',
+                folder: '/work/a', session_id: 'session-a', task_id: 't' },
+        });
+        await waitUntil(() => !!q(shell.renderRoot, 'dialog[open]'), 'dialog did not open');
+        const dialog = q(shell.renderRoot, 'dialog')!;
+        for (const part of ['Files', 'docs/report.pdf', 'session-a', 'lara', 'https://example.org']) {
+            expect(dialog.textContent).to.contain(part);
+        }
+        expect(dialog.querySelector('.always')).to.equal(null);
+        expect(dialog.querySelector('.deny:focus')).to.exist;
+        dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+        await waitUntil(() => mock.callsTo('resolve_approval').length === 1, 'missing decision');
+        expect(mock.callsTo('resolve_approval')[0]!.args).to.deep.equal({ approvalId: 'upload-1', decision: 'reject' });
     });
 
     it('событие update-installed — баннер перезапуска с командой restart_app', async () => {
@@ -234,14 +449,17 @@ describe('companion-shell', () => {
 
     it('режим allow_all — баннер, клик возвращает ask', async () => {
         const { shell, mock } = await renderShell();
-        mock.respond('get_session', null);
+        enterChat(mock);
         mock.respond('set_permission_mode', null);
-        await waitUntil(() => q(shell.renderRoot, 'button.cta') !== null, 'login screen did not render');
-        mock.emit('desktop://permission-mode', 'allow_all');
+        mock.respond('get_permission_mode', 'allow_all');
+        await waitUntil(() => !!q(shell.renderRoot, 'flow-ui-workspace'), 'workspace');
+        q(shell.renderRoot, 'flow-ui-workspace')!.dispatchEvent(new CustomEvent('flow-ui-project-change', {
+            detail: { projectId: 'a' },
+        }));
         await waitUntil(() => q(shell.renderRoot, '.banner.mode') !== null, 'mode banner missing');
         (q(shell.renderRoot, '.banner.mode') as HTMLElement).click();
         await waitUntil(() => mock.callsTo('set_permission_mode').length === 1, 'mode reset not invoked');
-        expect(mock.callsTo('set_permission_mode')[0]!.args).to.deep.equal({ mode: 'ask' });
+        expect(mock.callsTo('set_permission_mode')[0]!.args).to.deep.equal({ mode: 'ask', projectId: 'a' });
     });
 
     it('тема по умолчанию системная и следует prefers-color-scheme', async () => {

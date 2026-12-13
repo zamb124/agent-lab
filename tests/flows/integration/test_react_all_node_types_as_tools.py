@@ -9,19 +9,19 @@
 """
 
 import time
-from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from apps.flows.src.models import Edge, FlowConfig
 from apps.flows.src.models.enums import NodeType
+from apps.flows.src.models.mcp import MCPServerConfig
 from apps.flows.src.reflection import CriticCriterion, CriticPolicy, ReflectionTarget
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.nodes import LlmNode
+from apps.flows.src.services.mcp_sync import sync_mcp_server_tools
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.node_wrapper import NodeAsToolWrapper
 from core.a2a import mapping_from_struct
-from core.config import get_settings
+from core.context import require_context
 from core.types import JsonObject, require_json_object
 from tests.flows.durable_runtime_harness import run_flow, run_node, workflow_state
 
@@ -35,11 +35,7 @@ REQUEST_PARAMETERS_SCHEMA: JsonObject = {
 
 def make_state(*, flow_id: str = "test-agent", **kwargs) -> ExecutionState:
     """Создаёт ExecutionState."""
-    return workflow_state(flow_id=flow_id, unique_id=str(time.time_ns()), **kwargs)
-
-
-async def run_react_node(node: LlmNode, state: ExecutionState) -> ExecutionState:
-    return await run_node(di=node.di, node=node, state=state)
+    return workflow_state(flow_id=flow_id, unique_id=str(time.time_ns()), user_id=require_context().user.user_id, **kwargs)
 
 
 def reflection_policy() -> CriticPolicy:
@@ -110,30 +106,19 @@ class TestReactToolsModifyState:
                 {"type": "text", "content": "All steps completed"},
             ]
         )
-        llm_node = LlmNode(
+        llm_node = di.node_constructor.build(
+            LlmNode,
             node_id="pipeline",
             config={
                 "node_type": "llm_node",
                 "prompt": "Execute steps in order.",
                 "tools": [tool1, tool2, tool3],
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
-            redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
-            rag_client=di.node_constructor.rag_client,
-            namespace_service=di.node_constructor.namespace_service,
-            authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
-            text_transform_service=di.node_constructor.text_transform_service,
-            emitter_factory=di.node_constructor.emitter_factory,
-            llm_runtime=di.node_constructor.llm_runtime,
-            llm_models_service=di.node_constructor.llm_models_service,
-            image_gen=get_settings().image_gen,
         )
         state = make_state(content="Run pipeline")
-        result = await run_react_node(llm_node, state)
+        result = await run_node(di=di, node=llm_node, state=state)
         assert result.step1_done is True, "step1 должен был выполниться"
         assert result.step1_value == 10, "step1: 5*2=10"
         assert result.step2_done is True, "step2 должен был выполниться"
@@ -184,30 +169,19 @@ class TestReactToolsModifyState:
                 {"type": "text", "content": "Done"},
             ]
         )
-        llm_node = LlmNode(
+        llm_node = di.node_constructor.build(
+            LlmNode,
             node_id="list_processor",
             config={
                 "node_type": "llm_node",
                 "prompt": "Process list.",
                 "tools": [init_tool, append_tool, sum_tool],
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
-            redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
-            rag_client=di.node_constructor.rag_client,
-            namespace_service=di.node_constructor.namespace_service,
-            authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
-            text_transform_service=di.node_constructor.text_transform_service,
-            emitter_factory=di.node_constructor.emitter_factory,
-            llm_runtime=di.node_constructor.llm_runtime,
-            llm_models_service=di.node_constructor.llm_models_service,
-            image_gen=get_settings().image_gen,
         )
         state = make_state(content="Process list")
-        result = await run_react_node(llm_node, state)
+        result = await run_node(di=di, node=llm_node, state=state)
         assert result.list_created is True
         assert result.my_list == [1, 2, 3, 4], f"Список должен быть [1,2,3,4], got {result.my_list}"
         assert result.item_added is True
@@ -262,26 +236,15 @@ class TestCodeNodeWithNamedParams:
                 {"type": "text", "content": "Done"},
             ]
         )
-        llm_node = LlmNode(
+        llm_node = di.node_constructor.build(
+            LlmNode,
             node_id="param_tester",
             config={"node_type": "llm_node", "prompt": "Test.", "tools": [tool]},
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
-            redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
-            rag_client=di.node_constructor.rag_client,
-            namespace_service=di.node_constructor.namespace_service,
-            authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
-            text_transform_service=di.node_constructor.text_transform_service,
-            emitter_factory=di.node_constructor.emitter_factory,
-            llm_runtime=di.node_constructor.llm_runtime,
-            llm_models_service=di.node_constructor.llm_models_service,
-            image_gen=get_settings().image_gen,
         )
         state = make_state(content="Test params")
-        result = await run_react_node(llm_node, state)
+        result = await run_node(di=di, node=llm_node, state=state)
         assert result.all_received is True
         assert result.received_str == "hello"
         assert result.received_int == 42
@@ -338,7 +301,7 @@ class TestAgentSkillsAsTools:
         await FlowConfig.create_version(flow_config)
         math_tool = {
             "tool_id": "do_math",
-            "type": "flow",
+            "node_type": "flow",
             "description": "Math",
             "flow_id": "skills_agent",
             "branch_id": "math_skill",
@@ -350,7 +313,7 @@ class TestAgentSkillsAsTools:
         }
         text_tool = {
             "tool_id": "do_text",
-            "type": "flow",
+            "node_type": "flow",
             "description": "Text",
             "flow_id": "skills_agent",
             "branch_id": "text_skill",
@@ -367,30 +330,19 @@ class TestAgentSkillsAsTools:
                 {"type": "text", "content": "Skills executed"},
             ]
         )
-        llm_node = LlmNode(
+        llm_node = di.node_constructor.build(
+            LlmNode,
             node_id="skill_coordinator",
             config={
                 "node_type": "llm_node",
                 "prompt": "Use skills.",
                 "tools": [math_tool, text_tool],
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
-            redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
-            rag_client=di.node_constructor.rag_client,
-            namespace_service=di.node_constructor.namespace_service,
-            authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
-            text_transform_service=di.node_constructor.text_transform_service,
-            emitter_factory=di.node_constructor.emitter_factory,
-            llm_runtime=di.node_constructor.llm_runtime,
-            llm_models_service=di.node_constructor.llm_models_service,
-            image_gen=get_settings().image_gen,
         )
         state = make_state(content="Use skills")
-        result = await run_react_node(llm_node, state)
+        result = await run_node(di=di, node=llm_node, state=state)
         assert result.math_executed is True, "math skill должен был выполниться"
         assert result.math_result == 30, "math: 10+20=30"
         assert result.text_executed is True, "text skill должен был выполниться"
@@ -423,25 +375,14 @@ class TestAllNodeTypesAsToolsWithStateChange:
                 {"type": "text", "content": "Done"},
             ]
         )
-        react = LlmNode(
+        react = di.node_constructor.build(
+            LlmNode,
             "test",
             config={"node_type": "llm_node", "prompt": "Use tool.", "tools": [tool]},
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
-            redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
-            rag_client=di.node_constructor.rag_client,
-            namespace_service=di.node_constructor.namespace_service,
-            authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
-            text_transform_service=di.node_constructor.text_transform_service,
-            emitter_factory=di.node_constructor.emitter_factory,
-            llm_runtime=di.node_constructor.llm_runtime,
-            llm_models_service=di.node_constructor.llm_models_service,
-            image_gen=get_settings().image_gen,
         )
-        result = await run_react_node(react, make_state(content="test"))
+        result = await run_node(di=di, node=react, state=make_state(content="test"))
         assert result.code_executed is True, "CODE должен изменить state"
         assert result.code_result == 500, "CODE: 5*100=500"
 
@@ -471,25 +412,14 @@ class TestAllNodeTypesAsToolsWithStateChange:
                 {"type": "text", "content": "All done"},
             ]
         )
-        react = LlmNode(
+        react = di.node_constructor.build(
+            LlmNode,
             "main",
             config={"node_type": "llm_node", "prompt": "Use subagent.", "tools": [subagent_tool]},
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
-            redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
-            rag_client=di.node_constructor.rag_client,
-            namespace_service=di.node_constructor.namespace_service,
-            authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
-            text_transform_service=di.node_constructor.text_transform_service,
-            emitter_factory=di.node_constructor.emitter_factory,
-            llm_runtime=di.node_constructor.llm_runtime,
-            llm_models_service=di.node_constructor.llm_models_service,
-            image_gen=get_settings().image_gen,
         )
-        result = await run_react_node(react, make_state(content="test"))
+        result = await run_node(di=di, node=react, state=make_state(content="test"))
         assert result.helper_flag is True, "LLM_NODE subagent должен изменить state"
         assert result.helper_value == 42, "LLM_NODE: helper_value=42"
 
@@ -522,7 +452,7 @@ class TestAllNodeTypesAsToolsWithStateChange:
         await FlowConfig.create_version(flow_config)
         tool = {
             "tool_id": "skill_tool",
-            "type": "flow",
+            "node_type": "flow",
             "description": "Skill",
             "flow_id": "skill_test_agent",
             "branch_id": "my_skill",
@@ -538,180 +468,84 @@ class TestAllNodeTypesAsToolsWithStateChange:
                 {"type": "text", "content": "Done"},
             ]
         )
-        react = LlmNode(
+        react = di.node_constructor.build(
+            LlmNode,
             "main",
             config={"node_type": "llm_node", "prompt": "Use skill.", "tools": [tool]},
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
-            redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
-            rag_client=di.node_constructor.rag_client,
-            namespace_service=di.node_constructor.namespace_service,
-            authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
-            text_transform_service=di.node_constructor.text_transform_service,
-            emitter_factory=di.node_constructor.emitter_factory,
-            llm_runtime=di.node_constructor.llm_runtime,
-            llm_models_service=di.node_constructor.llm_models_service,
-            image_gen=get_settings().image_gen,
         )
-        result = await run_react_node(react, make_state(content="test"))
+        result = await run_node(di=di, node=react, state=make_state(content="test"))
         assert result.skill_executed is True, "AGENT skill должен изменить state"
         assert result.skill_result == "skill:test_value", "AGENT: skill_result"
         await FlowConfig.delete_by_flow_id("skill_test_agent")
 
-    @pytest.mark.asyncio
-    async def test_external_api_node_as_tool_modifies_state(self, mock_llm_with_queue, di):
-        """EXTERNAL_API как tool изменяет state."""
-        tool = {
-            "tool_id": "api_tool",
-            "node_type": "external_api",
-            "description": "API call",
-            "url": "https://api.example.com/data",
-            "method": "GET",
-            "parameters_schema": {
-                "type": "object",
-                "properties": {"query": {"type": "string"}},
-                "required": ["query"],
-            },
+    async def _invoke_tool(self, di, mock_llm_with_queue, tool: JsonObject, argument: str):
+        tool_id = tool["tool_id"]
+        assert isinstance(tool_id, str)
+        tool["parameters_schema"] = {
+            "type": "object",
+            "properties": {argument: {"type": "string"}},
+            "required": [argument],
         }
-        mock_llm_with_queue(
-            [
-                {"type": "tool_call", "tool": "api_tool", "args": {"query": "test"}},
-                {"type": "text", "content": "Done"},
-            ]
+        mock_llm_with_queue([
+            {"type": "tool_call", "tool": tool_id, "args": {argument: "hello"}},
+            {"type": "text", "content": "Done"},
+        ])
+        node = di.node_constructor.build(
+            LlmNode, "main",
+            config={"node_type": "llm_node", "prompt": "Call the tool.", "tools": [tool]},
+            flow_factory=di.flow_factory,
+            tool_registry=di.tool_registry,
         )
-        with patch(
-            "apps.flows.src.runtime.nodes.ExternalAPINode._run_impl", new_callable=AsyncMock
-        ) as mock_api:
-            mock_api.return_value = {
-                "response": "from_api",
-                "api_executed": True,
-                "api_data": "from_api",
-            }
-            react = LlmNode(
-                "main",
-                config={"node_type": "llm_node", "prompt": "Use API.", "tools": [tool]},
-                execution=execution_context_for(di.node_constructor.workflow_runtime),
-                redis_client=di.node_constructor.redis_client,
-                flow_factory=di.flow_factory,
-                crm_client=di.node_constructor.crm_client,
-                rag_client=di.node_constructor.rag_client,
-                namespace_service=di.node_constructor.namespace_service,
-                authz_service=di.node_constructor.authz_service,
-                tool_registry=di.tool_registry,
-                workflow_runtime=di.node_constructor.workflow_runtime,
-                text_transform_service=di.node_constructor.text_transform_service,
-                emitter_factory=di.node_constructor.emitter_factory,
-                llm_runtime=di.node_constructor.llm_runtime,
-                llm_models_service=di.node_constructor.llm_models_service,
-                image_gen=get_settings().image_gen,
-            )
-            result = await run_react_node(react, make_state(content="test"))
-            assert mock_api.called, "EXTERNAL_API должен быть вызван"
-            assert "api_tool" in result.tool_results, "EXTERNAL_API результат в tool_results"
+        result = await run_node(di=di, node=node, state=make_state(content="start"))
+        assert tool_id in result.tool_results
+        return result
 
     @pytest.mark.asyncio
-    async def test_remote_flow_node_as_tool_modifies_state(self, mock_llm_with_queue, di):
-        """REMOTE_FLOW (A2A) как tool изменяет state."""
-        tool = {
-            "tool_id": "remote_tool",
-            "node_type": "remote_flow",
-            "description": "Remote A2A agent",
-            "url": "http://remote-agent:8080",
-            "parameters_schema": {
-                "type": "object",
-                "properties": {"request": {"type": "string"}},
-                "required": ["request"],
-            },
-        }
-        mock_llm_with_queue(
-            [
-                {"type": "tool_call", "tool": "remote_tool", "args": {"request": "hello"}},
-                {"type": "text", "content": "Done"},
-            ]
-        )
-        with patch(
-            "apps.flows.src.runtime.nodes.RemoteFlowNode._run_impl", new_callable=AsyncMock
-        ) as mock_remote:
-            mock_remote.return_value = {
-                "response": "pong",
-                "remote_executed": True,
-                "remote_response": "pong",
-            }
-            react = LlmNode(
-                "main",
-                config={"node_type": "llm_node", "prompt": "Use remote.", "tools": [tool]},
-                execution=execution_context_for(di.node_constructor.workflow_runtime),
-                redis_client=di.node_constructor.redis_client,
-                flow_factory=di.flow_factory,
-                crm_client=di.node_constructor.crm_client,
-                rag_client=di.node_constructor.rag_client,
-                namespace_service=di.node_constructor.namespace_service,
-                authz_service=di.node_constructor.authz_service,
-                tool_registry=di.tool_registry,
-                workflow_runtime=di.node_constructor.workflow_runtime,
-                text_transform_service=di.node_constructor.text_transform_service,
-                emitter_factory=di.node_constructor.emitter_factory,
-                llm_runtime=di.node_constructor.llm_runtime,
-                llm_models_service=di.node_constructor.llm_models_service,
-                image_gen=get_settings().image_gen,
-            )
-            result = await run_react_node(react, make_state(content="test"))
-            assert mock_remote.called, "REMOTE_FLOW должен быть вызван"
-            assert "remote_tool" in result.tool_results, "REMOTE_FLOW результат в tool_results"
+    async def test_external_api_node_as_tool_modifies_state(
+        self, mock_llm_with_queue, di, external_api_server,
+    ):
+        result = await self._invoke_tool(di, mock_llm_with_queue, {
+            "tool_id": "api_tool", "node_type": "external_api", "description": "API call",
+            "url": f"{external_api_server}/echo", "method": "POST",
+            "body_template": '{"message": "@state:message"}',
+        }, "message")
+        assert result["api_status"] == "completed"
+        assert result["api_response"] == {"result": "hello", "original": "hello"}
 
     @pytest.mark.asyncio
-    async def test_mcp_node_as_tool_modifies_state(self, mock_llm_with_queue, di):
-        """MCP как tool изменяет state."""
-        tool = {
-            "tool_id": "mcp_tool",
-            "type": "mcp",
-            "description": "MCP tool",
-            "server_id": "test_server",
-            "tool_name": "test_tool",
-            "parameters_schema": {
-                "type": "object",
-                "properties": {"input": {"type": "string"}},
-                "required": ["input"],
-            },
-        }
-        mock_llm_with_queue(
-            [
-                {"type": "tool_call", "tool": "mcp_tool", "args": {"input": "data"}},
-                {"type": "text", "content": "Done"},
-            ]
+    async def test_remote_flow_node_as_tool_modifies_state(
+        self, mock_llm_with_queue, di, test_a2a_sample,
+    ):
+        result = await self._invoke_tool(di, mock_llm_with_queue, {
+            "tool_id": "remote_tool", "node_type": "remote_flow", "description": "Remote A2A agent",
+            "url": test_a2a_sample, "headers": {"X-API-Key": "test-api-key-12345"},
+            "input_mapping": {"content": "@state:request"},
+        }, "request")
+        assert "Echo: hello" in str(result.tool_results["remote_tool"])
+
+    @pytest.mark.asyncio
+    async def test_mcp_node_as_tool_modifies_state(
+        self, mock_llm_with_queue, di, local_mcp_http_url, unique_id,
+    ):
+        server = MCPServerConfig(
+            server_id=f"react_{unique_id}", name="Local MCP", url=local_mcp_http_url,
         )
-        with patch(
-            "apps.flows.src.runtime.nodes.MCPNode._run_impl", new_callable=AsyncMock
-        ) as mock_mcp:
-            mock_mcp.return_value = {
-                "response": "mcp_result",
-                "mcp_executed": True,
-                "mcp_output": "mcp_result",
-            }
-            react = LlmNode(
-                "main",
-                config={"node_type": "llm_node", "prompt": "Use MCP.", "tools": [tool]},
-                execution=execution_context_for(di.node_constructor.workflow_runtime),
-                redis_client=di.node_constructor.redis_client,
-                flow_factory=di.flow_factory,
-                crm_client=di.node_constructor.crm_client,
-                rag_client=di.node_constructor.rag_client,
-                namespace_service=di.node_constructor.namespace_service,
-                authz_service=di.node_constructor.authz_service,
-                tool_registry=di.tool_registry,
-                workflow_runtime=di.node_constructor.workflow_runtime,
-                text_transform_service=di.node_constructor.text_transform_service,
-                emitter_factory=di.node_constructor.emitter_factory,
-                llm_runtime=di.node_constructor.llm_runtime,
-                llm_models_service=di.node_constructor.llm_models_service,
-                image_gen=get_settings().image_gen,
+        _ = await MCPServerConfig.set(server)
+        try:
+            _ = await sync_mcp_server_tools(
+                variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+                server_config=server,
             )
-            result = await run_react_node(react, make_state(content="test"))
-            assert mock_mcp.called, "MCP должен быть вызван"
-            assert "mcp_tool" in result.tool_results, "MCP результат в tool_results"
+            result = await self._invoke_tool(di, mock_llm_with_queue, {
+                "tool_id": "mcp_tool", "node_type": "mcp", "description": "MCP tool",
+                "server_id": server.server_id, "tool_name": "stub_resolve_library",
+                "input_mapping": {"libraryName": "@state:libraryName"},
+            }, "libraryName")
+            assert result["mcp_result"] == '{"ok": true}'
+        finally:
+            _ = await MCPServerConfig.delete_by_id(server.mcp_server_id)
 
 
 class TestAgentCallsOwnSkillsAsTools:
@@ -971,30 +805,19 @@ class TestParallelToolExecution:
                 {"type": "text", "content": "All tools completed in parallel!"},
             ]
         )
-        llm_node = LlmNode(
+        llm_node = di.node_constructor.build(
+            LlmNode,
             node_id="parallel_test",
             config={
                 "node_type": "llm_node",
                 "prompt": "Execute tools.",
                 "tools": [tool1, tool2, tool3],
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
-            redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
-            rag_client=di.node_constructor.rag_client,
-            namespace_service=di.node_constructor.namespace_service,
-            authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
-            text_transform_service=di.node_constructor.text_transform_service,
-            emitter_factory=di.node_constructor.emitter_factory,
-            llm_runtime=di.node_constructor.llm_runtime,
-            llm_models_service=di.node_constructor.llm_models_service,
-            image_gen=get_settings().image_gen,
         )
         state = make_state(content="Run parallel")
-        result = await run_react_node(llm_node, state)
+        result = await run_node(di=di, node=llm_node, state=state)
         assert result.slow_done is True, "slow_tool должен выполниться"
         assert result.fast_done is True, "fast_tool должен выполниться"
         assert result.medium_done is True, "medium_tool должен выполниться"
@@ -1058,26 +881,15 @@ class TestParallelToolExecution:
                 {"type": "text", "content": "Done"},
             ]
         )
-        llm_node = LlmNode(
+        llm_node = di.node_constructor.build(
+            LlmNode,
             node_id="timing_test",
             config={"node_type": "llm_node", "prompt": "Run.", "tools": tools},
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
-            redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
-            rag_client=di.node_constructor.rag_client,
-            namespace_service=di.node_constructor.namespace_service,
-            authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
-            text_transform_service=di.node_constructor.text_transform_service,
-            emitter_factory=di.node_constructor.emitter_factory,
-            llm_runtime=di.node_constructor.llm_runtime,
-            llm_models_service=di.node_constructor.llm_models_service,
-            image_gen=get_settings().image_gen,
         )
         state = make_state(content="test")
-        result = await run_react_node(llm_node, state)
+        result = await run_node(di=di, node=llm_node, state=state)
 
         def execution_window(tool_name: str) -> tuple[float, float]:
             tool_result = require_json_object(result.tool_results[tool_name], f"{tool_name}.result")
@@ -1130,25 +942,14 @@ class TestParallelToolExecution:
                 {"type": "text", "content": "Done"},
             ]
         )
-        llm_node = LlmNode(
+        llm_node = di.node_constructor.build(
+            LlmNode,
             node_id="merge_test",
             config={"node_type": "llm_node", "prompt": "Write.", "tools": [tool1, tool2]},
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
-            redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
-            rag_client=di.node_constructor.rag_client,
-            namespace_service=di.node_constructor.namespace_service,
-            authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
-            text_transform_service=di.node_constructor.text_transform_service,
-            emitter_factory=di.node_constructor.emitter_factory,
-            llm_runtime=di.node_constructor.llm_runtime,
-            llm_models_service=di.node_constructor.llm_models_service,
-            image_gen=get_settings().image_gen,
         )
-        result = await run_react_node(llm_node, make_state(content="test"))
+        result = await run_node(di=di, node=llm_node, state=make_state(content="test"))
         assert result.first_wrote is True
         assert result.second_wrote is True
         assert result.shared_value == 999, "Последний (second_writer) должен победить"
@@ -1161,7 +962,7 @@ class TestNodeAsToolWrapperBasics:
         """NodeAsToolWrapper поддерживает все типы."""
         for node_type in NodeType:
             config = {
-                "tool_id": f"test_{node_type.value}",
+                "node_id": f"test_{node_type.value}",
                 "node_type": node_type.value,
                 "description": "Test",
                 "parameters_schema": EMPTY_PARAMETERS_SCHEMA,

@@ -28,6 +28,8 @@ from tests.flows.a2a_conformance.helpers.rpc import post_rpc, send_message
             {"llm_selection": {"provider": "openrouter", "model": "gpt-4o", "temperature": 1}},
             "validation error for LLMSelection",
         ),
+        ({"workspace_revision": "unbound"}, "metadata.workspace_revision requires device_name"),
+        ({"workspace_revision": "/tmp/dir", "device_name": "pc"}, "metadata.workspace_revision must be a UUID"),
         ({"device_name": 7}, "metadata.device_name must be a non-empty string"),
         ({"device_name": "   "}, "metadata.device_name must be a non-empty string"),
     ],
@@ -73,10 +75,12 @@ async def test_turn_metadata_is_stored_per_turn(
             metadata={
                 "llm_selection": {"provider": "custom:corp", "model": "corp-chat"},
                 "device_name": f"ide-{unique_id}",
+                "workspace_revision": "6f7cd927-f23e-4b3d-b180-a743fde06d48",
             },
         )
         first = await di.workflow_runtime.get_state(session_id)
         assert first is not None
+        assert first.workspace_revision == "6f7cd927-f23e-4b3d-b180-a743fde06d48"
         assert (first.llm_selection, first.device_name) == (
             LLMSelection(provider="custom:corp", model="corp-chat"),
             f"ide-{unique_id}",
@@ -85,6 +89,7 @@ async def test_turn_metadata_is_stored_per_turn(
         _ = await send_message(client, flow_id, "second", context_id=context_id)
         second = await di.workflow_runtime.get_state(session_id)
         assert second is not None
+        assert second.workspace_revision is None
         assert (second.llm_selection, second.device_name) == (None, None)
     finally:
         await delete_flow(client, flow_id)

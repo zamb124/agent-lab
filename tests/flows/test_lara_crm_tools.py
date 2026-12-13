@@ -1,15 +1,15 @@
 """
 Интеграционные тесты Lara CRM tools: реальный ServiceClient -> CRM HTTP, без monkeypatch.
-
-Вызов _run_impl обходит decorator mock при TESTING=true.
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import AsyncIterator, Awaitable, Callable
 
 import pytest
 import pytest_asyncio
+from httpx2 import AsyncClient
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.services.lara_client import LaraClient
@@ -23,7 +23,15 @@ from apps.flows.tools.crm.crm_tools import (
 )
 from core.clients.crm_client import CrmClient
 from core.clients.service_client import ServiceClient
-from core.types import JsonObject, JsonValue, require_json_object
+from core.context import reset_context, set_context
+from core.models.context_models import Context
+from core.types import (
+    JsonObject,
+    JsonValue,
+    parse_json_object,
+    require_json_array,
+    require_json_object,
+)
 from core.ui_document.document import FlowUIActionPreview, FlowUIButton
 from tests.flows._flow_ui import conversation_blocks
 
@@ -34,13 +42,11 @@ pytestmark = [
 
 @pytest_asyncio.fixture
 async def lara_crm_tool_context(
-    crm_client,
-    auth_token_system,
-    system_user_id,
-    unique_id,
-):
-    from core.context import set_context
-    from core.models.context_models import Context
+    crm_client: AsyncClient,
+    auth_token_system: str,
+    system_user_id: str,
+    unique_id: str,
+) -> AsyncIterator[Context]:
     from core.models.identity_models import Company, User
 
     _ = crm_client
@@ -53,8 +59,11 @@ async def lara_crm_tool_context(
         active_namespace="default",
         metadata={"user_id": system_user_id, "email": "test@example.com", "grps": []},
     )
-    set_context(ctx)
-    return ctx
+    token = set_context(ctx)
+    try:
+        yield ctx
+    finally:
+        reset_context(token)
 
 
 def _tool_state(*, unique_id: str, system_user_id: str) -> ExecutionState:
@@ -76,15 +85,15 @@ def _crm_http(tool: FunctionTool) -> FunctionTool:
 
 def _as_object(raw: JsonValue) -> JsonObject:
     if isinstance(raw, str):
-        return require_json_object(json.loads(raw), "crm.tool.result")
+        return parse_json_object(raw, "crm.tool.result")
     return require_json_object(raw, "crm.tool.result")
 
 
 @pytest.mark.asyncio
 async def test_crm_create_note_tool_returns_blocks_for_chat(
-    crm_service,
-    crm_client,
-    lara_crm_tool_context,
+    crm_service: str,
+    crm_client: AsyncClient,
+    lara_crm_tool_context: Context,
     unique_id: str,
     system_user_id: str,
     di: FlowsDi,
@@ -94,7 +103,7 @@ async def test_crm_create_note_tool_returns_blocks_for_chat(
     _ = lara_crm_tool_context
     state = _tool_state(unique_id=unique_id, system_user_id=system_user_id)
     note_tool = _crm_note(di)
-    propose_raw = await note_tool._run_impl(
+    propose_raw = await note_tool.run(
         {
             "name": f"Lara note {unique_id}",
             "description": "Тело заметки для теста тула.",
@@ -103,14 +112,16 @@ async def test_crm_create_note_tool_returns_blocks_for_chat(
         state,
     )
     proposed = _as_object(propose_raw)
-    preview, apply_button = conversation_blocks(state)[-2:]
+    preview, apply_button, reject_button = conversation_blocks(state)[-3:]
+    assert isinstance(reject_button, FlowUIButton) and reject_button.action is not None
+    assert reject_button.action.name == "reject_pending_action"
     assert isinstance(preview, FlowUIActionPreview)
     assert preview.block_id.startswith("crm-note-preview-")
     assert isinstance(apply_button, FlowUIButton)
     assert apply_button.action is not None
     assert apply_button.action.name == "apply_pending_action"
     assert apply_button.action.payload["capability"] == "crm.note"
-    raw = await note_tool._run_impl(
+    raw = await note_tool.run(
         {
             "mode": "apply",
             "pending_action_id": proposed["pending_action_id"],
@@ -119,20 +130,19 @@ async def test_crm_create_note_tool_returns_blocks_for_chat(
     )
     data = _as_object(raw)
     assert isinstance(data.get("entity_id"), str) and data["entity_id"]
-    assert isinstance(data["blocks"], list)
-    types = {b.get("type") for b in data["blocks"]}
+    types = [require_json_object(b).get("type") for b in require_json_array(data["blocks"])]
     assert "card" in types
     assert "actions" in types
 
 
 @pytest.mark.asyncio
 async def test_crm_search_entities_tool(
-    crm_service,
-    crm_client,
-    lara_crm_tool_context,
+    crm_service: str,
+    crm_client: AsyncClient,
+    lara_crm_tool_context: Context,
     unique_id: str,
     system_user_id: str,
-    auth_headers_system: dict,
+    auth_headers_system: dict[str, str],
 ) -> None:
     from tests.fixtures.crm_test_setup import wait_for_crm_semantic_search_hit
 
@@ -160,30 +170,31 @@ async def test_crm_search_entities_tool(
     )
 
     state = _tool_state(unique_id=unique_id, system_user_id=system_user_id)
-    raw = await _crm_http(crm_search_entities)._run_impl(
+    raw = await _crm_http(crm_search_entities).run(
         {"query": marker, "entity_type": "organization", "namespace": "default", "limit": 5},
         state,
     )
     data = _as_object(raw)
-    assert len(data["hits"]) >= 1
-    hit = data["hits"][0]
+    hits = require_json_array(data["hits"])
+    assert hits
+    hit = require_json_object(hits[0])
     assert hit.get("entity_id")
     desc = hit.get("description")
     if isinstance(desc, str) and len(desc) > 400:
         assert desc.endswith("…")
-    assert any(b.get("type") == "table" for b in data["blocks"])
+    assert any(require_json_object(b).get("type") == "table" for b in require_json_array(data["blocks"]))
 
 
 @pytest.mark.real_taskiq
 @pytest.mark.asyncio
 async def test_crm_analyze_note_text_tool_returns_blocks_for_chat(
-    crm_service,
-    crm_client,
-    lara_crm_tool_context,
+    crm_service: str,
+    crm_client: AsyncClient,
+    lara_crm_tool_context: Context,
     unique_id: str,
     system_user_id: str,
-    mock_llm_redis,
-    auth_headers_system: dict,
+    mock_llm_redis: Callable[[list[dict[str, str]]], Awaitable[None]],
+    auth_headers_system: dict[str, str],
     di: FlowsDi,
 ) -> None:
     _ = crm_service
@@ -191,7 +202,7 @@ async def test_crm_analyze_note_text_tool_returns_blocks_for_chat(
     _ = lara_crm_tool_context
     _ = auth_headers_system
     note_title = f"Lara analyze {unique_id}"
-    _analyze_body = {
+    _analyze_body: JsonObject = {
         "note": {
             "entity_type": "note",
             "name": note_title,
@@ -224,7 +235,7 @@ async def test_crm_analyze_note_text_tool_returns_blocks_for_chat(
 
     state = _tool_state(unique_id=unique_id, system_user_id=system_user_id)
     note_tool = _crm_note(di)
-    create_propose_raw = await note_tool._run_impl(
+    create_propose_raw = await note_tool.run(
         {
             "name": note_title,
             "description": "Текст заметки для AI-анализа.",
@@ -233,7 +244,7 @@ async def test_crm_analyze_note_text_tool_returns_blocks_for_chat(
         state,
     )
     create_proposed = _as_object(create_propose_raw)
-    create_raw = await note_tool._run_impl(
+    create_raw = await note_tool.run(
         {
             "mode": "apply",
             "pending_action_id": create_proposed["pending_action_id"],
@@ -244,7 +255,7 @@ async def test_crm_analyze_note_text_tool_returns_blocks_for_chat(
     note_id = created["entity_id"]
     assert isinstance(note_id, str) and note_id
 
-    analyze_raw = await _crm_http(crm_analyze_note_text)._run_impl({"note_id": note_id}, state)
+    analyze_raw = await _crm_http(crm_analyze_note_text).run({"note_id": note_id}, state)
     analyzed = _as_object(analyze_raw)
     blocks_out = analyzed.get("blocks")
     assert isinstance(blocks_out, list) and len(blocks_out) >= 1
@@ -261,20 +272,20 @@ async def test_crm_analyze_note_text_tool_returns_blocks_for_chat(
 @pytest.mark.real_taskiq
 @pytest.mark.asyncio
 async def test_crm_create_note_and_analyze_tool_chains(
-    crm_service,
-    crm_client,
-    lara_crm_tool_context,
+    crm_service: str,
+    crm_client: AsyncClient,
+    lara_crm_tool_context: Context,
     unique_id: str,
     system_user_id: str,
-    mock_llm_redis,
-    auth_headers_system: dict,
+    mock_llm_redis: Callable[[list[dict[str, str]]], Awaitable[None]],
+    auth_headers_system: dict[str, str],
 ) -> None:
     _ = crm_service
     _ = crm_client
     _ = lara_crm_tool_context
     _ = auth_headers_system
     note_title = f"Lara combo {unique_id}"
-    _combo_body = {
+    _combo_body: JsonObject = {
         "note": {
             "entity_type": "note",
             "name": note_title,
@@ -309,7 +320,7 @@ async def test_crm_create_note_and_analyze_tool_chains(
     )
 
     state = _tool_state(unique_id=unique_id, system_user_id=system_user_id)
-    combo_raw = await _crm_http(crm_create_note_and_analyze)._run_impl(
+    combo_raw = await _crm_http(crm_create_note_and_analyze).run(
         {
             "name": note_title,
             "description": "Полный текст для создания и анализа.",

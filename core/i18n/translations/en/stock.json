@@ -289,7 +289,7 @@
   "explorer": {
     "search_placeholder": "Search bin, zone or barcode…",
     "virtual_locations": "Virtual locations",
-    "select_hint": "Pick a warehouse, zone or bin on the left",
+    "select_hint": "Pick a warehouse, zone or bin",
     "usage_view": "Zone",
     "usage_bin": "Bin",
     "usage_container": "Package",
@@ -374,7 +374,7 @@
     "create": "New package",
     "empty": "No packages",
     "empty_contents": "Package is empty",
-    "select_hint": "Pick a package on the left",
+    "select_hint": "Pick a package",
     "move_title": "Move package",
     "move_dest": "Move to"
   },

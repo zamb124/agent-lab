@@ -1,12 +1,9 @@
 {
-  "approval_allow": "Allow",
-  "approval_allow_always": "Allow everything until restart",
-  "approval_always_hint": "Until the app restarts, the agent acts on this computer without asking. Changes to sensitive files still require approval.",
-  "approval_deny": "Reject",
-  "approval_title": "Agent requests approval",
   "chat_agents_button": "Agents",
   "error_retry": "Retry",
   "loading": "Loading…",
+  "folder_retry": "Couldn’t open the folder. Choose it again. Your chat is still here.",
+  "login_retry": "Sign-in failed. Check your internet connection and try signing in through your browser again.",
   "login_cta": "Sign in with browser",
   "login_subtitle": "One click in the browser connects the app to your company. No password in the app.",
   "session_expired": "Your session has expired. Sign in again to continue.",
@@ -14,7 +11,7 @@
   "login_waiting": "Confirm sign-in in your browser…",
   "logout": "Sign out",
   "mode_allow_all_badge": "Auto mode",
-  "mode_allow_all_hint": "The agent acts without approvals. Click to turn approvals back on.",
+  "mode_allow_all_hint": "Allow commands and changes in this folder until restart. Deletions, uploads to Files and sensitive files require approval.",
   "notice_dismiss": "Dismiss",
   "picker_empty": "No agents available. Create an agent on the platform and it will appear here.",
   "picker_not_found": "Nothing found.",
@@ -27,5 +24,11 @@
   "tray_open": "Open Linnex Desktop",
   "tray_quit": "Quit",
   "update_ready": "Version {version} is installed. Restart the app to apply it.",
-  "update_restart": "Restart"
+  "update_restart": "Restart",
+  "mode_title": "Folder permissions",
+  "mode_ask_badge": "Ask first",
+  "mode_ask_hint": "Ask before changes, commands and file transfers.",
+  "mode_auto_edit_badge": "Auto-edit",
+  "mode_auto_edit_hint": "Allow edits. Ask before deletion, commands and uploads to Files.",
+  "mode_reset": "Restore confirmation prompts"
 }

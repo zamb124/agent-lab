@@ -7,6 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from core.models.i18n_models import Language
+
 
 class ContentKind(str, Enum):
     """Распознанный вид входного содержимого (для режима auto)."""
@@ -32,6 +34,7 @@ class WriteOptions(BaseModel):
     pdf_max_image_width_pt: float = Field(
         default=400.0, gt=0, description="Макс. ширина картинки в PDF (pt)"
     )
+    docx_language: Language | None = Field(default=None, description="Язык текста и проверки орфографии DOCX")
     docx_image_width_inches: float = Field(
         default=5.0, gt=0, description="Ширина вставки в DOCX (дюймы)"
     )

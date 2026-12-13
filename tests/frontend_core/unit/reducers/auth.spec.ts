@@ -95,7 +95,7 @@ describe('authReducer: events', () => {
         const withPublic: AuthState = {
             ...initialAuthState,
             providers: { list: [{ name: 'google' }], loading: false, error: null },
-            demo: { enabled: true, email: 'demo@demo.ru', loaded: true },
+            demo: { enabled: true, email: 'demo@demo.ru', status: 'ready' },
             status: 'authenticated',
             user: { user_id: 'u' },
         };
@@ -103,12 +103,12 @@ describe('authReducer: events', () => {
         expect(next.status).toBe('unauthenticated');
         expect(next.user).toBeNull();
         expect(next.providers.list).toEqual([{ name: 'google' }]);
-        expect(next.demo).toEqual({ enabled: true, email: 'demo@demo.ru', loaded: true });
+        expect(next.demo).toEqual({ enabled: true, email: 'demo@demo.ru', status: 'ready' });
     });
 
-    it('DEMO_STATUS_LOADED ставит loaded=true', () => {
+    it('DEMO_STATUS_LOADED завершает загрузку', () => {
         const next = authReducer(initialAuthState, ev(CoreAuthEvents.DEMO_STATUS_LOADED, { enabled: true, email: 'demo@demo.ru' }));
-        expect(next.demo).toEqual({ enabled: true, email: 'demo@demo.ru', loaded: true });
+        expect(next.demo).toEqual({ enabled: true, email: 'demo@demo.ru', status: 'ready' });
     });
 
     it('SERVICE_ATTRS_LOADED мержит атрибуты сервиса', () => {

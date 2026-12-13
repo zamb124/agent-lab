@@ -121,7 +121,13 @@ const SHOP_BOTTOM_NAV_ITEMS = [
 
 export class ShopApp extends PlatformApp {
     static defaultI18nNamespace = 'shop';
-    static bottomNavItems = SHOP_BOTTOM_NAV_ITEMS;
+    getBottomNavItems() {
+        const { shopId } = this._routerSelect.value.params;
+        if (!shopId) return SHOP_BOTTOM_NAV_ITEMS.filter(item => item.routeKey === 'shop_home' || item.sheet);
+        return SHOP_BOTTOM_NAV_ITEMS.map(item => item.routeKey === 'shop_menu' || item.routeKey === 'shop_orders'
+            ? { ...item, params: { shopId } }
+            : item);
+    }
     static platformAssistant = {
         branchId: 'shop',
         serviceId: 'shop',

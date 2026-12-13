@@ -11,7 +11,6 @@ taskPushNotificationConfig → RemoteTaskParked → durable activity ждёт
 import json
 
 import pytest
-from aiohttp import web
 
 from apps.flows.src.models import Edge, FlowConfig
 from apps.flows.src.runtime.exceptions import RemoteTaskParked
@@ -21,7 +20,6 @@ from apps.flows.src.runtime.nodes import RemoteFlowNode, create_node
 from apps.flows.src.state.execution_state import ExecutionState
 from core.a2a.pending_call import PlatformA2APendingCall
 from core.types import JsonObject
-from tests.fixtures.aiohttp_ephemeral import ephemeral_web_server
 from tests.flows.durable_runtime_harness import run_flow, run_node, workflow_state
 
 
@@ -75,44 +73,6 @@ def _make_remote_node(di, url: str, node_config_extra: JsonObject | None = None)
 
 class TestRemoteFlowNode:
     """RemoteFlowNode: submit → RemoteTaskParked → resume по completed activity."""
-
-    @pytest.fixture
-    async def remote_flow_server(self):
-        """Каноничный A2A-агент: принимает client taskId, возвращает SUBMITTED."""
-        public = {"base": "http://127.0.0.1:0"}
-        received: list[JsonObject] = []
-
-        async def handle_agent_card(request):
-            return web.json_response({
-                "name": "Remote Test Agent",
-                "url": public["base"],
-                "branches": [{"id": "default", "name": "Default"}],
-            })
-
-        async def handle_send_task(request):
-            data = await request.json()
-            assert data["method"] == "SendMessage"
-            received.append(data)
-            task_id = data["params"]["message"]["taskId"]
-            context_id = data["params"]["message"]["contextId"]
-            return web.json_response({
-                "jsonrpc": "2.0",
-                "id": data["id"],
-                "result": {
-                    "id": task_id,
-                    "contextId": context_id,
-                    "status": {"state": "TASK_STATE_SUBMITTED"},
-                    "artifacts": [],
-                },
-            })
-
-        app = web.Application()
-        app.router.add_get("/.well-known/agent-card.json", handle_agent_card)
-        app.router.add_post("/", handle_send_task)
-
-        async with ephemeral_web_server(app) as base_url:
-            public["base"] = base_url
-            yield {"url": base_url, "received": received}
 
     @pytest.mark.asyncio
     async def test_create_remote_flow_node(self, di):
@@ -196,8 +156,11 @@ class TestRemoteFlowNode:
         remote_artifacts = result["remote_artifacts"]
         assert isinstance(remote_artifacts, list)
         assert len(remote_artifacts) == 1
-        # Повторного SendMessage не было — replay взял persisted result.
         assert len(remote_flow_server["received"]) == 1
+        with pytest.raises(RemoteTaskParked) as next_call:
+            await run_node(di=di, node=node, state=state)
+        assert next_call.value.activity_id != exc_info.value.activity_id
+        assert len(remote_flow_server["received"]) == 2
 
     @pytest.mark.asyncio
     async def test_remote_flow_node_resume_failed(self, remote_flow_server, di, unique_id):
@@ -256,40 +219,6 @@ class TestRemoteFlowNode:
 class TestFlowWithRemoteAgent:
     """Flow с RemoteFlowNode: run loop паркует state.remote_wait и резюмит."""
 
-    @pytest.fixture
-    async def remote_flow_server(self):
-        public = {"base": "http://127.0.0.1:0"}
-
-        async def handle_agent_card(request):
-            return web.json_response({
-                "name": "Agent Remote Agent",
-                "url": public["base"],
-                "branches": [{"id": "default", "name": "Default"}],
-            })
-
-        async def handle_send_task(request):
-            data = await request.json()
-            task_id = data["params"]["message"]["taskId"]
-            context_id = data["params"]["message"]["contextId"]
-            return web.json_response({
-                "jsonrpc": "2.0",
-                "id": data["id"],
-                "result": {
-                    "id": task_id,
-                    "contextId": context_id,
-                    "status": {"state": "TASK_STATE_SUBMITTED"},
-                    "artifacts": [],
-                },
-            })
-
-        app = web.Application()
-        app.router.add_get("/.well-known/agent-card.json", handle_agent_card)
-        app.router.add_post("/", handle_send_task)
-
-        async with ephemeral_web_server(app) as base_url:
-            public["base"] = base_url
-            yield base_url
-
     @pytest.mark.asyncio
     async def test_flow_with_single_remote_node(self, remote_flow_server, di, unique_id):
         """Flow паркуется на remote ноде и резюмит после webhook-continuation."""
@@ -300,7 +229,7 @@ class TestFlowWithRemoteAgent:
             nodes={
                 "remote": {
                     "node_type": "remote_flow",
-                    "url": remote_flow_server,
+                    "url": remote_flow_server["url"],
                 }
             },
             edges=[
@@ -356,7 +285,7 @@ async def run(args, state):
                 },
                 "remote": {
                     "node_type": "remote_flow",
-                    "url": remote_flow_server,
+                    "url": remote_flow_server["url"],
                 }
             },
             edges=[
@@ -399,7 +328,7 @@ async def run(args, state):
             nodes={
                 "remote": {
                     "node_type": "remote_flow",
-                    "url": remote_flow_server,
+                    "url": remote_flow_server["url"],
                 },
                 "process": {
                     "node_type": "code",
@@ -444,51 +373,12 @@ async def run(args, state):
 class TestRemoteAgentInputMapping:
     """input_mapping для RemoteFlowNode — разрешается до submit."""
 
-    @pytest.fixture
-    async def mock_a2a_server_with_logging(self):
-        """A2A сервер, логирующий что получил на вход."""
-        received_messages = []
-        public = {"base": "http://127.0.0.1:0"}
-
-        async def handle_agent_card(request):
-            return web.json_response({
-                "name": "Input Logging Agent",
-                "url": public["base"],
-                "branches": [{"id": "default", "name": "Default"}],
-            })
-
-        async def handle_send_task(request):
-            data = await request.json()
-            content = data["params"]["message"]["parts"][0]["text"]
-            received_messages.append(content)
-            task_id = data["params"]["message"]["taskId"]
-            context_id = data["params"]["message"]["contextId"]
-            return web.json_response({
-                "jsonrpc": "2.0",
-                "id": data["id"],
-                "result": {
-                    "id": task_id,
-                    "contextId": context_id,
-                    "status": {"state": "TASK_STATE_SUBMITTED"},
-                    "artifacts": [],
-                },
-            })
-
-        app = web.Application()
-        app.router.add_get("/.well-known/agent-card.json", handle_agent_card)
-        app.router.add_post("/", handle_send_task)
-
-        async with ephemeral_web_server(app) as base_url:
-            public["base"] = base_url
-            yield {"url": base_url, "received": received_messages}
-
     @pytest.mark.asyncio
     async def test_input_mapping_content_default(
-        self, mock_a2a_server_with_logging, di, unique_id
+        self, remote_flow_server, di, unique_id
     ):
         """По умолчанию берётся state['content']."""
-        server = mock_a2a_server_with_logging
-        node = _make_remote_node(di, server["url"])
+        node = _make_remote_node(di, remote_flow_server["url"])
         state = workflow_state(
             flow_id="remote_input_default",
             unique_id=f"remote-input-default-{unique_id}",
@@ -498,18 +388,17 @@ class TestRemoteAgentInputMapping:
         with pytest.raises(RemoteTaskParked):
             await run_node(di=di, node=node, state=state)
 
-        assert len(server["received"]) == 1
-        assert server["received"][0] == "default content"
+        assert len(remote_flow_server["received"]) == 1
+        assert remote_flow_server["received"][0]["params"]["message"]["parts"][0]["text"] == "default content"
 
     @pytest.mark.asyncio
     async def test_input_mapping_state_field(
-        self, mock_a2a_server_with_logging, di, unique_id
+        self, remote_flow_server, di, unique_id
     ):
         """input_mapping с @state:field берёт указанное поле."""
-        server = mock_a2a_server_with_logging
         node = _make_remote_node(
             di,
-            server["url"],
+            remote_flow_server["url"],
             {"input_mapping": {"content": "@state:my_query"}},
         )
         state = workflow_state(
@@ -521,18 +410,17 @@ class TestRemoteAgentInputMapping:
         with pytest.raises(RemoteTaskParked):
             await run_node(di=di, node=node, state=state)
 
-        assert len(server["received"]) == 1
-        assert server["received"][0] == "custom field value"
+        assert len(remote_flow_server["received"]) == 1
+        assert remote_flow_server["received"][0]["params"]["message"]["parts"][0]["text"] == "custom field value"
 
     @pytest.mark.asyncio
     async def test_input_mapping_state_field_json(
-        self, mock_a2a_server_with_logging, di, unique_id
+        self, remote_flow_server, di, unique_id
     ):
         """Если поле не строка - сериализуется в JSON."""
-        server = mock_a2a_server_with_logging
         node = _make_remote_node(
             di,
-            server["url"],
+            remote_flow_server["url"],
             {"input_mapping": {"content": "@state:data"}},
         )
         state = workflow_state(
@@ -544,16 +432,15 @@ class TestRemoteAgentInputMapping:
         with pytest.raises(RemoteTaskParked):
             await run_node(di=di, node=node, state=state)
 
-        assert len(server["received"]) == 1
-        received_data = json.loads(server["received"][0])
+        assert len(remote_flow_server["received"]) == 1
+        received_data = json.loads(remote_flow_server["received"][0]["params"]["message"]["parts"][0]["text"])
         assert received_data == {"key": "value", "num": 42}
 
     @pytest.mark.asyncio
     async def test_flow_with_input_mapping(
-        self, mock_a2a_server_with_logging, di, unique_id
+        self, remote_flow_server, di, unique_id
     ):
         """Flow: function пишет в state, remote_flow читает через input_mapping."""
-        server = mock_a2a_server_with_logging
 
         config = FlowConfig(
             flow_id="input_mapping_flow",
@@ -570,7 +457,7 @@ async def run(args, state):
                 },
                 "remote": {
                     "node_type": "remote_flow",
-                    "url": server["url"],
+                    "url": remote_flow_server["url"],
                     "input_mapping": {
                         "content": "@state:prepared_query"
                     }
@@ -596,8 +483,8 @@ async def run(args, state):
         parked_state = await run_flow(di=di, flow=flow, state=state)
 
         # Remote agent получил данные из prepared_query.
-        assert len(server["received"]) == 1
-        assert server["received"][0] == "Query from function node"
+        assert len(remote_flow_server["received"]) == 1
+        assert remote_flow_server["received"][0]["params"]["message"]["parts"][0]["text"] == "Query from function node"
         assert parked_state.remote_wait is not None
 
         await _complete_remote_activity(

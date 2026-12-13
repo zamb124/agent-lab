@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from croniter import croniter
 from taskiq.abc.broker import AsyncBroker
 from taskiq.kicker import AsyncKicker
+from taskiq.scheduler.scheduled_task import CronSpec
 
 from core.scheduler.models import (
     PlatformRedisScheduleSnapshot,
@@ -116,7 +117,16 @@ class SchedulerService:
         if task.schedule_type == PlatformScheduleType.CRON:
             if not task.cron:
                 raise ValueError("cron is required for schedule_type=cron")
-            schedule = await kicker.schedule_by_cron(source, task.cron, **task.payload)
+            minutes, hours, days, months, weekdays = task.cron.split()
+            spec = CronSpec(
+                minutes=minutes,
+                hours=hours,
+                days=days,
+                months=months,
+                weekdays=weekdays,
+                offset=task.timezone,
+            )
+            schedule = await kicker.schedule_by_cron(source, spec, **task.payload)
             return schedule.schedule_id
 
         if task.schedule_type == PlatformScheduleType.INTERVAL:
@@ -291,6 +301,7 @@ class SchedulerService:
             status=task.status,
             task_name=redis_schedule.task_name,
             cron=redis_schedule.cron,
+            cron_offset=redis_schedule.cron_offset,
             interval_seconds=self._interval_seconds_from_taskiq(redis_schedule.interval),
             run_at=redis_schedule.time,
             taskiq_task_id=redis_schedule.task_id,

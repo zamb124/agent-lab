@@ -48,6 +48,7 @@ FROZEN_STATE_FIELDS: frozenset[str] = frozenset(
         "user_groups",
         "llm_selection",
         "device_name",
+        "workspace_revision",
         "client_tool_names",
         "turn_input_message_id",
         "client_tools_close_reason",

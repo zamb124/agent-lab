@@ -9,7 +9,6 @@ from oxyde import Field as DbField
 from oxyde import Index
 
 from core.models.platform_model import PlatformModel
-from core.types import JsonObject
 
 
 class WorkflowSnapshot(PlatformModel):
@@ -34,7 +33,7 @@ class WorkflowSnapshot(PlatformModel):
     session_id: str = DbField()
     execution_branch_id: str = DbField()
     sequence: int = DbField(ge=0)
-    state_json: JsonObject = DbField(db_type="JSONB")
+    state_json: str = DbField(db_type="TEXT")
     state_hash: str = DbField()
     created_at: datetime = DbField()
     schema_version: int = DbField(default=1)

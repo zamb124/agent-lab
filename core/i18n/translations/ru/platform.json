@@ -182,6 +182,8 @@
         "today": "Сегодня"
     },
     "document_viewer": {
+        "invalid_chart": "Не удалось прочитать визуализацию.",
+        "open": "Открыть",
         "download": "Скачать",
         "html_preview": "Превью HTML",
         "load_failed": "Не удалось загрузить файл ({status})",
@@ -189,6 +191,8 @@
         "missing_download_url": "Не задан URL скачивания",
         "missing_stream_url": "Не задан URL потока",
         "save_failed": "Не удалось сохранить ({status})",
+        "save": "Сохранить",
+        "save_network_error": "Нет соединения. Повторите сохранение.",
         "save_hint": "Ctrl+S / Cmd+S — сохранить",
         "saved": "Сохранено",
         "saving": "Сохранение…",
@@ -408,7 +412,6 @@
         "lara_task_failed": "Задача Lara завершилась ошибкой",
         "layer_not_found": "Слой оценки не найден",
         "linnex_llm_unavailable": "Платформенный LLM недоступен для компании",
-        "llm_proxy_catalog_unavailable": "Каталог LLM моделей недоступен",
         "llm_proxy_chat_post_only": "chat/completions принимает только POST",
         "llm_proxy_data_invalid": "proxy.data должен быть JSON object",
         "llm_proxy_images_post_only": "images/generations принимает только POST",
@@ -621,7 +624,14 @@
         "truncated_hint": "Показан фрагмент; при импорте на сервере обрабатывается полный файл."
     },
     "file_viewer": {
-        "close_failed": "Не удалось сохранить изменения перед закрытием",
+        "resize_document": "Ширина документа",
+        "close": "Закрыть файл",
+        "show_chat": "Показать диалог",
+        "unavailable": "Не удалось открыть файл. Проверьте подключение и доступ.",
+        "retry": "Повторить",
+        "unsaved": "Сохраните изменения в редакторе перед закрытием.",
+        "save_close": "Сохранить и закрыть",
+        "close_failed": "Сохранение не подтверждено. Документ открыт, повторите попытку.",
         "data_table_add_column": "Новая колонка",
         "data_table_add_column_submit": "Добавить",
         "data_table_add_row": "Новая строка",
@@ -813,6 +823,7 @@
         "view_modes": "Режим отображения"
     },
     "menu": {
+        "more_actions": "Ещё действия",
         "agent_download": "Скачать {platformName} Desktop",
         "apps": "Apps",
         "calendar": "Календарь",

@@ -95,8 +95,8 @@ export const clearSelection = css`
 `;
 
 export const mobileHeaderAction = css`
-    width: 32px;
-    height: 32px;
+    width: var(--control-height);
+    height: var(--control-height);
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;

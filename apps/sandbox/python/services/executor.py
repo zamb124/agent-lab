@@ -62,6 +62,7 @@ WORKER_IPC_STREAM_LIMIT_BYTES = 64 * 1024 * 1024
 _SANDBOX_REQUIREMENTS = Path(__file__).resolve().parents[1] / "sandbox-requirements.txt"
 _REQUIRED_SENTINEL_PACKAGES = (
     "pandas",
+    "openpyxl",
     "pydantic",
     "jinja2",
     "rapidfuzz",
@@ -1205,12 +1206,20 @@ class PythonSandboxExecutor:
 
                 async def _exchange():
                     connect_host = next(iter(gateway_allowed_ips)) if gateway_scheme == "http" else gateway_host
-                    reader, writer = await asyncio.open_connection(
-                        connect_host,
-                        gateway_port,
-                        ssl=ssl_ctx,
-                        server_hostname=gateway_host if ssl_ctx is not None else None,
-                    )
+                    async def connect():
+                        return await asyncio.open_connection(
+                            connect_host,
+                            gateway_port,
+                            ssl=ssl_ctx,
+                            server_hostname=gateway_host if ssl_ctx is not None else None,
+                        )
+
+                    # Only connection establishment may be repeated. The outer deadline
+                    # covers both attempts. Never replay a POST after a write or read failure.
+                    try:
+                        reader, writer = await connect()
+                    except TimeoutError:
+                        reader, writer = await connect()
                     try:
                         request_lines = [
                             f"POST {{capability_call_path}} HTTP/1.1",

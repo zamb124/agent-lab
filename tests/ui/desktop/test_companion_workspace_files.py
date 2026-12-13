@@ -2,62 +2,34 @@
 
 Волны здесь не паркует LLM: тест вызывает `execute_local_tools` через тот же IPC,
 что и открытый чат, — путь `UI → мост → linnex-core → jail/sandbox → диск` идентичен
-боевому, включая подтверждения. Это самый реальный слой: ни MockLLM, ни сети,
-ни какой-либо эмуляции — только ядро и файловая система.
+боевому, включая подтверждения. Для Files создаётся реальная сессия на стенде с одним ответом MockLLM.
 """
 
 from __future__ import annotations
 
+import asyncio
+from typing import cast
+
 import pytest
-from playwright.async_api import ConsoleMessage, Page, expect
+from playwright.async_api import Page, expect
 
-from core.types import JsonObject, JsonValue, parse_json_value
-from tests.ui.desktop.harness import DesktopBridge, open_companion
-
-
-def _local_tool_log(message: ConsoleMessage) -> bool:
-    return message.text.startswith("local-tool-invoke ")
-
-
-async def _invoke(page: Page, command: str, args: JsonObject) -> JsonValue:
-    """Команда IPC от имени окна — так её вызывает открытый чат."""
-    async with page.expect_console_message(_local_tool_log) as logged:
-        await page.evaluate(
-            """async ([cmd, args]) => {
-                console.log('local-tool-invoke ' + JSON.stringify(await window.__TAURI__.core.invoke(cmd, args)));
-            }""",
-            [command, args],
-        )
-    text = (await logged.value).text
-    return parse_json_value(text.removeprefix("local-tool-invoke "), "local tool invoke")
-
-
-def _wave(calls: list[JsonObject]) -> JsonObject:
-    return {"flowId": "lara", "contextId": "files-context", "calls": calls}
-
-
-def _call(tool_call_id: str, name: str, arguments: JsonObject) -> JsonObject:
-    return {"tool_call_id": tool_call_id, "name": name, "arguments": arguments, "node_id": "main"}
-
-
-def _single(payload: JsonValue) -> tuple[str, str]:
-    """(outcome, output) единственного результата волны."""
-    assert isinstance(payload, list) and len(payload) == 1, f"ожидался один результат: {payload}"
-    item = payload[0]
-    assert isinstance(item, dict), f"результат не объект: {item}"
-    outcome = item["outcome"]
-    output = item["output"]
-    assert isinstance(outcome, str) and isinstance(output, str), f"нет текстов outcome/output: {item}"
-    return outcome, output
+from core.types import JsonObject, JsonValue, require_json_object
+from tests.ui.desktop import local_wave
+from tests.ui.desktop.assertions import assert_turn_completes
+from tests.ui.desktop.harness import (
+    DesktopBridge,
+    open_signed_in_chat,
+    queue_responses,
+)
 
 
 async def _run_tool(
     page: Page, tool_id: str, name: str, arguments: JsonObject
 ) -> tuple[str, str]:
-    results = await _invoke(
-        page, "execute_local_tools", _wave([_call(tool_id, name, arguments)])
+    results = await local_wave.invoke(
+        page, "execute_local_tools", local_wave.wave([local_wave.call(tool_id, name, arguments)])
     )
-    return _single(results)
+    return local_wave.single(results)
 
 
 @pytest.mark.asyncio
@@ -66,10 +38,7 @@ async def _run_tool(
 async def test_desktop_workspace_read_list_edit_types(desktop: DesktopBridge) -> None:
     """Read/glob/grep/edit разных типов файлов — реальные байты на диске temp-папки."""
     page = desktop.page
-    shell = await open_companion(page, desktop)
-    await shell.locator("button.cta").click()
-    await expect(shell.locator(".bar")).to_be_visible(timeout=60_000)
-    _ = await desktop.driver.call({"op": "set_workspace", "path": str(desktop.workspace)})
+    _ = await open_signed_in_chat(desktop)
     # Режим allow_all — детерминированное исполнение без карточек: approval UX
     # покрыт сценарием test_companion_approval_flow, здесь предмет — файлы.
     desktop.permission_mode = "allow_all"
@@ -136,10 +105,7 @@ async def test_desktop_workspace_negative_paths(desktop: DesktopBridge) -> None:
     ошибка агенту — контракт `ClientToolOutcome`, процесс ядра живёт дальше.
     """
     page = desktop.page
-    shell = await open_companion(page, desktop)
-    await shell.locator("button.cta").click()
-    await expect(shell.locator(".bar")).to_be_visible(timeout=60_000)
-    _ = await desktop.driver.call({"op": "set_workspace", "path": str(desktop.workspace)})
+    _ = await open_signed_in_chat(desktop)
     desktop.permission_mode = "allow_all"
     _ = (desktop.workspace / "binary.bin").write_bytes(b"\x00\x01\x02\xff\xfe")
 
@@ -184,10 +150,7 @@ async def test_desktop_workspace_encodings_and_truncation(desktop: DesktopBridge
     а не только в cargo unit.
     """
     page = desktop.page
-    shell = await open_companion(page, desktop)
-    await shell.locator("button.cta").click()
-    await expect(shell.locator(".bar")).to_be_visible(timeout=60_000)
-    _ = await desktop.driver.call({"op": "set_workspace", "path": str(desktop.workspace)})
+    _ = await open_signed_in_chat(desktop)
     desktop.permission_mode = "allow_all"
 
     # windows-1251 без BOM — кириллица обязана дойти до модели без кракозябр.
@@ -214,3 +177,80 @@ async def test_desktop_workspace_encodings_and_truncation(desktop: DesktopBridge
     assert outcome == "ok", outcome
     assert len(output) < len(big), "усечение не сработало — output не меньше файла"
     assert "truncat" in output.lower() or "усеч" in output.lower() or len(output) <= 600_000, output[-200:]
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(180)
+async def test_workspace_move_and_delete_decisions(desktop: DesktopBridge) -> None:
+    shell, _, _ = await open_signed_in_chat(desktop)
+    page = desktop.page
+    desktop.permission_mode = "allow_all"
+    source = desktop.workspace / "data.csv"
+    target = desktop.workspace / "Архив" / "итог.csv"
+    original = source.read_bytes()
+    outcome, _ = await _run_tool(page, "create", "local_mkdir", {"path": "Архив"})
+    assert outcome == "ok" and target.parent.is_dir()
+    outcome, listing = await _run_tool(page, "list", "local_list_dir", {"path": "."})
+    assert outcome == "ok" and "Архив" in listing
+    dest = target.relative_to(desktop.workspace).as_posix()
+    desktop.permission_mode = "ask"
+    move = asyncio.create_task(
+        _run_tool(page, "move", "local_move", {"from": "data.csv", "to": dest})
+    )
+    card = shell.locator(".approval")
+    await expect(card).to_contain_text(dest)
+    await card.locator(".allow").click()
+    outcome, _ = await move
+    assert outcome == "ok" and not source.exists() and target.read_bytes() == original
+    delete = asyncio.create_task(_run_tool(page, "remove", "local_delete", {"path": dest}))
+    await expect(card).to_contain_text("local_delete")
+    await page.keyboard.press("Escape")
+    outcome, _ = await delete
+    assert outcome == "rejected" and target.read_bytes() == original
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(180)
+async def test_workspace_files_round_trip(desktop: DesktopBridge, unique_id: str) -> None:
+    answer = f"ready-{unique_id}"
+    await queue_responses([{"type": "text", "content": answer}])
+    shell, chat, composer = await open_signed_in_chat(desktop)
+    await composer.fill("Начнём работу с файлами")
+    await composer.press("Enter")
+    await assert_turn_completes(desktop.page, chat, answer, timeout_seconds=60)
+    value = cast(object, await chat.evaluate("el => ({ context: el.contextId, flow: el.flowId })"))
+    target = require_json_object(value)
+    context, flow = target["context"], target["flow"]
+    assert isinstance(context, str) and context and isinstance(flow, str) and flow
+    desktop.permission_mode = "allow_all"
+
+    async def invoke(call: JsonObject) -> JsonValue:
+        args = {**local_wave.wave([call]), "contextId": context, "flowId": flow}
+        return await local_wave.invoke(desktop.page, "execute_local_tools", args)
+
+    src = "documents/отчёт.txt"
+    upload = asyncio.create_task(invoke(local_wave.call("up", "local_upload_file", {"path": src})))
+    card = shell.locator(".approval")
+    await expect(card).to_contain_text(src)
+    await expect(card).to_contain_text(context)
+    await expect(card.locator(".always")).to_have_count(0)
+    await card.locator(".allow").click()
+    results = await upload
+    outcome, output = local_wave.single(results)
+    assert outcome == "ok", output
+    assert isinstance(results, list) and isinstance(results[0], dict)
+    files = results[0]["files"]
+    assert isinstance(files, list) and len(files) == 1 and isinstance(files[0], dict)
+    file_id = files[0]["file_id"]
+    assert isinstance(file_id, str) and file_id
+    dst = "out/отчёт.txt"
+    args: JsonObject = {"file_id": file_id, "path": dst}
+    outcome, output = local_wave.single(await invoke(local_wave.call("down", "local_download_file", args)))
+    assert outcome == "ok", output
+    target = desktop.workspace / dst
+    assert target.read_bytes() == (desktop.workspace / src).read_bytes()
+    _ = target.write_bytes(b"user edits")
+    outcome, _ = local_wave.single(await invoke(local_wave.call("again", "local_download_file", args)))
+    assert outcome == "error" and target.read_bytes() == b"user edits"

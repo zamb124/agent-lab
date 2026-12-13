@@ -54,14 +54,14 @@ function isFrameEvent(value: unknown): value is A2aFrameEvent {
 
 export function unwrapA2aStreamResult(result: unknown): A2aUnwrappedFrame | null {
     if (!isPlainRecord(result)) return null;
+    let frame: A2aUnwrappedFrame | null = null;
     for (const frameKind of ['statusUpdate', 'artifactUpdate', 'task', 'message'] as const) {
+        if (!(frameKind in result)) continue;
         const event = result[frameKind];
-        if (isFrameEvent(event)) return { frameKind, event };
+        if (frame !== null || !isFrameEvent(event)) return null;
+        frame = { frameKind, event };
     }
-    if (typeof result.id === 'string' && isPlainRecord(result.status)) {
-        return { frameKind: 'task', event: result };
-    }
-    return null;
+    return frame;
 }
 
 export function resolveA2aTaskId(result: unknown, current: string | null = null): string | null {

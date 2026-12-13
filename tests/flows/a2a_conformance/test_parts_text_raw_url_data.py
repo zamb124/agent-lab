@@ -73,7 +73,7 @@ async def test_part_raw_bytes_accepted(client, unique_id: str) -> None:
             },
         )
         assert "error" not in envelope, envelope
-        task = assert_valid_task(envelope["result"])
+        task = assert_valid_task(envelope["result"]["task"])
         final = await _wait_completed(client, flow_id, task.id)
         status = final.get("status")
         assert isinstance(status, dict)
@@ -109,7 +109,7 @@ async def test_part_url_external_is_fetched(client, unique_id: str) -> None:
                 },
             )
             assert "error" not in envelope, envelope
-            task = assert_valid_task(envelope["result"])
+            task = assert_valid_task(envelope["result"]["task"])
             final = await _wait_completed(client, flow_id, task.id)
             status = final.get("status")
             assert isinstance(status, dict)

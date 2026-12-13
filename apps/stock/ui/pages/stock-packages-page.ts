@@ -38,13 +38,10 @@ export class StockPackagesPage extends PlatformPage {
         stockPageStyles,
         css`
             :host { display: block; height: 100%; overflow: hidden; }
-            .side { display: flex; flex-direction: column; height: 100%; padding: var(--space-3); gap: var(--space-2); overflow-y: auto; }
             .pkg { ${selectableRow} }
             .pkg:hover { background: var(--bg-secondary); }
             .pkg.active { background: var(--accent-subtle); font-weight: var(--font-medium); }
             .pkg .where { color: var(--text-tertiary); font-size: var(--text-xs); margin-left: auto; }
-            .main { height: 100%; overflow-y: auto; padding: var(--space-6); }
-            .hint { color: var(--text-tertiary); margin-top: var(--space-6); text-align: center; }
             .move-bar { display: flex; gap: var(--space-2); align-items: center; margin: var(--space-3) 0; padding: var(--space-3); border: 1px solid var(--glass-border-subtle); border-radius: var(--radius-md); }
             .move-bar platform-searchable-combobox { flex: 1; }
             .meta { color: var(--text-secondary); font-size: var(--text-sm); display: flex; gap: var(--space-4); flex-wrap: wrap; }
@@ -132,7 +129,7 @@ export class StockPackagesPage extends PlatformPage {
                 @change=${(e: CustomEvent) => { this._warehouseId = typeof e.detail.value === 'string' ? e.detail.value : ''; }}
             ></platform-searchable-combobox>
             ${containers.length === 0
-                ? html`<platform-empty-state .message=${this.t('packages.empty')}></platform-empty-state>`
+                ? html`<platform-empty-state compact icon="box" title=${this.t('packages.empty')}></platform-empty-state>`
                 : containers.map((c) => html`
                     <div class="pkg ${c.location_id === this._selectedId ? 'active' : ''}" @click=${() => this._select(c.location_id)}>
                         <platform-icon name="box" size="16"></platform-icon>
@@ -144,7 +141,7 @@ export class StockPackagesPage extends PlatformPage {
     }
 
     private _renderMain() {
-        if (this._selectedId === '') return html`<div class="hint">${this.t('packages.select_hint')}</div>`;
+        if (this._selectedId === '') return html`<platform-empty-state icon="box" title=${this.t('packages.select_hint')}></platform-empty-state>`;
         const c = this._containerItems().find((x) => x.location_id === this._selectedId);
         const { quants, nested } = this._contents();
         const locOptions = this._locations.items.filter(isPlainRecord)
@@ -176,7 +173,7 @@ export class StockPackagesPage extends PlatformPage {
             ` : ''}
             <div class="section"><h2>${this.t('packages.contents')}</h2></div>
             ${quants.length === 0 && nested.length === 0
-                ? html`<platform-empty-state .message=${this.t('packages.empty_contents')}></platform-empty-state>`
+                ? html`<platform-empty-state title=${this.t('packages.empty_contents')}></platform-empty-state>`
                 : html`<div class="table-card"><div class="scroll"><table><thead><tr>
                     <th>${this.t('report.col_product')}</th>
                     <th class="num">${this.t('report.col_qty')}</th>

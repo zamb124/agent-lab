@@ -1,11 +1,11 @@
 /** Данные: data_table, chart (SVG без библиотек), json_view, file_card, file_list. */
 
 import { isPlainRecord } from '../../events/payload.js';
-import { html, nothing } from 'lit';
+import { html, nothing, svg } from 'lit';
 import { formatFileSize } from '../../utils/format-file-size.js';
 import { blockText as text, valueAtPath } from '../runtime/templating.js';
 import { flowUIGlyph } from '../utils/glyph.js';
-import { openFlowUISessionFile } from '../utils/open-session-file.js';
+import { openSessionFile } from '../../utils/open-platform-file.js';
 import { flowUIText } from '../utils/text.js';
 import type { FlowUiBlockRenderer, FlowUiRecord, FlowUiRenderContext } from '../runtime/flow-ui-store.js';
 
@@ -83,9 +83,8 @@ export function fileCard(ctx: FlowUiRenderContext, file: FlowUiRecord | null | u
     if (!file || typeof file !== 'object' || typeof file.original_name !== 'string') {
         throw new Error('flow-ui: file_card expects FileRef with original_name');
     }
-    const openable = typeof file.file_id === 'string' && file.file_id !== '';
     return html`<a class="fu-file" href=${typeof file.url === 'string' ? file.url : '#'} data-file-id=${typeof file.file_id === 'string' ? file.file_id : nothing}
-        @click=${(event: Event) => { if (!openable) return; event.preventDefault(); openFlowUISessionFile(file); }}>
+        @click=${(event: Event) => { if (!event.currentTarget) return; event.preventDefault(); openSessionFile(event.currentTarget, file); }}>
         ${flowUIGlyph('file-text', 18, ctx.platformUiOrigin)}
         <span class="name">${file.original_name}</span>
         <span class="meta">${typeof file.file_size === 'number' ? formatFileSize(file.file_size) : ''}</span>
@@ -107,7 +106,7 @@ function pieChart(points: FlowUiRecord[], x: string, y: string) {
         const large = share > 0.5 ? 1 : 0;
         const [sx, sy] = [50 + 40 * Math.cos(start), 50 + 40 * Math.sin(start)];
         const [ex, ey] = [50 + 40 * Math.cos(angle), 50 + 40 * Math.sin(angle)];
-        return html`<path d=${`M50 50 L${sx} ${sy} A40 40 0 ${large} 1 ${ex} ${ey} Z`} fill=${PALETTE[index % PALETTE.length]}>
+        return svg`<path d=${`M50 50 L${sx} ${sy} A40 40 0 ${large} 1 ${ex} ${ey} Z`} fill=${PALETTE[index % PALETTE.length]}>
             <title>${cellText(point[x])}: ${cellText(point[y])}</title></path>`;
     });
     return { svg: html`<svg viewBox="0 0 100 100" role="img">${slices}</svg>`, legend: points.map((point, index) => ({ label: cellText(point[x]), color: PALETTE[index % PALETTE.length] })) };
@@ -122,18 +121,18 @@ function xyChart(kind: string, points: FlowUiRecord[], x: string, ys: string[]) 
         const color = PALETTE[seriesIndex % PALETTE.length];
         if (kind === 'bar') {
             const barWidth = Math.max(2, (step - 4) / ys.length);
-            return points.map((point, index) => html`<rect x=${pad + index * step + 2 + seriesIndex * barWidth}
+            return points.map((point, index) => svg`<rect x=${pad + index * step + 2 + seriesIndex * barWidth}
                 y=${scaleY(numeric(point, key))} width=${barWidth} height=${height - pad - scaleY(numeric(point, key))} fill=${color} rx="1.5">
                 <title>${cellText(point[x])} · ${key}: ${cellText(point[key])}</title></rect>`);
         }
         const coords = points.map((point, index) => `${pad + index * step + step / 2},${scaleY(numeric(point, key))}`);
-        const line = html`<polyline points=${coords.join(' ')} fill="none" stroke=${color} stroke-width="2" stroke-linejoin="round"></polyline>`;
+        const line = svg`<polyline points=${coords.join(' ')} fill="none" stroke=${color} stroke-width="2" stroke-linejoin="round"></polyline>`;
         if (kind === 'line') return line;
         const first = `${pad + step / 2},${height - pad}`;
         const last = `${pad + (points.length - 1) * step + step / 2},${height - pad}`;
-        return html`<polygon points=${`${first} ${coords.join(' ')} ${last}`} fill=${color} opacity="0.22"></polygon>${line}`;
+        return svg`<polygon points=${`${first} ${coords.join(' ')} ${last}`} fill=${color} opacity="0.22"></polygon>${line}`;
     });
-    const labels = points.map((point, index) => html`<text x=${pad + index * step + step / 2} y=${height + 12} font-size="9" text-anchor="middle" fill="currentColor" opacity="0.7">${cellText(point[x])}</text>`);
+    const labels = points.map((point, index) => svg`<text x=${pad + index * step + step / 2} y=${height + 12} font-size="9" text-anchor="middle" fill="currentColor" opacity="0.7">${cellText(point[x])}</text>`);
     return {
         svg: html`<svg viewBox=${`0 0 ${width} ${height + 18}`} role="img"><line x1=${pad} y1=${height - pad} x2=${width - pad} y2=${height - pad} stroke="currentColor" opacity="0.25"></line>${series}${labels}</svg>`,
         legend: ys.map((key, index) => ({ label: key, color: PALETTE[index % PALETTE.length] })),

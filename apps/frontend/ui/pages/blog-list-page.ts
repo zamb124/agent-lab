@@ -62,7 +62,7 @@ export class BlogListPage extends PlatformPage {
             if (Array.isArray(rawItems)) items = rawItems;
         }
         return html`
-            <cosmic-scope class="marketing-page-container">
+            <cosmic-scope reading class="marketing-page-container">
                 <landing-header></landing-header>
                 <section data-cosmic-chapter data-cosmic-hue="196" data-cosmic-label=${this.t('blog_page.title')}>
                 <div class="marketing-content">

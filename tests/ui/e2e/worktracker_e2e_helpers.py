@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import urlparse, urlunparse
 
 import httpx2
-from playwright.async_api import Locator, Page, Response, TimeoutError as PlaywrightTimeoutError, expect
+from playwright.async_api import Locator, Page, Response, expect
 
 from tests.ui.apps import SERVICE_UI_REGISTRY
 from tests.ui.harness import AppUI, ui_click_and_wait_bus_op
@@ -171,7 +171,8 @@ async def worktracker_open_task_page(
     work_item_id: str,
 ) -> Locator:
     await worktracker_open(page, worktracker_ui, f"/worktracker/tasks/{work_item_id}")
-    editor = page.locator(f"work-item-detail-editor[work-item-id='{work_item_id}']").first
+    detail = page.locator("worktracker-work-item-detail-page")
+    editor = detail.locator(f"work-item-detail-editor[work-item-id='{work_item_id}']").first
     await expect(editor).to_be_visible(timeout=30_000)
     return editor
 

@@ -13,10 +13,6 @@ export const documentsExplorerStyles = css`
         height: 100%;
         position: relative;
     }
-    .explorer-banner {
-        flex-shrink: 0;
-        padding: var(--island-page-inset) var(--island-page-inset) 0;
-    }
     .page-body {
         display: flex;
         flex: 1;
@@ -33,11 +29,12 @@ export const documentsExplorerStyles = css`
     }
     .main-toolbar {
         flex-shrink: 0;
-        padding: var(--island-page-inset) var(--island-page-inset) 0;
+        padding: var(--island-page-inset) var(--island-page-inset) var(--space-3);
         background: var(--documents-explorer-toolbar-bg);
         border-bottom: 1px solid var(--documents-explorer-divider);
     }
     .main-content {
+        container: explorer / inline-size;
         flex: 1;
         min-height: 0;
         display: flex;
@@ -65,7 +62,25 @@ export const documentsExplorerStyles = css`
     .files-area platform-file-table {
         flex: 1;
         min-height: 0;
-        min-width: 55rem;
+        min-width: 0;
+    }
+    @container explorer (max-width: 44rem) {
+        .content-row {
+            flex-direction: column;
+            overflow-y: auto;
+            gap: var(--space-3);
+        }
+        .files-area {
+            min-height: 16rem;
+        }
+        office-file-details-panel {
+            width: 100%;
+            min-width: 0;
+            height: auto;
+            flex: 0 0 clamp(12rem, 38%, 20rem);
+            border-left: none;
+            border-top: 1px solid var(--glass-border-subtle);
+        }
     }
     .files-area.dropzone-empty {
         display: flex;
@@ -185,12 +200,10 @@ export const documentsExplorerStyles = css`
         display: none;
     }
     @media (max-width: 767px) {
-        .explorer-banner { padding: var(--island-page-inset-compact) var(--island-page-inset-compact) 0; }
-        .main-toolbar { padding: var(--island-page-inset-compact) var(--island-page-inset-compact) 0; }
-        .main-content { padding: var(--island-page-inset-compact); }
         .mobile-catalog-btn {
             display: inline-flex;
-            margin: var(--island-page-inset-compact) var(--island-page-inset-compact) 0;
+            min-height: var(--control-height);
+            padding-inline: var(--space-3);
         }
     }
 `;

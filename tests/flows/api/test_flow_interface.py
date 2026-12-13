@@ -247,7 +247,7 @@ async def test_embed_interface_with_embed_session_token(
     embed_token = await _embed_session_token(frontend_client, auth_headers, embed_id)
 
     response = await flows_client.get(
-        f"/flows/api/v1/embed/{embed_id}/interface", headers=_embed_headers(embed_token)
+        f"/flows/api/v1/embed/{embed_id}/interface", params={"include_skills": "true"}, headers=_embed_headers(embed_token)
     )
     assert response.status_code == 200, response.text
     payload = response.json()
@@ -508,6 +508,7 @@ async def test_flow_interface_memory_banks_from_node_resources(
     try:
         config = await FlowConfig.current_for_flow(flow_id)
         assert config is not None
+        assert config.nodes is not None
         nodes = dict(config.nodes)
         nodes["main"]["resources"] = {
             "mem_visible": {"resource_type": "agent_memory", "config": {"namespace": f"bb_vis_{unique_id}"}},

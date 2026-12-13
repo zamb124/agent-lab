@@ -157,7 +157,10 @@ async def test_llm_node_memory_source_follows_agent_memory_resource(
     runner = await node.get_runner(state)
     assert runner.llm_context_source_registry is not None
     assert runner.llm_context_source_registry.has_sources is True
-    assert runner.memory_namespace == f"mem-test-{unique_id}"
+    placement = runner.memory_capture_placement
+    assert placement is not None
+    assert placement.stamp["scope"] == "agent"
+    assert placement.namespace == f"mem-test-{unique_id}"
 
 
 @pytest.mark.asyncio

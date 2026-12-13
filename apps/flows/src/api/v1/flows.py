@@ -11,6 +11,7 @@ from apps.flows.realtime.operations import (
     FlowsFlowVersionPayload,
     FlowsListPayload,
     op_flows_create,
+    op_flows_create_assistant,
     op_flows_dataflow_inspect,
     op_flows_item,
     op_flows_list,
@@ -29,6 +30,7 @@ from apps.flows.realtime.operations import (
 )
 from apps.flows.src.models import DataflowInspectResult, FlowType
 from apps.flows.src.models.flow_api import (
+    AssistantCreateRequest,
     BulkDeleteNodesRequest,
     BulkDeleteNodesResponse,
     FlowCreateRequest,
@@ -96,6 +98,11 @@ async def list_store_bundles(di: Di) -> ListResponse[FlowStoreBundleResponse]:
         user=require_context().user,
         di=di,
     )
+
+
+@router.post("/assistants", response_model=FlowResponse)
+async def create_assistant(request: AssistantCreateRequest, di: Di) -> FlowResponse:
+    return await op_flows_create_assistant(request, user=require_context().user, di=di)
 
 
 @router.post("", response_model=FlowResponse)

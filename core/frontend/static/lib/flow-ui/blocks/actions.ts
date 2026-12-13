@@ -16,6 +16,16 @@ export const ACTION_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Obje
     button(block, ctx) {
         const label = text(ctx, block.label);
         if (label === null) return nothing;
+        const name = buttonActionName(block.action);
+        if (name === 'apply_pending_action' || name === 'reject_pending_action') {
+            if (!isPlainRecord(block.action) || !isPlainRecord(block.action.payload)) return nothing;
+            const id = block.action.payload.pending_action_id;
+            if (typeof id !== 'string' || !id) return nothing;
+            const status = ctx.store.localState('decision:' + id).status;
+            if (status === 'applied' || status === 'rejected' || status === 'sending') {
+                return nothing;
+            }
+        }
         const pageId = block.page_id;
         const url = (pageId || block.action) ? null : blockUrl(ctx, block.url);
         return html`<button type="button" class="fu-button" data-variant=${block.variant}

@@ -151,7 +151,15 @@ async def test_office_complete_service_guide(
         ui_page_system,
         label_en="Editor and OnlyOffice integration ready",
         screenshot_name="editor-and-onlyoffice-integration-ready",
-        details="Редактор готов к работе, интеграция настроена. Документы открываются двойным кликом и сохраняются автоматически — можно работать.",
-        details_en="The editor is ready, the integration configured. Documents open with a double click and save automatically — you can work.",
+        details=(
+            "**Демонстрация результата.** Редактор готов к работе, интеграция настроена. Документы "
+            "открываются двойным кликом и сохраняются автоматически — можно работать.\n\n"
+            "**Итог.** Теперь можно открыть рабочий файл в OnlyOffice из каталога."
+        ),
+        details_en=(
+            "**Result demonstration.** The editor is ready, the integration configured. Documents open with a "
+            "double click and save automatically — you can work.\n\n"
+            "**Summary.** You can now open a file in OnlyOffice from its folder."
+        ),
         focus=None,
     )

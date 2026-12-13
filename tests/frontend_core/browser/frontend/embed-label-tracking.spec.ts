@@ -12,27 +12,10 @@ import frontendEn from '../../../../core/i18n/translations/en/frontend.json' wit
 import { embedConfigsResource } from '../../../../apps/frontend/ui/events/resources/embed.resource.js';
 import '@platform/lib/components/layout/platform-island.js';
 import '../../../../apps/frontend/ui/pages/embed-configs-page.js';
-import { type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const SHOT = '/tmp/embed-label-tracking.png';
 const realRequest = platformWs.request;
-
-function loadTokens() {
-    return new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
 
 function seedFrontend() {
     const bus = getPlatformBus();
@@ -83,7 +66,7 @@ describe('embed label tracking', function () {
         };
         bootstrapTestBus({ factories: [embedConfigsResource] });
         seedFrontend();
-        await loadTokens();
+        await ensureTokensLoaded();
         await setViewport({ width: 1500, height: 800 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

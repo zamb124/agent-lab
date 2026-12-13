@@ -1,4 +1,4 @@
-"""Тесты platform_assistant Agent Skills seed и attach."""
+"""Подготовка и подключение навыков Lara."""
 
 from __future__ import annotations
 
@@ -190,7 +190,7 @@ async def test_platform_assistant_skill_load_docs_viz_and_depends_on(
             b.stable_key == "agent_skills.body.document-workspace" for b in host.context_blocks
         )
 
-        state = make_skill_state(flow_id="platform_assistant", unique_id=unique_id)
+        state = make_skill_state(flow_id="lara", unique_id=unique_id)
         with agent_skill_runtime_host_scope(host):
             workspace_result = await load_agent_skill.run(
                 {"agent_skill_id": "platform-workspace"},

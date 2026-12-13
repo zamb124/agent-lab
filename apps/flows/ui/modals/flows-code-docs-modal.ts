@@ -12,6 +12,7 @@ import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-modal-search-field.js';
+import '@platform/lib/components/platform-resizable-split.js';
 import { renderLoadError } from '@platform/lib/components/platform-empty-state.js';
 import '../components/common/flows-code-language-segment.js';
 import { markdownToHtml } from '@platform/lib/utils/markdown.js';
@@ -99,16 +100,13 @@ export class FlowsCodeDocsModal extends PlatformModal {
         panelShellStyles,
         css`
             .docs-layout {
-                display: flex;
-                flex-direction: row;
-                align-items: stretch;
-                gap: 0;
-                min-height: min(70vh, 720px);
-                max-height: min(80vh, 900px);
+                height: min(76dvh, 900px);
+            }
+            .docs-sidebar, .docs-main {
+                height: 100%;
+                box-sizing: border-box;
             }
             .docs-sidebar {
-                width: 280px;
-                flex-shrink: 0;
                 min-height: 0;
                 border-radius: var(--radius-md) 0 0 var(--radius-md);
             }
@@ -332,8 +330,8 @@ export class FlowsCodeDocsModal extends PlatformModal {
         const toc = buildTocFromMarkdown(md);
         const shown = this._filteredToc(toc);
         return html`
-            <div class="docs-layout">
-                <aside class="docs-sidebar content-panel" aria-label=${this.t('code_docs_modal.toc_aria')}>
+            <platform-resizable-split class="docs-layout" size="280" min-size="220" max-size="420">
+                <aside slot="side" class="docs-sidebar content-panel" aria-label=${this.t('code_docs_modal.toc_aria')}>
                     <div class="docs-sidebar-top">
                         ${this._renderLanguageSegment()}
                         <platform-modal-search-field
@@ -361,7 +359,7 @@ export class FlowsCodeDocsModal extends PlatformModal {
                 <div class="docs-main">
                     <div class="docs-md">${unsafeHTML(htmlStr)}</div>
                 </div>
-            </div>
+            </platform-resizable-split>
         `;
     }
 }

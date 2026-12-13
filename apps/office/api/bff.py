@@ -379,6 +379,11 @@ async def onlyoffice_callback(
         key=payload.get('key'),
     )
 
+    key = payload.get("key")
+    if not isinstance(key, str) or not key:
+        raise WsCommandError("ws_invalid_payload", "Missing document key", error_code="ws_invalid_payload")
+    if status_int == 4:
+        await di.onlyoffice_sessions.finish(file_id, key)
     if status_int in (2, 6):
         url = payload.get("url")
         if not url or not isinstance(url, str):
@@ -416,6 +421,8 @@ async def onlyoffice_callback(
         if meta.company_id != company_id:
             raise WsCommandError("forbidden", "File does not belong to the company", error_code="forbidden")
 
+        if not await di.onlyoffice_sessions.current(file_id, key, meta.checksum):
+            raise WsCommandError("conflict", "Document was replaced during editing", error_code="conflict")
         async with get_httpx_client(timeout=120.0) as client:
             r = await client.get(url)
             _ = r.raise_for_status()
@@ -429,6 +436,10 @@ async def onlyoffice_callback(
             expected_checksum=meta.checksum,
         )
         digest = updated.checksum or ""
+        if status_int == 6:
+            await di.onlyoffice_sessions.checkpoint(file_id, key, digest)
+        else:
+            await di.onlyoffice_sessions.finish(file_id, key)
         if document_binding is not None:
             try:
                 await index_binding_if_catalog_enabled_with_job_context(

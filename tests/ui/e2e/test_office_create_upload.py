@@ -165,7 +165,15 @@ async def test_office_create_and_upload_documents(
         ui_page_system,
         label_en="Document list toolbar actions",
         screenshot_name="document-list-toolbar-actions",
-        details="Панель действий появляется над списком при выборе документов: переместить, удалить, выдать доступ — массовые операции над несколькими файлами сразу.",
-        details_en="The actions panel appears above the list when documents are selected: move, delete, share — bulk operations over several files at once.",
+        details=(
+            "**Демонстрация результата.** Панель действий появляется над списком при выборе документов: "
+            "переместить, удалить, выдать доступ — массовые операции над несколькими файлами сразу.\n\n"
+            "**Итог.** Созданные и загруженные файлы можно выделить вместе и переместить в нужный каталог."
+        ),
+        details_en=(
+            "**Result demonstration.** The actions panel appears above the list when documents are selected: "
+            "move, delete, share — bulk operations over several files at once.\n\n"
+            "**Summary.** Select the new files and uploads together to move them into a folder."
+        ),
         focus=None,
     )

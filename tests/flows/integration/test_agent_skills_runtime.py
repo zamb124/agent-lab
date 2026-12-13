@@ -30,9 +30,7 @@ from core.files.create_spec import FileCreateSpec
 from core.files.file_ref import FileRef
 from core.types import JsonObject
 from tests.flows.agent_skills_harness import (
-    assert_platform_assistant_attach,
     company_scope,
-    ensure_platform_assistant_flow,
     make_skill_state,
     mock_load_skill_then_calculator,
 )
@@ -675,12 +673,3 @@ async def test_read_reference_requires_loaded_skill(di, unique_id: str) -> None:
                 state,
             )
             assert by_name["content"] == "# ref"
-
-
-@pytest.mark.asyncio
-async def test_platform_assistant_flow_factory_loads(di, unique_id: str) -> None:
-    _ = unique_id
-    flow_config = await ensure_platform_assistant_flow(di)
-    assert_platform_assistant_attach(flow_config)
-    flow = await di.flow_factory.get_flow("platform_assistant", tool_registry=di.tool_registry)
-    assert flow.flow_id == "platform_assistant"

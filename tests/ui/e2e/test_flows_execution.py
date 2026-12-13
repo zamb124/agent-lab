@@ -966,12 +966,14 @@ async def test_flows_find_past_sessions(
         screenshot_name="session-reopened",
         label_en="Resume the saved conversation",
         details=(
-            "Нажмите значок чата в строке диалога. В ленте останется предыдущий ответ. "
-            "Можно продолжить разговор с того же места."
+            "**Демонстрация результата.** Нажмите значок чата в строке диалога. В ленте останется предыдущий "
+            "ответ. Можно продолжить разговор с того же места.\n\n"
+            "**Итог.** История доступна в выбранной сессии вместе с новыми сообщениями."
         ),
         details_en=(
-            "Click the chat icon next to the conversation. The previous reply is still "
-            "in the thread, so you can pick up where you left off."
+            "**Result demonstration.** Click the chat icon next to the conversation. The previous reply is "
+            "still in the thread, so you can pick up where you left off.\n\n"
+            "**Summary.** The selected session keeps earlier replies alongside your new messages."
         ),
         focus=reply,
     )

@@ -168,7 +168,15 @@ async def test_office_views_and_trash(
         ui_page_system,
         label_en="Document permanently deleted",
         screenshot_name="document-permanently-deleted",
-        details="Документ удалён окончательно — из корзины и из системы. Это действие необратимое, поэтому система спрашивает подтверждение.",
-        details_en="The document is permanently deleted — from the trash and from the system. This action is irreversible, so the system asks for confirmation.",
+        details=(
+            "**Демонстрация результата.** Документ удалён окончательно — из корзины и из системы. Это "
+            "действие необратимое, поэтому система спрашивает подтверждение.\n\n"
+            "**Итог.** После окончательного удаления восстановить файл из корзины нельзя."
+        ),
+        details_en=(
+            "**Result demonstration.** The document is permanently deleted — from the trash and from the "
+            "system. This action is irreversible, so the system asks for confirmation.\n\n"
+            "**Summary.** After permanent deletion, the file cannot be restored from the trash."
+        ),
         focus=None,
     )

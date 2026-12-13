@@ -398,7 +398,9 @@ async def test_onlyoffice_callback_saves_to_s3(
         ttl_seconds=3600,
     )
     file_url = f"{office_saved_file_http['base']}/saved"
-    auth_payload = {"status": 2, "url": file_url}
+    record = await office_di.files_service.get(file_id)
+    key = await office_di.onlyoffice_sessions.join(file_id, record.checksum)
+    auth_payload = {"status": 2, "url": file_url, "key": key}
     bearer = jwt.encode({"payload": auth_payload}, integ.jwt_secret, algorithm="HS256")
 
     post = await office_client.post(

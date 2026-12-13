@@ -11,14 +11,13 @@ from __future__ import annotations
 from apps.flows.di import Di
 from apps.flows.src.models.a2a_projection import A2ATaskProjection
 from apps.flows.src.models.client_tool_dispatch import (
-    ClientToolClaimPayload,
     ClientToolClaimResponse,
     ClientToolHeartbeatPayload,
     ClientToolHeartbeatResponse,
+    ClientToolLeasePayload,
     ClientToolPendingItem,
     ClientToolPendingPayload,
     ClientToolRefreshResponse,
-    ClientToolReleasePayload,
     ClientToolReleaseResponse,
 )
 from apps.flows.src.services.client_tool_wave_events import build_wave_phase_event
@@ -49,7 +48,7 @@ async def op_flows_client_tools_pending(
 
 
 async def op_flows_client_tools_claim(
-    payload: ClientToolClaimPayload,
+    payload: ClientToolLeasePayload,
     *,
     user: User,
     di: Di,
@@ -61,11 +60,12 @@ async def op_flows_client_tools_claim(
         user_id=scope.user_id,
         task_id=payload.task_id,
         device_name=payload.device_name,
+        lease_id=payload.lease_id,
     )
     if response.granted:
         # Live-статус волны (I7): устройство подхватило исполнение — durable outbox-событие,
         # браузер видит смену фазы в tail SubscribeToTask и перерисовывает баннер.
-        task, _sequence = await A2ATaskProjection.require_any_task_with_sequence(
+        task, sequence = await A2ATaskProjection.require_any_task_with_sequence(
             company_id=scope.company_id,
             task_id=payload.task_id,
         )
@@ -75,14 +75,14 @@ async def op_flows_client_tools_claim(
                 task,
                 phase="executing",
                 device_name=payload.device_name,
-                event_identity=f"client_tools:{payload.task_id}:executing:{payload.device_name}",
+                source_sequence=sequence,
             ),
         )
     return response
 
 
 async def op_flows_client_tools_release(
-    payload: ClientToolReleasePayload,
+    payload: ClientToolLeasePayload,
     *,
     user: User,
     di: Di,
@@ -94,11 +94,12 @@ async def op_flows_client_tools_release(
         user_id=scope.user_id,
         task_id=payload.task_id,
         device_name=payload.device_name,
+        lease_id=payload.lease_id,
     )
 
 
 async def op_flows_client_tools_refresh(
-    payload: ClientToolReleasePayload,
+    payload: ClientToolLeasePayload,
     *,
     user: User,
     di: Di,
@@ -110,6 +111,7 @@ async def op_flows_client_tools_refresh(
         user_id=scope.user_id,
         task_id=payload.task_id,
         device_name=payload.device_name,
+        lease_id=payload.lease_id,
     )
 
 

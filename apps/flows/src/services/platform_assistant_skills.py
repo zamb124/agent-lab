@@ -20,7 +20,6 @@ _SEED_ROOT = (
     Path(__file__).resolve().parent.parent.parent / "bundles" / "_seed" / "agent_skills"
 )
 
-# Tier-1 attach on every Lara entry (and platform_assistant after cutover).
 LARA_PLATFORM_SKILL_ROOTS: tuple[str, ...] = (
     "console-platform",
     "networkle",
@@ -33,6 +32,7 @@ LARA_PLATFORM_SKILL_ROOTS: tuple[str, ...] = (
     "litserve-platform",
     "docs-knowledge",
     "platform-workspace",
+    "business-services",
     "desktop-workspace",
 )
 
@@ -45,6 +45,14 @@ PLATFORM_ASSISTANT_SEED_SKILL_IDS: tuple[str, ...] = (
     "knowledge-rag",
     "web-research",
     "google-sheets",
+    "mail-workspace",
+    "warehouse-operations",
+    "google-docs",
+    "company-data",
+    "company-files",
+    "image-workspace",
+    "regional-sources",
+    "business-services",
     "crm-notes",
     "crm-entities",
     "crm-graph",
@@ -83,13 +91,21 @@ PLATFORM_ASSISTANT_SEED_SKILL_IDS: tuple[str, ...] = (
 async def seed_platform_assistant_skills(
     files_service: FilesService,
     company_id: str,
+    *,
+    missing_only: bool = False,
 ) -> int:
-    """Upsert platform/Lara AgentSkills. Returns number of skills processed."""
+    """Provision the catalog. Creating an assistant must preserve company customizations."""
+    installed: set[str] = (
+        await AgentSkill.existing_skill_ids(PLATFORM_ASSISTANT_SEED_SKILL_IDS)
+        if missing_only else set()
+    )
     if not _SEED_ROOT.is_dir():
         raise FileNotFoundError(f"Agent skills seed root missing: {_SEED_ROOT}")
 
     seeded = 0
     for skill_dirname in PLATFORM_ASSISTANT_SEED_SKILL_IDS:
+        if skill_dirname in installed:
+            continue
         skill_dir = _SEED_ROOT / skill_dirname
         skill_md_path = skill_dir / "SKILL.md"
         if not skill_md_path.is_file():
@@ -101,6 +117,8 @@ async def seed_platform_assistant_skills(
         except LookupError:
             existing = None
 
+        if missing_only and existing is not None:
+            continue
         references = await _resolve_reference_files(
             files_service,
             skill_dir / "references",
@@ -134,6 +152,8 @@ async def seed_platform_assistant_skills(
             except ValueError as exc:
                 if str(exc) != f"AgentSkill already exists: {parsed.agent_skill_id}":
                     raise
+                if missing_only:
+                    continue
                 _ = await AgentSkill.update(update_payload)
         else:
             _ = await AgentSkill.update(update_payload)

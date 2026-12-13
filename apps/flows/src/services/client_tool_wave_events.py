@@ -19,17 +19,18 @@ def build_wave_phase_event(
     *,
     phase: str,
     device_name: str | None = None,
-    event_identity: str,
+    source_sequence: int,
 ) -> TaskStatusUpdateEvent:
     """TaskStatusUpdateEvent фазы волны с сохранённым interrupt-message задачи.
 
-    ``platformEventId`` выводится из event_identity вызывающей стороны — дедупликация
-    outbox по identity. Пустые аргументы — ValueError.
+    Ключ отделяет последовательные волны одного задания на одном компьютере.
+    Повтор одной фазы по тому же снимку проекции остаётся идемпотентным.
     """
     if phase.strip() == "":
         raise ValueError("phase is required")
-    if event_identity.strip() == "":
-        raise ValueError("event_identity is required")
+    if source_sequence < 0:
+        raise ValueError("source_sequence must be non-negative")
+    event_identity = f"client_tools:{task.id}:{source_sequence}:{phase}"
     status = TaskStatus(state=TaskState.TASK_STATE_INPUT_REQUIRED)
     if task.status.HasField("message"):
         status.message.CopyFrom(task.status.message)

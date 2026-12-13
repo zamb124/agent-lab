@@ -74,7 +74,7 @@ async def a2a_send(
     rpc_id: str | None = None,
     metadata: JsonObject | None = None,
 ) -> JsonObject:
-    """SendMessage к flow; возвращает ``result`` JSON-RPC ответа (Task)."""
+    """SendMessage к flow; возвращает ``result.task`` JSON-RPC ответа (Task)."""
     params: JsonObject = {"message": message}
     if metadata is not None:
         params["metadata"] = metadata
@@ -88,7 +88,8 @@ async def a2a_send(
     assert response.status_code == 200, response.text
     body = parse_json_object(response.content, "a2a response")
     assert "error" not in body, body
-    return require_json_object(body["result"], "a2a result")
+    result = require_json_object(body["result"], "a2a result")
+    return require_json_object(result["task"], "SendMessage.result.task")
 
 
 async def a2a_send_error(

@@ -114,7 +114,7 @@ export class StockTsdHomePage extends PlatformPage {
                 gap: var(--space-4);
                 padding: var(--space-3);
                 padding-top: max(var(--space-3), var(--platform-safe-top));
-                padding-bottom: calc(var(--app-content-bottom-padding-mobile, 96px) + var(--space-3));
+                padding-bottom: var(--space-3);
                 min-height: 100%;
                 box-sizing: border-box;
                 /* Терминальная колонка: на ноутбуке/десктопе контент

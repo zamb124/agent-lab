@@ -1,0 +1,30 @@
+name: desktop-window
+description: Проверка клика, пробела и Enter в настоящем окне Linnex Desktop после сборки UI и сайдкара для хоста.
+
+runs:
+  using: composite
+  steps:
+    - name: Зависимости для WebKitGTK
+      if: runner.os == 'Linux'
+      shell: bash
+      run: sudo apt-get install -y xvfb xauth openbox dbus-x11 libxkbcommon-dev
+
+    - name: Проверка нативного окна
+      shell: bash
+      run: |
+        set -euo pipefail
+        command=(uv run --no-project --python 3.14 --with httpx==0.28.1 --with pillow==13.0.0
+          --with PyYAML==6.0.3 --with pydantic==2.14.1 --with filelock==3.32.7
+          python -m tests.ui.desktop.window_smoke)
+        if [[ "$RUNNER_OS" == Linux ]]; then
+          export GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1
+          for scale in 1 2; do
+            GDK_SCALE="$scale" xvfb-run -a -s "-screen 0 $((1440 * scale))x$((980 * scale))x24" \
+              dbus-run-session -- bash -euc '
+                openbox --sm-disable &
+                exec "$@"
+              ' desktop-window "${command[@]}" "reports/desktop/native-input-${scale}x.png"
+          done
+        else
+          "${command[@]}" reports/desktop/native-input.png
+        fi

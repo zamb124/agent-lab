@@ -4,7 +4,7 @@
 Проверяет, что reasoning события правильно транслируются через весь стек:
 - LLMClient.stream() генерирует reasoning артефакты
 - LlmNodeRunner передает reasoning события
-- _build_task_from_events разделяет reasoning и response
+- A2ATaskProjection разделяет reasoning и response
 - API возвращает reasoning артефакты в Task
 """
 
@@ -13,6 +13,7 @@ import uuid
 import pytest
 
 from apps.flows.src.models import FlowConfig
+from tests.flows.conftest import persist_owned_flow
 
 INLINE_CALCULATOR = {
     "tool_id": "calculator",
@@ -33,12 +34,14 @@ class TestReasoningInAgent:
 
     async def test_flow_with_reasoning_returns_separate_artifacts(
         self, client, mock_llm_with_queue, sync_tools, unique_id: str,
-    di):
+        di,
+    ):
         """Agent с reasoning возвращает отдельные reasoning и response артефакты."""
 
         flow_id = f"test_reasoning_flow_{unique_id}"
 
-        await FlowConfig.create_version(
+        await persist_owned_flow(
+            di,
             FlowConfig(
                 flow_id=flow_id,
                 name="Test Reasoning Agent",
@@ -80,7 +83,7 @@ class TestReasoningInAgent:
         assert response.status_code == 200
         data = response.json()
         assert "result" in data
-        result = data["result"]
+        result = data["result"]["task"]
         assert "artifacts" in result
         assert result["artifacts"] is not None
         named = {a.get("name") for a in result["artifacts"] if isinstance(a, dict)}
@@ -118,12 +121,14 @@ class TestReasoningInAgent:
 
     async def test_flow_with_reasoning_only(
         self, client, mock_llm_with_queue, sync_tools, unique_id: str,
-    di):
+        di,
+    ):
         """Agent с только reasoning (без content) возвращает только reasoning артефакт."""
 
         flow_id = f"test_reasoning_only_flow_{unique_id}"
 
-        await FlowConfig.create_version(
+        await persist_owned_flow(
+            di,
             FlowConfig(
                 flow_id=flow_id,
                 name="Test Reasoning Only Agent",
@@ -152,7 +157,7 @@ class TestReasoningInAgent:
         )
         assert response.status_code == 200
         data = response.json()
-        result = data["result"]
+        result = data["result"]["task"]
         if result.get("artifacts"):
             reasoning_artifact = next(
                 (a for a in result["artifacts"] if a.get("name") == "reasoning"), None
@@ -168,12 +173,14 @@ class TestReasoningInAgent:
 
     async def test_flow_with_reasoning_and_tool_call(
         self, client, mock_llm_with_queue, sync_tools, unique_id: str,
-    di):
+        di,
+    ):
         """Agent с reasoning и tool call правильно обрабатывает reasoning."""
 
         flow_id = f"test_reasoning_tool_flow_{unique_id}"
 
-        await FlowConfig.create_version(
+        await persist_owned_flow(
+            di,
             FlowConfig(
                 flow_id=flow_id,
                 name="Test Reasoning Tool Agent",
@@ -216,7 +223,7 @@ class TestReasoningInAgent:
         )
         assert response.status_code == 200
         data = response.json()
-        result = data["result"]
+        result = data["result"]["task"]
         assert result["status"]["state"] == "TASK_STATE_COMPLETED"
         if result.get("artifacts"):
             reasoning_artifacts = [a for a in result["artifacts"] if a.get("name") == "reasoning"]
@@ -233,12 +240,14 @@ class TestReasoningInAgent:
 
     async def test_stream_returns_reasoning_events(
         self, client, mock_llm_with_queue, sync_tools, unique_id: str,
-    di):
+        di,
+    ):
         """SendStreamingMessage возвращает reasoning события в SSE."""
 
         flow_id = f"test_reasoning_stream_flow_{unique_id}"
 
-        await FlowConfig.create_version(
+        await persist_owned_flow(
+            di,
             FlowConfig(
                 flow_id=flow_id,
                 name="Test Reasoning Stream Agent",

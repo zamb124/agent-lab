@@ -16,6 +16,8 @@ alwaysApply: false
 
 ## Модель
 
+- `FilesService.replace_content` выделяет отдельный ключ объекта на каждую попытку записи. При конфликте удаляется только объект этой попытки. Контрольная сумма сравнивает содержимое и не определяет ключ замены. Регрессия с одинаковыми байтами — `tests/files/test_concurrent_replace.py`.
+
 - `FileRecord` — строка и JSON-ответ; `s3_key` и `storage_id` пишутся в таблицу и не сериализуются; доступ к байтам проверяет `FileGate`. `list_alive_matching_original_name_by_updated_at_desc(company_id, catalog_ids, title_query, limit) -> list[FileRecord]` — живые файлы компании в этих каталогах, `original_name` содержит `title_query` без учёта регистра, `ORDER BY updated_at DESC`, не больше `limit`; пустой `catalog_ids` — `[]`. Удалённый файл и чужой каталог не входят. `FileRecord.trashed_in_namespace_by_deleted_at_desc(company_id, namespace_catalog_ids) -> list[FileRecord]` — файлы namespace в корзине, `ORDER BY deleted_at DESC`, без предела. Пустой `namespace_catalog_ids` — `[]`. `list_with_catalog_by_original_name_asc(company_id, query, limit) -> list[FileRecord]` — живые файлы компании с непустым `catalog_id`, `ORDER BY original_name ASC`, не больше `limit`; пустой `query` не фильтрует имя, иначе `original_name` содержит подстроку без учёта регистра. Файл без каталога и удалённый файл не входят. `list_pending_authz_with_catalog_by_created_at_asc(*, limit) -> list[FileRecord]` — файлы с пустым `authz_synced_at` и непустым `catalog_id`, `ORDER BY created_at ASC`, не больше `limit`. `FileRecord.by_file_id(file_id, company_id) -> FileRecord | None` — строка по `file_id` в компании. Нет строки — `None`. Пустые идентификаторы не проверяются. `FileRecord.list_unordered_expired(*, before, limit) -> list[FileRecord]` — живые файлы с `expires_at <= before` и статусом не `DELETED`. Порядка нет. Не больше `limit`. `FileRecord.list_unordered_missing_retention(*, limit) -> list[FileRecord]` — живые файлы не в статусе `DELETED`, у которых нет `retention_kind` либо пустой `expires_at` при конечном виде хранения. Порядка нет. Не больше `limit`. `FileRecord.list_alive_for_storage_by_file_id_after_asc(storage_id, *, after_file_id, limit) -> list[FileRecord]` — живые файлы хранилища, не `DELETED`, `ORDER BY file_id ASC`, не больше `limit`. `after_file_id is None` или пустая строка не фильтрует. `limit` в теле не проверяется. `FileRecord.list_alive_in_catalog_by_updated_at_desc(*, company_id, catalog_id) -> list[FileRecord]` — живые файлы каталога, `ORDER BY updated_at DESC`. Предела нет. Пустые поля не проверяются.
 - `FileRef` (`file_id`, `original_name`, `url`, `content_type`, `file_size`, `checksum`, `is_public`, `created_at`, `capabilities`) — публичная форма в API и `state.files`; проекция записи — `stored_file_ref`; имена `name`, `path`, `mime_type`, `size`, `type` для файла запрещены.
 - `FileCreateSpec` (`core/files/create_spec.py`) — единственный вход создания; дефолты по `FileSourceKind` — `core/files/registry.py`; `FileRetentionSpec` обязателен (`retention_kind`, `expires_at`).
@@ -32,6 +34,8 @@ alwaysApply: false
 4. Доменная операция после upload принимает только `file_id` (CRM attachment, документ Office, RAG `index-file`, вложение письма).
 5. A2A из UI платформы — сначала upload, затем только `Part.url`; готовый `FileRef` не загружается повторно; `Part.raw` — только внешние клиенты → `a2a.mdc`.
 6. Серверная запись байтов (входящая почта, сгенерированные артефакты, внешний `Part.raw`, пустые шаблоны Office) — `FilesService.create`; cross-pod — `FilesClient` (`core/clients/files_client.py`).
+
+- `FileWriter.write` и `build_bytes` используют общие `WriteOptions`. Явные параметры вызова имеют приоритет над параметрами экземпляра. Для генерации DOCX из Markdown поле `docx_language` задаёт язык метаданных и проверки орфографии.
 
 ### Documents bind
 
@@ -98,6 +102,8 @@ Purge — TaskIQ `file_retention_purge_tick` (idle, cron `files.retention.purge_
 - Исключение: `SyncFile.storage_url` пишет только финализация записи звонка (`raw_file_id` ссылается на `sync_files`). `[без гейта]`
 
 ## Гейты
+
+- `tests/core/files/test_word_paragraphs.py` и `tests/ui/e2e/test_flows_director_workspace.py::test_director_report` — язык документа и абзацы DOCX в памяти и после загрузки в Files.
 
 - `scripts/gates/sync/op_adapters.py` (`make lint`) — подтверждение upload Sync читает файл через `FilesService.require_stored_file_ref`.
 - `scripts/gates/files/files_canon.py` (`make lint`) — каждый `FileSourceKind` в auto-map или exempt.

@@ -6,6 +6,7 @@ import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import { isPlainRecord } from '../events/payload.js';
+import type { DocumentClient } from '../utils/document-client.js';
 import { httpRequest } from '../events/http.js';
 import type { HttpRequestSpec } from '../events/http.js';
 import { hasPlatformBus } from '../events/bus-singleton.js';
@@ -165,6 +166,7 @@ export class PlatformDataTableHost extends PlatformElement {
     declare viewMode: string;
     declare pageSize: number;
     declare interaction: string;
+    declare documents?: DocumentClient;
     declare chrome: Record<string, unknown> | null;
     declare suspended: boolean;
     declare _schema: DataTableSchemaSnapshot | null;
@@ -598,6 +600,7 @@ export class PlatformDataTableHost extends PlatformElement {
         if (options && Object.prototype.hasOwnProperty.call(options, 'body')) {
             request.body = options.body;
         }
+        if (this.documents) return this.documents.request(url, request);
         return httpRequest(request);
     }
 

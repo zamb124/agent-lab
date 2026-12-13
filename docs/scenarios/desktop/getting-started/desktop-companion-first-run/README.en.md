@@ -14,13 +14,13 @@ After installation the Linnex Desktop window opens by itself. Click “Sign in w
 
 ## Step 2. Chat is open, no folder selected
 
-Right after sign-in the assistant chat opens. Until a workspace folder is chosen the agent does not touch files on your computer — the header line reminds you. The response model is picked in the composer: “Company model” is your company’s setting.
+Right after sign-in the assistant chat opens. Until a workspace folder is chosen the agent does not touch files on your computer — choose a folder below the composer. The response model is picked in the composer: “Company model” is your company’s setting.
 
 ![Chat is open, no folder selected](desktop-companion-first-run--02-02-chat-without-workspace.png)
 
 ## Step 3. Workspace folder selected
 
-The header now shows the chosen folder path. The app remembers it: the next launch keeps the same folder, and the agent still cannot leave it.
+The folder name appears below the composer. Hover to see its full path. Before starting, check that the folder contains the documents you want to work with.
 
 ![Workspace folder selected](desktop-companion-first-run--03-03-workspace-selected.png)
 
@@ -28,7 +28,7 @@ The header now shows the chosen folder path. The app remembers it: the next laun
 
 The Agents button lists your company’s agents. Pick one and the chat opens with it; the app remembers the last choice.
 
-**Result demonstration.** The screen shows the company agent catalog and the selected workspace folder.
+**Result demonstration.** The screen shows your company’s agent catalog.
 
 **Summary.** The app is connected, the folder is selected and the agent is ready.
 

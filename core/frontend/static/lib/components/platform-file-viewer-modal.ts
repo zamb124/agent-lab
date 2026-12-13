@@ -5,6 +5,7 @@ import { registerModalKind } from '../utils/modal-registry.js';
 import { FILES_EVENTS } from '../events/reducers/files.js';
 import type { PlatformEvent } from '../events/contract.js';
 import { isPlainRecord } from '../events/payload.js';
+import { needsDocumentSync, pendingDocumentChanges } from './document-save.js';
 import { resolveFileIconKey } from '../utils/file-icons.js';
 import './platform-icon.js';
 import './platform-document-viewer-host.js';
@@ -428,6 +429,10 @@ export class PlatformFileViewerModal extends PlatformModal {
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate?.(changed);
         if (changed.has('config') || changed.has('fileId') || changed.has('file')) {
+            if (this._resolvedFileId() !== this._viewModeFileId) {
+                this._dirty = null;
+                this._closeSyncComplete = false;
+            }
             this._syncViewModeFromConfig();
         }
     }
@@ -630,8 +635,7 @@ export class PlatformFileViewerModal extends PlatformModal {
     }
 
     _onDocumentState(event: CustomEvent<{ dirty?: unknown }>): void {
-        const detail = event.detail;
-        this._dirty = detail !== undefined && detail !== null && Boolean(detail.dirty);
+        this._dirty = pendingDocumentChanges(this.config?.handler, this._dirty === true, event.detail?.dirty === true);
     }
 
     _requestEditorSync({ close, settleMs }: { close?: boolean; settleMs?: number }): Promise<unknown> {
@@ -681,8 +685,7 @@ export class PlatformFileViewerModal extends PlatformModal {
 
     async _syncBeforeClose(): Promise<void> {
         if (this._closeSyncComplete || !this.config) return;
-        const capabilities = isPlainRecord(this.config.capabilities) ? this.config.capabilities : null;
-        if (!capabilities || capabilities.sync_on_close !== true) {
+        if (!needsDocumentSync(this.config, this._dirty === true)) {
             this._closeSyncComplete = true;
             return;
         }

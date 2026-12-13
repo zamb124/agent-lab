@@ -141,8 +141,16 @@ async def test_office_explorer_search_and_organize(
         ui_page_system,
         label_en="List refreshed",
         screenshot_name="list-refreshed",
-        details="Список обновился и показывает актуальное состояние каталога. Изменения подтягиваются автоматически — если коллега добавил файл, вы это увидите.",
-        details_en="The list refreshed and shows the catalog's current state. Changes pull in automatically — if a colleague adds a file, you will see it.",
+        details=(
+            "**Демонстрация результата.** Список обновился и показывает актуальное состояние каталога. "
+            "Изменения подтягиваются автоматически — если коллега добавил файл, вы это увидите.\n\n"
+            "**Итог.** Найденный документ можно открыть из текущего списка."
+        ),
+        details_en=(
+            "**Result demonstration.** The list refreshed and shows the catalog's current state. Changes pull "
+            "in automatically — if a colleague adds a file, you will see it.\n\n"
+            "**Summary.** Open the document you found directly from the current list."
+        ),
         focus=None,
     )
 
@@ -245,7 +253,15 @@ async def test_office_explorer_nested_catalog_in_table(
         ui_page_system,
         label_en="Double-click opens nested catalog",
         screenshot_name="double-click-opens-nested-catalog",
-        details="Вложенная папка открывается двойным кликом — как в проводнике на компьютере. Внутри видны её документы, а вернуться назад поможет цепочка пути наверху.",
-        details_en="A nested folder opens with a double click — like in your computer's file manager. Inside you see its documents, and the breadcrumb path on top helps you go back.",
+        details=(
+            "**Демонстрация результата.** Вложенная папка открывается двойным кликом — как в проводнике на "
+            "компьютере. Внутри видны её документы, а вернуться назад поможет цепочка пути наверху.\n\n"
+            "**Итог.** Подкаталоги доступны и в таблице, и в дереве папок."
+        ),
+        details_en=(
+            "**Result demonstration.** A nested folder opens with a double click — like in your computer's "
+            "file manager. Inside you see its documents, and the breadcrumb path on top helps you go back.\n\n"
+            "**Summary.** Subfolders are available in both the table and the folder tree."
+        ),
         focus=None,
     )

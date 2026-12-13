@@ -2,9 +2,9 @@
  * Стартовый экран базы знаний: недавние правки и создание первой страницы.
  */
 
+import '@platform/lib/components/layout/page-header.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
-import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import type { ResourceItem } from '@platform/lib/events/factories/resource-collection.js';
@@ -31,7 +31,6 @@ export class WikiHomePage extends PlatformPage {
 
     static override styles = [
         PlatformPage.styles,
-        pageTitleStyles,
         css`
             :host {
                 display: block;
@@ -40,15 +39,9 @@ export class WikiHomePage extends PlatformPage {
             }
 
             .wrap {
-                max-width: var(--wiki-page-max-width);
-                margin: 0 auto;
                 padding: var(--island-page-inset);
             }
 
-            .subtitle {
-                margin: var(--space-2) 0 var(--space-6);
-                color: var(--text-secondary);
-            }
 
             .section-title {
                 margin: var(--space-8) 0 var(--space-2);
@@ -137,11 +130,11 @@ export class WikiHomePage extends PlatformPage {
         const recent = this._recent();
         return html`
             <div class="wrap">
-                <h1 class="title">${this.t('home.title')}</h1>
-                <p class="subtitle">${this.t('home.subtitle')}</p>
-                <platform-button variant="primary" data-wiki-home-create @click=${() => this._createRootPage()}>
-                    ${this.t('home.create_page')}
-                </platform-button>
+                <page-header .title=${this.t('home.title')} .subtitle=${this.t('home.subtitle')}>
+                    <platform-button slot="actions" variant="primary" data-wiki-home-create @click=${() => this._createRootPage()}>
+                        ${this.t('home.create_page')}
+                    </platform-button>
+                </page-header>
 
                 ${this._pages.loading
                     ? html`<platform-empty-state loading></platform-empty-state>`

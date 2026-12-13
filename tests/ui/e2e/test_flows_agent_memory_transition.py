@@ -483,17 +483,17 @@ async def test_flows_agent_memory_transition(
         screenshot_name="memory-feed-opened",
         label_en="Agent memory opened in NetWorkle",
         details=(
-            "Вы попали в ленту памяти — обычные записи графа NetWorkle. Здесь "
-            "видно всё, что агент запомнил: факты о людях, договорённости, "
-            "предпочтения. Если банка ещё не было — он создан автоматически "
-            "в момент клика. Любую запись можно найти поиском сверху."
+            "**Демонстрация результата.** Вы попали в ленту памяти — обычные записи графа NetWorkle. Здесь "
+            "видно всё, что агент запомнил: факты о людях, договорённости, предпочтения. Если банка ещё не "
+            "было — он создан автоматически в момент клика. Любую запись можно найти поиском сверху.\n\n"
+            "**Итог.** Записи выбранного агента можно просматривать в NetWorkle."
         ),
         details_en=(
-            "You have landed in the memory feed — ordinary NetWorkle graph "
-            "records. Everything the agent remembered is here: facts about "
-            "people, agreements, preferences. If the bank did not exist yet, "
-            "it was created automatically at the moment of the click. Any "
-            "record can be found with the search above."
+            "**Result demonstration.** You have landed in the memory feed — ordinary NetWorkle graph records. "
+            "Everything the agent remembered is here: facts about people, agreements, preferences. If the "
+            "bank did not exist yet, it was created automatically at the moment of the click. Any record can "
+            "be found with the search above.\n\n"
+            "**Summary.** You can review the selected agent’s records in NetWorkle."
         ),
         focus=None,
     )

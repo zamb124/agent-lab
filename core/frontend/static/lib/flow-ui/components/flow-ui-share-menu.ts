@@ -51,13 +51,13 @@ export class FlowUIShareMenu extends LitElement {
     };
 
     static override styles = [chromeIconButtonStyles, css`
-        :host { display: contents; }
+        :host { display: contents; font-family: var(--font-sans); }
         details { position: relative; }
         details > summary { list-style: none; cursor: pointer; }
         details > summary::-webkit-details-marker { display: none; }
         .card {
             position: absolute; inset: calc(100% + 9px) 0 auto auto; z-index: 10;
-            width: min(320px, calc(100vw - 28px));
+            width: min(320px, calc(100vw - 28px)); box-sizing: border-box; overflow-wrap: anywhere;
             padding: var(--space-4);
             display: grid;
             gap: var(--space-3);
@@ -71,7 +71,7 @@ export class FlowUIShareMenu extends LitElement {
         .options { display: flex; flex-direction: column; gap: var(--space-2); }
         .share-btn {
             display: inline-flex; align-items: center; justify-content: center; width: 100%;
-            min-height: 36px; padding: 8px 16px; border: none; border-radius: var(--btn-radius);
+            min-height: var(--control-height-compact); padding: var(--space-2) var(--space-4); border: none; border-radius: var(--btn-radius);
             font-family: inherit; font-size: var(--text-sm); font-weight: 400; line-height: 20px;
             white-space: nowrap; cursor: pointer; user-select: none;
             transition: var(--motion-transition-interactive);
@@ -89,14 +89,25 @@ export class FlowUIShareMenu extends LitElement {
         .share-btn.ghost { color: var(--text-secondary); background: transparent; }
         .share-btn.ghost:hover:not(:disabled) { color: var(--text-primary); background: var(--platform-btn-secondary-bg); }
         .share-btn:disabled { opacity: var(--opacity-disabled); cursor: wait; }
-        .result { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; }
+        .result { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-items: center; }
         .result input {
-            min-width: 0; height: 36px; padding: 0 14px;
+            min-width: 0; height: var(--control-height-compact); box-sizing: border-box; padding: 0 var(--space-3);
             border: 1px solid var(--border-default); border-radius: var(--btn-radius);
             background: var(--flow-ui-input, var(--glass-solid-subtle)); color: var(--flow-ui-text);
             font: inherit; font-size: var(--text-sm);
         }
-        .error { color: var(--error); font-size: 12px; }
+        .result input:not(:focus) { text-overflow: ellipsis; }
+        .error { color: var(--error); font-size: var(--text-xs); }
+        @media (max-width: 520px) {
+            .card {
+                position: fixed;
+                inset: calc(env(safe-area-inset-top) + 76px) 0 auto;
+                margin-inline: auto;
+                max-height: calc(100dvh - 92px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+                overflow: auto;
+            }
+            .share-btn, .result input { min-height: var(--control-height); }
+        }
     `];
 
     constructor() {
@@ -144,7 +155,7 @@ export class FlowUIShareMenu extends LitElement {
         if (!this.canShare) return nothing;
         const locale = this.locale;
         const share = this._share;
-        return html`<details class="share">
+        return html`<details name="distribution" class="share">
             <summary class="chrome-icon-btn" aria-label=${flowUIText(locale, 'share_aria')} title=${flowUIText(locale, 'share')}>${flowUIGlyph('share', 18, this.host === null ? '' : this.host.platformUiOrigin)}</summary>
             <div class="card share-card">
                 <div><div class="title">${flowUIText(locale, 'share_title')}</div><div class="copy">${flowUIText(locale, 'share_description')}</div></div>
@@ -169,7 +180,7 @@ export class FlowUIShareMenu extends LitElement {
         const pageUrl = this.embedPageUrl;
         if (pageUrl === '') return nothing;
         const locale = this.locale;
-        return html`<details class="embed">
+        return html`<details name="distribution" class="embed">
             <summary class="chrome-icon-btn" aria-label=${flowUIText(locale, 'embed_aria')} title=${flowUIText(locale, 'embed')}>${flowUIGlyph('globe', 18, this.host === null ? '' : this.host.platformUiOrigin)}</summary>
             <div class="card embed-card">
                 <div><div class="title">${flowUIText(locale, 'embed_title')}</div><div class="copy">${flowUIText(locale, 'embed_page_description')}</div></div>

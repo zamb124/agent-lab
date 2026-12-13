@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from typing import Literal, TypeAlias, TypedDict
 
 from core.files.writer.exceptions import FileWriteError
@@ -71,6 +72,37 @@ def flatten_markdown_segments(md: str) -> list[MarkdownSegment]:
     if tail.strip():
         segments.extend(split_text_and_tables(tail))
     return segments
+
+
+def word_paragraphs(text: str) -> Iterator[tuple[str, str]]:
+    """Keep paragraph breaks and map ATX headings and bullets to editable Word styles."""
+    paragraph: list[str] = []
+    fence = ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if fence:
+            if line.startswith(fence):
+                fence = ""
+            else:
+                yield raw, "No Spacing"
+            continue
+        heading = re.fullmatch(r"(#{1,6})[ \t]+(.+)", line)
+        bullet = re.fullmatch(r"[-*+][ \t]+(.+)", line)
+        marker = re.match(r"^```+|^~~~+", line)
+        if line and not (heading or bullet or marker):
+            paragraph.append(raw)
+            continue
+        if paragraph:
+            yield "\n".join(paragraph).strip(), "Normal"
+            paragraph.clear()
+        if marker:
+            fence = marker.group()
+        elif heading:
+            yield heading[2], f"Heading {len(heading[1])}"
+        elif bullet:
+            yield bullet[1], "List Bullet"
+    if paragraph:
+        yield "\n".join(paragraph).strip(), "Normal"
 
 
 def parse_gfm_table(raw: str) -> list[list[str]]:

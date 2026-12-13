@@ -25,6 +25,13 @@ from core.types import JsonObject, JsonValue
 from core.ui_document.document import FlowUIDocument
 
 
+class AssistantCreateRequest(StrictBaseModel):
+    """A company member supplies the role. The platform owns graph, skills and memory IDs."""
+
+    name: str = Field(min_length=1, max_length=100)
+    instructions: str = Field(min_length=1, max_length=8000)
+
+
 class FlowCreateRequest(BaseModel):
     flow_id: str
     name: str
