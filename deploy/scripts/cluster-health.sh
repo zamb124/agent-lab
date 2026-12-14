@@ -404,29 +404,11 @@ check_taskiq_worker_pod() {
 check_taskiq_worker_pod idle-worker 3
 check_taskiq_worker_pod search-worker 3
 
-# Sandbox guest: docker executor + host docker.sock в поде sandbox.
-log_section "20) Sandbox guest docker executor"
-GUEST_POD=$($K get pod -n "$PLATFORM_NS" -l app=sandbox \
-  -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
-if [ -z "$GUEST_POD" ]; then
-  log_error "sandbox: под не найден для проверки docker фермы"
+log_section "20) Sandbox"
+if $K rollout status deployment/sandbox -n "$PLATFORM_NS" --timeout=15s; then
+  log_ok "sandbox готов"
 else
-  GUEST_EXECUTOR=$($K exec -n "$PLATFORM_NS" "$GUEST_POD" -- printenv SANDBOX_GUEST__EXECUTOR)
-  if [ "$GUEST_EXECUTOR" != "docker" ]; then
-    log_error "sandbox guest executor must be docker, got ${GUEST_EXECUTOR:-empty}"
-  else
-    log_ok "sandbox guest executor=docker"
-  fi
-  if $K exec -n "$PLATFORM_NS" "$GUEST_POD" -- test -S /var/run/docker.sock; then
-    log_ok "sandbox guest docker.sock смонтирован"
-  else
-    log_error "sandbox guest: /var/run/docker.sock отсутствует"
-  fi
-  if $K exec -n "$PLATFORM_NS" "$GUEST_POD" -- docker info >/dev/null; then
-    log_ok "sandbox guest docker info"
-  else
-    log_error "sandbox guest: docker info внутри пода не отвечает (нет Docker Engine на host?)"
-  fi
+  log_error "sandbox не готов"
 fi
 
 SEARCH_WORKER_POD=$($K get pod -n "$PLATFORM_NS" -l app=search-worker \

@@ -764,11 +764,18 @@ env в одном container spec: Kubernetes strategic-merge patch падает 
 {{- end -}}
 
 {{/*
-Ключи окружения пода sandbox, которые supervisor копирует в runner-детей:
-предсобранные каталоги sandbox-зависимостей и кэши toolchain. Секретов здесь
-нет и быть не должно — runner-ребёнок получает только allowlisted ключи.
+Конфигурация узла исполнения, каталоги OCI и зависимости редактора.
 */}}
 {{- define "agentlab.sandboxExecEnv" -}}
+- name: SANDBOX_EXEC__WORKER_COMMAND
+  valueFrom:
+    configMapKeyRef:
+      name: sandbox-worker
+      key: command
+- name: SANDBOX_EXEC__ENVIRONMENTS_DIR
+  value: /opt/linnex/environments
+- name: SANDBOX_EXEC__PROGRAMS_DIR
+  value: /var/lib/linnex/programs
 - name: SANDBOX_EXEC__PYTHON_SANDBOX_SITE
   value: "/opt/sandbox/python-site"
 - name: SANDBOX_EXEC__NODE_SANDBOX_MODULES

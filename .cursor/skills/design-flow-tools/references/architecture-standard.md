@@ -301,8 +301,7 @@ AST validation полезна для понятных ошибок, но не и
 - ephemeral writable tmp с quota;
 - CPU/memory/PID/wall-time/output/cost limits;
 - namespace default-deny ingress/egress; allow only gateway/DNS при необходимости;
-- sandboxed runtime (например, gVisor/Kata/microVM) для hostile multi-tenant code;
-- single-execution isolation или доказанная очистка worker pool;
+- отдельная одноразовая Kata VM на вызов опубликованной программы по `program_id`;
 - gateway calls только с invocation-scoped grant.
 
 Полный `ExecutionState` не пересекает boundary. Создавайте schema-validated
@@ -410,4 +409,4 @@ schema или доступного tool set требует regression run.
 - [OWASP MCP Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html)
 - [Kubernetes Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/)
 - [Kubernetes Network Policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/)
-- [gVisor security model](https://gvisor.dev/docs/architecture_guide/security/)
+- [Исполнение программ Sandbox](../../../rules/sandbox.mdc)

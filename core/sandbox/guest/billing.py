@@ -1,10 +1,17 @@
-"""Spans биллинга фермы code_agent."""
+"""Spans биллинга программ code_agent."""
 
 from __future__ import annotations
 
 import core.tracing.attributes as trace_attributes
+from core.billing.service import BALANCE_BLOCK_OPERATION_SANDBOX_GUEST, BillingService
 from core.models.billing_models import UsageType
 from core.tracing.operation_span import traced_operation
+
+
+async def require_project_balance(billing: BillingService, company_id: str, user_id: str) -> None:
+    await billing.require_balance_for_billable_operation(
+        company_id, user_id, operation_code=BALANCE_BLOCK_OPERATION_SANDBOX_GUEST, notification_service="flows",
+    )
 
 
 async def trace_guest_start(*, company_id: str, user_id: str, flow_id: str, node_id: str) -> None:

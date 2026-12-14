@@ -18,6 +18,7 @@ const taskManifest = ".linnex-task.json"
 const maxArtifactBytes = 64 << 20
 
 type taskSpec struct {
+	Bootstrap  bool       `json:"bootstrap"`
 	ListenPort int        `json:"listen_port"`
 	Kind       string     `json:"kind"`
 	Argv       []any      `json:"argv"`
@@ -52,6 +53,39 @@ func readFrame(r io.Reader, value any) ([]byte, error) {
 	return raw, nil
 }
 
+type invocation struct {
+	Env      map[string]any `json:"env"`
+	Args     map[string]any `json:"args"`
+	State    map[string]any `json:"state"`
+	Metadata map[string]any `json:"metadata"`
+}
+
+func (c *taskChannel) begin(stage string) ([]byte, error) {
+	if err := json.NewEncoder(c.out).Encode(map[string]string{"ready": stage}); err != nil {
+		return nil, err
+	}
+	return c.receive("invoke")
+}
+
+func (c *taskChannel) receiveInvocation(stage string) (*invocation, error) {
+	payload, err := c.begin(stage)
+	if err != nil {
+		return nil, err
+	}
+	var request invocation
+	if _, err = readFrame(bytes.NewReader(payload), &request); err != nil {
+		return nil, err
+	}
+	if stage == "build" {
+		if string(bytes.TrimSpace(payload)) != "{}" {
+			return nil, errors.New("build requires an empty start frame")
+		}
+	} else if request.Args == nil || request.State == nil || request.Metadata == nil {
+		return nil, errors.New("args, state and metadata are required")
+	}
+	return &request, nil
+}
+
 // Команда и формат принадлежат образу. stdin содержит только данные вызова.
 func runTask(parent context.Context, source string, in io.Reader, out io.Writer) error {
 	file, err := os.Open(filepath.Join(source, taskManifest))
@@ -78,52 +112,40 @@ func runTask(parent context.Context, source string, in io.Reader, out io.Writer)
 	default:
 		return errors.New("unknown task kind")
 	}
-	if err := json.NewEncoder(out).Encode(map[string]string{"ready": stage}); err != nil {
-		return err
-	}
-	channel := &taskChannel{in: bufio.NewReaderSize(in, maxOutputBytes+128), out: out}
-	payload, err := channel.receive("invoke")
-	if err != nil {
-		return err
+	channel := &taskChannel{in: bufio.NewReaderSize(in, maxOutputBytes+128), out: out, bootstrap: spec.Bootstrap}
+	request := &invocation{Env: map[string]any{}}
+	if spec.Bootstrap {
+		if spec.Kind != "cli" || spec.Input != "stdin_json" || spec.Output != "json" {
+			return errors.New("invalid SDK bootstrap")
+		}
+	} else {
+		request, err = channel.receiveInvocation(stage)
+		if err != nil {
+			return err
+		}
 	}
 	switch spec.Kind {
 	case "build":
-		var start struct{}
-		if raw, err := readFrame(bytes.NewReader(payload), &start); err != nil || string(bytes.TrimSpace(raw)) != "{}" {
-			return errors.New("build requires an empty start frame")
-		}
 		result, err := buildTask(parent, source, spec)
 		if err != nil {
-			return err
+			return channel.failure(err)
 		}
 		return channel.send("result", result)
 	case "cli", "a2a":
-		var request struct {
-			Args     map[string]any `json:"args"`
-			State    map[string]any `json:"state"`
-			Metadata map[string]any `json:"metadata"`
-		}
-		raw, err := readFrame(bytes.NewReader(payload), &request)
-		if err != nil {
-			return err
-		}
-		if request.Args == nil || request.State == nil || request.Metadata == nil {
-			return errors.New("args, state and metadata are required")
-		}
 		text, ok := request.Args["text"].(string)
 		if (spec.Kind == "a2a" || spec.Input == "argv_text") && !ok {
 			return errors.New("args.text must be a string")
 		}
-		ctx := map[string]any{"invoke_argv": spec.Argv, "input": spec.Input, "output": spec.Output, "env": map[string]any{}}
+		ctx := map[string]any{"invoke_argv": spec.Argv, "input": spec.Input, "output": spec.Output, "env": request.Env}
 		var result map[string]any
 		if spec.Kind == "a2a" {
 			ctx["invoke_listen_port"] = float64(spec.ListenPort)
 			result, err = invokeA2a(parent, ctx, text, request.Metadata, channel)
 		} else {
-			result, err = invokeProgram(parent, ctx, text, request.Metadata, raw, channel)
+			result, err = invokeProgram(parent, ctx, text, request.Metadata, request.Args, request.State, channel)
 		}
 		if err != nil {
-			return err
+			return channel.failure(err)
 		}
 		return channel.send("result", result)
 	default:

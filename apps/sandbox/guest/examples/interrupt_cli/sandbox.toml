@@ -1,0 +1,5 @@
+[invoke]
+kind = "cli"
+argv = ["python3", "main.py"]
+input = "argv_text"
+output = "json"

@@ -198,8 +198,7 @@ async def test_code_agent_cheetah_import_git_product_path(
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("docker_farm")
-async def test_code_agent_cheetah_docker_flow_ui_chat(
+async def test_code_agent_cheetah_flow_ui_chat(
     flows_client_http: AsyncClient,
     office_service: object,
     sandbox_service: object,
@@ -216,7 +215,7 @@ async def test_code_agent_cheetah_docker_flow_ui_chat(
     node_id = "agent"
     await _create_cheetah_flow(flows_client_http, headers, flow_id=flow_id, node_id=node_id)
     await _import_cheetah(flows_client_http, headers, flow_id=flow_id, node_id=node_id)
-    digest = await rebuild_code_agent(
+    program_id = await rebuild_code_agent(
         flows_client_http,
         headers,
         flow_id=flow_id,
@@ -225,8 +224,7 @@ async def test_code_agent_cheetah_docker_flow_ui_chat(
         git_url=CHEETAH_WEB_URL,
         source_sha=CHEETAH_SOURCE_SHA,
     )
-    if digest.startswith("inprocess:"):
-        raise AssertionError(f"cheetah docker rebuild returned inprocess digest: {digest}")
+    assert len(program_id) == 64
     sdk = FlowUIClient(FLOWS_BASE_URL, flow_id=flow_id, headers=headers, timeout=600.0)
     _ = await sdk.open(context_id=f"ctx-ch-{unique_id}")
     turn = await sdk.send("Какая максимальная скорость гепарда?")

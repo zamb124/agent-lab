@@ -6,7 +6,7 @@ image = "/opt/kata/share/kata-containers/kata-containers.img"
 rootfs_type = "erofs"
 vm_rootfs_driver = "virtio-blk-pci"
 block_device_driver = "virtio-blk-pci"
-kernel_params = "cgroup_no_v1=all systemd.unified_cgroup_hierarchy=1"
+kernel_params = "init=/usr/bin/kata-agent cgroup_no_v1=all systemd.unified_cgroup_hierarchy=1"
 enable_annotations = []
 default_vcpus = 1
 default_maxvcpus = 1
@@ -16,7 +16,7 @@ overhead_vcpus = 0.0
 shared_fs = "virtio-fs"
 virtio_fs_daemon = "/opt/kata/libexec/virtiofsd"
 valid_virtio_fs_daemon_paths = ["/opt/kata/libexec/virtiofsd"]
-virtio_fs_extra_args = ["-o", "announce_submounts"]
+virtio_fs_extra_args = ["--announce-submounts"]
 virtio_fs_cache = "auto"
 virtio_fs_queue_size = 1024
 default_bridges = 1
@@ -32,7 +32,7 @@ create_container_timeout = 30
 name = "virt_container"
 hypervisor_name = "clh"
 agent_name = "kata"
-internetworking_model = "tcfilter"
+internetworking_model = "none"
 sandbox_cgroup_only = true
 static_sandbox_resource_mgmt = false
 disable_new_netns = false

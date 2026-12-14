@@ -31,8 +31,8 @@ WORKDIR /app
 RUN mkdir -p /app/data/geoip
 COPY core/geoip/dbip-country-lite-2026-11.csv.gz /app/data/geoip/dbip-country.csv.gz
 COPY core/geoip/NOTICE.md /app/data/geoip/NOTICE.md
-COPY apps/sandbox/python/sandbox-requirements.txt ./apps/sandbox/python/sandbox-requirements.txt
-COPY apps/sandbox/node/sandbox_modules/package.json ./apps/sandbox/node/sandbox_modules/package.json
+COPY apps/sandbox/sdk/requirements.txt ./apps/sandbox/sdk/requirements.txt
+COPY apps/sandbox/sdk/package*.json ./apps/sandbox/sdk/
 
 # silero-vad нужен voice-поду in-process (стейтфул streaming VAD для диктовки);
 # dep-группа `voice` добавлена в pyproject позже последней сборки agent-lab-base —
@@ -49,25 +49,28 @@ RUN groupadd --system --gid 10001 sandbox \
     && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin sandbox \
     && mkdir -p /opt/sandbox/python-site /opt/sandbox/node-modules \
     && n=0; until uv pip install --python /opt/venv/bin/python --index-url "${PIP_INDEX_URL}" --target /opt/sandbox/python-site \
-        -r apps/sandbox/python/sandbox-requirements.txt; do \
+        -r apps/sandbox/sdk/requirements.txt; do \
          n=$((n + 1)); \
          if [ "$n" -ge 5 ]; then exit 1; fi; \
          sleep $((n * 15)); \
        done \
-    && python -c "import hashlib, pathlib; src=pathlib.Path('apps/sandbox/python/sandbox-requirements.txt').read_bytes(); pathlib.Path('/opt/sandbox/python-site/.requirements.sha256').write_text(hashlib.sha256(src).hexdigest())" \
-    && cp apps/sandbox/node/sandbox_modules/package.json /opt/sandbox/node-modules/package.json \
-    && n=0; until npm install --prefix /opt/sandbox/node-modules --omit=dev --no-audit --no-fund --registry "${NPM_REGISTRY}" --replace-registry-host=npmjs; do \
+    && python -c "import hashlib, pathlib; src=pathlib.Path('apps/sandbox/sdk/requirements.txt').read_bytes(); pathlib.Path('/opt/sandbox/python-site/.requirements.sha256').write_text(hashlib.sha256(src).hexdigest())" \
+    && cp apps/sandbox/sdk/package*.json /opt/sandbox/node-modules/ \
+    && n=0; until npm ci --ignore-scripts --prefix /opt/sandbox/node-modules --omit=dev --no-audit --no-fund --registry "${NPM_REGISTRY}" --replace-registry-host=npmjs; do \
          n=$((n + 1)); \
          if [ "$n" -ge 5 ]; then exit 1; fi; \
          sleep $((n * 15)); \
        done \
-    && python -c "import hashlib, pathlib; src=pathlib.Path('apps/sandbox/node/sandbox_modules/package.json').read_bytes(); pathlib.Path('/opt/sandbox/node-modules/.package.sha256').write_text(hashlib.sha256(src).hexdigest())" \
+    && python -c "import hashlib, pathlib; src=pathlib.Path('apps/sandbox/sdk/package.json').read_bytes()+pathlib.Path('apps/sandbox/sdk/package-lock.json').read_bytes(); pathlib.Path('/opt/sandbox/node-modules/.package.sha256').write_text(hashlib.sha256(src).hexdigest())" \
     && chmod -R a+rX /opt/sandbox
 
 COPY core/ ./core/
 COPY mobile/config/products.json ./mobile/config/products.json
 COPY apps/ ./apps/
 COPY scripts/ ./scripts/
+ENV TREE_SITTER_LANGUAGE_PACK_CACHE_DIR=/opt/sandbox/grammars
+RUN python -c "from apps.sandbox.services.syntax import install_grammars; install_grammars()" \
+    && chmod -R a+rX /opt/sandbox/grammars
 COPY migrations/ ./migrations/
 COPY conf/ ./conf/
 COPY tests/ui/design-system/catalog.yaml ./tests/ui/design-system/catalog.yaml

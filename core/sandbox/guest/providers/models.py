@@ -1,4 +1,4 @@
-"""Модели детекта и манифеста sandbox.toml фермы code_agent."""
+"""Модели детекта и манифеста sandbox.toml для code_agent."""
 
 from __future__ import annotations
 

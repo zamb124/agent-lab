@@ -1,4 +1,4 @@
-"""Модели фермы code_agent."""
+"""Проекты code_agent."""
 
 from core.sandbox.guest.models import (
     CodeAgentCopyTreeRequest,
@@ -11,15 +11,9 @@ from core.sandbox.guest.models import (
     CodeAgentNodeStatusResponse,
     CodeAgentRebuildRequest,
     CodeAgentSourceFile,
-    GuestBuildBusyError,
     GuestBuildStatus,
-    GuestEnsureLeaseRequest,
-    GuestEnsureLeaseResponse,
-    GuestExecutorKind,
     GuestInvokeKind,
     GuestLanguage,
-    GuestLease,
-    GuestLeaseCapError,
     GuestLogLine,
     GuestRebuildRequest,
     GuestRebuildResponse,
@@ -40,15 +34,9 @@ __all__ = [
     "CodeAgentNodeStatusResponse",
     "CodeAgentRebuildRequest",
     "CodeAgentSourceFile",
-    "GuestBuildBusyError",
     "GuestBuildStatus",
-    "GuestEnsureLeaseRequest",
-    "GuestEnsureLeaseResponse",
-    "GuestExecutorKind",
     "GuestInvokeKind",
     "GuestLanguage",
-    "GuestLease",
-    "GuestLeaseCapError",
     "GuestLogLine",
     "GuestRebuildRequest",
     "GuestRebuildResponse",

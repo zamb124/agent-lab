@@ -5,11 +5,20 @@ from __future__ import annotations
 from apps.flows.config import get_settings
 from apps.flows.src.flow_ui.problems import assert_flow_ui_publishable
 from apps.flows.src.models.flow_api import FlowCreateRequest
-from apps.flows.src.models.flow_config import BranchConfig, FlowConfig, FlowVariableConfig
+from apps.flows.src.models.flow_config import (
+    BranchConfig,
+    CodeEdgeCondition,
+    Edge,
+    FlowConfig,
+    FlowVariableConfig,
+)
+from apps.flows.src.resources.merge import branch_nodes
+from apps.flows.src.runners.remote import RemoteSandboxRunner
 from apps.flows.src.services.agent_memory_provisioner import AgentMemoryNamespaceProvisioner
 from apps.flows.src.services.flow_access_service import FlowAccessService
 from apps.flows.src.services.flow_employee_provisioning import sync_flow_employee
 from core.authz.service import AuthzService
+from core.capabilities import match_capability_language
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.events import publish_event_to_user
 from core.mail.service import MailService
@@ -41,11 +50,57 @@ class FlowWriteService:
         authz_service: AuthzService,
         mail_service: MailService,
         agent_memory_provisioner: AgentMemoryNamespaceProvisioner,
+        sandbox_runner: RemoteSandboxRunner,
     ) -> None:
+        self._runner: RemoteSandboxRunner = sandbox_runner
         self._flow_access_service: FlowAccessService = flow_access_service
         self._authz_service: AuthzService = authz_service
         self._mail_service: MailService = mail_service
         self._agent_memory_provisioner: AgentMemoryNamespaceProvisioner = agent_memory_provisioner
+
+    async def pin_programs(self, flow: FlowConfig) -> None:
+        """Сервер закрепляет снимок SDK до открытия транзакции версии."""
+        async def publish(source: str, language: str, entrypoint: str | None, branch: str) -> str:
+            known = match_capability_language(language)
+            if known is None:
+                raise ValueError(f"Unsupported code language: {language}")
+            result = await self._runner.validate(
+                language=known, code=source, entrypoint=entrypoint, kind="node",
+                flow_id=flow.flow_id, branch_id=branch,
+            )
+            if result.program_id is None:
+                raise ValueError(result.error.message if result.error else "SDK publication failed")
+            return result.program_id
+
+        async def pin(
+            branch: str, nodes: dict[str, JsonObject] | None, edges: list[Edge] | None,
+            config: BranchConfig | None,
+        ) -> None:
+            if nodes:
+                effective = branch_nodes(flow.nodes, config)
+                for node_id, node in nodes.items():
+                    snapshot = effective[node_id]
+                    if snapshot.get("node_type") not in ("code", "map"):
+                        continue
+                    code = snapshot.get("code")
+                    language = snapshot.get("language", "python")
+                    entrypoint = snapshot.get("entrypoint")
+                    if not isinstance(code, str) or not code.strip():
+                        raise ValueError(f"Node '{node_id}': code is required for publication")
+                    if not isinstance(language, str) or (entrypoint is not None and not isinstance(entrypoint, str)):
+                        raise ValueError(f"Node '{node_id}': invalid function declaration")
+                    node["program_id"] = await publish(code, language, entrypoint, branch)
+            if edges:
+                for edge in edges:
+                    condition = edge.condition
+                    if isinstance(condition, CodeEdgeCondition):
+                        condition.program_id = await publish(
+                            condition.code, condition.language, condition.entrypoint, branch,
+                        )
+
+        await pin("default", flow.nodes, flow.edges, None)
+        for branch_id, branch in flow.branches.items():
+            await pin(branch_id, branch.nodes, branch.edges, branch)
 
     async def replace_current(
         self,
@@ -87,6 +142,7 @@ class FlowWriteService:
             branches=flow_config.branches,
             nodes=flow_config.nodes,
         )
+        await self.pin_programs(flow_config)
         await self._persist(flow_config, existing)
         await sync_flow_employee(self._authz_service, self._mail_service, flow_config)
         scope = require_company()

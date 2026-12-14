@@ -14,13 +14,14 @@ from core.capabilities import (
     CapabilityExecutionTokenClaims,
     CapabilityLanguage,
     CapabilityManifest,
-    CodeExecutionRequest,
+    CodeValidationRequest,
     execution_token_exp,
     issue_execution_token,
     locked_down_code_sandbox_policy,
 )
 from core.capabilities.models import SANDBOX_EXEC_PATH
 from core.ui_document.protocol import CONVERSATION_SLOT_ID
+from tests.sandbox.publication import publish_function
 
 STATIC_PLATFORM_CAPABILITIES = {
     "channel.send",
@@ -1290,7 +1291,7 @@ async def assert_language_runs_interrupt_platform_capabilities(
         exp=execution_token_exp(300),
     )
     wall_time_limit_seconds = 30
-    request = CodeExecutionRequest(
+    source = CodeValidationRequest(
         kind="node",
         language=cast(CapabilityLanguage, language),
         code=interrupt_capability_code(language),
@@ -1303,8 +1304,6 @@ async def assert_language_runs_interrupt_platform_capabilities(
             filesystem_limit_mb=64,
             stdout_stderr_limit_bytes=1_048_576,
         ),
-        args={},
-        state={},
         context=CapabilityExecutionContext(
             execution_token=issue_execution_token(claims),
             company_id=claims.company_id,
@@ -1320,6 +1319,7 @@ async def assert_language_runs_interrupt_platform_capabilities(
         ),
         capability_manifest=manifest,
     )
+    request = await publish_function(source, args={}, state={})
     async with AsyncClient(timeout=60.0) as client:
         response = await client.post(
             f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",

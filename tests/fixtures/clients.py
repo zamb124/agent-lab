@@ -102,6 +102,9 @@ def patch_service_clients_asgi(
         return voice_main_mod.app
 
     async def get_service_app(service: str) -> Any:
+        # Узел KVM, хранилище программ и пул принадлежат процессу Sandbox тестового стека.
+        if service == "sandbox":
+            return None
         if service == "voice":
             return get_voice_app()
         if import_service_app(service) is None:

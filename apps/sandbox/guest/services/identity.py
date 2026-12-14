@@ -1,4 +1,4 @@
-"""Context scope для внутреннего API фермы (без AuthMiddleware)."""
+"""Context scope для публикации проекта."""
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager

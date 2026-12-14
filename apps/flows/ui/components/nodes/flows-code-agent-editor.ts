@@ -146,7 +146,6 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         _draftSourceUrl: { state: true },
         _draftSourceSha: { state: true },
         _draftCommandText: { state: true },
-        _draftEgressText: { state: true },
         _treeLoading: { state: true },
         _buildLogLines: { state: true },
     }
@@ -165,7 +164,6 @@ export class FlowsCodeAgentEditor extends PlatformElement {
     declare _draftSourceUrl: string | null;
     declare _draftSourceSha: string | null;
     declare _draftCommandText: string | null;
-    declare _draftEgressText: string | null;
     declare _treeLoading: boolean;
     declare _buildLogLines: string[];
 
@@ -440,7 +438,6 @@ export class FlowsCodeAgentEditor extends PlatformElement {
     private _catalogItemsOp: OpController;
     private _fileUpload: OpController;
     private _authSel: SelectController<AuthUser | null>;
-    private _statusPollTimer: ReturnType<typeof setTimeout> | null = null;
 
     constructor() {
         super();
@@ -459,7 +456,6 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         this._draftSourceUrl = null;
         this._draftSourceSha = null;
         this._draftCommandText = null;
-        this._draftEgressText = null;
         this._treeLoading = false;
         this._buildLogLines = [];
         this._importGitOp = this.useOp('flows/code_agent_import_git');
@@ -507,13 +503,6 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         return joinArgv(argv);
     }
 
-    _liveEgressText() {
-        if (this._draftEgressText !== null) {
-            return this._draftEgressText;
-        }
-        return jsonListText(configRecord(this.nodeConfig).egress_hosts, false);
-    }
-
     _ingestBusy() {
         return Boolean(
             this._importGitOp.busy
@@ -531,21 +520,12 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         return '';
     }
 
-    override disconnectedCallback(): void {
-        if (this._statusPollTimer !== null) {
-            clearTimeout(this._statusPollTimer);
-            this._statusPollTimer = null;
-        }
-        super.disconnectedCallback();
-    }
-
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
         if (changed.has('flowId') || changed.has('nodeId')) {
             this._draftSourceUrl = null;
             this._draftSourceSha = null;
             this._draftCommandText = null;
-            this._draftEgressText = null;
             this._tree = null;
             this._status = null;
         }
@@ -632,18 +612,12 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         }
         this._status = status;
         await this._reloadBuildLogTail();
-        this._scheduleStatusPoll();
     }
 
     async _reloadBuildLogTail() {
-        // Живой прогресс сборки: хвост docker build лога прямо в статус-карте —
-        // разработчик видит, что происходит, не открывая полные логи.
         const buildStatus = isPlainObject(this._status) && typeof this._status.build_status === 'string'
             ? this._status.build_status
             : '';
-        // Лог грузим при любом состоянии сборки кроме «ещё не собирали»:
-        // быстрая закешированная сборка финиширует до первого опроса статуса —
-        // building можно и не застать, а хвост лога показать нужно всё равно.
         if (buildStatus === 'none' || buildStatus === '') {
             return;
         }
@@ -656,32 +630,12 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         }
         const lines: string[] = [];
         for (const item of result.items) {
-            if (!isPlainObject(item) || item.event !== 'build' || typeof item.line !== 'string') {
+            if (!isPlainObject(item) || item.event !== 'published' || typeof item.line !== 'string') {
                 continue;
             }
             lines.push(item.line);
         }
         this._buildLogLines = lines.slice(-6);
-    }
-
-    _scheduleStatusPoll() {
-        if (this._statusPollTimer !== null) {
-            clearTimeout(this._statusPollTimer);
-            this._statusPollTimer = null;
-        }
-        // Сборка docker-образа идёт минуты в фоне фермы: rebuild отвечает
-        // сразу, а редактор дожимает состояние опросом — спиннер статуса
-        // честно показывает building до самого ready/failed.
-        const buildStatus = isPlainObject(this._status) && typeof this._status.build_status === 'string'
-            ? this._status.build_status
-            : '';
-        if (buildStatus !== 'building') {
-            return;
-        }
-        this._statusPollTimer = setTimeout(() => {
-            this._statusPollTimer = null;
-            void this._reloadStatus();
-        }, 3_000);
     }
 
     _onSourceUrl(e: CustomEvent) {
@@ -754,39 +708,6 @@ export class FlowsCodeAgentEditor extends PlatformElement {
             throw new Error('flows-code-agent-editor: invoke_listen_port must be an integer 1..65535');
         }
         this._emitPatch({ invoke_listen_port: value });
-    }
-
-    _onEgressHosts(e: CustomEvent) {
-        const d = e.detail;
-        if (d === null || typeof d !== 'object' || !('value' in d) || typeof d.value !== 'string') {
-            throw new Error('flows-code-agent-editor: egress_hosts string required');
-        }
-        this._draftEgressText = d.value;
-        const parsed = parseJsonStringList(d.value);
-        if (parsed.status === 'empty') {
-            this._emitPatch({ egress_hosts: [] });
-            return;
-        }
-        if (parsed.status !== 'ok') {
-            return;
-        }
-        this._emitPatch({ egress_hosts: parsed.items });
-    }
-
-    _onIdleTtl(e: CustomEvent) {
-        const d = e.detail;
-        if (d === null || typeof d !== 'object' || !('value' in d)) {
-            throw new Error('flows-code-agent-editor: idle_ttl_seconds value required');
-        }
-        const value = d.value;
-        if (value === null || value === '') {
-            this._emitPatch({ idle_ttl_seconds: null });
-            return;
-        }
-        if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 86400) {
-            throw new Error('flows-code-agent-editor: idle_ttl_seconds must be an integer 1..86400');
-        }
-        this._emitPatch({ idle_ttl_seconds: value });
     }
 
     _guestEnvKeyIsReserved(key: string) {
@@ -1013,16 +934,6 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         ) {
             throw new Error('flows-code-agent-editor: invoke_listen_port must be int or null');
         }
-        const egressParsed = parseJsonStringList(this._liveEgressText());
-        let resolvedEgress;
-        if (egressParsed.status === 'empty') {
-            resolvedEgress = [];
-        } else if (egressParsed.status !== 'ok') {
-            this.toast('code_agent_editor.toast_egress_hosts_invalid', { type: 'error' });
-            return;
-        } else {
-            resolvedEgress = egressParsed.items;
-        }
         const rebuilt = await this._rebuildOp.run({
             flow_id: this.flowId,
             node_id: this.nodeId,
@@ -1031,13 +942,16 @@ export class FlowsCodeAgentEditor extends PlatformElement {
             invoke_kind: invokeKind,
             invoke_argv: invokeArgv,
             invoke_listen_port: typeof listenPort === 'number' ? listenPort : null,
-            egress_hosts: resolvedEgress,
             git_url: isArchiveUrl(this._liveSourceUrl()) ? '' : this._liveSourceUrl(),
             source_sha: this._liveSourceSha(),
         });
         if (rebuilt === null) {
             return;
         }
+        if (!isPlainObject(rebuilt) || typeof rebuilt.program_id !== 'string' || !/^[a-f0-9]{64}$/.test(rebuilt.program_id)) {
+            throw new Error('flows-code-agent-editor: published program_id required');
+        }
+        this._emitPatch({ program_id: rebuilt.program_id });
         await this._reloadStatus();
     }
 
@@ -1305,8 +1219,6 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         const commandText = this._liveCommandText();
         const commandParsed = splitCommandLine(commandText);
         const listenPort = configNumber(cfg, 'invoke_listen_port');
-        const idleTtl = configNumber(cfg, 'idle_ttl_seconds');
-        const egressText = this._liveEgressText();
         const guestEnv = isPlainObject(cfg.guest_env) ? cfg.guest_env : {};
         const metadataTemplateStr = configText(cfg, 'metadata_template').length > 0
             ? configText(cfg, 'metadata_template')
@@ -1483,26 +1395,6 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                                 .value=${sourceSha}
                                 @change=${this._onSourceSha}
                             ></platform-field>
-                            <platform-field
-                                data-testid="code-agent-egress"
-                                pill-density="compact"
-                                mode="edit"
-                                type="string"
-                                .label=${this.t('code_agent_editor.egress_hosts')}
-                                .hint=${this.t('code_agent_editor.egress_hosts_hint')}
-                                .value=${egressText}
-                                @change=${this._onEgressHosts}
-                            ></platform-field>
-                            <platform-field
-                                data-testid="code-agent-idle-ttl"
-                                pill-density="compact"
-                                mode="edit"
-                                type="integer"
-                                .label=${this.t('code_agent_editor.idle_ttl_seconds')}
-                                .hint=${this.t('code_agent_editor.idle_ttl_seconds_hint')}
-                                .value=${idleTtl}
-                                @change=${this._onIdleTtl}
-                            ></platform-field>
                             <details class="glass-subtle metadata-block" data-testid="code-agent-guest-env">
                                 <summary>${this.t('code_agent_editor.guest_env')}</summary>
                                 <p class="field-hint">${this.t('code_agent_editor.guest_env_hint')}</p>
@@ -1515,23 +1407,13 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                                     .stateSuggestions=${this._stateSuggestions()}
                                     .varSuggestions=${this._varSuggestions()}
                                     .platformSuggestions=${[
-                                        'OPENAI_API_KEY',
-                                        'OPENAI_BASE_URL',
-                                        'CAPABILITY_URL',
-                                        'PLATFORM_EXECUTION_TOKEN',
                                         'PLATFORM_SESSION_ID',
                                         'PLATFORM_TASK_ID',
                                         'PLATFORM_CONTEXT_ID',
                                         'PLATFORM_FLOW_ID',
                                         'PLATFORM_NODE_ID',
-                                        'PLATFORM_COMPANY_ID',
                                         'PLATFORM_USER_ID',
                                         'PLATFORM_BRANCH_ID',
-                                        'PLATFORM_CHANNEL',
-                                        'PLATFORM_REQUEST_ID',
-                                        'PLATFORM_TRACE_ID',
-                                        'PLATFORM_NAMESPACE',
-                                        'PLATFORM_TEST_SCOPE',
                                     ]}
                                     @change=${this._onGuestEnvMapping}
                                 ></flows-state-mapping-editor>

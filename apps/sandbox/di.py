@@ -4,13 +4,13 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 
 from apps.sandbox.capability.services.registry import CapabilityRegistry
-from apps.sandbox.config import SandboxSettings
-from apps.sandbox.guest.services.farm_service import GuestFarmService
 from apps.sandbox.services.code import CodeService
+from apps.sandbox.services.pool import ProgramPool
+from apps.sandbox.services.projects import ProjectService
 from core.capabilities.lsp_session import LspSessionManager
 from core.clients.files_client import FilesClient
 from core.clients.service_client import ServiceClient
-from core.config.models import ServerConfig
+from core.config.models import SandboxExecConfig
 from core.di import http_di, recipe, task_di
 from core.di.platform import PlatformDi
 from core.files.reader import FileReader
@@ -42,15 +42,6 @@ def files_client(service_client: ServiceClient) -> FilesClient:
 
 
 @recipe
-async def code_service(server: ServerConfig, settings: SandboxSettings) -> AsyncIterator[CodeService]:
-    service = CodeService(server, settings.sandbox_exec)
-    try:
-        yield service
-    finally:
-        await service.aclose()
-
-
-@recipe
 async def lsp_manager() -> AsyncIterator[LspSessionManager]:
     manager = LspSessionManager()
     try:
@@ -59,11 +50,17 @@ async def lsp_manager() -> AsyncIterator[LspSessionManager]:
         await manager.aclose()
 
 
-class SandboxDi(PlatformDi, recipes=(files_client, code_service, lsp_manager)):
+@recipe
+async def program_pool(config: SandboxExecConfig) -> AsyncIterator[ProgramPool]:
+    async with ProgramPool.open(config) as pool:
+        yield pool
+
+
+class SandboxDi(PlatformDi, recipes=(files_client, lsp_manager, program_pool)):
     code_service: CodeService
     lsp_manager: LspSessionManager
     capability_registry: CapabilityRegistry
-    farm_service: GuestFarmService
+    project_service: ProjectService
 
 
 Di = Annotated[SandboxDi, http_di(SandboxDi), task_di(SandboxDi)]

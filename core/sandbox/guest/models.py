@@ -1,4 +1,4 @@
-"""Контракт фермы code_agent: SandboxGuest 1:1 с (flow_id, node_id), GuestLease, дерево файлов."""
+"""Исходники и публикация проектов code_agent."""
 
 from __future__ import annotations
 
@@ -10,14 +10,8 @@ from oxyde import Field as DbField
 from pydantic import ConfigDict, Field, field_validator
 
 from core.documents.names import validate_relative_dir
-from core.errors.boundary import PlatformConflictError
 from core.models.base import StrictBaseModel
 from core.models.platform_model import PlatformModel
-from core.sandbox.guest.env import (
-    GUEST_IDLE_TTL_MAX,
-    GUEST_IDLE_TTL_MIN,
-    validate_guest_env,
-)
 from core.types import JsonValue
 
 
@@ -43,11 +37,6 @@ class GuestBuildStatus(StrEnum):
     BUILDING = "building"
     READY = "ready"
     FAILED = "failed"
-
-
-class GuestExecutorKind(StrEnum):
-    DOCKER = "docker"
-    INPROCESS = "inprocess"
 
 
 class DetectionResult(StrictBaseModel):
@@ -91,7 +80,6 @@ class SandboxGuest(PlatformModel):
     """Слот code_agent. Глобальная таблица ``sandbox_guests`` в ``platform_shared``.
 
     Адрес — ``sandbox_guest_id`` = ``{flow_id}:{node_id}``. ``company_id`` — колонка.
-    Живой контейнер — ``GuestLease`` в Redis, не эта таблица.
     """
 
     __database_alias__: ClassVar[str | None] = "shared"
@@ -113,7 +101,6 @@ class SandboxGuest(PlatformModel):
     invoke_kind: GuestInvokeKind
     invoke_argv: list[str] = DbField(default_factory=list)
     invoke_listen_port: int | None = DbField(default=None, ge=1, le=65535)
-    egress_hosts: list[str] = DbField(default_factory=list)
     git_url: str | None = DbField(default=None, db_type="TEXT")
     source_sha: str | None = DbField(default=None)
     image_digest: str | None = DbField(default=None, db_type="TEXT")
@@ -131,77 +118,6 @@ class SandboxGuest(PlatformModel):
     async def company_sandbox_guests(cls, company_id: str) -> list[Self]:
         return await cls.objects.filter(company_id=company_id).all()
 
-    @classmethod
-    async def building_sandbox_guests(cls) -> list[Self]:
-        return await cls.objects.filter(build_status=GuestBuildStatus.BUILDING).all()
-
-
-class GuestLease(StrictBaseModel):
-    generation: str = Field(..., min_length=1)
-    stopping: bool = False
-    guest_lease_id: str = Field(..., min_length=1)
-    company_id: str = Field(..., min_length=1)
-    user_id: str = Field(..., min_length=1)
-    flow_id: str = Field(..., min_length=1)
-    node_id: str = Field(..., min_length=1)
-    image_digest: str = Field(..., min_length=1)
-    invoke_kind: GuestInvokeKind
-    invoke_argv: list[str]
-    invoke_listen_port: int | None = None
-    started_at: datetime
-    last_completed_at: datetime | None = None
-    in_flight: int = Field(..., ge=0)
-    idle_ttl_seconds: int = Field(..., ge=GUEST_IDLE_TTL_MIN, le=GUEST_IDLE_TTL_MAX)
-    executor: GuestExecutorKind
-    shim_url: str = Field(..., min_length=1)
-    process_id: int | None = None
-    container_id: str | None = None
-
-    def a2a_path(self) -> str:
-        return f"/sandbox/api/v1/guest/a2a/{self.flow_id}/{self.node_id}/{self.generation}"
-
-
-class GuestEnsureLeaseRequest(StrictBaseModel):
-    flow_id: str = Field(..., min_length=1)
-    node_id: str = Field(..., min_length=1)
-    company_id: str = Field(..., min_length=1)
-    user_id: str = Field(..., min_length=1)
-    catalog_id: str = Field(..., min_length=1)
-    language: GuestLanguage
-    invoke_kind: GuestInvokeKind
-    invoke_argv: list[str]
-    invoke_listen_port: int | None = None
-    egress_hosts: list[str] = Field(default_factory=list)
-    files: list[CodeAgentSourceFile]
-    execution_token: str = Field(..., min_length=1)
-    llm_proxy_base_url: str = Field(..., min_length=1)
-    capability_base_url: str = Field(..., min_length=1)
-    session_id: str = Field(..., min_length=1)
-    task_id: str = Field(..., min_length=1)
-    context_id: str = Field(..., min_length=1)
-    branch_id: str = Field(..., min_length=1)
-    channel: str = Field(..., min_length=1)
-    source_node_id: str = Field(..., min_length=1)
-    request_id: str = Field(..., min_length=1)
-    trace_id: str = Field(..., min_length=1)
-    namespace: str | None = None
-    durable_execution_branch_id: str | None = Field(default=None, min_length=1)
-    durable_node_schedule_sequence: int | None = Field(default=None, ge=0)
-    durable_superstep_sequence: int | None = Field(default=None, ge=0)
-    idle_ttl_seconds: int | None = Field(default=None, ge=GUEST_IDLE_TTL_MIN, le=GUEST_IDLE_TTL_MAX)
-    guest_env: dict[str, str] = Field(default_factory=dict)
-
-    @field_validator("guest_env")
-    @classmethod
-    def _validate_guest_env(cls, value: dict[str, str]) -> dict[str, str]:
-        return validate_guest_env(value)
-
-
-class GuestEnsureLeaseResponse(StrictBaseModel):
-    guest_lease_id: str
-    a2a_url: str
-    image_digest: str
-
 
 class GuestRebuildRequest(StrictBaseModel):
     flow_id: str = Field(..., min_length=1)
@@ -213,13 +129,13 @@ class GuestRebuildRequest(StrictBaseModel):
     invoke_kind: GuestInvokeKind
     invoke_argv: list[str]
     invoke_listen_port: int | None = None
-    egress_hosts: list[str] = Field(default_factory=list)
     files: list[CodeAgentSourceFile]
     git_url: str | None = None
     source_sha: str | None = None
 
 
 class GuestRebuildResponse(StrictBaseModel):
+    program_id: str = Field(pattern=r"^[0-9a-f]{64}$")
     sandbox_guest_id: str
     image_digest: str | None = None
     image_bytes: int | None = None
@@ -228,7 +144,6 @@ class GuestRebuildResponse(StrictBaseModel):
 
 class SandboxGuestStatusResponse(StrictBaseModel):
     runtime: SandboxGuest | None = None
-    lease: GuestLease | None = None
 
 
 class GuestLogLine(StrictBaseModel):
@@ -246,26 +161,8 @@ class SandboxGuestLogsResponse(StrictBaseModel):
     items: list[GuestLogLine] = Field(default_factory=list)
 
 
-class GuestLeaseConflictError(PlatformConflictError):
-    """The requested lease generation is unavailable."""
-
-    _default_error_code: ClassVar[str] = "guest_lease_conflict"
-
-
-class GuestLeaseCapError(PlatformConflictError):
-    """Company or cluster lease cap exceeded."""
-
-    _default_error_code: ClassVar[str] = "guest_lease_cap_exceeded"
-
-
-class GuestBuildBusyError(PlatformConflictError):
-    """Cluster already has a guest image build in progress."""
-
-    _default_error_code: ClassVar[str] = "guest_build_busy"
-
-
 class SandboxGuestUnavailableError(Exception):
-    """Farm HTTP is unreachable (sandbox guest process down)."""
+    """Sandbox недоступен."""
 
 
 class CodeAgentEnsureSourceResponse(StrictBaseModel):
@@ -310,7 +207,6 @@ class CodeAgentRebuildRequest(CodeAgentNodeRefPayload):
     invoke_kind: GuestInvokeKind
     invoke_argv: list[str]
     invoke_listen_port: int | None = None
-    egress_hosts: list[str] = Field(default_factory=list)
     git_url: str | None = None
     source_sha: str | None = None
 
@@ -349,16 +245,9 @@ __all__ = [
     "CodeAgentNodeStatusResponse",
     "CodeAgentRebuildRequest",
     "CodeAgentSourceFile",
-    "GuestBuildBusyError",
     "GuestBuildStatus",
-    "GuestEnsureLeaseRequest",
-    "GuestEnsureLeaseResponse",
-    "GuestExecutorKind",
     "GuestInvokeKind",
     "GuestLanguage",
-    "GuestLease",
-    "GuestLeaseCapError",
-    "GuestLeaseConflictError",
     "GuestLogLine",
     "GuestRebuildRequest",
     "GuestRebuildResponse",

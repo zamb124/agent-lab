@@ -27,7 +27,6 @@ def code_execution_failed_response(
         status="failed",
         state=request.state,
         error=CodeExecutionErrorEnvelope(
-            language=request.language,
             service=SANDBOX_SERVICE,
             stage=stage,
             message=message,
@@ -55,7 +54,6 @@ def code_validation_failed_response(
     return CodeValidationResponse(
         valid=False,
         error=CodeExecutionErrorEnvelope(
-            language=request.language,
             service=SANDBOX_SERVICE,
             stage=stage,
             message=message,

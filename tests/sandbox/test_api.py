@@ -26,8 +26,12 @@ async def test_sandbox_requires_program_body(
     assert response.status_code == 422
     errors = response.json()["detail"]
     fields = {item["loc"][-1] for item in errors}
-    assert "language" not in fields
-    assert {"context", "code"} <= fields
+    if path == SANDBOX_EXEC_PATH:
+        assert {"program_id", "context", "timeout_seconds", "language"} <= fields
+        assert any(item["type"] == "extra_forbidden" and item["loc"][-1] == "language" for item in errors)
+    else:
+        assert "language" not in fields
+        assert {"context", "code"} <= fields
 
 
 @pytest.mark.parametrize(

@@ -1,5 +1,5 @@
 /**
- * Code agent: дерево исходников ноды и rebuild на ферме sandbox guest.
+ * Code agent: дерево исходников ноды и публикация в Sandbox.
  * REST: `apps/flows/src/api/v1/code_agent.py` — тот же `op_*`, что WS.
  */
 

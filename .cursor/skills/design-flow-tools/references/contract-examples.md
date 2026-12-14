@@ -245,6 +245,7 @@ tool:
   owner_tenant_id: acme
 revision:
   id: rev_018f
+  program_id: "f8d0dd8c9ffd528fad483d38df2333677835b928d0dc7184d29084df5b220953"
   language: python
   source_hash: sha256:...
   dependency_lock_hash: sha256:...
@@ -259,8 +260,6 @@ requested_capabilities:
       path_prefixes: [/v1/shipments/]
       max_response_bytes: 262144
 sandbox:
-  image: sandbox-python@sha256:...
-  runtime_class: gvisor
   network: gateway_only
   state_fields: []
   secret_refs: [shipping-api]
@@ -272,7 +271,7 @@ sandbox:
     output_bytes: 65536
 ```
 
-Код не получает значение `shipping-api`. Он вызывает:
+Публикация закрепляет `program_id` в ревизии. Параметры изоляции определяет [Sandbox](../../../rules/sandbox.mdc). Программа обращается к шлюзу по имени подключения `shipping-api`. Значение секрета остаётся в платформе.
 
 ```python
 result = await capabilities.http.fetch_json(

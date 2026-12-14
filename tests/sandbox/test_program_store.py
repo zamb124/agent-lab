@@ -130,6 +130,29 @@ def test_corruption_after_publication_preserves_last_export(tmp_path: Path) -> N
     assert output.read_bytes() == before
 
 
+def test_company_image_budget_counts_shared_layers_once(tmp_path: Path) -> None:
+    image = tmp_path / "base.tar"
+    base = _program(image)
+    root = tmp_path / "data"
+    store = ProgramStore(root, company_id="lab", max_bytes=1 << 20)
+    assert store.publish(image, digest=base, architecture="arm64") == base
+    programs = {
+        store.compose(
+            base_digest=base, architecture="arm64", files={"data": text},
+            executables=frozenset(), argv=["cat", "data"],
+        )
+        for text in (b"one", b"two")
+    }
+    assert len(programs) == 2
+    unique_bytes = sum(path.stat().st_size for path in root.glob("*/blobs/sha256/*"))
+    assert unique_bytes < sum(store.image_bytes(digest, architecture="arm64") for digest in programs)
+    store.check_budget(programs | {base}, unique_bytes)
+    with pytest.raises(ValueError, match="company image budget"):
+        store.check_budget(programs | {base}, unique_bytes - 1)
+    with pytest.raises(ValueError, match="unpublished"):
+        store.check_budget({_digest(b"unknown")}, unique_bytes)
+
+
 def test_program_layer_is_deterministic_and_independent_of_checkout(tmp_path: Path) -> None:
     image = tmp_path / "base.tar"
     base = _program(image)

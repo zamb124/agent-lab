@@ -1,0 +1,4 @@
+[invoke]
+kind = "a2a"
+argv = ["python3", "server.py"]
+listen_port = 8300

@@ -1,4 +1,4 @@
-"""Эталон code_agent CLI: interrupt artifact в JSON-ответе."""
+"""Эталон code_agent CLI: interrupt в JSON-ответе."""
 
 from __future__ import annotations
 

@@ -1,0 +1,80 @@
+package main
+
+import (
+    "encoding/json"
+    "fmt"
+    "os"
+    "reflect"
+    "strconv"
+    stdsync "sync"
+)
+
+func descriptor(name string) *os.File {
+    fd, err := strconv.Atoi(os.Getenv(name))
+    if err != nil { panic(err) }
+    return os.NewFile(uintptr(fd), name)
+}
+
+var (
+    request struct { Args, State map[string]any }
+    variables map[string]any
+    send = json.NewEncoder(descriptor("LINNEX_CALL_FD"))
+    receive = json.NewDecoder(descriptor("LINNEX_REPLY_FD"))
+    rpcLock stdsync.Mutex
+)
+
+FLOW_INTERRUPT_DECLARATION
+
+type capabilityInterrupt struct { envelope any }
+func (capabilityInterrupt) Error() string { return "capability interrupt" }
+
+func UndeclaredCapabilityMethod(namespace string, method string) error {
+    return fmt.Errorf("capability method is not declared in manifest: %s.%s", namespace, method)
+}
+
+func Capability(name string, kwargs map[string]any) (any, error) {
+    rpcLock.Lock()
+    defer rpcLock.Unlock()
+    var reply struct {
+        Status string
+        Result, Interrupt any
+        State map[string]any
+    }
+    if kwargs == nil { kwargs = map[string]any{} }
+    if err := send.Encode(map[string]any{"name": name, "kwargs": kwargs, "state": request.State}); err != nil {
+        return nil, err
+    }
+    if err := receive.Decode(&reply); err != nil { return nil, err }
+    if reply.State != nil {
+        clear(request.State)
+        for k, v := range reply.State { request.State[k] = v }
+    }
+    if reply.Status == "interrupt" { return nil, capabilityInterrupt{reply.Interrupt} }
+    return reply.Result, nil
+}
+
+func main() {
+    if err := json.NewDecoder(os.Stdin).Decode(&request); err != nil { panic(err) }
+    output := json.NewEncoder(os.Stdout)
+    os.Stdout = os.Stderr
+    variables, _ = request.State["variables"].(map[string]any)
+    if variables == nil { variables = map[string]any{} }
+    result, err := ENTRYPOINT(request.Args, request.State)
+    body := map[string]any{"state": request.State}
+    if interrupt, ok := err.(FlowInterrupt); ok {
+        body["status"] = "interrupted"
+        body["interrupt"] = map[string]any{"kind": interrupt.Body["kind"], "body": interrupt.Body}
+    } else if interrupt, ok := err.(capabilityInterrupt); ok {
+        body["status"] = "interrupted"
+        body["interrupt"] = interrupt.envelope
+    } else if err != nil {
+        panic(err)
+    } else {
+        body["status"] = "completed"
+        value, ok := result.(map[string]any)
+        same := ok && reflect.ValueOf(value).Pointer() == reflect.ValueOf(request.State).Pointer()
+        body["state_returned"] = same
+        if !same { body["result"] = result }
+    }
+    if err := output.Encode(body); err != nil { panic(err) }
+}

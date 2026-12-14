@@ -1,5 +1,5 @@
 /**
- * JSON-массив непустых строк для argv / egress_hosts.
+ * JSON-массив непустых строк для argv.
  * Неполный ввод `[` не ошибка: platform-field string шлёт change на каждый input.
  */
 

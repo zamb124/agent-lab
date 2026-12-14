@@ -19,7 +19,7 @@ import sys
 import uuid
 from collections.abc import AsyncIterator, Generator
 from pathlib import Path
-from typing import Any, List
+from typing import TYPE_CHECKING, Any, List
 
 import pytest
 import pytest_asyncio
@@ -27,6 +27,9 @@ from fastapi import FastAPI
 from httpx2 import ASGITransport, AsyncClient
 
 from tests.fixtures.test_database_env import TEST_DATABASE_ENV, ensure_local_no_proxy
+
+if TYPE_CHECKING:
+    from tests.fixtures.service_processes import ServiceProcesses
 
 ensure_local_no_proxy()
 
@@ -95,9 +98,6 @@ os.environ["SERVER__GEO_SERVICE_URL"] = "http://localhost:9028"
 os.environ.setdefault("REALTIME__CENTRIFUGO_API_URL", "http://127.0.0.1:19000/api")
 os.environ.setdefault("REALTIME__CENTRIFUGO_API_KEY", "platform-test-centrifugo-http-api-key")
 os.environ.setdefault("CENTRIFUGO_WS_URL", "ws://127.0.0.1:19000/connection/websocket")
-os.environ.setdefault("SANDBOX_GUEST__EXECUTOR", "inprocess")
-os.environ.setdefault("SANDBOX_GUEST__MAX_LEASES_PER_COMPANY", "32")
-os.environ.setdefault("SANDBOX_GUEST__MAX_LEASES_CLUSTER", "128")
 os.environ.setdefault("VOICE__STT__PROVIDER", "mock")
 os.environ.setdefault("VOICE__STT__MOCK_TRANSCRIPT_TEXT", "Тестовая транскрипция sync worker")
 os.environ.setdefault("S3__ENABLED", "true")
@@ -151,7 +151,6 @@ from core.models.context_models import Context  # noqa: E402
 from core.models.identity_models import Company, User  # noqa: E402
 from core.tracing.provider import shutdown_tracing  # noqa: E402
 from tests.fixtures.ai_provider_defaults import make_test_company  # noqa: E402
-from tests.fixtures.service_processes import ServiceProcesses  # noqa: E402
 
 _flows_worker_broker = queue_broker("flows_worker")
 if _flows_worker_broker is None or id(process_flow_task.broker) != id(_flows_worker_broker):
@@ -1477,7 +1476,7 @@ async def flows_app(app):
 
 
 @pytest_asyncio.fixture(scope="session")
-async def frontend_app(service_processes: ServiceProcesses) -> FastAPI:
+async def frontend_app(service_processes: "ServiceProcesses") -> FastAPI:
     """FastAPI приложение frontend с lifespan (``service_processes``), одно на сессию."""
     return await service_processes.app("frontend")
 

@@ -5,7 +5,7 @@
 ## Нода и сеть
 
 - Одна нода `master` `77.91.94.127` (лейблы `kubernetes.io/hostname=master`, `accelerator=nvidia-gpu`): Postgres, Redis, Loki, Tempo, Grafana, приложения, воркеры, LiveKit, Coturn, OnlyOffice, ingress, `provider_litserve`, NVIDIA device plugin, `sandbox` (Docker-слоты `code_agent` через hostPath `/var/run/docker.sock`).
-- Taint `dedicated=gpu` и отдельная guest-нода не используются; executor фермы — `docker` (прод) или `inprocess` (тесты).
+- Для Sandbox требуется выделенный узел KVM. Перед выпуском проверь роль, архитектуру и доступную ёмкость отдельно от master и узла БД.
 - Postgres — `postgres.platform.svc.cluster.local:5432` (StatefulSet, PVC 50Gi `microk8s-hostpath`, `postgres.maxConnections`/`sharedBuffers`); Redis — `redis.platform.svc.cluster.local:6379` (PVC 10Gi, AOF).
 - DNS: `@` и `*` каждого apex (`linnex.io`, `humanitec.ru`) → `77.91.94.127`, плюс `livekit`, `onlyoffice`, `grafana`, `cdn`, `api`; скрипт — `deploy/scripts/setup-brand-dns.sh`; smoke — `deploy/docs/multi-brand-prod-smoke.md`.
 
@@ -43,5 +43,5 @@
 
 ## Разовая настройка ноды
 
-- `deploy/cluster-setup.md`: `bootstrap-master.sh` (NVIDIA, MicroK8s, аддоны `dns hostpath-storage ingress cert-manager`, лейбл GPU, Docker Engine через `bootstrap-host-docker.sh`, `harden-ssh.sh`), `bootstrap-nvidia.sh`.
+- `deploy/cluster-setup.md`: `bootstrap-master.sh` (NVIDIA, MicroK8s, аддоны `dns hostpath-storage ingress cert-manager`, лейбл GPU, `harden-ssh.sh`), `bootstrap-nvidia.sh`.
 - Whitelist Reg.ru API — `77.91.94.127`; DNS и TLS — `setup-brand-dns.sh`, `setup-wildcard-tls.sh`.

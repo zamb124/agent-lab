@@ -1,4 +1,4 @@
-"""Allowlisted ExecutionState projection для isolated code runners."""
+"""Проекция разрешённых полей ExecutionState для Sandbox."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ def _file_ref_summary(file_ref: FileRef) -> JsonObject:
 
 def build_tool_context_view(state: ExecutionState) -> JsonObject:
     """
-    Строит урезанное представление ExecutionState для sandbox code runners.
+    Строит урезанное представление ExecutionState для Sandbox.
 
     Включено: идентификаторы сессии/контекста/задачи/пользователя, branch_id,
     hitl_handoff_correlation_id (resume-сигнал operator handoff),

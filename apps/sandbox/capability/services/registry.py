@@ -1894,7 +1894,7 @@ class CapabilityRegistry:
             ),
             "sandbox.codegen": CapabilityDefinition(
                 name="sandbox.codegen",
-                title="Generate and execute code in isolated runner",
+                title="Generate and execute code in Sandbox",
                 description=(
                     "LLM codegen loop: генерирует код по задаче, исполняет в "
                     "Sandbox и итерирует по feedback до успеха. "
@@ -3518,6 +3518,7 @@ class CapabilityRegistry:
                 llm_runtime=self._llm_runtime,
                 llm=self._llm,
                 code_service=self._code_service,
+                gateway=self.call,
                 manifest=await self._build_manifest(),
                 documentation_provider=lambda language: self.documentation(language=language),
             )

@@ -10,7 +10,7 @@ from oxyde import Field as DbField
 from oxyde import atomic
 from oxyde.exceptions import UniqueViolationError
 
-from core.context.context import require_active_company
+from core.context.scope import require_active_company_id
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.models.platform_model import CompanyScopedModel
 from core.sandbox.program import Architecture, Digest
@@ -22,6 +22,7 @@ class SandboxProgram(CompanyScopedModel):
     __database_alias__: ClassVar[str | None] = "shared"
 
     program_id: str = DbField(db_pk=True, min_length=64, max_length=64)
+    is_function: bool = DbField(default=False)
     build_key: Digest = DbField(db_type="TEXT")
     source_digest: Digest = DbField(db_type="TEXT")
     manifest_digest: Digest = DbField(db_type="TEXT")
@@ -39,7 +40,7 @@ class SandboxProgram(CompanyScopedModel):
 
     @classmethod
     def identity(cls, build_key: Digest) -> str:
-        owner = require_active_company().company_id
+        owner = require_active_company_id()
         return hashlib.sha256(f"{owner}:{build_key}".encode()).hexdigest()
 
     @override
@@ -47,7 +48,7 @@ class SandboxProgram(CompanyScopedModel):
         if not is_create or update_fields is not None:
             raise ValueError("programs are immutable")
         if (
-            self.company_id != require_active_company().company_id
+            self.company_id != require_active_company_id()
             or self.program_id != self.identity(self.build_key)
         ):
             raise ValueError("invalid program identity")

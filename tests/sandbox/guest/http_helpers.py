@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import asyncio
 import subprocess
-import time
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -13,9 +11,6 @@ from core.files.types import ext_to_mime
 from core.sandbox.guest.models import (
     CodeAgentNodeStatusResponse,
     CodeAgentSourceFile,
-    GuestEnsureLeaseRequest,
-    GuestInvokeKind,
-    GuestLanguage,
 )
 from core.types import require_json_object
 from tests.files.chunked_upload_helpers import (
@@ -202,7 +197,6 @@ async def rebuild_code_agent(
     language: str = "python",
     invoke_kind: str = "cli",
     invoke_listen_port: int | None = None,
-    egress_hosts: list[str] | None = None,
     git_url: str | None = None,
     source_sha: str | None = None,
     timeout: float = 600.0,
@@ -212,7 +206,6 @@ async def rebuild_code_agent(
         "invoke_kind": invoke_kind,
         "invoke_argv": invoke_argv,
         "invoke_listen_port": invoke_listen_port,
-        "egress_hosts": [] if egress_hosts is None else egress_hosts,
         "git_url": git_url,
         "source_sha": source_sha,
     }
@@ -225,31 +218,9 @@ async def rebuild_code_agent(
     )
     assert response.status_code == 200, response.text
     payload = require_json_object(response.json(), "code_agent.rebuild")
-    digest = payload.get("image_digest")
-    if isinstance(digest, str) and digest.strip() != "":
-        return digest
-    # docker executor: rebuild асинхронный — отвечает building, образ добивается
-    # фермой в фоне. Дожидаемся финала через poll статуса ноды, как делает
-    # редактор в UI.
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        await asyncio.sleep(2)
-        status_response = await flows_client.get(
-            f"/flows/api/v1/flows/{flow_id}/nodes/{node_id}/code-agent",
-            headers=headers,
-            params={"branch_id": "default"},
-            timeout=30,
-        )
-        assert status_response.status_code == 200, status_response.text
-        status_payload = require_json_object(status_response.json(), "code_agent.status")
-        build_status = status_payload.get("build_status")
-        if build_status == "failed":
-            raise AssertionError(f"code_agent build failed: {status_payload.get('build_error')}")
-        if build_status == "ready":
-            ready_digest = status_payload.get("image_digest")
-            if isinstance(ready_digest, str) and ready_digest.strip() != "":
-                return ready_digest
-    raise AssertionError(f"code_agent build did not finish within {timeout}s: {payload}")
+    program_id = payload.get("program_id")
+    assert isinstance(program_id, str) and len(program_id) == 64
+    return program_id
 
 
 async def code_agent_logs(
@@ -305,49 +276,6 @@ async def code_agent_status_files(
         raise AssertionError(f"files missing: {payload}")
     files = [CodeAgentSourceFile.model_validate(item) for item in raw_files]
     return catalog_id, files
-
-
-def guest_ensure_lease_request(
-    *,
-    flow_id: str,
-    node_id: str,
-    company_id: str,
-    user_id: str,
-    catalog_id: str,
-    files: list[CodeAgentSourceFile],
-    unique_id: str,
-    invoke_argv: list[str],
-    language: GuestLanguage = GuestLanguage.PYTHON,
-    invoke_kind: GuestInvokeKind = GuestInvokeKind.CLI,
-    invoke_listen_port: int | None = None,
-    idle_ttl_seconds: int | None = None,
-    execution_token: str = "guest-test-token",
-) -> GuestEnsureLeaseRequest:
-    llm_url, gateway_url = guest_proxy_urls()
-    return GuestEnsureLeaseRequest(
-        flow_id=flow_id,
-        node_id=node_id,
-        company_id=company_id,
-        user_id=user_id,
-        catalog_id=catalog_id,
-        language=language,
-        invoke_kind=invoke_kind,
-        invoke_argv=invoke_argv,
-        invoke_listen_port=invoke_listen_port,
-        files=files,
-        execution_token=execution_token,
-        llm_proxy_base_url=llm_url,
-        capability_base_url=gateway_url,
-        session_id=f"sess-{unique_id}",
-        task_id=f"task-{unique_id}",
-        context_id=f"ctx-{unique_id}",
-        branch_id="default",
-        channel="web",
-        source_node_id=node_id,
-        request_id=f"req-{unique_id}",
-        trace_id=f"tr-{unique_id}",
-        idle_ttl_seconds=idle_ttl_seconds,
-    )
 
 
 async def import_code_agent_git(

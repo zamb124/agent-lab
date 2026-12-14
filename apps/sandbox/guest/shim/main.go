@@ -15,21 +15,9 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 )
-
-var a2aInvocation sync.Mutex
-
-func logEvent(payload map[string]any) {
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return
-	}
-	os.Stdout.Write(raw)
-	os.Stdout.Write([]byte("\n"))
-}
 
 func argvFromContext(ctx map[string]any) ([]string, error) {
 	raw, ok := ctx["invoke_argv"]
@@ -120,11 +108,7 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 	return b.buf.Write(p)
 }
 
-func invokeCli(parent context.Context, ctx map[string]any, text string, metadata map[string]any) (map[string]any, error) {
-	return invokeProgram(parent, ctx, text, metadata, nil, nil)
-}
-
-func invokeProgram(parent context.Context, ctx map[string]any, text string, metadata map[string]any, structured []byte, channel *taskChannel) (map[string]any, error) {
+func invokeProgram(parent context.Context, ctx map[string]any, text string, metadata, args, state map[string]any, channel *taskChannel) (map[string]any, error) {
 	argv, err := argvFromContext(ctx)
 	if err != nil {
 		return nil, err
@@ -145,10 +129,10 @@ func invokeProgram(parent context.Context, ctx map[string]any, text string, meta
 			childEnv = append(childEnv, "PLATFORM_A2A_METADATA="+string(raw))
 		}
 	case "stdin_json":
-		raw := structured
-		if raw == nil {
-			raw, err = json.Marshal(map[string]any{"args": map[string]string{"text": text}, "state": map[string]any{}, "metadata": metadata})
+		if channel != nil && channel.bootstrap {
+			break
 		}
+		raw, err := json.Marshal(map[string]any{"args": args, "state": state, "metadata": metadata})
 		if err != nil {
 			return nil, err
 		}
@@ -227,10 +211,6 @@ func invokeA2a(parent context.Context, ctx map[string]any, text string, metadata
 	if !ok {
 		return nil, errors.New("invoke_listen_port is required for a2a invoke")
 	}
-	if !a2aInvocation.TryLock() {
-		return nil, errors.New("a2a session is busy")
-	}
-	defer a2aInvocation.Unlock()
 	argv, err := argvFromContext(ctx)
 	if err != nil {
 		return nil, err
@@ -309,155 +289,13 @@ func invokeA2a(parent context.Context, ctx map[string]any, text string, metadata
 	return parsed, nil
 }
 
-func writeJSON(w http.ResponseWriter, status int, payload map[string]any) {
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		raw = []byte(`{"error":"marshal"}`)
-		status = http.StatusInternalServerError
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Length", strconv.Itoa(len(raw)))
-	w.WriteHeader(status)
-	_, _ = w.Write(raw)
-}
-
-func readJSONBody(r *http.Request) (map[string]any, error) {
-	if r.ContentLength < 0 {
-		return nil, errors.New("Content-Length required")
-	}
-	if r.ContentLength > 64<<20 {
-		return nil, errors.New("request body limit exceeded")
-	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
-	if err != nil {
-		return nil, err
-	}
-	var parsed map[string]any
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return nil, errors.New("JSON object required")
-	}
-	if parsed == nil {
-		return nil, errors.New("JSON object required")
-	}
-	return parsed, nil
-}
-
-func logBase(ctx map[string]any) map[string]any {
-	return map[string]any{
-		"request_id":       ctx["request_id"],
-		"trace_id":         ctx["trace_id"],
-		"session_agent":    ctx["session_id"],
-		"session_id":       ctx["session_id"],
-		"task.id":          ctx["task_id"],
-		"task_id":          ctx["task_id"],
-		"context_id":       ctx["context_id"],
-		"flow.id":          ctx["flow_id"],
-		"sandbox_guest.id": ctx["sandbox_guest_id"],
-		"guest_lease.id":   ctx["guest_lease_id"],
-	}
-}
-
-func handleInvoke(w http.ResponseWriter, r *http.Request) {
-	body, err := readJSONBody(r)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-		return
-	}
-	ctx, ok := body["context"].(map[string]any)
-	if !ok {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invoke context is required"})
-		return
-	}
-	textRaw, ok := body["text"]
-	if !ok {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "invoke body.text required"})
-		return
-	}
-	text, ok := textRaw.(string)
-	if !ok {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "invoke body.text required"})
-		return
-	}
-	var metadata map[string]any
-	if metadataRaw, present := body["metadata"]; present && metadataRaw != nil {
-		cast, ok := metadataRaw.(map[string]any)
-		if !ok {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "invoke body.metadata must be an object"})
-			return
-		}
-		metadata = cast
-	}
-	base := logBase(ctx)
-	startPayload := map[string]any{"event": "guest.invoke.start"}
-	for key, value := range base {
-		startPayload[key] = value
-	}
-	logEvent(startPayload)
-	var result map[string]any
-	var invokeErr error
-	switch ctx["invoke_kind"] {
-	case "cli":
-		result, invokeErr = invokeCli(r.Context(), ctx, text, metadata)
-	case "a2a":
-		result, invokeErr = invokeA2a(r.Context(), ctx, text, metadata, nil)
-	default:
-		invokeErr = errors.New("invoke_kind must be cli or a2a")
-	}
-	if invokeErr != nil {
-		failPayload := map[string]any{"event": "guest.invoke.failed", "error": invokeErr.Error()}
-		for key, value := range base {
-			failPayload[key] = value
-		}
-		logEvent(failPayload)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": invokeErr.Error()})
-		return
-	}
-	donePayload := map[string]any{"event": "guest.invoke.done"}
-	for key, value := range base {
-		donePayload[key] = value
-	}
-	logEvent(donePayload)
-	writeJSON(w, http.StatusOK, result)
-}
-
-func handler(w http.ResponseWriter, r *http.Request) {
-	switch {
-	case r.Method == http.MethodGet && r.URL.Path == "/health":
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-	case r.Method == http.MethodPost && r.URL.Path == "/invoke":
-		handleInvoke(w, r)
-	default:
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not found"})
-	}
-}
-
 func main() {
-	task := flag.Bool("task", false, "execute the immutable program on standard streams")
-	port := flag.Int("port", 0, "listen port")
+	task := flag.Bool("task", false, "execute the published program")
 	flag.Parse()
-	if *task {
-		if *port != 0 || flag.NArg() != 0 {
-			os.Exit(2)
-		}
-		if err := runTask(context.Background(), "/src", os.Stdin, os.Stdout); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
-	}
-	if *port < 1 {
-		fmt.Fprintln(os.Stderr, "--port is required")
+	if !*task || flag.NArg() != 0 {
 		os.Exit(2)
 	}
-	server := &http.Server{
-		Addr:              fmt.Sprintf("0.0.0.0:%d", *port),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		IdleTimeout:       60 * time.Second,
-		Handler:           http.HandlerFunc(handler),
-	}
-	logEvent(map[string]any{"event": "guest.shim.listen", "port": *port})
-	if err := server.ListenAndServe(); err != nil {
+	if err := runTask(context.Background(), "/src", os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

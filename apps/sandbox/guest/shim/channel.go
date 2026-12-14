@@ -10,14 +10,16 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 )
 
 // One assignment owns both ends of the containerd stream until its terminal frame.
 type taskChannel struct {
-	in      *bufio.Reader
-	out     io.Writer
-	attempt string
-	seq     int
+	bootstrap bool
+	in        *bufio.Reader
+	out       io.Writer
+	attempt   string
+	seq       int
 }
 
 func (c *taskChannel) receive(kind string) ([]byte, error) {
@@ -36,15 +38,30 @@ func (c *taskChannel) receive(kind string) ([]byte, error) {
 		}
 		c.attempt = string(id)
 	}
-	if string(header) != fmt.Sprintf("%s:%d:%s", c.attempt, c.seq, kind) || !json.Valid(body) {
+	if string(header) != c.header(kind) || !json.Valid(body) {
 		return nil, errors.New("unexpected task frame")
 	}
 	return bytes.Clone(body), nil
 }
 
+func (c *taskChannel) failure(err error) error {
+	if c.attempt == "" {
+		return err
+	}
+	detail := err.Error()
+	if len(detail) > 4096 {
+		detail = detail[:4096]
+	}
+	return c.send("error", detail)
+}
+
+func (c *taskChannel) header(kind string) string {
+	return c.attempt + ":" + strconv.Itoa(c.seq) + ":" + kind
+}
+
 func (c *taskChannel) send(kind string, data any) error {
 	c.seq++
-	if _, err := fmt.Fprintf(c.out, "%s:%d:%s ", c.attempt, c.seq, kind); err != nil {
+	if _, err := io.WriteString(c.out, c.header(kind)+" "); err != nil {
 		return err
 	}
 	enc := json.NewEncoder(c.out)
@@ -57,13 +74,15 @@ func (c *taskChannel) serve(requests io.Reader, replies io.Writer) error {
 	reader := bufio.NewReaderSize(requests, maxOutputBytes+1)
 	for {
 		line, err := reader.ReadSlice('\n')
-		if err == io.EOF && len(line) == 0 {
+		if len(line) == 0 && (err == io.EOF || errors.Is(err, os.ErrClosed)) {
 			return nil
 		}
 		if err != nil || !json.Valid(line) || bytes.ContainsRune(line, '\r') {
 			return errors.New("invalid capability request")
 		}
-		if err := c.send("call", json.RawMessage(line)); err != nil {
+		c.seq++
+		frame := append([]byte(c.header("call")+" "), line...)
+		if _, err := c.out.Write(frame); err != nil {
 			return err
 		}
 		reply, err := c.receive("reply")
@@ -74,6 +93,22 @@ func (c *taskChannel) serve(requests io.Reader, replies io.Writer) error {
 			return err
 		}
 	}
+}
+
+// Only a platform SDK launcher can signal readiness before the assignment.
+// The launcher cannot read the invocation or load the user module before this handshake.
+func (c *taskChannel) startSDK(requests io.Reader, input io.WriteCloser) error {
+	defer input.Close()
+	var signal [6]byte
+	if _, err := io.ReadFull(requests, signal[:]); err != nil || string(signal[:]) != "ready\n" {
+		return errors.New("missing SDK readiness")
+	}
+	body, err := c.begin("program")
+	if err != nil {
+		return err
+	}
+	_, err = input.Write(append(body, '\n'))
+	return err
 }
 
 func (c *taskChannel) run(proc *exec.Cmd, cancel func()) error {
@@ -91,11 +126,25 @@ func (c *taskChannel) run(proc *exec.Cmd, cancel func()) error {
 	defer replies.Close()
 	proc.ExtraFiles = []*os.File{send, receive}
 	proc.Env = append(proc.Env, "LINNEX_CALL_FD=3", "LINNEX_REPLY_FD=4")
+	var input io.WriteCloser
+	if c.bootstrap {
+		input, err = proc.StdinPipe()
+		if err != nil {
+			return err
+		}
+	}
 	if err := proc.Start(); err != nil {
 		return err
 	}
 	send.Close()
 	receive.Close()
+	if c.bootstrap {
+		if err := c.startSDK(requests, input); err != nil {
+			cancel()
+			_ = proc.Wait()
+			return err
+		}
+	}
 	done := make(chan error, 1)
 	go func() {
 		err := c.serve(requests, replies)

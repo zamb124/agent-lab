@@ -1,4 +1,4 @@
-"""Исходники code_agent: каталог Documents, ingest git/zip, rebuild на ферме."""
+"""Исходники code_agent: каталог Documents, ingest git/zip, публикация программы."""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ from core.sandbox.guest.source_budget import (
     assert_code_agent_source_upload_fits,
     assert_source_bytes_within_cap,
 )
-from core.sandbox.guest.source_tree import walk_code_agent_catalog
+from core.sandbox.guest.source_tree import read_code_agent_files, walk_code_agent_catalog
 from core.types import JsonObject, require_json_object
 from core.utils.process_env import child_process_env
 
@@ -103,7 +103,7 @@ class CodeAgentSourceService:
         self._files: FilesService = files_service
         self._file_bytes: FilesClient = files_client
         self._documents: DocumentsClient = documents_client
-        self._farm: SandboxClient = sandbox_client
+        self._sandbox: SandboxClient = sandbox_client
         self._max_source_bytes: int = sandbox_guest.max_source_bytes
 
     async def ensure_source(
@@ -264,13 +264,17 @@ class CodeAgentSourceService:
             raise ValueError("catalog_id required")
         return await walk_code_agent_catalog(self._documents, catalog_id.strip())
 
+    async def snapshot(self, *, catalog_id: str) -> dict[str, bytes]:
+        files = await self.list_files(catalog_id=catalog_id)
+        return await read_code_agent_files(files, self._file_bytes, max_bytes=self._max_source_bytes)
+
     async def status(
         self, *, flow_id: str, node_id: str, branch_id: str
     ) -> CodeAgentNodeStatusResponse:
         source = await self._source_status(
             flow_id=flow_id, node_id=node_id, branch_id=branch_id
         )
-        farm_status = await self._farm.status(flow_id, node_id)
+        farm_status = await self._sandbox.status(flow_id, node_id)
         runtime = farm_status.runtime
         if runtime is None:
             return source
@@ -355,7 +359,8 @@ class CodeAgentSourceService:
             flow_id=flow_id, node_id=node_id, branch_id=branch_id
         )
         files = await self.list_files(catalog_id=ensured.catalog_id)
-        return await self._farm.rebuild(
+        flow = await self._require_flow(flow_id)
+        publication = await self._sandbox.rebuild(
             GuestRebuildRequest(
                 flow_id=flow_id,
                 node_id=node_id,
@@ -366,12 +371,16 @@ class CodeAgentSourceService:
                 invoke_kind=request.invoke_kind,
                 invoke_argv=request.invoke_argv,
                 invoke_listen_port=request.invoke_listen_port,
-                egress_hosts=request.egress_hosts,
                 files=files,
                 git_url=request.git_url,
                 source_sha=request.source_sha,
             )
         )
+
+        await self._patch_node_if_present(
+            flow, node_id=node_id, branch_id=branch_id, fields={"program_id": publication.program_id},
+        )
+        return publication
 
     async def logs(
         self,
@@ -382,7 +391,7 @@ class CodeAgentSourceService:
         session_id: str | None = None,
         context_id: str | None = None,
     ) -> SandboxGuestLogsResponse:
-        return await self._farm.logs(
+        return await self._sandbox.logs(
             flow_id,
             node_id,
             task_id=task_id,
@@ -404,13 +413,13 @@ class CodeAgentSourceService:
             resolved_catalog_id = _node_string(node, "catalog_id")
         if resolved_catalog_id is not None:
             await self._delete_catalog_tree(resolved_catalog_id)
-        await self._farm.drop(flow_id, node_id)
+        await self._sandbox.drop(flow_id, node_id)
         flow = await self._require_flow(flow_id)
         await self._patch_node_if_present(
             flow,
             node_id=node_id,
             branch_id=branch_id,
-            fields={"catalog_id": None},
+            fields={"catalog_id": None, "program_id": None},
         )
 
     async def _replace_tree_from_directory(

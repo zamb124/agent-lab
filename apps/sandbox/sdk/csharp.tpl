@@ -1,0 +1,96 @@
+using System;
+using System.IO;
+using System.Text.Json;
+using System.Threading.Tasks;
+using System.Collections.Generic;
+using Microsoft.Win32.SafeHandles;
+
+FLOW_INTERRUPT_DECLARATION
+public sealed partial class UserCode
+{
+    public static Dictionary<string, object?> variables { get; private set; } = new();
+
+    static FileStream Pipe(string name, FileAccess mode) =>
+        new FileStream(new SafeFileHandle((IntPtr)int.Parse(Environment.GetEnvironmentVariable(name)!), false), mode);
+    static readonly StreamWriter Send = new(Pipe("LINNEX_CALL_FD", FileAccess.Write)) { AutoFlush = true };
+    static readonly StreamReader Receive = new(Pipe("LINNEX_REPLY_FD", FileAccess.Read));
+    static readonly Dictionary<string, object?> Current = new();
+
+    static object? Value(JsonElement e) => e.ValueKind switch
+    {
+        JsonValueKind.Object => ObjectValue(e),
+        JsonValueKind.Array => ArrayValue(e),
+        JsonValueKind.String => e.GetString(),
+        JsonValueKind.True => true,
+        JsonValueKind.False => false,
+        JsonValueKind.Number when e.TryGetInt64(out var i) => i,
+        JsonValueKind.Number => e.GetDouble(),
+        _ => null
+    };
+
+    static Dictionary<string, object?> ObjectValue(JsonElement e)
+    {
+        var result = new Dictionary<string, object?>();
+        foreach (var property in e.EnumerateObject()) result[property.Name] = Value(property.Value);
+        return result;
+    }
+
+    static List<object?> ArrayValue(JsonElement e)
+    {
+        var result = new List<object?>();
+        foreach (var element in e.EnumerateArray()) result.Add(Value(element));
+        return result;
+    }
+
+    sealed class Interrupted : Exception
+    {
+        public object? Body { get; }
+        public Interrupted(object? body) { Body = body; }
+    }
+
+    public static Task<object?> Capability(string name, Dictionary<string, object?> kwargs)
+    {
+        lock (Send)
+        {
+            Send.WriteLine(JsonSerializer.Serialize(new {name, kwargs, state = Current}));
+            using var document = JsonDocument.Parse(Receive.ReadLine()!);
+            var reply = document.RootElement;
+            var next = reply.GetProperty("state");
+            if (next.ValueKind == JsonValueKind.Object)
+            {
+                Current.Clear();
+                foreach (var item in ObjectValue(next)) Current.Add(item.Key, item.Value);
+            }
+            if (reply.GetProperty("status").GetString() == "interrupt")
+                throw new Interrupted(Value(reply.GetProperty("interrupt")));
+            return Task.FromResult(Value(reply.GetProperty("result")));
+        }
+    }
+
+    public static async Task Main()
+    {
+        using var input = JsonDocument.Parse(Console.OpenStandardInput());
+        var args = ObjectValue(input.RootElement.GetProperty("args"));
+        foreach (var item in ObjectValue(input.RootElement.GetProperty("state"))) Current.Add(item.Key, item.Value);
+        if (Current.TryGetValue("variables", out var raw) && raw is Dictionary<string, object?> values)
+            variables = values;
+        var output = Console.Out;
+        Console.SetOut(Console.Error);
+        try
+        {
+            var result = await new UserCode().ENTRYPOINT(args, Current);
+            var same = ReferenceEquals(result, Current);
+            output.WriteLine(JsonSerializer.Serialize(new {status = "completed", state = Current,
+                state_returned = same, result = same ? null : result}));
+        }
+        catch (FlowInterrupt error)
+        {
+            var interrupt = new {kind = error.Body["kind"], body = error.Body};
+            output.WriteLine(JsonSerializer.Serialize(new {status = "interrupted", state = Current, interrupt}));
+        }
+        catch (Interrupted error)
+        {
+            output.WriteLine(JsonSerializer.Serialize(new {status = "interrupted", state = Current, interrupt = error.Body}));
+        }
+    }
+}

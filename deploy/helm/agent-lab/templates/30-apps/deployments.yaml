@@ -106,12 +106,6 @@ spec:
             - name: LD_PRELOAD
               value: /usr/lib/x86_64-linux-gnu/libjemalloc.so.2
             {{- end }}
-            {{- if eq $name "sandbox" }}
-            - name: SANDBOX_GUEST__EXECUTOR
-              value: {{ $.Values.sandboxGuest.executor | quote }}
-            - name: SANDBOX_GUEST__DATA_DIR
-              value: /var/lib/sandbox-guest
-            {{- end }}
             {{- if eq $name "realtime" }}
             - name: REALTIME__CENTRIFUGO_API_URL
               value: http://centrifugo:8000/api
@@ -130,17 +124,18 @@ spec:
               containerPort: {{ $app.port }}
           volumeMounts:
             {{- include "agentlab.confVolumeMount" $ | nindent 12 }}
+            {{- if eq $name "sandbox" }}
+            - name: environments
+              mountPath: /opt/linnex/environments
+              readOnly: true
+            - name: programs
+              mountPath: /var/lib/linnex/programs
+            {{- end }}
             {{- if eq $name "geo" }}
             # Общий том с geo-worker: geo_tiles_sync пишет basemap.pmtiles,
             # geo отдаёт /geo/api/v1/tiles/* с этого же PVC.
             - name: geo-tiles
               mountPath: /app/data/tiles
-            {{- end }}
-            {{- if eq $name "sandbox" }}
-            - name: guest-build
-              mountPath: /var/lib/sandbox-guest
-            - name: docker-sock
-              mountPath: /var/run/docker.sock
             {{- end }}
           livenessProbe:
             httpGet:
@@ -198,19 +193,19 @@ spec:
             medium: Memory
             sizeLimit: 1Gi
         {{- end }}
+        {{- if eq $name "sandbox" }}
+        - name: environments
+          persistentVolumeClaim:
+            claimName: sandbox-environments
+            readOnly: true
+        - name: programs
+          persistentVolumeClaim:
+            claimName: sandbox-programs
+        {{- end }}
         {{- if eq $name "geo" }}
         - name: geo-tiles
           persistentVolumeClaim:
             claimName: geo-tiles
-        {{- end }}
-        {{- if eq $name "sandbox" }}
-        - name: guest-build
-          emptyDir:
-            sizeLimit: {{ $.Values.sandboxGuest.registry.size }}
-        - name: docker-sock
-          hostPath:
-            path: /var/run/docker.sock
-            type: Socket
         {{- end }}
 {{- end }}
 {{- end }}

@@ -13,7 +13,6 @@ import pytest
 from apps.flows.tools.files.files import read_file
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
-from core.config import get_settings
 from core.files.reader import FileReader
 from core.files.reader.models import ReadFileArgs
 from core.types import JsonObject, require_json_object
@@ -28,7 +27,7 @@ from tests.core.files.corpus.manifest import POSITIVE, CorpusFile
 from tests.core.files.corpus.read_helpers import require_corpus_bytes, store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
 
-_PEER_CLIENTS = (SandboxClient(ServiceClient(), get_settings().server),)
+_PEER_CLIENTS = (SandboxClient(ServiceClient()),)
 
 
 _MOCK_VISION_TEXT = "MOCK_VISION"

@@ -463,6 +463,10 @@ def build_env(service: str) -> dict[str, str]:
     no_proxy = _merge_no_proxy(out.get("NO_PROXY") or out.get("no_proxy") or "")
     out["NO_PROXY"] = no_proxy
     out["no_proxy"] = no_proxy
+    if service == "sandbox":
+        from scripts.testing.sandbox_kata import local_sandbox_env
+
+        out.update(local_sandbox_env(testing=False))
     if cfg.get("type") == "centrifugo-compose":
         from core.config import get_settings
 

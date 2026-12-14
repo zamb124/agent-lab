@@ -1,10 +1,4 @@
-"""
-CodeTool - runnable tool backed by inline code from flow config.
-
-The abstract BaseTool stays independent from the code runner stack. This keeps
-the tool decorator importable without pulling any language runner back into the
-tools package during module initialization.
-"""
+"""Функция SDK как инструмент конкретной ноды."""
 
 from __future__ import annotations
 
@@ -12,7 +6,7 @@ import copy
 from typing import TYPE_CHECKING, ClassVar, override
 
 from apps.flows.src.models.enums import ReactToolRole
-from apps.flows.src.runners.remote import RemoteSandboxRunner
+from apps.flows.src.runners.remote import FunctionProgram, RemoteSandboxRunner
 from apps.flows.src.tools.base import (
     BaseTool,
     Permission,
@@ -30,7 +24,7 @@ if TYPE_CHECKING:
 class CodeTool(BaseTool):
     """
     Тул из inline-кода в конфиге (поле code).
-    Выполнение через isolated remote code runner.
+    Исполнение по program_id через Sandbox.
 
     Не кладётся в процессный ToolRegistry.register и не показывается в platform tools документации:
     экземпляры живут только в списке tools конкретной llm_node (materialize).
@@ -59,11 +53,9 @@ class CodeTool(BaseTool):
         self.permission: Permission = permission
         self.tags: list[str] = tags or ["misc"]
         self.react_role: ReactToolRole = react_role
-        self.language: str = language
-        self.entrypoint: str | None = (
-            entrypoint.strip() if entrypoint and entrypoint.strip() else None
+        self.program: FunctionProgram = FunctionProgram(
+            language=language, code=code, entrypoint=entrypoint,
         )
-        self._code: str = code
         self._resources_config: JsonObject = resources or {}
         self._sandbox_runner: RemoteSandboxRunner = sandbox_runner
         self._parameters: ToolParametersSchema
@@ -89,7 +81,7 @@ class CodeTool(BaseTool):
 
     @override
     async def _run_impl(self, args: ToolArguments, state: "ExecutionState") -> ToolResult:
-        """Выполняет inline код через isolated remote code runner."""
+        """Вызывает программу с аргументами текущего шага."""
         if self._resources_config:
             message = (
                 f"CodeTool '{self.name}': resources are not injected into sandbox code. "
@@ -101,10 +93,9 @@ class CodeTool(BaseTool):
             schema=self._parameters, arguments=dict(full_args)
         )
 
+        program_id = await self.program.resolve(self._sandbox_runner, state)
         return require_json_value(
-            await self._sandbox_runner.execute(
-                self._code, full_args, state, language=self.language, entrypoint=self.entrypoint
-            ),
+            await self._sandbox_runner.execute(program_id, full_args, state, language=self.program.language),
             f"CodeTool.{self.name}.result",
         )
 

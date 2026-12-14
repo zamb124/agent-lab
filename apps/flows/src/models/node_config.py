@@ -39,8 +39,6 @@ from core.llm_context import LLMContextPatch
 from core.models import StrictBaseModel
 from core.models.platform_model import CompanyScopedModel
 from core.sandbox.guest.env import (
-    GUEST_IDLE_TTL_MAX,
-    GUEST_IDLE_TTL_MIN,
     validate_guest_env,
 )
 from core.sandbox.guest.git_url import is_code_agent_commit_sha
@@ -113,29 +111,11 @@ def _assert_code_agent_node_surface(
         raise ValueError("code_agent node: invoke_kind must be cli or a2a")
 
 
-def _assert_code_agent_runtime_fields(
-    *,
-    idle_ttl_seconds: int | None,
-    guest_env: dict[str, str],
-) -> None:
-    if idle_ttl_seconds is not None and (
-        idle_ttl_seconds < GUEST_IDLE_TTL_MIN or idle_ttl_seconds > GUEST_IDLE_TTL_MAX
-    ):
-        raise ValueError(
-            f"code_agent node: idle_ttl_seconds must be between {GUEST_IDLE_TTL_MIN} and {GUEST_IDLE_TTL_MAX}"
-        )
-    _ = validate_guest_env(guest_env)
-
-
-def _assert_code_agent_fields_absent(
-    *,
-    idle_ttl_seconds: int | None,
-    guest_env: dict[str, str],
-) -> None:
-    if idle_ttl_seconds is not None:
-        raise ValueError("idle_ttl_seconds is only allowed on code_agent")
-    if guest_env:
-        raise ValueError("guest_env is only allowed on code_agent")
+def _validate_program_fields(node_type: NodeType, program_id: str | None, guest_env: dict[str, str]) -> None:
+    if node_type != NodeType.CODE_AGENT and guest_env:
+        raise ValueError("guest_env requires code_agent")
+    if program_id is not None and node_type not in (NodeType.CODE, NodeType.MAP, NodeType.CODE_AGENT):
+        raise ValueError("program_id requires a code, map or code_agent node")
 
 
 class ReactLoopMode(str, Enum):
@@ -505,6 +485,7 @@ class NodeConfig(CompanyScopedModel):
         db_type="TEXT",
         description="Способ запуска code_agent: CLI argv или A2A listen",
     )
+    program_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     invoke_argv: list[str] = Field(
         default_factory=list,
         description="Argv PID1 shim для code_agent (не entrypoint code-ноды)",
@@ -512,16 +493,6 @@ class NodeConfig(CompanyScopedModel):
     invoke_listen_port: int | None = Field(
         default=None,
         description="Порт A2A-агента внутри guest для invoke_kind=a2a",
-    )
-    egress_hosts: list[str] = Field(
-        default_factory=list,
-        description="Дополнительные egress hosts NetworkPolicy guest",
-    )
-    idle_ttl_seconds: int | None = Field(
-        default=None,
-        ge=GUEST_IDLE_TTL_MIN,
-        le=GUEST_IDLE_TTL_MAX,
-        description="Горячий idle контейнера code_agent, секунды; None = дефолт фермы 60",
     )
     guest_env: dict[str, str] = Field(
         default_factory=dict,
@@ -712,11 +683,7 @@ class NodeConfig(CompanyScopedModel):
 
     @model_validator(mode="after")
     def validate_resource_node_excludes_agent_surface(self) -> "NodeConfig":
-        if self.node_type != NodeType.CODE_AGENT:
-            _assert_code_agent_fields_absent(
-                idle_ttl_seconds=self.idle_ttl_seconds,
-                guest_env=self.guest_env,
-            )
+        _validate_program_fields(self.node_type, self.program_id, self.guest_env)
         if self.call_type == NodeToolCallType.HANDOFF and self.node_type != NodeType.FLOW:
             raise ValueError("call_type=handoff is only allowed for flow node-as-tool")
         if self.node_type == NodeType.REFLECTION:
@@ -762,10 +729,7 @@ class NodeConfig(CompanyScopedModel):
                 language=self.language,
                 invoke_kind=self.invoke_kind,
             )
-            _assert_code_agent_runtime_fields(
-                idle_ttl_seconds=self.idle_ttl_seconds,
-                guest_env=self.guest_env,
-            )
+            _ = validate_guest_env(self.guest_env)
             return self
 
         if self.node_type == NodeType.MAP:
@@ -941,12 +905,9 @@ class GraphNodeConfig(StrictBaseModel):
     def _blank_git_provenance(cls, value: JsonValue) -> JsonValue:
         return _blank_optional_str(value)
     invoke_kind: Literal["cli", "a2a"] | None = Field(default=None)
+    program_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     invoke_argv: list[str] = Field(default_factory=list)
     invoke_listen_port: int | None = Field(default=None)
-    egress_hosts: list[str] = Field(default_factory=list)
-    idle_ttl_seconds: int | None = Field(
-        default=None, ge=GUEST_IDLE_TTL_MIN, le=GUEST_IDLE_TTL_MAX
-    )
     guest_env: dict[str, str] = Field(default_factory=dict)
     method: HTTPMethod | None = Field(default=None)
     headers: dict[str, str] = Field(default_factory=dict)
@@ -1029,11 +990,7 @@ class GraphNodeConfig(StrictBaseModel):
 
     @model_validator(mode="after")
     def validate_graph_node_type_constraints(self) -> "GraphNodeConfig":
-        if self.node_type != NodeType.CODE_AGENT:
-            _assert_code_agent_fields_absent(
-                idle_ttl_seconds=self.idle_ttl_seconds,
-                guest_env=self.guest_env,
-            )
+        _validate_program_fields(self.node_type, self.program_id, self.guest_env)
         if self.call_type is not None and self.node_type != NodeType.FLOW:
             raise ValueError("call_type is only allowed on flow nodes")
         if self.handoff_mode is not None and self.node_type != NodeType.HITL_NODE:
@@ -1081,10 +1038,7 @@ class GraphNodeConfig(StrictBaseModel):
                 language=self.language,
                 invoke_kind=self.invoke_kind,
             )
-            _assert_code_agent_runtime_fields(
-                idle_ttl_seconds=self.idle_ttl_seconds,
-                guest_env=self.guest_env,
-            )
+            _ = validate_guest_env(self.guest_env)
             return self
 
         if self.node_type == NodeType.MAP:

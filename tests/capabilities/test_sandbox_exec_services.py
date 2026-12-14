@@ -20,7 +20,6 @@ from core.capabilities import (
     CapabilityLanguage,
     CapabilityManifest,
     CodeExecutionKind,
-    CodeExecutionRequest,
     CodeValidationRequest,
     execution_token_exp,
     issue_execution_token,
@@ -28,6 +27,7 @@ from core.capabilities import (
 )
 from core.capabilities.models import SANDBOX_EXEC_PATH, SANDBOX_VALIDATE_PATH
 from core.types import JsonObject
+from tests.sandbox.publication import publish_function
 
 pytestmark = pytest.mark.timeout(180)
 TOOLS_PACKAGE_ROOT = Path(__file__).resolve().parents[2] / "apps" / "flows" / "tools"
@@ -218,7 +218,7 @@ def _execution_context() -> CapabilityExecutionContext:
     )
 
 
-def _request(
+async def _request(
     language: CapabilityLanguage,
     code: str,
     *,
@@ -228,7 +228,7 @@ def _request(
     state: JsonObject | None = None,
 ) -> dict[str, object]:
     wall_time_limit_seconds = 30
-    request = CodeExecutionRequest(
+    source = CodeValidationRequest(
         kind=kind,
         language=language,
         code=code,
@@ -241,11 +241,10 @@ def _request(
             filesystem_limit_mb=64,
             stdout_stderr_limit_bytes=1_048_576,
         ),
-        args=args or {"x": 41},
-        state=state or {},
         context=_execution_context(),
         capability_manifest=CapabilityManifest(version="test", capabilities=[]),
     )
+    request = await publish_function(source, args=args or {"x": 41}, state=state or {})
     return request.model_dump(mode="json")
 
 
@@ -460,7 +459,7 @@ async def test_python_node_typescript_and_go_runners_execute_real_code(sandbox_s
         (
             "sandbox",
             "/sandbox/api/v1/exec",
-            _request(
+            await _request(
                 "python",
                 "async def run(args, state):\n"
                 "    state['x'] = args['x'] + 1\n"
@@ -470,7 +469,7 @@ async def test_python_node_typescript_and_go_runners_execute_real_code(sandbox_s
         (
             "sandbox",
             "/sandbox/api/v1/exec",
-            _request(
+            await _request(
                 "typescript",
                 "async function run(args: {x: number}, state: Record<string, unknown>) {\n"
                 "  state.x = args.x + 1;\n"
@@ -481,7 +480,7 @@ async def test_python_node_typescript_and_go_runners_execute_real_code(sandbox_s
         (
             "sandbox",
             "/sandbox/api/v1/exec",
-            _request(
+            await _request(
                 "go",
                 "package main\n\n"
                 "func Run(args map[string]any, state map[string]any) (any, error) {\n"
@@ -493,7 +492,7 @@ async def test_python_node_typescript_and_go_runners_execute_real_code(sandbox_s
         (
             "sandbox",
             "/sandbox/api/v1/exec",
-            _request(
+            await _request(
                 "csharp",
                 "using System.Collections.Generic;\n"
                 "using System.Threading.Tasks;\n\n"
@@ -623,7 +622,7 @@ async def test_flows_code_validate_go_uses_sandbox_runner(
 
 @pytest.mark.asyncio
 async def test_python_runner_does_not_evaluate_annotations_at_load(sandbox_services) -> None:
-    payload = _request(
+    payload = await _request(
         "python",
         "async def calculate(args: MissingArgsAlias, state) -> JsonDict:\n"
         "    state['value'] = args['x'] + 1\n"
@@ -644,7 +643,7 @@ async def test_python_runner_does_not_evaluate_annotations_at_load(sandbox_servi
 
 @pytest.mark.asyncio
 async def test_python_runner_accepts_future_annotations_import(sandbox_services) -> None:
-    payload = _request(
+    payload = await _request(
         "python",
         "from __future__ import annotations\n\n"
         "from typing import Any\n\n"
@@ -669,7 +668,7 @@ async def test_python_runner_accepts_future_annotations_import(sandbox_services)
 async def test_python_state_supports_attribute_access_and_dict_protocol(sandbox_services) -> None:
     """Контракт state в Python sandbox: state.session_id (чтение), state.new_field = ... (запись
     произвольного поля) и dict-протокол (state["key"], state.get) работают на одном объекте."""
-    payload = _request(
+    payload = await _request(
         "python",
         "async def run(args, state):\n"
         "    sid = state.session_id\n"
@@ -698,7 +697,7 @@ async def test_python_state_supports_attribute_access_and_dict_protocol(sandbox_
 @pytest.mark.asyncio
 async def test_python_state_missing_attribute_raises_attribute_error(sandbox_services) -> None:
     """Чтение отсутствующего поля state — AttributeError на stage user (Zero-Guess, без тихого None)."""
-    payload = _request(
+    payload = await _request(
         "python",
         "async def run(args, state):\n"
         "    return state.absent_field\n",
@@ -748,7 +747,7 @@ async def test_example_bundles_inline_code_tools_execute_on_declared_languages(
             assert language in CAPABILITY_LANGUAGES
             assert isinstance(code, str)
             capability_language = cast(CapabilityLanguage, language)
-            payload = _request(
+            payload = await _request(
                 capability_language,
                 code,
                 kind="tool",
@@ -772,7 +771,7 @@ async def test_example_bundles_inline_code_tools_execute_on_declared_languages(
 
 @pytest.mark.asyncio
 async def test_runner_failure_contains_traceback_and_correlation_ids(sandbox_services) -> None:
-    payload = _request(
+    payload = await _request(
         "javascript",
         "async function run() { throw new Error('boom from js'); }\n",
     )
@@ -797,7 +796,7 @@ async def test_runners_execute_custom_entrypoint_names(sandbox_services) -> None
         (
             "sandbox",
             "/sandbox/api/v1/exec",
-            _request(
+            await _request(
                 "python",
                 "async def calculate(args, state):\n"
                 "    state['value'] = args['x'] + 1\n"
@@ -808,7 +807,7 @@ async def test_runners_execute_custom_entrypoint_names(sandbox_services) -> None
         (
             "sandbox",
             "/sandbox/api/v1/exec",
-            _request(
+            await _request(
                 "javascript",
                 "async function calculate(args, state) {\n"
                 "  state.value = args.x + 1;\n"
@@ -820,7 +819,7 @@ async def test_runners_execute_custom_entrypoint_names(sandbox_services) -> None
         (
             "sandbox",
             "/sandbox/api/v1/exec",
-            _request(
+            await _request(
                 "go",
                 "package main\n\n"
                 "func Calculate(args map[string]any, state map[string]any) (any, error) {\n"
@@ -833,7 +832,7 @@ async def test_runners_execute_custom_entrypoint_names(sandbox_services) -> None
         (
             "sandbox",
             "/sandbox/api/v1/exec",
-            _request(
+            await _request(
                 "csharp",
                 "using System.Collections.Generic;\n"
                 "using System.Threading.Tasks;\n\n"

@@ -17,8 +17,8 @@ from core.capabilities import (
     CapabilityExecutionTokenClaims,
     CapabilityLanguage,
     CapabilityManifest,
-    CodeExecutionRequest,
     CodeExecutionResponse,
+    CodeValidationRequest,
     execution_token_exp,
     issue_execution_token,
     locked_down_code_sandbox_policy,
@@ -26,6 +26,7 @@ from core.capabilities import (
 from core.capabilities.models import SANDBOX_EXEC_PATH
 from core.types import JsonObject, model_json_object, require_json_object
 from tests.capabilities.capability_language_helpers import fetch_manifest
+from tests.sandbox.publication import publish_function
 
 pytestmark = pytest.mark.timeout(300)
 
@@ -55,7 +56,7 @@ def _context(company_id: str = "system", user_id: str = "test_user") -> Capabili
     )
 
 
-def _payload(
+async def _payload(
     language: CapabilityLanguage,
     code: str,
     *,
@@ -65,7 +66,7 @@ def _payload(
     manifest: CapabilityManifest | None = None,
     args: JsonObject | None = None,
 ) -> dict[str, object]:
-    request = CodeExecutionRequest(
+    source = CodeValidationRequest(
         kind="node",
         language=language,
         code=code,
@@ -77,11 +78,10 @@ def _payload(
             filesystem_limit_mb=64,
             stdout_stderr_limit_bytes=stdout_bytes,
         ),
-        args=args or {},
-        state={},
         context=_context(),
         capability_manifest=manifest or CapabilityManifest(version="test", capabilities=[]),
     )
+    request = await publish_function(source, args=args or {}, state={})
     return request.model_dump(mode="json")
 
 
@@ -99,7 +99,7 @@ async def _execute(
 @pytest.mark.asyncio
 async def test_python_cpu_limit_kills_busy_loop(sandbox_services: dict[str, str]) -> None:
     code = "async def run(args, state):\n    while True:\n        pass\n"
-    body = await _execute(sandbox_services, _payload("python", code, wall=30, cpu=2))
+    body = await _execute(sandbox_services, await _payload("python", code, wall=30, cpu=2))
     assert body.status == "failed", body
     assert body.error is not None
     assert "cpu" in body.error.message.lower() or "timeout" in (body.error.stage or "").lower(), (
@@ -110,11 +110,11 @@ async def test_python_cpu_limit_kills_busy_loop(sandbox_services: dict[str, str]
 @pytest.mark.asyncio
 async def test_typescript_busy_loop_does_not_hang_runner(sandbox_services: dict[str, str]) -> None:
     code = "async function run(args, state) {\n  while (true) {}\n  return 1;\n}\n"
-    body = await _execute(sandbox_services, _payload("typescript", code, wall=12, cpu=2))
+    body = await _execute(sandbox_services, await _payload("typescript", code, wall=12, cpu=2))
     assert body.status == "failed", f"busy loop must not complete: {body.status}"
     probe = await _execute(
         sandbox_services,
-        _payload("typescript", "async function run(args, state) {\n  return 'alive';\n}\n"),
+        await _payload("typescript", "async function run(args, state) {\n  return 'alive';\n}\n"),
     )
     assert probe.status == "completed", "runner must stay healthy after a killed busy loop"
     assert probe.result == "alive"
@@ -129,12 +129,12 @@ async def test_python_stdout_flood_stays_within_limit(sandbox_services: dict[str
         "    return 'done'\n"
     )
     body = await _execute(
-        sandbox_services, _payload("python", code, wall=60, cpu=30, stdout_bytes=65_536)
+        sandbox_services, await _payload("python", code, wall=60, cpu=30, stdout_bytes=65_536)
     )
     assert body.status in ("completed", "failed"), f"unexpected status: {body.status}"
     probe = await _execute(
         sandbox_services,
-        _payload("python", "async def run(args, state):\n    return 'alive'\n"),
+        await _payload("python", "async def run(args, state):\n    return 'alive'\n"),
     )
     assert probe.status == "completed", "runner must stay healthy after a stdout flood"
     assert probe.result == "alive"
@@ -147,7 +147,7 @@ async def test_javascript_flow_interrupt(sandbox_services: dict[str, str]) -> No
         "  throw new FlowInterrupt('Need a name');\n"
         "}\n"
     )
-    body = await _execute(sandbox_services, _payload("javascript", code))
+    body = await _execute(sandbox_services, await _payload("javascript", code))
     assert body.status == "interrupted", body
     assert body.interrupt is not None
     interrupt = model_json_object(body.interrupt, "interrupt")
@@ -164,7 +164,7 @@ async def test_go_flow_interrupt(sandbox_services: dict[str, str]) -> None:
         "    return nil, Interrupt(\"Need a name\")\n"
         "}\n"
     )
-    body = await _execute(sandbox_services, _payload("go", code))
+    body = await _execute(sandbox_services, await _payload("go", code))
     assert body.status == "interrupted", body
     assert body.interrupt is not None
     interrupt = model_json_object(body.interrupt, "interrupt")
@@ -183,7 +183,7 @@ async def test_csharp_flow_interrupt(sandbox_services: dict[str, str]) -> None:
         "    throw new FlowInterrupt(\"Need a name\");\n"
         "}\n"
     )
-    body = await _execute(sandbox_services, _payload("csharp", code))
+    body = await _execute(sandbox_services, await _payload("csharp", code))
     assert body.status == "interrupted", body
     assert body.interrupt is not None
     interrupt = model_json_object(body.interrupt, "interrupt")
@@ -207,7 +207,7 @@ async def test_unicode_text_file_roundtrip_across_languages(sandbox_services: di
     )
     created_body = await _execute(
         sandbox_services,
-        _payload("python", python_code, manifest=manifest, args={"text": _UNICODE_TEXT}),
+        await _payload("python", python_code, manifest=manifest, args={"text": _UNICODE_TEXT}),
     )
     assert created_body.status == "completed", created_body.error
     created = require_json_object(created_body.result, "created")
@@ -223,7 +223,7 @@ async def test_unicode_text_file_roundtrip_across_languages(sandbox_services: di
     )
     ts_body = await _execute(
         sandbox_services,
-        _payload("typescript", ts_code, manifest=manifest, args={"file_id": file_id}),
+        await _payload("typescript", ts_code, manifest=manifest, args={"file_id": file_id}),
     )
     assert ts_body.status == "completed", ts_body.error
     ts_result = require_json_object(ts_body.result, "ts")
@@ -242,7 +242,7 @@ async def test_binary_file_roundtrip_preserves_every_byte(sandbox_services: dict
     )
     created_body = await _execute(
         sandbox_services,
-        _payload("python", python_code, manifest=manifest, args={"b64": binary_b64}),
+        await _payload("python", python_code, manifest=manifest, args={"b64": binary_b64}),
     )
     assert created_body.status == "completed", created_body.error
     file_id = require_json_object(created_body.result, "created")["file_id"]
@@ -264,7 +264,7 @@ async def test_binary_file_roundtrip_preserves_every_byte(sandbox_services: dict
     )
     go_body = await _execute(
         sandbox_services,
-        _payload("go", go_code, manifest=manifest, args={"file_id": file_id}),
+        await _payload("go", go_code, manifest=manifest, args={"file_id": file_id}),
     )
     assert go_body.status == "completed", go_body.error
     go_result = require_json_object(go_body.result, "go")
@@ -341,7 +341,7 @@ async def run(args, state):
 async def test_python_document_and_media_libraries_execute(sandbox_services: dict[str, str]) -> None:
     body = await _execute(
         sandbox_services,
-        _payload("python", _DOCUMENT_LIBS_CODE, wall=90, cpu=30),
+        await _payload("python", _DOCUMENT_LIBS_CODE, wall=90, cpu=30),
     )
     assert body.status == "completed", body.error
     result = require_json_object(body.result, "libraries")
@@ -388,7 +388,7 @@ async def run(args, state):
 
 @pytest.mark.asyncio
 async def test_python_library_open_compile_attributes_execute(sandbox_services: dict[str, str]) -> None:
-    body = await _execute(sandbox_services, _payload("python", _ATTR_RELAXED_CODE))
+    body = await _execute(sandbox_services, await _payload("python", _ATTR_RELAXED_CODE))
     assert body.status == "completed", body.error
     result = require_json_object(body.result, "attrs")
     assert result == {"re": True, "zipfile": True, "pil_open": True}
@@ -397,7 +397,7 @@ async def test_python_library_open_compile_attributes_execute(sandbox_services: 
 @pytest.mark.asyncio
 async def test_python_builtin_open_stays_blocked(sandbox_services: dict[str, str]) -> None:
     code = "async def run(args, state):\n    handle = open('/etc/passwd')\n    return handle.read()\n"
-    body = await _execute(sandbox_services, _payload("python", code))
+    body = await _execute(sandbox_services, await _payload("python", code))
     assert body.status == "failed", body
     assert body.error is not None
     assert "open" in body.error.message
@@ -411,6 +411,6 @@ async def test_python_io_open_outside_workspace_stays_blocked(sandbox_services: 
         "    handle = io.open('/etc/passwd')\n"
         "    return handle.read()\n"
     )
-    body = await _execute(sandbox_services, _payload("python", code))
+    body = await _execute(sandbox_services, await _payload("python", code))
     assert body.status == "failed", f"io.open escape must fail: {body.status}"
     assert body.error is not None

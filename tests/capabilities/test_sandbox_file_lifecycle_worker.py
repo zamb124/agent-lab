@@ -14,8 +14,8 @@ from core.capabilities import (
     CapabilityExecutionTokenClaims,
     CapabilityLanguage,
     CapabilityManifest,
-    CodeExecutionRequest,
     CodeExecutionResponse,
+    CodeValidationRequest,
     execution_token_exp,
     issue_execution_token,
     locked_down_code_sandbox_policy,
@@ -26,11 +26,12 @@ from core.types import JsonObject, JsonValue, model_json_object, require_json_ob
 from core.utils.tokens import get_token_service
 from tests.capabilities.capability_language_helpers import fetch_manifest
 from tests.flows._flow_ui_session import a2a_send, text_message
+from tests.sandbox.publication import publish_function
 
 pytestmark = pytest.mark.timeout(300)
 
 
-def _runner_request(
+async def _runner_request(
     *,
     language: CapabilityLanguage,
     code: str,
@@ -61,7 +62,7 @@ def _runner_request(
         context_id=claims.context_id,
         channel=claims.channel,
     )
-    request = CodeExecutionRequest(
+    source = CodeValidationRequest(
         kind="node",
         language=language,
         code=code,
@@ -73,11 +74,10 @@ def _runner_request(
             filesystem_limit_mb=64,
             stdout_stderr_limit_bytes=1_048_576,
         ),
-        args=args,
-        state={},
         context=context,
         capability_manifest=manifest,
     )
+    request = await publish_function(source, args=args, state={})
     return request.model_dump(mode="json")
 
 
@@ -211,7 +211,7 @@ async def test_worker_mixed_graph_file_create_replace_and_company_denial(
         "            errors.append(str(exc))\n"
         "    return {'errors': errors}\n"
     )
-    denial_payload = _runner_request(
+    denial_payload = await _runner_request(
         language="python",
         code=denial_code,
         company_id="company2",
@@ -237,7 +237,7 @@ async def test_worker_mixed_graph_file_create_replace_and_company_denial(
         lowered = message.lower()
         assert "company" in lowered or "denied" in lowered or "forbidden" in lowered
 
-    owner_delete = _runner_request(
+    owner_delete = await _runner_request(
         language="csharp",
         code=(
             "using System.Collections.Generic;\n"
@@ -418,7 +418,7 @@ async def test_files_edit_ambiguous_and_replace_all_on_every_runner(
     manifest = CapabilityManifest.model_validate(await fetch_manifest(sandbox_services))
 
     async def run_language(language: CapabilityLanguage, code: str) -> JsonObject:
-        payload = _runner_request(
+        payload = await _runner_request(
             language=language,
             code=code,
             company_id="system",
@@ -629,7 +629,7 @@ async def test_worker_typescript_replace_is_company_scoped_and_delete_removes_by
         for code in (replace_code, delete_code):
             denial = await runner.post(
                 f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
-                json=_runner_request(
+                json=await _runner_request(
                     language="python",
                     code=code,
                     company_id="company2",
@@ -689,7 +689,7 @@ async def test_worker_typescript_replace_is_company_scoped_and_delete_removes_by
     async with AsyncClient(timeout=60.0) as runner:
         reread = await runner.post(
             f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
-            json=_runner_request(
+            json=await _runner_request(
                 language="python",
                 code=(
                     "async def run(args, state):\n"
@@ -822,7 +822,7 @@ async def test_files_list_glob_grep_stay_inside_company(
         async with AsyncClient(timeout=120.0) as client:
             response = await client.post(
                 f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
-                json=_runner_request(
+                json=await _runner_request(
                     language=language,
                     code=code,
                     company_id=company_id,
@@ -1261,7 +1261,7 @@ async def test_files_search_variations_on_every_language(
         async with AsyncClient(timeout=120.0) as client:
             response = await client.post(
                 f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
-                json=_runner_request(
+                json=await _runner_request(
                     language=language,
                     code=code,
                     company_id=company_id,
@@ -1531,7 +1531,7 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
         async with AsyncClient(timeout=120.0) as client:
             response = await client.post(
                 f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
-                json=_runner_request(
+                json=await _runner_request(
                     language=language,
                     code=code,
                     company_id=company_id,

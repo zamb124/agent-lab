@@ -12,7 +12,11 @@ from apps.flows.src.runtime.flow import Flow
 from tests.flows.durable_runtime_harness import run_flow, workflow_state
 
 
-@pytest.mark.parametrize("length", [1, 10, 100])
+@pytest.mark.parametrize("length", [
+    1, 10,
+    # 100 разных программ требуют 100 последовательных загрузок VM на однослотовом KVM.
+    pytest.param(100, marks=pytest.mark.timeout(900, func_only=True)),
+])
 async def test_code_sequence_persists_every_step_in_order(
     di: FlowsDi, unique_id: str, sandbox_services: dict[str, str], length: int,
 ) -> None:

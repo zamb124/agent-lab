@@ -1,4 +1,4 @@
-"""Контракты capability gateway и sandbox code runners."""
+"""Контракты инструментов, публикации и исполнения программ Sandbox."""
 
 from __future__ import annotations
 
@@ -357,32 +357,21 @@ class CapabilityCallResponse(BaseModel):
 
 
 class CodeExecutionRequest(BaseModel):
-    """Запрос на исполнение пользовательского кода в language runner."""
+    """Одно назначение опубликованной программы компании."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
-    kind: CodeExecutionKind
-    language: CapabilityLanguage
-    code: str = Field(..., min_length=1)
-    entrypoint: str | None = Field(default=None, min_length=1)
-    wall_time_limit_seconds: int = Field(..., gt=0)
-    sandbox: CodeSandboxPolicy
+    program_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    env: dict[str, str] = Field(default_factory=dict)
     args: JsonObject = Field(default_factory=dict)
     state: JsonObject = Field(default_factory=dict)
+    metadata: JsonObject = Field(default_factory=dict)
     context: CapabilityExecutionContext
-    capability_manifest: CapabilityManifest
-
-    @model_validator(mode="after")
-    def validate_sandbox_wall_time(self) -> Self:
-        if self.sandbox.limits.wall_time_limit_seconds != self.wall_time_limit_seconds:
-            raise ValueError(
-                "wall_time_limit_seconds must match sandbox.limits.wall_time_limit_seconds"
-            )
-        return self
+    timeout_seconds: int = Field(gt=0, le=600, strict=True)
 
 
 class CodeValidationRequest(BaseModel):
-    """Запрос на compile/build валидацию пользовательского кода в language runner."""
+    """Подготовка и публикация функции без исполнения бизнес-логики."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
@@ -415,11 +404,10 @@ class CodeExecutionLogRecord(BaseModel):
 
 
 class CodeExecutionErrorEnvelope(BaseModel):
-    """Подробная ошибка исполнения sandbox-кода."""
+    """Диагностика подготовки или исполнения программы."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
-    language: CapabilityLanguage
     service: str = Field(..., min_length=1)
     stage: str = Field(..., min_length=1)
     message: str = Field(..., min_length=1)
@@ -447,13 +435,27 @@ class CodeExecutionResponse(BaseModel):
 
 
 class CodeValidationResponse(BaseModel):
-    """Ответ language runner после compile/build валидации без выполнения кода."""
+    """Подготовленная программа либо диагностика сборки."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     valid: bool
+    program_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     error: CodeExecutionErrorEnvelope | None = None
     warnings: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def check_publication(self) -> Self:
+        if self.valid != (self.program_id is not None) or self.valid == (self.error is not None):
+            raise ValueError("expected a published program or a validation error")
+        return self
+
+    def invocation(self, *, args: JsonObject, state: JsonObject, context: CapabilityExecutionContext, timeout_seconds: int) -> CodeExecutionRequest:
+        if self.program_id is None:
+            raise ValueError("program is not published")
+        return CodeExecutionRequest(
+            program_id=self.program_id, args=args, state=state, context=context, timeout_seconds=timeout_seconds,
+        )
 
 
 class LspWorkspaceFile(BaseModel):

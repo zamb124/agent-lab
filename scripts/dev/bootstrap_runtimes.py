@@ -14,6 +14,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
+from apps.sandbox.services.syntax import install_grammars
 from core.capabilities.runtime_executables import platform_runtime_dir
 
 RUNTIME_ROOT = platform_runtime_dir()
@@ -302,6 +303,7 @@ def _print_versions() -> None:
 
 
 def main() -> None:
+    install_grammars()
     _ensure_dirs()
     if _node_ready():
         print("runtime-bootstrap: node is ready", flush=True)

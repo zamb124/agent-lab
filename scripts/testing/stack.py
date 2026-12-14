@@ -41,7 +41,8 @@ from core.capabilities import (
     CapabilityExecutionContext,
     CapabilityExecutionTokenClaims,
     CapabilityManifest,
-    CodeExecutionRequest,
+    CodeValidationRequest,
+    CodeValidationResponse,
     active_execution_token_public_key_b64,
     execution_token_exp,
     issue_execution_token,
@@ -321,16 +322,14 @@ def _test_flows_worker_concurrency(pytest_workers: int | None = None) -> int:
 
 
 def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianService, ...]:
+    from scripts.testing.sandbox_kata import local_sandbox_env
+
     concurrency = service_worker_count("sandbox", 6, pytest_workers, stress_default=4)
     sandbox_env: dict[str, str] = {
+        **local_sandbox_env(testing=True),
         "SANDBOX_EXEC__BUILD_CONCURRENCY": str(concurrency),
         "SANDBOX_EXEC__EXECUTION_TOKEN_PUBLIC_KEY": active_execution_token_public_key_b64(),
-        "SANDBOX_GUEST__EXECUTOR": "inprocess",
-        "SANDBOX_GUEST__MAX_LEASES_PER_COMPANY": "32",
-        "SANDBOX_GUEST__MAX_LEASES_CLUSTER": "128",
     }
-    if stress_profile_enabled():
-        sandbox_env["SANDBOX_EXEC__MAX_CONCURRENT"] = os.environ.get("STRESS_SANDBOX_MAX_CONCURRENT", "16")
     return (
     GranianService(
         name="secrets",
@@ -745,7 +744,7 @@ def _probe_sandbox_python_execute() -> str | None:
         exp=execution_token_exp(300),
     )
     wall_time_limit_seconds = 30
-    request = CodeExecutionRequest(
+    request = CodeValidationRequest(
         kind="node",
         language="python",
         code='async def run(args, state):\n    return {"probe": "ok"}\n',
@@ -758,8 +757,6 @@ def _probe_sandbox_python_execute() -> str | None:
             filesystem_limit_mb=64,
             stdout_stderr_limit_bytes=1_048_576,
         ),
-        args={},
-        state={},
         context=CapabilityExecutionContext(
             execution_token=issue_execution_token(claims),
             company_id=claims.company_id,
@@ -775,10 +772,18 @@ def _probe_sandbox_python_execute() -> str | None:
         ),
         capability_manifest=CapabilityManifest(version="test-stack-probe", capabilities=[]),
     )
-    url = "http://127.0.0.1:9029/sandbox/api/v1/exec"
+    url = "http://127.0.0.1:9029/sandbox/api/v1"
     try:
+        publication = CodeValidationResponse.model_validate(
+            _http_post_json(f"{url}/validate", request.model_dump(mode="json"), timeout_seconds=90.0)
+        )
+        if not publication.valid:
+            return f"sandbox python publication failed: {publication.error}"
+        execution = publication.invocation(
+            args={}, state={}, context=request.context, timeout_seconds=wall_time_limit_seconds,
+        )
         payload = require_json_object(
-            _http_post_json(url, request.model_dump(mode="json"), timeout_seconds=30.0),
+            _http_post_json(f"{url}/exec", execution.model_dump(mode="json"), timeout_seconds=35.0),
             field_name="sandbox_execute_response",
         )
         if payload.get("status") != "completed":
@@ -792,13 +797,17 @@ def _warm_sandbox_caches() -> list[str]:
     """Прогрев sandbox-кэшей до pytest: npm/pip install под flock
     здесь идёт один раз серийно — в параллельных тестах только fast-path,
     иначе первый попавшийся тест держит лок минуты, а остальные висят в setup."""
-    from apps.sandbox.node.services.executor import ensure_node_sandbox_modules
-    from apps.sandbox.python.services.executor import ensure_python_sandbox_site
+    from apps.sandbox.services.libraries import (
+        ensure_node_lsp_modules,
+        ensure_node_sandbox_modules,
+        ensure_python_sandbox_site,
+    )
 
     errors: list[str] = []
     for name, ensure in (
         ("python_sandbox_site", ensure_python_sandbox_site),
         ("node_sandbox_modules", ensure_node_sandbox_modules),
+        ("node_lsp_modules", ensure_node_lsp_modules),
     ):
         try:
             ensure()

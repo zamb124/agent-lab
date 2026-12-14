@@ -7,7 +7,6 @@ import importlib.util
 import inspect
 import json
 import keyword
-import re
 import time
 import uuid
 from pathlib import Path
@@ -351,60 +350,6 @@ def _capability_templates(language: CapabilityLanguage) -> list[CodeTemplate]:
             language=language,
         )
     ]
-
-
-def _valid_entrypoint_name(language: CapabilityLanguage, entrypoint: str) -> bool:
-    if language == "python":
-        return entrypoint.isidentifier() and not keyword.iskeyword(entrypoint)
-    if language in {"javascript", "typescript"}:
-        return re.fullmatch(r"[$A-Za-z_][$\w]*", entrypoint) is not None
-    if language == "go":
-        return re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", entrypoint) is not None
-    if language == "csharp":
-        return re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", entrypoint) is not None
-    return False
-
-
-_CSHARP_METHOD_RE = re.compile(
-    "".join(
-        (
-            r"(?m)^\s*",
-            r"(?:(?:public|private|protected|internal|static|async|virtual|override|sealed|new|partial)\s+)*",
-            r"(?:[A-Za-z_][A-Za-z0-9_<>,\[\]\.?]*\s+)+",
-            r"([A-Za-z_][A-Za-z0-9_]*)\s*\(",
-        )
-    )
-)
-
-
-def _infer_entrypoint(language: CapabilityLanguage, code: str) -> str | None:
-    if language == "python":
-        try:
-            tree = ast.parse(code)
-        except SyntaxError:
-            return None
-        for node in tree.body:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                return node.name
-        return None
-    if language in {"javascript", "typescript"}:
-        candidates: list[tuple[int, str]] = []
-        for pattern in (
-            r"(?:export\s+)?(?:async\s+)?function\s+([$A-Za-z_][$\w]*)\s*\(",
-            r"(?:export\s+)?(?:const|let|var)\s+([$A-Za-z_][$\w]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[$A-Za-z_][$\w]*)\s*=>",
-        ):
-            for match in re.finditer(pattern, code):
-                candidates.append((match.start(), match.group(1)))
-        if not candidates:
-            return None
-        return sorted(candidates, key=lambda item: item[0])[0][1]
-    if language == "go":
-        match = re.search(r"func\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", code)
-        return match.group(1) if match else None
-    if language == "csharp":
-        match = _CSHARP_METHOD_RE.search(code)
-        return match.group(1) if match else None
-    return None
 
 
 async def op_flows_code_documentation(
@@ -886,26 +831,14 @@ async def op_flows_code_validate(
         if isinstance(request.entrypoint, str) and request.entrypoint.strip()
         else None
     )
-    entrypoint_for_validation = entrypoint
-    warnings: list[str] = []
-
-    if not code or not code.strip():
+    if not code.strip():
         return ValidateResponse(valid=False, error="Код пустой")
-    if entrypoint_for_validation is None:
-        entrypoint_for_validation = _infer_entrypoint(capability_language, code)
-    if entrypoint_for_validation is not None and not _valid_entrypoint_name(
-        capability_language, entrypoint_for_validation
-    ):
-        return ValidateResponse(
-            valid=False,
-            error=f"Invalid {capability_language} entrypoint name: {entrypoint_for_validation!r}",
-        )
 
     try:
         validation = await di.sandbox_runner.validate(
             language=capability_language,
             code=code,
-            entrypoint=entrypoint_for_validation,
+            entrypoint=entrypoint,
             kind=validation_kind,
             flow_id=request.flow_id,
             branch_id=request.branch_id,
@@ -923,7 +856,6 @@ async def op_flows_code_validate(
             stage="service",
             service="sandbox",
             exception_type=type(exc).__name__,
-            warnings=warnings,
         )
     if not validation.valid:
         validation_error = validation.error
@@ -941,9 +873,7 @@ async def op_flows_code_validate(
             service=validation_error.service,
             exception_type=validation_error.exception_type,
         )
-    warnings.extend(validation.warnings)
-
-    return ValidateResponse(valid=True, warnings=warnings)
+    return ValidateResponse(valid=True, program_id=validation.program_id, warnings=validation.warnings)
 
 
 async def op_flows_code_execute(
@@ -1032,8 +962,8 @@ def _validate_node_config(config: JsonObject) -> None:
 
     if node_type == "code":
         code = config.get("code")
-        if not isinstance(code, str) or not code.strip():
-            raise ValueError("code, tool_id or function is required")
+        if not config.get("program_id") and (not isinstance(code, str) or not code.strip()):
+            raise ValueError("code or program_id is required")
 
     elif node_type == "external_api":
         if not config.get("url"):
@@ -1175,6 +1105,9 @@ async def _build_node_config(request: ExecuteRequest) -> JsonObject:
     config["node_type"] = _require_execute_node_type(str(request.node_type))
     if request.entrypoint is not None:
         config["entrypoint"] = request.entrypoint
+    if config["node_type"] in ("code", "map") and "code" in config:
+        # Черновик редактора может содержать идентификатор ранее сохранённой версии.
+        _ = config.pop("program_id", None)
     _merge_execute_args_into_parameters_schema(config, request.args)
 
     config = _graph_node_config_for_execute(config)

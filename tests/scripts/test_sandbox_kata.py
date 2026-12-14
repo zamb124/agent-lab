@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts.gates.backend.sandbox_exec_isolation import check_kata_profile
 from scripts.testing.sandbox_kata import read_project
 
 
@@ -42,3 +43,20 @@ def test_project_limit_applies_to_the_whole_tree(tmp_path: Path) -> None:
             _ = output.truncate((25 << 20) + 1)
     with pytest.raises(ValueError, match="50 MiB"):
         _ = read_project(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("setting", "replacement"),
+    [
+        (b"init=/usr/bin/kata-agent", b"init=/sbin/init"),
+        (b'internetworking_model = "none"', b'internetworking_model = "tcfilter"'),
+        (b"disable_new_netns = false", b"disable_new_netns = true"),
+        (b"disable_seccomp = false", b"disable_seccomp = true"),
+        (b"enable_annotations = []", b'enable_annotations = ["kernel_params"]'),
+        (b'hypervisor_name = "clh"', b'hypervisor_name = "unknown"'),
+    ],
+)
+def test_profile_gate_rejects_changes(setting: bytes, replacement: bytes) -> None:
+    profile = Path("deploy/sandbox/configuration-clh-runtime-rs.toml").read_bytes()
+    assert check_kata_profile(profile) == []
+    assert check_kata_profile(profile.replace(setting, replacement))

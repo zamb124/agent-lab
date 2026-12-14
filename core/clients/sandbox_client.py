@@ -30,15 +30,8 @@ from core.capabilities.models import (
 )
 from core.clients.service_client import ServiceClient, ServiceClientError
 from core.clients.service_websocket import proxy_service_websocket
-from core.config.models import ServerConfig
-from core.errors.boundary import PlatformConflictError
+from core.errors.boundary import PlatformAccessDeniedError, PlatformConflictError
 from core.sandbox.guest.models import (
-    GuestBuildBusyError,
-    GuestEnsureLeaseRequest,
-    GuestEnsureLeaseResponse,
-    GuestLease,
-    GuestLeaseCapError,
-    GuestLeaseConflictError,
     GuestRebuildRequest,
     GuestRebuildResponse,
     SandboxGuestLogsResponse,
@@ -48,23 +41,23 @@ from core.sandbox.guest.models import (
 from core.types import parse_json_object, require_json_object
 
 
-def reraise_farm_error(exc: ServiceClientError) -> NoReturn:
+def reraise_project_error(exc: ServiceClientError) -> NoReturn:
     if exc.status_code is None:
         raise SandboxGuestUnavailableError(
             f"sandbox is unreachable: {exc}"
         ) from exc
     text = exc.response_text if exc.response_text is not None else str(exc)
+    if exc.status_code == 403:
+        denied = parse_json_object(text, "sandbox access denied")
+        detail, code = denied.get("detail"), denied.get("code")
+        if not isinstance(detail, str) or not detail or not isinstance(code, str) or not code:
+            raise exc
+        raise PlatformAccessDeniedError(detail, error_code=code) from exc
     if exc.status_code == 409:
         conflict = parse_json_object(text, "sandbox conflict")
         detail, code = conflict.get("detail"), conflict.get("error_code")
         if not isinstance(detail, str) or not detail or not isinstance(code, str) or not code:
             raise exc
-        if code == "guest_lease_cap_exceeded":
-            raise GuestLeaseCapError(detail) from exc
-        if code == "guest_build_busy":
-            raise GuestBuildBusyError(detail) from exc
-        if code == "guest_lease_conflict":
-            raise GuestLeaseConflictError(detail) from exc
         raise PlatformConflictError(detail, error_code=code) from exc
     if exc.status_code == 400:
         raise ValueError(text) from exc
@@ -76,9 +69,8 @@ def reraise_farm_error(exc: ServiceClientError) -> NoReturn:
 class SandboxClient:
     """Typed client for sandbox execution, validation, capabilities and guest programs."""
 
-    def __init__(self, service_client: ServiceClient, server: ServerConfig) -> None:
+    def __init__(self, service_client: ServiceClient) -> None:
         self._http: ServiceClient = service_client
-        self._server: ServerConfig = server
 
     async def execute(
         self, request: CodeExecutionRequest, *, timeout: float
@@ -168,10 +160,6 @@ class SandboxClient:
             )
         return response
 
-    def a2a_url(self, lease: GuestLease) -> str:
-        base = self._server.get_service_url("sandbox").rstrip("/")
-        return f"{base}{lease.a2a_path()}"
-
     async def rebuild(self, body: GuestRebuildRequest) -> GuestRebuildResponse:
         try:
             raw = await self._http.post(
@@ -181,22 +169,8 @@ class SandboxClient:
                 timeout=600.0,
             )
         except ServiceClientError as exc:
-            reraise_farm_error(exc)
+            reraise_project_error(exc)
         return GuestRebuildResponse.model_validate(require_json_object(raw, "guest.rebuild"))
-
-    async def ensure_lease(self, body: GuestEnsureLeaseRequest) -> GuestEnsureLeaseResponse:
-        try:
-            raw = await self._http.post(
-                "sandbox",
-                f"{SANDBOX_GUEST_PREFIX}/leases/ensure",
-                json=body.model_dump(mode="json"),
-                timeout=600.0,
-            )
-        except ServiceClientError as exc:
-            reraise_farm_error(exc)
-        return GuestEnsureLeaseResponse.model_validate(
-            require_json_object(raw, "guest.ensure_lease")
-        )
 
     async def status(self, flow_id: str, node_id: str) -> SandboxGuestStatusResponse:
         try:
@@ -206,7 +180,7 @@ class SandboxClient:
                 timeout=30.0,
             )
         except ServiceClientError as exc:
-            reraise_farm_error(exc)
+            reraise_project_error(exc)
         return SandboxGuestStatusResponse.model_validate(
             require_json_object(raw, "guest.status")
         )
@@ -241,7 +215,7 @@ class SandboxClient:
                 params=params if params else None,
             )
         except ServiceClientError as exc:
-            reraise_farm_error(exc)
+            reraise_project_error(exc)
         return SandboxGuestLogsResponse.model_validate(
             require_json_object(raw, "guest.logs")
         )
@@ -254,4 +228,4 @@ class SandboxClient:
                 timeout=60.0,
             )
         except ServiceClientError as exc:
-            reraise_farm_error(exc)
+            reraise_project_error(exc)

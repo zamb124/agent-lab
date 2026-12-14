@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from core.clients.documents_client import DocumentsClient
+from core.clients.files_client import FilesClient
 from core.sandbox.guest.models import CodeAgentSourceFile
 from core.types import require_json_object
 
@@ -55,3 +56,21 @@ async def walk_code_agent_catalog(
             await walk_code_agent_catalog(documents, child_id, relative_dir=child_dir)
         )
     return files
+
+
+async def read_code_agent_files(
+    files: list[CodeAgentSourceFile], client: FilesClient, *, max_bytes: int,
+) -> dict[str, bytes]:
+    if sum(item.file_size for item in files) > max_bytes:
+        raise ValueError(f"code_agent source exceeds {max_bytes} bytes")
+    if len({item.relative_path for item in files}) != len(files):
+        raise ValueError("duplicate code_agent source path")
+    contents: dict[str, bytes] = {}
+    for item in files:
+        payload = await client.get_bytes(item.file_id)
+        if len(payload) != item.file_size:
+            raise ValueError(
+                f"file_size mismatch for {item.relative_path}: declared {item.file_size}, actual {len(payload)}"
+            )
+        contents[item.relative_path] = payload
+    return contents

@@ -5,14 +5,12 @@ from __future__ import annotations
 import pytest
 from httpx2 import AsyncClient
 
-from apps.sandbox.csharp.services.executor import CsharpSandboxExecutor
-from apps.sandbox.go.services.executor import GoSandboxExecutor
+from apps.sandbox.services.syntax import validate_csharp, validate_go
 from core.capabilities import (
     CapabilityExecutionContext,
     CapabilityExecutionTokenClaims,
     CapabilityLanguage,
     CapabilityManifest,
-    CodeExecutionRequest,
     CodeSandboxFilesystemPolicy,
     CodeSandboxNetworkPolicy,
     CodeSandboxPolicy,
@@ -22,8 +20,7 @@ from core.capabilities import (
     issue_execution_token,
     locked_down_code_sandbox_policy,
 )
-from core.capabilities.runner_pool import BuildPool
-from core.config import get_settings
+from tests.sandbox.publication import publish_function
 
 pytestmark = pytest.mark.timeout(180)
 
@@ -70,20 +67,19 @@ def _signed_context() -> CapabilityExecutionContext:
     return _execution_context(issue_execution_token(claims))
 
 
-def _execution_request(language: CapabilityLanguage, code: str) -> dict[str, object]:
+async def _execution_request(language: CapabilityLanguage, code: str) -> dict[str, object]:
     wall_time_limit_seconds = 30
-    request = CodeExecutionRequest(
+    source = CodeValidationRequest(
         kind="node",
         language=language,
         code=code,
         entrypoint=None,
         wall_time_limit_seconds=wall_time_limit_seconds,
         sandbox=_sandbox_policy(wall_time_limit_seconds),
-        args={},
-        state={},
         context=_signed_context(),
         capability_manifest=CapabilityManifest(version="security-test", capabilities=[]),
     )
+    request = await publish_function(source, args={}, state={})
     return request.model_dump(mode="json")
 
 
@@ -127,17 +123,15 @@ def test_sandbox_policy_rejects_dynamic_code() -> None:
         )
 
 
-def test_execution_request_requires_sandbox_wall_time_match() -> None:
+def test_validation_request_requires_sandbox_wall_time_match() -> None:
     with pytest.raises(ValueError, match="wall_time_limit_seconds"):
-        CodeExecutionRequest(
+        CodeValidationRequest(
             kind="node",
             language="python",
             code="async def run(args, state):\n    return None\n",
             entrypoint=None,
             wall_time_limit_seconds=10,
             sandbox=_sandbox_policy(30),
-            args={},
-            state={},
             context=_signed_context(),
             capability_manifest=CapabilityManifest(version="security-test", capabilities=[]),
         )
@@ -145,7 +139,7 @@ def test_execution_request_requires_sandbox_wall_time_match() -> None:
 
 def test_go_static_guard_blocks_forbidden_import() -> None:
     with pytest.raises(PermissionError, match="os"):
-        GoSandboxExecutor(get_settings().server, BuildPool(get_settings().sandbox_exec))._validate_user_source(
+        validate_go(
             'package main\n\nimport "os"\n\n'
             "func Run(args map[string]any, state map[string]any) (any, error) {\n"
             "    return os.Environ(), nil\n"
@@ -155,7 +149,7 @@ def test_go_static_guard_blocks_forbidden_import() -> None:
 
 def test_csharp_static_guard_blocks_forbidden_api() -> None:
     with pytest.raises(PermissionError, match="System.IO"):
-        CsharpSandboxExecutor(get_settings().server, BuildPool(get_settings().sandbox_exec))._validate_user_source(
+        validate_csharp(
             "using System.Collections.Generic;\n"
             "using System.IO;\n\n"
             "object? Run(Dictionary<string, object?> args, Dictionary<string, object?> state)\n"
@@ -167,7 +161,7 @@ def test_csharp_static_guard_blocks_forbidden_api() -> None:
 
 @pytest.mark.asyncio
 async def test_python_runner_rejects_invalid_execution_token(sandbox_services) -> None:
-    payload = _execution_request(
+    payload = await _execution_request(
         "python",
         "async def run(args, state):\n"
         "    state['executed'] = True\n"
@@ -193,7 +187,7 @@ async def test_python_runner_rejects_invalid_execution_token(sandbox_services) -
 
 @pytest.mark.asyncio
 async def test_python_runner_blocks_dangerous_builtin(sandbox_services) -> None:
-    payload = _execution_request(
+    payload = await _execution_request(
         "python",
         "async def run(args, state):\n"
         "    return eval('1 + 1')\n",
@@ -238,7 +232,7 @@ async def test_python_runner_blocks_forbidden_import(sandbox_services) -> None:
 async def test_python_runner_rejects_hidden_capability_not_in_manifest(
     sandbox_services,
 ) -> None:
-    payload = _execution_request(
+    payload = await _execution_request(
         "python",
         "async def run(args, state):\n"
         "    return await capability('files.create', content='x', original_name='x.txt')\n",

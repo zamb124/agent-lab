@@ -1,1 +1,0 @@
-"""SDK Python в Sandbox."""

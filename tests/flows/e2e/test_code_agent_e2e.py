@@ -1,19 +1,14 @@
 from __future__ import annotations
 
-import shutil
 import socket
 from collections.abc import Awaitable, Callable, Sequence
 
 import pytest
 from httpx2 import AsyncClient
 
-from core.clients.a2a_client import A2AClient
 from core.clients.flow_ui_client import FlowUIClient, FlowUIClientError
-from core.clients.sandbox_client import SandboxClient
-from core.clients.service_client import ServiceClient, ServiceClientError
-from core.config import get_settings
 from core.models.identity_models import Company, User
-from core.sandbox.guest.models import GuestInvokeKind, GuestLanguage
+from core.ui_document.protocol import STATE_ARTIFACT_ID
 from core.utils.tokens import get_token_service
 from tests.fixtures.ai_provider_defaults import make_test_company
 from tests.fixtures.auth import set_test_company_member_roles
@@ -21,7 +16,6 @@ from tests.fixtures.s3 import require_s3_configured
 from tests.sandbox.guest.http_helpers import (
     code_agent_headers,
     code_agent_logs,
-    code_agent_status_files,
     ensure_code_agent_catalog,
     example_a2a_python_bytes,
     example_cli_node_bytes,
@@ -31,7 +25,6 @@ from tests.sandbox.guest.http_helpers import (
     example_interrupt_cli_bytes,
     example_llm_cli_bytes,
     example_main_py_bytes,
-    guest_ensure_lease_request,
     rebuild_code_agent,
     upload_code_agent_file,
 )
@@ -83,12 +76,6 @@ MERGE_CODE = (
 )
 
 
-def _require_node_binary() -> None:
-    path = shutil.which("node")
-    if path is None or path.strip() == "":
-        raise RuntimeError("node binary is required for code_agent node e2e")
-
-
 def _unused_tcp_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
@@ -122,7 +109,7 @@ async def _seed_source(
         original_name=original_name,
         content=content,
     )
-    digest = await rebuild_code_agent(
+    program_id = await rebuild_code_agent(
         flows_client_http,
         headers,
         flow_id=flow_id,
@@ -132,9 +119,9 @@ async def _seed_source(
         invoke_kind=invoke_kind,
         invoke_listen_port=invoke_listen_port,
     )
-    assert digest.startswith("inprocess:")
+    assert len(program_id) == 64
     _ = catalog_id
-    return digest
+    return program_id
 
 
 async def _seed_agent(
@@ -264,10 +251,9 @@ async def test_code_agent_composition_with_remote_flow_and_code(
         },
     )
     assert create.status_code == 200, create.text
-    digest_a = await _seed_agent(flows_client_http, headers, flow_id=flow_id, node_id="agent_a")
-    digest_b = await _seed_agent(flows_client_http, headers, flow_id=flow_id, node_id="agent_b")
-    assert digest_a.startswith("inprocess:")
-    assert digest_b.startswith("inprocess:")
+    program_id_a = await _seed_agent(flows_client_http, headers, flow_id=flow_id, node_id="agent_a")
+    program_id_b = await _seed_agent(flows_client_http, headers, flow_id=flow_id, node_id="agent_b")
+    assert program_id_a == program_id_b
     sdk = FlowUIClient(FLOWS_BASE_URL, flow_id=flow_id, headers=headers, timeout=120.0)
     _ = await sdk.open(context_id=f"ctx-comp-{unique_id}")
     prompt = f"comp-{unique_id}"
@@ -299,7 +285,6 @@ async def test_code_agent_node_cli(
 ) -> None:
     _ = office_service, sandbox_service
     require_s3_configured()
-    _require_node_binary()
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_node_{unique_id}"
     node_id = "agent"
@@ -342,7 +327,7 @@ async def test_code_agent_node_cli(
 
 
 @pytest.mark.asyncio
-async def test_code_agent_python_a2a_and_direct_farm(
+async def test_code_agent_python_a2a_repeated_calls(
     flows_client_http: AsyncClient,
     office_service: object,
     sandbox_service: object,
@@ -393,31 +378,9 @@ async def test_code_agent_python_a2a_and_direct_farm(
     turn = await sdk.send(prompt)
     assert turn.status == "completed"
     assert prompt in turn.response
-    sandbox = SandboxClient(ServiceClient(), get_settings().server)
-    active = await sandbox.status(flow_id, node_id)
-    assert active.lease is not None
-    farm_url = sandbox.a2a_url(active.lease)
-    a2a = A2AClient(timeout=60.0)
-    direct_prompt = f"direct-{unique_id}"
-    sent = await a2a.send_message(
-        farm_url,
-        parts=[{"text": direct_prompt}],
-        context_id=f"ctx-direct-{unique_id}",
-    )
-    assert sent.status == "completed"
-    status = sent.task.get("status")
-    if not isinstance(status, dict):
-        raise AssertionError(f"farm task status missing: {sent.task}")
-    assert status.get("state") == "TASK_STATE_COMPLETED"
-    assert direct_prompt in sent.response
-    task_id = sent.task.get("id")
-    if not isinstance(task_id, str) or task_id.strip() == "":
-        raise AssertionError("farm task id required")
-    fetched = await a2a.get_task(farm_url, task_id)
-    fetched_status = fetched.task.get("status")
-    if not isinstance(fetched_status, dict):
-        raise AssertionError(f"GetTask status missing: {fetched.task}")
-    assert fetched_status.get("state") == "TASK_STATE_COMPLETED"
+    second = await sdk.send(f"second-{unique_id}")
+    assert second.status == "completed"
+    assert f"second-{unique_id}" in second.response
 
 
 @pytest.mark.asyncio
@@ -457,7 +420,17 @@ async def test_code_then_code_agent(
         },
     )
     assert create.status_code == 200, create.text
-    _ = await _seed_agent(flows_client_http, headers, flow_id=flow_id, node_id="agent")
+    url = f"/flows/api/v1/flows/{flow_id}"
+    snapshot = await flows_client_http.get(url, headers=headers)
+    assert snapshot.status_code == 200, snapshot.text
+    program_id = snapshot.json()["nodes"]["echo"]["program_id"]
+    assert len(program_id) == 64
+    project = await _seed_agent(flows_client_http, headers, flow_id=flow_id, node_id="agent")
+    updated = await flows_client_http.get(url, headers=headers)
+    assert updated.status_code == 200, updated.text
+    nodes = updated.json()["nodes"]
+    assert nodes["echo"]["program_id"] == program_id
+    assert nodes["agent"]["program_id"] == project != program_id
     sdk = FlowUIClient(FLOWS_BASE_URL, flow_id=flow_id, headers=headers, timeout=120.0)
     _ = await sdk.open(context_id=f"ctx-c2a-{unique_id}")
     prompt = f"c2a-{unique_id}"
@@ -522,7 +495,6 @@ async def test_code_agent_python_and_node_same_graph(
 ) -> None:
     _ = office_service, sandbox_service
     require_s3_configured()
-    _require_node_binary()
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_pn_{unique_id}"
     create = await flows_client_http.post(
@@ -633,7 +605,7 @@ async def test_code_agent_fail_cli_logs(
 
 
 @pytest.mark.asyncio
-async def test_code_agent_ensure_lease_billing_blocked(
+async def test_code_agent_publication_billing_blocked(
     flows_client_http: AsyncClient,
     office_service: object,
     sandbox_service: object,
@@ -693,7 +665,7 @@ async def test_code_agent_ensure_lease_billing_blocked(
         },
     )
     assert create.status_code == 200, create.text
-    catalog_id = await ensure_code_agent_catalog(
+    _ = await ensure_code_agent_catalog(
         flows_client_http, headers, flow_id=flow_id, node_id=node_id
     )
     await upload_code_agent_file(
@@ -704,33 +676,12 @@ async def test_code_agent_ensure_lease_billing_blocked(
         original_name="main.py",
         content=example_main_py_bytes(),
     )
-    digest = await rebuild_code_agent(
-        flows_client_http,
-        headers,
-        flow_id=flow_id,
-        node_id=node_id,
-        invoke_argv=invoke_argv,
+    response = await flows_client_http.post(
+        f"/flows/api/v1/flows/{flow_id}/nodes/{node_id}/code-agent/rebuild",
+        headers=headers, params={"branch_id": "default"},
+        json={"language": "python", "invoke_kind": "cli", "invoke_argv": invoke_argv},
     )
-    assert digest.startswith("inprocess:")
-    _catalog, files = await code_agent_status_files(
-        flows_client_http, headers, flow_id=flow_id, node_id=node_id
-    )
-    _ = _catalog
-    body = guest_ensure_lease_request(
-        flow_id=flow_id,
-        node_id=node_id,
-        company_id=company_id,
-        user_id=user_id,
-        catalog_id=catalog_id,
-        files=files,
-        unique_id=unique_id,
-        invoke_argv=invoke_argv,
-        language=GuestLanguage.PYTHON,
-        invoke_kind=GuestInvokeKind.CLI,
-    )
-    with pytest.raises(ServiceClientError) as blocked:
-        await SandboxClient(ServiceClient(), get_settings().server).ensure_lease(body)
-    assert blocked.value.status_code == 403
+    assert response.status_code == 403, response.text
 
 
 @pytest.mark.asyncio
@@ -793,7 +744,7 @@ async def test_llm_node_then_code_agent(
 
 
 @pytest.mark.asyncio
-async def test_code_agent_guest_llm_proxy(
+async def test_code_agent_llm_capability(
     flows_client_http: AsyncClient,
     office_service: object,
     sandbox_service: object,
@@ -896,8 +847,18 @@ async def test_code_agent_interrupt(
     prompt = f"need-help-{unique_id}"
     turn = await sdk.send(prompt)
     assert turn.status == "input-required"
-    artifact_ids = [item.get("artifactId") for item in turn.artifacts if isinstance(item, dict)]
-    assert any(isinstance(item, str) and "interrupt" in item for item in artifact_ids)
+    status = turn.task["status"]
+    assert isinstance(status, dict)
+    message = status["message"]
+    assert isinstance(message, dict)
+    metadata = message["metadata"]
+    assert isinstance(metadata, dict)
+    interrupt = metadata["platform_interrupt"]
+    assert isinstance(interrupt, dict)
+    body = interrupt["body"]
+    assert isinstance(body, dict)
+    assert body["kind"] == "user_message"
+    assert body["question"] == prompt
 
 
 @pytest.mark.asyncio
@@ -952,8 +913,7 @@ async def test_code_agent_platform_effects(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(600, func_only=True)
-@pytest.mark.usefixtures("docker_farm")
-async def test_code_agent_docker_python3_cli(
+async def test_code_agent_published_python3_cli(
     flows_client_http: AsyncClient,
     office_service: object,
     sandbox_service: object,
@@ -996,18 +956,17 @@ async def test_code_agent_docker_python3_cli(
         original_name="main.py",
         content=example_echo_cli_bytes(),
     )
-    digest = await rebuild_code_agent(
+    program_id = await rebuild_code_agent(
         flows_client_http,
         headers,
         flow_id=flow_id,
         node_id=node_id,
         invoke_argv=["python3", "main.py"],
     )
-    if digest.startswith("inprocess:"):
-        raise AssertionError(f"docker executor returned inprocess digest: {digest}")
+    assert len(program_id) == 64
     sdk = FlowUIClient(FLOWS_BASE_URL, flow_id=flow_id, headers=headers, timeout=600.0)
     _ = await sdk.open(context_id=f"ctx-dpy-{unique_id}")
-    prompt = f"hello-docker-{unique_id}"
+    prompt = f"hello-program-{unique_id}"
     turn = await sdk.send(prompt)
     assert turn.status == "completed"
     assert prompt in turn.response
@@ -1025,7 +984,6 @@ SET_TICKET_CODE = (
 MAPPING_CLI = b"""import json
 import os
 import sys
-from core.models.identity_models import Company
 
 ticket = os.environ.get("TICKET")
 if ticket is None or ticket.strip() == "":
@@ -1117,9 +1075,6 @@ async def test_code_agent_guest_env_and_metadata_to_output_mapping(
     turn = await sdk.send(prompt)
     assert turn.status == "completed"
     assert prompt in turn.response
-    guest_state_ids = [
-        artifact.get("artifactId") for artifact in turn.artifacts if isinstance(artifact, dict)
-    ]
-    assert f"code_agent:{node_id}:state" in guest_state_ids, guest_state_ids
+    assert any(artifact["artifactId"] == STATE_ARTIFACT_ID for artifact in turn.artifacts)
     assert sdk.state.get("ticket") == prompt, sdk.state
     assert sdk.state.get("echo_ticket") == prompt, sdk.state

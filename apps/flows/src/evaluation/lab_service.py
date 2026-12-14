@@ -2482,12 +2482,14 @@ class EvaluationLabService:
             require_json_object(message.model_dump(mode="json"), "evaluation.dialog[]")
             for message in dialog
         ]
+        program_id = await self._sandbox_runner.bind(
+            check.source, state, language=check.language, entrypoint=check.entrypoint,
+        )
         result = await self._sandbox_runner.execute(
-            check.source,
+            program_id,
             {"state": state_json, "response": response, "dialog": dialog_payload},
             state,
             language=check.language,
-            entrypoint=check.entrypoint,
         )
         scores = self._normalize_scores(result)
         return CheckOutcome(scores=scores, passed=self._scores_passed(scores))
@@ -2656,12 +2658,14 @@ class EvaluationLabService:
         if isinstance(input_config, EvaluationInputText):
             return input_config.content
         if isinstance(input_config, EvaluationInputInlineCode):
+            program_id = await self._sandbox_runner.bind(
+                input_config.source, state, language=input_config.language, entrypoint=input_config.entrypoint,
+            )
             result = await self._sandbox_runner.execute(
-                input_config.source,
+                program_id,
                 {},
                 state,
                 language=input_config.language,
-                entrypoint=input_config.entrypoint,
             )
             return _json_string(result)
         node_config = await self._evaluation_node(input_config.node_id, state, role="tester")

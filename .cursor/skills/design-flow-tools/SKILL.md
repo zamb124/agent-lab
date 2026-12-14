@@ -115,7 +115,7 @@ description: "Проектировать, создавать, изменять �
 - Не передавай secrets значениями. Пользовательский код оперирует opaque `secret_ref`, а gateway подставляет secret внутри разрешённой операции.
 - Не давай user code generic `platform.request`, произвольный service client, database credentials или импорт platform modules.
 - Считай AST/import filtering только lint/defense-in-depth, не sandbox boundary.
-- Запускай untrusted code в отдельном минимальном image без platform source и app secrets, с non-root/read-only/seccomp/drop-all, resource limits, default-deny network и sandboxed runtime.
+- Публикуй пользовательскую программу в Sandbox. Вызов по `program_id` получает отдельную одноразовую Kata VM. Контракт исполнения и лимиты определены в [sandbox.mdc](../../rules/sandbox.mdc).
 - Не загружай произвольный module path ради показа source. Source отдай только из авторизованного artifact store по tool revision id.
 - Считай MCP annotations подсказками; policy принимает решение только по доверенному server-side metadata.
 

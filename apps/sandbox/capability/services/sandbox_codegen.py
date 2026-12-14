@@ -13,6 +13,7 @@ from typing import ClassVar
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from apps.sandbox.services.code import CodeService
+from apps.sandbox.services.programs import Gateway
 from core.ai.models import ResolvedAIModel
 from core.ai.providers import AICapability, split_provider_prefixed_model
 from core.ai.requirements import AISelection
@@ -26,8 +27,8 @@ from core.capabilities import (
     CapabilityDocumentation,
     CapabilityLanguage,
     CapabilityManifest,
-    CodeExecutionRequest,
     CodeExecutionResponse,
+    CodeValidationRequest,
     PlatformEffectEnvelope,
     execution_token_exp,
     filter_capabilities_by_allowed,
@@ -99,7 +100,7 @@ def _system_prompt(
     if output_json_schema and output_json_schema.strip():
         schema_hint = f"\nExpected result JSON Schema:\n{output_json_schema.strip()}\n"
     return (
-        "Generate production-quality user code for Linnex isolated code runners.\n"
+        "Generate production-quality SDK functions for Linnex Sandbox.\n"
         f"Target language: {language}.\n"
         f"{_entrypoint_contract(language, entrypoint)}.\n"
         "Do not import apps.* or core.*. Do not call platform internals directly.\n"
@@ -156,6 +157,7 @@ async def invoke_sandbox_codegen(
     llm_runtime: LLMRuntime,
     llm: LLMConfig,
     code_service: CodeService,
+    gateway: Gateway,
     manifest: CapabilityManifest,
     documentation_provider: Callable[[CapabilityLanguage], Awaitable[CapabilityDocumentation]],
 ) -> JsonObject:
@@ -214,7 +216,7 @@ async def invoke_sandbox_codegen(
         )
         last_code = generated.code.strip()
         response = await _execute_generated_code(
-            code_service,
+            code_service, gateway,
             request=request,
             args=args,
             code=last_code,
@@ -286,6 +288,7 @@ async def invoke_sandbox_codegen(
 
 async def _execute_generated_code(
     code_service: CodeService,
+    gateway: Gateway,
     *,
     request: CapabilityCallRequest,
     args: SandboxCodegenCapabilityArgs,
@@ -303,7 +306,7 @@ async def _execute_generated_code(
     context = request.context.model_copy(
         update={"execution_token": issue_execution_token(fresh_claims)}
     )
-    execution_request = CodeExecutionRequest(
+    source = CodeValidationRequest(
         kind="tool",
         language=args.language,
         code=reject_forbidden_platform_imports(code),
@@ -316,9 +319,13 @@ async def _execute_generated_code(
             filesystem_limit_mb=CODE_SANDBOX_FILESYSTEM_LIMIT_MB,
             stdout_stderr_limit_bytes=CODE_SANDBOX_STDOUT_STDERR_LIMIT_BYTES,
         ),
-        args=run_args,
-        state=state_view,
         context=context,
         capability_manifest=manifest,
     )
-    return await code_service.run(execution_request)
+    publication = await code_service.prepare(source)
+    if not publication.valid:
+        return CodeExecutionResponse(status="failed", error=publication.error, state=state_view)
+    execution = publication.invocation(
+        args=run_args, state=state_view, context=context, timeout_seconds=args.wall_time_limit_seconds,
+    )
+    return await code_service.execute(execution, gateway=gateway)

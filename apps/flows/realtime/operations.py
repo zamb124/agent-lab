@@ -320,6 +320,7 @@ async def _sync_flow_authz(di: Di, flow_config: FlowConfig) -> None:
 
 async def persist_flow_with_authz(di: Di, flow_config: FlowConfig) -> None:
     try:
+        await di.flow_write_service.pin_programs(flow_config)
         await di.agent_memory_provisioner.ensure_flow_shape(
             resources=flow_config.resources,
             branches=flow_config.branches,

@@ -20,8 +20,8 @@ from core.capabilities import (
     CapabilityExecutionTokenClaims,
     CapabilityLanguage,
     CapabilityManifest,
-    CodeExecutionRequest,
     CodeExecutionResponse,
+    CodeValidationRequest,
     execution_token_exp,
     issue_execution_token,
     locked_down_code_sandbox_policy,
@@ -30,6 +30,7 @@ from core.capabilities.models import SANDBOX_EXEC_PATH
 from core.docs.models import CodeTemplate
 from core.types import require_json_object
 from tests.capabilities.capability_language_helpers import fetch_manifest
+from tests.sandbox.publication import publish_function
 
 pytestmark = pytest.mark.timeout(180)
 
@@ -148,7 +149,7 @@ async def test_starter_executes_end_to_end(
     manifest = CapabilityManifest.model_validate(manifest_raw)
     gateway = sandbox_services["sandbox"]
     manifest_url = f"{gateway}/sandbox/api/v1/capabilities/manifest"
-    request = CodeExecutionRequest(
+    source = CodeValidationRequest(
         kind="node",
         language=language,
         code=template.code,
@@ -160,11 +161,10 @@ async def test_starter_executes_end_to_end(
             filesystem_limit_mb=64,
             stdout_stderr_limit_bytes=1_048_576,
         ),
-        args={"url": manifest_url},
-        state={},
         context=_execution_context(),
         capability_manifest=manifest,
     )
+    request = await publish_function(source, args={"url": manifest_url}, state={})
     async with AsyncClient(timeout=150) as client:
         response = await client.post(
             f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",

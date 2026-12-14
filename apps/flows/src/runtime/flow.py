@@ -967,24 +967,24 @@ class Flow:
         to_node: str | None = None,
     ) -> bool:
         """
-        Вычисляет code-condition через isolated remote code runner.
+        Вычисляет условие перехода по program_id.
 
         Контракт тот же, что у code_node/tool: entrypoint `(args, state)`.
-        Если entrypoint не задан, runner вызывает первую функцию в source.
+        Точка входа фиксируется при публикации.
         Condition исполняется на копии state, поэтому переходы не мутируют runtime state.
         """
-        code = condition.code
         language = condition.language
-        entrypoint = condition.entrypoint
+        if condition.program_id is None:
+            condition.program_id = await self.execution.sandbox_runner.bind(
+                condition.code, state, language=language, entrypoint=condition.entrypoint,
+            )
         input_payload = require_json_object(
             {
                 "flow_id": self.flow_id,
                 "edge_index": edge_index,
                 "from_node": from_node,
                 "to_node": to_node,
-                "language": language,
-                "entrypoint": entrypoint,
-                "code": code,
+                "program_id": condition.program_id,
                 "state_hash": hash_state_json(projection_json(state)),
             },
             "edge.code_condition.activity_input",
@@ -1000,9 +1000,8 @@ class Flow:
             activity_id=activity_id,
             from_node=from_node,
             input_payload=input_payload,
-            code=code,
+            program_id=condition.program_id,
             language=language,
-            entrypoint=entrypoint,
             state=state,
         )
 

@@ -29,7 +29,7 @@ from tests.core.files.corpus.read_helpers import (
 )
 from tests.fixtures.s3 import require_s3_configured
 
-_PEER_CLIENTS = (SandboxClient(ServiceClient(), get_settings().server),)
+_PEER_CLIENTS = (SandboxClient(ServiceClient()),)
 
 
 _TEXT = "fake-text.txt"
@@ -112,7 +112,6 @@ async def test_extract_cache_miss_reextracts_without_crash(
     key = extract_cache_key(file_id=file_ref.file_id, checksum=None)
     assert key is not None
     from core.clients.redis_client import RedisClient
-    from core.config import get_settings
 
     redis = RedisClient(get_settings().database.redis_url)
     _ = await redis.delete(key)

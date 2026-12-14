@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Response, WebSocket
 
 from apps.sandbox.di import Di, SandboxDi
+from apps.sandbox.lsp import language_server
 from core.capabilities import (
     CapabilityLanguage,
     CodeLspSession,
@@ -21,7 +22,7 @@ router = APIRouter(prefix="/lsp", tags=["code-lsp"])
 async def create_lsp_session(di: Di, request: CodeLspSessionCreateRequest) -> CodeLspSession:
     documentation = await di.capability_registry.documentation(language=request.language)
     workspace = build_lsp_workspace(documentation, request)
-    return await di.lsp_manager.create(workspace, di.code_service.lsp(request.language))
+    return await di.lsp_manager.create(workspace, language_server(request.language))
 
 
 @router.get("/{language}/session/{session_id}", status_code=204)

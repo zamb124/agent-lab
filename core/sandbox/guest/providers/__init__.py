@@ -1,8 +1,7 @@
-"""Провайдеры сборки гостей code_agent: детект языка и генерация Dockerfile."""
+"""Декларация проекта и определение языка в редакторе."""
 
 from core.sandbox.guest.models import DetectionResult
 from core.sandbox.guest.providers.detect import detect_language
-from core.sandbox.guest.providers.dockerfile import guest_dockerfile
 from core.sandbox.guest.providers.models import (
     SandboxToml,
     SandboxTomlBuild,
@@ -16,6 +15,5 @@ __all__ = [
     "SandboxTomlBuild",
     "SandboxTomlInvoke",
     "detect_language",
-    "guest_dockerfile",
     "parse_sandbox_toml",
 ]

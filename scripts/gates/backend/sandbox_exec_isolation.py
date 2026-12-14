@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import re
+import tomllib
 from pathlib import Path
 
 from scripts.gates.kit import REPO_ROOT, report
@@ -54,7 +56,44 @@ def collect_errors(root: Path = REPO_ROOT) -> list[str]:
     errors.extend(_application(root))
     errors.extend(_helm(root))
     errors.extend(_process_boundary(root))
+    errors.extend(_node_profile(root))
     errors.extend(_libraries(root))
+    return errors
+
+
+def check_kata_profile(profile: bytes) -> list[str]:
+    errors: list[str] = []
+    try:
+        config = tomllib.loads(profile.decode())
+        clh = config["hypervisor"]["clh"]
+        params = clh["kernel_params"].split()
+        runtime = config["runtime"]
+        if [arg for arg in params if arg.startswith("init=")] != ["init=/usr/bin/kata-agent"]:
+            errors.append("Kata requires kata-agent as PID 1")
+        if runtime["hypervisor_name"] != "clh" or runtime["agent_name"] != "kata":
+            errors.append("Kata requires Cloud Hypervisor and kata-agent")
+        if runtime["internetworking_model"] != "none" or runtime["disable_new_netns"] is not False:
+            errors.append("Kata requires a private network namespace without external interfaces")
+        if clh["disable_seccomp"] is not False or clh["enable_annotations"] != []:
+            errors.append("Kata requires seccomp and a fixed hypervisor configuration")
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        errors.append(f"invalid Kata profile: {exc}")
+    return errors
+
+
+def _node_profile(root: Path) -> list[str]:
+    profile = root / "deploy/sandbox/configuration-clh-runtime-rs.toml"
+    errors = check_kata_profile(profile.read_bytes())
+    checksums = (root / "docs/research/sandbox/kata-arm64.sha256").read_text().splitlines()
+    for path, destination in (
+        (profile, "/etc/kata-containers/runtime-rs/configuration.toml"),
+        (root / "apps/sandbox/worker.py", "/opt/linnex/worker.py"),
+        (root / "deploy/sandbox/capacity.toml", "/etc/linnex/capacity.toml"),
+    ):
+        expected = hashlib.sha256(path.read_bytes()).hexdigest()
+        entries = [line for line in checksums if line.endswith(f"  {destination}")]
+        if entries != [f"{expected}  {destination}"]:
+            errors.append(f"unverified node file: {path}")
     return errors
 
 
@@ -62,7 +101,28 @@ def _application(root: Path) -> list[str]:
     errors: list[str] = []
     sandbox = root / "apps/sandbox"
     applications: list[Path] = []
-    code_service = sandbox / "services/code.py"
+    contract = ast.parse((root / "core/capabilities/models.py").read_text())
+    requests = [node for node in contract.body if isinstance(node, ast.ClassDef) and node.name == "CodeExecutionRequest"]
+    fields = {stmt.target.id for cls in requests for stmt in cls.body
+              if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)}
+    if len(requests) != 1 or fields != {"model_config", "program_id", "env", "context", "args", "state", "metadata", "timeout_seconds"}:
+        errors.append("Execution requires a published program and invocation data only")
+    runner = ast.parse((root / "apps/flows/src/runners/remote.py").read_text())
+    executions = [
+        method for cls in runner.body if isinstance(cls, ast.ClassDef) and cls.name == "RemoteSandboxRunner"
+        for method in cls.body if isinstance(method, ast.AsyncFunctionDef) and method.name == "execute"
+    ]
+    if len(executions) != 1:
+        errors.append("Flows requires a single Sandbox executor")
+    else:
+        execute = executions[0]
+        parameters = {arg.arg for arg in [*execute.args.args, *execute.args.kwonlyargs]}
+        calls = {node.func.attr for node in ast.walk(execute)
+                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)}
+        if parameters != {"self", "program_id", "args", "state", "language"} or calls.intersection(
+            {"validate", "bind", "_publish", "_submit", "_source", "prepare"}
+        ):
+            errors.append("Flows execution must consume a program_id without publication")
     for path in sandbox.rglob("*.py"):
         if "node_modules" in path.parts:
             continue
@@ -74,13 +134,12 @@ def _application(root: Path) -> list[str]:
                     applications.append(path)
                 if ast.unparse(node.func) in {"exec", "eval", "builtins.exec", "builtins.eval"}:
                     errors.append(f"{path}:{node.lineno}: execution in the service process")
-                if name.endswith("SandboxExecutor") and path != code_service:
-                    errors.append(f"{path}:{node.lineno}: only CodeService may create an SDK executor")
+                if name.endswith("SandboxExecutor"):
+                    errors.append(f"{path}:{node.lineno}: SDK programs must execute on the Kata worker")
             if isinstance(node, ast.ImportFrom) and node.module == "core.clients.sandbox_client":
                 errors.append(f"{path}: Sandbox must use its own DI for nested execution")
             if isinstance(node, ast.ImportFrom) and node.module and node.module.endswith(".services.executor"):
-                if path != code_service and any(item.name.endswith("SandboxExecutor") for item in node.names):
-                    errors.append(f"{path}:{node.lineno}: SDK execution belongs to CodeService")
+                errors.append(f"{path}:{node.lineno}: SDK programs must execute on the Kata worker")
     if applications != [sandbox / "main.py"]:
         errors.append("Sandbox requires exactly one application in apps/sandbox/main.py")
     return errors
@@ -127,8 +186,8 @@ def _helm(root: Path) -> list[str]:
 def _process_boundary(root: Path) -> list[str]:
     errors: list[str] = []
     sources = [
-        *(root / "apps/sandbox").glob("*/services/executor.py"),
-        *(root / "apps/sandbox").glob("*/services/lsp.py"),
+        *(root / "apps/sandbox/services").glob("*.py"),
+        *(root / "apps/sandbox/lsp").glob("*.py"),
         root / "core/capabilities/lsp_session.py",
         root / "core/capabilities/lsp_commands.py",
     ]
@@ -154,7 +213,7 @@ def _libraries(root: Path) -> list[str]:
     allowed = _frozenset_literals(libraries, "PYTHON_ALLOWED_IMPORT_ROOTS")
     node_allowed = _frozenset_literals(libraries, "NODE_ALLOWED_PACKAGES")
     requirements = (
-        root / "apps/sandbox/python/sandbox-requirements.txt"
+        root / "apps/sandbox/sdk/requirements.txt"
     ).read_text(encoding="utf-8")
     for line in requirements.splitlines():
         name = re.split(r"[<>=\s]", line.strip(), maxsplit=1)[0]
@@ -162,18 +221,18 @@ def _libraries(root: Path) -> list[str]:
             continue
         import_name = _REQUIREMENT_IMPORTS.get(name)
         if import_name is None:
-            errors.append(f"sandbox-requirements.txt: нет соответствия import для {name}")
+            errors.append(f"sdk/requirements.txt: нет соответствия import для {name}")
             continue
         if import_name not in allowed:
             errors.append(
-                f"sandbox-requirements.txt: {name} ({import_name}) отсутствует в PYTHON_ALLOWED_IMPORT_ROOTS"
+                f"sdk/requirements.txt: {name} ({import_name}) отсутствует в PYTHON_ALLOWED_IMPORT_ROOTS"
             )
     package_text = (
-        root / "apps/sandbox/node/sandbox_modules/package.json"
+        root / "apps/sandbox/sdk/package.json"
     ).read_text(encoding="utf-8")
     dependencies_match = re.search(r'"dependencies"\s*:\s*\{([^}]*)\}', package_text)
     if dependencies_match is None:
-        return [*errors, "sandbox_modules/package.json: нет dependencies"]
+        return [*errors, "sdk/package.json: нет dependencies"]
     dependency_names: list[str] = []
     for match in re.finditer(r'"([^"]+)"\s*:', dependencies_match.group(1)):
         dependency_names.append(match.group(1))
@@ -181,7 +240,7 @@ def _libraries(root: Path) -> list[str]:
         if name in _NODE_TOOLCHAIN_PACKAGES:
             continue
         if name not in node_allowed:
-            errors.append(f"sandbox_modules/package.json: {name} отсутствует в NODE_ALLOWED_PACKAGES")
+            errors.append(f"sdk/package.json: {name} отсутствует в NODE_ALLOWED_PACKAGES")
     for name in ("zod", "cheerio", "yaml", "lodash"):
         if name not in dependency_names or name not in node_allowed:
             errors.append(f"node sandbox: пакет {name} должен быть и в package.json, и в allowlist")

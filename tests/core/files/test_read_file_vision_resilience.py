@@ -10,7 +10,6 @@ from PIL import Image
 from apps.flows.src.state import ExecutionState
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
-from core.config import get_settings
 from core.files.reader.exceptions import FileReadError
 from core.files.reader.models import CompressionMode
 from core.files.reader.vision import (
@@ -26,7 +25,7 @@ from tests.core.files.corpus.manifest import CORPUS, POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
 
-_PEER_CLIENTS = (SandboxClient(ServiceClient(), get_settings().server),)
+_PEER_CLIENTS = (SandboxClient(ServiceClient()),)
 
 
 _MINIMAL_SVG = b"""<?xml version="1.0" encoding="UTF-8"?>

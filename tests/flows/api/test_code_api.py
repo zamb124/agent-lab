@@ -167,6 +167,25 @@ class TestCodeExecute:
     """Тесты /api/v1/code/execute"""
 
     @pytest.mark.asyncio
+    async def test_execute_published_function_and_edited_source(self, client):
+        source = "def run(args, state):\n    state['answer'] = 41\n"
+        validation = await client.post("/flows/api/v1/code/validate", json={"code": source})
+        assert validation.status_code == 200, validation.text
+        program_id = validation.json()["program_id"]
+        assert len(program_id) == 64
+        for config, expected in (
+            ({"program_id": program_id}, 41),
+            ({"program_id": program_id, "code": source.replace("41", "42")}, 42),
+            ({"program_id": program_id}, 41),
+        ):
+            response = await client.post(
+                "/flows/api/v1/code/execute", json={"node_config": config, "state": {}},
+            )
+            assert response.status_code == 200, response.text
+            assert response.json()["success"], response.text
+            assert response.json()["output_state"]["answer"] == expected
+
+    @pytest.mark.asyncio
     async def test_execute_simple_code(self, client, app):
         """Выполнение простого кода."""
         code = "\nasync def run(args, state):\n    state['result'] = 'executed'\n    state['doubled'] = state.get('value', 0) * 2\n    return {'result': state['result'], 'doubled': state['doubled']}\n"

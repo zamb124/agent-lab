@@ -45,6 +45,10 @@ class TestToolRegistryInlineConfig:
         )
         result = await tool.run({"a": 10, "b": 20}, state)
         assert result == 30
+        program_id = tool.program.program_id
+        assert program_id and tool.program.code is None
+        assert await tool.run({"a": 8, "b": 9}, state) == 17
+        assert tool.program.program_id == program_id
 
     @pytest.mark.asyncio
     async def test_get_tool_from_dict_minimal(self, di, unique_id):

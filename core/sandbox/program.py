@@ -196,6 +196,25 @@ class ProgramStore:
         closure = _closure(self._root, self._published(digest), architecture)
         return sum({entry.digest: entry.size for entry in closure}.values())
 
+    def check_budget(self, digests: set[str], budget: int) -> None:
+        """Общие слои закреплённых образов компании занимают место ровно один раз."""
+        sizes: dict[str, int] = {}
+        for digest in digests:
+            ref = self._published(digest)
+            manifest = _Manifest.model_validate_json(_metadata(_blob(self._root, digest)))
+            for entry in (ref, manifest.config, *manifest.layers):
+                sizes[entry.digest] = entry.size
+        if sum(sizes.values()) > budget:
+            raise ValueError(f"company image budget {budget} exceeded")
+
+    def ensure_base(self, archive: Path, *, digest: str, architecture: Architecture) -> None:
+        """Комплект импортируется один раз. Сборка сверяет полный граф перед использованием."""
+        pin = self._root / "published" / _blob(self._root, digest).name
+        if pin.exists():
+            _ = self._published(digest)
+            return
+        _ = self.publish(archive, digest=digest, architecture=architecture)
+
     def publish(self, archive: Path, *, digest: str, architecture: Architecture) -> str:
         """Проверяет полный граф локально до появления видимой ссылки."""
         (self._root / "blobs" / "sha256").mkdir(parents=True, exist_ok=True)

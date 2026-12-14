@@ -1,0 +1,921 @@
+{
+  "unit": "ms",
+  "platform": "linux/arm64",
+  "slots": 1,
+  "direct": [
+    {
+      "name": "python",
+      "run": 0,
+      "installed": 8.636,
+      "queue": 3274.725,
+      "startup": 2407.291,
+      "frame": 2244.003,
+      "completion": 136.113,
+      "release": 0.072,
+      "total": 8070.84
+    },
+    {
+      "name": "javascript",
+      "run": 0,
+      "installed": 6.786,
+      "queue": 6296.261,
+      "startup": 2600.063,
+      "frame": 2461.356,
+      "completion": 152.686,
+      "release": 0.065,
+      "total": 11517.218
+    },
+    {
+      "name": "typescript",
+      "run": 0,
+      "installed": 6.3,
+      "queue": 3021.842,
+      "startup": 2692.329,
+      "frame": 3337.299,
+      "completion": 296.629,
+      "release": 0.06,
+      "total": 9354.459
+    },
+    {
+      "name": "go",
+      "run": 0,
+      "installed": 6.9,
+      "queue": 0.131,
+      "startup": 2468.514,
+      "frame": 217.513,
+      "completion": 247.786,
+      "release": 0.072,
+      "total": 2940.916
+    },
+    {
+      "name": "csharp",
+      "run": 0,
+      "installed": 7.13,
+      "queue": 0.134,
+      "startup": 2454.91,
+      "frame": 3729.015,
+      "completion": 149.037,
+      "release": 0.068,
+      "total": 6340.294
+    },
+    {
+      "name": "python",
+      "run": 1,
+      "installed": 7.05,
+      "queue": 0.131,
+      "startup": 2418.821,
+      "frame": 2139.684,
+      "completion": 240.458,
+      "release": 0.069,
+      "total": 4806.214
+    },
+    {
+      "name": "javascript",
+      "run": 1,
+      "installed": 7.973,
+      "queue": 0.161,
+      "startup": 2400.909,
+      "frame": 2397.244,
+      "completion": 117.311,
+      "release": 0.068,
+      "total": 4923.666
+    },
+    {
+      "name": "typescript",
+      "run": 1,
+      "installed": 6.643,
+      "queue": 0.129,
+      "startup": 2436.594,
+      "frame": 3172.968,
+      "completion": 125.458,
+      "release": 0.07,
+      "total": 5741.862
+    },
+    {
+      "name": "go",
+      "run": 1,
+      "installed": 7.541,
+      "queue": 0.134,
+      "startup": 2428.989,
+      "frame": 215.278,
+      "completion": 241.634,
+      "release": 0.07,
+      "total": 2893.646
+    },
+    {
+      "name": "csharp",
+      "run": 1,
+      "installed": 7.372,
+      "queue": 0.123,
+      "startup": 2528.282,
+      "frame": 3568.825,
+      "completion": 139.176,
+      "release": 0.101,
+      "total": 6243.88
+    },
+    {
+      "name": "python",
+      "run": 2,
+      "installed": 6.358,
+      "queue": 0.131,
+      "startup": 2445.135,
+      "frame": 2120.98,
+      "completion": 275.328,
+      "release": 0.066,
+      "total": 4847.998
+    },
+    {
+      "name": "javascript",
+      "run": 2,
+      "installed": 6.426,
+      "queue": 0.125,
+      "startup": 2521.311,
+      "frame": 2323.213,
+      "completion": 295.697,
+      "release": 0.093,
+      "total": 5146.865
+    },
+    {
+      "name": "typescript",
+      "run": 2,
+      "installed": 7.397,
+      "queue": 0.143,
+      "startup": 2428.224,
+      "frame": 3066.885,
+      "completion": 122.403,
+      "release": 0.065,
+      "total": 5625.118
+    },
+    {
+      "name": "go",
+      "run": 2,
+      "installed": 6.793,
+      "queue": 0.126,
+      "startup": 2372.154,
+      "frame": 223.463,
+      "completion": 139.542,
+      "release": 0.067,
+      "total": 2742.145
+    },
+    {
+      "name": "csharp",
+      "run": 2,
+      "installed": 6.933,
+      "queue": 0.129,
+      "startup": 2402.07,
+      "frame": 3742.138,
+      "completion": 148.08,
+      "release": 0.065,
+      "total": 6299.416
+    },
+    {
+      "name": "python",
+      "run": 3,
+      "installed": 6.241,
+      "queue": 0.13,
+      "startup": 2659.608,
+      "frame": 2432.861,
+      "completion": 145.8,
+      "release": 0.071,
+      "total": 5244.711
+    },
+    {
+      "name": "javascript",
+      "run": 3,
+      "installed": 8.852,
+      "queue": 0.127,
+      "startup": 2773.859,
+      "frame": 2748.902,
+      "completion": 133.011,
+      "release": 0.056,
+      "total": 5664.807
+    },
+    {
+      "name": "typescript",
+      "run": 3,
+      "installed": 7.302,
+      "queue": 0.159,
+      "startup": 2709.922,
+      "frame": 3542.053,
+      "completion": 335.483,
+      "release": 0.104,
+      "total": 6595.023
+    },
+    {
+      "name": "go",
+      "run": 3,
+      "installed": 12.33,
+      "queue": 0.27,
+      "startup": 2957.913,
+      "frame": 277.386,
+      "completion": 286.637,
+      "release": 0.15,
+      "total": 3534.686
+    },
+    {
+      "name": "csharp",
+      "run": 3,
+      "installed": 9.766,
+      "queue": 0.229,
+      "startup": 2799.913,
+      "frame": 4245.056,
+      "completion": 301.241,
+      "release": 0.07,
+      "total": 7356.275
+    },
+    {
+      "name": "python",
+      "run": 4,
+      "installed": 8.103,
+      "queue": 0.128,
+      "startup": 2710.364,
+      "frame": 2295.811,
+      "completion": 246.127,
+      "release": 0.062,
+      "total": 5260.596
+    },
+    {
+      "name": "javascript",
+      "run": 4,
+      "installed": 6.794,
+      "queue": 0.136,
+      "startup": 2363.256,
+      "frame": 2327.926,
+      "completion": 143.616,
+      "release": 0.067,
+      "total": 4841.795
+    },
+    {
+      "name": "typescript",
+      "run": 4,
+      "installed": 8.551,
+      "queue": 0.145,
+      "startup": 2581.455,
+      "frame": 3321.259,
+      "completion": 142.939,
+      "release": 0.068,
+      "total": 6054.417
+    },
+    {
+      "name": "go",
+      "run": 4,
+      "installed": 8.434,
+      "queue": 0.139,
+      "startup": 2373.934,
+      "frame": 206.618,
+      "completion": 134.643,
+      "release": 0.067,
+      "total": 2723.835
+    },
+    {
+      "name": "csharp",
+      "run": 4,
+      "installed": 7.803,
+      "queue": 0.145,
+      "startup": 2491.482,
+      "frame": 3891.279,
+      "completion": 151.073,
+      "release": 0.072,
+      "total": 6541.854
+    },
+    {
+      "name": "python",
+      "run": 5,
+      "installed": 6.965,
+      "queue": 0.132,
+      "startup": 2446.186,
+      "frame": 2325.196,
+      "completion": 142.606,
+      "release": 0.069,
+      "total": 4921.155
+    },
+    {
+      "name": "javascript",
+      "run": 5,
+      "installed": 7.257,
+      "queue": 0.217,
+      "startup": 2474.854,
+      "frame": 2691.517,
+      "completion": 317.207,
+      "release": 0.123,
+      "total": 5491.174
+    },
+    {
+      "name": "typescript",
+      "run": 5,
+      "installed": 13.564,
+      "queue": 0.182,
+      "startup": 2821.367,
+      "frame": 3318.741,
+      "completion": 184.454,
+      "release": 0.081,
+      "total": 6338.39
+    },
+    {
+      "name": "go",
+      "run": 5,
+      "installed": 10.369,
+      "queue": 0.181,
+      "startup": 3452.921,
+      "frame": 359.533,
+      "completion": 151.27,
+      "release": 0.081,
+      "total": 3974.354
+    },
+    {
+      "name": "csharp",
+      "run": 5,
+      "installed": 9.373,
+      "queue": 0.162,
+      "startup": 3005.148,
+      "frame": 4622.76,
+      "completion": 176.786,
+      "release": 0.265,
+      "total": 7814.493
+    },
+    {
+      "name": "python",
+      "run": 6,
+      "installed": 9.673,
+      "queue": 0.223,
+      "startup": 3152.167,
+      "frame": 3158.363,
+      "completion": 317.421,
+      "release": 0.079,
+      "total": 6637.926
+    },
+    {
+      "name": "javascript",
+      "run": 6,
+      "installed": 8.167,
+      "queue": 0.178,
+      "startup": 2945.986,
+      "frame": 2811.662,
+      "completion": 324.894,
+      "release": 0.068,
+      "total": 6090.956
+    },
+    {
+      "name": "typescript",
+      "run": 6,
+      "installed": 9.499,
+      "queue": 0.245,
+      "startup": 2776.477,
+      "frame": 3376.845,
+      "completion": 156.162,
+      "release": 0.071,
+      "total": 6319.301
+    },
+    {
+      "name": "go",
+      "run": 6,
+      "installed": 8.07,
+      "queue": 0.131,
+      "startup": 2636.704,
+      "frame": 228.653,
+      "completion": 249.219,
+      "release": 0.063,
+      "total": 3122.842
+    },
+    {
+      "name": "csharp",
+      "run": 6,
+      "installed": 6.285,
+      "queue": 0.173,
+      "startup": 2481.474,
+      "frame": 3943.643,
+      "completion": 140.837,
+      "release": 0.079,
+      "total": 6572.49
+    },
+    {
+      "name": "python",
+      "run": 7,
+      "installed": 6.388,
+      "queue": 0.151,
+      "startup": 2545.832,
+      "frame": 2322.385,
+      "completion": 147.835,
+      "release": 0.068,
+      "total": 5022.659
+    },
+    {
+      "name": "javascript",
+      "run": 7,
+      "installed": 6.358,
+      "queue": 0.128,
+      "startup": 2583.62,
+      "frame": 2413.983,
+      "completion": 146.56,
+      "release": 0.066,
+      "total": 5150.714
+    },
+    {
+      "name": "typescript",
+      "run": 7,
+      "installed": 6.511,
+      "queue": 0.132,
+      "startup": 2562.629,
+      "frame": 3325.242,
+      "completion": 147.441,
+      "release": 0.06,
+      "total": 6042.014
+    },
+    {
+      "name": "go",
+      "run": 7,
+      "installed": 6.972,
+      "queue": 0.136,
+      "startup": 2516.56,
+      "frame": 241.411,
+      "completion": 278.871,
+      "release": 0.064,
+      "total": 3044.014
+    },
+    {
+      "name": "csharp",
+      "run": 7,
+      "installed": 6.901,
+      "queue": 0.134,
+      "startup": 2724.817,
+      "frame": 3724.787,
+      "completion": 157.22,
+      "release": 0.072,
+      "total": 6613.931
+    },
+    {
+      "name": "python",
+      "run": 8,
+      "installed": 8.211,
+      "queue": 0.133,
+      "startup": 2510.441,
+      "frame": 2254.038,
+      "completion": 156.234,
+      "release": 0.067,
+      "total": 4929.124
+    },
+    {
+      "name": "javascript",
+      "run": 8,
+      "installed": 7.297,
+      "queue": 0.139,
+      "startup": 2550.482,
+      "frame": 2394.833,
+      "completion": 141.479,
+      "release": 0.073,
+      "total": 5094.302
+    },
+    {
+      "name": "typescript",
+      "run": 8,
+      "installed": 7.384,
+      "queue": 0.144,
+      "startup": 2571.328,
+      "frame": 3710.577,
+      "completion": 160.967,
+      "release": 0.07,
+      "total": 6450.47
+    },
+    {
+      "name": "go",
+      "run": 8,
+      "installed": 7.552,
+      "queue": 0.147,
+      "startup": 2729.416,
+      "frame": 276.431,
+      "completion": 138.267,
+      "release": 0.069,
+      "total": 3151.882
+    },
+    {
+      "name": "csharp",
+      "run": 8,
+      "installed": 7.734,
+      "queue": 0.14,
+      "startup": 2727.756,
+      "frame": 3892.232,
+      "completion": 136.486,
+      "release": 0.07,
+      "total": 6764.418
+    },
+    {
+      "name": "python",
+      "run": 9,
+      "installed": 5.982,
+      "queue": 0.124,
+      "startup": 2534.71,
+      "frame": 2263.865,
+      "completion": 139.595,
+      "release": 0.073,
+      "total": 4944.349
+    },
+    {
+      "name": "javascript",
+      "run": 9,
+      "installed": 7.047,
+      "queue": 0.141,
+      "startup": 2547.67,
+      "frame": 2428.101,
+      "completion": 303.992,
+      "release": 0.071,
+      "total": 5287.023
+    },
+    {
+      "name": "typescript",
+      "run": 9,
+      "installed": 6.872,
+      "queue": 0.138,
+      "startup": 2508.926,
+      "frame": 3327.526,
+      "completion": 127.033,
+      "release": 0.071,
+      "total": 5970.566
+    },
+    {
+      "name": "go",
+      "run": 9,
+      "installed": 6.065,
+      "queue": 0.131,
+      "startup": 2621.432,
+      "frame": 229.769,
+      "completion": 149.408,
+      "release": 0.066,
+      "total": 3006.87
+    },
+    {
+      "name": "csharp",
+      "run": 9,
+      "installed": 6.596,
+      "queue": 0.132,
+      "startup": 2555.163,
+      "frame": 4089.159,
+      "completion": 145.433,
+      "release": 0.067,
+      "total": 6796.55
+    }
+  ],
+  "markers": [
+    {
+      "name": "python",
+      "run": 0,
+      "installed": 7.228,
+      "queue": 0.266,
+      "startup": 2416.981,
+      "frame": 2216.241,
+      "completion": 242.922,
+      "release": 0.083,
+      "total": 4883.72,
+      "entry": 2032.824,
+      "turn": 8.222
+    },
+    {
+      "name": "javascript",
+      "run": 0,
+      "installed": 7.092,
+      "queue": 0.159,
+      "startup": 2430.082,
+      "frame": 2532.79,
+      "completion": 134.3,
+      "release": 0.075,
+      "total": 5104.499,
+      "entry": 2322.193,
+      "turn": 25.977
+    },
+    {
+      "name": "typescript",
+      "run": 0,
+      "installed": 7.176,
+      "queue": 0.132,
+      "startup": 2448.671,
+      "frame": 5507.093,
+      "completion": 233.877,
+      "release": 0.223,
+      "total": 8197.172,
+      "entry": 5134.102,
+      "turn": 46.164
+    },
+    {
+      "name": "go",
+      "run": 0,
+      "installed": 17.864,
+      "queue": 0.303,
+      "startup": 3140.525,
+      "frame": 419.564,
+      "completion": 297.77,
+      "release": 0.112,
+      "total": 3876.137,
+      "entry": 357.628,
+      "turn": 33.465
+    },
+    {
+      "name": "csharp",
+      "run": 0,
+      "installed": 10.976,
+      "queue": 0.178,
+      "startup": 2740.911,
+      "frame": 9796.721,
+      "completion": 364.089,
+      "release": 0.472,
+      "total": 12913.347,
+      "entry": 7555.538,
+      "turn": 960.214
+    },
+    {
+      "name": "python",
+      "run": 1,
+      "installed": 21.29,
+      "queue": 0.472,
+      "startup": 4588.985,
+      "frame": 2712.873,
+      "completion": 306.048,
+      "release": 0.123,
+      "total": 7629.791,
+      "entry": 2477.471,
+      "turn": 4.122
+    },
+    {
+      "name": "javascript",
+      "run": 1,
+      "installed": 7.776,
+      "queue": 0.228,
+      "startup": 2735.227,
+      "frame": 3605.004,
+      "completion": 283.2,
+      "release": 0.123,
+      "total": 6631.559,
+      "entry": 3269.308,
+      "turn": 28.173
+    },
+    {
+      "name": "typescript",
+      "run": 1,
+      "installed": 9.541,
+      "queue": 0.142,
+      "startup": 2596.452,
+      "frame": 3438.238,
+      "completion": 356.685,
+      "release": 0.11,
+      "total": 6401.167,
+      "entry": 3222.748,
+      "turn": 24.952
+    },
+    {
+      "name": "go",
+      "run": 1,
+      "installed": 9.326,
+      "queue": 0.161,
+      "startup": 2709.899,
+      "frame": 257.442,
+      "completion": 153.172,
+      "release": 0.075,
+      "total": 3130.074,
+      "entry": 216.174,
+      "turn": 19.045
+    },
+    {
+      "name": "csharp",
+      "run": 1,
+      "installed": 7.107,
+      "queue": 0.14,
+      "startup": 2470.655,
+      "frame": 4126.16,
+      "completion": 145.038,
+      "release": 0.069,
+      "total": 6749.169,
+      "entry": 3562.813,
+      "turn": 224.239
+    },
+    {
+      "name": "python",
+      "run": 2,
+      "installed": 6.471,
+      "queue": 0.166,
+      "startup": 2547.758,
+      "frame": 2480.138,
+      "completion": 303.306,
+      "release": 0.077,
+      "total": 5337.915,
+      "entry": 2269.815,
+      "turn": 3.156
+    },
+    {
+      "name": "javascript",
+      "run": 2,
+      "installed": 6.168,
+      "queue": 0.127,
+      "startup": 2580.669,
+      "frame": 2507.821,
+      "completion": 148.261,
+      "release": 0.081,
+      "total": 5243.128,
+      "entry": 2295.45,
+      "turn": 24.914
+    },
+    {
+      "name": "typescript",
+      "run": 2,
+      "installed": 10.025,
+      "queue": 0.138,
+      "startup": 2636.993,
+      "frame": 3478.487,
+      "completion": 149.05,
+      "release": 0.08,
+      "total": 6274.774,
+      "entry": 3251.358,
+      "turn": 24.734
+    },
+    {
+      "name": "go",
+      "run": 2,
+      "installed": 6.199,
+      "queue": 0.135,
+      "startup": 2615.047,
+      "frame": 283.339,
+      "completion": 226.804,
+      "release": 0.098,
+      "total": 3131.622,
+      "entry": 217.543,
+      "turn": 20.952
+    },
+    {
+      "name": "csharp",
+      "run": 2,
+      "installed": 6.071,
+      "queue": 0.126,
+      "startup": 2703.131,
+      "frame": 4455.055,
+      "completion": 251.11,
+      "release": 0.068,
+      "total": 7415.561,
+      "entry": 3852.314,
+      "turn": 249.807
+    },
+    {
+      "name": "python",
+      "run": 3,
+      "installed": 7.683,
+      "queue": 0.157,
+      "startup": 2605.845,
+      "frame": 2464.984,
+      "completion": 158.518,
+      "release": 0.07,
+      "total": 5237.258,
+      "entry": 2248.692,
+      "turn": 3.952
+    },
+    {
+      "name": "javascript",
+      "run": 3,
+      "installed": 7.758,
+      "queue": 0.144,
+      "startup": 2529.858,
+      "frame": 2484.486,
+      "completion": 303.298,
+      "release": 0.078,
+      "total": 5325.621,
+      "entry": 2283.097,
+      "turn": 23.166
+    },
+    {
+      "name": "typescript",
+      "run": 3,
+      "installed": 6.993,
+      "queue": 0.132,
+      "startup": 2548.66,
+      "frame": 3256.89,
+      "completion": 144.404,
+      "release": 0.069,
+      "total": 5957.149,
+      "entry": 3048.426,
+      "turn": 25.507
+    },
+    {
+      "name": "go",
+      "run": 3,
+      "installed": 6.582,
+      "queue": 0.142,
+      "startup": 2525.271,
+      "frame": 254.703,
+      "completion": 246.646,
+      "release": 0.065,
+      "total": 3033.409,
+      "entry": 221.181,
+      "turn": 12.577
+    },
+    {
+      "name": "csharp",
+      "run": 3,
+      "installed": 7.105,
+      "queue": 0.13,
+      "startup": 2562.805,
+      "frame": 4082.573,
+      "completion": 149.706,
+      "release": 0.07,
+      "total": 6802.389,
+      "entry": 3514.41,
+      "turn": 219.895
+    }
+  ],
+  "transport": [
+    {
+      "name": "python",
+      "run": 0,
+      "installed": 119.179
+    },
+    {
+      "name": "javascript",
+      "run": 0,
+      "installed": 90.275
+    },
+    {
+      "name": "typescript",
+      "run": 0,
+      "installed": 84.191
+    },
+    {
+      "name": "go",
+      "run": 0,
+      "installed": 100.358
+    },
+    {
+      "name": "csharp",
+      "run": 0,
+      "installed": 85.775
+    },
+    {
+      "name": "python",
+      "run": 1,
+      "installed": 83.497
+    },
+    {
+      "name": "javascript",
+      "run": 1,
+      "installed": 84.462
+    },
+    {
+      "name": "typescript",
+      "run": 1,
+      "installed": 85.844
+    },
+    {
+      "name": "go",
+      "run": 1,
+      "installed": 86.358
+    },
+    {
+      "name": "csharp",
+      "run": 1,
+      "installed": 91.146
+    },
+    {
+      "name": "python",
+      "run": 2,
+      "installed": 96.722
+    },
+    {
+      "name": "javascript",
+      "run": 2,
+      "installed": 93.094
+    },
+    {
+      "name": "typescript",
+      "run": 2,
+      "installed": 88.058
+    },
+    {
+      "name": "go",
+      "run": 2,
+      "installed": 89.065
+    },
+    {
+      "name": "csharp",
+      "run": 2,
+      "installed": 90.335
+    },
+    {
+      "name": "python",
+      "run": 3,
+      "installed": 85.399
+    },
+    {
+      "name": "javascript",
+      "run": 3,
+      "installed": 85.707
+    },
+    {
+      "name": "typescript",
+      "run": 3,
+      "installed": 86.246
+    },
+    {
+      "name": "go",
+      "run": 3,
+      "installed": 88.771
+    },
+    {
+      "name": "csharp",
+      "run": 3,
+      "installed": 85.547
+    }
+  ]
+}

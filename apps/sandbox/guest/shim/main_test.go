@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -27,51 +26,8 @@ func freePort(t *testing.T) int {
 	return port
 }
 
-func startShimServer(t *testing.T) int {
-	t.Helper()
-	port := freePort(t)
-	server := &http.Server{
-		Addr:    fmt.Sprintf("127.0.0.1:%d", port),
-		Handler: http.HandlerFunc(handler),
-	}
-	go func() { _ = server.ListenAndServe() }()
-	t.Cleanup(func() { _ = server.Close() })
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 100*time.Millisecond)
-		if err == nil {
-			_ = conn.Close()
-			return port
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatalf("shim test server did not open port %d", port)
-	return port
-}
-
-func postJSON(t *testing.T, port int, path string, payload map[string]any) (int, map[string]any) {
-	t.Helper()
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		t.Fatalf("marshal payload: %v", err)
-	}
-	url := fmt.Sprintf("http://127.0.0.1:%d%s", port, path)
-	response, err := http.Post(url, "application/json", bytes.NewReader(raw))
-	if err != nil {
-		t.Fatalf("post %s: %v", path, err)
-	}
-	defer response.Body.Close()
-	body, err := io.ReadAll(response.Body)
-	if err != nil {
-		t.Fatalf("read %s body: %v", path, err)
-	}
-	parsed := map[string]any{}
-	if len(body) > 0 {
-		if err := json.Unmarshal(body, &parsed); err != nil {
-			t.Fatalf("response is not json: %s", string(body))
-		}
-	}
-	return response.StatusCode, parsed
+func invokeCli(parent context.Context, ctx map[string]any, text string, metadata map[string]any) (map[string]any, error) {
+	return invokeProgram(parent, ctx, text, metadata, map[string]any{"text": text}, map[string]any{}, nil)
 }
 
 func cliContext(argv []string) map[string]any {
@@ -87,48 +43,23 @@ func cliContext(argv []string) map[string]any {
 	}
 }
 
-func TestHealth(t *testing.T) {
-	port := startShimServer(t)
-	response, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/health", port))
-	if err != nil {
-		t.Fatalf("health get: %v", err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		t.Fatalf("health status %d", response.StatusCode)
-	}
-}
-
-func TestInvokeRequiresContext(t *testing.T) {
-	port := startShimServer(t)
-	status, body := postJSON(t, port, "/invoke", map[string]any{"text": "hi"})
-	if status != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d", status)
-	}
-	if !strings.Contains(fmt.Sprint(body["error"]), "context") {
-		t.Fatalf("expected context error, got %v", body)
-	}
-}
-
 func TestCliJsonOutput(t *testing.T) {
-	port := startShimServer(t)
 	ctx := cliContext([]string{"sh", "-c", "printf '{\"answer\": 42}'"})
 	ctx["output"] = "json"
-	status, body := postJSON(t, port, "/invoke", map[string]any{"context": ctx, "text": "ignored"})
-	if status != http.StatusOK {
-		t.Fatalf("invoke status %d: %v", status, body)
+	body, err := invokeCli(context.Background(), ctx, "ignored", nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if body["answer"] != float64(42) {
+	if body["answer"] != json.Number("42") {
 		t.Fatalf("expected answer 42, got %v", body)
 	}
 }
 
 func TestCliPlainTextOutput(t *testing.T) {
-	port := startShimServer(t)
 	ctx := cliContext([]string{"sh", "-c", "printf 'hello world'"})
-	status, body := postJSON(t, port, "/invoke", map[string]any{"context": ctx, "text": "x"})
-	if status != http.StatusOK {
-		t.Fatalf("invoke status %d: %v", status, body)
+	body, err := invokeCli(context.Background(), ctx, "x", nil)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if body["text"] != "hello world" {
 		t.Fatalf("expected text passthrough, got %v", body)
@@ -136,11 +67,10 @@ func TestCliPlainTextOutput(t *testing.T) {
 }
 
 func TestCliTextAppendedAsLastArgv(t *testing.T) {
-	port := startShimServer(t)
 	ctx := cliContext([]string{"sh", "-c", "printf '%s' \"${1}\"", "sh"})
-	status, body := postJSON(t, port, "/invoke", map[string]any{"context": ctx, "text": "payload-abc"})
-	if status != http.StatusOK {
-		t.Fatalf("invoke status %d: %v", status, body)
+	body, err := invokeCli(context.Background(), ctx, "payload-abc", nil)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if body["text"] != "payload-abc" {
 		t.Fatalf("expected last argv passthrough, got %v", body)
@@ -148,27 +78,22 @@ func TestCliTextAppendedAsLastArgv(t *testing.T) {
 }
 
 func TestCliExitError(t *testing.T) {
-	port := startShimServer(t)
 	ctx := cliContext([]string{"sh", "-c", "echo boom >&2; exit 3"})
-	status, body := postJSON(t, port, "/invoke", map[string]any{"context": ctx, "text": "x"})
-	if status != http.StatusInternalServerError {
-		t.Fatalf("expected 500, got %d", status)
+	_, err := invokeCli(context.Background(), ctx, "x", nil)
+	if err == nil {
+		t.Fatal("expected failure")
 	}
-	errorText := fmt.Sprint(body["error"])
+	errorText := err.Error()
 	if !strings.Contains(errorText, "exited 3") || !strings.Contains(errorText, "boom") {
-		t.Fatalf("unexpected error payload: %v", body)
+		t.Fatalf("unexpected error payload: %v", err)
 	}
 }
 
 func TestCliMetadataEnv(t *testing.T) {
-	port := startShimServer(t)
 	ctx := cliContext([]string{"sh", "-c", "printf 'meta:%s' \"$PLATFORM_A2A_METADATA\""})
-	status, body := postJSON(t, port, "/invoke", map[string]any{"context": ctx,
-		"text":     "x",
-		"metadata": map[string]any{"key": "value"},
-	})
-	if status != http.StatusOK {
-		t.Fatalf("invoke status %d: %v", status, body)
+	body, err := invokeCli(context.Background(), ctx, "x", map[string]any{"key": "value"})
+	if err != nil {
+		t.Fatal(err)
 	}
 	text, ok := body["text"].(string)
 	if !ok {
@@ -204,7 +129,6 @@ func TestHelperProcess(t *testing.T) {
 }
 
 func TestA2aInvoke(t *testing.T) {
-	port := startShimServer(t)
 	childPort := freePort(t)
 	testBinary := os.Args[0]
 	ctx := map[string]any{
@@ -215,9 +139,9 @@ func TestA2aInvoke(t *testing.T) {
 			"SHIM_TEST_HELPER": "1",
 		},
 	}
-	status, body := postJSON(t, port, "/invoke", map[string]any{"context": ctx, "text": "ping"})
-	if status != http.StatusOK {
-		t.Fatalf("invoke status %d: %v", status, body)
+	body, err := invokeA2a(context.Background(), ctx, "ping", nil, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if body["echo"] != "ping" {
 		t.Fatalf("expected echo ping, got %v", body)
@@ -225,24 +149,22 @@ func TestA2aInvoke(t *testing.T) {
 }
 
 func TestContextValidation(t *testing.T) {
-	port := startShimServer(t)
 	ctx := map[string]any{
 		"invoke_kind": "a2a",
 		"invoke_argv": []any{},
 		"env":         map[string]any{},
 	}
 	ctx["invoke_listen_port"] = float64(8080)
-	status, body := postJSON(t, port, "/invoke", map[string]any{"context": ctx, "text": "test"})
-	if status != http.StatusInternalServerError {
-		t.Fatalf("expected 500 for empty argv, got %d", status)
+	_, err := invokeA2a(context.Background(), ctx, "test", nil, nil)
+	if err == nil {
+		t.Fatal("expected failure")
 	}
-	if !strings.Contains(fmt.Sprint(body["error"]), "invoke_argv") {
-		t.Fatalf("unexpected error: %v", body)
+	if !strings.Contains(err.Error(), "invoke_argv") {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
 func TestConcurrentCLIInvocationContext(t *testing.T) {
-	port := startShimServer(t)
 	var wg sync.WaitGroup
 	for n := range 16 {
 		wg.Add(1)
@@ -251,8 +173,8 @@ func TestConcurrentCLIInvocationContext(t *testing.T) {
 			id := strconv.Itoa(n)
 			ctx := cliContext([]string{"sh", "-c", `printf '%s/%s' "$INVOCATION" "$1"`, "sh"})
 			ctx["env"] = map[string]any{"INVOCATION": id}
-			status, body := postJSON(t, port, "/invoke", map[string]any{"text": id, "context": ctx})
-			if status != 200 || body["text"] != id+"/"+id {
+			body, err := invokeCli(context.Background(), ctx, id, nil)
+			if err != nil || body["text"] != id+"/"+id {
 				t.Errorf("crossed invocation %s: %v", id, body)
 			}
 		}()

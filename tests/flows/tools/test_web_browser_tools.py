@@ -16,10 +16,9 @@ from apps.flows.tools.web.web_browser import (
 )
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
-from core.config import get_settings
 from core.types import require_json_object
 
-_PEER_CLIENTS = (BrowserClient(SandboxClient(ServiceClient(), get_settings().server)),)
+_PEER_CLIENTS = (BrowserClient(SandboxClient(ServiceClient())),)
 
 
 

@@ -1,0 +1,8 @@
+{
+  "name": "linnex-sandbox-lsp",
+  "private": true,
+  "dependencies": {
+    "typescript": "^5.9.3",
+    "typescript-language-server": "^6.0.2"
+  }
+}

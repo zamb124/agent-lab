@@ -1,24 +1,25 @@
-"""Единый вход для кода из Flows и генератора инструментов."""
+"""Подготовка функций SDK и назначение опубликованных программ."""
 
 from __future__ import annotations
 
 import asyncio
-import traceback
+import time
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
-from typing import assert_never, overload
+from datetime import UTC, datetime
+from pathlib import Path
 
-from apps.sandbox.csharp.services.executor import CsharpSandboxExecutor
-from apps.sandbox.csharp.services.lsp import csharp_lsp_command, prepare_csharp_lsp_workspace
-from apps.sandbox.go.services.executor import GoSandboxExecutor
-from apps.sandbox.go.services.lsp import go_lsp_command
-from apps.sandbox.node.services.executor import NodeSandboxExecutor
-from apps.sandbox.node.services.lsp import node_lsp_command, prepare_node_lsp_workspace
-from apps.sandbox.python.services.executor import PythonSandboxExecutor
-from apps.sandbox.python.services.lsp import prepare_python_lsp_workspace, python_lsp_command
+from opentelemetry.trace import Span
+
+from apps.sandbox.config import SandboxSettings
+from apps.sandbox.services.pool import BuildPool
+from apps.sandbox.services.programs import Gateway, ProgramInput, ProgramService
+from apps.sandbox.services.project_logs import ProjectLogs
+from apps.sandbox.services.sdk import function_project
+from apps.sandbox.worker import KataClient
+from core.billing.service import BillingService
 from core.capabilities import (
-    CapabilityLanguage,
+    CapabilityExecutionContext,
     CodeExecutionRequest,
     CodeExecutionResponse,
     CodeValidationRequest,
@@ -27,127 +28,147 @@ from core.capabilities import (
     code_validation_failed_response,
     verify_execution_context,
 )
-from core.capabilities.lsp_session import LspTools
-from core.capabilities.runner_pool import BuildPool
-from core.config.models import SandboxExecConfig, ServerConfig
+from core.config.models import SandboxExecConfig
+from core.context.scope import company_scope
+from core.sandbox.build import ProgramBuild
+from core.sandbox.guest.billing import (
+    require_project_balance,
+    trace_guest_session_usage,
+    trace_guest_start,
+)
+from core.sandbox.guest.env import validate_guest_env
+from core.sandbox.guest.models import GuestLogLine
+from core.sandbox.program import ProgramStore
+from core.sandbox.registry import SandboxProgram
 from core.tracing.context import reset_current_trace_context, set_current_trace_context
 from core.tracing.operation_span import traced_operation
 from core.tracing.tracer import get_tracer
 
 
-@dataclass(frozen=True, slots=True)
-class LanguageTools:
-    sdk: PythonSandboxExecutor | NodeSandboxExecutor | GoSandboxExecutor | CsharpSandboxExecutor
-    lsp: LspTools
-
-
 class CodeService:
-    def __init__(self, server: ServerConfig, config: SandboxExecConfig) -> None:
-        self._slots: asyncio.BoundedSemaphore = asyncio.BoundedSemaphore(config.max_concurrent)
-        self._queue_timeout: float = config.queue_wait_timeout_seconds
-        builds = BuildPool(config)
-        self._python: PythonSandboxExecutor = PythonSandboxExecutor(server)
-        self._node: NodeSandboxExecutor = NodeSandboxExecutor(server)
-        self._go: GoSandboxExecutor = GoSandboxExecutor(server, builds)
-        self._csharp: CsharpSandboxExecutor = CsharpSandboxExecutor(server, builds)
+    def __init__(
+        self, settings: SandboxSettings, programs: ProgramService, logs: ProjectLogs, billing: BillingService,
+    ) -> None:
+        self._logs: ProjectLogs = logs
+        self._billing: BillingService = billing
+        self._config: SandboxExecConfig = settings.sandbox_exec
+        self._programs: ProgramService = programs
+        self._builds: BuildPool = BuildPool(self._config)
 
-    def _tools(self, language: CapabilityLanguage) -> LanguageTools:
-        match language:
-            case "python":
-                return LanguageTools(self._python, LspTools(python_lsp_command, prepare_python_lsp_workspace))
-            case "javascript" | "typescript":
-                return LanguageTools(self._node, LspTools(node_lsp_command, prepare_node_lsp_workspace))
-            case "go":
-                return LanguageTools(self._go, LspTools(go_lsp_command, env={"GOPROXY": "off", "GO111MODULE": "on"}))
-            case "csharp":
-                return LanguageTools(self._csharp, LspTools(csharp_lsp_command, prepare_csharp_lsp_workspace))
-        assert_never(language)
+    def _resources(self, company_id: str) -> tuple[ProgramStore, KataClient]:
+        if not self._config.programs_dir:
+            raise RuntimeError("sandbox program store is not configured")
+        store = ProgramStore(Path(self._config.programs_dir), company_id=company_id, max_bytes=self._config.max_image_bytes)
+        return store, KataClient(self._config.worker_command, scope=store.scope)
+
+    async def check_budget(self, company_id: str, digests: set[str], budget: int) -> None:
+        store, _ = self._resources(company_id)
+        await asyncio.to_thread(store.check_budget, digests, budget)
+
+    async def publish(
+        self, company_id: str, environment: str, files: dict[str, bytes], *, is_function: bool,
+    ) -> SandboxProgram:
+        if not self._config.environments_dir:
+            raise RuntimeError("sandbox build environments are not configured")
+        root = Path(self._config.environments_dir) / environment
+        store, worker = self._resources(company_id)
+        timeout = self._builds.timeout
+        async with asyncio.timeout(timeout), self._builds.slots:
+            job = await asyncio.to_thread(ProgramBuild.from_directory, root, store, files, is_function=is_function)
+            async with self._builds.lock(job.build_key):
+                program = await self._programs.publish(job, worker=worker, timeout=timeout)
+                self._programs.pool.warm(program, store, worker)
+                return program
 
     @asynccontextmanager
-    async def _admit(
-        self, request: CodeExecutionRequest | CodeValidationRequest
-    ) -> AsyncGenerator[LanguageTools]:
-        context = request.context
-        operation = "execute" if isinstance(request, CodeExecutionRequest) else "validate"
+    async def _operation(
+        self, context: CapabilityExecutionContext, operation: str,
+    ) -> AsyncGenerator[Span]:
+        verify_execution_context(context)
         trace = get_tracer().create_trace_context(
-            user_id=context.user_id,
-            session_agent=context.session_id,
-            task_id=context.task_id,
-            context_id=context.context_id,
-            flow_id=context.flow_id,
-            branch_id=context.branch_id,
-            channel=context.channel,
+            user_id=context.user_id, session_agent=context.session_id,
+            task_id=context.task_id, context_id=context.context_id, flow_id=context.flow_id,
+            branch_id=context.branch_id, channel=context.channel,
         )
         token = set_current_trace_context(trace.to_dict())
         try:
-            async with traced_operation(
-                f"sandbox.exec.{operation}",
-                event_type=f"sandbox.exec.{operation}",
-                operation_category="code_execution",
-                trace_ctx=trace,
-                extra_attributes={
-                    "platform.sandbox_exec.language": request.language,
-                    "platform.sandbox_exec.kind": request.kind,
-                    "platform.sandbox_exec.entrypoint": request.entrypoint or "<first_function>",
-                    "platform.sandbox_exec.sandbox_profile": request.sandbox.profile,
-                    "platform.sandbox_exec.sandbox_memory_limit_mb": request.sandbox.limits.memory_limit_mb,
-                    "platform.sandbox_exec.sandbox_network": request.sandbox.network.mode,
-                    "platform.flow.branch_id": context.branch_id,
-                    "platform.flow.session_id": context.session_id,
-                    "platform.flow.task_id": context.task_id,
-                    "platform.flow.context_id": context.context_id,
-                },
-            ):
-                async with asyncio.timeout(self._queue_timeout):
-                    _ = await self._slots.acquire()
-                try:
-                    yield self._tools(request.language)
-                finally:
-                    self._slots.release()
+            with company_scope(context.company_id):
+                async with traced_operation(
+                    f"sandbox.exec.{operation}", event_type=f"sandbox.exec.{operation}",
+                    operation_category="code_execution", trace_ctx=trace,
+                ) as span:
+                    yield span
         finally:
             reset_current_trace_context(token)
 
-    def lsp(self, language: CapabilityLanguage) -> LspTools:
-        return self._tools(language).lsp
-
-    @overload
-    async def run(self, request: CodeExecutionRequest) -> CodeExecutionResponse: ...
-
-    @overload
-    async def run(self, request: CodeValidationRequest) -> CodeValidationResponse: ...
-
-    async def run(
-        self, request: CodeExecutionRequest | CodeValidationRequest
-    ) -> CodeExecutionResponse | CodeValidationResponse:
+    async def prepare(self, request: CodeValidationRequest) -> CodeValidationResponse:
         stage = "security"
         try:
-            verify_execution_context(request.context)
-            stage = "overload"
-            async with self._admit(request) as tools:
-                stage = "runtime"
-                if isinstance(request, CodeExecutionRequest):
-                    return await tools.sdk.execute(request)
-                return await tools.sdk.validate(request)
-        except Exception as exc:
-            if isinstance(exc, TimeoutError) and stage == "overload":
-                message = f"Sandbox queue wait exceeded {self._queue_timeout}s"
-            else:
-                if stage == "overload":
-                    stage = "service"
-                message = str(exc) or type(exc).__name__
-            if isinstance(request, CodeExecutionRequest):
-                return code_execution_failed_response(
-                    request, stage=stage, message=message,
-                    exception_type=type(exc).__name__, traceback_text=traceback.format_exc(),
+            async with self._operation(request.context, "publish"):
+                stage = "build"
+                files = await asyncio.to_thread(
+                    function_project, request.language, request.code, request.entrypoint, request.capability_manifest,
                 )
+                program = await self.publish(request.context.company_id, request.language, files, is_function=True)
+                return CodeValidationResponse(valid=True, program_id=program.program_id)
+        except Exception as exc:
             return code_validation_failed_response(
-                request, stage=stage, message=message,
-                exception_type=type(exc).__name__, traceback_text=traceback.format_exc(),
+                request, stage=stage, message=str(exc) or type(exc).__name__, exception_type=type(exc).__name__,
             )
 
-    async def aclose(self) -> None:
-        async with asyncio.TaskGroup() as tasks:
-            _ = tasks.create_task(self._node.aclose())
-            _ = tasks.create_task(self._python.aclose())
-            _ = tasks.create_task(self._go.aclose())
-            _ = tasks.create_task(self._csharp.aclose())
+    @asynccontextmanager
+    async def _project_run(self, context: CapabilityExecutionContext) -> AsyncGenerator[None]:
+        node_id = context.source_node_id
+        user_id = context.user_id
+        if not node_id or not user_id:
+            raise ValueError("project invocation requires node and user")
+        await require_project_balance(self._billing, context.company_id, user_id)
+        await trace_guest_start(
+            company_id=context.company_id, user_id=user_id, flow_id=context.flow_id, node_id=node_id,
+        )
+        started = time.monotonic()
+        event, message = "guest.invoke.completed", "completed"
+        try:
+            yield
+        except BaseException as exc:
+            event, message = "guest.invoke.failed", str(exc) or type(exc).__name__
+            raise
+        finally:
+            await trace_guest_session_usage(
+                company_id=context.company_id, user_id=user_id, flow_id=context.flow_id, node_id=node_id,
+                lifetime_seconds=max(1, int(time.monotonic() - started)),
+            )
+            await self._logs.append_log(context.flow_id, node_id, GuestLogLine(
+                ts=datetime.now(UTC), event=event, line=message, request_id=context.request_id,
+                trace_id=context.trace_id, task_id=context.task_id, session_id=context.session_id, context_id=context.context_id,
+            ))
+
+    async def execute(self, request: CodeExecutionRequest, *, gateway: Gateway) -> CodeExecutionResponse:
+        stage = "security"
+        try:
+            async with self._operation(request.context, "execute") as span:
+                stage = "runtime"
+                start = time.monotonic()
+                span.set_attribute("platform.sandbox_exec.program_id", request.program_id)
+                store, worker = self._resources(request.context.company_id)
+                async with self._programs.reserve(
+                    request.program_id, store=store, worker=worker,
+                    gateway=gateway, timeout=request.timeout_seconds,
+                ) as ready:
+                    span.set_attribute("platform.sandbox_exec.hot", ready.hot)
+                    span.set_attribute("platform.sandbox_exec.reserve_ms", (time.monotonic() - start) * 1000)
+                    data = ProgramInput(
+                        args=request.args, state=request.state, metadata=request.metadata, env=validate_guest_env(request.env),
+                    )
+                    if ready.is_function:
+                        return CodeExecutionResponse.model_validate(await ready.execute(data, context=request.context))
+                    async with self._project_run(request.context):
+                        result = await ready.execute(data, context=request.context)
+                        effects = result.pop("platform_effects", [])
+                        return CodeExecutionResponse.model_validate({
+                            "status": "completed", "result": result, "platform_effects": effects,
+                        })
+        except Exception as exc:
+            return code_execution_failed_response(
+                request, stage=stage, message=str(exc) or type(exc).__name__, exception_type=type(exc).__name__,
+            )

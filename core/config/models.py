@@ -2233,60 +2233,32 @@ class FilesConfig(BaseModel):
 
 
 class SandboxGuestConfig(BaseModel):
-    """Ферма code_agent: executor без auto-fallback."""
+    """Ограничения исходников, публикаций и журнала проектов."""
 
-    executor: Literal["docker", "inprocess"] = Field(default="inprocess")
-    idle_ttl_seconds: int = Field(default=60, ge=1, le=86400)
-    max_lifetime_seconds: int = Field(default=86400, ge=1, le=86400)
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
     max_source_bytes: int = Field(default=50 * 1024 * 1024, ge=1)
-    max_image_bytes: int = Field(default=int(1.5 * 1024 * 1024 * 1024), ge=1)
     company_image_budget_bytes: int = Field(default=3 * 1024 * 1024 * 1024, ge=1)
-    max_leases_per_company: int = Field(default=2, ge=1)
-    max_leases_cluster: int = Field(default=8, ge=1)
-    max_concurrent_builds: int = Field(default=1, ge=1)
-    guest_cpu: str = Field(default="500m")
-    guest_memory: str = Field(default="512Mi")
-    pids_limit: int = Field(default=256, ge=1)
-    data_dir: str = Field(default="/tmp/sandbox-guest")
-    reaper_interval_seconds: int = Field(default=5, ge=1)
     log_lines_max: int = Field(default=2000, ge=1)
-    build_timeout_seconds: int = Field(default=900, ge=60, le=7200)
-    container_runtime: str = Field(
-        default="",
-        description="OCI runtime гостей dockerd (runsc для gVisor). Пусто — дефолтный runc.",
-    )
-    base_image_registry: str = Field(
-        default="",
-        description="Mirror-prefix библиотечных базовых образов (linnex.cr.cloud.ru/library). Пусто — канонический docker.io.",
-    )
-
-    @model_validator(mode="after")
-    def idle_within_lifetime(self) -> Self:
-        if self.idle_ttl_seconds > self.max_lifetime_seconds:
-            raise ValueError("sandbox_guest.idle_ttl_seconds must be <= max_lifetime_seconds")
-        return self
+    log_retention_seconds: int = Field(default=86400, ge=1)
 
 
 class SandboxExecConfig(BaseModel):
-    """Пул и каталоги кэша code runner. Пустые пути — `<repo>/.cache`."""
+    """Сборка, локальный реестр OCI и команда узла Kata."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
-    max_concurrent: int = Field(
-        default=16, ge=1, description="Общий предел параллельных запусков и проверок на процесс Sandbox.",
-    )
+    worker_command: tuple[str, ...] = ()
+    environments_dir: str = ""
+    programs_dir: str = ""
+    warm_capacity: int = Field(default=1, ge=1, le=256)
+    warm_idle_seconds: int = Field(default=15, ge=1, le=300)
+    max_image_bytes: int = Field(default=1 << 30, gt=0)
     build_concurrency: int = Field(
         default=2, ge=1, description="Общий предел одновременных компиляций на процесс Sandbox.",
     )
-    queue_wait_timeout_seconds: float = Field(
-        default=30.0,
-        gt=0.0,
-        description="Максимальное ожидание слота исполнения sandbox в секундах.",
-    )
-    build_timeout_seconds: float = Field(
-        default=60.0,
-        gt=0.0,
-        description="Таймаут компиляции артефакта Go/C# в секундах.",
+    build_timeout_seconds: int = Field(
+        default=240, ge=1, le=600,
+        description="Время публикации программы в секундах.",
     )
     execution_token_private_key: str = Field(
         default="",

@@ -118,3 +118,24 @@ async def test_burst_respects_node_queue_and_recovers(tmp_path: Path) -> None:
     assert running == 0
     async with capacity.admit():
         assert len(list(tmp_path.glob("vm-*"))) == 1
+
+
+@pytest.mark.asyncio
+async def test_waiter_precedes_owner_reacquiring_slot(tmp_path: Path) -> None:
+    capacity = NodeCapacity(tmp_path, slots=1, queue=2)
+    entered = asyncio.Event()
+    order: list[int] = []
+
+    async def submit(number: int) -> None:
+        entered.set()
+        async with capacity.admit():
+            order.append(number)
+
+    (tmp_path / "wait-0000").touch()
+    async with asyncio.TaskGroup() as group:
+        async with capacity.admit():
+            _ = group.create_task(submit(1))
+            _ = await entered.wait()
+        await submit(2)
+    assert order == [1, 2]
+    assert not list(tmp_path.glob("wait-*"))

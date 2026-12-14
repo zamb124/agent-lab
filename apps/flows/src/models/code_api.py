@@ -84,6 +84,7 @@ class ValidateRequest(BaseModel):
 
 class ValidateResponse(BaseModel):
     valid: bool
+    program_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     error: str | None = None
     warnings: list[str] = []
     stage: str | None = None

@@ -4,474 +4,138 @@
   "manifest": "sha256:7ece3935950ff4bf669124be303dd8fc0a04c48e0307ccee4a1fa810d34486fe",
   "http": [
     {
-      "parallel": 8,
-      "count": 1000,
-      "elapsed_ms": 28035.731,
-      "success_per_second": 35.669,
-      "status": {
-        "completed": 1000
-      },
-      "all_ms": {
-        "p50": 177.086,
-        "p95": 404.904,
-        "p99": 1424.659
-      },
-      "languages": {
-        "python": {
-          "status": {
-            "completed": 200
-          },
-          "all_ms": {
-            "p50": 140.02,
-            "p95": 245.274,
-            "p99": 324.494
-          }
-        },
-        "javascript": {
-          "status": {
-            "completed": 200
-          },
-          "all_ms": {
-            "p50": 277.782,
-            "p95": 412.767,
-            "p99": 464.603
-          }
-        },
-        "typescript": {
-          "status": {
-            "completed": 200
-          },
-          "all_ms": {
-            "p50": 295.661,
-            "p95": 439.034,
-            "p99": 496.84
-          }
-        },
-        "go": {
-          "status": {
-            "completed": 200
-          },
-          "all_ms": {
-            "p50": 57.823,
-            "p95": 237.123,
-            "p99": 2956.92
-          }
-        },
-        "csharp": {
-          "status": {
-            "completed": 200
-          },
-          "all_ms": {
-            "p50": 138.571,
-            "p95": 386.0,
-            "p99": 1533.635
-          }
-        }
-      },
-      "language": "mixed"
-    },
-    {
-      "parallel": 32,
-      "count": 1000,
-      "elapsed_ms": 19593.862,
-      "success_per_second": 51.036,
-      "status": {
-        "completed": 1000
-      },
-      "all_ms": {
-        "p50": 538.179,
-        "p95": 1129.583,
-        "p99": 1267.958
-      },
-      "languages": {
-        "python": {
-          "status": {
-            "completed": 200
-          },
-          "all_ms": {
-            "p50": 461.643,
-            "p95": 710.169,
-            "p99": 803.455
-          }
-        },
-        "javascript": {
-          "status": {
-            "completed": 200
-          },
-          "all_ms": {
-            "p50": 850.453,
-            "p95": 1129.405,
-            "p99": 1221.628
-          }
-        },
-        "typescript": {
-          "status": {
-            "completed": 200
-          },
-          "all_ms": {
-            "p50": 957.187,
-            "p95": 1236.694,
-            "p99": 1405.323
-          }
-        },
-        "go": {
-          "status": {
-            "completed": 200
-          },
-          "all_ms": {
-            "p50": 344.168,
-            "p95": 541.069,
-            "p99": 617.805
-          }
-        },
-        "csharp": {
-          "status": {
-            "completed": 200
-          },
-          "all_ms": {
-            "p50": 419.945,
-            "p95": 646.798,
-            "p99": 747.25
-          }
-        }
-      },
-      "language": "mixed"
-    },
-    {
-      "parallel": 2,
-      "count": 1000,
-      "elapsed_ms": 82425.992,
-      "success_per_second": 12.132,
-      "status": {
-        "completed": 1000
-      },
-      "all_ms": {
-        "p50": 109.323,
-        "p95": 304.908,
-        "p99": 1272.606
-      },
-      "languages": {
-        "python": {
-          "status": {
-            "completed": 200
-          },
-          "all_ms": {
-            "p50": 83.863,
-            "p95": 402.734,
-            "p99": 1272.606
-          }
-        },
-        "javascript": {
-          "status": {
-            "completed": 200
-          },
-          "all_ms": {
-            "p50": 182.014,
-            "p95": 268.331,
-            "p99": 321.898
-          }
-        },
-        "typescript": {
-          "status": {
-            "completed": 200
-          },
-          "all_ms": {
-            "p50": 195.437,
-            "p95": 296.164,
-            "p99": 391.199
-          }
-        },
-        "go": {
-          "status": {
-            "completed": 200
-          },
-          "all_ms": {
-            "p50": 25.22,
-            "p95": 473.588,
-            "p99": 3033.152
-          }
-        },
-        "csharp": {
-          "status": {
-            "completed": 200
-          },
-          "all_ms": {
-            "p50": 83.074,
-            "p95": 402.819,
-            "p99": 796.974
-          }
-        }
-      },
-      "language": "mixed"
-    },
-    {
+      "summary": true,
       "parallel": 1,
-      "count": 1000,
-      "elapsed_ms": 157951.878,
-      "success_per_second": 6.331,
+      "count": 10,
+      "elapsed_ms": 54770.415,
+      "success_per_second": 0.183,
       "status": {
-        "completed": 1000
+        "completed": 10
       },
       "all_ms": {
-        "p50": 90.065,
-        "p95": 244.947,
-        "p99": 1262.699
+        "p50": 5593.051,
+        "p95": 7745.541,
+        "p99": 7745.541
       },
       "languages": {
         "python": {
           "status": {
-            "completed": 200
+            "completed": 2
           },
           "all_ms": {
-            "p50": 81.948,
-            "p95": 508.451,
-            "p99": 1682.493
+            "p50": 4978.935,
+            "p95": 5593.051,
+            "p99": 5593.051
           }
         },
         "javascript": {
           "status": {
-            "completed": 200
+            "completed": 2
           },
           "all_ms": {
-            "p50": 181.795,
-            "p95": 210.849,
-            "p99": 252.721
+            "p50": 4963.93,
+            "p95": 5789.224,
+            "p99": 5789.224
           }
         },
         "typescript": {
           "status": {
-            "completed": 200
+            "completed": 2
           },
           "all_ms": {
-            "p50": 194.466,
-            "p95": 222.212,
-            "p99": 244.947
+            "p50": 5824.054,
+            "p95": 6622.426,
+            "p99": 6622.426
           }
         },
         "go": {
           "status": {
-            "completed": 200
+            "completed": 2
           },
           "all_ms": {
-            "p50": 23.839,
-            "p95": 217.025,
-            "p99": 1202.648
+            "p50": 3057.211,
+            "p95": 3453.177,
+            "p99": 3453.177
           }
         },
         "csharp": {
           "status": {
-            "completed": 200
+            "completed": 2
           },
           "all_ms": {
-            "p50": 79.795,
-            "p95": 501.741,
-            "p99": 1607.672
+            "p50": 6740.455,
+            "p95": 7745.541,
+            "p99": 7745.541
           }
         }
-      },
-      "language": "mixed"
+      }
     },
     {
-      "parallel": 64,
-      "count": 1000,
-      "elapsed_ms": 22230.736,
-      "success_per_second": 44.983,
+      "summary": true,
+      "parallel": 4,
+      "count": 10,
+      "elapsed_ms": 52223.184,
+      "success_per_second": 0.191,
       "status": {
-        "completed": 1000
+        "completed": 10
       },
       "all_ms": {
-        "p50": 1265.849,
-        "p95": 2297.796,
-        "p99": 2639.71
+        "p50": 19800.251,
+        "p95": 22930.908,
+        "p99": 22930.908
       },
       "languages": {
         "python": {
           "status": {
-            "completed": 200
+            "completed": 2
           },
           "all_ms": {
-            "p50": 1169.942,
-            "p95": 1782.882,
-            "p99": 2157.556
+            "p50": 4880.507,
+            "p95": 22103.418,
+            "p99": 22103.418
           }
         },
         "javascript": {
           "status": {
-            "completed": 200
+            "completed": 2
           },
           "all_ms": {
-            "p50": 1785.621,
-            "p95": 2496.098,
-            "p99": 2686.233
+            "p50": 18717.311,
+            "p95": 21747.05,
+            "p99": 21747.05
           }
         },
         "typescript": {
           "status": {
-            "completed": 200
+            "completed": 2
           },
           "all_ms": {
-            "p50": 1935.117,
-            "p95": 2578.456,
-            "p99": 2700.968
+            "p50": 13636.103,
+            "p95": 22930.908,
+            "p99": 22930.908
           }
         },
         "go": {
           "status": {
-            "completed": 200
+            "completed": 2
           },
           "all_ms": {
-            "p50": 946.522,
-            "p95": 1394.443,
-            "p99": 1654.589
+            "p50": 7859.656,
+            "p95": 19800.251,
+            "p99": 19800.251
           }
         },
         "csharp": {
           "status": {
-            "completed": 200
+            "completed": 2
           },
           "all_ms": {
-            "p50": 1062.905,
-            "p95": 1487.404,
-            "p99": 1796.282
+            "p50": 20229.518,
+            "p95": 22258.616,
+            "p99": 22258.616
           }
         }
-      },
-      "language": "mixed"
-    },
-    {
-      "parallel": 8,
-      "count": 1000,
-      "elapsed_ms": 9466.395,
-      "success_per_second": 105.637,
-      "status": {
-        "completed": 1000
-      },
-      "all_ms": {
-        "p50": 62.385,
-        "p95": 159.187,
-        "p99": 209.724
-      },
-      "languages": {
-        "go": {
-          "status": {
-            "completed": 1000
-          },
-          "all_ms": {
-            "p50": 62.385,
-            "p95": 159.187,
-            "p99": 209.724
-          }
-        }
-      },
-      "language": "go"
-    },
-    {
-      "parallel": 8,
-      "count": 1000,
-      "elapsed_ms": 15676.666,
-      "success_per_second": 63.789,
-      "status": {
-        "completed": 1000
-      },
-      "all_ms": {
-        "p50": 114.531,
-        "p95": 194.227,
-        "p99": 238.421
-      },
-      "languages": {
-        "csharp": {
-          "status": {
-            "completed": 1000
-          },
-          "all_ms": {
-            "p50": 114.531,
-            "p95": 194.227,
-            "p99": 238.421
-          }
-        }
-      },
-      "language": "csharp"
-    },
-    {
-      "parallel": 8,
-      "count": 1000,
-      "elapsed_ms": 50023.89,
-      "success_per_second": 19.99,
-      "status": {
-        "completed": 1000
-      },
-      "all_ms": {
-        "p50": 388.888,
-        "p95": 550.105,
-        "p99": 667.573
-      },
-      "languages": {
-        "typescript": {
-          "status": {
-            "completed": 1000
-          },
-          "all_ms": {
-            "p50": 388.888,
-            "p95": 550.105,
-            "p99": 667.573
-          }
-        }
-      },
-      "language": "typescript"
-    },
-    {
-      "parallel": 8,
-      "count": 1000,
-      "elapsed_ms": 33682.571,
-      "success_per_second": 29.689,
-      "status": {
-        "completed": 1000
-      },
-      "all_ms": {
-        "p50": 155.46,
-        "p95": 301.377,
-        "p99": 4183.429
-      },
-      "languages": {
-        "python": {
-          "status": {
-            "completed": 1000
-          },
-          "all_ms": {
-            "p50": 155.46,
-            "p95": 301.377,
-            "p99": 4183.429
-          }
-        }
-      },
-      "language": "python"
-    },
-    {
-      "parallel": 8,
-      "count": 1000,
-      "elapsed_ms": 47201.653,
-      "success_per_second": 21.186,
-      "status": {
-        "completed": 1000
-      },
-      "all_ms": {
-        "p50": 362.543,
-        "p95": 543.789,
-        "p99": 622.446
-      },
-      "languages": {
-        "javascript": {
-          "status": {
-            "completed": 1000
-          },
-          "all_ms": {
-            "p50": 362.543,
-            "p95": 543.789,
-            "p99": 622.446
-          }
-        }
-      },
-      "language": "javascript"
+      }
     }
   ],
   "kata": [
@@ -3470,5 +3134,1391 @@
         "digest": "sha256:fe66bf87e1534683e8428c1e841f13aadc2565af3888789f7a23ebae858b4e2b"
       }
     ]
+  },
+  "assignment": {
+    "date": "2026-12-14",
+    "architecture": "arm64",
+    "node": {
+      "cpus": 4,
+      "memory_gib": 4,
+      "slots": 1,
+      "queue": 16
+    },
+    "shim": "sha256:a61e6389ac6a1a0ef98a25d1030171b6a47a4dbe046045338fc32fa26a191884",
+    "worker": "sha256:d2ccc3e092c051c5f88628881135680f2a2a885952d5238b1d334c687a1ceb5f",
+    "environments": "sha256:ea20627a0ffc4120e45ea6b258622ee0a3669b49cf6fd64ead73d8931b627319",
+    "http": [
+      {
+        "summary": true,
+        "parallel": 8,
+        "count": 1000,
+        "elapsed_ms": 32689.435,
+        "success_per_second": 30.591,
+        "status": {
+          "completed": 1000
+        },
+        "all_ms": {
+          "p50": 183.296,
+          "p95": 356.848,
+          "p99": 3218.074
+        },
+        "languages": {
+          "python": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 144.921,
+              "p95": 271.306,
+              "p99": 433.441
+            }
+          },
+          "javascript": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 250.749,
+              "p95": 386.689,
+              "p99": 546.56
+            }
+          },
+          "typescript": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 260.992,
+              "p95": 418.989,
+              "p99": 537.548
+            }
+          },
+          "go": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 80.356,
+              "p95": 248.833,
+              "p99": 5601.584
+            }
+          },
+          "csharp": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 153.926,
+              "p95": 304.948,
+              "p99": 1943.787
+            }
+          }
+        }
+      },
+      {
+        "summary": true,
+        "parallel": 32,
+        "count": 1000,
+        "elapsed_ms": 22839.714,
+        "success_per_second": 43.783,
+        "status": {
+          "completed": 1000
+        },
+        "all_ms": {
+          "p50": 707.552,
+          "p95": 978.3,
+          "p99": 1032.606
+        },
+        "languages": {
+          "python": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 660.564,
+              "p95": 919.88,
+              "p99": 990.049
+            }
+          },
+          "javascript": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 775.381,
+              "p95": 1007.707,
+              "p99": 1058.444
+            }
+          },
+          "typescript": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 796.807,
+              "p95": 1003.202,
+              "p99": 1060.897
+            }
+          },
+          "go": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 626.81,
+              "p95": 844.669,
+              "p99": 944.829
+            }
+          },
+          "csharp": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 671.833,
+              "p95": 903.21,
+              "p99": 978.668
+            }
+          }
+        }
+      },
+      {
+        "summary": true,
+        "parallel": 64,
+        "count": 1000,
+        "elapsed_ms": 27850.466,
+        "success_per_second": 35.906,
+        "status": {
+          "completed": 1000
+        },
+        "all_ms": {
+          "p50": 1738.041,
+          "p95": 2318.214,
+          "p99": 2890.593
+        },
+        "languages": {
+          "python": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 1688.365,
+              "p95": 2299.459,
+              "p99": 2877.245
+            }
+          },
+          "javascript": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 1779.667,
+              "p95": 2388.017,
+              "p99": 2925.913
+            }
+          },
+          "typescript": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 1800.439,
+              "p95": 2389.396,
+              "p99": 2929.309
+            }
+          },
+          "go": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 1671.286,
+              "p95": 2234.801,
+              "p99": 2804.031
+            }
+          },
+          "csharp": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 1728.209,
+              "p95": 2283.738,
+              "p99": 2881.344
+            }
+          }
+        }
+      }
+    ],
+    "go": {
+      "digest": "sha256:6712d35e70fe9f73596d50f30e1ca871334fc013547e65dcbdbaa5940e3c8aa6",
+      "series": [
+        [
+          {
+            "parallel": 3,
+            "hold": 0.0,
+            "index": 0,
+            "queue_ms": 0.08,
+            "startup_ms": 13077.655,
+            "assigned_ms": 636.019,
+            "result_ms": 13713.787,
+            "total_ms": 13713.958,
+            "boot": "a547255a-8f42-4a87-9e7b-50722451a4ba",
+            "error": null
+          },
+          {
+            "parallel": 3,
+            "hold": 0.0,
+            "index": 1,
+            "queue_ms": 13716.867,
+            "startup_ms": 13612.068,
+            "assigned_ms": 751.611,
+            "result_ms": 28080.661,
+            "total_ms": 28080.979,
+            "boot": "8ce194d8-327f-47f3-9f8a-28ea0274940e",
+            "error": null
+          },
+          {
+            "parallel": 3,
+            "hold": 0.0,
+            "index": 2,
+            "queue_ms": 28106.585,
+            "startup_ms": 13581.879,
+            "assigned_ms": 710.969,
+            "result_ms": 42399.46,
+            "total_ms": 42399.567,
+            "boot": "5c81353d-2e5e-4ede-b9e4-7c9c820383dd",
+            "error": null
+          },
+          {
+            "summary": true,
+            "parallel": 3,
+            "slots": 1,
+            "hold": 0.0,
+            "count": 3,
+            "errors": 0,
+            "elapsed_ms": 42531.929,
+            "success_per_second": 0.0705,
+            "before_mib": 3305,
+            "minimum_mib": 3163,
+            "queue_ms": {
+              "p50": 13716.867,
+              "p95": 28106.585,
+              "p99": 28106.585
+            },
+            "startup_ms": {
+              "p50": 13581.879,
+              "p95": 13612.068,
+              "p99": 13612.068
+            },
+            "assigned_ms": {
+              "p50": 710.969,
+              "p95": 751.611,
+              "p99": 751.611
+            },
+            "result_ms": {
+              "p50": 28080.661,
+              "p95": 42399.46,
+              "p99": 42399.46
+            },
+            "total_ms": {
+              "p50": 28080.979,
+              "p95": 42399.567,
+              "p99": 42399.567
+            }
+          }
+        ],
+        [
+          {
+            "parallel": 3,
+            "hold": 2.0,
+            "index": 0,
+            "queue_ms": 0.102,
+            "startup_ms": 14029.69,
+            "assigned_ms": 814.144,
+            "result_ms": 16849.498,
+            "total_ms": 16849.644,
+            "boot": "93a30f04-ffb5-4651-adef-58a4b3532c90",
+            "error": null
+          },
+          {
+            "parallel": 3,
+            "hold": 2.0,
+            "index": 1,
+            "queue_ms": 16874.42,
+            "startup_ms": 15334.294,
+            "assigned_ms": 722.953,
+            "result_ms": 34932.861,
+            "total_ms": 34933.227,
+            "boot": "4c152bc9-24f0-4e10-a3e6-1c86f35cf698",
+            "error": null
+          },
+          {
+            "parallel": 3,
+            "hold": 2.0,
+            "index": 2,
+            "queue_ms": 34970.605,
+            "startup_ms": 13652.551,
+            "assigned_ms": 638.075,
+            "result_ms": 51263.701,
+            "total_ms": 51263.789,
+            "boot": "b1c8b525-5d0b-4562-9c86-259562644bc8",
+            "error": null
+          },
+          {
+            "summary": true,
+            "parallel": 3,
+            "slots": 1,
+            "hold": 2.0,
+            "count": 3,
+            "errors": 0,
+            "elapsed_ms": 51442.319,
+            "success_per_second": 0.0583,
+            "before_mib": 3349,
+            "minimum_mib": 3190,
+            "queue_ms": {
+              "p50": 16874.42,
+              "p95": 34970.605,
+              "p99": 34970.605
+            },
+            "startup_ms": {
+              "p50": 14029.69,
+              "p95": 15334.294,
+              "p99": 15334.294
+            },
+            "assigned_ms": {
+              "p50": 722.953,
+              "p95": 814.144,
+              "p99": 814.144
+            },
+            "result_ms": {
+              "p50": 34932.861,
+              "p95": 51263.701,
+              "p99": 51263.701
+            },
+            "total_ms": {
+              "p50": 34933.227,
+              "p95": 51263.789,
+              "p99": 51263.789
+            }
+          }
+        ]
+      ]
+    }
+  },
+  "startup": {
+    "manifest": "sha256:6712d35e70fe9f73596d50f30e1ca871334fc013547e65dcbdbaa5940e3c8aa6",
+    "node_checksums_sha256": "f24f006150a40e570ec43500fcc1708ef8d5f204c6869c7aad3168c8f309876d",
+    "vcpus": 4,
+    "memory_gib": 4,
+    "slots": 1,
+    "queue": 16,
+    "single_startup_ms": {
+      "systemd_tcfilter": 12391.444,
+      "agent_tcfilter": 7501.898,
+      "systemd_none": 6905.274,
+      "agent_none": 2569.442
+    },
+    "before_fifo": [
+      {
+        "summary": true,
+        "parallel": 3,
+        "slots": 1,
+        "hold": 0.0,
+        "count": 3,
+        "errors": 0,
+        "elapsed_ms": 9123.647,
+        "success_per_second": 0.3288,
+        "before_mib": 3327,
+        "minimum_mib": 3225,
+        "queue_ms": {
+          "p50": 3047.698,
+          "p95": 6070.226,
+          "p99": 6070.226
+        },
+        "startup_ms": {
+          "p50": 2545.387,
+          "p95": 2599.429,
+          "p99": 2599.429
+        },
+        "assigned_ms": {
+          "p50": 477.653,
+          "p95": 479.627,
+          "p99": 479.627
+        },
+        "result_ms": {
+          "p50": 6060.026,
+          "p95": 9097.737,
+          "p99": 9097.737
+        },
+        "total_ms": {
+          "p50": 6060.105,
+          "p95": 9097.819,
+          "p99": 9097.819
+        }
+      },
+      {
+        "summary": true,
+        "parallel": 3,
+        "slots": 1,
+        "hold": 2.0,
+        "count": 3,
+        "errors": 0,
+        "elapsed_ms": 15340.955,
+        "success_per_second": 0.1956,
+        "before_mib": 3354,
+        "minimum_mib": 3222,
+        "queue_ms": {
+          "p50": 5059.85,
+          "p95": 10125.284,
+          "p99": 10125.284
+        },
+        "startup_ms": {
+          "p50": 2496.425,
+          "p95": 2596.987,
+          "p99": 2596.987
+        },
+        "assigned_ms": {
+          "p50": 533.196,
+          "p95": 540.909,
+          "p99": 540.909
+        },
+        "result_ms": {
+          "p50": 10094.515,
+          "p95": 15171.878,
+          "p99": 15171.878
+        },
+        "total_ms": {
+          "p50": 10094.601,
+          "p95": 15171.988,
+          "p99": 15171.988
+        }
+      },
+      {
+        "summary": true,
+        "parallel": 1,
+        "slots": 1,
+        "hold": 0.0,
+        "count": 24,
+        "errors": 0,
+        "elapsed_ms": 74032.779,
+        "success_per_second": 0.3242,
+        "before_mib": 3346,
+        "minimum_mib": 3213,
+        "queue_ms": {
+          "p50": 0.051,
+          "p95": 0.085,
+          "p99": 0.123
+        },
+        "startup_ms": {
+          "p50": 2597.924,
+          "p95": 2778.221,
+          "p99": 2829.724
+        },
+        "assigned_ms": {
+          "p50": 483.049,
+          "p95": 523.96,
+          "p99": 570.533
+        },
+        "result_ms": {
+          "p50": 3066.286,
+          "p95": 3232.359,
+          "p99": 3315.741
+        },
+        "total_ms": {
+          "p50": 3066.368,
+          "p95": 3232.433,
+          "p99": 3315.824
+        }
+      },
+      {
+        "summary": true,
+        "parallel": 8,
+        "slots": 1,
+        "hold": 0.0,
+        "count": 24,
+        "errors": 0,
+        "elapsed_ms": 77701.306,
+        "success_per_second": 0.3089,
+        "before_mib": 3322,
+        "minimum_mib": 3206,
+        "queue_ms": {
+          "p50": 0.059,
+          "p95": 71490.874,
+          "p99": 74640.516
+        },
+        "startup_ms": {
+          "p50": 2684.381,
+          "p95": 3205.436,
+          "p99": 3257.372
+        },
+        "assigned_ms": {
+          "p50": 457.158,
+          "p95": 559.481,
+          "p99": 643.574
+        },
+        "result_ms": {
+          "p50": 3216.364,
+          "p95": 74633.277,
+          "p99": 77676.806
+        },
+        "total_ms": {
+          "p50": 3216.437,
+          "p95": 74633.361,
+          "p99": 77676.886
+        }
+      }
+    ],
+    "fifo": [
+      {
+        "summary": true,
+        "parallel": 3,
+        "slots": 1,
+        "hold": 0.0,
+        "count": 3,
+        "errors": 0,
+        "elapsed_ms": 9075.483,
+        "success_per_second": 0.3306,
+        "before_mib": 3355,
+        "minimum_mib": 3220,
+        "queue_ms": {
+          "p50": 2983.366,
+          "p95": 6114.107,
+          "p99": 6114.107
+        },
+        "startup_ms": {
+          "p50": 2590.284,
+          "p95": 2608.014,
+          "p99": 2608.014
+        },
+        "assigned_ms": {
+          "p50": 388.798,
+          "p95": 490.214,
+          "p99": 490.214
+        },
+        "result_ms": {
+          "p50": 6081.621,
+          "p95": 9062.115,
+          "p99": 9062.115
+        },
+        "total_ms": {
+          "p50": 6081.724,
+          "p95": 9062.21,
+          "p99": 9062.21
+        }
+      },
+      {
+        "summary": true,
+        "parallel": 3,
+        "slots": 1,
+        "hold": 2.0,
+        "count": 3,
+        "errors": 0,
+        "elapsed_ms": 15351.578,
+        "success_per_second": 0.1954,
+        "before_mib": 3348,
+        "minimum_mib": 3239,
+        "queue_ms": {
+          "p50": 4976.989,
+          "p95": 10119.69,
+          "p99": 10119.69
+        },
+        "startup_ms": {
+          "p50": 2565.605,
+          "p95": 2708.65,
+          "p99": 2708.65
+        },
+        "assigned_ms": {
+          "p50": 438.118,
+          "p95": 523.197,
+          "p99": 523.197
+        },
+        "result_ms": {
+          "p50": 10069.405,
+          "p95": 15268.038,
+          "p99": 15268.038
+        },
+        "total_ms": {
+          "p50": 10069.494,
+          "p95": 15268.133,
+          "p99": 15268.133
+        }
+      },
+      {
+        "summary": true,
+        "parallel": 1,
+        "slots": 1,
+        "hold": 0.0,
+        "count": 24,
+        "errors": 0,
+        "elapsed_ms": 77287.924,
+        "success_per_second": 0.3105,
+        "before_mib": 3330,
+        "minimum_mib": 3204,
+        "queue_ms": {
+          "p50": 0.129,
+          "p95": 0.204,
+          "p99": 0.211
+        },
+        "startup_ms": {
+          "p50": 2699.802,
+          "p95": 2936.15,
+          "p99": 3083.217
+        },
+        "assigned_ms": {
+          "p50": 502.299,
+          "p95": 572.047,
+          "p99": 579.991
+        },
+        "result_ms": {
+          "p50": 3144.85,
+          "p95": 3439.142,
+          "p99": 3648.252
+        },
+        "total_ms": {
+          "p50": 3144.941,
+          "p95": 3439.243,
+          "p99": 3648.349
+        }
+      },
+      {
+        "summary": true,
+        "parallel": 8,
+        "slots": 1,
+        "hold": 0.0,
+        "count": 24,
+        "errors": 0,
+        "elapsed_ms": 76242.627,
+        "success_per_second": 0.3148,
+        "before_mib": 3319,
+        "minimum_mib": 3209,
+        "queue_ms": {
+          "p50": 22113.342,
+          "p95": 22366.264,
+          "p99": 22369.662
+        },
+        "startup_ms": {
+          "p50": 2657.925,
+          "p95": 2803.79,
+          "p99": 2816.378
+        },
+        "assigned_ms": {
+          "p50": 495.038,
+          "p95": 536.912,
+          "p99": 553.007
+        },
+        "result_ms": {
+          "p50": 25295.939,
+          "p95": 25566.761,
+          "p99": 25646.582
+        },
+        "total_ms": {
+          "p50": 25296.03,
+          "p95": 25566.923,
+          "p99": 25646.666
+        }
+      }
+    ],
+    "unique_boots": 108
+  },
+  "overload": {
+    "manifest": "sha256:6712d35e70fe9f73596d50f30e1ca871334fc013547e65dcbdbaa5940e3c8aa6",
+    "node_checksums_sha256": "609edcbfb67e14a54b85b67d19bd1d89b59f1a320523790026b9cc9922c6a8dc",
+    "accepted": 17,
+    "queue_full": 239,
+    "max_reject_ms": 1.083,
+    "attempts": {
+      "summary": true,
+      "parallel": 256,
+      "slots": 1,
+      "hold": 0.0,
+      "count": 256,
+      "errors": 239,
+      "elapsed_ms": 56476.788,
+      "success_per_second": 0.301,
+      "before_mib": 3376,
+      "minimum_mib": 3218,
+      "queue_ms": {
+        "p50": 26113.821,
+        "p95": 53038.815,
+        "p99": 53038.815
+      },
+      "startup_ms": {
+        "p50": 2808.383,
+        "p95": 2966.803,
+        "p99": 2966.803
+      },
+      "assigned_ms": {
+        "p50": 523.183,
+        "p95": 562.775,
+        "p99": 562.775
+      },
+      "result_ms": {
+        "p50": 29180.026,
+        "p95": 56337.286,
+        "p99": 56337.286
+      },
+      "total_ms": {
+        "p50": 0.154,
+        "p95": 16640.495,
+        "p99": 49575.978
+      }
+    },
+    "recovery": {
+      "summary": true,
+      "parallel": 1,
+      "slots": 1,
+      "hold": 0.0,
+      "count": 1,
+      "errors": 0,
+      "elapsed_ms": 3474.958,
+      "success_per_second": 0.2878,
+      "before_mib": 3344,
+      "minimum_mib": 3240,
+      "queue_ms": {
+        "p50": 0.234,
+        "p95": 0.234,
+        "p99": 0.234
+      },
+      "startup_ms": {
+        "p50": 2921.589,
+        "p95": 2921.589,
+        "p99": 2921.589
+      },
+      "assigned_ms": {
+        "p50": 447.068,
+        "p95": 447.068,
+        "p99": 447.068
+      },
+      "result_ms": {
+        "p50": 3368.922,
+        "p95": 3368.922,
+        "p99": 3368.922
+      },
+      "total_ms": {
+        "p50": 3369.025,
+        "p95": 3369.025,
+        "p99": 3369.025
+      }
+    },
+    "unique_boots": 18
+  },
+  "completion": {
+    "manifest": "sha256:6712d35e70fe9f73596d50f30e1ca871334fc013547e65dcbdbaa5940e3c8aa6",
+    "node_checksums_sha256": "0a9b6568e162a3b7d999e509a36229d4324ca1180fcd30e488732b6ebf382da5",
+    "series": {
+      "summary": true,
+      "parallel": 1,
+      "slots": 1,
+      "hold": 2.0,
+      "count": 5,
+      "errors": 0,
+      "elapsed_ms": 29074.979,
+      "success_per_second": 0.172,
+      "before_mib": 3354,
+      "minimum_mib": 3230,
+      "queue_ms": {
+        "p50": 0.153,
+        "p95": 0.77,
+        "p99": 0.77
+      },
+      "startup_ms": {
+        "p50": 3202.476,
+        "p95": 3471.731,
+        "p99": 3471.731
+      },
+      "frame_ms": {
+        "p50": 340.209,
+        "p95": 409.885,
+        "p99": 409.885
+      },
+      "completion_ms": {
+        "p50": 183.743,
+        "p95": 350.371,
+        "p99": 350.371
+      },
+      "assigned_ms": {
+        "p50": 520.068,
+        "p95": 760.256,
+        "p99": 760.256
+      },
+      "result_ms": {
+        "p50": 5704.935,
+        "p95": 6235.007,
+        "p99": 6235.007
+      },
+      "total_ms": {
+        "p50": 5705.039,
+        "p95": 6235.123,
+        "p99": 6235.123
+      }
+    }
+  },
+  "http_samples": [
+    {
+      "parallel": 1,
+      "index": 0,
+      "language": "python",
+      "status": "completed",
+      "duration_ms": 4978.935
+    },
+    {
+      "parallel": 1,
+      "index": 1,
+      "language": "javascript",
+      "status": "completed",
+      "duration_ms": 4963.93
+    },
+    {
+      "parallel": 1,
+      "index": 2,
+      "language": "typescript",
+      "status": "completed",
+      "duration_ms": 5824.054
+    },
+    {
+      "parallel": 1,
+      "index": 3,
+      "language": "go",
+      "status": "completed",
+      "duration_ms": 3453.177
+    },
+    {
+      "parallel": 1,
+      "index": 4,
+      "language": "csharp",
+      "status": "completed",
+      "duration_ms": 7745.541
+    },
+    {
+      "parallel": 1,
+      "index": 5,
+      "language": "python",
+      "status": "completed",
+      "duration_ms": 5593.051
+    },
+    {
+      "parallel": 1,
+      "index": 6,
+      "language": "javascript",
+      "status": "completed",
+      "duration_ms": 5789.224
+    },
+    {
+      "parallel": 1,
+      "index": 7,
+      "language": "typescript",
+      "status": "completed",
+      "duration_ms": 6622.426
+    },
+    {
+      "parallel": 1,
+      "index": 8,
+      "language": "go",
+      "status": "completed",
+      "duration_ms": 3057.211
+    },
+    {
+      "parallel": 1,
+      "index": 9,
+      "language": "csharp",
+      "status": "completed",
+      "duration_ms": 6740.455
+    },
+    {
+      "parallel": 4,
+      "index": 0,
+      "language": "python",
+      "status": "completed",
+      "duration_ms": 4880.507
+    },
+    {
+      "parallel": 4,
+      "index": 3,
+      "language": "go",
+      "status": "completed",
+      "duration_ms": 7859.656
+    },
+    {
+      "parallel": 4,
+      "index": 2,
+      "language": "typescript",
+      "status": "completed",
+      "duration_ms": 13636.103
+    },
+    {
+      "parallel": 4,
+      "index": 1,
+      "language": "javascript",
+      "status": "completed",
+      "duration_ms": 18717.311
+    },
+    {
+      "parallel": 4,
+      "index": 4,
+      "language": "csharp",
+      "status": "completed",
+      "duration_ms": 20229.518
+    },
+    {
+      "parallel": 4,
+      "index": 5,
+      "language": "python",
+      "status": "completed",
+      "duration_ms": 22103.418
+    },
+    {
+      "parallel": 4,
+      "index": 6,
+      "language": "javascript",
+      "status": "completed",
+      "duration_ms": 21747.05
+    },
+    {
+      "parallel": 4,
+      "index": 7,
+      "language": "typescript",
+      "status": "completed",
+      "duration_ms": 22930.908
+    },
+    {
+      "parallel": 4,
+      "index": 8,
+      "language": "go",
+      "status": "completed",
+      "duration_ms": 19800.251
+    },
+    {
+      "parallel": 4,
+      "index": 9,
+      "language": "csharp",
+      "status": "completed",
+      "duration_ms": 22258.616
+    }
+  ],
+  "pool": {
+    "date": "2026-12-15",
+    "programs": 5,
+    "http": [
+      {
+        "summary": true,
+        "parallel": 1,
+        "count": 10,
+        "elapsed_ms": 51429.445,
+        "success_per_second": 0.194,
+        "status": {
+          "completed": 10
+        },
+        "all_ms": {
+          "p50": 5268.282,
+          "p95": 6404.963,
+          "p99": 6404.963
+        },
+        "languages": {
+          "python": {
+            "status": {
+              "completed": 2
+            },
+            "all_ms": {
+              "p50": 5237.706,
+              "p95": 5268.282,
+              "p99": 5268.282
+            }
+          },
+          "javascript": {
+            "status": {
+              "completed": 2
+            },
+            "all_ms": {
+              "p50": 4936.661,
+              "p95": 5423.411,
+              "p99": 5423.411
+            }
+          },
+          "typescript": {
+            "status": {
+              "completed": 2
+            },
+            "all_ms": {
+              "p50": 5874.14,
+              "p95": 6107.835,
+              "p99": 6107.835
+            }
+          },
+          "go": {
+            "status": {
+              "completed": 2
+            },
+            "all_ms": {
+              "p50": 2847.457,
+              "p95": 3058.022,
+              "p99": 3058.022
+            }
+          },
+          "csharp": {
+            "status": {
+              "completed": 2
+            },
+            "all_ms": {
+              "p50": 6268.907,
+              "p95": 6404.963,
+              "p99": 6404.963
+            }
+          }
+        }
+      },
+      {
+        "summary": true,
+        "parallel": 2,
+        "count": 10,
+        "elapsed_ms": 50011.734,
+        "success_per_second": 0.2,
+        "status": {
+          "completed": 10
+        },
+        "all_ms": {
+          "p50": 9462.76,
+          "p95": 11581.764,
+          "p99": 11581.764
+        },
+        "languages": {
+          "python": {
+            "status": {
+              "completed": 2
+            },
+            "all_ms": {
+              "p50": 10166.66,
+              "p95": 11581.764,
+              "p99": 11581.764
+            }
+          },
+          "javascript": {
+            "status": {
+              "completed": 2
+            },
+            "all_ms": {
+              "p50": 5198.229,
+              "p95": 9682.534,
+              "p99": 9682.534
+            }
+          },
+          "typescript": {
+            "status": {
+              "completed": 2
+            },
+            "all_ms": {
+              "p50": 10201.299,
+              "p95": 10977.582,
+              "p99": 10977.582
+            }
+          },
+          "go": {
+            "status": {
+              "completed": 2
+            },
+            "all_ms": {
+              "p50": 8388.684,
+              "p95": 8927.664,
+              "p99": 8927.664
+            }
+          },
+          "csharp": {
+            "status": {
+              "completed": 2
+            },
+            "all_ms": {
+              "p50": 9133.33,
+              "p95": 9462.76,
+              "p99": 9462.76
+            }
+          }
+        }
+      },
+      {
+        "summary": true,
+        "parallel": 8,
+        "count": 10,
+        "elapsed_ms": 49437.774,
+        "success_per_second": 0.202,
+        "status": {
+          "completed": 10
+        },
+        "all_ms": {
+          "p50": 24740.707,
+          "p95": 41071.354,
+          "p99": 41071.354
+        },
+        "languages": {
+          "python": {
+            "status": {
+              "completed": 2
+            },
+            "all_ms": {
+              "p50": 13163.038,
+              "p95": 29806.431,
+              "p99": 29806.431
+            }
+          },
+          "javascript": {
+            "status": {
+              "completed": 2
+            },
+            "all_ms": {
+              "p50": 18136.537,
+              "p95": 40409.984,
+              "p99": 40409.984
+            }
+          },
+          "typescript": {
+            "status": {
+              "completed": 2
+            },
+            "all_ms": {
+              "p50": 5743.0,
+              "p95": 35617.938,
+              "p99": 35617.938
+            }
+          },
+          "go": {
+            "status": {
+              "completed": 2
+            },
+            "all_ms": {
+              "p50": 8365.131,
+              "p95": 37484.177,
+              "p99": 37484.177
+            }
+          },
+          "csharp": {
+            "status": {
+              "completed": 2
+            },
+            "all_ms": {
+              "p50": 24740.707,
+              "p95": 41071.354,
+              "p99": 41071.354
+            }
+          }
+        }
+      }
+    ],
+    "http_samples": [
+      {
+        "parallel": 1,
+        "index": 0,
+        "language": "python",
+        "status": "completed",
+        "duration_ms": 5237.706
+      },
+      {
+        "parallel": 1,
+        "index": 1,
+        "language": "javascript",
+        "status": "completed",
+        "duration_ms": 5423.411
+      },
+      {
+        "parallel": 1,
+        "index": 2,
+        "language": "typescript",
+        "status": "completed",
+        "duration_ms": 6107.835
+      },
+      {
+        "parallel": 1,
+        "index": 3,
+        "language": "go",
+        "status": "completed",
+        "duration_ms": 2847.457
+      },
+      {
+        "parallel": 1,
+        "index": 4,
+        "language": "csharp",
+        "status": "completed",
+        "duration_ms": 6404.963
+      },
+      {
+        "parallel": 1,
+        "index": 5,
+        "language": "python",
+        "status": "completed",
+        "duration_ms": 5268.282
+      },
+      {
+        "parallel": 1,
+        "index": 6,
+        "language": "javascript",
+        "status": "completed",
+        "duration_ms": 4936.661
+      },
+      {
+        "parallel": 1,
+        "index": 7,
+        "language": "typescript",
+        "status": "completed",
+        "duration_ms": 5874.14
+      },
+      {
+        "parallel": 1,
+        "index": 8,
+        "language": "go",
+        "status": "completed",
+        "duration_ms": 3058.022
+      },
+      {
+        "parallel": 1,
+        "index": 9,
+        "language": "csharp",
+        "status": "completed",
+        "duration_ms": 6268.907
+      },
+      {
+        "parallel": 2,
+        "index": 1,
+        "language": "javascript",
+        "status": "completed",
+        "duration_ms": 5198.229
+      },
+      {
+        "parallel": 2,
+        "index": 0,
+        "language": "python",
+        "status": "completed",
+        "duration_ms": 10166.66
+      },
+      {
+        "parallel": 2,
+        "index": 2,
+        "language": "typescript",
+        "status": "completed",
+        "duration_ms": 10977.582
+      },
+      {
+        "parallel": 2,
+        "index": 3,
+        "language": "go",
+        "status": "completed",
+        "duration_ms": 8927.664
+      },
+      {
+        "parallel": 2,
+        "index": 4,
+        "language": "csharp",
+        "status": "completed",
+        "duration_ms": 9462.76
+      },
+      {
+        "parallel": 2,
+        "index": 5,
+        "language": "python",
+        "status": "completed",
+        "duration_ms": 11581.764
+      },
+      {
+        "parallel": 2,
+        "index": 6,
+        "language": "javascript",
+        "status": "completed",
+        "duration_ms": 9682.534
+      },
+      {
+        "parallel": 2,
+        "index": 7,
+        "language": "typescript",
+        "status": "completed",
+        "duration_ms": 10201.299
+      },
+      {
+        "parallel": 2,
+        "index": 8,
+        "language": "go",
+        "status": "completed",
+        "duration_ms": 8388.684
+      },
+      {
+        "parallel": 2,
+        "index": 9,
+        "language": "csharp",
+        "status": "completed",
+        "duration_ms": 9133.33
+      },
+      {
+        "parallel": 8,
+        "index": 7,
+        "language": "typescript",
+        "status": "completed",
+        "duration_ms": 5743.0
+      },
+      {
+        "parallel": 8,
+        "index": 3,
+        "language": "go",
+        "status": "completed",
+        "duration_ms": 8365.131
+      },
+      {
+        "parallel": 8,
+        "index": 0,
+        "language": "python",
+        "status": "completed",
+        "duration_ms": 13163.038
+      },
+      {
+        "parallel": 8,
+        "index": 1,
+        "language": "javascript",
+        "status": "completed",
+        "duration_ms": 18136.537
+      },
+      {
+        "parallel": 8,
+        "index": 4,
+        "language": "csharp",
+        "status": "completed",
+        "duration_ms": 24740.707
+      },
+      {
+        "parallel": 8,
+        "index": 5,
+        "language": "python",
+        "status": "completed",
+        "duration_ms": 29806.431
+      },
+      {
+        "parallel": 8,
+        "index": 2,
+        "language": "typescript",
+        "status": "completed",
+        "duration_ms": 35617.938
+      },
+      {
+        "parallel": 8,
+        "index": 6,
+        "language": "javascript",
+        "status": "completed",
+        "duration_ms": 40409.984
+      },
+      {
+        "parallel": 8,
+        "index": 8,
+        "language": "go",
+        "status": "completed",
+        "duration_ms": 37484.177
+      },
+      {
+        "parallel": 8,
+        "index": 9,
+        "language": "csharp",
+        "status": "completed",
+        "duration_ms": 41071.354
+      }
+    ],
+    "sequence_seconds": {
+      "1": 9.49,
+      "10": 57.26,
+      "100": 698.03
+    },
+    "mixed_graph_seconds": 61.4
   }
 }

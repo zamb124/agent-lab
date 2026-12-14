@@ -1,6 +1,16 @@
 # Проверка Sandbox на Apple Silicon
 
-Стенд проверяет нижнюю часть выполнения программы — OCI, containerd, Kata, Cloud Hypervisor и гостевой процесс на Linux/arm64. Требуются macOS с поддержкой вложенной виртуализации, Lima с VZ, Go и Python проекта. Установка не обращается к облачному аккаунту, удалённому кластеру или Docker API. macOS и VZ относятся к машине разработчика. Для рабочего Linux-узла они не требуются.
+Стенд проверяет Flows, HTTP-контракт Sandbox, OCI, containerd, Kata, Cloud Hypervisor и гостевой процесс на Linux/arm64. Требуются macOS с поддержкой вложенной виртуализации, Lima с VZ, Go и Python проекта. Установка не обращается к облачному аккаунту, удалённому кластеру или Docker API. macOS и VZ относятся к машине разработчика. Для рабочего Linux-узла они не требуются.
+
+## Подготовка функций
+
+`make runtime-bootstrap` устанавливает грамматики из пакета проекта на машине подготовки. Сборка приложения вызывает ту же процедуру. Python использует `ast`. Вызов опубликованной функции не загружает грамматики. Для проверки на стенде выполни `SDK_MANIFEST="$PWD/docs/research/sandbox/sdk-arm64.sha256"
+(cd "$KIT" && shasum -a 256 -c "$SDK_MANIFEST")
+make test-up WORKERS=1`, затем `LINNEX_KATA_KIT="$KIT" uv run pytest -n1 -q tests/sandbox/test_sdk_project.py tests/sandbox/test_kata_publication.py`. Для испытаний с инструментами нужен работающий локальный шлюз и тестовый стек. Комплект окружений сам по себе проверяет только сборку и выполнение.
+
+## Профиль узла
+
+Сверь [контрольные суммы](kata-arm64.sha256) через `limactl shell --workdir /tmp linnex-sandbox sudo sha256sum -c - < docs/research/sandbox/kata-arm64.sha256`. В госте Kata PID 1 — `/usr/bin/kata-agent`. Отключено подключение интерфейсов, отдельный namespace и seccomp обязательны. A2A использует loopback. При замере запиши очередь отдельно от ожидания ready и от проверки завершения процесса. Для серии с конкуренцией сравни время ожидания у каждого клиента и проверь уникальность boot ID.
 
 ## Комплект
 
@@ -53,6 +63,27 @@ uv run python -m scripts.testing.sandbox_kata --cache "$KIT" verify --digest "$R
 
 Ожидаются две строки JSON с одним digest, разными идентификаторами загрузки ядра, сохранённым состоянием и результатами `true` для 2.5.1 и `false` для 3.0.0. Сборка запускает PHP lint, в образ выполнения попадает только объявленный файл из проекта. Проверка отклоняет совпадение загрузки с ядром узла, наличие маршрута IPv4, исходного файла сборки или права записи в файл программы.
 
+## Локальные окружения SDK
+
+Собери бинарный файл для гостя, затем подготовь каталог `environments` с соответствующим `shim_digest` каждого образа. Перед установкой проверь базовые образы по манифесту репозитория. Используй Linux/arm64-пакеты для Python 3.12 и модули Node из lock-файла SDK. Команды выполняются из корня репозитория для нового комплекта.
+
+```sh
+export LINNEX_KATA_KIT="$PWD/.sandbox-cache/kata/arm64-4.4.0"
+KIT="$LINNEX_KATA_KIT"
+MANIFEST="$PWD/docs/research/sandbox/environments.sha256"
+(cd "$KIT" && shasum -a 256 -c "$MANIFEST")
+make runtime-bootstrap
+uv pip install --python-version 3.12 --python-platform aarch64-manylinux_2_36 \
+    --only-binary :all: --target "$KIT/packages/python" -r apps/sandbox/sdk/requirements.txt
+uv run python -m scripts.dev.sandbox_sdk --kit "$KIT" --python "$KIT/packages/python" \
+    --node-modules .sandbox-cache/sandbox-node-modules/node_modules --destination "$KIT/sdk"
+make test-up WORKERS=1
+uv run pytest -n1 tests/flows/integration/test_code_agent_execution.py tests/flows/test_code_starter_templates.py
+uv run python -m scripts.testing.sandbox_load --count 10 --clients 1 4
+```
+
+Пакеты загружаются при подготовке окружений. Для автономного переноса используй собранные образы и манифесты. В опубликованной программе сохранены все слои OCI. Передача `program_id` не требует повторной установки пакетов. В локальных запусках `make app` и `make test-up` общий узел и раздельные каталоги программ.
+
 ## Проверка всех языков
 
 Для [матрицы](load.md) используй комплект с каталогом `environments`. На этом Mac он расположен в `.sandbox-cache/kata/arm64-4.4.0`. Файлы окружения находятся за пределами Git. Переноси комплект вместе с лицензиями, файлами окружений и [контрольными суммами](environments.sha256). Тесты запускаются после `make test-up` на действующем локальном узле.
@@ -62,6 +93,8 @@ KIT="$PWD/.sandbox-cache/kata/arm64-4.4.0"
 (cd "$KIT" && shasum -a 256 -c ENVIRONMENTS.sha256)
 LINNEX_KATA_KIT="$KIT" uv run pytest -q tests/sandbox/test_kata_publication.py
 ```
+
+Тесты используют PostgreSQL тестового стека и реальный Linux-узел. Для конкурентной публикации три запроса передают один снимок. В артефакт записывается идентификатор загрузки сборочной VM. Повторная сборка дала бы другой digest. Сценарий A2A проверяет смену компании между готовностью и назначением, освобождение без ввода и запуск в новой VM. После остановки проверяются задачи и контейнеры в пространстве компании.
 
 | Проект | Основа | Подготовка |
 |---|---|---|
@@ -83,7 +116,7 @@ LINNEX_KATA_KIT="$KIT" uv run pytest -q tests/sandbox/test_kata_publication.py
 
 ### Проверка дескрипторов
 
-В копии соответствующего проекта из таблицы выше замени только файл программы. Для запуска через `LimaWorker.invoke` передай пустые объекты в `args`, `state` и `metadata`. На стороне теста проверь один запрос `state.get_nested` с `kwargs.path`, равным `value`. Верни `CapabilityCallResponse` со статусом `ok` и случайной строкой в `result`. Строка должна совпасть с полем `result` в stdout программы. Примеры проверяют короткий ответ, который помещается в одну запись канала.
+В копии соответствующего проекта из таблицы выше замени только файл программы. Открой `async with worker.reserve(digest, build=False, timeout=60) as attempt` для `LimaWorker`. После готовности VM вызови `await attempt.assign(payload, call=call)` один раз. Передай в `payload` JSON в UTF-8 с пустыми объектами в `args`, `state` и `metadata`. На стороне теста проверь один запрос `state.get_nested` с `kwargs.path`, равным `value`. Верни `CapabilityCallResponse` со статусом `ok` и случайной строкой в `result`. Строка должна совпасть с полем `result` в stdout программы. Примеры проверяют короткий ответ, который помещается в одну запись канала.
 
 **Go** · `main.go`
 
@@ -168,7 +201,7 @@ printf '%s\n' '{"args":{"version":"2.8.9"},"state":{"n":10},"metadata":{}}' | \
   "architecture": "arm64",
   "runtime": {"digest": "sha256:f12caa4f7354b3084c56ab39ff6d24027bd77f0d350b12578e6d835bd17d7c09", "packages": []},
   "builder": {"digest": "sha256:f12caa4f7354b3084c56ab39ff6d24027bd77f0d350b12578e6d835bd17d7c09", "packages": []},
-  "shim_digest": "sha256:4ad1cde0ae92fa0757f53f1f01d34640b01ae0ba98c065d470f51f7eb6eda087"
+  "shim_digest": "sha256:a61e6389ac6a1a0ef98a25d1030171b6a47a4dbe046045338fc32fa26a191884"
 }
 ```
 

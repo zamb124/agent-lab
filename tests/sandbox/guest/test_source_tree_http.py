@@ -332,7 +332,7 @@ async def test_code_agent_rebuild_without_node_in_graph(
         node_id="unsaved",
         invoke_argv=["python3", "main.py"],
     )
-    assert digest.startswith("inprocess:")
+    assert len(digest) == 64
     flow = await flows_client_http.get(f"/flows/api/v1/flows/{flow_id}", headers=headers)
     assert flow.status_code == 200, flow.text
     assert "unsaved" not in flow.json()["nodes"]

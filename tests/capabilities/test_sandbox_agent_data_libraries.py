@@ -13,8 +13,8 @@ from core.capabilities import (
     CapabilityExecutionTokenClaims,
     CapabilityLanguage,
     CapabilityManifest,
-    CodeExecutionRequest,
     CodeExecutionResponse,
+    CodeValidationRequest,
     execution_token_exp,
     issue_execution_token,
     locked_down_code_sandbox_policy,
@@ -22,6 +22,7 @@ from core.capabilities import (
 from core.capabilities.models import SANDBOX_EXEC_PATH
 from core.types import JsonObject, JsonValue, model_json_object, require_json_object
 from tests.flows._flow_ui_session import a2a_send, text_message
+from tests.sandbox.publication import publish_function
 
 pytestmark = pytest.mark.timeout(300)
 
@@ -74,8 +75,8 @@ def _positive_int(value: JsonValue, field_name: str) -> int:
 
 
 
-def _payload(language: CapabilityLanguage, code: str, *, memory_limit_mb: int = 512) -> dict[str, object]:
-    request = CodeExecutionRequest(
+async def _payload(language: CapabilityLanguage, code: str, *, memory_limit_mb: int = 512) -> dict[str, object]:
+    source = CodeValidationRequest(
         kind="node",
         language=language,
         code=code,
@@ -87,11 +88,10 @@ def _payload(language: CapabilityLanguage, code: str, *, memory_limit_mb: int = 
             filesystem_limit_mb=64,
             stdout_stderr_limit_bytes=1_048_576,
         ),
-        args={},
-        state={},
         context=_context(),
         capability_manifest=CapabilityManifest(version="test", capabilities=[]),
     )
+    request = await publish_function(source, args={}, state={})
     return request.model_dump(mode="json")
 
 
@@ -105,7 +105,7 @@ async def _execute(
     async with AsyncClient(timeout=120.0) as client:
         response = await client.post(
             f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
-            json=_payload(language, code, memory_limit_mb=memory_limit_mb),
+            json=await _payload(language, code, memory_limit_mb=memory_limit_mb),
         )
     _ = response.raise_for_status()
     return _execution(response)

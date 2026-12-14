@@ -18,8 +18,8 @@ from core.capabilities import (
     CapabilityLanguage,
     CapabilityManifest,
     CodeExecutionKind,
-    CodeExecutionRequest,
     CodeExecutionResponse,
+    CodeValidationRequest,
     execution_token_exp,
     issue_execution_token,
     locked_down_code_sandbox_policy,
@@ -27,6 +27,7 @@ from core.capabilities import (
 from core.capabilities.models import SANDBOX_EXEC_PATH
 from core.types import JsonObject, require_json_object
 from tests.capabilities.capability_language_helpers import fetch_manifest
+from tests.sandbox.publication import publish_function
 
 pytestmark = pytest.mark.timeout(180)
 
@@ -81,7 +82,7 @@ def _execution_context() -> CapabilityExecutionContext:
     )
 
 
-def _execute_payload(
+async def _execute_payload(
     language: CapabilityLanguage,
     code: str,
     *,
@@ -89,7 +90,7 @@ def _execute_payload(
     manifest: CapabilityManifest,
     kind: CodeExecutionKind = "node",
 ) -> dict[str, object]:
-    request = CodeExecutionRequest(
+    source = CodeValidationRequest(
         kind=kind,
         language=language,
         code=code,
@@ -101,11 +102,10 @@ def _execute_payload(
             filesystem_limit_mb=64,
             stdout_stderr_limit_bytes=1_048_576,
         ),
-        args={},
-        state=state,
         context=_execution_context(),
         capability_manifest=manifest,
     )
+    request = await publish_function(source, args={}, state=state)
     return request.model_dump(mode="json")
 
 
@@ -336,7 +336,7 @@ async def test_http_ssrf_matrix_blocks_private_and_allows_gateway_loopback(
     }
     body = await _post_execute(
         sandbox_services,
-        _execute_payload(language, _LANGUAGE_CODE[language](), state=state, manifest=manifest),
+        await _execute_payload(language, _LANGUAGE_CODE[language](), state=state, manifest=manifest),
     )
     assert body.status == "completed", body.error.message if body.error is not None else body
     result = require_json_object(body.result, "result")

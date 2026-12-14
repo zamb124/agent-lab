@@ -168,7 +168,7 @@ apps/<svc>/
 | Сессия исполнения | `session_id` = `flow_id:context_id`; `task_id`; `task_state`, `terminal_task_state`, `terminal_task_error` | `flows_runtime.mdc` |
 | Flow UI, артефакт | `FlowUIDocument`, `page_id`, `block_id`, `slot_id`; `artifact_id` | `flow_ui.mdc`, `a2a.mdc` |
 | Сотрудник-flow, skill, план | `flow_employee_{flow_id}`; `agent_skill_id`; `agent_plan_id`; `loaded_agent_skill_ids` | `flow_employee.mdc`, `agent_skills.mdc`, `agent_plan.mdc` |
-| Tool, capability, code agent | `tool_id` `parameters_schema`; `capability_name`; `sandbox_guest_id`, `guest_lease_id` | `tools.mdc`, `eval.mdc`, `sandbox.mdc` |
+| Tool, capability, code agent | `tool_id` `parameters_schema`; `capability_name`; `program_id` | `tools.mdc`, `eval.mdc`, `sandbox.mdc` |
 | Выбор модели, клиент сессии, исход client-tool | `llm_selection` `LLMSelection`; `device_name`; `outcome` `ClientToolOutcome` | `ai_models.mdc`, `desktop.mdc` |
 | Файл, документ Documents | `file_id` `FileRecord` `FileRef`; `catalog_id`, `document_type` | `files.mdc`, `office.mdc` |
 | RAG-документ, страница wiki | `document_id` `VectorDocument`; `wiki_page_id` `WikiPage` | `rag.mdc`, `wiki.mdc` |
@@ -280,7 +280,7 @@ Python 3.14t free-threaded (`PYTHON_GIL=0`), FastAPI, Granian (uvicorn запр�
 | `tools.mdc` | builtin `@tool`; `parameters_schema` |
 | `mcp.mdc` | внешние MCP во flows |
 | `eval.mdc` | код пользователя — `sandbox` |
-| `sandbox.mdc` | один адрес исполнения и ферма `code_agent` |
+| `sandbox.mdc` | публикация по `program_id`, вызовы SDK и `code_agent` |
 | `mobile.mdc` | Linnex и Linnex Agents для iOS и Android |
 | `desktop.mdc` | Linnex Agent; `local_*` только на клиенте |
 | `ai_models.mdc` | модели через `core.ai` |

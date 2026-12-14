@@ -26,12 +26,6 @@ gpuNodeSelectorValue: nvidia-gpu
 gpuNodeNames:
   - master
 
-sandboxGuest:
-  executor: docker
-  # Каталог сборки на поде. Образ и контейнер — в dockerd ноды, lease — в Redis.
-  registry:
-    size: 2Gi
-
 storageClassName: microk8s-hostpath
 
 postgres:

@@ -20,12 +20,12 @@ router = APIRouter(tags=["code"])
 
 @router.post("/exec")
 async def execute(payload: CodeExecutionRequest, di: Di) -> CodeExecutionResponse:
-    return await di.code_service.run(payload)
+    return await di.code_service.execute(payload, gateway=di.capability_registry.call)
 
 
 @router.post("/validate")
 async def validate(payload: CodeValidationRequest, di: Di) -> CodeValidationResponse:
-    return await di.code_service.run(payload)
+    return await di.code_service.prepare(payload)
 
 
 @router.post("/analyze")

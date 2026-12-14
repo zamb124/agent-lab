@@ -30,17 +30,28 @@ func assignment(input string) string { return taskID + ":0:invoke " + input + "\
 func TestStructuredTask(t *testing.T) {
 	source := taskTree(t, taskSpec{Kind: "cli", Argv: []any{"cat"}, Input: "stdin_json", Output: "json"})
 	var result bytes.Buffer
-	input := `{"args":{"id":9007199254740993},"state":{"a":"Привет"},"metadata":{"key":true}}`
+	input := `{"args":{"id":9007199254740993},"state":{"a":"Привет"},"metadata":{"key":true},"env":{"LABEL":"private"}}`
 	if err := runTask(t.Context(), source, strings.NewReader(assignment(input)), &result); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(result.String(), `{"ready":"program"}`+"\n") || !strings.Contains(result.String(), "9007199254740993") || !strings.Contains(result.String(), "Привет") {
+	if !strings.HasPrefix(result.String(), `{"ready":"program"}`+"\n") || !strings.Contains(result.String(), "9007199254740993") || !strings.Contains(result.String(), "Привет") || strings.Contains(result.String(), "private") {
 		t.Fatal(result.String())
 	}
 	for _, invalid := range []string{input + input, "null", "{}", `{"args":{},"state":{},"metadata":{},"argv":["cat"]}`, strings.Repeat(" ", maxOutputBytes+1)} {
 		if err := runTask(t.Context(), source, strings.NewReader(assignment(invalid)), &result); err == nil {
 			t.Error("invalid invocation accepted")
 		}
+	}
+}
+
+func TestFailureFrame(t *testing.T) {
+	source := taskTree(t, taskSpec{Kind: "cli", Argv: []any{"sh", "-c", "echo failed >&2; exit 1"}, Input: "stdin_json", Output: "json"})
+	var result bytes.Buffer
+	if err := runTask(t.Context(), source, strings.NewReader(assignment(`{"args":{},"state":{},"metadata":{}}`)), &result); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(result.String(), taskID+":1:error ") || !strings.Contains(result.String(), "failed") {
+		t.Fatal(result.String())
 	}
 }
 
@@ -91,7 +102,7 @@ func TestToolChannel(t *testing.T) {
 	}
 	for _, reply := range []string{"", taskID + ":1:reply bad\n", taskID + ":2:reply {}\n", strings.Repeat("1", 32) + ":1:reply {}\n", taskID + ":1:invoke {}\n"} {
 		out.Reset()
-		if err := runTask(t.Context(), source, strings.NewReader(assignment(body)+reply), &out); err == nil || strings.Contains(out.String(), ":result ") {
+		if err := runTask(t.Context(), source, strings.NewReader(assignment(body)+reply), &out); err != nil || !strings.Contains(out.String(), taskID+":2:error ") || strings.Contains(out.String(), ":result ") {
 			t.Errorf("accepted %q", reply)
 		}
 	}
@@ -110,5 +121,45 @@ func TestA2aTask(t *testing.T) {
 		if out.String() != `{"ready":"program"}`+"\n"+taskID+`:1:result {"echo":"ping"}`+"\n" {
 			t.Fatal(out.String())
 		}
+	}
+}
+
+func TestToolChannelShutdown(t *testing.T) {
+	requests, send, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer send.Close()
+	if err := requests.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var channel taskChannel
+	var replies bytes.Buffer
+	if err := channel.serve(requests, &replies); err != nil {
+		t.Fatalf("process exited before first tool read: %v", err)
+	}
+	for _, fragment := range []string{"{", "{}", "{bad}\n"} {
+		if err := channel.serve(strings.NewReader(fragment), &replies); err == nil {
+			t.Fatalf("accepted incomplete or malformed request %q", fragment)
+		}
+	}
+}
+
+func TestSDKWaitsForInput(t *testing.T) {
+	const script = `echo ready >&3; read -r value; echo "$value"`
+	spec := taskSpec{Kind: "cli", Bootstrap: true, Argv: []any{"sh", "-c", script}, Input: "stdin_json", Output: "json"}
+	source := taskTree(t, spec)
+	var result bytes.Buffer
+	const payload = `{"args":{"number":9007199254740993},"state":{},"metadata":{}}`
+	if err := runTask(t.Context(), source, strings.NewReader(assignment(payload)), &result); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(result.String(), taskID+":1:result ") || !strings.Contains(result.String(), "9007199254740993") {
+		t.Fatal(result.String())
+	}
+	spec.Argv = []any{"sh", "-c", `echo wrong >&3`}
+	result.Reset()
+	if err := runTask(t.Context(), taskTree(t, spec), strings.NewReader(assignment(payload)), &result); err == nil || result.Len() != 0 {
+		t.Fatal("invalid SDK handshake was accepted")
 	}
 }

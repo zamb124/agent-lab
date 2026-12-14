@@ -21,6 +21,8 @@ class Sample:
     index: int
     queue_ms: float | None = None
     startup_ms: float | None = None
+    frame_ms: float | None = None
+    completion_ms: float | None = None
     assigned_ms: float | None = None
     result_ms: float | None = None
     total_ms: float = 0
@@ -75,6 +77,10 @@ async def series(
                     raw = await attempt.assign(payload)
                     sample.assigned_ms = elapsed(assigned)
                     sample.result_ms = elapsed(initial)
+                    if attempt.completion_ms is None:
+                        raise RuntimeError("missing task completion measurement")
+                    sample.frame_ms = round(sample.assigned_ms - attempt.completion_ms, 3)
+                    sample.completion_ms = round(attempt.completion_ms, 3)
                     answer = cast(dict[str, object], json.loads(raw))
                     boot = answer["boot"]
                     if not isinstance(boot, str) or not boot or boot in seen:
@@ -107,6 +113,8 @@ async def series(
         "before_mib": before, "minimum_mib": minimum,
         "queue_ms": timings([s.queue_ms for s in samples if s.queue_ms is not None]),
         "startup_ms": timings([s.startup_ms for s in samples if s.startup_ms is not None]),
+        "frame_ms": timings([s.frame_ms for s in samples if s.frame_ms is not None]),
+        "completion_ms": timings([s.completion_ms for s in samples if s.completion_ms is not None]),
         "assigned_ms": timings([s.assigned_ms for s in samples if s.assigned_ms is not None]),
         "result_ms": timings([s.result_ms for s in samples if s.result_ms is not None]),
         "total_ms": timings([s.total_ms for s in samples]),

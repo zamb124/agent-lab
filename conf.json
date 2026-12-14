@@ -1099,9 +1099,5 @@
   },
   "mcp_catalog": {
     "auto_provision": "disabled"
-  },
-  "sandbox_guest": {
-    "executor": "inprocess",
-    "data_dir": "/tmp/sandbox-guest"
   }
 }

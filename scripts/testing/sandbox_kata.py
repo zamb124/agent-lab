@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tarfile
@@ -15,7 +16,7 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
-from apps.sandbox.worker import KATA_RUNTIME, TaskCall, invoke_node
+from apps.sandbox.worker import KATA_RUNTIME, PROGRAM_IMAGE, KataClient
 from core.sandbox.build import BuildEnvironment, Environment, ProgramBuild
 from core.sandbox.program import Digest, ProgramStore
 from core.types import parse_json_object
@@ -27,7 +28,8 @@ _UBUNTU = "acb311a9343b123eab094ffd2bc21ba29dea96a39d40f24f0aff3feef1492a89"
 _KATA = "9dd4407d4b756858fe9ce33322a605f5a932743839a8ec47108e8513dcc3aaa3"
 _CTR = "31c76b73c798aab4917ffd8664df0b97e9f378ad217b1edde81cc3bff1bcf19b"
 _LIMA = ("limactl", "shell", "--workdir", "/tmp", _VM)
-_WORKER = ("sudo", "python3", "/opt/linnex/worker.py")
+LOCAL_NODE_PYTHON = (*_LIMA, "sudo", "python3")
+LOCAL_WORKER_COMMAND = (*LOCAL_NODE_PYTHON, "/opt/linnex/worker.py")
 _CONFIG = "configuration-clh-runtime-rs.toml"
 _GIC_CONFIG = "90-linnex-kvm.cfg"
 
@@ -58,7 +60,7 @@ def _create(cache: Path, *, cpus: int, memory_gib: int) -> None:
     config = {
         "minimumLimaVersion": "2.0.0", "vmType": "vz", "arch": "aarch64",
         "nestedVirtualization": True, "plain": True, "cpus": cpus,
-        "memory": f"{memory_gib}GiB", "disk": "12GiB", "mounts": [],
+        "memory": f"{memory_gib}GiB", "disk": "28GiB", "mounts": [],
         "images": [{"location": str(image), "arch": "aarch64", "digest": f"sha256:{_UBUNTU}"}],
         "containerd": {"system": False, "user": False},
     }
@@ -149,39 +151,45 @@ def _install(bundle: Path) -> None:
     _ = _vm("sudo", "/usr/local/bin/ctr", "version")
 
 
-class LimaWorker:
-    """Транспорт команд того же Linux-агента через локальный канал Lima."""
+def local_kit() -> Path:
+    location = os.environ.get("LINNEX_KATA_KIT", ".sandbox-cache/kata/arm64-4.4.0")
+    return Path(location).resolve(strict=True)
 
-    def __init__(self, store: ProgramStore) -> None:
-        self.scope: str = store.scope
 
-    def check_idle(self) -> None:
-        for resource in ("tasks", "containers"):
-            remaining = _vm(
-                "sudo", "/usr/local/bin/ctr", "--namespace", f"linnex-{self.scope}",
-                resource, "list", "-q",
-            )
-            if remaining.strip():
-                raise RuntimeError(f"residual {resource} after termination")
+def local_sandbox_env(*, testing: bool) -> dict[str, str]:
+    kit = local_kit()
+    return {
+        "SANDBOX_EXEC__WORKER_COMMAND": json.dumps(LOCAL_WORKER_COMMAND),
+        "SANDBOX_EXEC__ENVIRONMENTS_DIR": str((kit / "sdk").resolve(strict=True)),
+        "SANDBOX_EXEC__PROGRAMS_DIR": str(kit / ("test-programs" if testing else "programs")),
+    }
 
-    async def install(self, archive: Path) -> None:
-        remote = f"/var/tmp/linnex-{uuid.uuid4().hex}.tar"
-        try:
-            await asyncio.to_thread(_copy, archive, "tee", remote)
-            _ = await asyncio.to_thread(
-                _vm, *_WORKER, "--scope", self.scope, "install", remote, timeout=310
-            )
-        finally:
-            _ = await asyncio.to_thread(_vm, "sudo", "unlink", remote)
 
-    async def invoke(
-        self, digest: str, *, build: bool, payload: bytes, timeout: int, call: TaskCall | None = None
-    ) -> bytes:
-        pinned = TypeAdapter(Digest).validate_python(digest)
-        return await invoke_node(
-            (*_LIMA, *_WORKER, "--scope", self.scope, "build" if build else "run", pinned, "--timeout", str(timeout)),
-            build=build, payload=payload, timeout=timeout, call=call,
+def local_worker(store: ProgramStore) -> KataClient:
+    return KataClient(LOCAL_WORKER_COMMAND, scope=store.scope)
+
+
+def evict(worker: KataClient, digest: str) -> None:
+    pinned = TypeAdapter(Digest).validate_python(digest)
+    _ = _vm(
+        "sudo", "/usr/local/bin/ctr", "--namespace", f"linnex-{worker.scope}",
+        "images", "remove", f"{PROGRAM_IMAGE}@{pinned}",
+    )
+
+
+def check_idle(worker: KataClient) -> None:
+    for resource in ("tasks", "containers"):
+        remaining = _vm(
+            "sudo", "/usr/local/bin/ctr", "--namespace", f"linnex-{worker.scope}",
+            resource, "list", "-q",
         )
+        if remaining.strip():
+            raise RuntimeError(f"residual {resource} after termination")
+
+
+async def _run(store: ProgramStore, digest: str, payload: bytes) -> bytes:
+    async with local_worker(store).reserve(digest, build=False, timeout=60) as attempt:
+        return await attempt.assign(payload)
 
 
 def _check_node() -> None:
@@ -218,28 +226,14 @@ def read_project(project: Path) -> dict[str, bytes]:
     return files
 
 
-def prepare_project(
-    cache: Path, environment: BuildEnvironment, store: ProgramStore, files: dict[str, bytes],
-) -> ProgramBuild:
-    if environment.architecture != "arm64":
-        raise ValueError("local node requires linux/arm64")
-    build = ProgramBuild(
-        store, environment, shim=(cache / "task-arm64").read_bytes(), files=files
-    )
-    _ = store.publish(cache / "runtime.tar", digest=environment.runtime.digest, architecture="arm64")
-    if environment.builder is not None and environment.builder.digest != environment.runtime.digest:
-        _ = store.publish(
-            cache / "builder.tar", digest=environment.builder.digest, architecture="arm64"
-        )
-    return build
-
-
 def _publish(
     cache: Path, project: Path, environment: BuildEnvironment, store: ProgramStore
 ) -> str:
     _check_node()
-    build = prepare_project(cache, environment, store, read_project(project))
-    return asyncio.run(build.deploy(LimaWorker(store), timeout=90))
+    if environment.architecture != "arm64":
+        raise ValueError("local node requires linux/arm64")
+    build = ProgramBuild.from_environment(cache, environment, store, read_project(project))
+    return asyncio.run(build.deploy(local_worker(store), timeout=90))
 
 
 def _verify_runtime(cache: Path, base_digest: str) -> None:
@@ -272,7 +266,7 @@ def _restore(cache: Path, published: str) -> None:
         _ = store.publish(cache / "published.tar", digest=published, architecture="arm64")
         archive = staging / "program.tar"
         store.export(published, archive, architecture="arm64")
-        asyncio.run(LimaWorker(store).install(archive))
+        asyncio.run(local_worker(store).install(archive))
         _check_program(store, published)
 
 
@@ -281,9 +275,7 @@ def _check_program(store: ProgramStore, published: str) -> None:
     host = _vm("uname", "-r").decode().strip()
     for version, expected in (("2.5.1", True), ("3.0.0", False)):
         payload = json.dumps({"args": {"version": version}, "state": {"n": 5}, "metadata": {}})
-        raw = asyncio.run(LimaWorker(store).invoke(
-            published, build=False, timeout=60, payload=payload.encode(),
-        ))
+        raw = asyncio.run(_run(store, published, payload.encode()))
         response = parse_json_object(raw, "PHP proof")
         boot = response.get("boot")
         if (
@@ -293,7 +285,7 @@ def _check_program(store: ProgramStore, published: str) -> None:
             or response.get("source") is not False or response.get("writable") is not False
         ):
             raise RuntimeError(f"unexpected Kata result {response}")
-        LimaWorker(store).check_idle()
+        check_idle(local_worker(store))
         boots.add(boot)
         print(json.dumps({"program": published, "version": version, **response}))
 
@@ -327,9 +319,7 @@ def main() -> None:
         environment = BuildEnvironment.model_validate_json(args.environment.read_bytes())
         print(_publish(cache, args.project, environment, store))
     elif args.command == "run":
-        raw = asyncio.run(LimaWorker(store).invoke(
-            args.digest, build=False, timeout=60, payload=sys.stdin.buffer.read((1 << 20) + 1),
-        ))
+        raw = asyncio.run(_run(store, args.digest, sys.stdin.buffer.read((1 << 20) + 1)))
         _ = sys.stdout.buffer.write(raw)
     elif args.command == "up":
         with tempfile.TemporaryDirectory() as workspace:

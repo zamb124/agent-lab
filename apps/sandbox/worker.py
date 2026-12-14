@@ -13,14 +13,15 @@ import time
 import tomllib
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
 KATA_RUNTIME = "/opt/kata/bin/containerd-shim-kata"
 
 _CTR = "/usr/local/bin/ctr"
-_IMAGE = "localhost/linnex/program"
+PROGRAM_IMAGE = "localhost/linnex/program"
 _CAPS = (
     "CHOWN", "DAC_OVERRIDE", "FSETID", "FOWNER", "MKNOD", "NET_RAW", "SETGID",
     "SETUID", "SETFCAP", "SETPCAP", "NET_BIND_SERVICE", "SYS_CHROOT", "KILL", "AUDIT_WRITE",
@@ -30,6 +31,16 @@ _BUILD_BYTES = 128 << 20
 _FRAME_HEADER = 128
 _MAX_CALLS = 128
 TaskCall = Callable[[bytes], Awaitable[bytes]]
+
+
+_decode_json: Callable[[bytes], object] = json.loads
+
+
+def _task_error(body: bytes) -> RuntimeError:
+    detail = _decode_json(body)
+    if not isinstance(detail, str) or not detail or len(detail.encode()) > 4096:
+        raise ValueError("invalid task error")
+    return RuntimeError(detail)
 
 
 async def _read(stream: asyncio.StreamReader, limit: int) -> bytes:
@@ -66,37 +77,104 @@ class NodeCapacity:
         return cls(Path("/run/linnex/slots"), slots=slots, queue=queue)
 
     @asynccontextmanager
-    async def _claim(self, kind: str, count: int, *, wait: bool) -> AsyncGenerator[None]:
+    async def _claim(self, kind: str, count: int, *, ticket: Path | None = None) -> AsyncGenerator[Path]:
         while True:
+            if ticket is not None and not self._first(ticket):
+                await asyncio.sleep(0.05)
+                continue
             for index in range(count):
                 with (self.directory / f"{kind}-{index}").open("ab") as handle:
                     try:
                         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     except BlockingIOError:
                         continue
-                    yield
+                    yield Path(handle.name)
                     return
-            if not wait:
+            if ticket is None:
                 raise RuntimeError("node queue full")
             await asyncio.sleep(0.05)
+
+    def _first(self, ticket: Path) -> bool:
+        for predecessor in sorted(self.directory.glob("wait-*")):
+            if predecessor == ticket:
+                return True
+            try:
+                with predecessor.open("rb") as handle:
+                    try:
+                        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        return False
+                    # После смерти владельца ядро уже сняло блокировку.
+                    predecessor.unlink(missing_ok=True)
+            except FileNotFoundError:
+                continue
+        raise RuntimeError("missing admission ticket")
 
     @asynccontextmanager
     async def admit(self) -> AsyncGenerator[None]:
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        async with self._claim("admission", self.slots + self.queue, wait=False):
-            async with self._claim("vm", self.slots, wait=True):
-                yield
+        async with self._claim("admission", self.slots + self.queue) as admission:
+            pending = admission.with_suffix(".pending")
+            with pending.open("wb") as handle:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                ticket = self.directory / f"wait-{time.monotonic_ns():020d}-{uuid.uuid4().hex}"
+                _ = pending.rename(ticket)
+                try:
+                    async with self._claim("vm", self.slots, ticket=ticket):
+                        ticket.unlink()
+                        yield
+                finally:
+                    ticket.unlink(missing_ok=True)
 
 
 class KataAttempt:
     """Готовая VM принимает один вход. После назначения переиспользование запрещено."""
 
-    def __init__(self, stdin: asyncio.StreamWriter, stdout: asyncio.StreamReader, *, build: bool, queue_ms: float) -> None:
+    def __init__(
+        self, process: asyncio.subprocess.Process, stdin: asyncio.StreamWriter, stdout: asyncio.StreamReader,
+        *, build: bool, queue_ms: float,
+    ) -> None:
         self.queue_ms: float = queue_ms
+        self.completion_ms: float | None = None
+        self._process: asyncio.subprocess.Process = process
         self._stdin: asyncio.StreamWriter = stdin
         self._stdout: asyncio.StreamReader = stdout
         self._build: bool = build
         self._assigned: bool = False
+
+    @property
+    def _ready_frame(self) -> bytes:
+        return b'{"ready":"build"}\n' if self._build else b'{"ready":"program"}\n'
+
+    @classmethod
+    async def ready(
+        cls, process: asyncio.subprocess.Process, *, build: bool, queue_ms: float
+    ) -> KataAttempt:
+        if process.stdin is None or process.stdout is None:
+            raise RuntimeError("missing task streams")
+        attempt = cls(process, process.stdin, process.stdout, build=build, queue_ms=queue_ms)
+        frame = await process.stdout.readuntil(b"\n")
+        if frame != attempt._ready_frame:
+            raise RuntimeError("unexpected guest readiness frame")
+        return attempt
+
+    @asynccontextmanager
+    async def _assignment(self) -> AsyncGenerator[None]:
+        if self._assigned:
+            raise RuntimeError("attempt already assigned")
+        if self._stdin.is_closing() or self._process.returncode is not None:
+            raise RuntimeError("attempt closed")
+        self._assigned = True
+        try:
+            yield
+        except asyncio.IncompleteReadError as exc:
+            raise RuntimeError("task closed without a result") from exc
+        finally:
+            self._stdin.close()
+        received = time.monotonic()
+        if await self._stdout.read(1) or await self._process.wait() != 0:
+            raise RuntimeError("invalid task completion")
+        self.completion_ms = (time.monotonic() - received) * 1000
 
     async def _send(self, header: bytes, body: bytes) -> None:
         if not body or len(body) > _MESSAGE_BYTES or b"\n" in body or b"\r" in body:
@@ -105,11 +183,8 @@ class KataAttempt:
         await self._stdin.drain()
 
     async def assign(self, payload: bytes, *, call: TaskCall | None = None) -> bytes:
-        if self._assigned:
-            raise RuntimeError("attempt already assigned")
-        self._assigned = True
-        attempt = uuid.uuid4().hex.encode()
-        try:
+        async with self._assignment():
+            attempt = uuid.uuid4().hex.encode()
             if len(payload) > _MESSAGE_BYTES or (self._build and (payload or call is not None)):
                 raise ValueError("invalid task input")
             await self._send(attempt + b":0:invoke", b"{}" if self._build else payload.strip())
@@ -119,6 +194,8 @@ class KataAttempt:
                 prefix = attempt + b":" + str(seq).encode() + b":"
                 if not body or b"\r" in body or len(body) > (_BUILD_BYTES if self._build else _MESSAGE_BYTES):
                     raise ValueError("invalid task frame")
+                if header == prefix + b"error":
+                    raise _task_error(body)
                 if header == prefix + b"result":
                     return body
                 if header != prefix + b"call" or self._build or seq > _MAX_CALLS:
@@ -127,23 +204,20 @@ class KataAttempt:
                     raise PermissionError("capabilities require a signed invocation")
                 await self._send(prefix + b"reply", await call(body))
             raise RuntimeError("task did not finish")
-        except asyncio.IncompleteReadError as exc:
-            raise RuntimeError("task closed without a result") from exc
-        finally:
-            self._stdin.close()
 
     async def relay(self) -> None:
         """Канал оператора передаёт кадры без изменения или повторной сериализации."""
-        if self._assigned:
-            raise RuntimeError("attempt already assigned")
-        self._assigned = True
         source = asyncio.StreamReader(limit=_MESSAGE_BYTES + _FRAME_HEADER)
         transport, _ = await asyncio.get_running_loop().connect_read_pipe(
             lambda: asyncio.StreamReaderProtocol(source), sys.stdin.buffer
         )
         try:
+            _ = sys.stdout.buffer.write(self._ready_frame)
+            _ = sys.stdout.buffer.flush()
             line = await source.readline()
-            async with asyncio.TaskGroup() as streams:
+            if not line:
+                return
+            async with self._assignment(), asyncio.TaskGroup() as streams:
                 while line:
                     if not line.endswith(b"\n"):
                         raise ValueError("incomplete task frame")
@@ -157,28 +231,26 @@ class KataAttempt:
                     _ = sys.stdout.buffer.write(outgoing.result())
                     _ = sys.stdout.buffer.flush()
                     line = await incoming
+        except* asyncio.IncompleteReadError as exc:
+            raise RuntimeError("guest closed the task channel without a result") from exc
         finally:
             transport.close()
-            self._stdin.close()
 
 
-async def invoke_node(
-    command: tuple[str, ...], *, build: bool, payload: bytes, timeout: int, call: TaskCall | None
-) -> bytes:
-    """Оператор управляет той же попыткой через stdin и stdout агента узла."""
+@asynccontextmanager
+async def reserve_node(
+    command: tuple[str, ...], *, build: bool, timeout: int,
+) -> AsyncGenerator[KataAttempt]:
+    """Время на очередь, запуск, ожидание ввода и исполнение ограничено одним дедлайном."""
+    if not 1 <= timeout <= 600:
+        raise ValueError("invalid execution request")
     process = await asyncio.create_subprocess_exec(
         *command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         limit=(_BUILD_BYTES if build else _MESSAGE_BYTES) + _FRAME_HEADER,
     )
     try:
-        if process.stdin is None or process.stdout is None:
-            raise RuntimeError("missing node streams")
-        async with asyncio.timeout(timeout + 60):
-            attempt = KataAttempt(process.stdin, process.stdout, build=build, queue_ms=0)
-            result = await attempt.assign(payload, call=call)
-            if await process.stdout.read(1) or await process.wait() != 0:
-                raise RuntimeError("invalid node completion")
-            return result
+        async with asyncio.timeout(timeout):
+            yield await KataAttempt.ready(process, build=build, queue_ms=0)
     finally:
         if process.stdin is not None:
             process.stdin.close()
@@ -191,38 +263,111 @@ async def invoke_node(
                 _ = await process.wait()
 
 
+def _check_scope(scope: str) -> None:
+    if re.fullmatch(r"[a-f0-9]{64}", scope) is None:
+        raise ValueError("invalid program scope")
+
+
+def _check_digest(digest: str) -> None:
+    if re.fullmatch(r"sha256:[a-f0-9]{64}", digest) is None:
+        raise ValueError("invalid program digest")
+
+
+class KataClient:
+    """Единственный транспорт до агента. Команду подключения задаёт владелец узла."""
+
+    def __init__(self, command: tuple[str, ...], *, scope: str) -> None:
+        _check_scope(scope)
+        if not command or not all(part.strip() for part in command):
+            raise ValueError("worker command required")
+        self.scope: str = scope
+        self._command: tuple[str, ...] = (*command, "--scope", scope)
+
+    async def _exchange(self, *args: str, stream: BinaryIO | None, timeout: int) -> bytes:
+        process = await asyncio.create_subprocess_exec(
+            *self._command, *args, stdin=stream if stream is not None else asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+        )
+        try:
+            async with asyncio.timeout(timeout):
+                if process.stdout is None:
+                    raise RuntimeError("missing worker output")
+                response = await _read(process.stdout, 64)
+                if await process.wait() != 0:
+                    raise RuntimeError(f"worker {args[0]} failed")
+                return response
+        finally:
+            if process.returncode is None:
+                process.kill()
+                _ = await process.wait()
+
+    async def installed(self, digest: str) -> bool:
+        _check_digest(digest)
+        result = await self._exchange("installed", digest, stream=None, timeout=15)
+        if result not in (b"true\n", b"false\n"):
+            raise RuntimeError("invalid worker image status")
+        return result == b"true\n"
+
+    async def install(self, archive: Path) -> None:
+        with archive.open("rb") as stream:
+            if await self._exchange("install", stream=stream, timeout=310):
+                raise RuntimeError("unexpected worker install output")
+
+    def reserve(
+        self, digest: str, *, build: bool, timeout: int,
+    ) -> AbstractAsyncContextManager[KataAttempt]:
+        _check_digest(digest)
+        return reserve_node(
+            (*self._command, "build" if build else "run", digest, "--timeout", str(timeout)),
+            build=build, timeout=timeout,
+        )
+
+
 class KataWorker:
     """Доверенная сторона присылает проверенный архив и digest из своей публикации."""
 
     def __init__(self, scope: str) -> None:
-        if re.fullmatch(r"[a-f0-9]{64}", scope) is None:
-            raise ValueError("invalid program scope")
+        _check_scope(scope)
         self.capacity: NodeCapacity = NodeCapacity.load()
         self.scope: str = scope
         self._prefix: tuple[str, ...] = (
             _CTR, "--address", "/run/containerd/containerd.sock", "--namespace", f"linnex-{scope}"
         )
 
-    async def invoke(
-        self, digest: str, *, build: bool, payload: bytes, timeout: int, call: TaskCall | None = None
-    ) -> bytes:
-        async with self.reserve(digest, build=build, timeout=timeout) as attempt:
-            return await attempt.assign(payload, call=call)
+    async def installed(self, digest: str) -> bool:
+        """Проверяет точное имя, digest и готовность слоёв в пространстве компании."""
+        _check_digest(digest)
+        ref = f"{PROGRAM_IMAGE}@{digest}"
+        process = await asyncio.create_subprocess_exec(
+            *self._prefix, "--timeout", "10s", "images", "check", "--quiet", f"name=={ref},target.digest=={digest}",
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+        )
+        try:
+            result, _ = await process.communicate()
+            if process.returncode != 0:
+                raise RuntimeError("failed to verify installed program")
+            if result not in (b"", ref.encode() + b"\n"):
+                raise RuntimeError("unexpected program reference")
+            return bool(result)
+        finally:
+            if process.returncode is None:
+                process.kill()
+                _ = await process.wait()
 
-    async def install(self, archive: Path) -> None:
-        """Устанавливает экспорт ProgramStore. Запросов к registry нет."""
-        with archive.open("rb") as data:
-            process = await asyncio.create_subprocess_exec(
-                *self._prefix, "--timeout", "5m", "images", "import", "--local",
-                "--base-name", _IMAGE, "--digests", "-", stdin=data, stdout=asyncio.subprocess.DEVNULL,
-            )
-            try:
-                if await process.wait() != 0:
-                    raise RuntimeError("containerd failed to import local OCI archive")
-            finally:
-                if process.returncode is None:
-                    process.kill()
-                    _ = await process.wait()
+    async def import_image(self) -> None:
+        """OCI поступает прямо в containerd. На узле нет промежуточного файла."""
+        process = await asyncio.create_subprocess_exec(
+            *self._prefix, "--timeout", "5m", "images", "import", "--local",
+            "--base-name", PROGRAM_IMAGE, "--digests", "-",
+            stdin=sys.stdin.buffer, stdout=asyncio.subprocess.DEVNULL,
+        )
+        try:
+            if await process.wait() != 0:
+                raise RuntimeError("containerd failed to import local OCI archive")
+        finally:
+            if process.returncode is None:
+                process.kill()
+                _ = await process.wait()
 
     async def _reconcile(self, name: str) -> None:
         for resource in ("tasks", "containers"):
@@ -268,8 +413,7 @@ class KataWorker:
     async def reserve(
         self, digest: str, *, build: bool, timeout: int
     ) -> AsyncGenerator[KataAttempt]:
-        if re.fullmatch(r"sha256:[a-f0-9]{64}", digest) is None:
-            raise ValueError("invalid program digest")
+        _check_digest(digest)
         if not 1 <= timeout <= 600:
             raise ValueError("invalid execution request")
         if not Path("/dev/kvm").is_char_device():
@@ -290,7 +434,7 @@ class KataWorker:
             *self._prefix, "run", "--runtime", KATA_RUNTIME, "--rm", "--read-only",
             "--user", "65534:65534", "--cpus", "1", "--memory-limit", str(512 << 20),
             "--mount", "type=tmpfs,src=tmpfs,dst=/tmp,options=nosuid:nodev:mode=1777:size=256m",
-            *drops, f"{_IMAGE}@{digest}", name,
+            *drops, f"{PROGRAM_IMAGE}@{digest}", name,
         ]
         process = await asyncio.create_subprocess_exec(
             *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
@@ -302,24 +446,18 @@ class KataWorker:
             async with asyncio.TaskGroup() as streams:
                 stderr = streams.create_task(_read(process.stderr, _MESSAGE_BYTES))
                 try:
-                    expected = b'{"ready":"build"}\n' if build else b'{"ready":"program"}\n'
-                    ready = await process.stdout.readuntil(b"\n")
-                    if ready != expected:
-                        raise RuntimeError("unexpected guest readiness frame")
-                    yield KataAttempt(process.stdin, process.stdout, build=build, queue_ms=queue_ms)
-                    if not process.stdin.is_closing():
-                        raise RuntimeError("attempt released without assignment")
-                    if await process.stdout.read(1):
-                        raise RuntimeError("guest produced more than one result")
-                    if await process.wait() != 0:
-                        raise RuntimeError("guest task failed")
-                    _ = await stderr
+                    attempt = await KataAttempt.ready(process, build=build, queue_ms=queue_ms)
+                    yield attempt
+                    if process.returncode == 0:
+                        _ = await stderr
+                    else:
+                        _ = stderr.cancel()
                 except (asyncio.IncompleteReadError, RuntimeError) as exc:
                     if process.stdout.at_eof():
                         async with asyncio.timeout(10):
                             details = (await stderr).decode("utf-8", "replace").strip()
-                            if details:
-                                raise RuntimeError(details) from exc
+                            status = await process.wait()
+                            raise RuntimeError(f"guest exited with status {status}: {details}") from exc
                     raise
         except ExceptionGroup as failures:
             if len(failures.exceptions) == 1:
@@ -338,7 +476,6 @@ class KataWorker:
 class _Command(argparse.Namespace):
     scope: str = ""
     action: str = ""
-    archive: Path = Path()
     digest: str = ""
     timeout: int = 0
 
@@ -347,7 +484,8 @@ async def _main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     _ = parser.add_argument("--scope", required=True)
     commands = parser.add_subparsers(dest="action", required=True)
-    _ = commands.add_parser("install").add_argument("archive", type=Path)
+    _ = commands.add_parser("installed").add_argument("digest")
+    _ = commands.add_parser("install")
     for action in ("build", "run"):
         command = commands.add_parser(action)
         _ = command.add_argument("digest")
@@ -359,8 +497,11 @@ async def _main() -> None:
         raise RuntimeError("missing worker task")
     loop = asyncio.get_running_loop()
     loop.add_signal_handler(signal.SIGTERM, task.cancel)
+    if args.action == "installed":
+        _ = sys.stdout.write(json.dumps(await worker.installed(args.digest)) + "\n")
+        return
     if args.action == "install":
-        await worker.install(args.archive)
+        await worker.import_image()
         return
     start = time.monotonic_ns()
     async with worker.reserve(args.digest, build=args.action == "build", timeout=args.timeout) as attempt:

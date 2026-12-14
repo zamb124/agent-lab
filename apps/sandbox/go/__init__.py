@@ -1,1 +1,0 @@
-"""SDK Go в Sandbox."""

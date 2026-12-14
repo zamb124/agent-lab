@@ -6,10 +6,10 @@
 
 Типы нод:
 - LlmNode - LLM нода с ReAct циклом
-- CodeNode - выполнение кода (Python, JavaScript, Go)
+- CodeNode и MapNode — функции SDK по program_id
 - FlowNode - вложенный flow
 - RemoteFlowNode - внешний flow по A2A протоколу
-- CodeAgentNode - агент из дерева исходников + контейнер sandbox guest
+- CodeAgentNode — опубликованный проект по program_id
 - ExternalAPINode - вызов внешнего HTTP API
 - MCPNode - вызов MCP tool
 - DatasourceNode - живая БД (DatasourceProtocol)
@@ -75,6 +75,10 @@ from apps.flows.src.models import (
 from apps.flows.src.models.agent_skill import AgentSkill
 from apps.flows.src.models.enums import ChannelType, NodeToolCallType, NodeType
 from apps.flows.src.models.exception_absorb_allow import ExceptionAbsorbAllowName
+from apps.flows.src.models.execution_limits import (
+    get_node_execution_wall_time_cap_seconds,
+    get_remote_exec_http_timeout_seconds,
+)
 from apps.flows.src.models.external_api import ExternalAPIConfig, HTTPMethod
 from apps.flows.src.models.hitl_schemas import HitlInterruptSnapshot, build_hitl_handoff_command
 from apps.flows.src.models.node_config import LLMCapability
@@ -87,6 +91,8 @@ from apps.flows.src.reflection import (
     ReflectionTargetSnapshot,
     evaluate_reflection_gate,
 )
+from apps.flows.src.runners.capability_context import capability_execution_context
+from apps.flows.src.runners.remote import FunctionProgram
 from apps.flows.src.runtime.agent_memory_resource import resolve_agent_memory_settings_for_runtime
 from apps.flows.src.runtime.agent_skill_runtime import AgentSkillRuntimeHost
 from apps.flows.src.runtime.exception_policy import node_exception_policy, should_absorb_exception
@@ -109,7 +115,6 @@ from apps.flows.src.runtime.llm_context_resource import resolve_llm_context_poli
 from apps.flows.src.runtime.llm_resource_config import resolve_llm_config_with_resource_key
 from apps.flows.src.runtime.runners import LlmNodeRunner
 from apps.flows.src.runtime.tool_call_context import active_tool_call_context
-from apps.flows.src.services.code_agent_source_service import CodeAgentSourceService
 from apps.flows.src.services.datasources.executors import build_datasource_executors
 from apps.flows.src.services.external_api_client import ExternalAPIClient
 from apps.flows.src.services.flow_access_service import FlowAccessService
@@ -150,12 +155,9 @@ from core.ai.llm_models_service import LLMModelsService
 from core.ai.providers import LLM_CAPABILITY_VALUES
 from core.ai.runtime import LLMRuntime
 from core.authz.service import AuthzService
-from core.capabilities import (
-    CapabilityExecutionContext,
-    CapabilityExecutionTokenClaims,
-    PlatformEffectEnvelope,
-    execution_token_exp,
-    issue_execution_token,
+from core.capabilities.models import (
+    CODE_SANDBOX_DEFAULT_WALL_TIME_LIMIT_SECONDS,
+    CodeExecutionRequest,
 )
 from core.clients.a2a_client import A2AClient, A2AClientError
 from core.clients.crm_client import CrmClient
@@ -167,7 +169,7 @@ from core.clients.llm.mock_control import (
 from core.clients.rag_client import RagClient
 from core.clients.redis_client import RedisClient
 from core.clients.sandbox_client import SandboxClient
-from core.config.models import ImageGenConfig, ServerConfig
+from core.config.models import ImageGenConfig
 from core.context import get_context as get_request_context
 from core.datasources.models import DatasourceOperation
 from core.datasources.service import DatasourceExecutors, DatasourceService
@@ -179,7 +181,7 @@ from core.llm_context import (
     LLMContextSource,
     LLMContextSourceRegistry,
 )
-from core.logging import get_log_context, get_logger
+from core.logging import get_logger
 from core.mail.service import MailService
 from core.namespace.service import NamespaceService, personal_namespace_name
 from core.sandbox.guest.env import (
@@ -187,8 +189,6 @@ from core.sandbox.guest.env import (
     guest_env_key_is_valid,
     validate_guest_env,
 )
-from core.sandbox.guest.models import GuestEnsureLeaseRequest, GuestInvokeKind, GuestLanguage
-from core.test_scope import resolve_test_scope
 from core.text_transforms.service import TextTransformService
 from core.tracing.attributes import (
     ATTR_NODE_ID,
@@ -1521,14 +1521,30 @@ class LlmNode(BaseNode):
         return rendered_prompt
 
 
-class CodeNode(BaseNode):
-    """
-    Универсальная нода для выполнения кода.
+class _FunctionNode(BaseNode, ABC):
+    """Нода SDK с закреплённой программой или редактируемым исходником."""
 
-    Поддерживает языки python, javascript, typescript, go, csharp.
-    Только function-entrypoint через RemoteSandboxRunner.execute по строке ``code`` из конфига;
-    ``tool_id`` — идентификатор для UI/ссылок, не путь к FunctionTool в процессе.
-    """
+    def __init__(
+        self,
+        node_id: str,
+        config: JsonObject | None = None,
+        *,
+        execution: FlowExecutionContext,
+        redis_client: RedisClient,
+    ):
+        super().__init__(node_id, config, execution=execution, redis_client=redis_client)
+        cfg = self.config
+
+        self.program: FunctionProgram = FunctionProgram(
+            language=_config_string(cfg, "language", "python"),
+            code=_config_optional_string(cfg, "code"),
+            entrypoint=_config_optional_string(cfg, "entrypoint"),
+            program_id=_config_optional_string(cfg, "program_id"),
+        )
+
+
+class CodeNode(_FunctionNode):
+    """Выполнение программы SDK по program_id."""
 
     node_type: ClassVar[NodeType | None] = NodeType.CODE
 
@@ -1543,43 +1559,23 @@ class CodeNode(BaseNode):
         super().__init__(node_id, config, execution=execution, redis_client=redis_client)
         cfg = self.config
 
-        self.language: str = _config_string(cfg, "language", "python")
-        raw_entrypoint = cfg.get("entrypoint")
-        self.entrypoint: str | None = (
-            raw_entrypoint.strip()
-            if isinstance(raw_entrypoint, str) and raw_entrypoint.strip()
-            else None
-        )
-        raw_code = cfg.get("code")
-        self.code: str | None = raw_code if isinstance(raw_code, str) else None
-        raw_tool_id = cfg.get("tool_id")
-        self.tool_id: str | None = raw_tool_id if isinstance(raw_tool_id, str) else None
         self.parameters_schema: JsonObject | None = _config_parameters_schema(cfg)
 
     @override
     async def _run_impl(self, state: ExecutionState, inputs: NodeInputs) -> NodeRunResult:
-        """
-        Выполняет только inline ``code`` через RemoteSandboxRunner.execute.
-        """
-        code = self.code
-        if code is None or code.strip() == "":
-            raise ValueError(
-                f"Node '{self.node_id}': non-empty inline code is required (tool_id without code is not executed)"
-            )
         if self.config.get("resources"):
             raise ValueError(
                 f"Code node '{self.node_id}': resources are not injected into sandbox code. "
                 + "Use tools.<tool_id>(...) / tools.call('<tool_id>', ...) from the sandbox SDK or a dedicated platform capability."
             )
+        program_id = await self.program.resolve(self.execution.sandbox_runner, state)
         args = self._build_args(inputs)
         logger.info("flows.node.tool_execute", node_id=self.node_id, arg_keys=list(args.keys()))
 
         input_payload = require_json_object(
             {
                 "node_id": self.node_id,
-                "language": self.language,
-                "entrypoint": self.entrypoint,
-                "code": code,
+                "program_id": program_id,
                 "args": args,
                 "state_hash": hash_state_json(projection_json(state)),
             },
@@ -1588,11 +1584,10 @@ class CodeNode(BaseNode):
 
         async def invoke(_attempt_id: str) -> NodeRunResult:
             return await self.execution.sandbox_runner.execute(
-                code,
+                program_id,
                 args,
                 state,
-                language=self.language,
-                entrypoint=self.entrypoint,
+                language=self.program.language,
             )
 
         return await self._run_durable_activity(
@@ -1620,7 +1615,7 @@ class CodeNode(BaseNode):
         return args
 
 
-class MapNode(BaseNode):
+class MapNode(_FunctionNode):
     """Durable fan-out по элементам через per-item activity ledger.
 
     Канонический контракт:
@@ -1644,15 +1639,6 @@ class MapNode(BaseNode):
     ):
         super().__init__(node_id, config, execution=execution, redis_client=redis_client)
         cfg = self.config
-        self.language: str = _config_string(cfg, "language", "python")
-        raw_entrypoint = cfg.get("entrypoint")
-        self.entrypoint: str | None = (
-            raw_entrypoint.strip()
-            if isinstance(raw_entrypoint, str) and raw_entrypoint.strip()
-            else None
-        )
-        raw_code = cfg.get("code")
-        self.code: str | None = raw_code if isinstance(raw_code, str) else None
         raw_max_concurrency = _config_optional_int(cfg, "max_concurrency")
         self.max_concurrency: int = raw_max_concurrency if raw_max_concurrency is not None else 8
         if not 1 <= self.max_concurrency <= 32:
@@ -1680,16 +1666,14 @@ class MapNode(BaseNode):
         self,
         state: ExecutionState,
         *,
-        code: str,
+        program_id: str,
         args: JsonObject,
         item_index: int,
     ) -> JsonObject:
         return require_json_object(
             {
                 "node_id": self.node_id,
-                "language": self.language,
-                "entrypoint": self.entrypoint,
-                "code": code,
+                "program_id": program_id,
                 "args": args,
                 "item_index": item_index,
                 "state_hash": hash_state_json(projection_json(state)),
@@ -1701,7 +1685,7 @@ class MapNode(BaseNode):
         self,
         state: ExecutionState,
         *,
-        code: str,
+        program_id: str,
         shared_args: JsonObject,
         item: JsonValue,
         item_index: int,
@@ -1711,7 +1695,7 @@ class MapNode(BaseNode):
         args["index"] = item_index
         input_payload = self._item_activity_input(
             state,
-            code=code,
+            program_id=program_id,
             args=args,
             item_index=item_index,
         )
@@ -1720,11 +1704,10 @@ class MapNode(BaseNode):
         async def invoke(_attempt_id: str) -> NodeRunResult:
             try:
                 result = await self.execution.sandbox_runner.execute(
-                    code,
+                    program_id,
                     args,
                     item_state,
-                    language=self.language,
-                    entrypoint=self.entrypoint,
+                    language=self.program.language,
                 )
             except CodeExecutionRuntimeError as exc:
                 if self.failure_policy == "fail_fast":
@@ -1758,15 +1741,13 @@ class MapNode(BaseNode):
 
     @override
     async def _run_impl(self, state: ExecutionState, inputs: NodeInputs) -> NodeRunResult:
-        code = self.code
-        if code is None or code.strip() == "":
-            raise ValueError(f"Map node '{self.node_id}': non-empty inline code is required")
         items_value = inputs.get("items")
         if not isinstance(items_value, list):
             raise ValueError(
                 f"Map node '{self.node_id}': input_mapping must resolve 'items' to a JSON array"
             )
         items: list[JsonValue] = list(items_value)
+        program_id = await self.program.resolve(self.execution.sandbox_runner, state)
         shared_args: JsonObject = {key: value for key, value in inputs.items() if key != "items"}
         results: list[JsonValue] = [None] * len(items)
         errors: list[JsonObject] = []
@@ -1782,7 +1763,7 @@ class MapNode(BaseNode):
                 *(
                     self._run_item(
                         state,
-                        code=code,
+                        program_id=program_id,
                         shared_args=shared_args,
                         item=item,
                         item_index=item_index,
@@ -2610,380 +2591,96 @@ def _merge_code_agent_metadata(template: JsonObject, extra: JsonObject) -> JsonO
     return merged
 
 
-def _code_agent_state_from_artifact(artifact_payload: JsonObject) -> JsonObject:
-    parts = artifact_payload.get("parts")
-    if not isinstance(parts, list) or not parts:
-        raise ValueError("code_agent state artifact parts required")
-    part = require_json_object(parts[0], "code_agent.state.parts[0]")
-    data = part.get("data")
-    return require_json_object(data, "code_agent.state.data")
+def project_state(result: JsonObject) -> JsonObject:
+    state = dict(require_json_object(result.get("state", {}), "code_agent.state"))
+    for key, value in result.items():
+        if key in {"text", "interrupt", "state", "platform_effects"}:
+            continue
+        if key in state:
+            raise ValueError(f"code_agent state overlaps extra keys: {key}")
+        state[key] = value
+    return state
 
 
-def code_agent_flows_llm_url(server: ServerConfig) -> str:
-    base = server.get_service_url("flows").strip().rstrip("/")
-    if base == "":
-        raise ValueError("server.flows_service_url is required")
-    return f"{base}/flows/api/v1/llm/v1"
-
-
-def code_agent_capability_url(server: ServerConfig) -> str:
-    base = server.get_service_url("sandbox").strip().rstrip("/")
-    if base == "":
-        raise ValueError("server.sandbox_service_url is required")
-    return base
-
-
-class CodeAgentNode(A2ANode):
-    """Агент из дерева исходников Documents + контейнер на ферме sandbox guest."""
+class CodeAgentNode(BaseNode):
+    """Вызов закреплённой в версии Flow программы."""
 
     node_type: ClassVar[NodeType | None] = NodeType.CODE_AGENT
 
     def __init__(
-        self,
-        node_id: str,
-        config: JsonObject | None = None,
-        *,
-        execution: FlowExecutionContext,
-        redis_client: RedisClient,
-        a2a_client: A2AClient,
-        emitter_factory: EmitterFactory,
-        code_agent_source_service: CodeAgentSourceService,
-        sandbox_client: SandboxClient,
-        server: ServerConfig,
-    ):
+        self, node_id: str, config: JsonObject | None = None, *,
+        execution: FlowExecutionContext, redis_client: RedisClient, sandbox_client: SandboxClient,
+    ) -> None:
         super().__init__(node_id, config, execution=execution, redis_client=redis_client)
-        self.a2a_client: A2AClient = a2a_client
-        self.emitter_factory: EmitterFactory = emitter_factory
-        self.code_agent_source_service: CodeAgentSourceService = code_agent_source_service
-        self.sandbox_client: SandboxClient = sandbox_client
-        self._server: ServerConfig = server
-        cfg = self.config
-        self.catalog_id: str | None = _config_optional_string(cfg, "catalog_id")
-        language_raw = _config_optional_string(cfg, "language")
-        self.language: str | None = language_raw
-        invoke_kind_raw = _config_optional_string(cfg, "invoke_kind")
-        self.invoke_kind: str | None = invoke_kind_raw
-        self.invoke_argv: list[str] = _config_string_list(cfg, "invoke_argv")
-        self.invoke_listen_port: int | None = _config_optional_int(cfg, "invoke_listen_port")
-        self.egress_hosts: list[str] = _config_string_list(cfg, "egress_hosts")
-        self.idle_ttl_seconds: int | None = _config_optional_int(cfg, "idle_ttl_seconds")
-        self.guest_env: dict[str, str] = _config_string_map_default(cfg, "guest_env")
-        self.metadata_template: str = _config_string(cfg, "metadata_template", "{}")
-
-    def _platform_env(
-        self,
-        *,
-        execution_token: str,
-        llm_url: str,
-        gateway_url: str,
-        state: ExecutionState,
-        company_id: str,
-        context_channel: str,
-        request_id: str,
-        trace_id: str,
-        namespace: str | None,
-    ) -> dict[str, str]:
-        platform: dict[str, str] = {
-            "OPENAI_API_KEY": execution_token,
-            "OPENAI_BASE_URL": llm_url,
-            "CAPABILITY_URL": gateway_url,
-            "PLATFORM_EXECUTION_TOKEN": execution_token,
-            "PLATFORM_SESSION_ID": state.session_id,
-            "PLATFORM_TASK_ID": state.task_id,
-            "PLATFORM_CONTEXT_ID": state.context_id,
-            "PLATFORM_FLOW_ID": state.session_flow_id,
-            "PLATFORM_NODE_ID": self.node_id,
-            "PLATFORM_COMPANY_ID": company_id,
-            "PLATFORM_BRANCH_ID": state.branch_id,
-            "PLATFORM_CHANNEL": context_channel,
-            "PLATFORM_SOURCE_NODE_ID": self.node_id,
-            "PLATFORM_REQUEST_ID": request_id,
-            "PLATFORM_TRACE_ID": trace_id,
-            "PLATFORM_USER_ID": state.user_id,
-        }
-        if namespace is not None:
-            platform["PLATFORM_NAMESPACE"] = namespace
-        test_scope = resolve_test_scope()
-        if test_scope is not None:
-            platform["PLATFORM_TEST_SCOPE"] = test_scope
-        return platform
+        self._sandbox: SandboxClient = sandbox_client
+        self._program_id: str | None = _config_optional_string(self.config, "program_id")
+        self._env: dict[str, str] = _config_string_map_default(self.config, "guest_env")
+        self._metadata: str = _config_string(self.config, "metadata_template", "{}")
 
     @override
     async def _run_impl(self, state: ExecutionState, inputs: NodeInputs) -> NodeRunResult:
-        catalog_id = self.catalog_id
-        if catalog_id is None or not catalog_id.strip():
-            raise ValueError(f"CodeAgentNode {self.node_id}: catalog_id is required")
-        if not self.invoke_argv:
-            raise ValueError(f"CodeAgentNode {self.node_id}: invoke_argv is required")
-        language = self.language
-        if language is None:
-            raise ValueError(f"CodeAgentNode {self.node_id}: language is required")
-        invoke_kind = self.invoke_kind
-        if invoke_kind is None:
-            raise ValueError(f"CodeAgentNode {self.node_id}: invoke_kind is required")
-
-        content_value = inputs.get("content")
-        if content_value is None:
-            content_value = state.content
-        if isinstance(content_value, str):
-            content = content_value
-        elif content_value is None:
+        program_id = self._program_id
+        if not program_id:
+            raise ValueError(f"CodeAgentNode {self.node_id}: publish the project before execution")
+        content = inputs.get("content")
+        if content is None:
+            content = state.content
+        if content is None:
             raise ValueError(f"CodeAgentNode {self.node_id}: content is required")
-        else:
-            content = json.dumps(content_value, ensure_ascii=False)
-
-        input_payload = require_json_object(
-            {
-                "node_id": self.node_id,
-                "catalog_id": catalog_id,
-                "language": language,
-                "invoke_kind": invoke_kind,
-                "invoke_argv": list(self.invoke_argv),
-                "content": content,
-                "session_id": state.session_id,
-            },
-            "code_agent.activity_input",
+        text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
+        metadata = _merge_code_agent_metadata(
+            require_json_object(
+                MappingResolver.parse_and_resolve_body_template(self._metadata, state, state.variables),
+                "code_agent.metadata_template",
+            ),
+            _code_agent_metadata_from_inputs(inputs),
         )
-
-        activity_id = self._a2a_activity_id(state, "code_agent", input_payload)
+        env = _merge_code_agent_env(
+            mapped=MappingResolver.resolve_env_mapping(self._env, state, platform={
+                "PLATFORM_SESSION_ID": state.session_id, "PLATFORM_TASK_ID": state.task_id,
+                "PLATFORM_CONTEXT_ID": state.context_id, "PLATFORM_FLOW_ID": state.session_flow_id,
+                "PLATFORM_NODE_ID": self.node_id, "PLATFORM_BRANCH_ID": state.branch_id,
+                "PLATFORM_USER_ID": state.user_id,
+            }),
+            inputs=inputs,
+        )
 
         async def invoke(attempt_id: str) -> NodeRunResult:
-            context = get_request_context()
-            (
-                company_id,
-                user_id,
-                namespace,
-                request_id,
-                trace_id,
-                claims,
-            ) = self._code_agent_runtime_identity(state)
-            execution_token = issue_execution_token(claims)
-            files = await self.code_agent_source_service.list_files(catalog_id=catalog_id)
-            llm_url = code_agent_flows_llm_url(self._server)
-            gateway_url = code_agent_capability_url(self._server)
-            platform_env = self._platform_env(
-                execution_token=execution_token,
-                llm_url=llm_url,
-                gateway_url=gateway_url,
-                state=state,
-                company_id=company_id,
-                context_channel=context.channel if context else "",
-                request_id=request_id,
-                trace_id=trace_id,
-                namespace=namespace,
+            _ = attempt_id
+            context = capability_execution_context(state)
+            request = CodeExecutionRequest(
+                program_id=program_id, context=context, args={"text": text}, metadata=metadata, env=env,
+                timeout_seconds=min(CODE_SANDBOX_DEFAULT_WALL_TIME_LIMIT_SECONDS, get_node_execution_wall_time_cap_seconds()),
             )
-            guest_env = _merge_code_agent_env(
-                mapped=MappingResolver.resolve_env_mapping(
-                    self.guest_env,
-                    state,
-                    platform=platform_env,
-                ),
-                inputs=inputs,
-            )
-            metadata = _merge_code_agent_metadata(
-                require_json_object(
-                    MappingResolver.parse_and_resolve_body_template(
-                        self.metadata_template,
-                        state,
-                        state.variables,
-                    ),
-                    "code_agent.metadata_template",
-                ),
-                _code_agent_metadata_from_inputs(inputs),
-            )
-            lease = await self.sandbox_client.ensure_lease(
-                GuestEnsureLeaseRequest(
-                    flow_id=state.session_flow_id,
-                    node_id=self.node_id,
-                    company_id=company_id,
-                    user_id=user_id,
-                    catalog_id=catalog_id,
-                    language=GuestLanguage(language),
-                    invoke_kind=GuestInvokeKind(invoke_kind),
-                    invoke_argv=list(self.invoke_argv),
-                    invoke_listen_port=self.invoke_listen_port,
-                    egress_hosts=list(self.egress_hosts),
-                    files=files,
-                    execution_token=execution_token,
-                    llm_proxy_base_url=llm_url,
-                    capability_base_url=gateway_url,
-                    session_id=state.session_id,
-                    task_id=state.task_id,
-                    context_id=state.context_id,
-                    branch_id=state.branch_id,
-                    channel=context.channel if context else "",
-                    source_node_id=self.node_id,
-                    request_id=request_id,
-                    trace_id=trace_id,
-                    namespace=namespace,
-                    durable_execution_branch_id=state.durable_execution_branch_id,
-                    durable_node_schedule_sequence=state.durable_node_schedule_sequence,
-                    durable_superstep_sequence=state.durable_superstep_sequence,
-                    idle_ttl_seconds=self.idle_ttl_seconds,
-                    guest_env=guest_env,
+            response = await self._sandbox.execute(request, timeout=get_remote_exec_http_timeout_seconds())
+            if response.status != "completed":
+                detail = response.error.message if response.error is not None else response.status
+                raise RuntimeError(f"CodeAgentNode {self.node_id}: {detail}")
+            if response.platform_effects:
+                apply_capability_platform_effects(
+                    state, response.platform_effects, context=context,
+                    manifest=await self.execution.sandbox_runner.manifest(), interface=current_flow_interface(),
                 )
-            )
-            return await self._invoke_a2a(
-                state, activity_id=activity_id, activity_attempt_id=attempt_id, url=lease.a2a_url, content=content,
-                branch_id=state.branch_id, metadata=metadata, external=False,
-            )
+            return require_json_object(response.result, "code_agent.result")
 
-        remote_result = await self._run_durable_activity(
-            state,
-            activity_type="code_agent",
-            input_payload=input_payload,
-            side_effect_policy=SideEffectPolicy.non_idempotent,
+        result = require_json_object(await self._run_durable_activity(
+            state, activity_type="code_agent", side_effect_policy=SideEffectPolicy.non_idempotent,
+            input_payload={"program_id": program_id, "content": text, "metadata": metadata},
             invoke=invoke,
-            activity_id=activity_id,
-        )
-        remote = require_json_object(remote_result, "code_agent.result")
-        status = remote.get("status")
-        if status != "completed":
-            error = remote.get("error")
-            detail = error if isinstance(error, str) and error else "unknown"
-            raise A2AClientError(f"Code agent A2A task ended with status {status!r}: {detail}")
-        response_value = remote.get("response")
-        response_text = response_value if isinstance(response_value, str) else ""
-        state.response = response_text
-        state["code_agent_status"] = status
-        artifacts_value = remote.get("artifacts")
-        result_artifacts = artifacts_value if isinstance(artifacts_value, list) else []
-        state["code_agent_artifacts"] = result_artifacts
-
-        context = get_request_context()
-        (
-            company_id,
-            user_id,
-            namespace,
-            request_id,
-            trace_id,
-            claims,
-        ) = self._code_agent_runtime_identity(state)
-        execution_token = issue_execution_token(claims)
-
-        emitter = await self.emitter_factory.create(state)
-        effect_envelopes: list[PlatformEffectEnvelope] = []
-        interrupt_payload: JsonObject | None = None
-        guest_state: JsonObject = {}
-        for artifact_payload in result_artifacts:
-            artifact_dict = require_json_object(artifact_payload, "code_agent.artifact")
-            remote_artifact = artifact_from_json_dict(artifact_dict)
-            remote_artifact_id = remote_artifact.artifact_id.strip()
-            if remote_artifact_id == "":
-                raise ValueError("code_agent artifact.artifact_id is required")
-            if remote_artifact_id == "platform_effects":
-                effect_envelopes.extend(_platform_effects_from_artifact(artifact_dict))
-            elif remote_artifact_id == "interrupt":
-                interrupt_payload = _interrupt_from_artifact(artifact_dict)
-            elif remote_artifact_id == "state":
-                guest_state = _code_agent_state_from_artifact(artifact_dict)
-            scoped_artifact = Artifact()
-            scoped_artifact.CopyFrom(remote_artifact)
-            scoped_artifact.artifact_id = f"code_agent:{self.node_id}:{remote_artifact_id}"
-            await emitter.emit_exact_artifact(scoped_artifact, last_chunk=True)
-
-        if effect_envelopes:
-            execution_context = CapabilityExecutionContext(
-                execution_token=execution_token,
-                company_id=company_id,
-                user_id=user_id,
-                flow_id=state.session_flow_id,
-                branch_id=state.branch_id,
-                session_id=state.session_id,
-                task_id=state.task_id,
-                context_id=state.context_id,
-                channel=context.channel if context else "",
-                request_id=request_id,
-                trace_id=trace_id,
-                durable_execution_branch_id=state.durable_execution_branch_id,
-                durable_node_schedule_sequence=state.durable_node_schedule_sequence,
-                durable_superstep_sequence=state.durable_superstep_sequence,
-                source_node_id=self.node_id,
-                namespace=namespace,
-            )
-            apply_capability_platform_effects(
-                state,
-                effect_envelopes,
-                context=execution_context,
-                manifest=await self.execution.sandbox_runner.manifest(),
-                interface=current_flow_interface(),
-            )
-        if interrupt_payload is not None:
-            body = parse_interrupt_body_from_external_dict(interrupt_payload)
+        ), "code_agent.result")
+        interrupt = result.get("interrupt")
+        if interrupt is not None:
+            body = parse_interrupt_body_from_external_dict(require_json_object(interrupt, "code_agent.interrupt"))
             InterruptManager.apply_interrupt(state, body, tool_call=None)
             return None
-        node_result: JsonObject = dict(guest_state)
-        if "response" not in node_result:
-            node_result["response"] = response_text
-        return node_result
-
-    def _code_agent_runtime_identity(
-        self,
-        state: ExecutionState,
-    ) -> tuple[str, str, str | None, str, str, CapabilityExecutionTokenClaims]:
-        """(company, user, namespace, request_id, trace_id, claims) для token/lease/effects."""
-        context = get_request_context()
-        if context is None or context.active_company is None:
-            raise ValueError("CodeAgentNode requires Context with active_company")
-        log_context = get_log_context()
-        request_id = log_context.get("request_id")
-        if not isinstance(request_id, str) or not request_id.strip():
-            raise ValueError("CodeAgentNode requires request_id")
-        trace_id = context.trace_id
-        if not isinstance(trace_id, str) or not trace_id.strip():
-            raise ValueError("CodeAgentNode requires trace_id")
-        company_id = context.active_company.company_id
-        user_id = context.user.user_id
-        if not user_id.strip():
-            raise ValueError("CodeAgentNode requires user_id")
-        namespace_raw = context.active_namespace
-        if not namespace_raw.strip() or namespace_raw.strip() == "default":
-            namespace = None
-        else:
-            namespace = namespace_raw.strip()
-        claims = CapabilityExecutionTokenClaims(
-            company_id=company_id,
-            user_id=user_id,
-            flow_id=state.session_flow_id,
-            branch_id=state.branch_id,
-            session_id=state.session_id,
-            task_id=state.task_id,
-            context_id=state.context_id,
-            channel=context.channel,
-            request_id=request_id,
-            durable_execution_branch_id=state.durable_execution_branch_id,
-            durable_node_schedule_sequence=state.durable_node_schedule_sequence,
-            durable_superstep_sequence=state.durable_superstep_sequence,
-            source_node_id=self.node_id,
-            namespace=namespace,
-            test_scope=resolve_test_scope(),
-            exp=execution_token_exp(get_flows_settings().capability_execution_token_ttl_seconds),
-        )
-        return company_id, user_id, namespace, request_id, trace_id, claims
-
-
-def _platform_effects_from_artifact(artifact_payload: JsonObject) -> list[PlatformEffectEnvelope]:
-    parts = artifact_payload.get("parts")
-    if not isinstance(parts, list) or not parts:
-        raise ValueError("code_agent platform_effects artifact parts required")
-    envelopes: list[PlatformEffectEnvelope] = []
-    for index, raw_part in enumerate(parts):
-        part = require_json_object(raw_part, f"code_agent.platform_effects.parts[{index}]")
-        data = part.get("data")
-        if not isinstance(data, list):
-            raise ValueError("code_agent platform_effects data must be a list")
-        for item in data:
-            envelopes.append(PlatformEffectEnvelope.model_validate(item))
-    return envelopes
-
-
-def _interrupt_from_artifact(artifact_payload: JsonObject) -> JsonObject:
-    parts = artifact_payload.get("parts")
-    if not isinstance(parts, list) or not parts:
-        raise ValueError("code_agent interrupt artifact parts required")
-    part = require_json_object(parts[0], "code_agent.interrupt.parts[0]")
-    data = part.get("data")
-    return require_json_object(data, "code_agent.interrupt.data")
+        response_text = result.get("text")
+        if not isinstance(response_text, str):
+            raise ValueError("code_agent.result.text must be a string")
+        state.response = response_text
+        state["code_agent_status"] = "completed"
+        output = project_state(result)
+        _ = output.setdefault("response", response_text)
+        return output
 
 
 class ExternalAPINode(BaseNode):
@@ -3952,10 +3649,8 @@ class NodeConstructor:
         llm_runtime: LLMRuntime,
         llm_models_service: LLMModelsService,
         image_gen: ImageGenConfig,
-        server: ServerConfig,
         handoff_orchestrator_service: HandoffOrchestratorService,
         a2a_client: A2AClient,
-        code_agent_source_service: CodeAgentSourceService,
         sandbox_client: SandboxClient,
         variables_service: VariablesService,
         flow_access_service: FlowAccessService,
@@ -3976,10 +3671,8 @@ class NodeConstructor:
         self.llm_runtime: LLMRuntime = llm_runtime
         self.llm_models_service: LLMModelsService = llm_models_service
         self.image_gen: ImageGenConfig = image_gen
-        self.server: ServerConfig = server
         self.handoff_orchestrator_service: HandoffOrchestratorService = handoff_orchestrator_service
         self.a2a_client: A2AClient = a2a_client
-        self.code_agent_source_service: CodeAgentSourceService = code_agent_source_service
         self.sandbox_client: SandboxClient = sandbox_client
         self.variables_service: VariablesService = variables_service
         self.flow_access_service: FlowAccessService = flow_access_service
@@ -4049,11 +3742,7 @@ class NodeConstructor:
                 config,
                 execution=execution,
                 redis_client=redis_client,
-                a2a_client=self.a2a_client,
-                emitter_factory=emitter_factory,
-                code_agent_source_service=self.code_agent_source_service,
                 sandbox_client=self.sandbox_client,
-                server=self.server,
             )
         if node_cls is ExternalAPINode:
             return ExternalAPINode(node_id, config, execution=execution, redis_client=redis_client)

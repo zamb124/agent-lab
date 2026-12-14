@@ -123,6 +123,7 @@ class CodeEdgeCondition(StrictBaseModel):
     """Типизированное условие перехода через durable code activity."""
 
     type: Literal["code"] = "code"
+    program_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     language: EdgeCodeLanguage = Field(..., description="Язык code-condition")
     code: str = Field(..., min_length=1, description="Исходный код condition activity")
     entrypoint: str | None = Field(default=None, min_length=1, description="Entry point функции")

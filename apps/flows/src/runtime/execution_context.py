@@ -25,9 +25,8 @@ class FlowExecutionContext:
         activity_id: str,
         from_node: str | None,
         input_payload: JsonObject,
-        code: str,
+        program_id: str,
         language: str,
-        entrypoint: str | None,
         state: ExecutionState,
     ) -> bool:
         completed = await self.workflow_runtime.record_activity_scheduled(
@@ -50,7 +49,7 @@ class FlowExecutionContext:
         condition_state = state.model_copy(deep=True)
         try:
             executed = await self.sandbox_runner.execute(
-                code, {}, condition_state, language=language, entrypoint=entrypoint
+                program_id, {}, condition_state, language=language
             )
         except Exception as exc:
             completed_failed = await self.workflow_runtime.record_activity_completed(
