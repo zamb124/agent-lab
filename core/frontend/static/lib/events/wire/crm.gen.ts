@@ -1582,6 +1582,8 @@ export interface MemoryArticle {
     "title": string;
     "text": string;
     "source_url": string;
+    "period"?: MemoryPeriod | null | undefined;
+    "source_sha256"?: string | null | undefined;
     "related"?: number[] | undefined;
     [key: string]: unknown;
 }
@@ -1619,6 +1621,16 @@ export interface MemoryCatalog {
  */
 export interface MemoryManifest {
     "articles": MemoryArticle[];
+    [key: string]: unknown;
+}
+
+/**
+ * Период действия одной редакции. Правая граница исключена.
+ */
+export interface MemoryPeriod {
+    "key": string;
+    "valid_from": string;
+    "valid_until"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -2136,6 +2148,7 @@ export type PlatformCommandEventPayload = {
 export interface PublicationRecallRequest {
     "publication_id": string;
     "revision"?: number | null | undefined;
+    "as_of"?: string | null | undefined;
     "query": string;
     "max_tokens"?: number | undefined;
     "budget"?: string | undefined;
