@@ -81,6 +81,72 @@ LINNEX_KATA_KIT="$KIT" uv run pytest -q tests/sandbox/test_kata_publication.py
 
 Гостевая программа пишет один JSON-документ `CapabilityInvocation` со знаком перевода строки в `LINNEX_CALL_FD`, сбрасывает буфер и читает одну строку `CapabilityCallResponse` из `LINNEX_REPLY_FD`. Для следующего вызова используется та же пара дескрипторов. Секрет подписи и контекст вызова находятся в Sandbox. Самостоятельный запуск через команду `run` не выдаёт прав на инструменты. [Проверка на VM](../../../tests/sandbox/test_kata_publication.py) выполняет два обращения и проверяет ограничения подписи.
 
+### Проверка дескрипторов
+
+В копии соответствующего проекта из таблицы выше замени только файл программы. Для запуска через `LimaWorker.invoke` передай пустые объекты в `args`, `state` и `metadata`. На стороне теста проверь один запрос `state.get_nested` с `kwargs.path`, равным `value`. Верни `CapabilityCallResponse` со статусом `ok` и случайной строкой в `result`. Строка должна совпасть с полем `result` в stdout программы. Примеры проверяют короткий ответ, который помещается в одну запись канала.
+
+**Go** · `main.go`
+
+```go
+package main
+
+import (
+	"encoding/json"
+	"os"
+)
+
+func main() {
+	send := os.NewFile(3, "call")
+	receive := os.NewFile(4, "reply")
+	if err := json.NewEncoder(send).Encode(map[string]any{"name": "state.get_nested", "kwargs": map[string]string{"path": "value"}}); err != nil {
+		panic(err)
+	}
+	var result json.RawMessage
+	if err := json.NewDecoder(receive).Decode(&result); err != nil {
+		panic(err)
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(result); err != nil {
+		panic(err)
+	}
+}
+```
+
+**JavaScript и TypeScript** · `main.mjs` или `main.mts`
+
+```javascript
+import {writeSync,readSync} from "node:fs"
+const call = Number(process.env.LINNEX_CALL_FD)
+const reply = Number(process.env.LINNEX_REPLY_FD)
+const buf = Buffer.alloc(4096)
+writeSync(call, '{"name":"state.get_nested","kwargs":{"path":"value"}}\n')
+const size = readSync(reply, buf)
+process.stdout.write(buf.subarray(0, size))
+```
+
+**PHP** · `main.php`
+
+```php
+<?php
+$send=fopen("php://fd/3","w");
+$reply=fopen("php://fd/4","r");
+fwrite($send,'{"name":"state.get_nested","kwargs":{"path":"value"}}'."\n");
+fflush($send);
+echo fgets($reply);
+```
+
+**C#** · `Main.cs`
+
+```csharp
+using System;
+using System.IO;
+using Microsoft.Win32.SafeHandles;
+using var send = new StreamWriter(new FileStream(new SafeFileHandle((IntPtr)3,false),FileAccess.Write));
+using var reply = new StreamReader(new FileStream(new SafeFileHandle((IntPtr)4,false),FileAccess.Read));
+send.WriteLine("""{"name":"state.get_nested","kwargs":{"path":"value"}}""");
+send.Flush();
+Console.WriteLine(reply.ReadLine());
+```
+
 ## Запуск своего проекта на локальном узле
 
 На этом Mac комплект уже лежит в `.sandbox-cache/kata/arm64-4.4.0`. Пример [php-semver](php-semver/sandbox.toml) проходит тот же путь, что любой другой каталог. Укажи чистую папку проекта с `sandbox.toml` в корне. В снимок попадают все файлы, включая скрытые. Подготовь каталог без секретов. Ссылки, специальные файлы, `.git`, `.env` и деревья больше 50 МиБ отклоняются.

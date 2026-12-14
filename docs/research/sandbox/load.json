@@ -3028,5 +3028,447 @@
       "remaining_tasks": 0,
       "remaining_containers": 0
     }
+  },
+  "task_channel": {
+    "date": "2026-12-14",
+    "architecture": "arm64",
+    "node": {
+      "cpus": 4,
+      "memory_gib": 4,
+      "slots": 1,
+      "queue": 16
+    },
+    "shim": "sha256:4ad1cde0ae92fa0757f53f1f01d34640b01ae0ba98c065d470f51f7eb6eda087",
+    "worker": "sha256:6d78acdc99b34ce128c3c9fffce72b3fed069402f505c6db1275fc8b23ef8407",
+    "http": [
+      {
+        "summary": true,
+        "parallel": 8,
+        "count": 1000,
+        "elapsed_ms": 30912.928,
+        "success_per_second": 32.349,
+        "status": {
+          "completed": 1000
+        },
+        "all_ms": {
+          "p50": 185.909,
+          "p95": 332.518,
+          "p99": 1732.591
+        },
+        "languages": {
+          "python": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 153.442,
+              "p95": 206.994,
+              "p99": 223.4
+            }
+          },
+          "javascript": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 273.571,
+              "p95": 335.663,
+              "p99": 433.555
+            }
+          },
+          "typescript": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 277.131,
+              "p95": 356.042,
+              "p99": 445.322
+            }
+          },
+          "go": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 82.848,
+              "p95": 182.427,
+              "p99": 6484.089
+            }
+          },
+          "csharp": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 167.212,
+              "p95": 246.79,
+              "p99": 1732.591
+            }
+          }
+        }
+      },
+      {
+        "summary": true,
+        "parallel": 32,
+        "count": 1000,
+        "elapsed_ms": 25648.965,
+        "success_per_second": 38.988,
+        "status": {
+          "completed": 1000
+        },
+        "all_ms": {
+          "p50": 803.828,
+          "p95": 1052.881,
+          "p99": 1221.177
+        },
+        "languages": {
+          "python": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 764.996,
+              "p95": 964.016,
+              "p99": 1099.43
+            }
+          },
+          "javascript": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 879.907,
+              "p95": 1096.527,
+              "p99": 1281.584
+            }
+          },
+          "typescript": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 900.294,
+              "p95": 1113.087,
+              "p99": 1221.177
+            }
+          },
+          "go": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 720.209,
+              "p95": 911.582,
+              "p99": 1041.704
+            }
+          },
+          "csharp": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 768.41,
+              "p95": 983.015,
+              "p99": 1102.966
+            }
+          }
+        }
+      },
+      {
+        "summary": true,
+        "parallel": 64,
+        "count": 1000,
+        "elapsed_ms": 25995.984,
+        "success_per_second": 38.467,
+        "status": {
+          "completed": 1000
+        },
+        "all_ms": {
+          "p50": 1661.133,
+          "p95": 2071.092,
+          "p99": 2293.743
+        },
+        "languages": {
+          "python": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 1634.03,
+              "p95": 2012.249,
+              "p99": 2213.399
+            }
+          },
+          "javascript": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 1711.52,
+              "p95": 2197.565,
+              "p99": 2360.909
+            }
+          },
+          "typescript": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 1731.03,
+              "p95": 2216.877,
+              "p99": 2419.987
+            }
+          },
+          "go": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 1601.345,
+              "p95": 1914.514,
+              "p99": 2033.762
+            }
+          },
+          "csharp": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 1639.131,
+              "p95": 1983.188,
+              "p99": 2120.129
+            }
+          }
+        }
+      }
+    ],
+    "go": {
+      "digest": "sha256:b0e8cb412b0e690dec22aeeacc333d049f70493719131dceca27243b1ae3f722",
+      "series": [
+        [
+          {
+            "parallel": 3,
+            "hold": 0.0,
+            "index": 0,
+            "queue_ms": 0.065,
+            "startup_ms": 12663.954,
+            "assigned_ms": 277.744,
+            "result_ms": 12941.804,
+            "total_ms": 13120.091,
+            "boot": "3b2b7420-ac18-4a93-b98b-8bb3c3a3777b",
+            "error": null
+          },
+          {
+            "parallel": 3,
+            "hold": 0.0,
+            "index": 1,
+            "queue_ms": 13152.627,
+            "startup_ms": 12731.122,
+            "assigned_ms": 279.86,
+            "result_ms": 26163.632,
+            "total_ms": 26490.839,
+            "boot": "d5973f54-507b-422e-b34b-7e9cb100edd7",
+            "error": null
+          },
+          {
+            "parallel": 3,
+            "hold": 0.0,
+            "index": 2,
+            "queue_ms": 26514.188,
+            "startup_ms": 13315.538,
+            "assigned_ms": 292.761,
+            "result_ms": 40122.506,
+            "total_ms": 40455.121,
+            "boot": "b14344c0-f391-498c-b569-6aac2c64771b",
+            "error": null
+          },
+          {
+            "summary": true,
+            "parallel": 3,
+            "slots": 1,
+            "hold": 0.0,
+            "count": 3,
+            "errors": 0,
+            "elapsed_ms": 40639.842,
+            "success_per_second": 0.0738,
+            "before_mib": 3341,
+            "minimum_mib": 3183,
+            "queue_ms": {
+              "p50": 13152.627,
+              "p95": 26514.188,
+              "p99": 26514.188
+            },
+            "startup_ms": {
+              "p50": 12731.122,
+              "p95": 13315.538,
+              "p99": 13315.538
+            },
+            "assigned_ms": {
+              "p50": 279.86,
+              "p95": 292.761,
+              "p99": 292.761
+            },
+            "result_ms": {
+              "p50": 26163.632,
+              "p95": 40122.506,
+              "p99": 40122.506
+            },
+            "total_ms": {
+              "p50": 26490.839,
+              "p95": 40455.121,
+              "p99": 40455.121
+            }
+          }
+        ],
+        [
+          {
+            "parallel": 3,
+            "hold": 2.0,
+            "index": 0,
+            "queue_ms": 0.076,
+            "startup_ms": 12823.13,
+            "assigned_ms": 327.759,
+            "result_ms": 15152.05,
+            "total_ms": 15478.474,
+            "boot": "778a7136-7163-4f05-aa08-adbeda8830f5",
+            "error": null
+          },
+          {
+            "parallel": 3,
+            "hold": 2.0,
+            "index": 1,
+            "queue_ms": 15525.78,
+            "startup_ms": 12882.45,
+            "assigned_ms": 295.635,
+            "result_ms": 30705.261,
+            "total_ms": 30881.374,
+            "boot": "f3d1bec8-7323-4347-be40-d0f482a1d76c",
+            "error": null
+          },
+          {
+            "parallel": 3,
+            "hold": 2.0,
+            "index": 2,
+            "queue_ms": 30896.631,
+            "startup_ms": 13096.609,
+            "assigned_ms": 290.836,
+            "result_ms": 46284.56,
+            "total_ms": 46471.064,
+            "boot": "daad1235-4454-445f-b6db-b4964848d263",
+            "error": null
+          },
+          {
+            "summary": true,
+            "parallel": 3,
+            "slots": 1,
+            "hold": 2.0,
+            "count": 3,
+            "errors": 0,
+            "elapsed_ms": 46665.179,
+            "success_per_second": 0.0643,
+            "before_mib": 3348,
+            "minimum_mib": 3198,
+            "queue_ms": {
+              "p50": 15525.78,
+              "p95": 30896.631,
+              "p99": 30896.631
+            },
+            "startup_ms": {
+              "p50": 12882.45,
+              "p95": 13096.609,
+              "p99": 13096.609
+            },
+            "assigned_ms": {
+              "p50": 295.635,
+              "p95": 327.759,
+              "p99": 327.759
+            },
+            "result_ms": {
+              "p50": 30705.261,
+              "p95": 46284.56,
+              "p99": 46284.56
+            },
+            "total_ms": {
+              "p50": 30881.374,
+              "p95": 46471.064,
+              "p99": 46471.064
+            }
+          }
+        ]
+      ]
+    },
+    "verify": {
+      "requests": [
+        {
+          "program": "sha256:625b456e4fa671597c626f918280f6959b5f0af64cf4b3f46b2b352739969763",
+          "version": "2.5.1",
+          "boot": "0c65ed22-3f34-4d5e-a7db-536d8f8e6b91",
+          "kernel": "6.18.62",
+          "ok": true,
+          "routes": 0,
+          "source": false,
+          "state": {
+            "n": 5
+          },
+          "writable": false
+        },
+        {
+          "program": "sha256:625b456e4fa671597c626f918280f6959b5f0af64cf4b3f46b2b352739969763",
+          "version": "3.0.0",
+          "boot": "c97451cf-69f7-411f-9275-9f184ab9f308",
+          "kernel": "6.18.62",
+          "ok": false,
+          "routes": 0,
+          "source": false,
+          "state": {
+            "n": 5
+          },
+          "writable": false
+        }
+      ],
+      "timing_ms": [
+        {
+          "queue_ms": 0.08170900036930107,
+          "startup_ms": 29701.11556899963,
+          "execution_ms": 3257.194518,
+          "cleanup_ms": 655.054919
+        },
+        {
+          "queue_ms": 0.10129099973710254,
+          "startup_ms": 25264.440839000265,
+          "execution_ms": 4103.910637,
+          "cleanup_ms": 746.025842
+        },
+        {
+          "queue_ms": 0.1120409997383831,
+          "startup_ms": 36443.71812600026,
+          "execution_ms": 1384.971648,
+          "cleanup_ms": 455.908455
+        }
+      ]
+    },
+    "roundtrip": [
+      {
+        "project": "go",
+        "digest": "sha256:d875259a03c4789ddaa333bc5362fc5970131603d4e9ff06a4b06aecc482ad14"
+      },
+      {
+        "project": "javascript",
+        "digest": "sha256:559f0ff53accd5cb57b969d7915d084eca18af23b6e9c2336b708f68a05e238c"
+      },
+      {
+        "project": "typescript",
+        "digest": "sha256:88337afe9ae2113fc0c8723425af4d4d797705d94008eb30e4a64d4ea3f51cc7"
+      },
+      {
+        "project": "php-semver",
+        "digest": "sha256:980cbba7b60c5e92958d9ff12cc0e4a034d2a6f6b6602d7bb729945c25a338eb"
+      },
+      {
+        "project": "csharp",
+        "digest": "sha256:fe66bf87e1534683e8428c1e841f13aadc2565af3888789f7a23ebae858b4e2b"
+      }
+    ]
   }
 }
