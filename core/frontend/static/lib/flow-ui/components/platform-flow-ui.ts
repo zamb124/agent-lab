@@ -106,17 +106,17 @@ export class PlatformFlowUI extends LitElement {
     declare _status: FlowUiStatus;
     declare modelOptions: FlowUiModelOption[];
     declare llmSelection: LLMSelection | null;
-    store: FlowUIStore;
-    client: FlowUIClient | null;
+    store: FlowUIStore = new FlowUIStore();
+    client: FlowUIClient | null = null;
     /** Исполнитель локальных инструментов (окно Linnex Agent): flow-ui передаёт его внутреннему FlowUIClient. */
-    clientToolsHandler: ClientToolsHandler | null;
-    private _error: unknown;
-    private _hitl: FlowUIHitlTransport | null;
-    private _generation: number;
-    _voiceMedia: VoiceMediaSession | null;
-    _voiceBridge: VoiceAgentBridge | null;
+    clientToolsHandler: ClientToolsHandler | null = null;
+    private _error: unknown = null;
+    private _hitl: FlowUIHitlTransport | null = null;
+    private _generation: number = 0;
+    _voiceMedia: VoiceMediaSession | null = null;
+    _voiceBridge: VoiceAgentBridge | null = null;
     private _unsubscribeStore: () => boolean;
-    private _themeObserver: MutationObserver | null;
+    private _themeObserver: MutationObserver | null = null;
     private _onDrawerPointerDown: (event: PointerEvent) => void;
 
     static override properties = {
@@ -188,17 +188,8 @@ export class PlatformFlowUI extends LitElement {
         this.modelPicker = false;
         this.modelOptions = [];
         this.llmSelection = null;
-        this.store = new FlowUIStore();
-        this.client = null;
-        this.clientToolsHandler = null;
         this._status = 'idle';
-        this._error = null;
-        this._hitl = null;
-        this._generation = 0;
-        this._voiceMedia = null;
-        this._voiceBridge = null;
         this._unsubscribeStore = this.store.subscribe(() => this._onStoreChange());
-        this._themeObserver = null;
         this._onDrawerPointerDown = (event: PointerEvent) => {
             if (this.display !== 'drawer') return;
             if (!event.composedPath().some((node) => node instanceof Element && node.classList.contains('topbar'))) return;
@@ -351,7 +342,7 @@ export class PlatformFlowUI extends LitElement {
                 const trimmedContextId = this.contextId.trim();
                 await client.open({ contextId: trimmedContextId.length === 0 ? null : trimmedContextId, document: this.initialDocument });
                 if (client.disposed) return;
-                if (this.modelPicker && !this.embedId) {
+                if (this.modelPicker && client.canSelectChatModel) {
                     try {
                         const options = await client.listChatModels();
                         if (client.disposed) return;
@@ -385,18 +376,24 @@ export class PlatformFlowUI extends LitElement {
     }
 
     private get _modelKey(): string {
-        if (this.embedId || !this.flowId) return '';
-        return chatProfileKey(this.baseUrl, this.companyId, this.userId, this.flowId);
+        if (!this.client?.canSelectChatModel || !this.client.contextId || !this.flowId) return '';
+        return chatProfileKey(this.baseUrl, this.companyId, this.userId, this.flowId,
+            this.client.target.branchId, this.client.contextId);
     }
 
-    /** `null` — модель компании по умолчанию. */
+    /** `null` — автоматический выбор для каждого шага. */
     selectLlm(selection: LLMSelection | null) {
+        if (!this.modelPicker || !this.client?.canSelectChatModel) return;
         this.llmSelection = selection;
         persistLlmSelection(this._modelKey, selection);
     }
 
     _onStoreChange() {
-        if (this.client && this.client.contextId && this.contextId !== this.client.contextId) this.contextId = this.client.contextId;
+        if (this.client?.contextId && this.contextId !== this.client.contextId) {
+            this.contextId = this.client.contextId;
+            this.llmSelection = this.modelOptions.length
+                ? resolveLlmCatalogSelection(this._modelKey, this.modelOptions) : null;
+        }
         this.requestUpdate();
         if (this._status === 'ready') this._emit('flow-ui-state-changed', { state: this.store.state, pageId: this.store.pageId });
     }

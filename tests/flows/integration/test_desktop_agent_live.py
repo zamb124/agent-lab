@@ -119,7 +119,7 @@ async def test_agent_everyday_tasks_live(
             description="",
             prompt="Отвечай по-русски. Даты в формате ДД.ММ.ГГГГ, суммы цифрами. Не придумывай данные.",
             tools=[],
-            llm=NodeLLMConfig(provider=provider, model=node_model),
+            llm=NodeLLMConfig(provider=provider, model=node_model, allow_model_selection=source == "chat"),
         )
         await ensure_workflow_started(
             di=di, state=state, flow_id=state.session_flow_id, branch_id=state.branch_id,

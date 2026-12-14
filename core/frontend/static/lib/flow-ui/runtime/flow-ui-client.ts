@@ -114,11 +114,11 @@ export class FlowUIClient {
     private _getVariables: () => Record<string, unknown> | null;
     private _getBreakpoints: () => Record<string, boolean> | null;
     store: FlowUIStore;
-    private _listeners: Map<string, Set<FlowUiClientHandler>>;
-    private _streamAbort: AbortController | null;
-    private _tailAbort: AbortController | null;
-    private _tailTaskId: string;
-    disposed: boolean;
+    private _listeners: Map<string, Set<FlowUiClientHandler>> = new Map();
+    private _streamAbort: AbortController | null = null;
+    private _tailAbort: AbortController | null = null;
+    private _tailTaskId: string = '';
+    disposed: boolean = false;
 
     constructor(options: FlowUIClientOptions) {
         if (!options || typeof options !== 'object') throw new Error('flow-ui: client options required');
@@ -141,11 +141,6 @@ export class FlowUIClient {
         this._maxClientToolRounds = typeof options.maxClientToolRounds === 'number' && options.maxClientToolRounds > 0
             ? Math.floor(options.maxClientToolRounds)
             : 50;
-        this._listeners = new Map();
-        this._streamAbort = null;
-        this._tailAbort = null;
-        this._tailTaskId = '';
-        this.disposed = false;
     }
 
     get contextId() {
@@ -364,7 +359,7 @@ export class FlowUIClient {
             branchId: this.target.branchId,
             variables: this._getVariables(),
             breakpoints: this._getBreakpoints(),
-            llmSelection: this._getLlmSelection(),
+            llmSelection: this.canSelectChatModel ? this._getLlmSelection() : null,
             deviceName: this._clientTools === null ? null : this._clientTools.deviceName,
             workspaceRevision: this._clientTools?.workspaceRevision?.() ?? null,
             clientTools: this._clientTools?.clientToolNames ?? null,
@@ -376,7 +371,15 @@ export class FlowUIClient {
     }
 
     /** Модели чата, доступные компании: провайдеры каталога и модели каждого провайдера. */
+    get canSelectChatModel(): boolean {
+        if (!this.store.interface) return false;
+        const { viewer, capabilities } = this.store.interface;
+        return !this.target.embedId && isPlainRecord(viewer) && viewer.auth_mode === 'platform'
+            && isPlainRecord(capabilities) && capabilities.model_selection === true;
+    }
+
     async listChatModels(): Promise<FlowUiModelOption[]> {
+        if (!this.canSelectChatModel) return [];
         return chatModelOptions((kind, query) => this._registryValues(kind, query));
     }
 

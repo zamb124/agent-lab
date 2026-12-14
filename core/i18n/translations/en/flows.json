@@ -2448,6 +2448,8 @@
     "call_type_call_short": "Call",
     "call_type_handoff_short": "Handoff",
     "capability": "Capability",
+    "allow_model_selection": "Allow model selection in chat",
+    "allow_model_selection_hint": "Use the model chosen in the conversation for this step. Other steps have their own settings.",
     "capability_hint": "Empty provider and model inherit the company console model, then the platform default. Setting both fields overrides the console for this node.",
     "capability_image_edit": "Image editing",
     "capability_image_gen": "Image generation",

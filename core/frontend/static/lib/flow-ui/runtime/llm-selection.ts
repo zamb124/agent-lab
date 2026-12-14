@@ -25,42 +25,42 @@ function _readSelectionMap(): Record<string, LLMSelection> {
     const stored = storageGetJson(LLM_SELECTION_STORAGE_KEY);
     if (stored === null) return {};
     if (!isPlainRecord(stored)) {
-        throw new Error('platform-flow-ui: stored llm selection must be a map of scoped agent keys to {provider, model}');
+        throw new Error('platform-flow-ui: stored llm selection must be a map of scoped conversation keys to {provider, model}');
     }
     const map: Record<string, LLMSelection> = {};
-    for (const [agentKey, value] of Object.entries(stored)) {
+    for (const [dialogKey, value] of Object.entries(stored)) {
         const selection = _validSelection(value);
-        if (selection !== null) map[agentKey] = selection;
+        if (selection !== null) map[dialogKey] = selection;
     }
     if (Object.keys(map).length === 0) storageRemove(LLM_SELECTION_STORAGE_KEY);
     return map;
 }
 
-/** Сохранённый выбор конкретного агента; null — модель компании по умолчанию. */
-export function storedLlmSelection(agentKey: string): LLMSelection | null {
-    if (agentKey.trim() === '') return null;
-    return _readSelectionMap()[agentKey] ?? null;
+/** Сохранённый выбор текущего диалога; null — автоматический выбор. */
+export function storedLlmSelection(dialogKey: string): LLMSelection | null {
+    if (dialogKey.trim() === '') return null;
+    return _readSelectionMap()[dialogKey] ?? null;
 }
 
 /**
  * Каталог моделей компании; сохранённый выбор, которого больше нет в каталоге, забывается.
- * Возвращает опции и валидный сохранённый выбор (null — модель компании по умолчанию).
+ * Возвращает опции и валидный сохранённый выбор (null — автоматический выбор).
  */
-export function resolveLlmCatalogSelection(agentKey: string, options: FlowUiModelOption[]): LLMSelection | null {
-    const stored = storedLlmSelection(agentKey);
+export function resolveLlmCatalogSelection(dialogKey: string, options: FlowUiModelOption[]): LLMSelection | null {
+    const stored = storedLlmSelection(dialogKey);
     if (stored === null) return null;
     const known = options.some((option) =>
         option.selection.provider === stored.provider && option.selection.model === stored.model);
-    if (!known) persistLlmSelection(agentKey, null);
+    if (!known) persistLlmSelection(dialogKey, null);
     return known ? stored : null;
 }
 
-/** `null` — модель компании по умолчанию (запись об агенте снимается). */
-export function persistLlmSelection(agentKey: string, selection: LLMSelection | null): void {
-    if (agentKey.trim() === '') return;
+/** `null` — автоматический выбор (запись об агенте снимается). */
+export function persistLlmSelection(dialogKey: string, selection: LLMSelection | null): void {
+    if (dialogKey.trim() === '') return;
     const map = _readSelectionMap();
-    if (selection === null) delete map[agentKey];
-    else map[agentKey] = selection;
+    if (selection === null) delete map[dialogKey];
+    else map[dialogKey] = selection;
     if (Object.keys(map).length === 0) storageRemove(LLM_SELECTION_STORAGE_KEY);
     else storageSetJson(LLM_SELECTION_STORAGE_KEY, map);
 }

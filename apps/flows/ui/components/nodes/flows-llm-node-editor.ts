@@ -676,11 +676,18 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         this._emitPatch({ llm_capability: value });
     }
 
+    _onModelSelectionChange(e: CustomEvent) {
+        const { llm } = asObject(this.nodeConfig);
+        this._emitPatch({ llm: { ...(isPlainObject(llm) ? llm : {}), allow_model_selection: e.detail.value === true } });
+    }
+
     _onLlmConfigChange(e: CustomEvent) {
         const cfg = e.detail?.config && typeof e.detail.config === 'object' ? e.detail.config : null;
         if (cfg === null) return;
         const key = this._currentLlmResourceKey();
         const stripped = { ...cfg };
+        const permission = this._llmConfigForEditor().allow_model_selection;
+        if (typeof permission === 'boolean') stripped.allow_model_selection = permission;
         delete stripped.llm_resource_key;
         const merged = key.length > 0 ? { ...stripped, llm_resource_key: key } : stripped;
         const isEmpty = Object.keys(merged).length === 0;
@@ -1262,6 +1269,16 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                         .config=${this._llmCapabilityOptions()}
                         @change=${this._onLlmCapabilityChange}
                     ></platform-field>
+                    ${llmCapability === 'llm_chat' ? html`
+                        <platform-field
+                            type="boolean"
+                            mode="edit"
+                            .label=${this.t('llm_node_editor.allow_model_selection')}
+                            .hint=${this.t('llm_node_editor.allow_model_selection_hint')}
+                            .value=${this._llmConfigForEditor().allow_model_selection === true}
+                            @change=${this._onModelSelectionChange}
+                        ></platform-field>
+                    ` : nothing}
                     <flows-llm-config-editor
                         .config=${llmForEditor}
                         .capability=${llmCapability}

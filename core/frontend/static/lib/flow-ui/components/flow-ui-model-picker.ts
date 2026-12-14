@@ -165,7 +165,7 @@ export class FlowUiModelPicker extends LitElement {
             {
                 key: 'default',
                 label: flowUIText(this.locale, 'model_default'),
-                meta: '',
+                meta: flowUIText(this.locale, 'model_default_hint'),
                 selection: null,
             },
             ...this.options.map((option) => ({

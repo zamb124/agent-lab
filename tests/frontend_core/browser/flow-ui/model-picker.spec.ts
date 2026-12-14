@@ -35,7 +35,7 @@ describe('flow-ui-model-picker', () => {
     it('collapsed pill показывает модель компании и открывает меню со всеми опциями', async () => {
         const el = await pickerFixture();
         const trigger = qs<HTMLButtonElement>(shadow(el), '.trigger');
-        expect(trigger.textContent).to.contain('Модель компании');
+        expect(trigger.textContent).to.contain('Авто');
         trigger.click();
         await elementUpdated(el);
         expect(input(el).getAttribute('placeholder')).to.equal('Найти модель…');

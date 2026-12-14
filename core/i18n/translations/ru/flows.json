@@ -2447,6 +2447,8 @@
     "call_type_call_short": "Call",
     "call_type_handoff_short": "Handoff",
     "capability": "Capability",
+    "allow_model_selection": "Разрешить выбор модели в чате",
+    "allow_model_selection_hint": "Выбранная в диалоге модель будет использоваться на этом шаге. Для остальных шагов разрешение задаётся отдельно.",
     "capability_hint": "Пустые provider и model наследуют модель из консоли компании, затем платформенный дефолт. Заполненные оба поля перекрывают консоль для этой ноды.",
     "capability_image_edit": "Редактирование изображений",
     "capability_image_gen": "Генерация изображений",
