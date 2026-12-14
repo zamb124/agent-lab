@@ -34,7 +34,7 @@ final class LaunchPanel extends LinearLayout {
             post(() -> {
                 if (offline && !restored && !unsupported && isShown() && retry.isShown()) {
                     restored = true;
-                    host.getBridge().getWebView().loadUrl(host.getBridge().getAppUrl());
+                    restart();
                 }
                 offline = false;
             });
@@ -65,12 +65,19 @@ final class LaunchPanel extends LinearLayout {
         retry = new Button(host);
         retry.setText("Повторить");
         retry.setAllCaps(false);
-        retry.setOnClickListener(v -> { retry.setEnabled(false); host.recreate(); });
+        retry.setOnClickListener(v -> restart());
         addView(retry);
         connectivity = host.getSystemService(ConnectivityManager.class);
         offline = connectivity.getActiveNetwork() == null;
         connectivity.registerDefaultNetworkCallback(network);
         host.addContentView(this, new ViewGroup.LayoutParams(-1, -1));
+    }
+
+    private void restart() {
+        // The renderer may have exited. Recreate the bridge together with its WebView.
+        if (!retry.isEnabled() || host.isFinishing() || host.isDestroyed()) return;
+        retry.setEnabled(false);
+        host.recreate();
     }
 
     void begin() {
