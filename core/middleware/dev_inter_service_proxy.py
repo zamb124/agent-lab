@@ -25,7 +25,6 @@ from __future__ import annotations
 import asyncio
 import re
 from collections.abc import AsyncIterator
-from contextlib import suppress
 from typing import override
 from urllib.parse import urlparse
 
@@ -36,6 +35,8 @@ from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
 from starlette.types import ASGIApp as StarletteASGIApp
 from starlette.types import Receive, Scope, Send
+from websockets.exceptions import ProtocolError
+from websockets.frames import Close
 from websockets.typing import Subprotocol
 
 from core.config import get_settings
@@ -432,6 +433,17 @@ _WS_HOP_BY_HOP: frozenset[str] = frozenset(
 )
 
 
+def _upstream_close_code(code: int | None) -> int:
+    """ASGI disconnects may carry a local status that cannot be sent on the wire."""
+    if code is None or code == 1005:
+        return 1000
+    try:
+        Close(code, "").check()
+    except ProtocolError:
+        return 1001
+    return code
+
+
 class DevInterServiceWsProxyMiddleware:
     """Pure ASGI middleware: проксирует WebSocket-апгрейды первого сегмента
     пути на upstream-сервис в development/test. Для HTTP пропускает дальше.
@@ -567,8 +579,7 @@ class DevInterServiceWsProxyMiddleware:
                     if mtype == "websocket.connect":
                         continue
                     if mtype == "websocket.disconnect":
-                        close_code = msg.get("code")
-                        await upstream.close(code=close_code if close_code is not None else 1000)
+                        await upstream.close(code=_upstream_close_code(msg.get("code")))
                         return
                     message_bytes = msg.get("bytes")
                     if message_bytes is not None:
@@ -605,18 +616,11 @@ class DevInterServiceWsProxyMiddleware:
                 return
 
         try:
-            _done, pending = await asyncio.wait(
-                {
-                    asyncio.create_task(_client_to_upstream()),
-                    asyncio.create_task(_upstream_to_client()),
-                },
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-            for task in pending:
-                _ = task.cancel()
-            for task in pending:
-                with suppress(asyncio.CancelledError):
-                    await task
+            async with asyncio.TaskGroup() as group:
+                pumps = {group.create_task(_client_to_upstream()), group.create_task(_upstream_to_client())}
+                _, pending = await asyncio.wait(pumps, return_when=asyncio.FIRST_COMPLETED)
+                for task in pending:
+                    _ = task.cancel()
         finally:
             await upstream.close()
             normal_close_message: ASGIWebSocketCloseMessage = {"type": "websocket.close", "code": 1000}

@@ -165,8 +165,8 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
                 gap: var(--space-3);
             }
 
-
             .panel {
+                container-type: inline-size;
                 min-width: 0;
                 background: var(--glass-solid-subtle);
                 border: 1px solid var(--glass-border-subtle);
@@ -177,15 +177,14 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
                 gap: var(--space-3);
             }
 
-
-            @media (min-width: 768px) { .filters { flex-wrap: wrap; } }
-            @media (max-width: 767px) {
+            @container (min-width: 768px) { .filters { flex-wrap: wrap; } }
+            @container (max-width: 767px) {
                 .filters {
                     flex-wrap: nowrap;
                     overflow-x: auto;
                     overscroll-behavior-inline: contain;
                 }
-                .filter-pill { flex: none; min-height: var(--page-header-action-size); }
+                .filter-pill { flex: none; min-height: var(--control-height-dense); }
             }
 
             .filters {
@@ -580,26 +579,32 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
             <tr>
                 <td class="mono" data-label=${this.t('namespace_tasks_page.col_created')}>${formatDateTime(task.created_at)}</td>
                 <td data-label=${this.t('namespace_tasks_page.col_type')}>
-                    <div>${this._typeLabel(task)}</div>
-                    <div class="mono" style="color: var(--text-tertiary);">${task.task_id}</div>
+                    <div>
+                        <div>${this._typeLabel(task)}</div>
+                        <div class="mono" style="color: var(--text-tertiary);">${task.task_id}</div>
+                    </div>
                 </td>
                 <td data-label=${this.t('namespace_tasks_page.col_status')}>
-                    <span class="status ${variant}">
-                        ${this._statusLabel(task.status)}
-                    </span>
-                    ${task.cancel_requested
-                        ? html`<div class="stage">${this.t('namespace_tasks_page.cancel_requested')}</div>`
-                        : ''}
-                    ${task.error_message
-                        ? html`<div class="err">${task.error_message}</div>`
-                        : ''}
+                    <div>
+                        <span class="status ${variant}">
+                            ${this._statusLabel(task.status)}
+                        </span>
+                        ${task.cancel_requested
+                            ? html`<div class="stage">${this.t('namespace_tasks_page.cancel_requested')}</div>`
+                            : ''}
+                        ${task.error_message
+                            ? html`<div class="err">${task.error_message}</div>`
+                            : ''}
+                    </div>
                 </td>
                 <td data-label=${this.t('namespace_tasks_page.col_progress')}>
-                    <div class="progress-bar">
-                        <div style="width: ${Math.max(0, Math.min(100, pct))}%"></div>
-                    </div>
-                    <div class="stage">
-                        ${pct}% · ${task.stage || this.t('namespace_tasks_page.no_stage')}
+                    <div>
+                        <div class="progress-bar">
+                            <div style="width: ${Math.max(0, Math.min(100, pct))}%"></div>
+                        </div>
+                        <div class="stage">
+                            ${pct}% · ${task.stage || this.t('namespace_tasks_page.no_stage')}
+                        </div>
                     </div>
                 </td>
                 <td class="record-controls">

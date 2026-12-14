@@ -234,7 +234,7 @@ export class PlatformBreadcrumbs extends PlatformElement {
         const trail = this._trailSegments();
         if (chain.length === 0) return html``;
         const root = chain.length === 1 && !trimmedCurrent && !trail.length;
-        const service = getDefaultI18nNamespace();
+        const service = getDefaultI18nNamespace()?.split('_')[0];
         const serviceName = chain.length === 1 && service
             ? this.t(`apps.${service}.name`, {}, 'platform')
             : '';

@@ -18,8 +18,15 @@ from apps.flows.src.state import ExecutionState
 from core.a2a.codec import value_from_json
 from core.files.file_ref import FileRef
 from core.types import JsonObject
-from core.ui_document.document import FlowUIDocument, FlowUIMarkdownText
+from core.ui_document.document import (
+    FlowUIButton,
+    FlowUIDocument,
+    FlowUIMarkdownText,
+    FlowUITextInput,
+)
 from core.ui_document.protocol import FLOW_UI_ACTION_MEDIA_TYPE, FlowUIActionMessage
+
+pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch, pytest.mark.real_taskiq]
 
 FILE_PAYLOAD = {
     "file_id": "file_e82cc35e2182",
@@ -131,11 +138,11 @@ def test_ui_action_writes_fields_event_and_markdown_content() -> None:
         ),
         _interface(),
     )
-    assert state.email == "a@b.c"
-    assert state.lead == {"headcount": 12}
-    assert state.plan == "pro"
-    assert state.consent is True
-    assert state.attachments == [FileRef.model_validate(FILE_PAYLOAD).model_dump(mode="json")]
+    assert state.get("email") == "a@b.c"
+    assert state.get("lead") == {"headcount": 12}
+    assert state.get("plan") == "pro"
+    assert state.get("consent") is True
+    assert state.get("attachments") == [FileRef.model_validate(FILE_PAYLOAD).model_dump(mode="json")]
     assert state.ui_action is not None
     assert state.ui_action.name == "submit"
     assert state.ui_action.source == "submit"
@@ -155,23 +162,23 @@ def test_markdown_follows_interface_order_not_message_order() -> None:
 
 def test_required_field_of_source_page_must_be_filled() -> None:
     with pytest.raises(ValueError, match="required field 'email' is empty"):
-        validate_flow_ui_action(_action(plan="free"), _interface(), {})
+        _ = validate_flow_ui_action(_action(plan="free"), _interface(), {})
     with pytest.raises(ValueError, match="required field 'email' is empty"):
-        validate_flow_ui_action(_action(email=""), _interface(), {})
+        _ = validate_flow_ui_action(_action(email=""), _interface(), {})
 
 
 def test_unknown_field_and_wrong_types_are_rejected() -> None:
     interface = _interface()
     with pytest.raises(ValueError, match="field 'phone' is not an input"):
-        validate_flow_ui_action(_action(email="a@b.c", phone="1"), interface, {})
+        _ = validate_flow_ui_action(_action(email="a@b.c", phone="1"), interface, {})
     with pytest.raises(ValueError, match="expected number"):
-        validate_flow_ui_action(_action(email="a@b.c", **{"lead.headcount": "12"}), interface, {})
+        _ = validate_flow_ui_action(_action(email="a@b.c", **{"lead.headcount": "12"}), interface, {})
     with pytest.raises(ValueError, match="unknown option 'enterprise'"):
-        validate_flow_ui_action(_action(email="a@b.c", plan="enterprise"), interface, {})
+        _ = validate_flow_ui_action(_action(email="a@b.c", plan="enterprise"), interface, {})
     with pytest.raises(ValueError, match="expected boolean"):
-        validate_flow_ui_action(_action(email="a@b.c", consent="yes"), interface, {})
+        _ = validate_flow_ui_action(_action(email="a@b.c", consent="yes"), interface, {})
     with pytest.raises(ValueError, match="expected list of files"):
-        validate_flow_ui_action(_action(email="a@b.c", attachments=FILE_PAYLOAD), interface, {})
+        _ = validate_flow_ui_action(_action(email="a@b.c", attachments=FILE_PAYLOAD), interface, {})
 
 
 def test_fields_of_other_pages_and_rendered_slots_are_writable() -> None:
@@ -201,8 +208,24 @@ def test_fields_of_other_pages_and_rendered_slots_are_writable() -> None:
         ]
     }
     _ = apply_flow_ui_action(state, _action(email="a@b.c", note="n", city="Moscow"), _interface())
-    assert state.note == "n"
-    assert state.city == "Moscow"
+    assert state.get("note") == "n"
+    assert state.get("city") == "Moscow"
+
+
+def test_dynamic_submit_validates_required_fields_of_slot_and_its_page() -> None:
+    state = _state()
+    interface = _interface()
+    submit = FlowUIButton.model_validate(
+        {"block_id": "confirm", "label": "Confirm", "action": {"name": "confirm"}},
+    )
+    state.ui_slots = {"summary": [FlowUITextInput(block_id="city", field="city", required=True), submit]}
+    message = FlowUIActionMessage(action="confirm", source="confirm", fields={"email": "a@b.c"})
+    with pytest.raises(ValueError, match="required field 'city'"):
+        _ = apply_flow_ui_action(state, message, interface)
+    with pytest.raises(ValueError, match="required field 'email'"):
+        _ = apply_flow_ui_action(state, message.model_copy(update={"fields": {"city": "Moscow"}}), interface)
+    assert apply_flow_ui_action(state, _action(email="a@b.c", city="Moscow"), interface) == []
+    assert state.get("city") == "Moscow"
 
 
 def test_action_without_fields_only_records_event() -> None:
@@ -217,7 +240,7 @@ def test_action_without_fields_only_records_event() -> None:
 
 
 def test_ui_action_part_is_extracted_from_message() -> None:
-    payload = {"action": "submit", "source": "submit", "fields": {"email": "a@b.c"}, "payload": {}}
+    payload: dict[str, object] = {"action": "submit", "source": "submit", "fields": {"email": "a@b.c"}, "payload": {}}
     message = Message(
         message_id="m-1",
         role=Role.ROLE_USER,

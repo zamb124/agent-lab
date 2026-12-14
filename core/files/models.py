@@ -15,7 +15,6 @@ from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_seri
 
 from core.documents.names import autorename, name_key, validate_original_name
 from core.errors.boundary import PlatformConflictError
-from core.files.create_spec import FileSourceKind
 from core.files.retention import FileRetentionKind, FileRetentionSpec, resolve_retention_ttl_seconds
 from core.files.urls import files_download_url
 from core.models.platform_model import PlatformModel
@@ -42,7 +41,7 @@ class AudioTranscriptionStatus(str, Enum):
 
 
 STT_FAILED_ERROR_CODE = "stt_failed"
-_NAME_ATTEMPTS = 50
+_NAME_BATCH_SIZE = 64
 
 
 class FileRecord(PlatformModel):
@@ -259,15 +258,6 @@ class FileRecord(PlatformModel):
         )
 
     @classmethod
-    async def alive_in_catalog_by_name_key(cls, catalog_id: str, name_key: str) -> Self | None:
-        """Живой файл каталога с этим ключом имени. Нет строки — None."""
-        return await cls.objects.filter(
-            catalog_id=catalog_id,
-            name_key=name_key,
-            deleted_at=None,
-        ).get_or_none()
-
-    @classmethod
     async def mark_authz_synced(cls, file_id: str, synced_at: datetime) -> None:
         _ = await cls.objects.filter(file_id=file_id).update(authz_synced_at=synced_at)
 
@@ -459,41 +449,47 @@ class FileRecord(PlatformModel):
         company_id: str,
         catalog_id: str,
         original_name: str,
-        source_kind: FileSourceKind,
         conflict: str,
         dedupe_identical: bool,
     ) -> Self:
-        """Занимает имя в каталоге. fail и replace при занятом имени — PlatformConflictError."""
+        """Choose the first free name while the caller holds the destination catalog lock."""
         checked_name = validate_original_name(original_name)
-        for attempt in range(_NAME_ATTEMPTS):
-            candidate = checked_name if attempt == 0 else autorename(checked_name, attempt)
-            key = name_key(candidate)
-            existing = await cls.alive_in_catalog_by_name_key(catalog_id, key)
-            if existing is not None:
+        offset = 0
+        while True:
+            # One indexed lookup for the common case, then bounded batches for recurring reports.
+            candidates = [checked_name] if offset == 0 else [
+                autorename(checked_name, number) for number in range(offset, offset + _NAME_BATCH_SIZE)
+            ]
+            keys = [name_key(candidate) for candidate in candidates]
+            occupied = {
+                row.name_key: row
+                for row in await cls.objects.filter(
+                    catalog_id=catalog_id, name_key__in=keys, deleted_at=None,
+                ).all()
+            }
+            for candidate, key in zip(candidates, keys, strict=True):
+                existing = occupied.get(key)
+                if existing is None or existing.file_id == record.file_id:
+                    stored = record.model_copy(update={
+                        "original_name": candidate,
+                        "catalog_id": catalog_id,
+                        "name_key": key,
+                        "company_id": company_id,
+                    })
+                    _ = await cls.set(stored)
+                    return stored
                 if (
                     dedupe_identical
-                    and existing.source_kind == source_kind.value
+                    and existing.source_kind == record.source_kind
                     and existing.checksum is not None
                     and existing.checksum == record.checksum
                 ):
                     return existing
                 if conflict == "fail":
                     raise PlatformConflictError(f"name already exists: {candidate}")
-                if conflict == "replace" and attempt == 0:
+                if conflict == "replace":
                     raise PlatformConflictError(f"replace target: {existing.file_id}")
-                continue
-            stored = record.model_copy(
-                update={
-                    "original_name": candidate,
-                    "source_kind": source_kind.value,
-                    "catalog_id": catalog_id,
-                    "name_key": key,
-                    "company_id": company_id,
-                }
-            )
-            _ = await cls.set(stored)
-            return stored
-        raise PlatformConflictError(f"could not place {checked_name}")
+            offset += len(candidates)
 
     @model_serializer(mode="wrap", when_used="json")
     def _json_without_storage_location(self, handler: SerializerFunctionWrapHandler) -> JsonObject:

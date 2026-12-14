@@ -439,10 +439,22 @@ export class FrontendApp extends PlatformApp {
                 width: 100%;
                 min-height: 100vh;
                 background: var(--bg-gradient);
+                --marketing-header-layer: 100;
             }
             :host([landing]) { background: var(--marketing-page-bg); }
             landing-page:has(~ cookie-consent-banner[visible]) {
                 --landing-consent-space: min(15rem, 46dvh);
+            }
+            @media (max-width: 767px) {
+                /* Предложение установки идёт после страницы и не заслоняет навигацию. */
+                .route-frame:has(cookie-consent-banner) ~ pwa-install-banner {
+                    position: relative;
+                    z-index: auto;
+                }
+                .route-frame:has(cookie-consent-banner[visible]) ~ pwa-install-banner,
+                .route-frame:has(cookie-consent-banner) ~ pwa-install-banner:not([visible]) {
+                    display: none;
+                }
             }
             .console {
                 display: flex;
@@ -530,6 +542,7 @@ export class FrontendApp extends PlatformApp {
         const landingPublic = !!routeKey && LANDING_ROUTE_KEYS.has(routeKey);
         this.toggleAttribute('landing', landingPublic);
         if (typeof document !== 'undefined' && document.documentElement) {
+            document.body.classList.toggle('platform-shell', !!routeKey && !PUBLIC_ROUTE_KEYS.has(routeKey));
             if (landingPublic) {
                 document.documentElement.setAttribute('data-platform-theme-lock', 'dark');
             } else {
@@ -576,6 +589,7 @@ export class FrontendApp extends PlatformApp {
     override disconnectedCallback(): void {
         super.disconnectedCallback();
         if (typeof document !== 'undefined' && document.documentElement) {
+            document.body?.classList.remove('platform-shell');
             document.documentElement.removeAttribute('data-platform-theme-lock');
         }
     }

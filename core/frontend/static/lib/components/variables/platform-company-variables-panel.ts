@@ -10,6 +10,7 @@ import type { OpController, ResourceController } from '../../base/use-resource.j
 import { responsiveTableStyles } from '../../styles/shared/records.styles.js';
 import { platformConfirm } from '../platform-confirm-modal.js';
 import '../platform-button.js';
+import '../layout/page-header.js';
 import '../platform-icon.js';
 import '../platform-spinner.js';
 import './platform-company-variable-editor-modal.js';
@@ -173,11 +174,13 @@ export class PlatformCompanyVariablesPanel extends PlatformElement {
     static i18nNamespace = 'company_variables';
 
     static override properties: PropertyDeclarations = {
+        page: { type: Boolean },
         compact: { type: Boolean, reflect: true },
         showHelp: { type: Boolean, attribute: 'show-help' },
         _historyKey: { state: true },
         _historyItems: { state: true },
     };
+    declare page: boolean;
     declare compact: boolean;
     declare showHelp: boolean;
     declare _historyKey: string;
@@ -248,6 +251,7 @@ export class PlatformCompanyVariablesPanel extends PlatformElement {
 
     constructor() {
         super();
+        this.page = false;
         this.compact = false;
         this.showHelp = true;
         this._historyKey = '';
@@ -342,21 +346,27 @@ export class PlatformCompanyVariablesPanel extends PlatformElement {
 
     override render(): TemplateResult {
         const items = companyVariableItems(this._variables.items);
+        const create = html`
+            <platform-button slot="actions"
+                variant="ghost"
+                icon-only
+                density="dense"
+                title=${this.t('action_create')}
+                aria-label=${this.t('action_create')}
+                @click=${() => this._create()}
+            >
+                <platform-icon name="plus" size="16"></platform-icon>
+            </platform-button>
+        `;
         return html`
+            ${this.page ? html`
+                <page-header .title=${this.t('page_title')} .subtitle=${this.t('page_subtitle')}>
+                    ${create}
+                </page-header>
+                <slot></slot>
+            ` : html`<div class="toolbar">${create}</div>`}
             <div class="layout">
                 <div>
-                    <div class="toolbar">
-                        <platform-button
-                            variant="ghost"
-                            icon-only
-                            density="dense"
-                            title=${this.t('action_create')}
-                            aria-label=${this.t('action_create')}
-                            @click=${() => this._create()}
-                        >
-                            <platform-icon name="plus" size="16"></platform-icon>
-                        </platform-button>
-                    </div>
                     ${this._variables.loading && items.length === 0
                         ? html`<platform-spinner></platform-spinner>`
                         : items.length === 0

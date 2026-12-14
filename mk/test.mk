@@ -58,6 +58,7 @@ check-wider-repo-strictness:
 	@uv run python -m scripts.gates.backend.wider_repo_strictness
 
 test-up: runtime-bootstrap ui-build
+	@WORKERS=$(WORKERS) uv run python -m scripts.testing.stack preflight
 	@echo "Preflight: остановка предыдущего test_stack (granian + TaskIQ)..."
 	@uv run python -m scripts.testing.stack down 2>/dev/null || true
 	@echo "Preflight: зачистка stale pytest/granian/taskiq процессов..."

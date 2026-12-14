@@ -191,7 +191,7 @@ async def test_admin_creates_and_hides_manual_address(ui_page_system: Page) -> N
     )
     await _open_addresses(page)
 
-    await page.locator("geo-addresses-page .toolbar platform-button").click()
+    await page.locator("geo-addresses-page page-header platform-button").click()
     modal = page.locator("geo-address-editor-modal")
     await expect(modal).to_be_visible(timeout=10_000)
 
@@ -205,12 +205,10 @@ async def test_admin_creates_and_hides_manual_address(ui_page_system: Page) -> N
     await ui_set_platform_field(fields.nth(6), "e2e create")
 
     await expect(modal.locator("platform-map")).to_be_visible(timeout=15_000)
-    map_box = await modal.locator("platform-map canvas").first.bounding_box()
-    assert map_box is not None
-    await page.mouse.click(
-        map_box["x"] + map_box["width"] / 2,
-        map_box["y"] + map_box["height"] / 2,
-    )
+    # Холст появляется до загрузки стиля и подключения обработчика выбора точки.
+    canvas = modal.locator("platform-map .pm-wrap.ready canvas").first
+    await canvas.click(timeout=20_000)
+    await expect(modal.locator(".btn-primary")).to_be_enabled()
     await modal.locator(".btn-primary").click()
     await expect(modal).to_be_hidden(timeout=15_000)
 

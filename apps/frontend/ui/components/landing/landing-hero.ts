@@ -442,6 +442,27 @@ export class LandingHero extends PlatformElement {
                 }
             }
 
+            @media (max-width: 767px) and (max-height: 740px) {
+                .hero-container {
+                    padding-top: var(--space-2);
+                    gap: var(--space-2);
+                }
+                .hero-title { font-size: min(14vw, 3rem); }
+                .hero-cta-row {
+                    display: grid;
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                    gap: var(--space-2);
+                    align-items: stretch;
+                }
+                .hero-cta {
+                    display: grid;
+                    place-items: center;
+                    padding: var(--space-2);
+                    font-size: var(--text-sm);
+                    line-height: 1.3;
+                    min-height: 44px;
+                }
+            }
         `
     ];
 

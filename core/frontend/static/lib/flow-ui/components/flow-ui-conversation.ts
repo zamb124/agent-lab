@@ -467,7 +467,7 @@ export class FlowUIConversation extends LitElement {
 
     private _turn(turn: ConversationTurn) {
         const host = this.host;
-        const cards = turn.cards.length > 0 && host ? html`<div class="cards">${renderBlocks(turn.cards, host.blockContext())}</div>` : nothing;
+        const cards = turn.cards.length > 0 && host ? html`<div class="cards">${renderBlocks(turn.cards, { ...host.blockContext(), state: host.store.taskState(turn.taskId) })}</div>` : nothing;
         const loggedAssistant = turn.entries.some((entry) => entry.role === 'assistant' && entry.text.trim() === turn.text.trim());
         return html`<article class="task" data-task-id=${turn.taskId} data-state=${turn.state}>
             ${turn.entries.length > 0

@@ -4,7 +4,6 @@
 
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
-import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/variables/platform-company-variables-panel.js';
 import type {CSSResultGroup, TemplateResult} from 'lit';
 
@@ -33,12 +32,9 @@ export class FrontendCompanyVariablesPage extends PlatformPage {
 
     override render(): TemplateResult {
         return html`
-            <page-header
-                .title=${this.t('page_title')}
-                .subtitle=${this.t('page_subtitle')}
-            ></page-header>
-            <div class="info-banner">${this.t('info_banner')}</div>
-            <platform-company-variables-panel></platform-company-variables-panel>
+            <platform-company-variables-panel page>
+                <div class="info-banner">${this.t('info_banner')}</div>
+            </platform-company-variables-panel>
         `;
     }
 }

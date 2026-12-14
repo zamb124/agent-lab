@@ -28,27 +28,94 @@ nodes:
       )
 
 
-      def parse(text, label):
+      FIELDS = (("счет", "Счёт"), ("валюта", "Валюта"), ("сумма", "Сумма"), ("платеж", "Номер платежа"))
+
+
+      def read_source(text, label):
+          if len(text.encode("utf-8")) > 262144:
+              raise ValueError(f"{label}. Разделите таблицу на части до 256 КБ.")
           lines = text.strip().lstrip("\ufeff").splitlines()
           if not lines:
               raise ValueError(f"{label} пуста.")
           sep = "\t" if "\t" in lines[0] else ";" if ";" in lines[0] else ","
           reader = csv.reader(lines, delimiter=sep, strict=True)
-          keys = [key.strip().lower().replace("ё", "е") for key in next(reader)]
-          required = {"счет", "валюта", "сумма"}
-          bank = "платеж" in keys
-          if bank:
-              required.add("платеж")
-          if set(keys) != required or len(keys) != len(required):
-              raise ValueError(f"{label}. Проверьте заголовки столбцов.\n\n" + GUIDE)
+          names = [col.strip() for col in next(reader)]
+          keys = [name.casefold().replace("ё", "е") for name in names]
+          if not 3 <= len(keys) <= 64 or not all(keys) or len(set(keys)) != len(keys):
+              raise ValueError(f"{label}. Укажите от 3 до 64 разных непустых заголовков.")
           rows = []
           for line in reader:
               if not line:
                   continue
-              where = f"{label}, строка {reader.line_num}."
               if len(line) != len(keys):
-                  raise ValueError(where + " Число столбцов отличается от заголовка.")
-              row = dict(zip(keys, (value.strip() for value in line)))
+                  raise ValueError(f"{label}, строка {reader.line_num}. Число столбцов отличается от заголовка.")
+              rows.append([reader.line_num, [value.strip() for value in line]])
+              if len(rows) > 1000:
+                  raise ValueError(f"{label}. Разделите реестр на части до 1 000 записей.")
+          if not rows:
+              raise ValueError(f"{label}. Под заголовком нет данных.")
+          return {"names": names, "keys": keys, "rows": rows}
+
+
+      def literal(value):
+          return value.replace("\\", "\\\\").replace("{", "\\{")
+
+
+      def button(name, label, revision, variant="primary"):
+          return {"type": "button", "block_id": name, "label": label, "variant": variant,
+                  "action": {"name": name, "payload": {"revision": revision}}}
+
+
+      def select(field, label, options):
+          return {"type": "select", "block_id": field, "label": label, "field": "selection." + field,
+                  "placeholder": "Выберите из списка", "required": True, "options": options}
+
+
+      def heading(key, text):
+          return {"type": "heading", "block_id": key, "text": text, "level": 3}
+
+
+      def form(sources, revision):
+          blocks = [heading("mapping", "Выберите столбцы для сверки"),
+                    {"type": "text", "block_id": "hint", "markdown": "Рядом с заголовком показан пример из первой строки. Для счетов выберите «Нет, это счета». Остальные столбцы пропустим."}]
+          for i, source in enumerate(sources):
+              choices = [{"value": str(j), "label": literal(f"{name[:52]} · {source['rows'][0][1][j][:42]}")}
+                         for j, name in enumerate(source["names"])]
+              columns = []
+              for j, (_, label) in enumerate(FIELDS):
+                  options = choices if j < 3 else [{"value": "none", "label": "Нет, это счета"}] + choices
+                  columns.append({"width": 6, "blocks": [select(f"column_{i}_{j}", label, options)]})
+              blocks.append(heading(f"table_{i}", f"Таблица {i+1} · строк данных {len(source['rows'])}"))
+              for j in (0, 2):
+                  blocks.append({"type": "columns", "block_id": f"pair_{i}_{j}", "columns": columns[j:j+2]})
+          return blocks + [button("map_columns", "Сверить и запомнить в диалоге", revision)]
+
+
+      def make_rules(sources, selection):
+          rules = []
+          for i, source in enumerate(sources):
+              fields = {}
+              for j, (key, label) in enumerate(FIELDS):
+                  value = selection.get(f"column_{i}_{j}")
+                  if j == 3 and value == "none":
+                      continue
+                  if not value or not value.isdigit() or int(value) >= len(source["keys"]):
+                      raise ValueError(f"Таблица {i+1}. Выберите столбец «{label}».")
+                  fields[key] = source["keys"][int(value)]
+              if len(set(fields.values())) != len(fields):
+                  raise ValueError(f"Таблица {i+1}. Для каждого поля нужен отдельный столбец.")
+              rules.append({"columns": sorted(source["keys"]), "fields": fields})
+          if sum("платеж" in rule["fields"] for rule in rules) != 1:
+              raise ValueError("Укажите номер платежа только в выписке.")
+          return rules
+
+
+      def parse(source, fields, label):
+          bank = "платеж" in fields
+          rows = []
+          for line, values in source["rows"]:
+              where = f"{label}, строка {line}."
+              row = {key: values[source["keys"].index(column)] for key, column in fields.items()}
               for key in ("платеж", "счет") if bank else ("счет",):
                   if key == "счет" and bank and not row[key]:
                       continue
@@ -60,18 +127,15 @@ nodes:
               raw = row["сумма"].replace(",", ".")
               if not re.fullmatch(r"[0-9]{1,10}(\.[0-9]{1,2})?", raw) or Decimal(raw) <= 0:
                   raise ValueError(where + " Нужна положительная сумма с точностью до копейки.")
-              rows.append((reader.line_num, row.get("платеж"), row["счет"], currency, int(Decimal(raw) * 100)))
-              if len(rows) > 1000:
-                  raise ValueError(f"{label}. Разделите реестр на части до 1 000 записей.")
-          if not rows:
-              raise ValueError(f"{label}. Под заголовком нет данных.")
+              rows.append((line, row.get("платеж"), row["счет"], currency, int(Decimal(raw) * 100)))
           return bank, rows
 
 
-      def reconcile(bills, bank):
+      def reconcile(bills, bank, matches_by_line):
           accounts = {}
           for line, _, number, currency, amount in bills:
               accounts.setdefault(number, []).append((line, currency, amount))
+          by_line = {row[0]: row for row in bills}
           transfers = Counter(row[1] for row in bank)
           paid = Counter()
           review = set()
@@ -79,6 +143,11 @@ nodes:
           for line, transfer, number, currency, amount in bank:
               matches = accounts.get(number, [])
               unique = len(matches) == 1
+              assigned = matches_by_line.get(str(line))
+              if assigned is not None:
+                  _, _, number, chosen_currency, chosen_amount = by_line[assigned]
+                  matches = [(assigned, chosen_currency, chosen_amount)]
+                  unique = True
               if transfers[transfer] > 1:
                   status = "Повтор номера платежа"
               elif not matches:
@@ -89,7 +158,7 @@ nodes:
                   status = "Разные валюты"
               else:
                   status = "Сопоставлено"
-                  paid[number] += amount
+                  paid[matches[0][0]] += amount
               if status != "Сопоставлено":
                   review.add(number)
               bill_rows = ", ".join(str(match[0]) for match in matches)
@@ -98,10 +167,10 @@ nodes:
                                line, bill_rows])
           invoices = []
           for line, _, number, currency, amount in bills:
-              received = paid[number]
+              received = paid[line]
               balance = amount - received
               if len(accounts[number]) > 1:
-                  status = "Повтор номера счёта"
+                  status = "Повтор номера счёта" if not received else "Проверено вручную"
               elif number in review:
                   status = "Проверить платежи"
               elif balance < 0:
@@ -113,7 +182,7 @@ nodes:
               else:
                   status = "Без оплаты"
               invoices.append([number, status, currency, amount / 100, received / 100,
-                               balance / 100 if len(accounts[number]) == 1 else None, line])
+                               balance / 100 if len(accounts[number]) == 1 or received else None, line])
           return invoices, payments
 
 
@@ -136,41 +205,91 @@ nodes:
                       cell.fill = PatternFill("solid", fgColor="D5F5E7" if ok else "FFF0CE")
 
 
-      async def run(args, state):
-          refs = state.get("files") or []
-          content, attached, metadata = (state.get("content") or "").partition("\n[FILE]\n")
-          if attached:
-              urls = set(re.findall(r"^url: (.+)$", metadata, re.MULTILINE))
-              inputs = [item for item in refs if item.get("url") in urls]
-              if len(urls) != 2 or len(inputs) != 2:
-                  return {"response": "Приложите ровно два файла, счета и выписку."}
-              sources = []
-              for item in inputs:
-                  if item["file_size"] > 262144 or not item["original_name"].lower().endswith(".csv"):
-                      return {"response": "Нужны два файла CSV до 256 КБ каждый."}
-                  stored = await files.get_bytes(file_id=item["file_id"])
-                  try:
-                      sources.append(base64.b64decode(stored["content_base64"]).decode("utf-8-sig"))
-                  except UnicodeDecodeError:
-                      return {"response": "Сохраните обе таблицы в UTF-8."}
+
+      def review_blocks(ledger, payments):
+          revision = ledger["revision"]
+          bills = ledger["bills"]
+          blocks = [heading("review_title", "Проверка платежей")]
+          if ledger.get("sent"):
+              return [heading("done", "Передано на проверку"), {"type": "text", "block_id": "sent",
+                      "markdown": "Задача в Worktracker · " + ledger["sent"]}]
+          disputed = [row for row in payments if row[1] != "Сопоставлено"]
+          eligible = [row for row in disputed if row[1] != "Повтор номера платежа"]
+          if eligible:
+              blocks += [
+                  select("payment", "Платёж без зачёта", [
+                      {"value": str(row[7]), "label": f"{row[0]} · {row[3]:.2f} {row[4]} · {row[1]} · строка {row[7]}"}
+                      for row in eligible]),
+                  select("bill", "Зачесть в счёт", [
+                      {"value": str(line), "label": f"{number} · {amount/100:.2f} {currency} · строка {line}"}
+                      for line, _, number, currency, amount in bills]),
+                  {"type": "text", "block_id": "notice", "markdown": "Изменится только новая копия отчёта. Валюты должны совпадать. Повтор номера платежа нужно исправить в выписке."},
+                  button("allocate", "Пересчитать отчёт", revision),
+              ]
           else:
-              sources = re.split(r"\n[ \t\r]*\n+", content.strip())
-              if len(sources) != 2:
-                  return {"response": GUIDE}
-          try:
-              parsed = dict(parse(text, f"Таблица {i}") for i, text in enumerate(sources, 1))
-          except csv.Error:
-              return {"response": "Проверьте кавычки и разделители.\n\n" + GUIDE}
-          except ValueError as exc:
-              return {"response": str(exc)}
-          if len(parsed) != 2:
-              return {"response": "В одной из таблиц нужен дополнительный столбец «платёж»."}
-          invoices, payments = reconcile(parsed[False], parsed[True])
+              blocks.append({"type": "text", "block_id": "no_match",
+                             "markdown": "Остались повторы номеров платежей. Исправьте выписку и повторите сверку." if disputed else "Все платежи распределены."})
+          return blocks
+
+
+
+      async def handoff(current, action, selection):
+          if current.get("sent"):
+              return {"response": "Задача уже создана в Worktracker · " + current["sent"]}
+          _, payments = reconcile(current["bills"], current["bank"], current["matches"])
+          disputed = [row for row in payments if row[1] != "Сопоставлено"]
+          if not disputed:
+              return {"response": "Нет платежей без зачёта."}
+          page = await worktracker.list_queues()
+          queues = {row["work_queue_id"]: row for row in page["items"]}
+          if not queues:
+              return {"response": "Нет доступных очередей Worktracker. Создайте очередь для бухгалтерии и повторите передачу."}
+          if action["name"] == "send_queue" and not current.get("offered_queues"):
+              return {"response": "Сначала выберите, кому передать отчёт."}
+          if action["name"] == "choose_queue":
+              options = [{"value": key, "label": literal(row["name"] + " · " + row["work_queue_slug"])} for key, row in queues.items()]
+              await ui.render(slot_id="review", blocks=[
+                  heading("route", "Передать бухгалтеру"),
+                  {"type": "text", "block_id": "scope", "markdown":
+                      f"В задаче будут только платежи без зачёта ({len(disputed)}). Участники очереди увидят номера платежей и счетов, суммы, валюты и причины. Исходные файлы останутся в диалоге."},
+                  select("queue", "Очередь Worktracker", options),
+                  button("send_queue", "Создать задачу в очереди", current["revision"]),
+              ])
+              await ui.navigate(page_id="details")
+              return {"response": "Выберите получателя. Задача пока не создана.",
+                      "ledger": {**current, "offered_queues": list(queues)}, "selection": {}}
+          key = selection.get("queue")
+          if key not in queues or key not in current["offered_queues"]:
+              await ui.navigate(page_id="ledger")
+              return {"response": "Очередь недоступна. Выберите получателя снова."}
+          description = "\n".join(
+              f"Строка {row[7]} · {row[0]} · счёт {row[2] or 'не указан'} · {row[3]:.2f} {row[4]} · {row[1]}"
+              for row in disputed)
+          task = await worktracker.create_manual_task(
+              title=f"Сверка · проверить платежи без зачёта ({len(disputed)})", description=description,
+              assignment={"assignee_kind": "queue", "work_queue_id": key},
+              variables={"reconciliation_revision": {"value": current["revision"]}})
+          done = {**current, "sent": task["work_item_id"]}
+          await ui.render(slot_id="review", blocks=review_blocks(done, payments))
+          await ui.navigate(page_id="ledger")
+          return {"response": f"Передано в очередь «{queues[key]['name']}» · задача {done['sent']}. Проводки не изменены.",
+                  "ledger": done, "selection": {}}
+
+
+      async def report(ledger, refs, rules, note):
+          invoices, payments = reconcile(ledger["bills"], ledger["bank"], ledger["matches"])
           book = Workbook()
           book.active.title = "Счета"
           table(book.active, ["Счёт", "Статус", "Валюта", "Сумма", "Зачтено", "Остаток", "Строка"], invoices, (4, 5, 6))
           table(book.create_sheet("Платежи"), ["Платёж", "Статус", "Счёт", "Оплата", "Валюта оплаты",
                 "Валюта счёта", "Сумма счёта", "Строка выписки", "Строки счетов"], payments, (4, 7))
+          if ledger["matches"]:
+              audit = []
+              for payment, target in ledger["matches"].items():
+                  source = next(row for row in ledger["bank"] if str(row[0]) == payment)
+                  bill = next(row for row in ledger["bills"] if row[0] == target)
+                  audit.append([source[1], source[2], bill[2], source[4]/100, source[3], source[0], target])
+              table(book.create_sheet("Решения"), ["Платёж", "Исходный счёт", "Выбранный счёт", "Сумма", "Валюта", "Строка выписки", "Строка счёта"], audit, (4,))
           buffer = io.BytesIO()
           book.save(buffer)
           result = await files.create(content=base64.b64encode(buffer.getvalue()).decode("ascii"),
@@ -179,15 +298,130 @@ nodes:
           disputed = [row for row in payments if row[1] != "Сопоставлено"]
           lines = [f"**Счетов проверено · {len(invoices)}**", ""]
           lines.extend(f"- {status} · {count}" for status, count in counts.items())
+          for currency in sorted({row[3] for row in ledger["bank"]}):
+              total = sum(row[4] for row in ledger["bank"] if row[3] == currency)
+              credited = sum(row[4] for row, item in zip(ledger["bank"], payments)
+                             if row[3] == currency and item[1] == "Сопоставлено")
+              lines.append(f"- {currency} · зачтено {credited/100:,.2f} из {total/100:,.2f}".replace(",", " "))
           lines.extend(["", f"Платежей без зачёта · {len(disputed)} из {len(payments)}."])
           for row in disputed[:5]:
               detail = f" · {row[4]} вместо {row[5]}" if row[1] == "Разные валюты" else ""
               lines.append(f"- Строка {row[7]} · {row[0]} · {row[1]}{detail}")
-          lines.extend(["", "В Excel откройте лист «Платежи» и отфильтруйте по номеру счёта. Проводки не изменены."])
-          await ui.render(slot_id="conversation", blocks=[
-              {"type": "file_card", "block_id": "reconciliation", "file_id": result["file_id"]},
-          ])
-          return {"files": refs + [result], "response": "\n".join(lines)}
+          lines.extend(["", "Проводки не изменены."])
+          if disputed:
+              lines.append("Откройте «Разобрать платежи» или передайте спорные строки бухгалтеру.")
+
+          if note:
+              lines.extend(["", note])
+          blocks = review_blocks(ledger, payments)
+          await ui.render(slot_id="review", blocks=blocks)
+          actions = [{"type": "file_card", "block_id": "reconciliation", "file_id": result["file_id"]}]
+          if disputed:
+              actions.append(button("open_review", "Разобрать платежи", ledger["revision"]))
+              actions.append(button("choose_queue", "Передать бухгалтеру…", ledger["revision"], "secondary"))
+          await ui.render(slot_id="conversation", blocks=actions)
+          await ui.navigate(page_id="ledger")
+          ledger["file_id"] = result["file_id"]
+          return {"files": refs + [result], "response": "\n".join(lines), "ledger": ledger, "selection": {}, "column_rules": rules}
+
+
+      async def feedback(text):
+          await ui.navigate(page_id="ledger")
+          await ui.render(slot_id="conversation", blocks=[{"type": "button", "block_id": "back_to_form",
+                           "page_id": "details", "label": "Исправить выбор"}])
+          return {"response": text}
+
+
+      async def run(args, state):
+          refs = state.get("files") or []
+          action = state.get("ui_action")
+          rules = state.get("column_rules") or []
+          revision = state["task_id"]
+          if action:
+              current = state.get("ledger")
+              if not current or current["revision"] != action["payload"].get("revision"):
+                  return {"response": "Эта сверка устарела. Откройте последний отчёт."}
+              selection = state.get("selection") or {}
+              if action["name"] in ("choose_queue", "send_queue") and current.get("bank"):
+                  return await handoff(current, action, selection)
+              if action["name"] == "open_review" and current.get("bank"):
+                  _, payments = reconcile(current["bills"], current["bank"], current["matches"])
+                  await ui.render(slot_id="review", blocks=review_blocks(current, payments))
+                  await ui.navigate(page_id="details")
+                  return {"response": "Сверьте номер, сумму и валюту перед зачётом.", "selection": {}}
+              if action["name"] == "allocate" and current.get("bank") and not current.get("sent"):
+                  source = next((row for row in current["bank"] if str(row[0]) == selection.get("payment")), None)
+                  target = next((row for row in current["bills"] if str(row[0]) == selection.get("bill")), None)
+                  if not source or not target:
+                      return await feedback("Выберите платёж и счёт.")
+                  if source[3] != target[3]:
+                      return await feedback(f"Платёж в {source[3]}, счёт в {target[3]}. Зачёт невозможен. Отчёт не изменён.")
+                  _, payments = reconcile(current["bills"], current["bank"], current["matches"])
+                  found = next(row for row in payments if row[7] == source[0])
+                  if found[1] in ("Сопоставлено", "Повтор номера платежа"):
+                      return await feedback("Нельзя повторно зачесть платёж. Проверьте выписку.")
+                  matches = {**current["matches"], str(source[0]): target[0]}
+                  updated = {**current, "matches": matches, "revision": revision}
+                  message = f"Платёж {source[1]} · {source[4]/100:.2f} {source[3]} зачтён в счёт {target[2]}, строка {target[0]}."
+                  return await report(updated, refs, rules, message)
+              if action["name"] != "map_columns" or "sources" not in current:
+                  return {"response": "Эта операция уже завершена. Откройте последнюю сверку."}
+              sources = current["sources"]
+              try:
+                  rules = make_rules(sources, selection)
+              except ValueError as exc:
+                  return await feedback(str(exc))
+              fields = [rule["fields"] for rule in rules]
+              note = "Сопоставление сохранено для следующих таблиц с такими заголовками в этом диалоге."
+          else:
+              content, attached, metadata = (state.get("content") or "").partition("\n[FILE]\n")
+              if attached:
+                  urls = set(re.findall(r"^url: (.+)$", metadata, re.MULTILINE))
+                  inputs = [item for item in refs if item.get("url") in urls]
+                  if len(urls) != 2 or len(inputs) != 2:
+                      return {"response": "Приложите ровно два файла, счета и выписку."}
+                  sources = []
+                  for item in inputs:
+                      if item["file_size"] > 262144 or not item["original_name"].lower().endswith(".csv"):
+                          return {"response": "Нужны два файла CSV до 256 КБ каждый."}
+                      stored = await files.get_bytes(file_id=item["file_id"])
+                      try:
+                          sources.append(base64.b64decode(stored["content_base64"]).decode("utf-8-sig"))
+                      except UnicodeDecodeError:
+                          return {"response": "Сохраните обе таблицы в UTF-8."}
+              else:
+                  sources = re.split(r"\n[ \t\r]*\n+", content.strip())
+                  if len(sources) != 2:
+                      return {"response": GUIDE}
+
+              try:
+                  sources = [read_source(text, f"Таблица {i}") for i, text in enumerate(sources, 1)]
+              except csv.Error:
+                  return {"response": "Проверьте кавычки и разделители.\n\n" + GUIDE}
+              except ValueError as exc:
+                  return {"response": str(exc)}
+              fields = []
+              note = ""
+              for source in sources:
+                  keys = source["keys"]
+                  saved = [rule["fields"] for rule in rules if rule["columns"] == sorted(keys)]
+                  if len(saved) == 1:
+                      fields.append(saved[0])
+                      note = "Использовано сохранённое сопоставление столбцов."
+                  elif {"счет", "сумма", "валюта"}.issubset(keys):
+                      fields.append({key: key for key, _ in FIELDS if key in keys})
+              if len(fields) != 2 or sum("платеж" in item for item in fields) != 1:
+                  await ui.render(slot_id="review", blocks=form(sources, revision))
+                  await ui.render(slot_id="conversation", blocks=[{"type": "button", "block_id": "map_latest",
+                                  "label": "Выбрать столбцы", "page_id": "details"}])
+                  return {"response": "Уточните, какие столбцы сравнивать. Изменять заголовки в файлах не нужно.",
+                          "ledger": {"revision": revision, "sources": sources}, "selection": {}}
+          try:
+              parsed = dict(parse(source, fields[i], f"Таблица {i+1}") for i, source in enumerate(sources))
+          except ValueError as exc:
+              return await feedback(str(exc)) if action else {"response": str(exc)}
+          ledger = {"revision": revision, "bills": parsed[False], "bank": parsed[True], "matches": {}}
+          return await report(ledger, refs, rules, note)
 edges:
   - from_node: reconcile
     to_node: null
@@ -196,13 +430,24 @@ interface:
   start_page_id: ledger
   pages:
     - page_id: ledger
-      title: Сверка
+      title: Диалог
       show_title: false
       blocks:
         - type: conversation
           block_id: conversation
           settings:
-            greeting: "Проверю счета и выписку без изменения проводок. Пришлите два CSV или вставьте две таблицы через пустую строку. Отдельно покажу дубли, разные валюты и платежи без счёта."
+            greeting: "Пришлите счета и выписку в двух CSV или вставьте таблицы через пустую строку. Если заголовки отличаются, выберем столбцы вместе. Разберём спорные платежи и подготовим Excel. Проводки останутся без изменений."
             placeholder: "Счета и выписка"
             suggested_prompts:
               - Покажи пример таблиц
+    - page_id: details
+      title: Проверка
+      show_title: false
+      blocks:
+        - type: button
+          block_id: return_chat
+          variant: ghost
+          label: ← В диалог
+          page_id: ledger
+        - type: slot
+          block_id: review

@@ -327,6 +327,34 @@ class DocumentCatalog(PlatformModel):
         return catalog
 
     @classmethod
+    async def assign_file(
+        cls,
+        record: FileRecord,
+        *,
+        company_id: str,
+        namespace: str,
+        catalog_id: str,
+        original_name: str,
+        conflict: str,
+        dedupe_identical: bool,
+    ) -> FileRecord:
+        """Serialize name allocation and the write only in the destination folder."""
+        async with atomic(using="shared"):
+            target = await cls.objects.filter(
+                catalog_id=catalog_id, company_id=company_id, namespace=namespace,
+            ).for_update().get_or_none()
+            if target is None:
+                raise PlatformNotFoundError(f"catalog not found: {catalog_id}")
+            return await FileRecord.claim_catalog_name(
+                record,
+                company_id=company_id,
+                catalog_id=catalog_id,
+                original_name=original_name,
+                conflict=conflict,
+                dedupe_identical=dedupe_identical,
+            )
+
+    @classmethod
     async def place_record(
         cls,
         record: FileRecord,
@@ -349,7 +377,7 @@ class DocumentCatalog(PlatformModel):
         created: list[DocumentCatalog] = []
         async with atomic(using="shared"):
             parent_id = start_catalog_id
-            if parent_id is not None:
+            if parent_id is not None and segments:
                 parent = await cls.catalog_in_namespace(parent_id, company_id, namespace)
                 if parent is None:
                     raise PlatformNotFoundError(f"catalog not found: {parent_id}")
@@ -374,12 +402,12 @@ class DocumentCatalog(PlatformModel):
                 parent_id = catalog.catalog_id
             if parent_id is None:
                 raise ValueError("document requires a catalog")
-            chosen = await FileRecord.claim_catalog_name(
-                record,
+            chosen = await cls.assign_file(
+                record.model_copy(update={"source_kind": source_kind.value}),
                 company_id=company_id,
+                namespace=namespace,
                 catalog_id=parent_id,
                 original_name=original_name,
-                source_kind=source_kind,
                 conflict=conflict,
                 dedupe_identical=dedupe_identical,
             )

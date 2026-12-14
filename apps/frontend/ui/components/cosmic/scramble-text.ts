@@ -72,8 +72,8 @@ export class ScrambleText extends PlatformElement {
         if (hasPlatformBus()) {
             this._i18nReady = this.select((s) => isI18nBundleReady(s.i18n));
         }
-        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        if (reduced) {
+        // На узком экране смена глифов переносит слова и сдвигает контент во время чтения.
+        if (window.matchMedia('(prefers-reduced-motion: reduce), (max-width: 767px)').matches) {
             this._revealed = true;
             return;
         }

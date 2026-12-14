@@ -93,7 +93,7 @@ async def test_blog_post(ui_page_anonymous: Page) -> None:
     page.on("pageerror", lambda error: errors.append(str(error)))
     for size in ("desktop", "mobile"):
         await page.set_viewport_size(VIEWPORTS[size])
-        await page.goto(f"{APEX}/blog", wait_until="domcontentloaded")
+        await page.goto(f"{APEX}/blog", wait_until="networkidle")
         await page.locator("blog-list-page button.marketing-text-link").first.click()
         article = page.locator("blog-post-page")
         heading = article.locator("h1")
@@ -106,6 +106,8 @@ async def test_blog_post(ui_page_anonymous: Page) -> None:
                 response = await page.reload(wait_until="domcontentloaded")
                 assert response and response.ok
                 await expect(page.locator("main article h1, blog-post-page h1").first).to_have_text(title)
+            if size == "mobile" and mode == "direct":
+                await page.set_viewport_size({"width": 320, "height": 640})
             await capture_screen(page, OUT / "frontend" / f"article_{mode}_{size}.png")
             assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     assert not errors, errors

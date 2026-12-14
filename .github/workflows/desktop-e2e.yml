@@ -30,6 +30,7 @@ on:
       - 'core/frontend/static/lib/utils/tauri-desktop-bridge.ts'
       - 'core/frontend/static/lib/utils/desktop-ipc/**'
       - 'tests/ui/desktop/**'
+      - 'tests/ui/e2e/director_mail.py'
       - 'tests/ui/e2e/test_flows_director_workspace.py'
       - 'tests/ui/e2e/test_flows_invoice_reconciliation.py'
       - 'tests/flows/core/state/test_file_replay.py'

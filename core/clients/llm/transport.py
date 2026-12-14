@@ -90,6 +90,24 @@ async def _apply_catalog_reasoning_effort(client: LLMTransportClient, body: Json
     body["reasoning_effort"] = adjusted
 
 
+def _stream_tool_index(delta: JsonObject, calls: dict[int, dict[str, str]]) -> int:
+    """Indexed streams address fragments by position. Gemini can address calls by ID only."""
+    index = delta.get("index")
+    call_id = delta.get("id")
+    if index is None:
+        if not isinstance(call_id, str) or not call_id:
+            raise ValueError("LLM tool call requires an index or a non-empty ID")
+        for position, call in calls.items():
+            if call["id"] == call_id:
+                return position
+        return max(calls, default=-1) + 1
+    if isinstance(index, bool) or not isinstance(index, int) or index < 0:
+        raise ValueError("LLM tool_call.index must be a non-negative integer")
+    if index in calls and call_id and calls[index]["id"] and call_id != calls[index]["id"]:
+        raise ValueError("Conflicting LLM tool call IDs for one index")
+    return index
+
+
 class LLMInvokeTransportResult(NamedTuple):
     content: str | JsonObject
     usage: JsonObject
@@ -333,10 +351,12 @@ async def stream_once(
                                     chunks_received=chunks_received,
                                     model=client.model,
                                 )
-                            if not line.startswith("data: "):
+                            if not line.startswith("data:"):
                                 continue
 
-                            sse_payload_text = line[6:]
+                            sse_payload_text = line[5:].removeprefix(" ")
+                            if not sse_payload_text:
+                                continue
                             if sse_payload_text == "[DONE]":
                                 break
 
@@ -467,13 +487,9 @@ async def stream_once(
                                         tool_call_value,
                                         "llm.stream.chunk.choices[0].delta.tool_calls[]",
                                     )
-                                    tool_call_index_raw = tool_call_delta.get("index")
-                                    if not isinstance(tool_call_index_raw, int) or isinstance(
-                                        tool_call_index_raw,
-                                        bool,
-                                    ):
-                                        raise ValueError("LLM tool_call.index must be an integer")
-                                    tool_call_index = tool_call_index_raw
+                                    tool_call_index = _stream_tool_index(
+                                        tool_call_delta, tool_calls_buffer
+                                    )
                                     if tool_call_index not in tool_calls_buffer:
                                         _mark_ttft()
                                         tool_call_id = tool_call_delta.get("id")

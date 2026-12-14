@@ -90,7 +90,7 @@ export class OfficeFileToolbar extends PlatformElement {
                 .command span { display: none; }
                 .command platform-icon { display: inline-flex; }
                 .toolbar .command {
-                    width: var(--control-height-dense);
+                    width: var(--page-header-action-size);
                     padding: 0;
                 }
                 .view-toggle {
@@ -143,24 +143,24 @@ export class OfficeFileToolbar extends PlatformElement {
         const crumbs = Array.isArray(this.breadcrumbs) ? this.breadcrumbs : [];
         return html`
             <page-header class="toolbar" .title=${this.pageTitle}>
-                    ${this.showBreadcrumbs && crumbs.length > 1 ? html`
-                        <nav slot="breadcrumbs" class="breadcrumbs" aria-label=${this.t('breadcrumbs.aria')}>
-                            ${crumbs.map((crumb: Record<string, unknown>, index: number) => html`
-                                ${index > 0 ? html`<span class="crumb-sep">/</span>` : null}
-                                <button
-                                    class="crumb ${crumb.current ? 'current' : ''}"
-                                    type="button"
-                                    aria-label=${typeof crumb.ariaLabel === 'string' && crumb.ariaLabel.length > 0
-                                        ? crumb.ariaLabel
-                                        : crumb.label}
-                                    ?disabled=${crumb.current === true}
-                                    @click=${() => this._onBreadcrumbClick(crumb)}
-                                >
-                                    ${crumb.label}
-                                </button>
-                            `)}
-                        </nav>
-                    ` : nothing}
+                ${this.showBreadcrumbs && crumbs.length > 1 ? html`
+                    <nav slot="breadcrumbs" class="breadcrumbs" aria-label=${this.t('breadcrumbs.aria')}>
+                        ${crumbs.map((crumb: Record<string, unknown>, index: number) => html`
+                            ${index > 0 ? html`<span class="crumb-sep">/</span>` : null}
+                            <button
+                                class="crumb ${crumb.current ? 'current' : ''}"
+                                type="button"
+                                aria-label=${typeof crumb.ariaLabel === 'string' && crumb.ariaLabel.length > 0
+                                    ? crumb.ariaLabel
+                                    : crumb.label}
+                                ?disabled=${crumb.current === true}
+                                @click=${() => this._onBreadcrumbClick(crumb)}
+                            >
+                                ${crumb.label}
+                            </button>
+                        `)}
+                    </nav>
+                ` : nothing}
                 <div slot="tools" class="tools">
                 <slot name="catalog"></slot>
                 <div class="search-wrap">

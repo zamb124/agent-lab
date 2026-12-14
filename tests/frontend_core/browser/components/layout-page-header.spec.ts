@@ -1,6 +1,6 @@
 /**
  * page-header: title/subtitle в in-flow шапке страницы.
- * Mobile shell 2026: отдельной «менюшной» кнопки здесь нет (см. PageHeader).
+ * На телефоне заголовок, действия и меню делят одну строку.
  */
 
 import { setViewport } from '@web/test-runner-commands';
@@ -88,6 +88,9 @@ describe('page-header', () => {
         const button = qs(el, 'button:nth-child(2)');
         await waitUntil(() => !trigger.hidden, 'overflow trigger visible');
         expect(button.slot).to.equal('overflow');
+        expect(trigger.offsetWidth).to.equal(32);
+        expect(trigger.offsetHeight).to.equal(32);
+        expect(qs(el, 'button:first-child').offsetHeight).to.equal(trigger.offsetHeight);
         expect(actions.offsetWidth).to.be.at.most(el.clientWidth / 2);
         const label = title.getBoundingClientRect();
         const buttons = actions.getBoundingClientRect();

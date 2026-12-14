@@ -152,14 +152,6 @@ export class GeoAddressesPage extends PlatformPage {
                         }}
                     ></platform-field>
                 </div>
-                <platform-button
-                    density="compact"
-                    variant="primary"
-                    @click=${() => this._openEditor(null)}
-                >
-                    <platform-icon name="plus" size="14"></platform-icon>
-                    ${this.t('addresses.add')}
-                </platform-button>
             </div>
             <table class="records-table">
                 <thead>
@@ -273,7 +265,18 @@ export class GeoAddressesPage extends PlatformPage {
         return html`
             <page-header
                 title=${this.t('addresses.header_title')}
-            ></page-header>
+            >
+                ${this._tab === 'directory' ? html`
+                    <platform-button slot="actions"
+                        density="compact"
+                        variant="primary"
+                        @click=${() => this._openEditor(null)}
+                    >
+                        <platform-icon name="plus" size="14"></platform-icon>
+                        ${this.t('addresses.add')}
+                    </platform-button>
+                ` : ''}
+            </page-header>
             <div class="tabs">
                 <button
                     class="tab ${this._tab === 'directory' ? 'active' : ''}"

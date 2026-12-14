@@ -35,6 +35,31 @@ async def test_mobile_service_switcher(ui_mobile_page: Page, service: str, path:
     await expect(profile).to_be_visible()
 
 
+async def test_mobile_header_overflow(ui_mobile_page: Page) -> None:
+    """На узком экране действия остаются доступны в меню и возвращаются в ряд после поворота."""
+    page = ui_mobile_page
+    await page.set_viewport_size({"width": 320, "height": 640})
+    await page.goto(f"{CO}:9003/crm/notes", wait_until="domcontentloaded")
+    header = page.locator("crm-daily-notes-page page-header")
+    more = header.locator(".more")
+    await expect(more).to_be_visible(timeout=20_000)
+    await expect(header.locator('button[slot="overflow"]')).to_have_count(2)
+    await more.tap()
+    summary = header.locator(".mobile-header-summary-btn")
+    await expect(summary).to_be_visible()
+    await capture_screen(page, OUT / "crm" / "crm_notes_menu_320_mobile.png")
+    await page.keyboard.press("Escape")
+    await expect(more).to_be_focused()
+    await expect(more).to_have_attribute("aria-expanded", "false")
+    await more.tap()
+    await summary.tap()
+    await expect(page.locator(".summary-overlay")).to_be_visible()
+    await expect(more).to_have_attribute("aria-expanded", "false")
+    await page.set_viewport_size({"width": 390, "height": 844})
+    await expect(more).to_be_hidden()
+    await expect(header.locator('button[slot="actions"]:visible')).to_have_count(5)
+
+
 async def test_mobile_shop_context(ui_mobile_page: Page, shop_ui: AppUI, unique_id: str) -> None:
     page = ui_mobile_page
     await shop_e2e_open_home(page, shop_ui)
@@ -117,5 +142,5 @@ async def test_mobile_suggestions_workspace(ui_mobile_page: Page) -> None:
     await picker.locator(".ws-item").nth(1).tap()
     await expect(picker).to_be_hidden()
     await expect(queue.locator(".namespace-line")).to_be_visible()
-    await expect(queue.locator(".toolbar .reload-btn")).to_be_enabled()
+    await expect(queue.locator("page-header .reload-btn")).to_be_enabled()
     await capture_screen(page, OUT / "crm" / "crm_suggests_selected_mobile.png")

@@ -21,6 +21,7 @@ import { html, css, nothing, unsafeCSS } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
 import '@platform/lib/components/platform-icon.js';
+import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-help-hint.js';
@@ -170,6 +171,7 @@ const HEADER_MENU_CSS = `
 
 export class FlowsEditorHeader extends PlatformElement {
     static override properties: PropertyDeclarations = {
+        breadcrumbLabel: { type: String },
         flowId: { type: String, attribute: 'flow-id' },
         branchId: { type: String, attribute: 'branch-id' },
         interfaceDirty: { type: Boolean },
@@ -178,6 +180,7 @@ export class FlowsEditorHeader extends PlatformElement {
         _overflowOpen: { state: true },
         _problemsOpen: { state: true },
     }
+    declare breadcrumbLabel: string;
     declare flowId: string;
     declare branchId: string;
     declare interfaceDirty: boolean;
@@ -228,8 +231,7 @@ export class FlowsEditorHeader extends PlatformElement {
             }
 
             .row-left,
-            .row-center,
-            .row-right {
+            .row-center {
                 display: flex;
                 align-items: center;
                 gap: var(--space-2);
@@ -245,10 +247,8 @@ export class FlowsEditorHeader extends PlatformElement {
                 flex: 0 0 auto;
             }
 
-            .row-right {
-                flex: 0 0 auto;
-                position: relative;
-            }
+            page-header { margin: 0; }
+            .header-actions { margin-inline-start: auto; }
 
             .title-group {
                 display: flex;
@@ -462,13 +462,13 @@ export class FlowsEditorHeader extends PlatformElement {
                 }
 
                 .chrome-row-primary {
-                    flex-wrap: wrap;
+                    min-height: var(--page-header-action-size);
                 }
 
+                :host { padding-inline: var(--island-page-inset); }
                 .row-center {
-                    order: 3;
-                    width: 100%;
-                    justify-content: flex-start;
+                    flex-wrap: wrap;
+                    gap: var(--space-1);
                 }
             }
         `,
@@ -487,6 +487,7 @@ export class FlowsEditorHeader extends PlatformElement {
 
     constructor() {
         super();
+        this.breadcrumbLabel = '';
         this.flowId = '';
         this.branchId = 'base';
         this.interfaceDirty = false;
@@ -584,7 +585,7 @@ export class FlowsEditorHeader extends PlatformElement {
                 this._overflowAnchor = anchor;
             }
         }
-        if (this._problemsAnchor === null) {
+        if (!this._problemsAnchor?.isConnected) {
             const anchor = this.renderRoot?.querySelector('.problems-anchor');
             if (anchor instanceof HTMLElement) {
                 this._problemsAnchor = anchor;
@@ -925,7 +926,7 @@ export class FlowsEditorHeader extends PlatformElement {
             <platform-button
                 variant="ghost"
                 icon-only
-                density="dense"
+                density=${this._isMobile ? 'compact' : 'dense'}
                 aria-label=${title}
                 title=${title}
                 data-action=${typeof dataAction === 'string' && dataAction.length > 0 ? dataAction : nothing}
@@ -1064,7 +1065,7 @@ export class FlowsEditorHeader extends PlatformElement {
 
     _renderOverflowMenu(hasBundleUpdate: boolean) {
         return html`
-            <div class="overflow-anchor" ?data-open=${this._overflowOpen}>
+            <div slot="actions" class="overflow-anchor" ?data-open=${this._overflowOpen}>
                 <span class="overflow-btn-wrap">
                     ${this._renderHeaderIconButton({
                         title: this.t('editor_header.overflow_aria'),
@@ -1152,100 +1153,108 @@ export class FlowsEditorHeader extends PlatformElement {
         employeeActive: boolean,
     ) {
         const showBranches = typeof this.flowId === 'string' && this.flowId.length > 0;
-        return html`
-            <div class="chrome-row chrome-row-primary">
-                <div class="row-left">
-                    <platform-button
-                        variant="ghost"
-                        icon-only
-                        density="dense"
-                        aria-label=${this.t('editor_header.back')}
-                        @click=${this._back}
-                    >
-                        <platform-icon name="arrow-left" size="16"></platform-icon>
-                    </platform-button>
-                    <div class="title-group">
-                        <platform-field
-                            class="flow-name-field"
-                            type="string"
-                            mode="edit"
-                            label=""
-                            pill-density="dense"
-                            pill-embed
-                            .value=${flowName}
-                            placeholder=${this.t('editor_header.flow_name_placeholder')}
-                            @change=${this._onNameChange}
-                        ></platform-field>
-                        <span class="status-badge" data-status=${status.key}>${this.t(status.textKey)}</span>
-                    </div>
-                </div>
-
-                ${showBranches && !this._isMobile
-                    ? html`<div class="branches-slot">${this._renderBranchesControls(branchItems)}</div>`
+        const statusBadge = html`<span class="status-badge" data-status=${status.key}>${this.t(status.textKey)}</span>`;
+        const tools = html`
+            <div class="row-center" slot=${this._isMobile ? 'tools' : nothing}>
+                <platform-segmented-control
+                    icon-only
+                    density="dense"
+                    .value=${workspace}
+                    .items=${[
+                        { value: 'logic', icon: 'workflow', title: this.t('editor_header.mode_logic') },
+                        { value: 'interface', icon: 'layers', title: this.t('editor_header.mode_interface') },
+                        { value: 'run', icon: 'play', title: this.t('editor_header.mode_run') },
+                    ]}
+                    aria-label=${this.t('editor_header.mode_group_aria')}
+                    @change=${(e: CustomEvent) => this._setWorkspace(e.detail.value)}
+                ></platform-segmented-control>
+                ${workspace === 'logic'
+                    ? this._renderHeaderIconButton({
+                        title: Boolean(state.executionPanelOpen)
+                            ? this.t('editor_header.close_execution_panel')
+                            : this.t('editor_header.open_execution_panel'),
+                        icon: 'chat',
+                        dataAction: 'execution-panel',
+                        onClick: () => this._toggleExecutionPanel(),
+                    })
                     : nothing}
-
-                <div class="row-center">
-                    <platform-segmented-control
-                        icon-only
-                        density="dense"
-                        .value=${workspace}
-                        .items=${[
-                            { value: 'logic', icon: 'workflow', title: this.t('editor_header.mode_logic') },
-                            { value: 'interface', icon: 'layers', title: this.t('editor_header.mode_interface') },
-                            { value: 'run', icon: 'play', title: this.t('editor_header.mode_run') },
-                        ]}
-                        aria-label=${this.t('editor_header.mode_group_aria')}
-                        @change=${(e: CustomEvent) => this._setWorkspace(e.detail.value)}
-                    ></platform-segmented-control>
-                    ${workspace === 'logic'
-                        ? this._renderHeaderIconButton({
-                            title: Boolean(state.executionPanelOpen)
-                                ? this.t('editor_header.close_execution_panel')
-                                : this.t('editor_header.open_execution_panel'),
-                            icon: 'chat',
-                            dataAction: 'execution-panel',
-                            onClick: () => this._toggleExecutionPanel(),
-                        })
+                ${this._isMobile ? statusBadge : nothing}
+                <div class="header-actions" @click=${(e: Event) => e.stopPropagation()}>
+                    <platform-help-hint
+                        .label=${this.t('editor_header.editor_help_label')}
+                        .summary=${this.t('editor_header.editor_help_summary')}
+                        .details=${this.t('editor_header.editor_help_details')}
+                        .docHref=${'/documentation/scenarios/flows/agent-focus-vs-canvas/'}
+                        .docLabel=${this.t('help_hints.open_scenario')}
+                    ></platform-help-hint>
+                    ${this._renderProblemsButton(issues)}
+                    ${workspace === 'interface'
+                        ? html`<div class="workspace-tools"><slot name="workspace-tools"></slot></div>`
                         : nothing}
-                </div>
-
-                <div class="row-right">
-                    <div class="header-actions" @click=${(e: Event) => e.stopPropagation()}>
-                        <platform-help-hint
-                            .label=${this.t('editor_header.editor_help_label')}
-                            .summary=${this.t('editor_header.editor_help_summary')}
-                            .details=${this.t('editor_header.editor_help_details')}
-                            .docHref=${'/documentation/scenarios/flows/agent-focus-vs-canvas/'}
-                            .docLabel=${this.t('help_hints.open_scenario')}
-                        ></platform-help-hint>
-                        ${this._renderProblemsButton(issues)}
-                        ${workspace === 'interface'
-                            ? html`<div class="workspace-tools"><slot name="workspace-tools"></slot></div>`
+                    <div class="desktop-only-actions">
+                        ${typeof this.flowId === 'string' && this.flowId.length > 0
+                            ? this._renderEmployeeChip(employeeActive)
                             : nothing}
-                        <div class="desktop-only-actions">
-                            ${typeof this.flowId === 'string' && this.flowId.length > 0
-                                ? this._renderEmployeeChip(employeeActive)
-                                : nothing}
-                            ${this._renderHeaderIconButton({
-                                title: this.t('editor_header.flow_settings'),
-                                icon: 'settings',
-                                dataAction: 'flow-settings',
-                                onClick: this._openFlowSettings,
-                            })}
-                            ${this._renderHeaderIconButton({
-                                title: this.t('editor_header.lara'),
-                                icon: 'ai',
-                                onClick: this._openLara,
-                            })}
-                        </div>
-                        ${this._renderOverflowMenu(hasBundleUpdate)}
-                        <platform-button variant="primary" density="compact" data-action="publish" ?disabled=${saving} @click=${this._save}>
-                            <platform-icon name="save" size="14"></platform-icon>
-                            ${saving ? this.t('editor_header.saving') : this.t('editor_header.publish')}
-                        </platform-button>
+                        ${this._renderHeaderIconButton({
+                            title: this.t('editor_header.flow_settings'),
+                            icon: 'settings',
+                            dataAction: 'flow-settings',
+                            onClick: this._openFlowSettings,
+                        })}
+                        ${this._renderHeaderIconButton({
+                            title: this.t('editor_header.lara'),
+                            icon: 'ai',
+                            onClick: this._openLara,
+                        })}
                     </div>
                 </div>
             </div>
+        `;
+        const publishLabel = saving ? this.t('editor_header.saving') : this.t('editor_header.publish');
+        return html`
+            <page-header .breadcrumbLabel=${this.breadcrumbLabel}>
+                <div slot="title" class="chrome-row chrome-row-primary">
+                    <div class="row-left">
+                        <platform-button
+                            variant="ghost"
+                            icon-only
+                            density="compact"
+                            aria-label=${this.t('editor_header.back')}
+                            @click=${this._back}
+                        >
+                            <platform-icon name="arrow-left" size="16"></platform-icon>
+                        </platform-button>
+                        <div class="title-group">
+                            <platform-field
+                                class="flow-name-field"
+                                type="string"
+                                mode="edit"
+                                label=""
+                                pill-density="dense"
+                                pill-embed
+                                .value=${flowName}
+                                placeholder=${this.t('editor_header.flow_name_placeholder')}
+                                @change=${this._onNameChange}
+                            ></platform-field>
+                            ${this._isMobile ? nothing : statusBadge}
+                        </div>
+                    </div>
+
+                    ${showBranches && !this._isMobile
+                        ? html`<div class="branches-slot">${this._renderBranchesControls(branchItems)}</div>`
+                        : nothing}
+
+                    ${this._isMobile ? nothing : tools}
+                </div>
+                ${this._isMobile ? tools : nothing}
+                <platform-button slot="actions" variant="primary" density="compact" data-action="publish"
+                    ?icon-only=${this._isMobile} title=${publishLabel} aria-label=${publishLabel}
+                    ?disabled=${saving} @click=${this._save}>
+                    <platform-icon name="save" size="16"></platform-icon>
+                    ${this._isMobile ? nothing : publishLabel}
+                </platform-button>
+                ${this._renderOverflowMenu(hasBundleUpdate)}
+            </page-header>
         `;
     }
 

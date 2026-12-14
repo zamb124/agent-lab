@@ -527,7 +527,7 @@ async def test_frontend_company_variables(
         details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
         focus=None,
     )
-    await panel.locator(".toolbar platform-button").first.click()
+    await panel.locator("page-header platform-button").first.click()
     editor = page.locator("platform-company-variable-editor-modal")
     await expect(editor).to_be_visible(timeout=30000)
     await ui_set_platform_field(

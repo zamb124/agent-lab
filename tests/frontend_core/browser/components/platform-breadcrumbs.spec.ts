@@ -8,7 +8,7 @@ import { fixture, html, expect, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import '@platform/lib/components/platform-breadcrumbs.js';
-import { qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
 const ROUTES = [
     { key: 'wiki_home', path: '' },
@@ -101,11 +101,12 @@ describe('platform-breadcrumbs', () => {
         const el = await fixture<TestEl>(html`<platform-breadcrumbs></platform-breadcrumbs>`);
         await elementUpdated(el);
 
+        await ensureTokensLoaded();
         const viewport = { width: innerWidth, height: innerHeight };
         try {
             const trail = qs(shadow(el), '.breadcrumbs');
             await setViewport({ width: 390, height: 844 });
-            expect(trail.offsetHeight).to.be.greaterThan(0);
+            expect(trail.offsetHeight).to.equal(20);
             expect(labels(el)).to.deep.equal(['routes.wiki_home']);
             await setViewport({ width: 1024, height: 768 });
             expect(trail.offsetHeight).to.equal(0);

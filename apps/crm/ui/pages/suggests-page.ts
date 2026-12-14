@@ -402,8 +402,7 @@ export class CRMSuggestsPage extends CRMNamespacePage {
                     align-items: stretch;
                 }
 
-                .filters,
-                .reload-btn {
+                .filters {
                     width: 100%;
                 }
 
@@ -874,17 +873,6 @@ export class CRMSuggestsPage extends CRMNamespacePage {
                         </button>
                     `)}
                 </div>
-                <button
-                    type="button"
-                    class="reload-btn"
-                    ?disabled=${loading}
-                    @click=${() => this._loadSuggests()}
-                >
-                    <platform-icon name="refresh" size="14"></platform-icon>
-                    ${loading
-                        ? html`<platform-spinner size="xs"></platform-spinner>`
-                        : this.t('suggests_page.refresh')}
-                </button>
             </div>
 
             <div class="namespace-line">
@@ -907,7 +895,21 @@ export class CRMSuggestsPage extends CRMNamespacePage {
             <page-header
                 title=${this.t('suggests_page.title')}
                 subtitle=${this.t('suggests_page.subtitle')}
-            ></page-header>
+            >
+                ${typeof namespace === 'string' ? html`
+                    <button slot="actions"
+                        type="button"
+                        class="reload-btn"
+                        ?disabled=${this._suggestsList.busy}
+                        @click=${() => this._loadSuggests()}
+                    >
+                        <platform-icon name="refresh" size="14"></platform-icon>
+                        ${this._suggestsList.busy
+                            ? html`<platform-spinner size="xs"></platform-spinner>`
+                            : this.t('suggests_page.refresh')}
+                    </button>
+                ` : nothing}
+            </page-header>
             <div class="content">
                 ${typeof namespace === 'string' ? this._renderQueue(namespace) : this._renderNamespaceRequired()}
             </div>

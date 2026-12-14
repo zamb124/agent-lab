@@ -107,8 +107,8 @@ export class ShopPageHead extends PlatformElement {
         return html`
             <page-header .title=${shop !== null ? shop.name : this.section}>
                 <platform-breadcrumbs slot="breadcrumbs"
-                .trail=${trail}
-                current-label=${this.section}
+                    .trail=${trail}
+                    current-label=${this.section}
                 ></platform-breadcrumbs>
                 <slot name="actions" slot="actions"></slot>
             </page-header>

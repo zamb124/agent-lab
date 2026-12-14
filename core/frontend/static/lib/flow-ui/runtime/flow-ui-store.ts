@@ -126,42 +126,24 @@ function historyHasPending(history: unknown, pending: PendingMessage): boolean {
 }
 
 export class FlowUIStore {
-    interface: FlowUiInterfaceResponse | null;
-    document: FlowUiDocument | null;
-    pageId: string | null;
-    state: FlowUiRecord;
-    edits: Record<string, unknown>;
-    fieldErrors: Set<string>;
-    uploading: Set<string>;
-    blockLocal: Map<string, FlowUiRecord>;
-    slots: Record<string, unknown>;
-    tasks: ReturnType<typeof createA2ATaskAccumulator>;
-    contextId: string | null;
-    activeTaskId: string | null;
+    interface: FlowUiInterfaceResponse | null = null;
+    document: FlowUiDocument | null = null;
+    pageId: string | null = null;
+    state: FlowUiRecord = {};
+    edits: Record<string, unknown> = {};
+    fieldErrors = new Set<string>();
+    uploading = new Set<string>();
+    blockLocal = new Map<string, FlowUiRecord>();
+    slots: Record<string, unknown> = {};
+    tasks = createA2ATaskAccumulator();
+    contextId: string | null = null;
+    activeTaskId: string | null = null;
     revealTaskId: string | null = null;
-    pending: PendingMessage | null;
-    streaming: boolean;
-    error: unknown;
-    private _listeners: Set<(store: FlowUIStore) => void>;
-
-    constructor() {
-        this.interface = null;
-        this.document = null;
-        this.pageId = null;
-        this.state = {};
-        this.edits = {};
-        this.fieldErrors = new Set();
-        this.uploading = new Set();
-        this.blockLocal = new Map();
-        this.slots = {};
-        this.tasks = createA2ATaskAccumulator();
-        this.contextId = null;
-        this.activeTaskId = null;
-        this.pending = null;
-        this.streaming = false;
-        this.error = null;
-        this._listeners = new Set();
-    }
+    pending: PendingMessage | null = null;
+    streaming = false;
+    error: unknown = null;
+    private readonly _taskStates = new Map<string, FlowUiRecord>();
+    private readonly _listeners = new Set<(store: FlowUIStore) => void>();
 
     subscribe(listener: (store: FlowUIStore) => void): () => boolean {
         if (typeof listener !== 'function') throw new Error('flow-ui: store listener must be a function');
@@ -262,7 +244,15 @@ export class FlowUIStore {
     /** Блоки активной страницы, пишущие поле state. */
     inputBlocks(): FlowUiBlock[] {
         const page = this.page(this.pageId);
-        return [...iterBlocks(page ? page.blocks : [])].filter(writesField);
+        const inputs: FlowUiBlock[] = [];
+        for (const block of iterBlocks(page?.blocks)) {
+            if (block.type === 'slot') {
+                for (const child of iterBlocks(this.slots[String(block.block_id)])) {
+                    if (writesField(child)) inputs.push(child);
+                }
+            } else if (writesField(block)) inputs.push(block);
+        }
+        return inputs;
     }
 
     /**
@@ -326,6 +316,7 @@ export class FlowUIStore {
         this.blockLocal = new Map();
         this.slots = {};
         this.error = null;
+        this._taskStates.clear();
         this.tasks = createA2ATaskAccumulator();
         if (this.document) this.pageId = null;
         if (this.document) this.setDocument(this.document);
@@ -416,22 +407,24 @@ export class FlowUIStore {
         return { ...applied, uiEvents };
     }
 
-    private _stateParts(): unknown[] {
-        const parts: unknown[] = [];
-        for (const task of this.orderedTasks()) {
-            const artifact = task.artifactsById[STATE_ARTIFACT_ID];
-            if (artifact && Array.isArray(artifact.parts)) parts.push(...artifact.parts);
-        }
-        return parts;
+    /** Conversation cards bind to their own turn. The page uses the current projection. */
+    taskState(taskId: string): FlowUiRecord {
+        return this._taskStates.get(taskId) ?? {};
     }
 
     private _foldState(): void {
         let state: FlowUiRecord = {};
-        for (const part of this._stateParts()) {
-            const decoded = decodePart(part);
-            if (decoded.kind === 'json') state = decoded.value;
-            else if (decoded.kind === 'json_patch') state = applyJsonPatch(state, decoded.operations);
-            else throw new Error('flow-ui: state artifact accepts only json snapshot or json patch');
+        this._taskStates.clear();
+        for (const task of this.orderedTasks()) {
+            const artifact = task.artifactsById[STATE_ARTIFACT_ID];
+            if (!artifact || !Array.isArray(artifact.parts)) continue;
+            for (const part of artifact.parts) {
+                const decoded = decodePart(part);
+                if (decoded.kind === 'json') state = decoded.value;
+                else if (decoded.kind === 'json_patch') state = applyJsonPatch(state, decoded.operations);
+                else throw new Error('flow-ui: state artifact accepts only json snapshot or json patch');
+            }
+            this._taskStates.set(task.id, state);
         }
         this.state = state;
     }

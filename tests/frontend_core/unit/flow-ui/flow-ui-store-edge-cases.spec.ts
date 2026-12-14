@@ -143,6 +143,24 @@ describe('FlowUIStore fields', () => {
         expect(store.inputBlocks().map((block) => block.block_id)).toEqual(['name', 'agree', 'qty', 'custom', 'plan']);
     });
 
+    it('submits only the current render of slots on the active page', () => {
+        const store = new FlowUIStore();
+        store.setDocument(documentWith([{ type: 'slot', block_id: 'review' }], [
+            { page_id: 'other', title: 'Other', blocks: [{ type: 'slot', block_id: 'hidden' }] },
+        ]));
+        store.applyFrame(artifactFrame('first', 'ui', [
+            uiPart({ kind: 'render', slot_id: 'review', blocks: [blocks[0], blocks[6]] }),
+            uiPart({ kind: 'render', slot_id: 'hidden', blocks: [blocks[1]] }),
+        ]));
+        store.setEdit('plan', 'monthly');
+        expect(store.collectFields()).toEqual({ fields: { plan: 'monthly' }, missing: new Set(['name']) });
+        store.applyFrame(artifactFrame('second', 'ui', [
+            uiPart({ kind: 'render', slot_id: 'review', blocks: [blocks[2]] }),
+        ]));
+        store.setEdit('qty', 0);
+        expect(store.collectFields()).toEqual({ fields: { qty: 0 }, missing: new Set() });
+    });
+
     it('collects zero and false as real values, keeps explicit empty edits and reports required gaps', () => {
         const store = new FlowUIStore();
         store.setDocument(documentWith(blocks));
@@ -213,6 +231,12 @@ describe('FlowUIStore tasks and frames', () => {
         store.applyFrame(artifactFrame('task-2', 'state', [patchPart([{ op: 'remove', path: '/a' }])]));
         expect(store.state).toEqual({ b: 2 });
         expect(store.orderedTasks().map((task) => task.id)).toEqual(['task-1', 'task-2']);
+        expect(store.taskState('task-1')).toEqual({ a: 1, b: 2 });
+        expect(store.taskState('task-2')).toEqual({ b: 2 });
+        store.applyFrame(artifactFrame('task-3', 'state', [snapshotPart({ files: [] })]));
+        expect(store.taskState('task-1')).toEqual({ a: 1, b: 2 });
+        store.resetContext('ctx-2');
+        expect(store.taskState('task-1')).toEqual({});
 
         const rebuilt = new FlowUIStore();
         rebuilt.setDocument(documentWith([{ type: 'slot', block_id: 'result' }], [{ page_id: 'done', title: '', blocks: [] }]));

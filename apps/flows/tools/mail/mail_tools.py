@@ -742,7 +742,7 @@ async def mail_send(
     sender_display_name: str | None = None,
     in_reply_to: str | None = None,
     references: str | None = None,
-    attachments: list[MailAttachmentArgs] | None = None,
+    attachments: list[JsonObject] | None = None,
     *,
     state: "ExecutionState",
     mail_client: MailClient,
@@ -758,14 +758,7 @@ async def mail_send(
         sender_display_name=sender_display_name,
         in_reply_to=in_reply_to,
         references=references,
-        attachments=[
-            MailAttachment(
-                file_id=item.file_id,
-                filename=item.filename,
-                content_type=item.content_type,
-            )
-            for item in (attachments or [])
-        ],
+        attachments=[MailAttachment.model_validate(item) for item in (attachments or [])],
     )
 
 

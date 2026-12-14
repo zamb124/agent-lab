@@ -18,6 +18,7 @@ export class PageHeaderActions {
         this.group = group;
         this.more = more;
         this.size.observe(row);
+        this.host.addEventListener('slotchange', this.onSlotChange);
         this.changes.observe(this.host, {
             subtree: true, childList: true, characterData: true,
             attributes: true, attributeFilter: ['hidden', 'class', 'style', 'disabled', 'aria-label'],
@@ -25,7 +26,10 @@ export class PageHeaderActions {
         this.fit();
     }
 
+    private readonly onSlotChange = (): void => this.fit();
+
     disconnect(): void {
+        this.host.removeEventListener('slotchange', this.onSlotChange);
         this.size.disconnect();
         this.changes.disconnect();
     }
@@ -44,11 +48,13 @@ export class PageHeaderActions {
         const style = getComputedStyle(group);
         const share = parseFloat(style.getPropertyValue('--action-share'));
         const budget = share ? row.getBoundingClientRect().width * share : Infinity;
-        const gap = parseFloat(style.columnGap);
+        const gap = parseFloat(style.columnGap) || 0;
+        const combined = (widths: number[]): number => widths.reduce(
+            (sum, width) => width ? sum + (sum ? gap : 0) + width : sum, 0);
         const widths = items.map(item => item instanceof HTMLSlotElement
-            ? item.assignedElements({ flatten: true }).reduce((sum, child) => sum + child.getBoundingClientRect().width, 0)
+            ? combined(item.assignedElements({ flatten: true }).map(child => child.getBoundingClientRect().width))
             : item.getBoundingClientRect().width);
-        const total = widths.reduce((sum, width) => width ? sum + width + gap : sum, -gap);
+        const total = combined(widths);
         more.hidden = !pinned && total <= budget;
         if (!more.hidden) {
             let used = more.getBoundingClientRect().width;
@@ -61,7 +67,7 @@ export class PageHeaderActions {
                 if (full) item.slot = 'overflow';
             });
         }
-        group.hidden = more.hidden && !widths.some(width => width > 0);
+        group.hidden = more.hidden && total === 0;
         if (more.hidden) group.querySelector<PlatformPopover>('platform-popover')?.hide();
     }
 }

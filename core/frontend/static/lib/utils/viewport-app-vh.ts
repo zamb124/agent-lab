@@ -82,15 +82,11 @@ function applyVisualViewportCssVars() {
         root.removeAttribute('data-keyboard-visual');
     }
 
-    /*
-     * iOS: при фокусе в поле Safari сдвигает layout viewport; остаётся window.scrollY и зазор
-     * между клавиатурой и нижней панелью. Для platform-shell внешний скролл не нужен.
-     * Публичный лендинг (/ , /search) — scrollable; scrollTo(0,0) ломает scroll-to-focused-input.
-     * behavior: instant — не полагаться на CSS html (у лендинга может быть scroll-behavior: smooth).
-     */
-    const landingPublicScroll = root.classList.contains('frontend-landing-public');
+    // Только в фиксированной оболочке Safari может оставить зазор после клавиатуры.
+    // На обычной странице скрытие адресной строки при свайпе тоже меняет visualViewport.
+    // Позиция такого документа принадлежит браузеру.
     if (
-        !landingPublicScroll
+        document.body?.classList.contains('platform-shell')
         && typeof window.scrollTo === 'function'
         && (window.scrollY !== 0 || window.scrollX !== 0)
     ) {

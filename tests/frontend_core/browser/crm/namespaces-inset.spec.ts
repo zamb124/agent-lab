@@ -103,10 +103,10 @@ describe('crm namespaces inset', function () {
 
         const page = document.querySelector('crm-namespaces-page');
         if (!(page instanceof HTMLElement) || page.shadowRoot === null) throw new Error('page required');
-        const headerWrap = page.shadowRoot.querySelector('.header-wrap');
+        const header = page.shadowRoot.querySelector('page-header');
         const body = page.shadowRoot.querySelector('.body');
-        if (!(headerWrap instanceof HTMLElement) || !(body instanceof HTMLElement)) throw new Error('layout required');
-        expect(getComputedStyle(headerWrap).paddingLeft).to.equal('0px');
+        if (!(header instanceof HTMLElement) || !(body instanceof HTMLElement)) throw new Error('layout required');
+        expect(getComputedStyle(header).paddingLeft).to.equal('0px');
         expect(getComputedStyle(body).paddingLeft).to.equal('0px');
 
         const box = stage.getBoundingClientRect();

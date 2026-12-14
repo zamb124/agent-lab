@@ -112,6 +112,10 @@ export class CosmicScope extends PlatformElement {
                 --bg-gradient: none;
                 --glass-tint-strong: var(--marketing-cosmic-glass-strong);
             }
+            @media (max-width: 767px) {
+                /* Шапка с открытым меню должна перекрывать баннер за пределами scope. */
+                .cosmic-content { z-index: auto; }
+            }
         `,
     ];
 

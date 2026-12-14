@@ -1096,7 +1096,7 @@ MIN_LISTEN_BACKLOG = 1024
 def _require_listen_backlog() -> None:
     """macOS режет listen-очередь до kern.ipc.somaxconn: granian (--backlog 1024) и проброс портов Docker
     теряют SYN под параллельным pytest, и тесты падают на connect к 127.0.0.1."""
-    if sys.platform != "darwin":
+    if sys.platform != "darwin" or resolve_pytest_workers() == 1:
         return
     raw = subprocess.run(
         ["sysctl", "-n", "kern.ipc.somaxconn"],
@@ -1108,7 +1108,8 @@ def _require_listen_backlog() -> None:
     if somaxconn < MIN_LISTEN_BACKLOG:
         raise SystemExit(
             f"test_stack: kern.ipc.somaxconn={somaxconn} < {MIN_LISTEN_BACKLOG}. "
-            + "Выполните `sudo sysctl -w kern.ipc.somaxconn=4096` и перезапустите Docker Desktop "
+            + "Для последовательных тестов запустите `make test-up WORKERS=1` и pytest с -n1. "
+            + "Для параллельных выполните `sudo sysctl -w kern.ipc.somaxconn=4096` и перезапустите Docker Desktop "
             + "(его проброс портов читает лимит при старте), затем `make test-up`."
         )
 
@@ -1325,8 +1326,11 @@ def cmd_status() -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Супервизор тестового стека платформы")
-    parser.add_argument("command", choices=("up", "down", "status"))
+    parser.add_argument("command", choices=("preflight", "up", "down", "status"))
     args = parser.parse_args()
+    if args.command == "preflight":
+        _require_listen_backlog()
+        return 0
     if args.command == "up":
         return cmd_up()
     if args.command == "down":

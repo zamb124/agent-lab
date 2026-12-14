@@ -104,9 +104,11 @@ export class PageHeader extends PlatformElement {
                 gap: var(--space-2);
                 margin-inline-start: var(--space-3);
             }
+            .header:not(:has(.subtitle)) .actions { align-self: center; }
             .actions[hidden], .more[hidden] { display: none; }
             .actions > slot::slotted(*) { flex: none; }
             .more {
+                box-sizing: border-box;
                 display: grid;
                 place-items: center;
                 flex: none;
@@ -144,7 +146,8 @@ export class PageHeader extends PlatformElement {
                     --platform-button-icon-radius: var(--radius-md);
                 }
                 /* В слоте приоритет внешнего CSS выше. Геометрию задаёт только шапка. */
-                .actions ::slotted(button), .actions ::slotted(platform-button) {
+                .actions ::slotted(button), .actions ::slotted(platform-button),
+                .header-left ::slotted([slot="leading"]:is(button, platform-button)) {
                     box-sizing: border-box;
                     height: var(--page-header-action-size) !important;
                     min-height: var(--page-header-action-size) !important;
@@ -153,7 +156,7 @@ export class PageHeader extends PlatformElement {
                     --platform-button-icon-size: var(--page-header-action-size);
                 }
                 .actions > slot::slotted(platform-button) { max-width: none; }
-                .actions ::slotted([icon-only]) {
+                .actions ::slotted([icon-only]), .header-left ::slotted([icon-only]) {
                     width: var(--page-header-action-size) !important;
                     min-width: var(--page-header-action-size) !important;
                     padding: 0 !important;

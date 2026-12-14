@@ -24,6 +24,7 @@ from apps.flows.di import FlowsDi
 from core.types import parse_json_object
 from tests.ui.desktop.native_chat import FIND, open_native_chat, send_native_message
 from tests.ui.e2e.director_automation import prepare_review, report_code, verify_scheduled_report
+from tests.ui.e2e.director_mail import verify_director_mail
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_delete_flow,
     flows_chat_send_message,
@@ -848,6 +849,7 @@ async def test_director_delivery_on_clock(
     _ = scheduler_service
     await verify_scheduled_report(di, ui_page_system, flows_ui, director_flow, ui_user_system, SALES, automatic=True)
     await verify_native_delivery(frontend_ui, ui_page_system, director_flow, tmp_path, unused_tcp_port)
+    await verify_director_mail(ui_page_system, flows_ui, tmp_path, "Продажи за 2026-02-08 — 2026-02-14")
 
 
 @pytest.mark.usefixtures("native_window_slot")
@@ -906,3 +908,12 @@ async def test_native_lara_review(
         raise
     finally:
         await app.close()
+
+
+async def test_director_mail(
+    ui_page_system: Page, flows_ui: AppUI, director_flow: str, tmp_path: Path,
+) -> None:
+    await flows_open_chat_page(ui_page_system, flows_ui, director_flow)
+    await flows_chat_wait_ready(ui_page_system)
+    await flows_chat_send_message(ui_page_system, SALES)
+    await verify_director_mail(ui_page_system, flows_ui, tmp_path, "Продажи за 2026-01-08 — 2026-01-14")

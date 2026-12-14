@@ -267,22 +267,22 @@ export class ChatPage extends PlatformPage {
                         current-label=${this._breadcrumbCurrentLabel()}
                         .trail=${this._breadcrumbTrail()}
                     ></platform-breadcrumbs>
-                        <platform-button slot="actions"
-                            variant="ghost"
-                            density="compact"
-                            icon-only
-                            title=${this.t('platform_chat.btn_history')}
-                            aria-label=${this.t('platform_chat.btn_history')}
-                            ?disabled=${!this._contextId}
-                            @click=${() => this._openHistory()}
-                        >
-                            <platform-icon name="trace-timeline" size="15"></platform-icon>
-                        </platform-button>
-                        <platform-button slot="actions" variant="secondary" density="compact" ?icon-only=${this._compactToolbar}
-                            aria-label=${this.t('chat_page.interface_editor')} title=${this.t('chat_page.interface_editor')}
-                            @click=${(event: Event) => leaveChatWorkspace(event, () => this._editor())}>
-                            <platform-icon name="edit" size="15"></platform-icon>${this._compactToolbar ? nothing : ` ${this.t('chat_page.interface_editor')}`}
-                        </platform-button>
+                    <platform-button slot="actions"
+                        variant="ghost"
+                        density="compact"
+                        icon-only
+                        title=${this.t('platform_chat.btn_history')}
+                        aria-label=${this.t('platform_chat.btn_history')}
+                        ?disabled=${!this._contextId}
+                        @click=${() => this._openHistory()}
+                    >
+                        <platform-icon name="trace-timeline" size="15"></platform-icon>
+                    </platform-button>
+                    <platform-button slot="actions" variant="secondary" density="compact" ?icon-only=${this._compactToolbar}
+                        aria-label=${this.t('chat_page.interface_editor')} title=${this.t('chat_page.interface_editor')}
+                        @click=${(event: Event) => leaveChatWorkspace(event, () => this._editor())}>
+                        <platform-icon name="edit" size="15"></platform-icon>${this._compactToolbar ? nothing : ` ${this.t('chat_page.interface_editor')}`}
+                    </platform-button>
                 </page-header>
                 <platform-flow-ui
                     flow-id=${this.flowId}

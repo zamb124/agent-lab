@@ -157,7 +157,88 @@ nodes:
                              "title": "Выручка по дням, ₽", "spec": {"option": option}})
 
 
+      def action_button(action, label, ticket, variant="primary"):
+          return {"type": "button", "block_id": action, "label": label, "variant": variant,
+                  "action": {"name": action, "payload": {"ticket": ticket}}}
+
+
+      async def delivery(state, action):
+          report = state.get("edition")
+          if not report or report["ticket"] != action["payload"].get("ticket"):
+              await ui.navigate(page_id="sales")
+              return {"response": "Этот выпуск уже заменён. Откройте последний отчёт."}
+          if report.get("message_id"):
+              await ui.navigate(page_id="sales")
+              return {"response": "Это письмо уже отправлено. Повторной отправки не было."}
+          name = action["name"]
+          bindings = await tools.mail_list_bindings()
+          senders = {row["mailbox_binding_id"]: row["email_address"] for row in bindings["items"]}
+          if not senders:
+              await ui.navigate(page_id="sales")
+              return {"response": "Подключите почтовый ящик в настройках почты. После этого снова нажмите «Отправить по почте»."}
+          ticket = report["ticket"]
+          if name == "compose_report":
+              options = [{"value": key, "label": address} for key, address in senders.items()]
+              await ui.render(slot_id="outbox", blocks=[
+                  {"type": "heading", "block_id": "summary", "text": report["subject"]},
+                  {"type": "select", "block_id": "sender", "field": "mail_form.sender", "label": "От кого",
+                   "placeholder": "Выберите ящик", "required": True, "options": options},
+                  {"type": "text_input", "block_id": "recipient", "field": "mail_form.recipient", "label": "Кому",
+                   "placeholder": "director@example.org", "required": True},
+                  action_button("preview_report", "Проверить письмо", ticket),
+              ])
+              await ui.navigate(page_id="mail")
+              return {"edition": {**report, "envelope": None}, "mail_form": {}, "response": "Укажите один адрес. Перед отправкой покажу письмо."}
+          if name == "preview_report":
+              form = state.get("mail_form") or {}
+              recipient = form.get("recipient", "").strip()
+              sender = form.get("sender")
+              if sender not in senders or not re.fullmatch(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}", recipient):
+                  return {"response": "Проверьте адрес отправителя и один адрес получателя."}
+              attachments = []
+              for file_id in report["documents"]:
+                  info = await files.get_metadata(file_id=file_id)
+                  attachments.append({"file_id": file_id, "filename": info["original_name"],
+                                      "content_type": info["content_type"], "checksum": info["checksum"]})
+              preview = {"sender": sender, "from_address": senders[sender], "recipient": recipient,
+                         "attachments": attachments, "confirmation": state["task_id"]}
+              await ui.render(slot_id="outbox", blocks=[
+                  {"type": "heading", "block_id": "subject", "text": report["subject"]},
+                  {"type": "text", "block_id": "addresses",
+                   "markdown": f"От кого · {senders[sender]}\n\n**Кому · {recipient}**"},
+                  {"type": "text", "block_id": "body", "markdown": report["text"]},
+                  *[{"type": "file_card", "block_id": f"attach_{i}", "file_id": row["file_id"]}
+                    for i, row in enumerate(attachments)],
+                  {"type": "button", "block_id": "send_report", "label": "Отправить письмо с двумя вложениями",
+                   "action": {"name": "send_report", "payload": {"ticket": ticket, "confirmation": state["task_id"]}}},
+                  action_button("compose_report", "Изменить адрес", ticket, "secondary"),
+              ])
+              return {"edition": {**report, "envelope": preview}, "response": "Проверьте получателя и вложения. Письмо пока не отправлено."}
+          preview = report.get("envelope")
+          if name != "send_report" or not preview or action["payload"].get("confirmation") != preview["confirmation"]:
+              return {"response": "Подготовьте письмо заново и проверьте получателя."}
+          if senders.get(preview["sender"]) != preview["from_address"]:
+              return {"response": "Выбранный почтовый ящик больше недоступен. Измените адрес."}
+          attachments = []
+          for row in preview["attachments"]:
+              info = await files.get_metadata(file_id=row["file_id"])
+              if info["checksum"] != row["checksum"]:
+                  return {"response": "Вложение было изменено. Откройте «Изменить адрес» и проверьте обновлённое письмо."}
+              attachments.append({key: row[key] for key in ("file_id", "filename", "content_type")})
+          sent = await tools.mail_send(mailbox_binding_id=preview["sender"], to_addresses=[preview["recipient"]],
+                                       subject=report["subject"], body_text=report["text"], attachments=attachments)
+          if sent.get("accepted") != [preview["recipient"]] or not sent.get("message_id"):
+              return {"response": "Отправка не подтверждена. Проверьте папку «Отправленные»."}
+          receipt = f"Отчёт отправлен · {preview['recipient']}. В письме Excel и Word."
+          await ui.render(slot_id="outbox", blocks=[{"type": "text", "block_id": "receipt", "markdown": receipt}])
+          await ui.navigate(page_id="sales")
+          return {"response": receipt, "mail_form": {},
+                  "edition": {**report, "message_id": sent["message_id"], "envelope": None}}
+
+
       async def run(args, state):
+          if state.get("ui_action"):
+              return await delivery(state, state["ui_action"])
           refs = state.get("files") or []
           text, attachment, metadata = (state.get("content") or "").partition("\n[FILE]\n")
           # A document address identifies a file in the execution user's company.
@@ -229,8 +310,12 @@ nodes:
               {"type": "chart", "kind": "line", "block_id": "daily-sales", "title": "Выручка по дням, ₽",
                "data": "daily_sales", "x": "day", "y": ["Первая неделя", "Вторая неделя"]},
               *cards,
+              action_button("compose_report", "Отправить по почте…", state["task_id"], "secondary"),
           ])
-          return {"response": note, "files": refs + created, "daily_sales": points}
+          edition = {"ticket": state["task_id"], "subject": f"Продажи за {dates}", "text": note,
+                     "documents": [file["file_id"] for file in created[1:]]}
+          await ui.render(slot_id="outbox", blocks=[action_button("compose_report", "Подготовить письмо", state["task_id"])])
+          return {"response": note, "files": refs + created, "daily_sales": points, "edition": edition, "mail_form": {}}
 edges:
   - from_node: weekly_sales
     to_node: null
@@ -249,3 +334,14 @@ interface:
             placeholder: "Вставьте таблицу, ссылку или приложите файл"
             suggested_prompts:
               - "Как подготовить таблицу?"
+    - page_id: mail
+      title: Письмо
+      show_title: false
+      blocks:
+        - type: button
+          block_id: back_report
+          label: ← К отчёту
+          page_id: sales
+          variant: ghost
+        - type: slot
+          block_id: outbox

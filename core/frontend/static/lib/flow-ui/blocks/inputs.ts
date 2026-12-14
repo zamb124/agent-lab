@@ -107,7 +107,7 @@ export const INPUT_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Objec
         const value = currentValue(block, ctx, block.default ?? (block.multiple ? [] : ''));
         const selected = block.multiple ? new Set(Array.isArray(value) ? value : [value]) : new Set([String(value)]);
         const placeholder = shown(text(ctx, block.placeholder));
-        return fieldShell(block, ctx, html`<select id=${`fu-${block.block_id}`} ?multiple=${block.multiple}
+        return fieldShell(block, ctx, html`<div class="fu-select"><select id=${`fu-${block.block_id}`} ?multiple=${block.multiple}
             ?disabled=${ctx.readonly} ?required=${block.required}
             @change=${(event: Event) => {
                 const picked = [...selectElement(event).selectedOptions].map((option) => option.value);
@@ -116,7 +116,7 @@ export const INPUT_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Objec
             }}>
             ${!block.multiple && placeholder !== '' ? html`<option value="" ?selected=${selected.has('')} disabled>${placeholder}</option>` : ''}
             ${(Array.isArray(block.options) ? block.options : []).map((option: { value?: unknown; label?: unknown }) => html`<option value=${String(option.value)} ?selected=${selected.has(String(option.value))}>${text(ctx, option.label) ?? option.value}</option>`)}
-        </select>`);
+        </select>${block.multiple ? nothing : flowUIGlyph('chevron-down', 16, ctx.platformUiOrigin)}</div>`);
     },
 
     checkbox(block, ctx) {

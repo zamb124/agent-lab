@@ -8,15 +8,20 @@ from __future__ import annotations
 
 import os
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import cast
 
 import pytest
 import pytest_asyncio
 
+from apps.crm.di import CrmDi
 from apps.flows.di import FlowsDi
 from apps.flows.src.models.enums import NodeType
+from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
+from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import LlmNode
+from apps.flows.src.services.flows_loader import FlowsLoader, load_tools_to_db
 from apps.flows.src.streaming import InMemoryEmitter
 from core.ai.models.model_record import AIModelRecord
 from core.ai.providers import AICapability
@@ -28,10 +33,21 @@ from tests.core.clients.live_llm_provider_helpers import (
     provider_api_key_configured,
 )
 from tests.fixtures.auth import ensure_test_company_member
-from tests.flows.agent_skills_harness import company_scope, make_skill_state
-from tests.flows.durable_runtime_harness import ensure_workflow_started
+from tests.flows.agent_skills_harness import (
+    company_scope,
+    make_skill_state,
+    prepare_lara_runtime,
+    tool_json,
+)
+from tests.flows.durable_runtime_harness import ensure_workflow_started, run_flow
 
-pytestmark = [pytest.mark.network, pytest.mark.timeout(120)]
+pytestmark = [
+    pytest.mark.network,
+    pytest.mark.no_test_doubles,
+    pytest.mark.no_service_client_patch,
+    pytest.mark.real_taskiq,
+    pytest.mark.timeout(120),
+]
 
 _PROVIDERS = tuple(
     name.strip() for name in os.getenv("LINNEX_DESKTOP_LIVE_PROVIDERS", "").split(",") if name.strip()
@@ -63,21 +79,21 @@ async def live_model(provider: str, source: str) -> AsyncIterator[LLMSelection]:
     [
         pytest.param(
             "Договор — доставить до 14.11.2026, цена 7400 рублей. Дополнение — изменить дату "
-            "доставки на 21.11.2026. Отделу доставки нужен ответ до 05.11.2026. "
-            "Составь короткое письмо в отдел доставки. Назови прежний и новый сроки, стоимость "
-            "и попроси подтвердить доставку до указанного срока ответа. Ничего не отправляй.",
+            + "доставки на 21.11.2026. Отделу доставки нужен ответ до 05.11.2026. "
+            + "Составь короткое письмо в отдел доставки. Назови прежний и новый сроки, стоимость "
+            + "и попроси подтвердить доставку до указанного срока ответа. Ничего не отправляй.",
             ("14.11.2026", "21.11.2026", "05.11.2026", "7400", "подтверд"),
             id="delivery-letter",
         ),
         pytest.param(
             "Встреча 16.12.2026. Вера проверит зал, Илья закажет воду, Олег пригласит гостей. "
-            "Подготовь план на эту дату. Напиши дату и по одной строке на каждого с именем и задачей.",
+            + "Подготовь план на эту дату. Напиши дату и по одной строке на каждого с именем и задачей.",
             ("16.12.2026", "вера", "зал", "илья", "вод", "олег", "гост"),
             id="meeting-plan",
         ),
         pytest.param(
             "Счёт за аренду на 8700 рублей. Получатель ООО Маяк. "
-            "Каков срок оплаты? Если он не указан, ответь только словами «Срок не указан».",
+            + "Каков срок оплаты? Если он не указан, ответь только словами «Срок не указан».",
             ("срокнеуказан",),
             id="unknown-payment-date",
         ),
@@ -121,3 +137,72 @@ async def test_agent_everyday_tasks_live(
         answer = "".join(state.response.casefold().split())
         for fact in facts:
             assert fact in answer, f"{provider}/{model} потерял факт {fact!r} в ответе {state.response!r}"
+
+
+@pytest.mark.parametrize("provider", _PROVIDERS)
+@pytest.mark.parametrize("source", ["chat"])
+async def test_lara_edits_report_live(
+    di: FlowsDi, crm_di: CrmDi, unique_id: str, live_model: LLMSelection,
+) -> None:
+    """Изменение имени шага по свободному запросу должно остановиться до одобрения."""
+    company_id = f"live-{unique_id}"
+    await ensure_test_company_member(
+        company_id=company_id, company_name="Тест", user_id=f"user_{unique_id}", roles=["owner", "admin"],
+    )
+    async with company_scope(company_id, unique_id, di):
+        _ = await crm_di.company_init_service.initialize_company(company_id)
+        _ = await load_tools_to_db(flow_access_service=di.flow_access_service, company_id=company_id)
+        _ = await prepare_lara_runtime(di, company_id)
+        root = Path(__file__).resolve().parents[3] / "apps" / "flows"
+        loader = FlowsLoader(
+            bundles_dir=root / "bundles", registry_path=root / "registry.yaml",
+            flow_access_service=di.flow_access_service, agent_memory_provisioner=di.agent_memory_provisioner,
+        )
+        target = await loader.reload_flow_bundle("director_report", target_flow_id="weekly_report")
+        original = await FlowConfig.current_for_flow(target)
+        assert original is not None
+        flow = await di.flow_factory.get_flow("lara", branch_id="flows", tool_registry=di.tool_registry)
+        assert isinstance(flow, Flow)
+        state = make_skill_state(
+            flow_id="lara", unique_id=unique_id,
+            content=(
+                "В открытом агенте Flows через инструменты редактора переименуй выделенный шаг "
+                "в «Продажи за неделю». Покажи карточку изменения для подтверждения. Код оставь как есть."
+            ),
+        )
+        state.branch_id = "flows"
+        state.llm_selection = live_model
+        state.variables = {
+            "interface_language_code": "ru", "interface_language_name": "русском",
+            "screen": "flow_editor", "selection_source": "canvas", "flow_id": target,
+            "target_branch_id": "base", "api_branch_id": "default", "assistant_branch_id": "flows", "node_id": "weekly_sales",
+            "node_type": "code", "branch_node_count": 1, "editor_dirty": False,
+        }
+        main = flow.nodes["main"]
+        assert isinstance(main, LlmNode)
+        assert "Flows Builder" in main.prompt_template, main.prompt_template[:125]
+        tools = {tool.name for tool in await main.get_tools(state)}
+        assert "load_agent_skill" in tools, tools
+        with disable_testing_mode():
+            result = await run_flow(di=di, flow=flow, state=state)
+        assert result.terminal_task_error is None, result.terminal_task_error
+        assert result.interrupt is None, result.interrupt
+        assert "flows_patch_node" in result.tool_results, (
+            [(entry.prompt[:75], target in entry.prompt) for entry in result.prompt_history],
+            result.loaded_agent_skill_ids, list(result.tool_results), result.response,
+        )
+        decision = tool_json(result.tool_results["flows_patch_node"])
+        assert decision["mode"] == "propose" and decision["flow_id"] == target
+        pending = decision["pending_action_id"]
+        assert isinstance(pending, str)
+        before = await FlowConfig.current_for_flow(target)
+        assert before is not None and before.version == original.version
+        receipt = await di.lara_facade.apply_pending_action_from_http(
+            pending_action_id=pending, context_id=state.context_id, idempotency_key=None,
+        )
+        assert receipt.status == "applied"
+        updated = await FlowConfig.current_for_flow(target)
+        assert updated is not None and updated.version != original.version
+        assert updated.nodes and original.nodes
+        assert updated.nodes["weekly_sales"]["name"] == "Продажи за неделю"
+        assert updated.nodes["weekly_sales"]["code"] == original.nodes["weekly_sales"]["code"]

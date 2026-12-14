@@ -28,9 +28,9 @@ from core.ui_document.document import (
     FlowUIHtml,
     FlowUIInputBase,
     FlowUINumberInput,
-    FlowUIPage,
     FlowUISelect,
     FlowUISlider,
+    FlowUISlot,
     FlowUISwitch,
     FlowUITextInput,
     FlowUIVoiceInput,
@@ -72,11 +72,16 @@ def _writable_blocks(
     return writable
 
 
-def _page_of(document: FlowUIDocument, block_id: str) -> FlowUIPage | None:
+def _source_blocks(
+    document: FlowUIDocument, ui_slots: dict[str, list[FlowUIBlockModel]], block_id: str,
+) -> list[FlowUIBlockModel]:
     for page in document.pages:
-        if any(block.block_id == block_id for block in iter_blocks(page.blocks)):
-            return page
-    return None
+        blocks = iter_blocks(page.blocks)
+        for slot in [block for block in blocks if isinstance(block, FlowUISlot)]:
+            blocks.extend(iter_blocks(ui_slots.get(slot.block_id, [])))
+        if any(block.block_id == block_id for block in blocks):
+            return blocks
+    return []
 
 
 def _is_empty(value: JsonValue) -> bool:
@@ -182,12 +187,10 @@ def validate_flow_ui_action(
     unknown = [field for field in message.fields if field not in writable]
     if unknown:
         raise ValueError(f"ui-action: field {unknown[0]!r} is not an input of this interface")
-    page = _page_of(document, message.source)
-    if page is not None:
-        for block in iter_blocks(page.blocks):
-            if isinstance(block, FlowUIInputBase) and block.required:
-                if block.field not in message.fields or _is_empty(message.fields[block.field]):
-                    raise ValueError(f"ui-action: required field {block.field!r} is empty")
+    for block in _source_blocks(document, ui_slots, message.source):
+        if isinstance(block, FlowUIInputBase) and block.required:
+            if block.field not in message.fields or _is_empty(message.fields[block.field]):
+                raise ValueError(f"ui-action: required field {block.field!r} is empty")
     fields = {
         field: validate_field_value(writable[field], value)
         for field, value in message.fields.items()

@@ -43,7 +43,7 @@ export class LandingHeader extends PlatformElement {
                 display: block;
                 position: sticky;
                 top: 0;
-                z-index: 100;
+                z-index: var(--marketing-header-layer);
                 width: 100%;
                 max-width: 100%;
                 box-sizing: border-box;

@@ -57,18 +57,6 @@ export class CRMNamespacesPage extends PlatformPage {
             }
 
 
-            .header-wrap {
-                flex-shrink: 0;
-                padding: 0;
-            }
-
-            .toolbar {
-                display: flex;
-                gap: var(--space-2);
-                padding: 0;
-                margin-bottom: var(--space-3);
-            }
-
             .body {
                 flex: 1;
                 min-height: 0;
@@ -201,18 +189,15 @@ export class CRMNamespacesPage extends PlatformPage {
         const items = this._namespaces.items;
         const loading = this._namespaces.loading && items.length === 0;
         return html`
-            <div class="header-wrap">
-                <page-header
-                    title=${this.t('namespaces_page.title')}
-                    subtitle=${this.t('namespaces_page.subtitle')}
-                ></page-header>
-            </div>
-            <div class="toolbar">
-                <button type="button" class="btn btn-primary" @click=${() => this._onCreate()}>
+            <page-header
+                title=${this.t('namespaces_page.title')}
+                subtitle=${this.t('namespaces_page.subtitle')}
+            >
+                <button slot="actions" type="button" class="btn btn-primary" @click=${() => this._onCreate()}>
                     <platform-icon name="plus" size="14"></platform-icon>
                     ${this.t('namespaces_page.action_create')}
                 </button>
-            </div>
+            </page-header>
             <div class="body">
                 ${loading
                     ? html`<platform-empty-state loading></platform-empty-state>`

@@ -20,7 +20,7 @@ from core.documents.authz.tuples import (
     document_file_source_tuple,
 )
 from core.documents.catalog import DocumentCatalog
-from core.documents.names import autorename, name_key, split_catalog_path, validate_original_name
+from core.documents.names import split_catalog_path, validate_original_name
 from core.documents.paths import SourceAnchor, placed_path, source_anchor, source_object_key
 from core.documents.placement import DocumentPlacement
 from core.errors.boundary import (
@@ -279,22 +279,16 @@ class DocumentTreeService:
             raise PlatformNotFoundError("file has no company")
         if record.catalog_id is None:
             raise PlatformConflictError("file is not in the document tree")
-        name = validate_original_name(original_name if original_name else record.original_name)
-        key = name_key(name)
-        target = await DocumentCatalog.catalog_in_namespace(catalog_id, record.company_id, namespace)
-        if target is None:
-            raise PlatformNotFoundError("catalog not found")
-        existing = await FileRecord.alive_in_catalog_by_name_key(catalog_id, key)
-        if existing is not None and existing.file_id != record.file_id:
-            if conflict == "fail":
-                raise PlatformConflictError(f"name already exists: {name}")
-            name = autorename(name, 1)
-            key = name_key(name)
         previous_catalog_id = record.catalog_id
-        moved = record.model_copy(
-            update={"catalog_id": catalog_id, "original_name": name, "name_key": key}
+        moved = await DocumentCatalog.assign_file(
+            record,
+            company_id=record.company_id,
+            namespace=namespace,
+            catalog_id=catalog_id,
+            original_name=original_name or record.original_name,
+            conflict=conflict,
+            dedupe_identical=False,
         )
-        _ = await FileRecord.set(moved)
         if previous_catalog_id != catalog_id:
             await self._authz.write_and_delete(
                 [document_file_catalog_link(record.file_id, catalog_id)],

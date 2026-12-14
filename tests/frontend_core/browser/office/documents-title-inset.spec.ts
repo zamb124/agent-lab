@@ -108,7 +108,8 @@ describe('documents explorer title', function () {
             expect(title.y + title.height / 2).to.be.closeTo(first.y + first.height / 2, 1);
             for (const control of controls) {
                 const box = control.getBoundingClientRect();
-                expect(box.width).to.be.greaterThan(0);
+                expect(box.width).to.equal(32);
+                expect(box.height).to.equal(32);
                 expect(box.left).to.be.at.least(right);
                 expect(box.right).to.be.at.most(bounds.right + 0.5);
                 expect(box.y + box.height / 2).to.be.closeTo(first.y + first.height / 2, 0.5);

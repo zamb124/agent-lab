@@ -115,7 +115,18 @@ export const blockStyles = css`
     .fu-divider { border: 0; border-top: 1px solid var(--flow-ui-border); margin: 4px 0; }
 
     /* Поля ввода */
-    .fu-field { display: grid; gap: 6px; }
+    .fu-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+    .fu-select { position: relative; }
+    .fu-field .fu-select select:not([multiple]) {
+        appearance: none; height: var(--flow-ui-control-height); padding-inline-end: 38px; text-overflow: ellipsis;
+    }
+    .fu-select > .fu-glyph {
+        position: absolute; inset-inline-end: 12px; top: 50%; transform: translateY(-50%); pointer-events: none;
+    }
+    @media (forced-colors: active) {
+        .fu-field .fu-select select:not([multiple]) { appearance: auto; padding-inline-end: 0; }
+        .fu-select > .fu-glyph { display: none; }
+    }
     .fu-field > label, .fu-field > .label { font-size: var(--flow-ui-font-size-sm); font-weight: 550; color: var(--flow-ui-text-secondary); }
     .fu-field .req { color: var(--flow-ui-danger); margin-left: 2px; }
     .fu-field input:not([type='checkbox']):not([type='range']), .fu-field textarea, .fu-field select {

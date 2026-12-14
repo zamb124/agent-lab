@@ -5,12 +5,8 @@
  * транзитивно через `frontend-app.js`.
  */
 
-// Корневой элемент приложения — первым импортом, до любых компонентов.
-// Его модуль подтягивает ресурсы (фабрики регистрируются при eval) и страницы;
-// последней инструкцией выполняется customElements.define('frontend-app') —
-// апгрейд конструктора поднимает platform bus синхронно в фазе eval модулей,
-// до первых render на микротасках. Элементы снапшота, уже апгрейднутые выше,
-// ждут привязки через очередь потребителей setPlatformBus.
+// До регистрации компонентов и запуска platform bus.
+import './app/discard-public-snapshot.js';
 import './app/frontend-app.js';
 
 import '@platform/lib/utils/viewport-app-vh.js';

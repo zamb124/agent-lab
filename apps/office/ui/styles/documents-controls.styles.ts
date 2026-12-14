@@ -107,7 +107,8 @@ export const documentsToolbarControlStyles = css`
         overflow: hidden;
         height: var(--documents-explorer-control-height);
         border-radius: var(--documents-explorer-btn-radius);
-        border: 1px solid var(--glass-border-medium);
+        outline: 1px solid var(--glass-border-medium);
+        outline-offset: -1px;
         background: var(--glass-solid-subtle);
     }
 

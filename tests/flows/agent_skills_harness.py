@@ -44,7 +44,7 @@ def company_context(company_id: str, unique_id: str) -> Context:
 
 
 @asynccontextmanager
-async def company_scope(company_id: str, unique_id: str, di) -> AsyncIterator[None]:
+async def company_scope(company_id: str, unique_id: str, di: FlowsDi) -> AsyncIterator[None]:
     previous = get_context()
     ctx = company_context(company_id, unique_id)
     set_context(ctx)

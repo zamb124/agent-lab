@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from core.documents.catalog import DocumentCatalog
@@ -20,6 +22,7 @@ def _record(file_id: str, name: str) -> FileRecord:
         content_type="text/plain",
         file_size=4,
         uploaded_by="owner",
+        source_kind=FileSourceKind.OFFICE_DOCUMENT.value,
         checksum="abc",
     )
 
@@ -107,3 +110,40 @@ async def test_place_record_creates_path_and_renames_on_second_file(unique_id: s
         _ = await DocumentCatalog.objects.filter(
             company_id=company_id, namespace=namespace
         ).delete()
+
+
+async def test_recurring_report_names_preserve_files_and_reuse_gaps(unique_id: str) -> None:
+    """After more than one batch of reports, concurrent saves must get distinct names."""
+    company = f"reports-{unique_id}"
+    name = "Продажи.xlsx"
+    folder, _ = await DocumentCatalog.ensure_child(
+        company_id=company, namespace=company, parent_catalog_id=None, title="Отчёты", owner_user_id="owner",
+    )
+
+    async def place(index: int, *, dedupe: bool = False) -> FileRecord:
+        return await DocumentCatalog.assign_file(
+            _record(f"{unique_id}-{index}", name),
+            company_id=company,
+            namespace=company,
+            catalog_id=folder.catalog_id,
+            original_name=name,
+            conflict="autorename",
+            dedupe_identical=dedupe,
+        )
+
+    try:
+        for index in range(65):
+            saved = await place(index)
+            assert saved.original_name == (name if index == 0 else f"Продажи ({index}).xlsx")
+        pair = await asyncio.gather(place(65), place(66))
+        assert {item.original_name for item in pair} == {"Продажи (65).xlsx", "Продажи (66).xlsx"}
+        assert await FileRecord.count_in_catalog(folder.catalog_id) == 67
+        assert (await place(67, dedupe=True)).file_id == f"{unique_id}-0"
+        _ = await FileRecord.objects.filter(file_id=f"{unique_id}-3").delete()
+        moved = await place(66)
+        assert moved.original_name == "Продажи (3).xlsx"
+        assert (await place(66)).original_name == moved.original_name
+        assert await FileRecord.count_in_catalog(folder.catalog_id) == 66
+    finally:
+        _ = await FileRecord.objects.filter(company_id=company).delete()
+        _ = await DocumentCatalog.objects.filter(company_id=company).delete()

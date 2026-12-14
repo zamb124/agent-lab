@@ -27,7 +27,7 @@ def build_tool_context_view(state: ExecutionState) -> JsonObject:
     Включено: идентификаторы сессии/контекста/задачи/пользователя, branch_id,
     hitl_handoff_correlation_id (resume-сигнал operator handoff),
     flow_config_version, content, variables, user_groups, current_nodes,
-    messages, tool_results, текущее содержимое slot-ов интерфейса (``ui_slots``),
+    messages, tool_results, действие текущего хода (``ui_action``) и содержимое slot-ов (``ui_slots``),
     краткие summaries файлов,
     result, validation, triggers, а также пользовательские extra-поля
     (`json_extra`), кроме имён из FROZEN_STATE_FIELDS.
@@ -60,6 +60,8 @@ def build_tool_context_view(state: ExecutionState) -> JsonObject:
             for slot_id, blocks in state.ui_slots.items()
         },
     }
+    if state.ui_action is not None:
+        view["ui_action"] = state.ui_action.model_dump(mode="json")
     if state.initiator_user_id is not None:
         view["initiator_user_id"] = state.initiator_user_id
     if state.flow_config_version is not None:

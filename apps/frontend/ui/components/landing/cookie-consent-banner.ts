@@ -125,6 +125,12 @@ export class CookieConsentBanner extends PlatformElement {
                 }
             }
             @media (max-width: 767px) {
+                /* В конце документа под панель остаётся место по её фактической высоте. */
+                :host([visible]) {
+                    position: sticky;
+                    z-index: calc(var(--marketing-header-layer) - 1);
+                    display: flow-root;
+                }
                 .panel {
                     box-sizing: border-box;
                     background: var(--marketing-cosmic-bg);

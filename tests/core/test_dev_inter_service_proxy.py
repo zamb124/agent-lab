@@ -1,11 +1,14 @@
 """DevInterServiceProxy: сопоставление первого сегмента пути и имени процесса."""
 
+import pytest
+
 from core.middleware.dev_inter_service_proxy import (
     _ONLYOFFICE_STATIC_SEGMENTS,
     _is_local_target_for_process,
     _is_onlyoffice_upstream_path,
     _is_process_local_shared_path,
     _rewrite_upstream_origin_text,
+    _upstream_close_code,
 )
 
 
@@ -79,3 +82,11 @@ def test_onlyoffice_origin_rewrite_handles_loopback_and_ws_urls() -> None:
         "ws://localhost:8002/9.3.1-build/doc/session/c/ "
         "http:\\/\\/localhost:8002\\/cache\\/files\\/data\\/Editor.bin"
     )
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [(None, 1000), (1000, 1000), (1005, 1000), (1006, 1001), (1015, 1001), (1011, 1011), (4401, 4401)],
+)
+def test_disconnect_forwards_only_sendable_status_codes(code: int | None, expected: int) -> None:
+    assert _upstream_close_code(code) == expected

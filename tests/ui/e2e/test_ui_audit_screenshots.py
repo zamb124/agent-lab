@@ -18,7 +18,7 @@ from itertools import chain
 from pathlib import Path
 
 import pytest
-from playwright.async_api import Page, expect
+from playwright.async_api import Page, Route, expect
 
 from tests.fixtures import auth
 from tests.ui.apps import SERVICE_UI_REGISTRY
@@ -200,33 +200,37 @@ async def test_ui_audit_mobile(ui_mobile_page: Page, route: tuple[str, str, str]
             ), (url, width)
     if url.endswith("/search") and svc == "frontend":
         return
-    if url.endswith(("/example_react", "/example_react/editor")):
-        await expect(page.locator("platform-bottom-nav")).to_be_hidden()
-        return
-    await check_mobile_navigation(page)
+    fullscreen = url.endswith(("/example_react", "/example_react/editor"))
+    await check_mobile_navigation(page, fullscreen=fullscreen)
 
 
 async def check_page_headers(page: Page) -> None:
     """Проверяем фактическую геометрию в Shadow DOM на всех маршрутах галереи."""
     headers = page.locator("page-header:visible")
+    await expect(headers.first).to_be_visible()
     issues = await headers.evaluate_all("""headers => headers.flatMap(host => {
         const root = host.shadowRoot;
         const row = root.querySelector('.header').getBoundingClientRect();
         const group = root.querySelector('.actions').getBoundingClientRect();
         const left = root.querySelector('.header-left').getBoundingClientRect();
         const errors = [];
+        const trail = root.querySelector('slot[name=breadcrumbs]').assignedElements({flatten:true})[0];
+        const nav = trail?.shadowRoot?.querySelector('nav') ?? trail;
+        const height = nav?.getBoundingClientRect().height;
+        if (!height || height > 20.5 || !nav.textContent.trim()) errors.push(['breadcrumbs', height]);
         if (group.width > row.width / 2 + 0.5) errors.push(['budget', group.width, row.width]);
         if (group.width && (left.right > group.left + 0.5 || group.right > row.right + 0.5 ||
             Math.abs(left.y + left.height/2 - group.y - group.height/2) > 1)) errors.push('alignment');
         const controls = [...root.querySelector('slot[name=actions]').assignedElements({flatten:true}),
-            root.querySelector('.more')];
+            root.querySelector('.more')].flatMap(el => el.matches('[role=group]')
+                ? [...el.querySelectorAll('button, platform-button')] : [el]);
         for (const el of controls) {
             const button = el.matches('platform-button') ? el.shadowRoot.querySelector('button') : el;
             if (!button || !button.matches('button')) continue;
             const box = button.getBoundingClientRect();
             if (!box.width) continue;
             if (Math.abs(box.height - 32) > 0.5 || box.right > row.right + 1 ||
-                (el.hasAttribute('icon-only') && Math.abs(box.width - 32) > 0.5))
+                (el.matches('[icon-only], .more') && Math.abs(box.width - 32) > 0.5))
                 errors.push([el.outerHTML.slice(0, 70), box.width, box.height]);
         }
         return errors;
@@ -234,9 +238,12 @@ async def check_page_headers(page: Page) -> None:
     assert not issues, (page.url, page.viewport_size, issues)
 
 
-async def check_mobile_navigation(page: Page) -> None:
+async def check_mobile_navigation(page: Page, *, fullscreen: bool = False) -> None:
     nav = page.locator("platform-bottom-nav")
-    await expect(nav).to_be_visible()
+    if fullscreen:
+        await expect(nav).to_be_hidden()
+    else:
+        await expect(nav).to_be_visible()
     for width, height in ((390, 844), (320, 640), (430, 932)):
         await page.set_viewport_size({"width": width, "height": height})
         await page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
@@ -253,6 +260,8 @@ async def check_mobile_navigation(page: Page) -> None:
                 ? [element.className] : [];
         })""")
         assert not overflow, (page.url, width, overflow)
+        if fullscreen:
+            continue
         body = await page.locator(".route-body").bounding_box()
         bar = await nav.bounding_box()
         assert body and bar and body["height"] > 0 and body["y"] + body["height"] <= bar["y"] + 1, (body, bar)
@@ -316,6 +325,82 @@ async def test_ui_audit_public(
         await expect(auth).to_be_hidden()
         await expect(page.locator("landing-page")).to_be_visible()
         await expect(cookie).to_be_visible()
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.parametrize("path", ["/", "/en", "/products/agents", "/policy", "/support"])
+async def test_public_scroll_survives_mobile_toolbar(ui_page_anonymous: Page, path: str) -> None:
+    """Safari меняет высоту visualViewport при сворачивании и возврате адресной строки."""
+    page = ui_page_anonymous
+    await page.set_viewport_size({"width": 390, "height": 844})
+    await page.goto(f"{APEX}{path}", wait_until="networkidle")
+    await expect(page.locator("frontend-app[landing]")).to_be_visible()
+    await page.evaluate("window.scrollTo({top: 400, behavior: 'instant'})")
+    await page.wait_for_function("scrollY >= 390")
+    for height in (750, 844, 750, 844):
+        await page.set_viewport_size({"width": 390, "height": height})
+        # Дождаться именно обработки visualViewport общим контроллером.
+        await page.wait_for_function(
+            "h => document.documentElement.style.getPropertyValue('--app-vh') === h + 'px'",
+            arg=height,
+        )
+        assert await page.evaluate("scrollY > 300"), (path, height)
+    await page.evaluate("window.scrollTo({top: document.documentElement.scrollHeight, behavior: 'instant'})")
+    settings = page.locator("landing-footer button.footer-legal-link")
+    await expect(settings).to_be_in_viewport()
+    await settings.click(trial=True, timeout=3_000)
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+async def test_public_snapshot_bootstrap(ui_page_anonymous: Page) -> None:
+    """Вложенные элементы SEO-снимка не должны запускаться до корня приложения."""
+    page = ui_page_anonymous
+    await page.set_viewport_size({"width": 390, "height": 844})
+    url = f"{APEX}/about"
+    await page.goto(url, wait_until="networkidle")
+    await expect(page.locator("landing-footer")).to_be_visible()
+    snapshot = await page.evaluate("document.documentElement.getHTML({serializableShadowRoots: true})")
+    assert "shadowrootmode" in snapshot
+
+    async def serve_snapshot(route: Route) -> None:
+        await route.fulfill(content_type="text/html", body=f"<!doctype html><html>{snapshot}</html>")
+
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    await page.route(url, serve_snapshot)
+    await page.reload(wait_until="networkidle")
+    await expect(page.locator("landing-header")).to_be_visible()
+    await expect(page.locator("landing-footer")).to_be_visible()
+    assert not errors, errors
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+async def test_mobile_landing_with_cookie_choices(ui_page_anonymous: Page) -> None:
+    """Полный баннер на коротком экране не прячет действия и конец меню."""
+    page = ui_page_anonymous
+
+    async def with_choices(route: Route) -> None:
+        response = await route.fetch()
+        bundle = await response.json()
+        bundle["analytics_configured"] = True
+        await route.fulfill(response=response, json=bundle)
+
+    await page.route("**/api/public/site-bundle*", with_choices)
+    await page.emulate_media(reduced_motion="reduce")
+    await page.set_viewport_size({"width": 320, "height": 640})
+    await page.goto(f"{APEX}/", wait_until="networkidle")
+    banner = page.locator("cookie-consent-banner .panel")
+    await expect(banner.locator(".actions button")).to_have_count(3)
+    actions = await page.locator("landing-hero .hero-cta-row").bounding_box()
+    notice = await banner.bounding_box()
+    assert actions and notice and actions["y"] + actions["height"] <= notice["y"]
+    await page.locator("landing-header .burger").click()
+    menu = page.locator("landing-header .mobile-menu.active")
+    await menu.evaluate("el => el.scrollTop = el.scrollHeight")
+    await menu.locator(".mobile-menu-footer button").last.click(trial=True, timeout=3_000)
 
 
 @pytest.mark.asyncio

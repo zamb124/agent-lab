@@ -2829,7 +2829,7 @@ export class PlatformMapEl extends PlatformElement {
         .pm-controls:has(.pm-ctrl:nth-child(n+3)) {
             overflow-y: auto;
             overscroll-behavior: contain;
-            pointer-events: auto;
+            /* Пустые участки между кнопками пропускают нажатия к карте. */
             scrollbar-width: thin;
         }
         .pm-controls > .pm-ctrl { flex-shrink: 0; }

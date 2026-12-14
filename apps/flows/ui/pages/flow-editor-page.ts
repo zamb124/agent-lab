@@ -1010,12 +1010,15 @@ export class FlowEditorPage extends PlatformPage {
                 ? html`<div class="flow-settings-dismiss-layer" @click=${() => this._onDismissFlowSettingsBackdrop()}></div>`
                 : ''}
             <div class="editor-chrome">
-                <div class="editor-breadcrumbs">
-                    <platform-breadcrumbs compact current-label=${this._branchDisplayLabel()}></platform-breadcrumbs>
-                </div>
+                ${this.blank ? html`
+                    <div class="editor-breadcrumbs">
+                        <platform-breadcrumbs compact current-label=${this._branchDisplayLabel()}></platform-breadcrumbs>
+                    </div>
+                ` : nothing}
                 <div class="editor-chrome-bar">
                     ${this.blank ? this._canvasHeader() : html`<flows-editor-header
                         class="editor-chrome-panel ${dismissSafe}"
+                        .breadcrumbLabel=${this._branchDisplayLabel()}
                         .flowId=${this.flowId}
                         .branchId=${this.branchId}
                         .interfaceDirty=${this._interfaceDraftDirty()}
