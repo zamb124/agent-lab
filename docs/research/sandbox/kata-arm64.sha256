@@ -5,5 +5,5 @@ c35716994aee5d9654b430f9b7bc9694d70318319be2be3718b9017f42fffd91  /usr/local/bin
 4b43f4f6de6500203b01214a790314eea4182f5f110594ddb28ae2805622f06f  /opt/kata/libexec/virtiofsd
 daa09cde28472ee6afad203a20c94a6ce1c96c9d8dffafdd4c0e87c59262d64a  /opt/kata/share/kata-containers/vmlinux.container
 aacb04a5efb8ca8dd78cd07f81d233234e7af604bfbab01de102b50dda192d14  /opt/kata/share/kata-containers/kata-containers.img
-ee506c0f7def4317b076ab1939335cea8de8eab1473c8890db73c04ff0bdae4b  /opt/linnex/worker.py
+6d78acdc99b34ce128c3c9fffce72b3fed069402f505c6db1275fc8b23ef8407  /opt/linnex/worker.py
 9fe118031890291a2a9ff3c5c19f40ce8b8c4c1435e5053cea4ebfdeaf4ba4e3  /etc/linnex/capacity.toml

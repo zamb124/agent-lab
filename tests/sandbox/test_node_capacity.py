@@ -56,7 +56,7 @@ async def test_cancelled_waiter_and_expired_deadline_release_queue(tmp_path: Pat
 
     async with capacity.admit():
         task = asyncio.create_task(wait_for_slot())
-        await entered.wait()
+        _ = await entered.wait()
         with pytest.raises(RuntimeError, match="node queue full"):
             async with capacity.admit():
                 pytest.fail("queue limit ignored")
@@ -111,7 +111,7 @@ async def test_burst_respects_node_queue_and_recovers(tmp_path: Path) -> None:
         async with capacity.admit():
             for _ in range(clients):
                 _ = requests.create_task(submit())
-            await waiting.wait()
+            _ = await waiting.wait()
             assert rejected == clients - capacity.queue
             assert completed == 0
     assert completed == capacity.queue

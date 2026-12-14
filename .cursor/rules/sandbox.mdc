@@ -21,7 +21,7 @@ alwaysApply: false
 
 - `POST /sandbox/api/v1/exec` и `POST /sandbox/api/v1/validate` — тело `CodeExecutionRequest` / `CodeValidationRequest`, поле `language`.
 - `POST /sandbox/api/v1/analyze` — язык в теле.
-- `/sandbox/api/v1/capabilities/*` — тулы всех языков, один `CapabilityManifest`.
+- `CapabilityRegistry` — шлюз инструментов внутри каждой реплики Sandbox. Один `CapabilityManifest` для всех языков. Шлюз не занимает слот VM. Вложенный запуск пользовательского кода получает свою попытку.
 - `/sandbox/api/v1/guest/*` — ферма `code_agent`.
 - `POST /sandbox/api/v1/lsp/session` принимает `CodeLspSessionCreateRequest`. Workspace и stubs строит Sandbox. Проверка сессии и WebSocket используют язык и UUID.
 - Одно приложение `apps/sandbox/main.py`, один `SandboxDi`. HTTP-обработчики и `sandbox.codegen` используют один `CodeService.run`. Он проверяет подпись и контекст до получения слота, задаёт трассировку и освобождает слот при отмене. Язык определяет инструменты SDK и редактора.

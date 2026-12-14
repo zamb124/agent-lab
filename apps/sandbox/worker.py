@@ -142,14 +142,21 @@ class KataAttempt:
             lambda: asyncio.StreamReaderProtocol(source), sys.stdin.buffer
         )
         try:
-            while line := await source.readline():
-                if not line.endswith(b"\n"):
-                    raise ValueError("incomplete task frame")
-                self._stdin.write(line)
-                await self._stdin.drain()
-                frame = await self._stdout.readuntil(b"\n")
-                _ = sys.stdout.buffer.write(frame)
-                _ = sys.stdout.buffer.flush()
+            line = await source.readline()
+            async with asyncio.TaskGroup() as streams:
+                while line:
+                    if not line.endswith(b"\n"):
+                        raise ValueError("incomplete task frame")
+                    self._stdin.write(line)
+                    await self._stdin.drain()
+                    incoming = streams.create_task(source.readline())
+                    outgoing = streams.create_task(self._stdout.readuntil(b"\n"))
+                    done, _ = await asyncio.wait((incoming, outgoing), return_when=asyncio.FIRST_COMPLETED)
+                    if incoming in done:
+                        raise RuntimeError("operator disconnected or sent an unsolicited frame")
+                    _ = sys.stdout.buffer.write(outgoing.result())
+                    _ = sys.stdout.buffer.flush()
+                    line = await incoming
         finally:
             transport.close()
             self._stdin.close()

@@ -155,6 +155,15 @@ class LimaWorker:
     def __init__(self, store: ProgramStore) -> None:
         self.scope: str = store.scope
 
+    def check_idle(self) -> None:
+        for resource in ("tasks", "containers"):
+            remaining = _vm(
+                "sudo", "/usr/local/bin/ctr", "--namespace", f"linnex-{self.scope}",
+                resource, "list", "-q",
+            )
+            if remaining.strip():
+                raise RuntimeError(f"residual {resource} after termination")
+
     async def install(self, archive: Path) -> None:
         remote = f"/var/tmp/linnex-{uuid.uuid4().hex}.tar"
         try:
@@ -284,13 +293,7 @@ def _check_program(store: ProgramStore, published: str) -> None:
             or response.get("source") is not False or response.get("writable") is not False
         ):
             raise RuntimeError(f"unexpected Kata result {response}")
-        for resource in ("tasks", "containers"):
-            remaining = _vm(
-                "sudo", "/usr/local/bin/ctr", "--namespace", f"linnex-{store.scope}",
-                resource, "list", "-q",
-            )
-            if remaining.strip():
-                raise RuntimeError(f"residual {resource} after termination")
+        LimaWorker(store).check_idle()
         boots.add(boot)
         print(json.dumps({"program": published, "version": version, **response}))
 

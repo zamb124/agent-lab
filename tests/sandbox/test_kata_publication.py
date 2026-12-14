@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import Iterator
 from pathlib import Path
@@ -83,6 +84,7 @@ async def test_kata_publication(
 
 _TOOL_PROGRAM = b"""
 import json
+import asyncio
 import os
 import sys
 
@@ -132,12 +134,18 @@ async def test_kata_capabilities(
         data = ProgramInput(args={"value": unique_id}, state={}, metadata={})
         result = await service.execute(program.program_id, data, timeout=60, context=context)
         assert result == {"result": unique_id, "state": {"session": {"value": unique_id}}}
+        claims.max_calls = 1
+        context.execution_token = issue_execution_token(claims)
+        with pytest.raises(PermissionError, match="max_calls"):
+            _ = await service.execute(program.program_id, data, timeout=60, context=context)
         claims.allowed_capabilities = ["state.set_nested"]
+        claims.max_calls = 0
         context.execution_token = issue_execution_token(claims)
         with pytest.raises(ValueError, match="Capability not allowed by execution token: state.get_nested"):
             _ = await service.execute(program.program_id, data, timeout=60, context=context)
         with pytest.raises(PermissionError, match="signed invocation"):
             _ = await service.execute(program.program_id, data, timeout=60)
+        await asyncio.to_thread(worker.check_idle)
     finally:
         _ = await SandboxProgram.delete_by_id(program.program_id)
 
@@ -152,6 +160,7 @@ async def test_kata_a2a(kata_kit: Path, store: ProgramStore, unique_id: str, san
         "snapshot.txt": unique_id.encode(),
         "server.py": b"""
 import json
+import asyncio
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -176,3 +185,42 @@ HTTPServer(("127.0.0.1", int(os.environ["GUEST_LISTEN_PORT"])), Handler).serve_f
         assert result == {"text": "Привет", "metadata": {"id": unique_id}}
     finally:
         _ = await SandboxProgram.delete_by_id(program.program_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(150, func_only=True)
+async def test_kata_cancel_running_program(kata_kit: Path, store: ProgramStore) -> None:
+    kit = kata_kit / "python"
+    env = BuildEnvironment.model_validate_json((kit / "environment.json").read_bytes())
+    files = {
+        "sandbox.toml": b'[invoke]\nkind="cli"\nargv=["python3", "wait.py"]\ninput="stdin_json"\n',
+        "wait.py": b"""
+import os
+import time
+
+os.write(int(os.environ["LINNEX_CALL_FD"]), b'{"name":"state.get_nested"}\\n')
+os.read(int(os.environ["LINNEX_REPLY_FD"]), 4096)
+time.sleep(45)
+print("{}")
+""",
+    }
+    worker = LimaWorker(store)
+    digest = await prepare_project(kit, env, store, files).deploy(worker, timeout=90)
+    started = asyncio.Event()
+
+    async def on_started(body: bytes) -> bytes:
+        assert body == b'{"name":"state.get_nested"}'
+        started.set()
+        return b"{}"
+
+    async with asyncio.TaskGroup() as executions:
+        execution = executions.create_task(worker.invoke(
+            digest, build=False, payload=b'{"args":{},"state":{},"metadata":{}}', timeout=90, call=on_started
+        ))
+        _ = await started.wait()
+        await asyncio.sleep(0.2)
+        async with asyncio.timeout(25):
+            _ = execution.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                _ = await execution
+    await asyncio.to_thread(worker.check_idle)
