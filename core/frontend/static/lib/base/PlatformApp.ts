@@ -527,8 +527,11 @@ export class PlatformApp extends PlatformElement {
         this._handleAuthSideEffects();
         const auth = this._authSelect?.value;
         const route = this._routerSelect?.value;
-        if (this._fatalShell || route?.notFound || (route?.routeKey && auth
-            && (auth.status === 'authenticated' || (auth.status === 'unauthenticated' && this.rendersUnauthenticated())))) {
+        const canRender = auth?.status === 'authenticated'
+            || (auth?.status === 'unauthenticated' && this.rendersUnauthenticated());
+        // The login dialog mounts before the locale bundle. Do not expose raw translation keys.
+        if (this._fatalShell || (this._i18nReadySelect.value && (route?.notFound
+            || auth?.status === 'error' || (route?.routeKey && canRender)))) {
             reportRenderedRoute();
         }
     }
