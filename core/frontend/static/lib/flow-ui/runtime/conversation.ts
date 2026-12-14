@@ -235,15 +235,8 @@ export function taskActivity(task: FlowUiTask, settings: FlowUiSettings, locale:
             if (settings.show_activity === false) continue;
             const hits = typeof payload.hit_count === 'number' ? payload.hit_count : 0;
             const topItems = Array.isArray(payload.top) ? payload.top : [];
-            const names = topItems
-                .map((t) => (isPlainRecord(t) && typeof t.name === 'string' ? t.name : ''))
-                .filter((n) => n !== '')
-                .slice(0, 3);
             const channels = isPlainRecord(payload.channels) ? Object.keys(payload.channels) : [];
-            const channelLabels = channels
-                .map((c) => flowUIText(locale, `memory_channel_${c}`))
-                .filter((c) => c !== '')
-                .join(' · ');
+            const channelLabels = channels.map(c => flowUIText(locale, `memory_channel_${c}`)).join(' · ');
             const label = hits > 0
                 ? flowUIText(locale, 'memory_recall_hits').replace('{count}', String(hits))
                 : flowUIText(locale, 'memory_recall_empty');
@@ -260,7 +253,7 @@ export function taskActivity(task: FlowUiTask, settings: FlowUiSettings, locale:
                 id: artifact.artifactId,
                 kind: 'memory',
                 label,
-                detail: [names.join(' · '), channelLabels].filter((s) => s !== '').join('\n'),
+                detail: [entities.slice(0, 3).map(entity => entity.name).join(' · '), channelLabels].filter((s) => s !== '').join('\n'),
                 status: 'done',
                 memory: {
                     kind: 'recall',
