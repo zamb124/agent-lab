@@ -34,7 +34,6 @@ from .interrupt import (
     OperatorTaskInterrupt,
     UserMessageInterrupt,
     interrupt_body_public_question,
-    interrupt_to_response_dict,
     parse_interrupt_body_from_external_dict,
 )
 from .interrupt_manager import InterruptManager
@@ -83,7 +82,6 @@ __all__ = [
     "OAuthInterrupt",
     "ClientToolsInterrupt",
     "interrupt_body_public_question",
-    "interrupt_to_response_dict",
     "parse_interrupt_body_from_external_dict",
     "InterruptPathItem",
     "ChildWorkflowLink",

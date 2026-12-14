@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from datetime import datetime
+from datetime import date, datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
@@ -62,13 +62,42 @@ class MemoryRelease(PlatformModel):
             title=request.title,
             description=request.description,
             manifest=require_json_object(
-                request.manifest.model_dump(mode="json"), "memory.manifest"
+                request.manifest.model_dump(mode="json", exclude_none=True), "memory.manifest"
             ),
         )
 
     @classmethod
     async def first_by_revision_desc(cls, publication_id: str) -> Self | None:
         return await cls.objects.filter(publication_id=publication_id).order_by("-revision").first()
+
+    async def edition_on(self, day: date) -> Self:
+        """История только внутри той же цепочки источника, не новее закреплённого выпуска."""
+        edition = self.manifest.get("edition")
+        if not isinstance(edition, dict) or str(edition["as_of"]) <= day.isoformat():
+            return self
+        rows = await execute_raw(
+            """
+            SELECT release_id FROM memory_releases
+            WHERE publication_id = $1 AND publisher_id = $2 AND revision < $3
+              AND NOT withdrawn AND manifest->'edition'->>'base_sha256' = $4
+              AND manifest->'edition'->>'as_of' <= $5
+            ORDER BY revision DESC LIMIT 1
+            """,
+            [
+                self.publication_id,
+                self.publisher_id,
+                self.revision,
+                edition["base_sha256"],
+                day.isoformat(),
+            ],
+            using="crm",
+        )
+        if rows:
+            release = require_json_object(rows[0], "memory.edition")
+            earlier = await type(self).get(str(release["release_id"]))
+            if earlier is not None and not earlier.withdrawn:
+                return earlier
+        return self
 
     @classmethod
     async def list_current_by_title_asc(cls) -> list[MemoryPublication]:
@@ -105,15 +134,18 @@ class MemoryRelease(PlatformModel):
         previous_sha256: str | None = None,
     ) -> tuple[Self, bool]:
         """Ручная публикация требует следующий номер. Джоба сверяет также содержимое."""
+        if not reconcile and request.manifest.edition is not None:
+            raise PlatformConflictError("Only the refresh job can set source provenance")
         candidate = cls.from_request(publisher, request)
         async with atomic(using="crm"):
             current = await cls._lock_current(request.publication_id)
             if current is not None and current.publisher_id != publisher:
                 raise PlatformConflictError("Memory publication owner changed")
             if reconcile and current is not None:
-                if current.withdrawn or current.fingerprint() == candidate.fingerprint():
+                fingerprint = current.fingerprint()
+                if current.withdrawn or fingerprint == candidate.fingerprint():
                     return current, False
-                if current.fingerprint() != previous_sha256:
+                if fingerprint != previous_sha256:
                     raise PlatformConflictError("Unexpected memory publication content")
             if current is None:
                 if not reconcile and request.revision != 1:

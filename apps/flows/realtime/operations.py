@@ -102,7 +102,6 @@ from core.types import (
     JsonArray,
     JsonObject,
     JsonValue,
-    parse_json_object,
     parse_yaml_value,
     require_json_array,
     require_json_object,
@@ -356,10 +355,8 @@ def assert_branch_interfaces_publishable(branches: Mapping[str, BranchConfig]) -
 def speech_to_json(settings: FlowSpeechSettings | None) -> JsonObject | None:
     if settings is None:
         return None
-    dumped = parse_json_object(settings.model_dump_json(exclude_none=True), "speech")
-    if dumped:
-        return dumped
-    return None
+    dumped = settings.model_dump(mode="json", exclude_none=True)
+    return dumped or None
 
 
 def generate_flow_url(
@@ -398,15 +395,9 @@ def flow_variable_models(
 
 def graph_nodes_payload(nodes: Mapping[str, GraphNodeConfig]) -> dict[str, JsonObject]:
     return {
-        node_id: parse_json_object(
-            node.model_dump_json(by_alias=True, exclude_none=True, exclude_unset=True), f"nodes.{node_id}"
-        )
+        node_id: node.model_dump(mode="json", by_alias=True, exclude_none=True, exclude_unset=True)
         for node_id, node in nodes.items()
     }
-
-
-def edge_to_json(edge: Edge) -> JsonObject:
-    return parse_json_object(edge.model_dump_json(by_alias=True), "edge")
 
 
 def _drop_files_fields(value: JsonValue) -> JsonValue:
@@ -425,29 +416,27 @@ def _drop_files_fields(value: JsonValue) -> JsonValue:
 
 
 def _flow_semantic_payload(flow_cfg: FlowConfig) -> JsonObject:
-    payload = parse_json_object(
-        flow_cfg.model_dump_json(
-            exclude={
-                "version",
-                "flow_row_id",
-                "is_current",
-                "created_at",
-                "updated_at",
-                "source",
-                "public_fields",
-                "store_card_image_url",
-                "metadata",
-                "speech",
-                "resources",
-                "channels",
-                "store",
-                "permission",
-                "timeout",
-                "max_retries",
-                "hidden",
-            },
-        ),
-        "flow.semantic_payload",
+    payload: JsonObject = flow_cfg.model_dump(
+        mode="json",
+        exclude={
+            "version",
+            "flow_row_id",
+            "is_current",
+            "created_at",
+            "updated_at",
+            "source",
+            "public_fields",
+            "store_card_image_url",
+            "metadata",
+            "speech",
+            "resources",
+            "channels",
+            "store",
+            "permission",
+            "timeout",
+            "max_retries",
+            "hidden",
+        },
     )
     return require_json_object(_drop_files_fields(payload), "flow.semantic_payload")
 
@@ -539,10 +528,17 @@ async def _inline_single_tool(tool: JsonValue, di: Di) -> JsonObject:
     if isinstance(tool, str):
         tool_ref = await ToolReference.get(ToolReference.row_id_for_active_company(tool))
         if tool_ref is not None:
-            return parse_json_object(tool_ref.model_dump_json(), "tool")
+            return tool_ref.model_dump(mode="json")
         node = await NodeConfig.get(NodeConfig.node_row_id_for_active_company(tool))
         if node is not None:
-            return await _node_to_inline_tool(node, di)
+            try:
+                inline = node.inline_tool()
+            except ValueError as exc:
+                raise_invalid(exc)
+            nested_tools = inline.get("tools")
+            if isinstance(nested_tools, list):
+                inline["tools"] = await inline_tools_list(nested_tools, di)
+            return inline
         flow_cfg = await FlowConfig.current_for_flow(tool)
         if flow_cfg is not None:
             return _flow_config_to_inline_tool(flow_cfg)
@@ -569,10 +565,7 @@ async def _inline_single_tool(tool: JsonValue, di: Di) -> JsonObject:
                     + repr(flow_ref.branch_id)
                 )
             )
-        return parse_json_object(
-            flow_ref.model_dump_json(exclude_none=True),
-            f"flow_tool.{flow_ref.tool_id}",
-        )
+        return flow_ref.model_dump(mode="json", exclude_none=True)
 
     if tool_obj.get("node_type") == "llm_node" or tool_obj.get("prompt"):
         nested_tools = tool_obj.get("tools")
@@ -583,33 +576,10 @@ async def _inline_single_tool(tool: JsonValue, di: Di) -> JsonObject:
     if isinstance(tool_id, str) and tool_id and "code" not in tool_obj:
         tool_ref = await ToolReference.get(ToolReference.row_id_for_active_company(tool_id))
         if tool_ref is not None and tool_ref.code:
-            merged = parse_json_object(tool_ref.model_dump_json(), "tool")
+            merged = tool_ref.model_dump(mode="json")
             merged.update(tool_obj)
             return merged
     return tool_obj
-
-
-async def _node_to_inline_tool(node: NodeConfig, di: Di) -> JsonObject:
-    result: JsonObject = {
-        "tool_id": node.node_id,
-        "node_type": node.node_type.value,
-        "name": node.name,
-        "description": node.description,
-        "prompt": node.prompt,
-    }
-    if node.llm:
-        result["llm"] = parse_json_object(node.llm.model_dump_json(), "node.llm")
-    if node.code:
-        result["code"] = node.code
-    if node.tools:
-        tools_list: list[JsonValue] = []
-        for tool in node.tools:
-            if isinstance(tool, str):
-                tools_list.append(tool)
-            else:
-                tools_list.append(parse_json_object(tool.model_dump_json(), "node.tools[]"))
-        result["tools"] = await inline_tools_list(tools_list, di)
-    return result
 
 
 def _flow_config_to_inline_tool(flow_cfg: FlowConfig) -> JsonObject:
@@ -619,10 +589,7 @@ def _flow_config_to_inline_tool(flow_cfg: FlowConfig) -> JsonObject:
         name=flow_cfg.name,
         description=flow_cfg.description,
     )
-    return parse_json_object(
-        flow_ref.model_dump_json(exclude_none=True),
-        f"flow_tool.{flow_cfg.flow_id}",
-    )
+    return flow_ref.model_dump(mode="json", exclude_none=True)
 
 
 async def inline_tools_in_nodes(
@@ -809,7 +776,7 @@ async def _create_flow(payload: FlowCreateRequest, di: Di) -> FlowResponse:
     )
     validation_result = await validator.validate(
         nodes=nodes,
-        edges=[edge_to_json(edge) for edge in payload.edges],
+        edges=[edge.model_dump(mode="json", by_alias=True) for edge in payload.edges],
         entry=payload.entry,
         variables=payload.variables,
     )
@@ -1015,7 +982,7 @@ async def op_flows_validate(
     )
     result = await validator.validate(
         nodes=graph_nodes_payload(payload.nodes),
-        edges=[edge_to_json(edge) for edge in payload.edges],
+        edges=[edge.model_dump(mode="json", by_alias=True) for edge in payload.edges],
         entry=payload.entry,
         variables=payload.variables,
         flow_id=payload.flow_id,
@@ -1159,10 +1126,7 @@ async def _validate_merged_branch(
     validation_result = await validator.validate(
         nodes=effective["nodes"],
         edges=[
-            require_json_object(
-                edge.model_dump(mode="json", by_alias=True),
-                "effective.edges[]",
-            )
+            edge.model_dump(mode="json", by_alias=True)
             for edge in effective["edges"]
         ],
         entry=entry,
@@ -1525,19 +1489,16 @@ async def _attach_nested_dataflow_for_editor(
             di,
             seen_flow_ids={*seen_flow_ids, nested_flow_id},
         )
-        node["__dataflow_nested"] = parse_json_object(
-            inspect_flow_dataflow(
-                flow_id=nested_flow_id,
-                branch_id=nested_branch_id,
-                entry=nested_effective["entry"],
-                nodes=_GRAPH_NODE_MAP_ADAPTER.validate_python(nested_nodes),
-                edges=nested_effective["edges"],
-                variables=flow_variable_models(nested_effective["variables"], "nested.variables"),
-                sample_state=None,
-                observed_runs={},
-            ).model_dump_json(),
-            "__dataflow_nested",
-        )
+        node["__dataflow_nested"] = inspect_flow_dataflow(
+            flow_id=nested_flow_id,
+            branch_id=nested_branch_id,
+            entry=nested_effective["entry"],
+            nodes=_GRAPH_NODE_MAP_ADAPTER.validate_python(nested_nodes),
+            edges=nested_effective["edges"],
+            variables=flow_variable_models(nested_effective["variables"], "nested.variables"),
+            sample_state=None,
+            observed_runs={},
+        ).model_dump(mode="json")
         out[node_id] = node
     return out
 

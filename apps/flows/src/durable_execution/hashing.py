@@ -6,7 +6,7 @@ import hashlib
 import json
 from typing import TYPE_CHECKING
 
-from core.types import JsonObject, require_json_object
+from core.types import JsonObject
 
 if TYPE_CHECKING:
     from apps.flows.src.state.execution_state import ExecutionState
@@ -18,8 +18,7 @@ def projection_json(state: ExecutionState) -> JsonObject:
     # Ход без привязки к рабочей папке не содержит ревизию. Явный "unbound" значим.
     if state.workspace_revision is None:
         excluded.add("workspace_revision")
-    payload = state.model_dump(mode="json", exclude=excluded)
-    return require_json_object(payload, "ExecutionState")
+    return state.model_dump(mode="json", exclude=excluded)
 
 
 def canonical_json(value: JsonObject) -> str:

@@ -8,7 +8,7 @@ from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.comparison import same_state_value
 from core.types import JsonObject, JsonValue, require_json_object
 
-STATE_DIFF_SKIP_KEYS: frozenset[str] = frozenset({
+_STATE_DIFF_SKIP_KEYS: set[str] = {
     "task_id",
     "context_id",
     "user_id",
@@ -20,6 +20,7 @@ STATE_DIFF_SKIP_KEYS: frozenset[str] = frozenset({
     "nested_states",
     "current_nodes",
     "branch_id",
+    "flow_config",
     "flow_config_version",
     "user_groups",
     "interrupt_path",
@@ -48,7 +49,7 @@ STATE_DIFF_SKIP_KEYS: frozenset[str] = frozenset({
     "handoff_parent_session_id",
     "handback_return_variables",
     "agent_plan",
-})
+}
 
 CANVAS_PREVIEW_MAX_LEN = 200
 
@@ -80,7 +81,7 @@ def compute_state_diff(
     diff_items: list[DiffItem] = []
     for key in sorted(before.keys() | after.keys()):
         current_path = f"{path}.{key}" if path else key
-        if not path and key in STATE_DIFF_SKIP_KEYS:
+        if not path and key in _STATE_DIFF_SKIP_KEYS:
             continue
 
         value_before = before.get(key)
@@ -266,7 +267,5 @@ def build_canvas_result_preview(
 
 
 def execution_state_to_diff_json(state: ExecutionState) -> JsonObject:
-    """Сериализует ExecutionState в JSON для diff без flow_config."""
-    raw = state.model_dump(mode="json", exclude_none=False)
-    raw.pop("flow_config", None)
-    return require_json_object(raw, "ExecutionState")
+    """Снимок полей, участвующих в diff и превью ноды."""
+    return state.model_dump(mode="json", exclude=_STATE_DIFF_SKIP_KEYS)

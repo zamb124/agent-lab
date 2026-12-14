@@ -8606,6 +8606,41 @@
             "minLength": 1,
             "title": "Source Url"
           },
+          "period": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryPeriod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "locator": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locator"
+          },
+          "source_sha256": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Sha256"
+          },
           "related": {
             "items": {
               "type": "integer"
@@ -8697,14 +8732,51 @@
         ],
         "title": "MemoryCatalog"
       },
+      "MemoryEdition": {
+        "properties": {
+          "base_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Base Sha256"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "source_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Source Sha256"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "base_sha256",
+          "as_of",
+          "source_sha256"
+        ],
+        "title": "MemoryEdition"
+      },
       "MemoryManifest": {
         "properties": {
+          "edition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryEdition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "articles": {
             "items": {
               "$ref": "#/components/schemas/MemoryArticle"
             },
             "type": "array",
-            "maxItems": 500,
+            "maxItems": 2048,
             "minItems": 1,
             "title": "Articles"
           }
@@ -8715,6 +8787,41 @@
           "articles"
         ],
         "title": "MemoryManifest"
+      },
+      "MemoryPeriod": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 150,
+            "minLength": 1,
+            "title": "Key"
+          },
+          "valid_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Valid From"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "valid_from"
+        ],
+        "title": "MemoryPeriod",
+        "description": "Период действия одной редакции. Правая граница исключена."
       },
       "MemoryPublication": {
         "properties": {
@@ -11417,6 +11524,18 @@
               }
             ],
             "title": "Revision"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
           },
           "query": {
             "type": "string",

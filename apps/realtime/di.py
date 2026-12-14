@@ -7,7 +7,6 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 
 from apps.realtime.services.bus_service import RealtimeBusService
-from apps.realtime.services.command_dispatcher import CommandDispatcher
 from core.config.models import RealtimeConfig
 from core.di import http_di, recipe, task_di
 from core.di.platform import PlatformDi
@@ -56,7 +55,6 @@ async def command_deadline_sweeper(
 
 class RealtimeDi(PlatformDi):
     bus_service: RealtimeBusService
-    command_dispatcher: CommandDispatcher
 
 
 Di = Annotated[RealtimeDi, http_di(RealtimeDi), task_di(RealtimeDi)]

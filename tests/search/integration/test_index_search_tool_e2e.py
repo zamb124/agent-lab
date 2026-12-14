@@ -11,23 +11,21 @@ from tests.search.integration.snippet_support import strip_snippet_highlight
 _PEER_CLIENTS = (SearchClient(ServiceClient()),)
 
 
-pytestmark = pytest.mark.timeout(120, func_only=True)
+pytestmark = [pytest.mark.no_test_doubles, pytest.mark.timeout(120, func_only=True)]
 
 
 @pytest.mark.asyncio
 async def test_index_search_tool_calls_real_search_service(
-    app,
-    search_client,
-    rag_client,
+    search_client_http,
+    rag_client_http,
     rag_worker,
     provider_litserve_service,
-    search_di,
     search_system_context,
     auth_headers_system,
     make_test_state,
     unique_id,
 ):
-    _ = app, rag_worker, provider_litserve_service
+    _ = rag_worker, provider_litserve_service, search_system_context
     search_index_id = make_search_index_slug(unique_id)
     rag_namespace_id = f"{search_index_id}:ns"
     marker = f"index_search_tool_marker_{unique_id}"
@@ -36,8 +34,9 @@ async def test_index_search_tool_calls_real_search_service(
         "Длинный текст для стабильного RAG chunk и platform index search."
     )
 
-    create_index = await search_client.post(
+    create_index = await search_client_http.post(
         "/search/api/v1/search-indexes",
+        headers=auth_headers_system,
         json={
             "search_index_id": search_index_id,
             "display_name": f"Tool index {unique_id}",
@@ -47,7 +46,7 @@ async def test_index_search_tool_calls_real_search_service(
     )
     assert create_index.status_code == 201
 
-    ingest = await rag_client.post(
+    ingest = await rag_client_http.post(
         f"/rag/api/v1/namespaces/{rag_namespace_id}/ingest-text",
         json={
             "text": doc_text,
@@ -61,7 +60,7 @@ async def test_index_search_tool_calls_real_search_service(
     )
     assert ingest.status_code == 200
 
-    rag_ready = await rag_client.post(
+    rag_ready = await rag_client_http.post(
         f"/rag/api/v1/namespaces/{rag_namespace_id}/search",
         json={"query": doc_text, "limit": 1},
         headers=auth_headers_system,
@@ -71,7 +70,7 @@ async def test_index_search_tool_calls_real_search_service(
 
     payload = await index_search.with_dependencies(_PEER_CLIENTS).run(
         {"query": doc_text, "search_index_ids": [search_index_id], "limit": 5},
-        make_test_state(),
+        make_test_state(user_id=search_system_context.user.user_id),
     )
 
     assert payload["query"] == doc_text
@@ -83,9 +82,8 @@ async def test_index_search_tool_calls_real_search_service(
 
 @pytest.mark.asyncio
 async def test_index_search_tool_fail_closed_empty_index(
-    app,
-    search_client,
-    rag_client,
+    search_client_http,
+    rag_client_http,
     rag_worker,
     provider_litserve_service,
     search_system_context,
@@ -93,12 +91,13 @@ async def test_index_search_tool_fail_closed_empty_index(
     auth_headers_system,
     unique_id,
 ):
-    _ = app, rag_worker, provider_litserve_service, search_system_context
+    _ = rag_worker, provider_litserve_service, search_system_context
     search_index_id = make_search_index_slug(unique_id)
     rag_namespace_id = f"{search_index_id}:ns"
 
-    create_index = await search_client.post(
+    create_index = await search_client_http.post(
         "/search/api/v1/search-indexes",
+        headers=auth_headers_system,
         json={
             "search_index_id": search_index_id,
             "display_name": f"Empty tool index {unique_id}",
@@ -108,7 +107,7 @@ async def test_index_search_tool_fail_closed_empty_index(
     )
     assert create_index.status_code == 201
 
-    namespace_response = await rag_client.post(
+    namespace_response = await rag_client_http.post(
         "/rag/api/v1/namespaces",
         json={"name": rag_namespace_id, "description": "empty tool index"},
         headers=auth_headers_system,
@@ -121,7 +120,7 @@ async def test_index_search_tool_fail_closed_empty_index(
             "search_index_ids": [search_index_id],
             "limit": 5,
         },
-        make_test_state(),
+        make_test_state(user_id=search_system_context.user.user_id),
     )
 
     assert payload["providers"]["index"]["ok"] is False

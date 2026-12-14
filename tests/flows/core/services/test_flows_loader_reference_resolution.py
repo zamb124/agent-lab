@@ -7,8 +7,10 @@ from typing import Never
 
 import pytest
 
-from apps.flows.src.models import ToolReference
-from apps.flows.src.models.enums import CodeMode
+from apps.flows.di import FlowsDi
+from apps.flows.realtime.operations import inline_tools_list
+from apps.flows.src.models import NodeConfig, ToolReference
+from apps.flows.src.models.enums import CodeMode, NodeType
 from apps.flows.src.services.flows_loader import FlowsLoader, load_tools_to_db
 from core.integrations.mcp import mcp_parameters_schema_hash, mcp_tool_reference_id
 from core.types import JsonObject
@@ -94,3 +96,37 @@ async def test_build_example_react_resolves_calculator_without_bulk_tool_list(
         item["tool_id"] for item in tools_raw if isinstance(item, dict) and "tool_id" in item
     ]
     assert "calculator" in tool_ids
+
+
+@pytest.mark.asyncio
+async def test_library_node_has_one_tool_contract_for_bundle_and_editor(
+    di: FlowsDi, unique_id: str, tmp_path: Path
+) -> None:
+    node_id = f"lookup_{unique_id}"
+    schema: JsonObject = {
+        "type": "object",
+        "properties": {"sku": {"type": "string"}},
+        "required": ["sku"],
+    }
+    node = NodeConfig(
+        node_id=node_id,
+        node_type=NodeType.LLM_NODE,
+        description="Lookup by SKU",
+        prompt="Find the matching item",
+        parameters_schema=schema,
+    )
+    _ = await NodeConfig.set(node)
+    try:
+        loader = FlowsLoader(tmp_path)
+        await loader._ensure_references_resolved({node_id})
+        bundle = loader._inline_tools_recursive([node_id], context="lookup")
+        editor = await inline_tools_list([node_id], di)
+        assert editor == bundle
+        assert len(editor) == 1
+        tool = editor[0]
+        assert isinstance(tool, dict)
+        assert tool["tool_id"] == node_id
+        assert tool["parameters_schema"] == schema
+        assert "company_id" not in tool and "node_row_id" not in tool
+    finally:
+        _ = await NodeConfig.delete_by_id(node.node_row_id)

@@ -8,6 +8,7 @@ from typing import override
 import pytest
 from a2a.helpers.proto_helpers import get_message_text
 from a2a.types import Message, Part, Role
+from aiohttp import web
 
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import LLMCapability, NodeConfig, NodeLLMConfig
@@ -39,6 +40,7 @@ from core.context import reset_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.types import JsonObject
+from tests.fixtures.aiohttp_ephemeral import ephemeral_web_server
 from tests.fixtures.llm_runtime import make_test_llm_models_service, make_test_llm_runtime
 
 _REPO = Path(__file__).resolve().parents[3]
@@ -140,6 +142,27 @@ def test_google_image_model_is_a_native_route(model_id: str) -> None:
         model=model_id,
     )
     assert pick_image_gen_transport(resolved, ImageGenSpec(prompt="crop")) == "google_native"
+
+
+@pytest.mark.asyncio
+async def test_google_image_request_keeps_key_out_of_url() -> None:
+    async def generate(request: web.Request) -> web.Response:
+        assert not request.query
+        assert request.headers["x-goog-api-key"] == "test-only"
+        return web.json_response({"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})
+
+    app = web.Application()
+    _ = app.router.add_post("/generateContent", generate)
+    client = ImageGenClient(make_test_llm_runtime(), ImageGenConfig(enabled=True))
+    async with ephemeral_web_server(app) as url:
+        text, _, _ = await client._google_native_call(
+            url=f"{url}/generateContent",
+            api_key="test-only",
+            timeout_s=3,
+            spec=ImageGenSpec(prompt="draw"),
+            references=[],
+        )
+    assert text == "ok"
 
 
 def test_non_google_image_model_uses_openai_chat() -> None:

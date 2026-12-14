@@ -214,9 +214,9 @@ def attach_flow_speech_layers_to_context(
     ctx.metadata = {
         **ctx.metadata,
         PLATFORM_FLOW_SPEECH_LAYERS_KEY: {
-            "stt": require_json_object(stt.model_dump(mode="json", exclude_none=True), "flow_speech.stt"),
-            "tts": require_json_object(tts.model_dump(mode="json", exclude_none=True), "flow_speech.tts"),
-            "vad": require_json_object(vad.model_dump(mode="json", exclude_none=True), "flow_speech.vad"),
+            "stt": stt.model_dump(mode="json", exclude_none=True),
+            "tts": tts.model_dump(mode="json", exclude_none=True),
+            "vad": vad.model_dump(mode="json", exclude_none=True),
         },
     }
 

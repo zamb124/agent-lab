@@ -89,7 +89,7 @@ class CommandDispatcher:
     async def dispatch_stranded(self) -> int:
         """Подхват команд в `received`, чей fast path умер вместе с прошлым процессом."""
         threshold = utcnow() - timedelta(seconds=self._stranded_after_seconds)
-        rows = await PlatformEventLog.list_stranded_received(created_before=threshold, limit=100)
+        rows = await PlatformEventLog.list_stranded_received_by_created_at_asc(created_before=threshold, limit=100)
         picked = 0
         for row in rows:
             if row.event_id in self._in_flight:

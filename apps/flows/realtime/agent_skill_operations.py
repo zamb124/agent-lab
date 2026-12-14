@@ -17,7 +17,7 @@ from apps.flows.src.models.agent_skill import (
     parse_skill_md,
 )
 from apps.flows.src.services.platform_assistant_skills import (
-    ensure_platform_assistant_skills_for_company,
+    seed_platform_assistant_skills,
 )
 from core.models.identity_models import User
 from core.pagination import OffsetPage
@@ -145,7 +145,7 @@ async def op_flows_agent_skills_ensure_seed(
     _ = payload
     _ = user
     scope = await require_company_member(di)
-    seeded = await ensure_platform_assistant_skills_for_company(
+    seeded = await seed_platform_assistant_skills(
         di.files_service,
         scope.company_id,
     )

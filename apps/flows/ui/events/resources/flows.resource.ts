@@ -72,6 +72,9 @@ export const flowUpdateOp = createAsyncOp({
     wsTimeoutMs: 15_000,
     commandType: 'flows/flows/update_requested',
     restMirror: { method: 'PUT', path: '/flows/api/v1/flows/{flow_id}' },
+    onSuccess: (ctx, item, event) => {
+        ctx.dispatch(flowsResource.events.UPDATED, { item }, { causation_id: event.id, source: 'local' });
+    },
 });
 
 export const flowCreateAssistantOp = createAsyncOp({

@@ -10,7 +10,6 @@ from __future__ import annotations
 from apps.flows.di import Di
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.state import ExecutionState
-from apps.flows.src.state.interrupt import interrupt_to_response_dict
 from apps.flows.src.state.interrupt_manager import InterruptManager
 from apps.flows.src.tasks.task_names import TASK_EXECUTE_TOOL
 from apps.flows.src.tools.base import ToolArguments
@@ -19,7 +18,7 @@ from core.context import clear_context, get_context, set_context
 from core.logging import get_logger
 from core.models.context_models import Context
 from core.tasks import platform_task
-from core.types import JsonObject, require_json_array, require_json_object
+from core.types import JsonObject
 
 logger = get_logger(__name__)
 
@@ -75,43 +74,21 @@ async def execute_tool(
                 e.tool_call,
                 e.correlation_id,
             )
-            packed = tool_state.interrupt
-            if packed is None:
+            if tool_state.interrupt is None:
                 raise RuntimeError("execute_tool: apply_interrupt did not set interrupt")
-            state_payload = require_json_object(
-                tool_state.model_dump(mode="json"),
-                "execute_tool.state",
-            )
             return {
                 "tool_id": tool_id,
                 "result": None,
-                "interrupt": require_json_object(
-                    interrupt_to_response_dict(packed),
-                    "execute_tool.interrupt",
-                ),
-                "nested_states": require_json_object(
-                    state_payload["nested_states"],
-                    "execute_tool.nested_states",
-                ),
-                "interrupt_path": require_json_array(
-                    state_payload["interrupt_path"],
-                    "execute_tool.interrupt_path",
+                **tool_state.model_dump(
+                    mode="json", include={"interrupt", "nested_states", "interrupt_path"}
                 ),
             }
 
         logger.debug("flows.tool.completed", tool_id=tool_id)
-        state_payload = require_json_object(
-            tool_state.model_dump(mode="json"),
-            "execute_tool.state",
-        )
-
         return {
             "tool_id": tool_id,
             "result": result,
-            "nested_states": require_json_object(
-                state_payload["nested_states"],
-                "execute_tool.nested_states",
-            ),
+            **tool_state.model_dump(mode="json", include={"nested_states"}),
         }
     finally:
         if context_data is not None:

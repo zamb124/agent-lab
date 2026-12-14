@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import re
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from typing import ClassVar, Literal, Self, override
 
 from oxyde import Field as DbField
+from oxyde import atomic, execute_raw
 from pydantic import ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from apps.flows.src.models.enums import CodeMode
@@ -158,6 +161,8 @@ class AgentSkill(CompanyScopedModel):
         expected = type(self).skill_row_id_for_active_company(self.agent_skill_id)
         if self.company_id == "" or self.agent_skill_row_id != expected:
             raise ValueError("agent_skill_row_id does not match the active company")
+        await self._validate_tool_refs(self.tool_refs)
+        await self._validate_depends_on_exist(self.depends_on)
 
     def to_index_entry(self) -> AgentSkillIndexEntry:
         return AgentSkillIndexEntry(
@@ -176,8 +181,20 @@ class AgentSkill(CompanyScopedModel):
         return await cls.objects.order_by("agent_skill_id").limit(limit).offset(offset).all()
 
     @classmethod
-    async def existing_skill_ids(cls, ids: tuple[str, ...]) -> set[str]:
-        return set(await cls.by_ids(ids))
+    @asynccontextmanager
+    async def seed_catalog(
+        cls, company_id: str, ids: tuple[str, ...]
+    ) -> AsyncGenerator[dict[str, Self]]:
+        """Сериализуем установку и чтение ссылок каталога в пределах компании."""
+        if company_id != require_active_company().company_id:
+            raise ValueError("company_id does not match the active company")
+        async with atomic(using="flows"):
+            _ = await execute_raw(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0)) IS NULL AS locked",
+                [f"agent_skills:{company_id}"],
+                using="flows",
+            )
+            yield await cls.by_ids(ids)
 
     @classmethod
     async def by_ids(cls, ids: tuple[str, ...]) -> dict[str, Self]:
@@ -227,8 +244,6 @@ class AgentSkill(CompanyScopedModel):
         existing = await cls.get(cls.skill_row_id_for_active_company(payload.agent_skill_id))
         if existing is not None:
             raise ValueError(f"AgentSkill already exists: {payload.agent_skill_id}")
-        await cls._validate_tool_refs(payload.tool_refs)
-        await cls._validate_depends_on_exist(payload.depends_on)
         _ = await cls.objects.create(instance=payload)
         logger.info("flows.agent_skill", agent_skill_id=payload.agent_skill_id)
         return payload
@@ -236,8 +251,6 @@ class AgentSkill(CompanyScopedModel):
     @classmethod
     async def update(cls, payload: AgentSkillUpdatePayload) -> Self:
         existing = await cls.require_by_agent_skill_id(payload.agent_skill_id)
-        await cls._validate_tool_refs(payload.tool_refs)
-        await cls._validate_depends_on_exist(payload.depends_on)
         skill = cls(
             agent_skill_id=existing.agent_skill_id,
             company_id=existing.company_id,

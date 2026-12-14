@@ -46,6 +46,7 @@ class MemoryArticle(StrictBaseModel):
     text: str = Field(min_length=1, max_length=6000)
     source_url: str = Field(min_length=1, max_length=2048)
     period: MemoryPeriod | None = None
+    locator: str | None = Field(default=None, min_length=1, max_length=100)
     source_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     related: list[int] = Field(default_factory=list, max_length=32)
 
@@ -64,8 +65,15 @@ class MemoryArticle(StrictBaseModel):
         return value
 
 
+class MemoryEdition(StrictBaseModel):
+    base_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    as_of: date
+    source_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class MemoryManifest(StrictBaseModel):
-    articles: list[MemoryArticle] = Field(min_length=1, max_length=500)
+    edition: MemoryEdition | None = None
+    articles: list[MemoryArticle] = Field(min_length=1, max_length=2048)
 
     @model_validator(mode="after")
     def validate_links(self) -> Self:
@@ -81,8 +89,8 @@ class MemoryManifest(StrictBaseModel):
             ):
                 raise ValueError("Unknown or circular article reference")
         for versions in periods.values():
-            versions.sort(key=lambda period: period.valid_from)
-            for earlier, later in zip(versions, versions[1:], strict=False):
+            ordered = sorted(versions, key=lambda period: period.valid_from)
+            for earlier, later in zip(ordered, ordered[1:], strict=False):
                 if earlier.includes(later.valid_from):
                     raise ValueError(f"Overlapping validity intervals for {later.key}")
         return self

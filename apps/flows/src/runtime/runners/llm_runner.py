@@ -286,7 +286,7 @@ def _split_tool_result_parts(result: JsonValue) -> tuple[JsonValue, list[Part]]:
         return result, []
     stripped = strip_envelope_nested_bytes(envelope)
     return (
-        require_json_object(stripped.model_dump(mode="json"), "read_file.stripped"),
+        stripped.model_dump(mode="json"),
         parts,
     )
 

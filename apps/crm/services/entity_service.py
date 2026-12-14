@@ -95,7 +95,7 @@ from apps.crm.services.note_attachment_description import (
     split_text_into_summarize_chunks,
     truncate_attachment_text_for_note,
 )
-from apps.crm.services.publication_search import search_release
+from apps.crm.services.publication_search import recall_release
 from apps.crm.services.saga import EntityDeletionSaga, SagaCompensationError, SagaStep
 from apps.crm.services.user_person_service import UserPersonService
 from apps.crm.system_templates import SYSTEM_RELATIONSHIP_TYPE_TEMPLATES
@@ -104,14 +104,19 @@ from apps.crm.tasks.task_names import (
     CRM_REBUILD_PERIOD_SUMMARY,
 )
 from apps.idle.tasks.task_names import TASK_A2A_CALL_FINISHED
-from core.a2a import iter_json_parts, part_json_has_data, part_json_has_text
+from core.a2a import (
+    iter_artifact_parts_from_task_json,
+    iter_json_parts,
+    part_json_has_data,
+    part_json_has_text,
+)
 from core.a2a.pending_call import PendingCallStatus, PlatformA2APendingCall
 from core.a2a.submit import A2ACallPending, a2a_resume_nonce, submit_a2a_call
 from core.authz.errors import AuthzDenied
 from core.authz.models import AuthzCheckItem, AuthzObject, AuthzSubject
 from core.authz.service import AuthzService
 from core.authz.types import AuthzRelation
-from core.clients.a2a_client import A2AClient, A2AClientError, A2ATaskResult
+from core.clients.a2a_client import A2AClient, A2AClientError
 from core.context import get_context, require_context, resolve_namespace_or_raise
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.llm_context import (
@@ -2658,7 +2663,7 @@ class EntityService:
         )
         if row is None or row.withdrawn or row.publication_id != request.publication_id:
             raise PlatformNotFoundError("Memory publication unavailable")
-        return search_release(row, request)
+        return await recall_release(row, request)
 
     async def require_agent_memory_bank(self, namespace_name: str) -> Namespace:
         """Пространство-банк памяти или ошибка. Пустое имя — ValueError, чужое/не банк — boundary error."""
@@ -3374,7 +3379,7 @@ class EntityService:
             timeout=timeout_seconds,
             return_immediately=False,
         )
-        return self._extract_data_from_a2a_response(result)
+        return self._extract_data_from_a2a_task(result.task)
 
     async def aggregate_facets(
         self,
@@ -5293,48 +5298,41 @@ class EntityService:
                 payloads.append(content_obj)
         return payloads
 
-    def _collect_a2a_json_payloads(self, response: A2ATaskResult) -> list[JsonObject]:
-        task_result = _as_json_object(response.raw.get("result"))
-        if task_result is None:
-            return []
-        found: list[JsonObject] = []
-
-        def add_from_parts(parts_raw: JsonValue | None) -> None:
-            for part in iter_json_parts(parts_raw):
-                if part_json_has_data(part):
-                    data = _as_json_object(part.get("data"))
-                    if data is None:
-                        continue
-                    found.extend(self._payloads_from_a2a_data_part(data))
-                    continue
-                if part_json_has_text(part):
-                    text = part.get("text")
-                    if isinstance(text, str) and text.strip():
-                        extracted = self._extract_json_from_text(text)
-                        if extracted:
-                            found.append(extracted)
-
-        raw_artifacts = task_result.get("artifacts")
-        if isinstance(raw_artifacts, list):
-            for raw_artifact in raw_artifacts:
-                artifact = _as_json_object(raw_artifact)
-                if artifact is None:
-                    continue
-                add_from_parts(artifact.get("parts"))
-
-        history = task_result.get("history")
+    def _extract_data_from_a2a_task(self, task: JsonObject) -> JsonObject:
+        """Результат текущего хода из Task, общий для SendMessage и continuation."""
+        parts = list(iter_artifact_parts_from_task_json(task))
+        status = _as_json_object(task.get("status"))
+        if status is not None:
+            message = _as_json_object(status.get("message"))
+            if message is not None:
+                parts.extend(iter_json_parts(message.get("parts")))
+        history = task.get("history")
         if isinstance(history, list):
-            for raw_message in reversed(history):
-                message = _as_json_object(raw_message)
-                if message is None:
-                    continue
-                add_from_parts(message.get("parts"))
+            for message in reversed(history):
+                if isinstance(message, dict) and message.get("role") == "ROLE_AGENT":
+                    parts.extend(iter_json_parts(message.get("parts")))
+                    break
 
-        if response.response.strip():
-            extracted = self._extract_json_from_text(response.response)
-            if extracted:
-                found.append(extracted)
-        return found
+        found: list[JsonObject] = []
+        for part in parts:
+            if part_json_has_data(part):
+                data = _as_json_object(part.get("data"))
+                if data is not None:
+                    found.extend(self._payloads_from_a2a_data_part(data))
+            elif part_json_has_text(part):
+                text = part.get("text")
+                if isinstance(text, str) and text.strip():
+                    extracted = self._extract_json_from_text(text)
+                    if extracted:
+                        found.append(extracted)
+        payloads = [
+            payload for payload in found
+            if payload and not self._is_flow_runtime_telemetry_payload(payload)
+        ]
+        for payload in payloads:
+            if self._looks_like_structured_a2a_payload(payload):
+                return payload
+        return payloads[0] if payloads else {}
 
     async def _call_crm_a2a_skill(
         self,
@@ -5386,47 +5384,13 @@ class EntityService:
         raise A2ACallPending(row.a2a_task_id)
 
     def _a2a_result_data_from_payload(self, payload: JsonObject) -> JsonObject:
-        """result_data из stored webhook-результата — тот же extraction, что у A2ATaskResult."""
         status = payload.get("status")
         if status != "completed":
             error = payload.get("error")
             detail = error if isinstance(error, str) and error else "unknown"
             raise A2AClientError(f"CRM A2A task ended with status {status!r}: {detail}")
-        task = payload.get("task")
-        task_obj = (
-            require_json_object(task, "a2a.payload.task")
-            if isinstance(task, dict)
-            else {"artifacts": payload.get("artifacts") or []}
-        )
-        artifacts_value = payload.get("artifacts")
-        artifacts: list[JsonObject] = (
-            [require_json_object(item, "a2a.payload.artifacts[]") for item in artifacts_value]
-            if isinstance(artifacts_value, list)
-            else []
-        )
-        response_value = payload.get("response")
-        fake = A2ATaskResult(
-            task=task_obj,
-            artifacts=artifacts,
-            status="completed",
-            response=response_value if isinstance(response_value, str) else "",
-            raw={"result": task_obj},
-        )
-        return self._extract_data_from_a2a_response(fake)
-
-    def _extract_data_from_a2a_response(self, response: A2ATaskResult) -> JsonObject:
-        """Structured JSON из artifacts, history и status text; telemetry node_* не побеждает."""
-        payloads = [
-            payload
-            for payload in self._collect_a2a_json_payloads(response)
-            if payload and not self._is_flow_runtime_telemetry_payload(payload)
-        ]
-        for payload in payloads:
-            if self._looks_like_structured_a2a_payload(payload):
-                return payload
-        if payloads:
-            return payloads[0]
-        return {}
+        task = require_json_object(payload.get("task"), "a2a.payload.task")
+        return self._extract_data_from_a2a_task(task)
 
     def _extract_json_from_text(self, text: str) -> JsonObject:
         """Извлекает JSON-объект из текста: markdown-блок, весь текст, срез между скобками."""

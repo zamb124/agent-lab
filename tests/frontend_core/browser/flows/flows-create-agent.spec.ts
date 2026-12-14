@@ -365,6 +365,8 @@ describe('Flows agent creation and publication', () => {
         expect(editor.state.isDirty).to.equal(true);
         platformWs.request = async () => ({ flow_id: 'garden', version: 'v3' });
         expect(await saveEditorFlow(editor, update, 'garden')).to.equal(true);
+        expect(editor.state.flowConfig.version).to.equal('v3');
+        expect(host._flows.byId.garden.version).to.equal('v3');
         expect(editor.state.isDirty).to.equal(false);
         expect(editor.state.isSaving).to.equal(false);
     });

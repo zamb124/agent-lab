@@ -207,8 +207,9 @@ async def _reconcile_cron_payload(
     return repaired
 
 
-async def _ensure_calendar_schedule(
+async def ensure_cron_schedule(
     *,
+    target_service: str = "flows",
     scheduler_service: SchedulerService,
     config_enabled: bool,
     task_name: str,
@@ -227,58 +228,50 @@ async def _ensure_calendar_schedule(
             offset=0,
         ),
     )
-    task: PlatformScheduledTask | None = None
-    pending_tasks = [task for task in tasks if task.status == ScheduledTaskStatus.PENDING]
-    if len(pending_tasks) > 0:
-        logger.info("scheduler.schedule.exists.count", log_label=log_label, count=len(pending_tasks))
-        task = await _reconcile_cron_payload(
-            scheduler_service=scheduler_service,
-            task=pending_tasks[0],
+    pending = [task for task in tasks if task.status == ScheduledTaskStatus.PENDING]
+    paused = [task for task in tasks if task.status == ScheduledTaskStatus.PAUSED]
+    created = not pending and not paused
+    if created:
+        request = PlatformScheduleCreateRequest(
+            target_service=target_service,
             task_name=task_name,
+            queue_name=get_task_spec(task_name).queue,
+            schedule_type=PlatformScheduleType.CRON,
             cron=cron,
+            timezone="UTC",
+            payload={},
+        )
+        task = await scheduler_service.create(
+            company_id=SYSTEM_SCHEDULER_COMPANY_ID, user_id=None, request=request
+        )
+        logger.info(
+            "scheduler.schedule.created.schedule_task_id.schedule_id",
             log_label=log_label,
+            schedule_task_id=task.schedule_task_id,
+            schedule_id=task.schedule_id,
         )
     else:
-        paused_tasks = [task for task in tasks if task.status == ScheduledTaskStatus.PAUSED]
-        if len(paused_tasks) > 0:
-            resumed = await scheduler_service.resume(
+        if pending:
+            task = pending[0]
+            logger.info("scheduler.schedule.exists.count", log_label=log_label, count=len(pending))
+        else:
+            task = await scheduler_service.resume(
                 company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-                schedule_task_id=paused_tasks[0].schedule_task_id,
+                schedule_task_id=paused[0].schedule_task_id,
             )
             logger.info(
                 "scheduler.schedule.resumed.schedule_task_id.schedule_id",
                 log_label=log_label,
-                schedule_task_id=resumed.schedule_task_id,
-                schedule_id=resumed.schedule_id,
-            )
-            task = await _reconcile_cron_payload(
-                scheduler_service=scheduler_service,
-                task=resumed,
-                task_name=task_name,
-                cron=cron,
-                log_label=log_label,
-            )
-        else:
-            request = PlatformScheduleCreateRequest(
-                target_service="flows",
-                task_name=task_name,
-                queue_name="idle",
-                schedule_type=PlatformScheduleType.CRON,
-                cron=cron,
-                timezone="UTC",
-                payload={},
-            )
-            task = await scheduler_service.create(
-                company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-                user_id=None,
-                request=request,
-            )
-            logger.info(
-                "scheduler.schedule.created.schedule_task_id.schedule_id",
-                log_label=log_label,
                 schedule_task_id=task.schedule_task_id,
                 schedule_id=task.schedule_id,
             )
+        task = await _reconcile_cron_payload(
+            scheduler_service=scheduler_service,
+            task=task,
+            task_name=task_name,
+            cron=cron,
+            log_label=log_label,
+        )
     if run_now_on_start:
         _ = await scheduler_service.run_now(
             company_id=SYSTEM_SCHEDULER_COMPANY_ID,
@@ -451,127 +444,6 @@ async def _ensure_stock_interval_schedule(
     )
 
 
-async def _ensure_rag_ttl_cleanup_schedule(
-    *,
-    scheduler_service: SchedulerService,
-    config_enabled: bool,
-    task_name: str,
-    cron: str,
-    log_label: str,
-) -> None:
-    if not config_enabled:
-        logger.info("scheduler.disabled.config", log_label=log_label)
-        return
-    tasks = await scheduler_service.list(
-        company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-        filters=PlatformScheduleFilter(
-            task_name=task_name,
-            limit=200,
-            offset=0,
-        ),
-    )
-    pending_tasks = [task for task in tasks if task.status == ScheduledTaskStatus.PENDING]
-    if len(pending_tasks) > 0:
-        logger.info("scheduler.schedule.exists.count", log_label=log_label, count=len(pending_tasks))
-        return
-    paused_tasks = [task for task in tasks if task.status == ScheduledTaskStatus.PAUSED]
-    if len(paused_tasks) > 0:
-        resumed = await scheduler_service.resume(
-            company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-            schedule_task_id=paused_tasks[0].schedule_task_id,
-        )
-        logger.info(
-            "scheduler.schedule.resumed.schedule_task_id.schedule_id",
-            log_label=log_label,
-            schedule_task_id=resumed.schedule_task_id,
-            schedule_id=resumed.schedule_id,
-        )
-        return
-    request = PlatformScheduleCreateRequest(
-        target_service="rag",
-        task_name=task_name,
-        queue_name="rag",
-        schedule_type=PlatformScheduleType.CRON,
-        cron=cron,
-        timezone="UTC",
-        payload={},
-    )
-    created = await scheduler_service.create(
-        company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-        user_id=None,
-        request=request,
-    )
-    logger.info(
-        "scheduler.schedule.created.schedule_task_id.schedule_id",
-        log_label=log_label,
-        schedule_task_id=created.schedule_task_id,
-        schedule_id=created.schedule_id,
-    )
-
-
-async def _ensure_crm_cron_schedule(
-    *,
-    run_on_create: bool = False,
-    scheduler_service: SchedulerService,
-    config_enabled: bool,
-    task_name: str,
-    cron: str,
-    log_label: str,
-) -> None:
-    if not config_enabled:
-        logger.info("scheduler.disabled.config", log_label=log_label)
-        return
-    tasks = await scheduler_service.list(
-        company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-        filters=PlatformScheduleFilter(
-            task_name=task_name,
-            limit=200,
-            offset=0,
-        ),
-    )
-    pending_tasks = [task for task in tasks if task.status == ScheduledTaskStatus.PENDING]
-    if len(pending_tasks) > 0:
-        logger.info("scheduler.schedule.exists.count", log_label=log_label, count=len(pending_tasks))
-        return
-    paused_tasks = [task for task in tasks if task.status == ScheduledTaskStatus.PAUSED]
-    if len(paused_tasks) > 0:
-        resumed = await scheduler_service.resume(
-            company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-            schedule_task_id=paused_tasks[0].schedule_task_id,
-        )
-        logger.info(
-            "scheduler.schedule.resumed.schedule_task_id.schedule_id",
-            log_label=log_label,
-            schedule_task_id=resumed.schedule_task_id,
-            schedule_id=resumed.schedule_id,
-        )
-        return
-    request = PlatformScheduleCreateRequest(
-        target_service="crm",
-        task_name=task_name,
-        queue_name=get_task_spec(task_name).queue,
-        schedule_type=PlatformScheduleType.CRON,
-        cron=cron,
-        timezone="UTC",
-        payload={},
-    )
-    created = await scheduler_service.create(
-        company_id=SYSTEM_SCHEDULER_COMPANY_ID,
-        user_id=None,
-        request=request,
-    )
-    logger.info(
-        "scheduler.schedule.created.schedule_task_id.schedule_id",
-        log_label=log_label,
-        schedule_task_id=created.schedule_task_id,
-        schedule_id=created.schedule_id,
-    )
-    if run_on_create:
-        _ = await scheduler_service.run_now(
-            company_id=SYSTEM_SCHEDULER_COMPANY_ID, schedule_task_id=created.schedule_task_id
-        )
-
-
 async def ensure_platform_schedules(
     scheduler_service: SchedulerService, settings: SchedulerSettings
 ) -> None:
@@ -579,14 +451,14 @@ async def ensure_platform_schedules(
         _ = await ensure_system_company_exists(
         )
     config = settings.calendar_sync
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=config.enabled,
         task_name=TASK_CALENDAR_SYNC_TICK.name,
         cron=config.cron,
         log_label="Calendar sync",
     )
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=config.sync_meeting_reminder_enabled,
         task_name=TASK_CALENDAR_SYNC_MEETING_REMINDER_TICK.name,
@@ -594,7 +466,7 @@ async def ensure_platform_schedules(
         log_label="Calendar Sync meeting reminder",
     )
     mail_sync_cfg = settings.mail_sync
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=mail_sync_cfg.enabled,
         task_name=MAIL_SYNC_TICK.name,
@@ -602,7 +474,7 @@ async def ensure_platform_schedules(
         log_label="Mail sync",
         run_now_on_start=True,
     )
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=mail_sync_cfg.enabled and mail_sync_cfg.idle_enabled,
         task_name=MAIL_IDLE_SUPERVISOR.name,
@@ -610,7 +482,7 @@ async def ensure_platform_schedules(
         log_label="Mail IDLE supervisor",
         run_now_on_start=False,
     )
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=TASK_CBR_RATE_REFRESH.name,
@@ -619,7 +491,7 @@ async def ensure_platform_schedules(
         run_now_on_start=True,
     )
     billing_cfg = settings.billing.span_settlement
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=billing_cfg.enabled,
         task_name=TASK_SPAN_BILLING_SETTLEMENT_TICK.name,
@@ -627,7 +499,7 @@ async def ensure_platform_schedules(
         log_label="Span billing settlement",
     )
     payment_cfg = settings.payment_providers
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=payment_cfg.sync_enabled,
         task_name=TASK_PAYMENT_SYNC_TICK.name,
@@ -652,21 +524,21 @@ async def ensure_platform_schedules(
         log_label="Platform free-pool sync",
         run_now_on_start=True,
     )
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=settings.files.retention.purge_enabled,
         task_name=TASK_FILE_RETENTION_PURGE_TICK.name,
         cron=settings.files.retention.purge_cron,
         log_label="File retention purge",
     )
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=TASK_FILE_RETENTION_BACKFILL_TICK.name,
         cron=settings.files.retention.purge_cron,
         log_label="File retention backfill",
     )
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=TASK_PLATFORM_SCHEDULES_GC_TICK.name,
@@ -751,7 +623,7 @@ async def ensure_platform_schedules(
         payload={},
         log_label="Client tools deadline sweep",
     )
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=settings.mcp_catalog.enabled and not is_testing(),
         task_name=TASK_MCP_CATALOG_CRAWL.name,
@@ -759,7 +631,7 @@ async def ensure_platform_schedules(
         log_label="MCP catalog crawl",
         run_now_on_start=settings.mcp_catalog.crawl_run_on_start,
     )
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=settings.mcp_catalog.enabled
         and settings.mcp_catalog.auto_provision != "disabled"
@@ -768,7 +640,7 @@ async def ensure_platform_schedules(
         cron=settings.mcp_catalog.resync_tools_cron,
         log_label="MCP catalog resync tools",
     )
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=TASK_TOOL_TAG_GROUPS_DESCRIBE_TICK.name,
@@ -776,99 +648,106 @@ async def ensure_platform_schedules(
         log_label="Tool tag groups describe",
     )
     cfg = settings.rag.ttl
-    await _ensure_rag_ttl_cleanup_schedule(
+    await ensure_cron_schedule(
+        target_service="rag",
         scheduler_service=scheduler_service,
         config_enabled=cfg.cleanup_enabled,
         task_name=RAG_CLEANUP_EXPIRED_DOCUMENTS_TICK.name,
         cron=cfg.cleanup_cron,
         log_label="RAG TTL cleanup",
     )
-    await _ensure_rag_ttl_cleanup_schedule(
+    await ensure_cron_schedule(
+        target_service="rag",
         scheduler_service=scheduler_service,
         config_enabled=cfg.reembed_enabled,
         task_name=RAG_REEMBED_STALE_DOCUMENTS_TICK.name,
         cron=cfg.reembed_cron,
         log_label="RAG reembed stale",
     )
-    await _ensure_rag_ttl_cleanup_schedule(
+    await ensure_cron_schedule(
+        target_service="rag",
         scheduler_service=scheduler_service,
         config_enabled=cfg.orphan_cleanup_enabled,
         task_name=RAG_CLEANUP_ORPHAN_COMPANY_CHUNKS_TICK.name,
         cron=cfg.orphan_cleanup_cron,
         log_label="RAG orphan company chunks cleanup",
     )
-    await _ensure_crm_cron_schedule(
-        scheduler_service=scheduler_service,
-        config_enabled=not is_testing(),
-        task_name=CRM_REFRESH_MEMORY_BANKS.name,
-        cron=settings.memory_bank_refresh_cron,
-        log_label="CRM memory banks",
-        run_on_create=True,
-    )
-    await _ensure_crm_cron_schedule(
+    if not is_testing():
+        await ensure_cron_schedule(
+            target_service="crm",
+            scheduler_service=scheduler_service,
+            config_enabled=True,
+            task_name=CRM_REFRESH_MEMORY_BANKS.name,
+            cron=settings.memory_bank_refresh_cron,
+            log_label="CRM memory banks",
+            run_now_on_start=True,
+        )
+    await ensure_cron_schedule(
+        target_service="crm",
         scheduler_service=scheduler_service,
         config_enabled=cfg.reembed_enabled,
         task_name=CRM_REEMBED_STALE_DOCUMENTS.name,
         cron=cfg.reembed_cron,
         log_label="CRM reembed stale",
     )
-    await _ensure_crm_cron_schedule(
+    await ensure_cron_schedule(
+        target_service="crm",
         scheduler_service=scheduler_service,
         config_enabled=True,
         task_name=CRM_RECONCILE_DAILY_SUMMARY.name,
         cron=CRM_RECONCILE_DAILY_SUMMARY_CRON,
         log_label="CRM daily summary reconcile",
     )
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=GEO_OSM_SYNC_TICK.name,
         cron="25 3 * * *",
         log_label="Geo OSM sync",
     )
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=GEO_TILES_SYNC.name,
         cron="40 4 * * 0",
         log_label="Geo tiles sync",
     )
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=GEO_ENRICH_TICK.name,
         cron="*/5 * * * *",
         log_label="Geo enrich drain",
     )
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=GEO_GAR_SYNC.name,
         cron="30 5 * * 0",
         log_label="Geo GAR sync",
     )
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=GEO_NSPD_CRAWL.name,
         cron="17 * * * *",
         log_label="Geo NSPD crawl",
     )
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=GEO_DATAMOS_SYNC.name,
         cron="50 4 * * *",
         log_label="Geo data.mos.ru sync",
     )
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=GEO_OVERTURE_SYNC.name,
         cron="0 6 1 * *",
         log_label="Geo Overture sync",
     )
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=GEO_OSM_DIFF_TICK.name,
@@ -877,7 +756,7 @@ async def ensure_platform_schedules(
     )
     # Telegram getUpdates-поллинг customer-auth: минутный тик, сам таска
     # держит long-poll до 55 с; при живом поллере тик сразу выходит по lock.
-    await _ensure_calendar_schedule(
+    await ensure_cron_schedule(
         scheduler_service=scheduler_service,
         config_enabled=not is_testing(),
         task_name=CUSTOMER_AUTH_TG_POLL.name,

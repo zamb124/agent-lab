@@ -10,7 +10,7 @@ from core.context import reset_context, set_context
 from core.logging import get_logger
 from core.tasks import platform_task
 from core.tracing.context import reset_current_trace_context, set_current_trace_context
-from core.types import JsonObject, require_json_object
+from core.types import JsonObject
 
 logger = get_logger(__name__)
 
@@ -53,7 +53,4 @@ async def process_flow_task(
     finally:
         reset_context(token)
         reset_current_trace_context(trace_token)
-    return require_json_object(
-        result.model_dump(mode="json", exclude_none=False),
-        "process_flow_task.result",
-    )
+    return result.model_dump(mode="json")

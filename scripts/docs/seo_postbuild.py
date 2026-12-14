@@ -258,8 +258,8 @@ def _patch_sitemap(sitemap_path: Path, dates: dict[str, str], base: str) -> None
     for node, loc in zip(urls, locations, strict=True):
         if not loc:
             raise ValueError(f"Нет loc в {sitemap_path}")
-        for old in node.findall(f"{{{_SITEMAP}}}lastmod") + node.findall(f"{{{_XHTML}}}link"):
-            node.remove(old)
+        for stale_element in node.findall(f"{{{_SITEMAP}}}lastmod") + node.findall(f"{{{_XHTML}}}link"):
+            node.remove(stale_element)
         ET.SubElement(node, f"{{{_SITEMAP}}}lastmod").text = dates[loc]
         for lang, href in _alternates(loc.removeprefix(base + "/")).items():
             ET.SubElement(node, f"{{{_XHTML}}}link", rel="alternate", hreflang=lang, href=href)

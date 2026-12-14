@@ -9,7 +9,6 @@ from pydantic import ValidationError
 from apps.crm.di import CrmDi
 from apps.flows.di import FlowsDi
 from apps.flows.realtime.operations import (
-    edge_to_json,
     graph_nodes_payload,
     op_flows_create_assistant,
 )
@@ -74,7 +73,7 @@ async def test_company_assistant_template() -> None:
     assert isinstance(tools, list) and len(tools) == 1
     assert require_json_object(tools[0], "tool")["tool_id"] == "ask_user"
     validation = await FlowValidator().validate(
-        nodes=nodes, edges=[edge_to_json(edge) for edge in first.edges],
+        nodes=nodes, edges=[edge.model_dump(mode="json", by_alias=True) for edge in first.edges],
         entry=first.entry, variables=first.variables,
     )
     assert validation.valid, validation.errors

@@ -25,7 +25,7 @@ from core.models.context_models import Context
 from core.tasks import enqueue, platform_task
 from core.tasks.message_contract import require_task_message_string_label
 from core.tracing.context import set_current_trace_context
-from core.types import JsonObject, require_json_object
+from core.types import JsonObject
 
 
 async def _enqueue_created_evaluation_run(
@@ -91,10 +91,7 @@ async def execute_evaluation_run(
             evaluation_run_id=evaluation_run_id,
         ),
     )
-    return require_json_object(
-        result.model_dump(mode="json", exclude_none=False),
-        "execute_evaluation_run.result",
-    )
+    return result.model_dump(mode="json")
 
 
 @platform_task(TASK_ENQUEUE_PENDING_EVALUATION_RUNS)
@@ -142,10 +139,7 @@ async def enqueue_pending_evaluation_runs(
         enqueued_run_ids=enqueued_run_ids,
         failed_run_ids=failed_run_ids,
     )
-    return require_json_object(
-        result.model_dump(mode="json", exclude_none=False),
-        "enqueue_pending_evaluation_runs.result",
-    )
+    return result.model_dump(mode="json")
 
 
 @platform_task(TASK_RUN_EVALUATION_GATE_POLICY)
@@ -177,10 +171,7 @@ async def run_evaluation_gate_policy(
             di=di,
         )
     result = await di.evaluation_lab_service.get_run(created.run.run_id)
-    return require_json_object(
-        result.model_dump(mode="json", exclude_none=False),
-        "run_evaluation_gate_policy.result",
-    )
+    return result.model_dump(mode="json")
 
 
 @platform_task(TASK_RUN_EVALUATION_MONITOR_CYCLE)
@@ -217,7 +208,4 @@ async def run_evaluation_monitor_cycle(
             observations=cycle.observations,
             run=run_with_cases.run,
         )
-    return require_json_object(
-        cycle.model_dump(mode="json", exclude_none=False),
-        "run_evaluation_monitor_cycle.result",
-    )
+    return cycle.model_dump(mode="json")

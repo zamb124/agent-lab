@@ -42,6 +42,8 @@ alwaysApply: false
 
 6. `SchedulerService` передаёт пять полей cron и часовой пояс IANA задачи в `CronSpec`. Поле `cron_offset` снимка Redis отражает фактическую зону диспетчера. Проверка в `tests/ui/e2e/director_automation.py`.
 
+7. Системные cron-расписания создаёт `ensure_cron_schedule` в `apps/scheduler/main.py`. Очередь берётся из TaskSpec. `run_now_on_start` дополнительно запускает задачу при старте scheduler-api. Первый выпуск и последующие сверки банков памяти обслуживает `CRM_REFRESH_MEMORY_BANKS` в очереди `crm`, вне инициализации компании.
+
 ## Запреты
 
 1. `@broker.task`, `task.kiq(...)`, `broker.find_task(...)`, `AsyncKicker(...)`, `create_broker(...)` в call-site, ручной `TaskSpec(...)`, `task_name=SPEC` вместо `SPEC.name`.

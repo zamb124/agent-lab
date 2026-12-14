@@ -441,7 +441,7 @@ class ImageGenClient:
             async with httpx.AsyncClient(timeout=timeout_s) as client:
                 http_response = await client.post(
                     url,
-                    params={"key": api_key},
+                    headers={"x-goog-api-key": api_key},
                     json=body,
                 )
                 _ = http_response.raise_for_status()

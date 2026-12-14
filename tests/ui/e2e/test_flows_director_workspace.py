@@ -544,8 +544,8 @@ async def test_edit_attachment(
     _ = notes.write_text("Проверить отчёт", encoding="utf-8")
     await page.locator("flow-ui-conversation input[type=file]").set_input_files(notes)
     await flows_chat_send_message(page, "Проверь формат")
-    await expect(page.get_by_text("Приложите один CSV или XLSX", exact=False).first).to_be_visible(
-        timeout=20_000
+    await expect(page.locator("article.task[data-task-id]").last).to_contain_text(
+        "Выберите один источник продаж. Приложите CSV или XLSX", timeout=20_000,
     )
     panel = page.locator("flow-ui-files-panel")
     pane = page.locator(".workspace-document")

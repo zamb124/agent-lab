@@ -89,7 +89,6 @@ from core.types import (
     JsonArray,
     JsonObject,
     JsonValue,
-    parse_json_object,
     require_json_array,
     require_json_object,
 )
@@ -390,11 +389,11 @@ class Flow:
                 started, *scheduled = await checkpoint_events(schedule_specs)
                 recover_sequence = scheduled[-1].sequence
 
-                # Выполнение всех нод текущего уровня
+                before_json = execution_state_to_diff_json(superstep_base_state)
+
                 async def _run(node_id: str, run_state: ExecutionState) -> ExecutionState:
                     node_type = self._node_type_from_config(self.nodes[node_id])
                     run_index = emitter.next_node_run_index(node_id)
-                    before_json = execution_state_to_diff_json(run_state)
                     started_at = time.perf_counter()
                     async with tracer.node_span(node_id, node_type, trace_ctx):
                         await emitter.emit_node_start(node_id, node_type)
@@ -816,13 +815,7 @@ class Flow:
 
         logger.info("flows.runtime.breakpoint_hit", flow_id=self.flow_id, node_id=node_id)
 
-        # Создаем projection snapshot
-        state_snapshot = parse_json_object(
-            state.model_dump_json(exclude_none=False),
-            "ExecutionState.breakpoint_state",
-        )
-
-        # Публикуем событие breakpoint
+        state_snapshot = projection_json(state)
         await emitter.emit_breakpoint(node_id, node_type, state_snapshot)
 
         # Сохраняем данные breakpoint в state

@@ -19,7 +19,7 @@ from apps.flows.src.resources.json_merge import deep_merge
 from apps.flows.src.resources.merge_llm import merge_llm_resource_config_with_patch
 from core.llm_context import LLMContextPatch
 from core.llm_context.merge import deep_merge_dict
-from core.types import JsonObject, require_json_object
+from core.types import JsonObject
 
 
 def branch_nodes(
@@ -45,10 +45,7 @@ def _resource_map_to_plain(ref_map: dict[str, ResourceReference] | None) -> Reso
     """ResourceReference и dict в плоский dict для ResourceResolver."""
     out: ResourceMapInput = {}
     for key, value in (ref_map or {}).items():
-        out[key] = require_json_object(
-            value.model_dump(mode="json", exclude_none=True),
-            f"resources.{key}",
-        )
+        out[key] = value.model_dump(mode="json", exclude_none=True)
     return out
 
 
@@ -97,39 +94,23 @@ MergeConfigFn = Callable[[JsonObject, JsonObject], JsonObject]
 def _llm_merge_config(base: JsonObject, patch: JsonObject) -> JsonObject:
     typed_base = LLMResourceConfig.model_validate(base)
     merged = merge_llm_resource_config_with_patch(typed_base, patch)
-    return require_json_object(
-        merged.model_dump(mode="json", exclude_none=False),
-        "llm_resource.merge",
-    )
+    return merged.model_dump(mode="json")
 
 
 def _llm_context_merge_config(base: JsonObject, patch: JsonObject) -> JsonObject:
     _ = LLMContextPatch.model_validate(base)
     _ = LLMContextPatch.model_validate(patch)
-    merged = require_json_object(deep_merge_dict(base, patch), "llm_context_resource.merge")
+    merged = deep_merge_dict(base, patch)
     typed = LLMContextPatch.model_validate(merged)
-    return require_json_object(
-        typed.model_dump(mode="json", exclude_none=True),
-        "llm_context_resource.typed_merge",
-    )
+    return typed.model_dump(mode="json", exclude_none=True)
 
 
 def _rag_merge_config(base: JsonObject, patch: JsonObject) -> JsonObject:
     _ = RagResourceBindParams.model_validate(base)
     _ = RagResourceBindPatch.model_validate(patch)
-    merged = require_json_object(deep_merge_dict(base, patch), "rag_resource.merge")
-    patch_search_options = patch.get("search_options")
-    if isinstance(patch_search_options, dict) and "channels" in patch_search_options:
-        merged_search_options = require_json_object(
-            merged["search_options"],
-            "rag_resource.merge.search_options",
-        )
-        merged_search_options["channels"] = patch_search_options["channels"]
+    merged = deep_merge_dict(base, patch)
     typed = RagResourceBindParams.model_validate(merged)
-    return require_json_object(
-        typed.model_dump(mode="json", exclude_none=True),
-        "rag_resource.typed_merge",
-    )
+    return typed.model_dump(mode="json", exclude_none=True)
 
 
 MERGE_SHARED_CONFIG_BY_TYPE: dict[ResourceType, MergeConfigFn] = {

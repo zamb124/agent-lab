@@ -29,14 +29,6 @@ def _ladder_sizes() -> list[int]:
     return [int(x) for x in raw.split(",") if x.strip()]
 
 
-def _percentile(values: list[float], pct: float) -> float:
-    if not values:
-        return 0.0
-    ordered = sorted(values)
-    idx = min(len(ordered) - 1, int(len(ordered) * pct / 100))
-    return ordered[idx]
-
-
 async def test_megaflow_load_ladder(
     flows_client_http,
     sandbox_services,
@@ -69,7 +61,7 @@ async def test_megaflow_load_ladder(
     assert created.status_code == 200, created.text[:300]
 
     headers = {**A2A_VERSION_HEADERS, **auth_headers_system}
-    ladder: list[dict] = []
+    ladder = []
     for size in _ladder_sizes():
         report = await run_cohort(
             size=size,
@@ -81,32 +73,10 @@ async def test_megaflow_load_ladder(
             timeout_seconds=3600.0,
         )
         summary = report.summary()
-        session_walls = [s.wall_seconds for s in report.sessions if s.wall_seconds]
-        errors: dict[str, int] = {}
-        for s in report.sessions:
-            if s.error:
-                key = s.error.split(":")[0][:60]
-                errors[key] = errors.get(key, 0) + 1
-        row = {
-            "size": size,
-            "completed": summary["completed"],
-            "failed": summary.get("failed", 0),
-            "wall": summary["wall_seconds"],
-            "throughput_per_min": round(summary["completed"] / max(summary["wall_seconds"], 0.1) * 60, 1),
-            "send_p50": summary.get("send_p50"),
-            "session_p50": round(_percentile(session_walls, 50), 1),
-            "session_p95": round(_percentile(session_walls, 95), 1),
-            "session_max": round(max(session_walls), 1) if session_walls else 0,
-            "error_kinds": errors,
-        }
-        ladder.append(row)
-        print(f"LADDER size={size}: {row}")
+        ladder.append(summary)
+        print(f"LADDER size={size}: {summary}")
 
-    print("\n=== LOAD LADDER ===")
+    assert ladder
     for row in ladder:
-        print(
-            f"size={row['size']}: completed={row['completed']}/{row['size']} "
-            f"wall={row['wall']}s throughput={row['throughput_per_min']}/min "
-            f"send_p50={row['send_p50']}s sess_p50={row['session_p50']}s "
-            f"p95={row['session_p95']}s max={row['session_max']}s errors={row['error_kinds']}"
-        )
+        assert row["failed"] == 0, row
+        assert row["completed"] == row["size"], row

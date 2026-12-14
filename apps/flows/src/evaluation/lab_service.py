@@ -32,7 +32,6 @@ from apps.flows.src.durable_execution import (
     RunStartedPayload,
     WorkflowEventRecord,
     WorkflowEventType,
-    workflow_event_payload_json,
 )
 from apps.flows.src.models.evaluation_lab import (
     EvaluationAnnotation,
@@ -3529,7 +3528,7 @@ class EvaluationLabService:
         return EvaluationTraceWorkflowEvent(
             sequence=record.sequence,
             event_type=str(record.event_type),
-            payload=workflow_event_payload_json(record.payload),
+            payload=record.payload.model_dump(mode="json"),
             state_delta=state_delta,
             created_at=record.created_at,
         )

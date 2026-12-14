@@ -6,3 +6,6 @@ tests/core/files/example-docs/pdf/invalid-pdf-structure-pdfminer-entire-doc.pdf 
 
 # Vendor patches: LF only — иначе git apply на Windows ломается
 apps/agent/desktop/patches/*.patch text eol=lf
+
+# Исходники проверяются побайтно по SHA-256.
+apps/crm/memory_banks/sources/* binary

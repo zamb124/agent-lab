@@ -58,7 +58,7 @@ from apps.flows.src.models.node_config import GraphNodeConfig
 from apps.flows.src.runtime.exceptions import RemoteTaskParked
 from apps.flows.src.runtime.flow_interface_context import flow_interface_scope
 from apps.flows.src.runtime.nodes import create_node
-from apps.flows.src.runtime.state_diff import compute_state_diff
+from apps.flows.src.runtime.state_diff import compute_state_diff, execution_state_to_diff_json
 from apps.flows.src.state import ExecutionState, collect_flow_node_files
 from apps.flows.src.tools.base import tool_sdk_method_name
 from apps.flows.src.tools.decorator import FunctionTool
@@ -508,7 +508,7 @@ async def op_flows_code_editor_state(
     }
     state.files = collect_flow_node_files(cfg_nodes)
 
-    return require_json_object(state.model_dump(mode="json"), "editor_state")
+    return state.model_dump(mode="json")
 
 
 async def op_flows_code_source(
@@ -986,7 +986,7 @@ async def op_flows_code_execute(
             )
 
         node_config = await _build_node_config(request)
-        before = require_json_object(state.model_dump(mode="json"), "execute.state")
+        before = execution_state_to_diff_json(state)
         output_state = await _execute_node(node_config, state, di, flow_id=flow_id, interface=interface)
 
         duration_ms = int((time.time() - start_time) * 1000)
@@ -1245,7 +1245,4 @@ async def _execute_node(
                 f"Remote A2A task {parked.a2a_task_id} submitted; "
                 "result arrives via push webhook"
             )
-    return require_json_object(
-        result_state.model_dump(mode="json", exclude_none=False),
-        "execute.output_state",
-    )
+    return result_state.model_dump(mode="json")

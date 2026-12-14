@@ -685,13 +685,6 @@ def parse_workflow_event_payload(
     return validated
 
 
-def workflow_event_payload_json(payload: WorkflowEventPayload) -> JsonObject:
-    return require_json_object(
-        payload.model_dump(mode="json", exclude_none=False),
-        "WorkflowEvent.payload",
-    )
-
-
 class WorkflowAppendResult(DurableStrictBaseModel):
     event_id: str
     execution_branch_id: str

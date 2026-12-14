@@ -374,7 +374,13 @@ export class FlowsInterfaceEditor extends PlatformElement {
         const { command, pageId, property, value } = event.detail;
         const draft = this._requireDraft();
         if (command === 'add') {
-            const page = { page_id: uniquePageId(draft), title: this.t('interface_editor.page_default_title'), show_title: false, blocks: [] };
+            const page = {
+                page_id: uniquePageId(draft),
+                title: this.t('interface_editor.page_default_title'),
+                show_title: false,
+                show_in_navigation: true,
+                blocks: [],
+            };
             this._commit(insertPage(draft, page));
             (this._ui.selectPage({ pageId: page.page_id }));
         } else if (command === 'remove') {

@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import override
 from datetime import date
 
 import pytest
-from aiohttp import web
 
 import apps.crm.services.entity_service as entity_service_module
 from apps.crm.config import get_crm_settings
@@ -17,9 +15,6 @@ from apps.crm.models.relationship import Relationship
 from apps.crm.models.task import CRMTask
 from apps.crm.services.daily_summary_cache_service import DailySummaryCacheService
 from apps.crm.services.entity_service import SUMMARY_ALL_NAMESPACES_TASK_KEY, EntityService
-from core.a2a.pending_call import PlatformA2APendingCall
-from core.a2a.submit import A2ACallPending, a2a_task_outcome
-from core.clients.a2a_client import A2AClient, A2ATaskResult
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
 from core.context import set_context
@@ -35,30 +30,24 @@ from core.realtime.submit import (
     unbind_local_event_ingest,
 )
 from core.test_scope import LOG_TEST_SCOPE
-from core.types import JsonObject, parse_json_object
-from tests.fixtures.aiohttp_ephemeral import ephemeral_web_server
+from core.types import JsonObject, parse_json_array, require_json_object
+from tests.fixtures.crm_a2a import crm_skill_endpoint, resume_crm_skill
 
 pytestmark = pytest.mark.no_crm_http
 
 
-def _a2a_response(*, response: str, raw: dict) -> A2ATaskResult:
-    result_raw = raw.get("result")
-    if isinstance(result_raw, dict):
-        result = result_raw
-    else:
-        result = {
-            "status": {"state": "TASK_STATE_COMPLETED"},
-            "artifacts": [{"artifactId": "a1", "parts": [{"text": response}]}],
-        }
-    artifacts_raw = result.get("artifacts")
-    artifacts: list[object] = list(artifacts_raw) if isinstance(artifacts_raw, list) else []
-    return A2ATaskResult(
-        task=result,
-        artifacts=artifacts,
-        response=response,
-        status="completed",
-        raw=raw,
-    )
+def _a2a_task(*data: JsonObject) -> JsonObject:
+    artifacts: list[JsonObject] = [
+        {"artifactId": f"a{index}", "parts": [{"data": payload}]}
+        for index, payload in enumerate(data)
+    ]
+    task: JsonObject = {
+        "id": "summary",
+        "contextId": "crm",
+        "status": {"state": "TASK_STATE_COMPLETED"},
+        "artifacts": list(artifacts),
+    }
+    return task
 
 
 def _set_test_context() -> None:
@@ -226,104 +215,6 @@ async def _stored_note_source_version(entity_id: str) -> dict[str, str | int | N
     return {"notes_count": 1, "max_updated_at": note.updated_at.isoformat()}
 
 
-def _completed_skill_body(data: JsonObject) -> JsonObject:
-    return {
-        "jsonrpc": "2.0",
-        "id": "1",
-        "result": {
-            "id": "task-1",
-            "status": {"state": "TASK_STATE_COMPLETED"},
-            "artifacts": [
-                {
-                    "artifactId": "a1",
-                    "parts": [{"data": data}],
-                }
-            ],
-        },
-    }
-
-
-def _skill_rpc_app(body: JsonObject, seen: list[JsonObject] | None = None) -> web.Application:
-    async def rpc(request: web.Request) -> web.Response:
-        raw = parse_json_object(await request.read(), "skill request")
-        if seen is not None:
-            seen.append(raw)
-        params = raw.get("params")
-        if not isinstance(params, dict):
-            raise web.HTTPBadRequest(text="skill request params must be an object")
-        message = params.get("message")
-        if not isinstance(message, dict):
-            raise web.HTTPBadRequest(text="skill request message must be an object")
-        task_id = message.get("taskId")
-        if not isinstance(task_id, str) or not task_id:
-            raise web.HTTPBadRequest(text="skill request message.taskId is required")
-        result = body.get("result")
-        if not isinstance(result, dict):
-            raise web.HTTPInternalServerError(text="skill body result is required")
-        artifacts = result.get("artifacts")
-        if not isinstance(artifacts, list):
-            raise web.HTTPInternalServerError(text="skill body artifacts are required")
-        status = result.get("status")
-        if not isinstance(status, dict):
-            raise web.HTTPInternalServerError(text="skill body status is required")
-        response: JsonObject = {
-            "jsonrpc": "2.0",
-            "id": "1",
-            "result": {
-                "id": task_id,
-                "status": status,
-                "artifacts": artifacts,
-            },
-        }
-        return web.json_response(response)
-
-    app = web.Application()
-    _ = app.router.add_post("/flows/api/v1/crm", rpc)
-    return app
-
-
-class _StoringA2AClient(A2AClient):
-    """Кладёт синхронный completed-ответ мока в pending-ряд, как webhook."""
-
-    @override
-    async def submit_task(
-        self,
-        base_url: str,
-        content: str,
-        session_id: str | None = None,
-        branch_id: str = "default",
-        metadata: JsonObject | None = None,
-        headers: dict[str, str] | None = None,
-        *,
-        task_id: str | None = None,
-        parts: Sequence[JsonObject] | None = None,
-        push_config: JsonObject | None = None,
-        timeout: float | None = None,
-    ) -> A2ATaskResult:
-        submitted = await super().submit_task(
-            base_url,
-            content,
-            session_id,
-            branch_id,
-            metadata,
-            headers,
-            task_id=task_id,
-            parts=parts,
-            push_config=push_config,
-            timeout=timeout,
-        )
-        stored_task_id = submitted.task.get("id")
-        if not isinstance(stored_task_id, str) or not stored_task_id:
-            raise RuntimeError("A2A submit task id is required")
-        stored = await PlatformA2APendingCall.store_result(
-            stored_task_id,
-            a2a_task_outcome(submitted.task, submitted.status),
-        )
-        if stored is None:
-            raise RuntimeError(f"pending call {stored_task_id} was not stored")
-        return submitted
-
-
 def _period_partials(raw: JsonObject) -> list[JsonObject]:
     params = raw.get("params")
     if not isinstance(params, dict):
@@ -337,15 +228,10 @@ def _period_partials(raw: JsonObject) -> list[JsonObject]:
     partials_json = variables.get("partials_json")
     if not isinstance(partials_json, str):
         raise ValueError("skill request partials_json must be a string")
-    loaded = json.loads(partials_json)
-    if not isinstance(loaded, list):
-        raise ValueError("partials_json must be an array")
-    partials: list[JsonObject] = []
-    for item in loaded:
-        if not isinstance(item, dict):
-            raise ValueError("period partial must be an object")
-        partials.append(parse_json_object(json.dumps(item), "period partial"))
-    return partials
+    return [
+        require_json_object(item, "period partial")
+        for item in parse_json_array(partials_json, "period partials")
+    ]
 
 
 @asynccontextmanager
@@ -354,51 +240,8 @@ async def _crm_skill_service(
     skill_data: JsonObject,
     seen: list[JsonObject] | None = None,
 ) -> AsyncIterator[EntityService]:
-    cache = DailySummaryCacheService(RedisClient(get_settings().database.redis_url))
-    async with _crm_graph() as di:
-        async with ephemeral_web_server(_skill_rpc_app(_completed_skill_body(skill_data), seen)) as base_url:
-            monkeypatch.setattr(
-                type(get_settings().server),
-                "get_flows_service_url",
-                lambda _server: base_url,
-            )
-            client = _StoringA2AClient(timeout=3.0)
-            service = _summary_service(di, cache=cache, a2a_client=client)
-            call_skill = service._call_crm_a2a_skill
-
-            async def _call_until_resolved(
-                *,
-                call_id: str,
-                content: str,
-                branch_id: str,
-                variables: JsonObject,
-                deadline_seconds: float,
-                extra_metadata: JsonObject | None = None,
-            ) -> JsonObject:
-                _ = await PlatformA2APendingCall.objects.filter(
-                    service="crm",
-                    dedup_key=f"crm:{call_id}:run",
-                ).delete()
-                for _attempt in range(6):
-                    try:
-                        return await call_skill(
-                            call_id=call_id,
-                            content=content,
-                            branch_id=branch_id,
-                            variables=variables,
-                            deadline_seconds=deadline_seconds,
-                            extra_metadata=extra_metadata,
-                        )
-                    except A2ACallPending as parked:
-                        row = await PlatformA2APendingCall.pending_by_id(parked.a2a_task_id)
-                        if row is not None and row.result_payload is None:
-                            _ = await PlatformA2APendingCall.objects.filter(
-                                a2a_task_id=parked.a2a_task_id
-                            ).delete()
-                raise RuntimeError(f"CRM A2A skill {call_id} stayed parked")
-
-            monkeypatch.setattr(service, "_call_crm_a2a_skill", _call_until_resolved)
-            yield service
+    async with _crm_graph() as di, crm_skill_endpoint(monkeypatch, skill_data, seen):
+        yield di.entity_service
 
 
 @asynccontextmanager
@@ -419,7 +262,6 @@ def _summary_service(
     di: CrmDi,
     *,
     cache: DailySummaryCacheService,
-    a2a_client: A2AClient | None = None,
 ) -> EntityService:
     base = di.entity_service
     return EntityService(
@@ -427,7 +269,7 @@ def _summary_service(
         rerank_score_cache=base._rerank_score_cache,
         namespace_service=base._namespace_service,
         attachment_service=base._attachment_service,
-        a2a_client=base._a2a_client if a2a_client is None else a2a_client,
+        a2a_client=base._a2a_client,
         daily_summary_cache_service=cache,
         daily_summary_artifact_service=base._daily_summary_artifact_service,
         user_person_service=base._user_person_service,
@@ -794,7 +636,8 @@ async def test_compute_period_summary_calls_merge_skill_for_range(
         {"summary": "Итог периода", "entities": ["Org"]},
         seen,
     ) as service:
-        payload = await service.compute_period_summary(
+        payload = await resume_crm_skill(
+            service.compute_period_summary,
             date_from="2026-03-28",
             date_to="2026-03-29",
             namespace=None,
@@ -806,7 +649,7 @@ async def test_compute_period_summary_calls_merge_skill_for_range(
     assert len(seen) == 1
     partials = _period_partials(seen[0])
     assert len(partials) == 2
-    assert {partial["date"] for partial in partials} == {"2026-03-28", "2026-03-29"}
+    assert [partial["date"] for partial in partials] == ["2026-03-28", "2026-03-29"]
 
 
 @pytest.mark.asyncio
@@ -826,7 +669,7 @@ async def test_compute_daily_summary_uses_structured_data_summary(
                 "entities": ["Yandex", "Sber"],
             },
         ) as service:
-            payload = await service.compute_daily_summary(date_str=_SUMMARY_DATE, namespace=None)
+            payload = await resume_crm_skill(service.compute_daily_summary, date_str=_SUMMARY_DATE)
         assert payload["summary"] == "Structured summary from artifact"
         assert payload["entities"] == ["Yandex", "Sber"]
     finally:
@@ -878,7 +721,8 @@ async def test_compute_daily_summary_adds_inline_entity_links_from_note_graph(
                 "entities": ["Yandex"],
             },
         ) as service:
-            payload = await service.compute_daily_summary(
+            payload = await resume_crm_skill(
+                service.compute_daily_summary,
                 date_str=_SUMMARY_DATE,
                 namespace="sales",
             )
@@ -924,7 +768,7 @@ async def test_compute_daily_summary_uses_nested_structured_output_summary(
                 }
             },
         ) as service:
-            payload = await service.compute_daily_summary(date_str=_SUMMARY_DATE, namespace=None)
+            payload = await resume_crm_skill(service.compute_daily_summary, date_str=_SUMMARY_DATE)
         assert payload["summary"] == "Nested structured summary"
         assert payload["entities"] == ["Ozon"]
     finally:
@@ -952,7 +796,7 @@ async def test_compute_daily_summary_uses_entities_from_notes_when_payload_entit
             monkeypatch,
             {"summary": "Итог дня без списка сущностей"},
         ) as service:
-            payload = await service.compute_daily_summary(date_str=_SUMMARY_DATE, namespace=None)
+            payload = await resume_crm_skill(service.compute_daily_summary, date_str=_SUMMARY_DATE)
         assert payload["summary"] == "Итог дня без списка сущностей"
         assert payload["entities"] == ["Альфа Банк", "Yandex", "Sber"]
     finally:
@@ -981,7 +825,7 @@ async def test_compute_daily_summary_raises_when_summary_empty(
             {"res": json.dumps(body, ensure_ascii=False)},
         ) as service:
             with pytest.raises(ValueError, match="empty summary"):
-                await service.compute_daily_summary(date_str=_SUMMARY_DATE, namespace=None)
+                await resume_crm_skill(service.compute_daily_summary, date_str=_SUMMARY_DATE)
     finally:
         _ = await CRMEntity.delete_returning(entity_id)
 
@@ -1001,29 +845,31 @@ async def test_extract_json_from_text_falls_through_invalid_fence() -> None:
 
 
 @pytest.mark.asyncio
+async def test_summary_uses_current_agent_output_only(crm_di: CrmDi) -> None:
+    task: JsonObject = {
+        "history": [
+            {"role": "ROLE_AGENT", "parts": [{"data": {"summary": "previous"}}]},
+            {"role": "ROLE_USER", "parts": [{"data": {"summary": "input"}}]},
+        ],
+        "status": {"message": {"parts": [{"data": {"summary": "current"}}]}},
+    }
+    service = crm_di.entity_service
+    assert service._extract_data_from_a2a_task(task) == {"summary": "current"}
+    assert service._a2a_result_data_from_payload({"status": "completed", "task": task}) == {
+        "summary": "current"
+    }
+    assert service._extract_data_from_a2a_task(
+        {"history": [{"role": "ROLE_USER", "parts": [{"data": {"summary": "input"}}]}]}
+    ) == {}
+
+
+@pytest.mark.asyncio
 async def test_extract_data_from_a2a_response_res_as_dict_not_string() -> None:
     _set_test_context()
     async with _crm_graph() as di:
         service = di.entity_service
-    out = service._extract_data_from_a2a_response(
-        _a2a_response(
-            response="",
-            raw={
-                "result": {
-                    "artifacts": [
-                        {
-                            "parts": [
-                                {
-                                    "data": {
-                                        "res": {"summary": "OK", "entities": []},
-                                    },
-                                }
-                            ]
-                        }
-                    ]
-                }
-            },
-        )
+    out = service._extract_data_from_a2a_task(
+        _a2a_task({"res": {"summary": "OK", "entities": []}})
     )
     assert out.get("summary") == "OK"
 
@@ -1033,53 +879,28 @@ async def test_extract_data_from_a2a_response_skips_node_complete_telemetry() ->
     _set_test_context()
     async with _crm_graph() as di:
         service = di.entity_service
-    out = service._extract_data_from_a2a_response(
-        _a2a_response(
-            response="",
-            raw={
-                "result": {
-                    "artifacts": [
-                        {
-                            "parts": [
-                                {
-                                    "data": {
-                                        "res": {
-                                            "event": "node_complete",
-                                            "node_id": "main",
-                                            "node_type": "llm_node",
-                                        }
-                                    }
-                                }
-                            ]
+    out = service._extract_data_from_a2a_task(
+        _a2a_task(
+            {"res": {"event": "node_complete", "node_id": "main", "node_type": "llm_node"}},
+            {
+                "content": json.dumps(
+                    {
+                        "note": {
+                            "entity_type": "note",
+                            "name": "Встреча",
+                            "description": "Итог встречи для CRM анализа",
                         },
-                        {
-                            "parts": [
-                                {
-                                    "data": {
-                                        "content": json.dumps(
-                                            {
-                                                "note": {
-                                                    "entity_type": "note",
-                                                    "name": "Встреча",
-                                                    "description": "Итог встречи для CRM анализа",
-                                                },
-                                                "entities": [
-                                                    {
-                                                        "entity_type": "task",
-                                                        "name": "Иван",
-                                                        "description": "Контакт из встречи менеджер",
-                                                    }
-                                                ],
-                                                "relationships": [],
-                                            },
-                                            ensure_ascii=False,
-                                        )
-                                    }
-                                }
-                            ]
-                        },
-                    ]
-                }
+                        "entities": [
+                            {
+                                "entity_type": "task",
+                                "name": "Иван",
+                                "description": "Контакт из встречи менеджер",
+                            }
+                        ],
+                        "relationships": [],
+                    },
+                    ensure_ascii=False,
+                )
             },
         )
     )

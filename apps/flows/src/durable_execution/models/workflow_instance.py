@@ -33,7 +33,6 @@ from apps.flows.src.durable_execution.models.contracts import (
     apply_state_delta,
     build_projection_delta,
     parse_workflow_event_payload,
-    workflow_event_payload_json,
 )
 from apps.flows.src.durable_execution.models.execution_branch import ExecutionBranch
 from apps.flows.src.durable_execution.models.workflow_event import WorkflowEvent
@@ -367,7 +366,7 @@ class WorkflowInstance(PlatformModel):
                         execution_branch_id=execution_branch_id,
                         sequence=sequence,
                         event_type=item.event_type,
-                        payload=workflow_event_payload_json(item.payload),
+                        payload=item.payload.model_dump(mode="json"),
                         state_delta=item.state_delta.model_dump_json(),
                         prev_state_hash=prev_hash,
                         next_state_hash=state_hash,
@@ -549,7 +548,7 @@ class WorkflowInstance(PlatformModel):
                     execution_branch_id=branch_id,
                     sequence=event_sequence,
                     event_type=event_type,
-                    payload=workflow_event_payload_json(event_payload),
+                    payload=event_payload.model_dump(mode="json"),
                     state_delta=delta.model_dump_json(),
                     prev_state_hash=base_state_hash,
                     next_state_hash=next_state_hash,

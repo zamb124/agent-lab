@@ -25,6 +25,7 @@ from tests.ui.harness import AppUI
 _DESKTOP = ViewportSize(width=1440, height=900)
 
 
+@pytest.mark.usefixtures("labor_law_revision")
 @pytest.mark.asyncio
 async def test_llm_node_memory_section_attach_writes_scope_semantics(
     flows_ui: AppUI,

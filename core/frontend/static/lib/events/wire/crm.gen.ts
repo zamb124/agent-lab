@@ -1583,6 +1583,7 @@ export interface MemoryArticle {
     "text": string;
     "source_url": string;
     "period"?: MemoryPeriod | null | undefined;
+    "locator"?: string | null | undefined;
     "source_sha256"?: string | null | undefined;
     "related"?: number[] | undefined;
     [key: string]: unknown;
@@ -1617,9 +1618,20 @@ export interface MemoryCatalog {
 }
 
 /**
+ * MemoryEdition
+ */
+export interface MemoryEdition {
+    "base_sha256": string;
+    "as_of": string;
+    "source_sha256": string;
+    [key: string]: unknown;
+}
+
+/**
  * MemoryManifest
  */
 export interface MemoryManifest {
+    "edition"?: MemoryEdition | null | undefined;
     "articles": MemoryArticle[];
     [key: string]: unknown;
 }

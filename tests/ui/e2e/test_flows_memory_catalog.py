@@ -35,6 +35,7 @@ from tests.ui.scenario_doc import ScenarioRecorder
         "**Result:** Connect the Russian labour law bank and verify the link it returns."
     ),
 )
+@pytest.mark.usefixtures("labor_law_revision")
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(180, func_only=True)

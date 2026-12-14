@@ -70,13 +70,16 @@ class PravoPage(BaseModel):
 
 class PravoPublicationClient:
     def __init__(self, brand_resolver: BrandResolver) -> None:
-        self._headers = pravo_request_headers(brand_resolver)
+        self._headers: dict[str, str] = pravo_request_headers(brand_resolver)
 
     async def _read(self, path: str, limit: int) -> bytes:
         data = bytearray()
-        async with get_httpx_client(
-            timeout=90.0, strategy=ProxyStrategy.DIRECT_ONLY, follow_redirects=False
-        ) as client, client.stream("GET", _ORIGIN + path, headers=self._headers) as response:
+        async with (
+            get_httpx_client(
+                timeout=90.0, strategy=ProxyStrategy.DIRECT_ONLY, follow_redirects=False
+            ) as client,
+            client.stream("GET", _ORIGIN + path, headers=self._headers) as response,
+        ):
             _ = response.raise_for_status()
             async for chunk in response.aiter_bytes():
                 if len(data) + len(chunk) > limit:

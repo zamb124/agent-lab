@@ -57,7 +57,7 @@ class RealtimeBusService:
 
         terminal_causation = await self._command_terminal_causation(event)
         if terminal_causation is not None:
-            first_terminal = await PlatformEventLog.first_terminal_of(terminal_causation)
+            first_terminal = await PlatformEventLog.first_terminal_by_created_at_asc(terminal_causation)
             if first_terminal is not None:
                 logger.warning(
                     "realtime.terminal.duplicate",
@@ -82,7 +82,7 @@ class RealtimeBusService:
                 if terminal_causation is not None:
                     # Гонка терминалов: уникальный индекс terminal_of_event_id отклонил
                     # insert — первый терминал записан конкурентом, дубль не публикуем.
-                    first_terminal = await PlatformEventLog.first_terminal_of(terminal_causation)
+                    first_terminal = await PlatformEventLog.first_terminal_by_created_at_asc(terminal_causation)
                     if first_terminal is not None:
                         logger.warning(
                             "realtime.terminal.duplicate",
@@ -142,7 +142,7 @@ class RealtimeBusService:
         return stored
 
     async def get_terminal_for_causation(self, causation_id: str) -> PlatformEvent:
-        row = await PlatformEventLog.first_terminal_of(causation_id)
+        row = await PlatformEventLog.first_terminal_by_created_at_asc(causation_id)
         if row is None:
             raise KeyError(causation_id)
         return row.platform_event()
@@ -152,7 +152,7 @@ class RealtimeBusService:
         expired = await self._expired_commands(now=now, limit=100)
         swept = 0
         for command in expired:
-            if await PlatformEventLog.first_terminal_of(command.event_id) is not None:
+            if await PlatformEventLog.first_terminal_by_created_at_asc(command.event_id) is not None:
                 await self._set_processing_state(
                     command.event_id, BusProcessingState.PUBLISHED
                 )

@@ -100,6 +100,7 @@ COMMON_TEST_ENV: dict[str, str] = {
     # В TESTING генерация картинок идёт через MockLLM — фича обязана быть включена
     # независимо от машинного conf.local.json разработчика (ENV выше его в каскаде).
     "IMAGE_GEN__ENABLED": "true",
+    "IMAGE_GEN__MODEL": "auto",
     "SERVER__FLOWS_SERVICE_URL": "http://localhost:9001",
     "SERVER__RAG_SERVICE_URL": "http://localhost:9002",
     "SERVER__CRM_SERVICE_URL": "http://localhost:9003",
@@ -188,6 +189,7 @@ class TaskiqWorkerService:
     stream_name: str
     workers: int
     readiness_timeout: float
+    max_async_tasks: int | None = None
     env: dict[str, str] = field(default_factory=dict)
 
 
@@ -543,6 +545,8 @@ def build_taskiq_worker_services(pytest_workers: int | None = None) -> tuple[Tas
         worker_module="apps.flows.worker:worker_app",
         stream_name="flows_worker",
         workers=_test_flows_worker_concurrency(pytest_workers),
+        # Весь локальный стек делит один Sandbox. Избыток запросов ждёт в очереди TaskIQ.
+        max_async_tasks=2,
         readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
     ),
     TaskiqWorkerService(
@@ -696,7 +700,7 @@ def _granian_command(service: GranianService) -> list[str]:
 
 
 def _taskiq_command(service: TaskiqWorkerService) -> list[str]:
-    return [
+    command = [
         sys.executable,
         "-m",
         "taskiq",
@@ -705,6 +709,9 @@ def _taskiq_command(service: TaskiqWorkerService) -> list[str]:
         "-w",
         str(service.workers),
     ]
+    if service.max_async_tasks is not None:
+        command.extend(["--max-async-tasks", str(service.max_async_tasks)])
+    return command
 
 
 def _log_paths(name: str) -> tuple[Path, Path]:

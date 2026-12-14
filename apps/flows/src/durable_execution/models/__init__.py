@@ -60,7 +60,6 @@ from apps.flows.src.durable_execution.models.contracts import (
     apply_state_delta,
     build_state_delta,
     parse_workflow_event_payload,
-    workflow_event_payload_json,
 )
 from apps.flows.src.durable_execution.models.execution_branch import (
     ExecutionBranch,
@@ -124,7 +123,6 @@ __all__ = [
     "FlowHandbackCompletedPayload",
     "WorkflowEventPayload",
     "parse_workflow_event_payload",
-    "workflow_event_payload_json",
     "WorkflowAppendResult",
     "TimeTravelEffect",
     "WorkflowBranchResult",

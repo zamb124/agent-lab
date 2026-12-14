@@ -729,7 +729,7 @@ class BaseChannel(ABC):
                 else:
                     msg = "metadata.triggers[trigger_id] must contain 'payload' as dict"
                     raise ValueError(msg)
-        state_dict = require_json_object(state.model_dump(mode="json"), "execution_state")
+        state_dict = state.model_dump(mode="json")
         if triggers_meta:
             state_dict["triggers"] = triggers_meta
         executor = OutputActionExecutor(

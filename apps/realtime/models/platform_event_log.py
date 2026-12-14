@@ -59,7 +59,7 @@ class PlatformEventLog(PlatformModel):
         )
 
     @classmethod
-    async def list_stranded_received(cls, *, created_before: datetime, limit: int) -> list[Self]:
+    async def list_stranded_received_by_created_at_asc(cls, *, created_before: datetime, limit: int) -> list[Self]:
         """Команды в received старше created_before — fast path dispatch не случился (крэш), ORDER BY created_at ASC."""
         if limit < 1:
             raise ValueError("limit must be >= 1")
@@ -111,7 +111,7 @@ class PlatformEventLog(PlatformModel):
         )
 
     @classmethod
-    async def first_terminal_of(cls, causation_id: str) -> Self | None:
+    async def first_terminal_by_created_at_asc(cls, causation_id: str) -> Self | None:
         """Верифицированный первый терминал команды causation_id, ORDER BY created_at ASC."""
         return await (
             cls.objects.filter(terminal_of_event_id=causation_id)

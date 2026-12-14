@@ -19,7 +19,6 @@ from core.llm_context.resolver import (
 )
 from core.logging import get_logger
 from core.models.identity_models import User
-from core.types import require_json_object
 from core.websocket import (
     raise_invalid,
 )
@@ -70,10 +69,7 @@ async def op_flows_llm_context_resolve_parent(
         node=None,
         call=None,
     )
-    resolved_public = require_json_object(
-        resolved.model_dump(mode="json"),
-        "resolved LLM context policy",
-    )
+    resolved_public = resolved.model_dump(mode="json")
     resolved_public["profile"] = _parent_profile_key(
         default_profile=settings.default_profile,
         company=company_patch,

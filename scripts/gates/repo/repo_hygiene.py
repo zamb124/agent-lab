@@ -99,6 +99,7 @@ ALLOWED_GENERATED_ROOT_DIRS: frozenset[str] = frozenset(
         ".idea",
         ".pytest_cache",
         ".ruff_cache",
+        ".sandbox-cache",
         ".venv",
         ".vscode",
         ".zed",

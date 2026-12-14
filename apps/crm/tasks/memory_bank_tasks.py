@@ -7,7 +7,5 @@ from core.types import JsonObject
 
 
 @platform_task(CRM_REFRESH_MEMORY_BANKS)
-async def crm_refresh_memory_banks(
-    schedule_task_id: str, company_id: str, *, di: Di
-) -> JsonObject:
+async def crm_refresh_memory_banks(schedule_task_id: str, company_id: str, *, di: Di) -> JsonObject:
     return await di.memory_bank_service.refresh(company_id, schedule_task_id)

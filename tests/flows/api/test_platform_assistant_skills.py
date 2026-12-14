@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from apps.flows.src.models.agent_skill import AgentSkill
@@ -24,6 +26,26 @@ from tests.flows.agent_skills_harness import (
 )
 
 _PEER_CLIENTS = (FilesClient(ServiceClient()),)
+
+
+@pytest.mark.asyncio
+async def test_concurrent_install_preserves_company_skills(di, unique_id: str) -> None:
+    company_id = f"company_{unique_id}"
+    async with company_scope(company_id, unique_id, di=di):
+        counts = await asyncio.gather(
+            seed_platform_assistant_skills(di.files_service, company_id, missing_only=True),
+            seed_platform_assistant_skills(di.files_service, company_id, missing_only=True),
+        )
+        assert sorted(counts) == [0, len(PLATFORM_ASSISTANT_SEED_SKILL_IDS)]
+        installed = await AgentSkill.by_ids(PLATFORM_ASSISTANT_SEED_SKILL_IDS)
+        assert set(installed) == set(PLATFORM_ASSISTANT_SEED_SKILL_IDS)
+        skill = installed["documents-platform"]
+        skill.body_markdown = "Company instructions"
+        _ = await skill.save()
+        assert await seed_platform_assistant_skills(di.files_service, company_id, missing_only=True) == 0
+        current = await AgentSkill.require_by_agent_skill_id(skill.agent_skill_id)
+        assert current.body_markdown == skill.body_markdown
+        assert current.references == skill.references
 
 
 @pytest.mark.asyncio

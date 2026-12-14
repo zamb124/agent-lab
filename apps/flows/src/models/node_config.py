@@ -11,7 +11,7 @@ import json
 from collections.abc import Sequence
 from datetime import datetime
 from enum import Enum
-from typing import ClassVar, Literal, override
+from typing import ClassVar, Literal, Self, override
 
 from oxyde import Field as DbField
 from pydantic import (
@@ -800,6 +800,25 @@ class NodeConfig(CompanyScopedModel):
         if self.llm_context is not None or self.llm_context_resource_key is not None:
             raise ValueError("resource node: llm_context is not allowed")
         return self
+
+    @classmethod
+    async def by_node_ids(cls, node_ids: list[str]) -> dict[str, Self]:
+        rows = await cls.objects.filter(node_id__in=node_ids).all()
+        return {row.node_id: row for row in rows}
+
+    def inline_tool(self) -> JsonObject:
+        """Контракт инструмента для каталога, редактора и загрузчика бандлов."""
+        if self.parameters_schema is None:
+            raise ValueError(f"Node '{self.node_id}' used as tool requires parameters_schema")
+        fields = {"node_type", "name", "description", "prompt", "llm", "parameters_schema"}
+        if self.code:
+            fields.update({"code", "language", "entrypoint"})
+        if self.tools:
+            fields.add("tools")
+        return {
+            "tool_id": self.node_id,
+            **self.model_dump(mode="json", include=fields, exclude_none=True),
+        }
 
     @classmethod
     def node_row_id_for_active_company(cls, node_id: str) -> str:

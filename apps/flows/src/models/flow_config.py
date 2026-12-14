@@ -691,10 +691,7 @@ class FlowConfig(CompanyScopedModel):
 
     def content_signature(self) -> JsonObject:
         """Содержимое flow без полей-бухгалтерии версии — сравнение для дедупликации."""
-        return require_json_object(
-            self.model_dump(mode="json", exclude=_VERSION_BOOKKEEPING_FIELDS),
-            "flow.content",
-        )
+        return self.model_dump(mode="json", exclude=_VERSION_BOOKKEEPING_FIELDS)
 
 
     @classmethod

@@ -6,7 +6,6 @@ from pathlib import Path
 
 from apps.flows.src.models.agent_skill import (
     AgentSkill,
-    AgentSkillUpdatePayload,
     parse_skill_md,
 )
 from core.files.create_spec import FileCreateSpec
@@ -96,69 +95,26 @@ async def seed_platform_assistant_skills(
     missing_only: bool = False,
 ) -> int:
     """Provision the catalog. Creating an assistant must preserve company customizations."""
-    installed: set[str] = (
-        await AgentSkill.existing_skill_ids(PLATFORM_ASSISTANT_SEED_SKILL_IDS)
-        if missing_only else set()
-    )
     if not _SEED_ROOT.is_dir():
         raise FileNotFoundError(f"Agent skills seed root missing: {_SEED_ROOT}")
 
     seeded = 0
-    for skill_dirname in PLATFORM_ASSISTANT_SEED_SKILL_IDS:
-        if skill_dirname in installed:
-            continue
-        skill_dir = _SEED_ROOT / skill_dirname
-        skill_md_path = skill_dir / "SKILL.md"
-        if not skill_md_path.is_file():
-            raise FileNotFoundError(f"SKILL.md missing: {skill_md_path}")
-        parsed = parse_skill_md(skill_md_path.read_text(encoding="utf-8"))
-        existing: AgentSkill | None
-        try:
-            existing = await AgentSkill.require_by_agent_skill_id(parsed.agent_skill_id)
-        except LookupError:
-            existing = None
-
-        if missing_only and existing is not None:
-            continue
-        references = await _resolve_reference_files(
-            files_service,
-            skill_dir / "references",
-            existing_references=existing.references if existing is not None else [],
-        )
-
-        update_payload = AgentSkillUpdatePayload(
-            agent_skill_id=parsed.agent_skill_id,
-            name=parsed.name,
-            description=parsed.description,
-            body_markdown=parsed.body_markdown,
-            tool_refs=parsed.tool_refs,
-            depends_on=parsed.depends_on,
-            references=references,
-            assets=[],
-        )
-        if existing is None:
-            try:
-                _ = await AgentSkill.create(
-                    AgentSkill(
-                        agent_skill_id=parsed.agent_skill_id,
-                        name=parsed.name,
-                        description=parsed.description,
-                        body_markdown=parsed.body_markdown,
-                        tool_refs=parsed.tool_refs,
-                        depends_on=parsed.depends_on,
-                        references=references,
-                        assets=[],
-                    )
-                )
-            except ValueError as exc:
-                if str(exc) != f"AgentSkill already exists: {parsed.agent_skill_id}":
-                    raise
-                if missing_only:
-                    continue
-                _ = await AgentSkill.update(update_payload)
-        else:
-            _ = await AgentSkill.update(update_payload)
-        seeded += 1
+    async with AgentSkill.seed_catalog(company_id, PLATFORM_ASSISTANT_SEED_SKILL_IDS) as installed:
+        for skill_id in PLATFORM_ASSISTANT_SEED_SKILL_IDS:
+            existing = installed.get(skill_id)
+            if missing_only and existing is not None:
+                continue
+            skill_dir = _SEED_ROOT / skill_id
+            skill = parse_skill_md((skill_dir / "SKILL.md").read_text(encoding="utf-8"))
+            if skill.agent_skill_id != skill_id:
+                raise ValueError(f"Skill {skill.agent_skill_id} does not match directory {skill_id}")
+            skill.references = await _resolve_reference_files(
+                files_service,
+                skill_dir / "references",
+                existing_references=existing.references if existing is not None else [],
+            )
+            _ = await AgentSkill.set(skill)
+            seeded += 1
 
     logger.info(
         "platform_assistant_skills_seeded",
@@ -166,17 +122,6 @@ async def seed_platform_assistant_skills(
         count=seeded,
     )
     return seeded
-
-
-async def ensure_platform_assistant_skills_for_company(
-    files_service: FilesService,
-    company_id: str,
-) -> int:
-    """Idempotent ensure of platform Agent Skills for an existing company."""
-    return await seed_platform_assistant_skills(
-        files_service,
-        company_id,
-    )
 
 
 async def _resolve_reference_files(
@@ -227,6 +172,5 @@ async def _resolve_reference_files(
 __all__ = [
     "LARA_PLATFORM_SKILL_ROOTS",
     "PLATFORM_ASSISTANT_SEED_SKILL_IDS",
-    "ensure_platform_assistant_skills_for_company",
     "seed_platform_assistant_skills",
 ]

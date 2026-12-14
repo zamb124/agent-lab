@@ -7,8 +7,6 @@ const ROOT = process.cwd();
 
 const ENTRYPOINT_FILES = [
     'core/frontend/static/lib/platform-element/index.js',
-
-
     'apps/sync/ui/components/sync-message-bubble.js',
     'apps/crm/ui/components/entity-card.js',
     'apps/crm/ui/components/note-card-view.js',
@@ -18,13 +16,10 @@ const ENTRYPOINT_FILES = [
 ];
 
 const FILE_ICON_SURFACE_FILES = [
-
-
-
     'apps/sync/ui/components/sync-message-bubble.js',
     'apps/crm/ui/components/entity-card.js',
     'apps/crm/ui/components/note-card-view.js',
-    'apps/flows/ui/components/nodes/flows-base-node-editor.js',
+    'core/frontend/static/lib/components/fields/attachment-field.ts',
     'core/frontend/static/lib/components/platform-calendar-modal.js',
     'apps/crm/ui/modals/knowledge-import-modal.js',
     'core/frontend/static/lib/editor/wiki-editor-nodeviews.js',
@@ -55,6 +50,12 @@ describe('global file viewer entrypoints', () => {
             expect(src, `${relPath} must not call legacy documents/from-file flow`).not.toContain('/documents/from-file');
             expect(src, `${relPath} must not call legacy documents/from-file API`).not.toContain('documents/from-file');
         }
+    });
+
+    it('uses the shared attachment field for flow node files', () => {
+        const editor = readRepoFile('apps/flows/ui/components/nodes/flows-base-node-editor.ts');
+        expect(editor).toContain('renderAttachmentField(');
+        expect(editor).toContain('onOpen: file => this.openFile(');
     });
 
     it('known file surfaces use typed file icons instead of a generic UI file icon', () => {

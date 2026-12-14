@@ -60,7 +60,6 @@ from .models import (
     apply_state_delta,
     build_state_delta,
     parse_workflow_event_payload,
-    workflow_event_payload_json,
 )
 
 __all__ = [
@@ -124,5 +123,4 @@ __all__ = [
     "build_state_delta",
     "hash_state_json",
     "parse_workflow_event_payload",
-    "workflow_event_payload_json",
 ]

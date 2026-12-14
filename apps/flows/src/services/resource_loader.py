@@ -16,7 +16,6 @@ from apps.flows.src.runtime.nodes import NodeConstructor
 from apps.flows.src.services.flow_factory import FlowFactory
 from core.errors import ResourceNotFoundError
 from core.logging import get_logger
-from core.types import parse_json_object
 
 if TYPE_CHECKING:
     from apps.flows.src.registry.nodes import NodeRegistry
@@ -139,7 +138,7 @@ class ResourceLoader:
         Возвращает:
             BaseNode экземпляр
         """
-        node_config = parse_json_object(config.model_dump_json(), "NodeConfig")
+        node_config = config.model_dump(mode="json")
         return node_class.from_config(
             config.node_id,
             node_config,

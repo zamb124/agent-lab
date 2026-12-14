@@ -296,5 +296,14 @@
       },
       "sha256": "8b4a42d98ae7723a3b739a090ce997146b85169a420dc25c11b819ed55caa3dc"
     }
-  ]
+  ],
+  "code": {
+    "name": "Трудовой кодекс Российской Федерации",
+    "abbreviation": "ТК РФ",
+    "identity": "Кодекс Российской Федерации от 30.12.2001 № 197-ФЗ",
+    "document_hash": "03bdee8f44a71247d7ba3342484326dbc3fa292d3caae9f88ada4b1ee38c20d9",
+    "edition": "2026-09-01",
+    "body_sha256": "c4b4945ceceda1cb1405a3df94dd1f06281ad3f9b8ddb10e6365c5fae008a7e0",
+    "last_article": 424
+  }
 }

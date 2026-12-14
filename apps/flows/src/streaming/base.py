@@ -30,7 +30,7 @@ from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import InterruptKind
 from core.a2a import make_task_status
 from core.a2a.codec import struct_from_mapping
-from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
+from core.types import JsonObject, JsonValue
 from core.ui_document.document import FlowUIDocument, iter_blocks
 from core.ui_document.json_patch import json_patch_operations
 from core.ui_document.protocol import (
@@ -344,7 +344,7 @@ class BaseEmitter(ABC):
         message_id: str | None = None,
     ) -> None:
         """Публикует input_required с полным объектом interrupt в metadata."""
-        interrupt_payload = parse_json_object(interrupt.model_dump_json(), "InterruptData")
+        interrupt_payload = interrupt.model_dump(mode="json")
         meta: JsonObject = {"platform_interrupt": interrupt_payload}
         is_oauth = interrupt.body.kind == InterruptKind.OAUTH_REQUIRED
         is_handoff = interrupt.body.kind == InterruptKind.HANDOFF
@@ -671,10 +671,7 @@ class BaseEmitter(ABC):
     async def emit_state(self, interface: FlowUIDocument) -> None:
         """Проекция state по путям интерфейса: первый вызов в Task — snapshot, дальше — JSON Patch."""
         paths = set(referenced_paths(interface, self.state.ui_slots)) | self._conversation_paths
-        state_json = require_json_object(
-            self.state.model_dump(mode="json", exclude_none=False),
-            "ExecutionState",
-        )
+        state_json = self.state.model_dump(mode="json", exclude_none=False)
         projection = project_state(state_json, paths)
         previous = self._state_projection
         if previous is None:

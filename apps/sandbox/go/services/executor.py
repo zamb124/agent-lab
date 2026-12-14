@@ -468,12 +468,15 @@ class GoSandboxExecutor:
             "GOSUMDB": "off",
             "GOPROXY": "off",
             "CGO_ENABLED": "0",
-            "GOMAXPROCS": "1",
             "GOTOOLCHAIN": "local",
             "GOTELEMETRY": "off",
             "GOTMPDIR": str(workspace),
         }
-        if memory_limit_mb is not None:
+        if memory_limit_mb is None:
+            # При холодной сборке go build компилирует и стандартную библиотеку.
+            extra["GOMAXPROCS"] = str(min(4, self._compile_slot_count()))
+        else:
+            extra["GOMAXPROCS"] = "1"
             extra["GOMEMLIMIT"] = f"{memory_limit_mb}MiB"
         return sandbox_process_env(workspace, extra)
 

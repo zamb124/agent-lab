@@ -83,8 +83,8 @@ class ScenarioScreenshotNamingTest(unittest.TestCase):
 
 class ScenarioScreenshotLayoutTest(unittest.TestCase):
     def test_ui_kit_stubs_preserve_playwright_steps_in_both_languages(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as workspace:
+            root = Path(workspace)
             component = "platform-agent-plan"
             source = root / "components" / component
             source.mkdir(parents=True)
@@ -266,8 +266,8 @@ class ScenarioPublicationTest(unittest.IsolatedAsyncioTestCase):
             root = Path(workdir)
             dest = root / "published"
             dest.mkdir()
-            old = dest / "lesson--01-old.png"
-            old.write_bytes(b"old")
+            previous_image = dest / "lesson--01-old.png"
+            previous_image.write_bytes(b"old")
             (dest / "README.md").write_text("old", encoding="utf-8")
             recorder = ScenarioRecorder(
                 title="Урок", title_en="Lesson", description="Описание", description_en="Description",
@@ -279,12 +279,12 @@ class ScenarioPublicationTest(unittest.IsolatedAsyncioTestCase):
             for i in range(2):
                 await recorder.step(f"Шаг {i}", page, label_en=f"Action {i}")
             pending.publish()
-            self.assertEqual(old.read_bytes(), b"old")
+            self.assertEqual(previous_image.read_bytes(), b"old")
             self.assertEqual((dest / "README.md").read_text(encoding="utf-8"), "old")
             self.assertFalse((dest / "README.en.md").exists())
             pending.passed = True
             pending.publish()
-            self.assertFalse(old.exists())
+            self.assertFalse(previous_image.exists())
             self.assertEqual(len(list(dest.glob("*.png"))), 2)
             for name in ("README.md", "README.en.md"):
                 for image in dest.glob("*.png"):

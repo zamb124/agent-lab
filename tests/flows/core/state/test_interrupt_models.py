@@ -11,7 +11,6 @@ from apps.flows.src.state.interrupt import (
     OperatorTaskInterrupt,
     UserMessageInterrupt,
     interrupt_body_public_question,
-    interrupt_to_response_dict,
     parse_interrupt_body_from_external_dict,
 )
 
@@ -101,7 +100,7 @@ def test_interrupt_to_response_dict_roundtrip() -> None:
         body=UserMessageInterrupt(question="q"),
         system=InterruptSystemContext(task_id="t"),
     )
-    payload = interrupt_to_response_dict(ir)
+    payload = ir.model_dump(mode="json")
     assert "question" not in payload
     restored = InterruptData.model_validate(payload)
     assert restored.question == "q"

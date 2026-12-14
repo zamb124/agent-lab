@@ -12,7 +12,6 @@ from apps.flows.src.durable_execution.models.contracts import (
     RunStartedPayload,
     WorkflowEventType,
     WorkflowStatus,
-    workflow_event_payload_json,
 )
 from apps.flows.src.durable_execution.models.workflow_event import WorkflowEvent
 from apps.flows.src.durable_execution.models.workflow_instance import WorkflowInstance
@@ -55,7 +54,7 @@ def _event(
         execution_branch_id=branch_id,
         sequence=sequence,
         event_type=WorkflowEventType.run_started,
-        payload=workflow_event_payload_json(RunStartedPayload()),
+        payload=RunStartedPayload().model_dump(mode="json"),
         state_delta=ExecutionStateDelta().model_dump_json(),
         next_state_hash="b" * 64,
         created_at=created_at,

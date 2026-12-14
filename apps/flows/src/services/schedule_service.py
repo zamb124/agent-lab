@@ -15,7 +15,7 @@ from core.scheduler.models import (
     PlatformScheduleType,
     ScheduledTaskStatus,
 )
-from core.types import JsonObject, parse_json_object
+from core.types import JsonObject
 
 logger = get_logger(__name__)
 
@@ -91,10 +91,7 @@ class ScheduleService:
             timezone=timezone,
             interval_seconds=interval_seconds,
             run_at=run_at,
-            payload=parse_json_object(
-                payload.model_dump_json(exclude_none=True),
-                "FlowScheduledTaskPayload",
-            ),
+            payload=payload.model_dump(mode="json", exclude_none=True),
         )
         created = await self._scheduler_client.create_schedule(request)
         return self._map_task(created)

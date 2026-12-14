@@ -13,7 +13,7 @@ from pydantic import Field, TypeAdapter, model_validator
 from core.a2a.client_tools import ClientToolCallSpec
 from core.clients.llm.messages import LLMToolCall
 from core.models import StrictBaseModel
-from core.types import JsonObject, JsonValue, require_json_object
+from core.types import JsonObject, JsonValue
 
 
 class InterruptKind(StrEnum):
@@ -146,11 +146,6 @@ def parse_interrupt_body_from_external_dict(raw: JsonObject) -> InterruptBody:
     return _INTERRUPT_BODY_ADAPTER.validate_python(raw)
 
 
-def interrupt_to_response_dict(ir: "InterruptData") -> JsonObject:
-    """Сериализация для HTTP/TaskIQ: строгий InterruptData envelope."""
-    return require_json_object(ir.model_dump(mode="json"), "interrupt")
-
-
 def interrupt_body_public_question(body: InterruptBody) -> str:
     """Текст для A2A message / пуша / InterruptData.question."""
     if isinstance(body, UserMessageInterrupt):
@@ -198,6 +193,5 @@ __all__ = [
     "InterruptSystemContext",
     "InterruptData",
     "interrupt_body_public_question",
-    "interrupt_to_response_dict",
     "parse_interrupt_body_from_external_dict",
 ]

@@ -35,10 +35,10 @@ class _MinimalLaraToolState:
         self.context_id = cid
 
 
-def _flow_update_body(flow_config: FlowConfig, label: str) -> JsonObject:
-    body = require_json_object(flow_config.model_dump(mode="json"), label)
-    version = body.get("version")
-    if not isinstance(version, str) or version == "":
+def _flow_update_body(flow_config: FlowConfig) -> JsonObject:
+    body: JsonObject = flow_config.model_dump(mode="json")
+    version = flow_config.version
+    if not version:
         raise ValueError("flow version is required to apply a patch")
     body["base_version"] = version
     return body
@@ -330,7 +330,7 @@ class LaraFacade:
             _ = await self._client.put(
                 "flows",
                 f"/flows/api/v1/flows/{encoded_flow_id}",
-                json=_flow_update_body(flow_config, "flows.node.patch.flow_config"),
+                json=_flow_update_body(flow_config),
             )
             return {"flow_id": flow_id, "node_id": node_id, "patch": patch}
 
@@ -359,15 +359,9 @@ class LaraFacade:
                 "flows.flow.preview.response",
             )
         )
-        flow_before_payload = require_json_object(
-            flow_before.model_dump(mode="json"),
-            "flows.flow.patch.before",
-        )
+        flow_before_payload = flow_before.model_dump(mode="json")
         flow_after = FlowConfig.model_validate({**flow_before_payload, **patch})
-        flow_after_payload = require_json_object(
-            flow_after.model_dump(mode="json"),
-            "flows.flow.patch.after",
-        )
+        flow_after_payload = flow_after.model_dump(mode="json")
         action = await self._action_engine.preview_action(
             company_id=company_id,
             user_id=user_id,
@@ -412,10 +406,7 @@ class LaraFacade:
                     "flows.flow.apply.response",
                 )
             )
-            flow_before_payload = require_json_object(
-                flow_before.model_dump(mode="json"),
-                "flows.flow.patch.before",
-            )
+            flow_before_payload = flow_before.model_dump(mode="json")
             reviewed = require_json_object(action.preview.get("flow_before"), "pending_action.preview.flow_before")
             if any(flow_before_payload.get(key) != reviewed.get(key) for key in patch):
                 raise ValueError("Flow settings changed after preview. Ask Lara for a new proposal.")
@@ -423,7 +414,7 @@ class LaraFacade:
             _ = await self._client.put(
                 "flows",
                 f"/flows/api/v1/flows/{encoded_flow_id}",
-                json=_flow_update_body(flow_after, "flows.flow.patch.after"),
+                json=_flow_update_body(flow_after),
             )
             return {"flow_id": flow_id, "patch": patch}
 

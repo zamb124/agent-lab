@@ -33,6 +33,7 @@ ensure_local_no_proxy()
 pytest_plugins = [
     "tests.hang_guard",
     "tests.fixtures.workers",
+    "tests.fixtures.memory_banks",
     "tests.fixtures.services",
     "tests.fixtures.service_processes",
     "tests.fixtures.clients",

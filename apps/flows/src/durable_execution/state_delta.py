@@ -8,7 +8,7 @@ from apps.flows.src.durable_execution.models import (
     build_state_delta,
 )
 from apps.flows.src.state import ExecutionState
-from core.types import JsonObject, JsonValue, require_json_object
+from core.types import JsonObject, JsonValue
 
 
 def capture_activity_result(
@@ -17,7 +17,7 @@ def capture_activity_result(
     delta = build_state_delta(before, after)
     return {
         "result": result,
-        "state_delta": require_json_object(delta.model_dump(mode="json"), "activity.state_delta"),
+        "state_delta": delta.model_dump(mode="json"),
     }
 
 

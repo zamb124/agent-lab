@@ -43,6 +43,7 @@ async def test_recall_chain_resolution_compile_crm_artifact(
     unique_id: str,
     di,
     crm_di,
+    labor_law_revision: int,
 ) -> None:
     company_id = "system"
     flow_id = f"recall_flow_{unique_id}"
@@ -156,7 +157,7 @@ async def test_recall_chain_resolution_compile_crm_artifact(
         reference = next(item for item in recalls if item["namespace"] == "publication:ru-law")
         assert reference["namespaces"] == ["publication:ru-law"]
         assert reference["hit_count"]
-        assert state.memory_publication_revisions == {"ru-law": 1}
+        assert state.memory_publication_revisions == {"ru-law": labor_law_revision}
         recall = next(item for item in recalls if item["namespace"] == namespace)
         assert recall["namespace"] == namespace
         banks = require_json_array(recall["namespaces"], "recall.namespaces")

@@ -280,9 +280,8 @@ class FlowsLoader:
             )
             return
 
-        resolved_nodes = await NodeConfig.get_many(still_missing)
-        for ref_id, node_config in resolved_nodes.items():
-            self._nodes_cache[ref_id] = node_config
+        resolved_nodes = await NodeConfig.by_node_ids(still_missing)
+        self._nodes_cache.update(resolved_nodes)
 
         logger.info(
             "flows.loader.tool_refs_resolved",
@@ -842,9 +841,7 @@ class FlowsLoader:
             "description": cached_node.description,
             "prompt": cached_node.prompt,
             "llm": (
-                require_json_object(
-                    cached_node.llm.model_dump(mode="json"), f"nodes.{ref_node_id}.llm"
-                )
+                cached_node.llm.model_dump(mode="json")
                 if cached_node.llm
                 else {}
             ),
@@ -854,9 +851,7 @@ class FlowsLoader:
         # Tools из cached_node (exclude_none, чтобы не было code=None)
         if cached_node.tools:
             merged["tools"] = [
-                require_json_object(
-                    t.model_dump(mode="json", exclude_none=True), f"nodes.{ref_node_id}.tools[]"
-                )
+                t.model_dump(mode="json", exclude_none=True)
                 for t in cached_node.tools
             ]
 
@@ -1042,14 +1037,9 @@ class FlowsLoader:
         if depth > 10:
             raise ValueError(f"{context}: inlining recursion depth exceeded")
 
-        inlined: JsonArray = []
-        for tool in tools:
-            inlined_tool = self._inline_single_tool(tool, context, depth)
-            if inlined_tool:
-                inlined.append(inlined_tool)
-        return inlined
+        return [self._inline_single_tool(tool, context, depth) for tool in tools]
 
-    def _inline_single_tool(self, tool: JsonValue, context: str, depth: int) -> JsonObject | None:
+    def _inline_single_tool(self, tool: JsonValue, context: str, depth: int) -> JsonObject:
         """
         Резолвит один tool рекурсивно.
 
@@ -1060,14 +1050,12 @@ class FlowsLoader:
             # Сначала ищем в tools_cache
             tool_ref = self._tools_cache.get(tool)
             if tool_ref:
-                result = require_json_object(
-                    tool_ref.model_dump(mode="json", exclude_none=True), f"{context}.tool"
-                )
+                result = tool_ref.model_dump(mode="json", exclude_none=True)
                 logger.debug("flows.loader.tool_ref_resolved", context=context, tool_id=tool)
                 return result
 
             # Если не нашли как tool - ищем в nodes_cache (node используется как tool)
-            node_config = self._get_node_from_cache(tool)
+            node_config = self._nodes_cache.get(tool)
             if node_config:
                 return self._inline_node_as_tool(node_config, context, depth)
 
@@ -1090,10 +1078,7 @@ class FlowsLoader:
                 logger.debug(
                     "flows.loader.inline_flow_tool", context=context, tool_id=flow_ref.tool_id
                 )
-                return require_json_object(
-                    flow_ref.model_dump(mode="json", exclude_none=True),
-                    f"{context}.flow_tool",
-                )
+                return flow_ref.model_dump(mode="json", exclude_none=True)
             if exec_kind in _INLINE_SELF_CONTAINED_TOOL_TYPES:
                 logger.debug(
                     "flows.loader.inline_tool",
@@ -1110,10 +1095,7 @@ class FlowsLoader:
                 # Сначала в tools_cache
                 tool_ref = self._tools_cache.get(tool_id)
                 if tool_ref:
-                    merged = require_json_object(
-                        tool_ref.model_dump(mode="json", exclude_none=True),
-                        f"{context}.tool.{tool_id}",
-                    )
+                    merged = tool_ref.model_dump(mode="json", exclude_none=True)
                     # Переопределения из tool - только непустые значения
                     for key, value in tool_payload.items():
                         if value is not None and value != {} and value != []:
@@ -1122,7 +1104,7 @@ class FlowsLoader:
                     return merged
 
                 # Если не нашли как tool - ищем в nodes_cache (node как tool)
-                node_config = self._get_node_from_cache(tool_id)
+                node_config = self._nodes_cache.get(tool_id)
                 if node_config:
                     return self._inline_node_as_tool(node_config, context, depth)
 
@@ -1166,64 +1148,16 @@ class FlowsLoader:
         return result
 
     def _inline_node_as_tool(self, node_config: NodeConfig, context: str, depth: int) -> JsonObject:
-        """
-        Конвертирует NodeConfig в inline tool и рекурсивно инлайнит его tools.
-        """
-        result: JsonObject = {
-            "tool_id": node_config.node_id,
-            "node_type": node_config.node_type,
-            "name": node_config.name,
-            "description": node_config.description,
-            "prompt": node_config.prompt,
-        }
-
-        if node_config.llm:
-            result["llm"] = require_json_object(
-                node_config.llm.model_dump(mode="json"),
-                f"nodes.{node_config.node_id}.llm",
+        result = node_config.inline_tool()
+        tools = result.get("tools")
+        if isinstance(tools, list):
+            inlined = self._inline_tools_recursive(
+                tools, context=f"{context} → node '{node_config.node_id}'", depth=depth + 1
             )
-
-        if node_config.code:
-            result["code"] = node_config.code
-        if node_config.parameters_schema is None:
-            raise ValueError(
-                f"Node '{node_config.node_id}' used as tool requires parameters_schema"
-            )
-        result["parameters_schema"] = require_json_object(
-            node_config.parameters_schema,
-            f"nodes.{node_config.node_id}.parameters_schema",
-        )
-
-        # Собираем tools для инлайнинга
-        tools_list: JsonArray = []
-        if node_config.tools:
-            tools_list = [
-                require_json_object(
-                    t.model_dump(mode="json", exclude_none=True),
-                    f"nodes.{node_config.node_id}.tools[]",
-                )
-                for t in node_config.tools
-            ]
-
-        # Рекурсивно инлайним tools
-        if tools_list:
-            inlined_tools = self._inline_tools_recursive(
-                tools_list, context=f"{context} → node '{node_config.node_id}'", depth=depth + 1
-            )
-            result["tools"] = inlined_tools
-
-            # Валидируем уникальность reason/exit tools
+            result["tools"] = inlined
             if node_config.node_type == "llm_node":
-                self._validate_llm_node_tools(node_config.node_id, inlined_tools)
-
-        logger.debug(
-            "flows.loader.node_as_tool_inlined", context=context, node_id=node_config.node_id
-        )
+                self._validate_llm_node_tools(node_config.node_id, inlined)
         return result
-
-    def _get_node_from_cache(self, node_id: str) -> NodeConfig | None:
-        """Получает node из кеша загруженных nodes."""
-        return self._nodes_cache.get(node_id)
 
     def _validate_llm_node_tools(self, node_id: str, tools: JsonArray) -> None:
         """

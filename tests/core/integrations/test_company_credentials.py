@@ -350,7 +350,7 @@ class TestResolveGoogleWorkspaceAuthOrder:
             await _cleanup_google(company_id, COMPANY_INTEGRATION_USER_ID)
 
     @pytest.mark.asyncio
-    async def test_user_workspace_then_prior_then_company_then_interrupt(
+    async def test_workspace_then_company_then_interrupt(
         self,
         company_cred_service: CompanyIntegrationCredentialService,
         unique_id: str,
@@ -408,20 +408,20 @@ class TestResolveGoogleWorkspaceAuthOrder:
 
             await IntegrationCredential.upsert_by_credential_id(
                 IntegrationCredential(
-                    credential_id=f"prior-{unique_id}",
+                    credential_id=f"docs-{unique_id}",
                     company_id=company_id,
                     user_id=user_id,
                     provider=IntegrationProvider.GOOGLE,
                     service="docs",
-                    access_token="prior-docs-token",
+                    access_token="docs-only-token",
                     refresh_token=None,
                     expires_at=now + timedelta(hours=1),
                     created_at=now,
                     updated_at=now,
                 )
             )
-            prior_material = await _google_workspace_client(runtime).resolve_auth(state)
-            assert prior_material.access_token == "prior-docs-token"
+            docs_only = await _google_workspace_client(runtime).resolve_auth(state)
+            assert docs_only == company_material
 
             await IntegrationCredential.upsert_by_credential_id(
                 IntegrationCredential(

@@ -202,6 +202,7 @@ class PravoClient:
         page: int = 1,
         limit: int = 20,
         bpas: str = _IPS_DEFAULT_BPAS,
+        in_all_redactions: bool = True,
     ) -> list[PravoCatalogHit]:
         """Ищет документы в каталоге IPS через POST search.json (гибридный поиск)."""
         if page < 1:
@@ -218,7 +219,7 @@ class PravoClient:
         }
         form = {
             "query": query_lexemes,
-            "in_all_redactions": "true",
+            "in_all_redactions": "true" if in_all_redactions else "false",
             "case_sensitive": "false",
             "bpas": bpas,
             "page": str(page),
@@ -319,6 +320,22 @@ class PravoClient:
             ],
             **raw_second,
         }
+
+    async def read_code(self, url: str) -> bytes:
+        """Загружаем исходный HTML с идентификаторами статей и связями ИПС."""
+        canonical = self.legislation_document_api_url(self.extract_legislation_document_hash(url))
+        if url not in {canonical, canonical.replace("http://", "https://", 1)}:
+            raise ValueError("Invalid IPS document URL")
+        data = bytearray()
+        async with get_httpx_client(
+            timeout=self._timeout, strategy=ProxyStrategy.DIRECT_ONLY, follow_redirects=False
+        ) as client, client.stream("GET", url, headers=self._headers) as response:
+            _ = response.raise_for_status()
+            async for chunk in response.aiter_bytes():
+                if len(data) + len(chunk) > 16 * 1024 * 1024:
+                    raise PravoClientError("Oversized IPS document")
+                data.extend(chunk)
+        return bytes(data)
 
     async def _get(self, url: str) -> httpx2.Response:
         try:

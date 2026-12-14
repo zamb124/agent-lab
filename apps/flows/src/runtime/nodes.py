@@ -132,6 +132,7 @@ from apps.flows.src.state import (
     InterruptPathItem,
     parse_interrupt_body_from_external_dict,
 )
+from apps.flows.src.state.comparison import same_state_value
 from apps.flows.src.state.execution_state import ExecutionStateValue
 from apps.flows.src.state.interrupt import HandoffMode, OperatorTaskInterrupt
 from apps.flows.src.state.interrupt_manager import InterruptManager
@@ -235,6 +236,9 @@ DURABLE_CONTEXT_NODE_TYPES: frozenset[NodeType] = frozenset(
         NodeType.REFLECTION,
     }
 )
+
+
+_MESSAGE_DIFF_SKIP_KEYS = {"messages", "prompt_history", "node_history", "nested_states"}
 
 
 def _config_mapping(config: JsonObject, field_name: str) -> JsonObject | None:
@@ -710,10 +714,7 @@ class BaseNode(ABC):
 
         state_before: JsonObject | None = None
         if self.save_to_messages and not self.message_field:
-            state_before = require_json_object(
-                state.model_dump(mode="json", exclude_none=False),
-                "state_before",
-            )
+            state_before = state.model_dump(mode="json", exclude=_MESSAGE_DIFF_SKIP_KEYS)
 
         inputs = self._resolve_inputs(state)
 
@@ -861,19 +862,12 @@ class BaseNode(ABC):
         state_after: ExecutionState,
     ) -> str | None:
         """Вычисляет diff между состояниями для записи в messages."""
-        state_after_dict = require_json_object(
-            state_after.model_dump(mode="json", exclude_none=False),
-            "state_after",
-        )
-
-        skip_fields = {"messages", "prompt_history", "node_history", "nested_states"}
+        state_after_dict: JsonObject = state_after.model_dump(mode="json", exclude=_MESSAGE_DIFF_SKIP_KEYS)
 
         diff_parts: list[str] = []
         for key, value_after in state_after_dict.items():
-            if key in skip_fields:
-                continue
             value_before = state_before.get(key)
-            if value_before != value_after and value_after is not None:
+            if value_after is not None and not same_state_value(value_before, value_after):
                 diff_parts.append(f"{key}: {value_after}")
 
         if not diff_parts:
@@ -3345,10 +3339,7 @@ class DatasourceNode(BaseNode):
                 raise ValueError(
                     f"DatasourceNode '{self.node_id}': unsupported operation {operation}"
                 )
-            dumped = require_json_object(
-                protocol_result.model_dump(mode="json"),
-                "datasource.protocol_result",
-            )
+            dumped = protocol_result.model_dump(mode="json")
             for _field, state_field in self.state_mapping.items():
                 state[state_field] = dumped
             state["datasource_result"] = dumped
@@ -3757,10 +3748,7 @@ class ReflectionNode(BaseNode):
             result=result,
         )
         state.reflection_history.append(record)
-        state.validation = require_json_object(
-            result.model_dump(mode="json"),
-            "reflection.validation",
-        )
+        state.validation = result.model_dump(mode="json")
         self._present_reflection_result(state, result)
         logger.info(
             "reflection.gate_completed",
