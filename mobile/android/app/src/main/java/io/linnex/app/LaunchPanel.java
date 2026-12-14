@@ -98,6 +98,10 @@ final class LaunchPanel extends LinearLayout {
         if (first) setVisibility(VISIBLE);
         else timer.postDelayed(() -> setVisibility(VISIBLE), 250);
         timer.postDelayed(() -> message.setText("Подключаемся…"), config.getInt("progressMs", 0));
+        timer.postDelayed(() -> {
+            message.setText("Загрузка занимает больше времени, чем обычно");
+            retry.setVisibility(VISIBLE);
+        }, config.getInt("retryMs", 0));
         timer.postDelayed(this::failed, config.getInt("timeoutMs", 0));
     }
 

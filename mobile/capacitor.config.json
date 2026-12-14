@@ -25,7 +25,7 @@
     "appendUserAgent": "Linnex/1"
   },
   "plugins": {
-    "SystemBars": { "style": "DARK" },
+    "SystemBars": { "style": "DARK", "insetsHandling": "native" },
     "PushNotifications": {
       "presentationOptions": [
         "badge",
@@ -39,7 +39,8 @@
     "LinnexShell": {
       "origin": "https://linnex.io",
       "progressMs": 2000,
-      "timeoutMs": 8000
+      "retryMs": 8000,
+      "timeoutMs": 30000
     }
   },
   "backgroundColor": "#141519"

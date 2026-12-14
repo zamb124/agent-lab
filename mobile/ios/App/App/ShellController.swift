@@ -98,6 +98,11 @@ final class ShellController: CAPBridgeViewController, ASWebAuthenticationPresent
             $0.message.text = "Подключаемся…"
             $0.message.isHidden = false
         }
+        after(Double(config.getInt("retryMs", 0)) / 1000) {
+            $0.message.text = "Загрузка занимает больше времени, чем обычно"
+            $0.retry.isHidden = false
+            UIAccessibility.post(notification: .screenChanged, argument: $0.message)
+        }
         after(Double(config.getInt("timeoutMs", 0)) / 1000) { $0.failed() }
     }
 
