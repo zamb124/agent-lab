@@ -94,7 +94,7 @@ printf '%s\n' '{"args":{"version":"2.8.9"},"state":{"n":10},"metadata":{}}' | \
   "architecture": "arm64",
   "runtime": {"digest": "sha256:f12caa4f7354b3084c56ab39ff6d24027bd77f0d350b12578e6d835bd17d7c09", "packages": []},
   "builder": {"digest": "sha256:f12caa4f7354b3084c56ab39ff6d24027bd77f0d350b12578e6d835bd17d7c09", "packages": []},
-  "shim_digest": "sha256:db68c9597c94b877732d176111e4d8f75a122778fc11c2843280bcda514d891e"
+  "shim_digest": "sha256:4ad1cde0ae92fa0757f53f1f01d34640b01ae0ba98c065d470f51f7eb6eda087"
 }
 ```
 

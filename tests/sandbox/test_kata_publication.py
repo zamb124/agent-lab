@@ -140,3 +140,39 @@ async def test_kata_capabilities(
             _ = await service.execute(program.program_id, data, timeout=60)
     finally:
         _ = await SandboxProgram.delete_by_id(program.program_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(150, func_only=True)
+async def test_kata_a2a(kata_kit: Path, store: ProgramStore, unique_id: str, sandbox_di: SandboxDi) -> None:
+    kit = kata_kit / "python"
+    env = BuildEnvironment.model_validate_json((kit / "environment.json").read_bytes())
+    files = {
+        "sandbox.toml": b'[invoke]\nkind="a2a"\nargv=["python3", "server.py"]\nlisten_port=8300\n',
+        "snapshot.txt": unique_id.encode(),
+        "server.py": b"""
+import json
+import os
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        assert self.path == "/invoke"
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        print('{"name":"state.get_nested"}', flush=True)
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps(body).encode())
+
+HTTPServer(("127.0.0.1", int(os.environ["GUEST_LISTEN_PORT"])), Handler).serve_forever()
+""",
+    }
+    worker = LimaWorker(store)
+    service = ProgramService(worker, sandbox_di.capability_registry)
+    program = await prepare_project(kit, env, store, files).publish(worker, timeout=90)
+    try:
+        data = ProgramInput(args={"text": "Привет"}, state={}, metadata={"id": unique_id})
+        result = await service.execute(program.program_id, data, timeout=60)
+        assert result == {"text": "Привет", "metadata": {"id": unique_id}}
+    finally:
+        _ = await SandboxProgram.delete_by_id(program.program_id)

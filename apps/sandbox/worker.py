@@ -149,9 +149,9 @@ class KataAttempt:
                 await self._stdin.drain()
                 frame = await self._stdout.readuntil(b"\n")
                 _ = sys.stdout.buffer.write(frame)
-                sys.stdout.buffer.flush()
+                _ = sys.stdout.buffer.flush()
         finally:
-            _ = transport.close()
+            transport.close()
             self._stdin.close()
 
 
