@@ -94,32 +94,28 @@ nodes:
               if (not prior or prior["fid"] or action["name"] != "check"
                       or action["payload"]["ticket"] != prior["ticket"]):
                   return {"response": "Выберите текущий тариф для сравнения."}
-              url, plan = prior["source"], prior["plan"]
+              source, plan = prior["source"], prior["plan"]
               attached = ""
-          elif attached:
-              source, _, plan = message.strip().partition("\n")
-              if not re.fullmatch(r"[\w .-]{2,65}", source):
-                  return {"response": GUIDE}
           else:
-              url, _, source, _, plan = message.strip().partition("\n")
-              if not re.fullmatch(r"[\w .-]{2,65}", source):
-                  return {"response": GUIDE}.partition("\n")
+              source, _, plan = message.strip().partition("\n")
               plan = plan.strip()
+              if attached and not re.fullmatch(r"[\w .-]{2,65}", source):
+                  return {"response": GUIDE}
           if not re.fullmatch(r"[\w -]{2,50}", plan):
               return {"response": GUIDE}
           try:
               if attached:
                   text, fid = await word(state, metadata)
               else:
-                  if not re.fullmatch(r"https://[A-Za-z0-9.-]+(?:/[A-Za-z0-9_./%-]*)?", url):
+                  if not re.fullmatch(r"https://[A-Za-z0-9.-]+(?:/[A-Za-z0-9_./%-]*)?", source):
                       raise ValueError(GUIDE)
-                  reply = await http.get(url=url, timeout_seconds=12)
+                  reply = await http.get(url=source, timeout_seconds=12)
                   if reply["status_code"] != 200 or not 0 < len(reply["body_text"]) <= 2000000:
                       raise ValueError("Страница не открылась или больше 2 МБ. Попробуйте позже.")
                   root = BeautifulSoup(reply["body_text"], "html.parser")
                   for tag in root(["script", "style", "svg", "noscript"]):
                       tag.decompose()
-                  source, text, fid = url, " ".join(root.stripped_strings), ""
+                  text, fid = " ".join(root.stripped_strings), ""
               found = extract(text, plan)
           except ValueError as exc:
               return {"response": str(exc)}

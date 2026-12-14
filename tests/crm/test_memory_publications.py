@@ -81,6 +81,7 @@ async def test_policy_blocks_retain(
         headers,
         namespace=name,
         entity_type="fact",
+        attributes={"kind": "world"},
         name="First",
         description="Earlier fact",
     )
@@ -89,6 +90,7 @@ async def test_policy_blocks_retain(
         headers,
         namespace=name,
         entity_type="fact",
+        attributes={"kind": "world"},
         name="Second",
         description="Later fact",
     )
@@ -119,6 +121,7 @@ async def test_policy_blocks_retain(
         json={
             "entity_type": "fact",
             "name": "Unwanted",
+            "attributes": {"kind": "world"},
             "namespace": name,
         },
     )

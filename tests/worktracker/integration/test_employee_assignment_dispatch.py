@@ -21,6 +21,7 @@ from core.worktracker.models import (
     SystemActor,
     UserActor,
     UsersAssignment,
+    WorkItem,
     WorkItemKind,
     WorkItemState,
 )
@@ -98,7 +99,7 @@ async def test_employee_assignment_not_notified(
         # сотрудник-агент не получает human-нотификацию (его работа — в inbox flows)
         events = await platform_events_listener(_NOTIFY_ASSIGNED, emp_id, 2.0)
         assert events == []
-        fetched = await worktracker_service.get("system", item.work_item_id)
+        fetched = await WorkItem.require_in_company("system", item.work_item_id)
         assert isinstance(fetched.assignment, UsersAssignment)
         assert fetched.assignment.user_ids == [emp_id]
     finally:
@@ -171,7 +172,7 @@ async def test_repository_assignee_flow_id_filter(
             created_by=SystemActor(),
             assignment=UsersAssignment(user_ids=[f"human_{unique_id}"]),
         )
-        listed = await worktracker_service.list("system", assignee_flow_id=flow_id, limit=100)
+        listed = await WorkItem.list_created_desc("system", assignee_flow_id=flow_id, limit=100)
         ids = {i.work_item_id for i in listed}
         assert target.work_item_id in ids
         assert other.work_item_id not in ids
