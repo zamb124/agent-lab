@@ -45,7 +45,7 @@ _BROWSER_DUCKDUCKGO_LINKS_BATCH_DESCRIPTION = """
 """.strip()
 
 _BROWSER_PAGE_MARKDOWN_DESCRIPTION = """
-Открывает URL в режиме crawl, сохраняет HTML в S3 через MCP, читает markdown через capability `files.read` в capability-gateway.
+Открывает URL в режиме crawl, сохраняет HTML в S3 через MCP, читает markdown через capability `files.read` в Sandbox.
 
 Ответ: `markdown`, `truncated`, `original_chars`, `max_markdown_chars`. Ошибки — исключение.
 

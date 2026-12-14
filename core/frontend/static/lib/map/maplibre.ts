@@ -60,7 +60,10 @@ export function loadMapLibre(): Promise<MapLibreModule> {
                 }
                 return maplibre;
             },
-        );
+        ).catch((error: unknown) => {
+            _maplibrePromise = null;
+            throw error;
+        });
     }
     return _maplibrePromise;
 }

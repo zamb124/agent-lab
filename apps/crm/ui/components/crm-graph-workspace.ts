@@ -1,7 +1,8 @@
 /**
  * GraphPage — экран графа знаний CRM.
  *
- * Макет: единый canvas-stage с overlay-картами:
+ * На телефоне панель инструментов и один открытый раздел занимают место над полотном.
+ * На десктопе единый canvas-stage с overlay-картами:
  *   - graph-canvas (3D ForceGraph3D);
  *   - graph-search-pill (top-left): поиск + минимальная релевантность + view-mode
  *     (influence / related / path);
@@ -36,6 +37,7 @@
  */
 
 import { html, css, nothing } from 'lit';
+import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { selectCrmApiNamespace, crmNamespaceForOptionalQuery } from '../_helpers/crm-namespace-select.js';
 import { clampTimelinePercents } from '../_helpers/crm-timeline-range.js';
@@ -72,7 +74,7 @@ import type { PlatformEvent } from '@platform/lib/events/contract.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { graphCanvasViewFromParam } from '../_helpers/graph-view-mode.js';
 import type { GraphCanvasViewMode } from '../_helpers/graph-view-mode.js';
-import type { CrmGraphUiSlice, CrmGraphViewSlice } from '../events/crm.types.js';
+import type { CrmGraphUiSlice, CrmGraphViewSlice, GraphMobilePanel } from '../events/crm.types.js';
 import type { RouterState } from '@platform/lib/events/reducers/router.js';
 
 import { cssVar } from '@platform/lib/utils/css-var.js';
@@ -234,6 +236,7 @@ export class CRMGraphWorkspace extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        buttonStyles,
         css`
             :host {
                 display: flex;
@@ -548,36 +551,103 @@ export class CRMGraphWorkspace extends PlatformElement {
                 backdrop-filter: blur(6px);
             }
 
-            @media (max-width: 767px) {
-                :host { border: none; border-radius: 0; }
-                .canvas-stage { min-height: 0; }
-                .top-cluster { top: 8px; left: 8px; right: 8px; }
-                crm-graph-timeline {
-                    top: 50%;
-                    left: 8px;
-                    transform: translateY(-50%);
-                    max-height: calc(100% - 16px);
+            .panel-deck { display: contents; }
+            :host:has(.canvas-stage.mobile) { background: var(--bg-primary); }
+            .canvas-stage.mobile {
+                display: flex;
+                flex-direction: column;
+                overflow: hidden;
+                background: var(--bg-primary);
+                crm-graph-canvas, crm-mindmap-canvas {
+                    position: relative;
+                    order: 1;
+                    flex: 1;
+                    min-height: 0;
                 }
-                crm-graph-toolbar {
-                    top: 8px;
-                    right: 8px;
-                    --graph-toolbar-max-height-slop: 24px;
+                .mobile-controls {
+                    display: flex;
+                    flex: none;
+                    align-items: center;
+                    gap: var(--space-1);
+                    margin: var(--space-1) var(--island-page-inset);
+                    padding: var(--space-1);
+                    background: var(--bg-surface);
+                    border: 1px solid var(--glass-border-subtle);
+                    border-radius: var(--radius-xl);
+                    z-index: 14;
                 }
-                crm-graph-legend {
-                    left: 8px;
-                    bottom: var(--space-2);
+                .mobile-controls .btn {
+                    min-width: var(--platform-bottom-nav-tap-target);
+                    min-height: var(--platform-bottom-nav-tap-target);
+                    padding: 0;
+                    border-radius: var(--radius-lg);
+                    color: var(--text-secondary);
+                    font-size: var(--text-sm);
+                    position: relative;
                 }
-                .graph-empty-import-cta {
-                    bottom: var(--space-2);
+                .mobile-controls [data-panel="search"] {
+                    flex: 1;
+                    min-width: 0;
+                    justify-content: start;
+                    padding-inline: var(--space-2);
+                    background: var(--bg-elevated);
                 }
-                .overlay-meta { display: none; }
-                .mindmap-overlay-title { max-width: 100%; }
+                .mobile-controls .btn[aria-expanded="true"], .mobile-controls .btn[aria-pressed="true"] {
+                    background: var(--accent-subtle);
+                    color: var(--accent);
+                }
+                .mobile-controls .filtered::after {
+                    content: '';
+                    position: absolute;
+                    top: var(--space-2);
+                    right: var(--space-2);
+                    width: var(--space-2);
+                    height: var(--space-2);
+                    border-radius: var(--radius-full);
+                    background: var(--accent);
+                }
+                .mobile-controls span {
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                }
+                .mobile-controls platform-icon { flex-shrink: 0; }
+                .loading-overlay { top: auto; bottom: var(--space-2); pointer-events: none; }
+                @media (max-width: 374px) {
+                    .mobile-controls:has(> :nth-child(6)) { gap: 0; padding-inline: 0; }
+                    .mobile-controls:has(> :nth-child(6)) [data-panel="search"] { justify-content: center; }
+                    .mobile-controls:has(> :nth-child(6)) span { display: none; }
+                }
+                .panel-deck {
+                    display: flex;
+                    flex-direction: column;
+                    gap: var(--space-2);
+                    max-height: 54%;
+                    overflow-y: auto;
+                    overscroll-behavior: contain;
+                    padding: var(--space-1) var(--island-page-inset);
+                    z-index: 13;
+                }
+                .panel-deck > * { flex: none; }
+                .top-cluster, crm-graph-toolbar, crm-graph-timeline, crm-graph-legend {
+                    position: static;
+                    transform: none;
+                    max-width: 100%;
+                    max-height: none;
+                }
+                .top-cluster { align-items: stretch; gap: var(--space-2); }
+                .overlay-meta { justify-content: start; margin: 0; width: 100%; }
+                .meta-collapse-btn { display: none; }
+                .mindmap-overlay-title { order: -1; max-width: 100%; }
+                .mindmap-overlay-title h2 { display: none; }
+                crm-graph-search-pill { width: 100%; }
+                .graph-empty-import-cta { bottom: var(--space-2); }
             }
         `,
     ];
 
     private _crmNamespaceSel: SelectController<string | null>;
     private _routerSel: SelectController<Pick<RouterState, 'routeKey' | 'params' | 'search'>>;
+    private readonly _mobile = window.matchMedia('(max-width: 767px)');
     private _graphUi: ControllerFor<'crm/graph_ui'>;
     private _graphView: ControllerFor<'crm/graph_view'>;
     private _entityTypes: ResourceController;
@@ -692,6 +762,16 @@ export class CRMGraphWorkspace extends PlatformElement {
         super.connectedCallback();
         this._canvasPathHint = 'graph_page.hint_browse';
 
+        this._closeMobilePanel();
+        this.useDomEvent(this._mobile, 'change', () => {
+            this._closeMobilePanel();
+            this.requestUpdate();
+        });
+        this.useDomEvent<KeyboardEvent>(this, 'keydown', (event) => {
+            if (event.key === 'Escape' && this._graphUiValue.mobilePanel !== null) {
+                this._closeMobilePanel(true);
+            }
+        });
         this.useEvent(CoreEvents.ROUTER_ROUTE_CHANGED, () => {
             this._onGraphRouterChanged();
         });
@@ -1556,7 +1636,8 @@ export class CRMGraphWorkspace extends PlatformElement {
         this._showContextMenu(event.detail.screenX, event.detail.screenY, nodeId, '');
     }
 
-    _onCanvasClick() {
+    _onCanvasClick(event: Event) {
+        if (event.type === 'canvas-click' || event.target === event.currentTarget) this._closeMobilePanel();
         this._hideContextMenu();
     }
 
@@ -1708,6 +1789,7 @@ export class CRMGraphWorkspace extends PlatformElement {
     }
 
     _onCanvasViewFromToolbar(event: CustomEvent) {
+        this._closeMobilePanel(true);
         const d = event.detail;
         const v = d && d.canvasView;
         if (v !== '3d' && v !== 'mindmap') {
@@ -1730,17 +1812,25 @@ export class CRMGraphWorkspace extends PlatformElement {
         this.openModal('crm.entity_merge', { entityIdA, entityIdB });
     }
 
-    _onToolbarAction(event: CustomEvent) {
-        const actionId = event.detail.actionId;
-        if (actionId === 'fit') {
-            if (this._canvasView === 'mindmap') {
-                this._fitNonce += 1;
+    private _fitGraph(): void {
+        if (this._canvasView === 'mindmap') {
+            if (this._mobile.matches) {
+                this._graphUi.toggleMobileFit(null);
                 return;
             }
-            const canvas = this.renderRoot?.querySelector('crm-graph-canvas') as _GraphCanvasEl | null;
-            if (canvas) canvas.fitToViewport();
+            this._fitNonce += 1;
             return;
         }
+        this.renderRoot.querySelector<_GraphCanvasEl>('crm-graph-canvas')?.fitToViewport();
+    }
+
+    _onToolbarAction(event: CustomEvent<{ actionId: string }>) {
+        const actionId = event.detail.actionId;
+        if (actionId === 'fit') {
+            this._fitGraph();
+            return;
+        }
+        if (actionId !== 'depth_plus' && actionId !== 'depth_minus') this._closeMobilePanel(true);
         if (actionId === 'path_mode') {
             this._canvasPathState = 'pick_source';
             this._canvasPathHint = 'graph_page.hint_click_source';
@@ -1849,10 +1939,7 @@ export class CRMGraphWorkspace extends PlatformElement {
     }
 
     _renderOverlayMeta(): TemplateResult | typeof nothing {
-        if (!this._graphUiValue.panels.meta) {
-            return nothing;
-        }
-        const collapsed = this._graphUiValue.panels.metaCollapsed === true;
+        const collapsed = !this._mobile.matches && this._graphUiValue.panels.metaCollapsed === true;
         if (collapsed) {
             return html`
                 <div class="overlay-meta overlay-meta-compact">
@@ -1901,6 +1988,43 @@ export class CRMGraphWorkspace extends PlatformElement {
         this._graphUi.setPanels({ panels: next });
     }
 
+    private _closeMobilePanel(restoreFocus = false): void {
+        const panel = this._graphUiValue.mobilePanel;
+        if (panel === null) return;
+        this._graphUi.setMobilePanel({ panel: null });
+        if (restoreFocus) this.renderRoot.querySelector<HTMLElement>(`[data-panel="${panel}"]`)?.focus();
+    }
+
+    private _renderMobileControls(): TemplateResult {
+        const current = this._graphUiValue.mobilePanel;
+        const toggle = (panel: GraphMobilePanel, icon: string, label: string, filtered = false) => html`
+            <button type="button" class="btn ghost ${filtered ? 'filtered' : ''}" data-panel=${panel}
+                aria-label=${label} aria-expanded=${String(current === panel)} aria-controls="graph-panels"
+                @click=${() => this._graphUi.setMobilePanel({ panel: current === panel ? null : panel })}>
+                <platform-icon name=${icon} size="20"></platform-icon>
+                ${panel === 'search' ? html`<span>${this._entitySearchQuery.trim().length > 0 ? this._entitySearchQuery : label}</span>` : nothing}
+            </button>
+        `;
+        return html`
+            <div class="mobile-controls" role="group" aria-label=${this.t('graph_page.mobile_tools')}>
+                ${this._mindmapRootStack.length > 0 ? html`
+                    <button type="button" class="btn ghost" aria-label=${this.t('mindmap.back_aria')} @click=${this._onGraphRootBackClick}>
+                        <platform-icon name="chevron-left" size="20"></platform-icon>
+                    </button>
+                ` : nothing}
+                ${toggle('search', 'search', this.t('graph_page.mobile_search'), this._minScore > 0)}
+                ${toggle('timeline', 'calendar', this.t('graph.timeline_title'), this._timelineStartPercent > 0 || this._timelineEndPercent < 100)}
+                ${toggle('info', 'info', this.t('graph_page.mobile_info'))}
+                <button type="button" class="btn ghost" aria-label=${this.t('graph_page.toolbar_fit')}
+                    aria-pressed=${this._canvasView === 'mindmap' ? String(this._graphUiValue.mobileFit) : nothing}
+                    @click=${this._fitGraph}>
+                    <platform-icon name="fullscreen" size="20"></platform-icon>
+                </button>
+                ${toggle('tools', 'settings', this.t('graph_page.mobile_tools'), this._relationshipTypeFilter.length > 0)}
+            </div>
+        `;
+    }
+
     _onGoToImport() {
         this.navigate('namespace_imports');
     }
@@ -1919,6 +2043,11 @@ export class CRMGraphWorkspace extends PlatformElement {
         const colorsPlain = Object.fromEntries(entityTypeColorsMap);
         const iconsPlain = Object.fromEntries(entityTypeIconsMap);
 
+        const mobile = this._mobile.matches;
+        const panel = this._graphUiValue.mobilePanel;
+        const panels = mobile
+            ? { search: panel === 'search', timeline: panel === 'timeline', legend: panel === 'info', meta: panel === 'info' }
+            : this._graphUiValue.panels;
         const pathActions = [
             { id: 'path_mode', label: this.t('graph_page.toolbar_path_mode') },
             { id: 'swap_path', label: this.t('graph_page.toolbar_swap') },
@@ -1926,7 +2055,7 @@ export class CRMGraphWorkspace extends PlatformElement {
         ];
         const labelsAction = { id: 'labels_mode', label: this.t('graph_page.toolbar_labels_mode') };
         const toolbarActions = [
-            { id: 'fit', label: this.t('graph_page.toolbar_fit') },
+            ...(mobile ? [] : [{ id: 'fit', label: this.t('graph_page.toolbar_fit') }]),
             ...(this._canvasView === '3d' ? pathActions : []),
             { id: 'depth_plus', label: this.t('graph_page.toolbar_depth_plus') },
             { id: 'depth_minus', label: this.t('graph_page.toolbar_depth_minus') },
@@ -1935,7 +2064,7 @@ export class CRMGraphWorkspace extends PlatformElement {
             { id: 'reset_view', label: this.t('graph_page.toolbar_reset_view') },
             { id: 'merge_entities', label: this.t('graph_page.toolbar_merge') },
         ];
-        const toolbarToggles = [
+        const toolbarToggles = mobile ? [] : [
             { id: 'search', label: this.t('graph_page.panel_toggle_search'), active: this._graphUiValue.panels.search },
             { id: 'timeline', label: this.t('graph_page.panel_toggle_timeline'), active: this._graphUiValue.panels.timeline },
             { id: 'legend', label: this.t('graph_page.panel_toggle_legend'), active: this._graphUiValue.panels.legend },
@@ -1953,7 +2082,7 @@ export class CRMGraphWorkspace extends PlatformElement {
             <div class="header-wrap">
                 <page-header title=${this.t('routes.graph')}></page-header>
             </div>
-            <div class="canvas-stage" @click=${this._onCanvasClick}>
+            <div class="canvas-stage ${mobile ? 'mobile' : ''}" @click=${this._onCanvasClick}>
                 ${this._canvasView === '3d'
                     ? html`
                           <crm-graph-canvas
@@ -1988,7 +2117,8 @@ export class CRMGraphWorkspace extends PlatformElement {
                               .entityTypeColors=${colorsPlain}
                               .entityTypeIcons=${iconsPlain}
                               .relationshipTypeLabels=${relationshipLabelsPlain}
-                              defaultAccent=${cssVar('--accent', '#99A6F9')}
+                              .portrait=${mobile}
+                              .fitAll=${this._graphUiValue.mobileFit}
                               .fitNonce=${this._fitNonce}
                               .selectedNodeId=${this._selectedNodeId}
                               .highlightNodeIds=${this._highlightNodeIds}
@@ -2001,89 +2131,93 @@ export class CRMGraphWorkspace extends PlatformElement {
                       `
                     : nothing}
 
-                <div class="top-cluster">
-                    <div class="top-row">
-                        <crm-graph-search-pill
-                            class=${this._graphUiValue.panels.search ? '' : 'panel-hidden'}
-                            .query=${this._entitySearchQuery}
-                            .viewMode=${this._graphDataMode}
-                            .modes=${VIEW_MODES}
-                            .searchMode=${this._searchMode}
-                            .minScore=${this._minScore}
-                            @search-input=${this._onSearchInput}
-                            @search-clear=${this._onSearchClear}
-                            @search-submit=${this._onSearchSubmit}
-                            @search-mode-change=${this._onSearchModeChange}
-                            @min-score-change=${this._onMinScoreChange}
-                            @mode-change=${this._onModeChange}
-                            @refresh=${this._onSearchRefresh}
-                        ></crm-graph-search-pill>
+                ${mobile ? this._renderMobileControls() : nothing}
+                <div id="graph-panels" class="panel-deck ${mobile && panel === null ? 'panel-hidden' : ''}">
+                    ${!mobile || panels.search || panels.meta ? html`<div class="top-cluster">
+                        <div class="top-row">
+                            <crm-graph-search-pill
+                                class=${panels.search ? '' : 'panel-hidden'}
+                                .query=${this._entitySearchQuery}
+                                .viewMode=${this._graphDataMode}
+                                .modes=${VIEW_MODES}
+                                .searchMode=${this._searchMode}
+                                .minScore=${this._minScore}
+                                @search-input=${this._onSearchInput}
+                                @search-clear=${this._onSearchClear}
+                                @search-submit=${this._onSearchSubmit}
+                                @search-mode-change=${this._onSearchModeChange}
+                                @min-score-change=${this._onMinScoreChange}
+                                @mode-change=${this._onModeChange}
+                                @refresh=${this._onSearchRefresh}
+                            ></crm-graph-search-pill>
 
-                        ${this._renderOverlayMeta()}
-                    </div>
+                            ${panels.meta ? this._renderOverlayMeta() : nothing}
+                        </div>
 
-                    ${this._canvasView === 'mindmap' || this._canvasView === '3d'
-                        ? html`
-                              <div class="mindmap-overlay-title">
-                                  <div class="mindmap-overlay-title-row">
-                                      ${this._mindmapRootStack.length > 0
-                                          ? html`
-                                                <button
-                                                    type="button"
-                                                    class="mindmap-back-btn"
-                                                    title=${this.t('mindmap.back')}
-                                                    aria-label=${this.t('mindmap.back_aria')}
-                                                    @click=${this._onGraphRootBackClick}
-                                                >
-                                                    <platform-icon name="chevron-left" size="20"></platform-icon>
-                                                </button>
-                                            `
-                                          : nothing}
-                                      <div class="mindmap-overlay-title-text">
-                                          <h2>
-                                              ${this._canvasView === 'mindmap'
-                                                  ? this.t('mindmap.overlay_title')
-                                                  : this.t('graph.view_mode_3d')}
-                                          </h2>
-                                          <div class="root-line">${this._rootLabelMindmap}</div>
+                        ${!mobile || panels.meta
+                            ? html`
+                                  <div class="mindmap-overlay-title">
+                                      <div class="mindmap-overlay-title-row">
+                                          ${!mobile && this._mindmapRootStack.length > 0
+                                              ? html`
+                                                    <button
+                                                        type="button"
+                                                        class="mindmap-back-btn"
+                                                        title=${this.t('mindmap.back')}
+                                                        aria-label=${this.t('mindmap.back_aria')}
+                                                        @click=${this._onGraphRootBackClick}
+                                                    >
+                                                        <platform-icon name="chevron-left" size="20"></platform-icon>
+                                                    </button>
+                                                `
+                                              : nothing}
+                                          <div class="mindmap-overlay-title-text">
+                                              <h2>
+                                                  ${this._canvasView === 'mindmap'
+                                                      ? this.t('mindmap.overlay_title')
+                                                      : this.t('graph.view_mode_3d')}
+                                              </h2>
+                                              <div class="root-line">${this._rootLabelMindmap}</div>
+                                          </div>
                                       </div>
                                   </div>
-                              </div>
-                          `
-                        : nothing}
+                              `
+                            : nothing}
+
+                    </div>` : nothing}
+
+                    ${panels.timeline ? html`
+                        <crm-graph-timeline
+                            .minTimestamp=${this._timelineMinTimestamp}
+                            .maxTimestamp=${this._timelineMaxTimestamp}
+                            .startPercent=${this._timelineStartPercent}
+                            .endPercent=${this._timelineEndPercent}
+                            @timeline-change=${this._onTimelineChange}
+                        ></crm-graph-timeline>
+                    ` : nothing}
+
+                    ${!mobile || panel === 'tools' ? html`<crm-graph-toolbar
+                        .actions=${toolbarActions}
+                        .toggles=${toolbarToggles}
+                        .labelMode=${this._labelMode}
+                        .canvasView=${this._canvasView}
+                        @view-mode-change=${this._onCanvasViewFromToolbar}
+                        @toolbar-action=${this._onToolbarAction}
+                        @panel-toggle=${this._onPanelToggle}
+                    ></crm-graph-toolbar>` : nothing}
+
+                    ${panels.legend ? html`
+                        <crm-graph-legend
+                            .nodes=${this._graphNodes}
+                            .entityTypeColors=${entityTypeColors}
+                            .entityTypeNames=${this._getEntityTypeNames()}
+                            .canvasHint=${this._canvasView === 'mindmap' ? this.t('mindmap.overlay_title') : (this._canvasPathHint ? this.t(this._canvasPathHint) : '')}
+                            .selectedNodeId=${this._selectedNodeId}
+                            .selectedEdgeId=${this._selectedEdgeId}
+                        ></crm-graph-legend>
+                    ` : nothing}
 
                 </div>
-
-                ${this._graphUiValue.panels.timeline ? html`
-                    <crm-graph-timeline
-                        .minTimestamp=${this._timelineMinTimestamp}
-                        .maxTimestamp=${this._timelineMaxTimestamp}
-                        .startPercent=${this._timelineStartPercent}
-                        .endPercent=${this._timelineEndPercent}
-                        @timeline-change=${this._onTimelineChange}
-                    ></crm-graph-timeline>
-                ` : nothing}
-
-                <crm-graph-toolbar
-                    .actions=${toolbarActions}
-                    .toggles=${toolbarToggles}
-                    .labelMode=${this._labelMode}
-                    .canvasView=${this._canvasView}
-                    @view-mode-change=${this._onCanvasViewFromToolbar}
-                    @toolbar-action=${this._onToolbarAction}
-                    @panel-toggle=${this._onPanelToggle}
-                ></crm-graph-toolbar>
-
-                ${this._graphUiValue.panels.legend ? html`
-                    <crm-graph-legend
-                        .nodes=${this._graphNodes}
-                        .entityTypeColors=${entityTypeColors}
-                        .entityTypeNames=${this._getEntityTypeNames()}
-                        .canvasHint=${this._canvasView === 'mindmap' ? this.t('mindmap.overlay_title') : (this._canvasPathHint ? this.t(this._canvasPathHint) : '')}
-                        .selectedNodeId=${this._selectedNodeId}
-                        .selectedEdgeId=${this._selectedEdgeId}
-                    ></crm-graph-legend>
-                ` : nothing}
 
                 ${this._loading ? html`
                     <div class="loading-overlay">

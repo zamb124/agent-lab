@@ -20,7 +20,6 @@ from apps.flows.di import FlowsDi
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models import Edge
 from apps.flows.src.models.enums import NodeType
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import (
     CodeNode,
@@ -106,7 +105,7 @@ Return JSON with next_action and reason.""",
                     "additionalProperties": False,
                 },
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
             crm_client=di.node_constructor.crm_client,
@@ -114,7 +113,7 @@ Return JSON with next_action and reason.""",
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
+            workflow_runtime=di.workflow_runtime,
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
@@ -133,7 +132,7 @@ async def run(args, state):
 """,
                 "input_mapping": {},
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
         )
 
@@ -147,7 +146,7 @@ async def run(args, state):
         tool2_node = CodeNode(
             node_id="tool2",
             config={"node_type": NodeType.CODE.value, "code": tool2_code},
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
         )
 
@@ -162,7 +161,7 @@ async def run(args, state):
         done_node = CodeNode(
             node_id="done",
             config={"node_type": NodeType.CODE.value, "code": done_code},
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
         )
 
@@ -190,7 +189,7 @@ async def run(args, state):
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             emitter_factory=di.node_constructor.emitter_factory,
         )
 
@@ -250,7 +249,7 @@ async def run(args, state):
                     "required": ["next_action", "reason"],
                 },
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
             crm_client=di.node_constructor.crm_client,
@@ -258,7 +257,7 @@ async def run(args, state):
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
+            workflow_runtime=di.workflow_runtime,
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
@@ -274,7 +273,7 @@ async def run(args, state):
                 "code": "async def run(args, state):\n    return {'tool1_done': True, 'payload': 'data123'}",
                 "input_mapping": {},
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
         )
 
@@ -287,7 +286,7 @@ async def run(args, state):
                 "input_mapping": {"content": "@state:payload"},
                 "headers": {"X-API-Key": "test-api-key-12345"},
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             a2a_client=di.node_constructor.a2a_client,
             emitter_factory=di.node_constructor.emitter_factory,
@@ -303,7 +302,7 @@ async def run(args, state):
     return {"final": f"Summary: {state['summary']}", "remote_result": state["response"]}
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
         )
 
@@ -327,7 +326,7 @@ async def run(args, state):
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             emitter_factory=di.node_constructor.emitter_factory,
         )
 
@@ -391,7 +390,7 @@ async def run(args, state):
                     "required": ["next_action", "reason"],
                 },
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
             crm_client=di.node_constructor.crm_client,
@@ -399,7 +398,7 @@ async def run(args, state):
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
+            workflow_runtime=di.workflow_runtime,
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
@@ -419,7 +418,7 @@ async def run(args, state):
     return {"counter": current + 1, "history": history + [f"inc_{current}"]}
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
         )
 
@@ -433,7 +432,7 @@ async def run(args, state):
     return {"response": f"Done! Counter={state['counter']}, History={state['history']}"}
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
         )
 
@@ -458,7 +457,7 @@ async def run(args, state):
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             emitter_factory=di.node_constructor.emitter_factory,
         )
 
@@ -512,7 +511,7 @@ async def run(args, state):
                     "required": ["next_action"],
                 },
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
             crm_client=di.node_constructor.crm_client,
@@ -520,7 +519,7 @@ async def run(args, state):
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
+            workflow_runtime=di.workflow_runtime,
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
@@ -538,7 +537,7 @@ async def run(args, state):
     return {"processed_by": "FAST", "fast_result": f"Urgent handling: {state['priority']}"}
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
         )
 
@@ -551,7 +550,7 @@ async def run(args, state):
     return {"processed_by": "STANDARD", "standard_result": "Normal handling"}
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
         )
 
@@ -565,7 +564,7 @@ async def run(args, state):
     return {"response": f"Completed via {state['processed_by']}: {state['result']}"}
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
         )
 
@@ -597,7 +596,7 @@ async def run(args, state):
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             emitter_factory=di.node_constructor.emitter_factory,
         )
 
@@ -657,7 +656,7 @@ async def run(args, state):
                     "required": ["next_action", "step"],
                 },
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
             crm_client=di.node_constructor.crm_client,
@@ -665,7 +664,7 @@ async def run(args, state):
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
+            workflow_runtime=di.workflow_runtime,
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
@@ -684,7 +683,7 @@ async def run(args, state):
 """,
                 "input_mapping": {},
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
         )
 
@@ -699,7 +698,7 @@ async def run(args, state):
     return {"tool2_executed": True, "tool2_data": f"processed_{prev}"}
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
         )
 
@@ -712,7 +711,7 @@ async def run(args, state):
                 "input_mapping": {"content": "@state:tool2_data"},
                 "headers": {"X-API-Key": "test-api-key-12345"},
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             a2a_client=di.node_constructor.a2a_client,
             emitter_factory=di.node_constructor.emitter_factory,
@@ -735,7 +734,7 @@ async def run(args, state):
     }
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
         )
 
@@ -765,7 +764,7 @@ async def run(args, state):
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             emitter_factory=di.node_constructor.emitter_factory,
         )
 
@@ -848,7 +847,7 @@ async def run(args, state):
                     "required": ["next_action", "reason"],
                 },
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
             crm_client=di.node_constructor.crm_client,
@@ -856,7 +855,7 @@ async def run(args, state):
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
+            workflow_runtime=di.workflow_runtime,
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
@@ -873,7 +872,7 @@ async def run(args, state):
     return {"error_occurred": True, "error_message": "Operation failed safely"}
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
         )
 
@@ -887,7 +886,7 @@ async def run(args, state):
     return {"recovered": True, "recovery_log": f"Recovered from: {state['error_message']}"}
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
         )
 
@@ -905,7 +904,7 @@ async def run(args, state):
     }
 """,
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
         )
 
@@ -931,7 +930,7 @@ async def run(args, state):
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             emitter_factory=di.node_constructor.emitter_factory,
         )
 

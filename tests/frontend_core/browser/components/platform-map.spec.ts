@@ -9,6 +9,8 @@
  */
 
 import { fixture, html, expect, elementUpdated, aTimeout, waitUntil, nextFrame } from '../helpers/render.js';
+import { ensureTokensLoaded, qs } from '../helpers/dom.js';
+import { setViewport } from '@web/test-runner-commands';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
@@ -281,6 +283,48 @@ describe('platform-map', function () {
         bootstrapTestBus({ factories: FACTORIES });
         await seedI18n();
         answerGeo();
+    });
+
+    it('на телефоне фокус поиска не требует зума, кнопки карты не перекрывают поле', async () => {
+        const viewport = { width: innerWidth, height: innerHeight };
+        try {
+            await ensureTokensLoaded();
+            await setViewport({ width: 390, height: 660 });
+            const el = await mapEl({ interactive: true, controls: { search: true, zoom: true } });
+            el.style.width = '360px';
+            const input = qs<HTMLInputElement>(el.shadowRoot, '.pm-search-input');
+            input.focus();
+            expect(parseFloat(getComputedStyle(input).fontSize)).to.be.at.least(16);
+            const zoom = qs(el.shadowRoot, '.pm-zoom button').getBoundingClientRect();
+            expect(input.getBoundingClientRect().right).to.be.lessThan(zoom.left);
+            expect(zoom.height).to.be.at.least(48);
+        } finally {
+            await setViewport(viewport);
+        }
+    });
+
+    it('при недоступном WebGL снимает загрузку и даёт повторить запуск карты', async () => {
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        let el: MapEl;
+        const stages: string[] = [];
+        HTMLCanvasElement.prototype.getContext = new Proxy(getContext, {
+            apply(target, canvas, args) {
+                if (String(args[0]).includes('webgl')) return null;
+                return Reflect.apply(target, canvas, args);
+            },
+        });
+        try {
+            el = await fixture<MapEl>(html`<platform-map style="display:block;height:420px;width:360px"
+                @pm-error=${(e: CustomEvent<{ stage: string }>) => stages.push(e.detail.stage)}></platform-map>`);
+            await waitUntil(() => !!el.shadowRoot.querySelector('.pm-retry'), 'показать повтор', { timeout: 10_000 });
+            expect(stages).to.deep.equal(['init']);
+            expect(el.shadowRoot.querySelector('.pm-loading')).to.equal(null);
+        } finally {
+            HTMLCanvasElement.prototype.getContext = getContext;
+        }
+        qs(el.shadowRoot, '.pm-retry').click();
+        await waitUntil(() => el._ready, 'карта восстановилась', { timeout: 10_000 });
+        expect(el.shadowRoot.querySelectorAll('.maplibregl-canvas')).to.have.length(1);
     });
 
     it('базовый config → canvas MapLibre + zoom-контролы', async () => {
@@ -582,10 +626,19 @@ describe('platform-map', function () {
         expect(card.querySelector('.pm-card-kind')!.textContent).to.include('Адрес');
         expect(card.querySelector('.pm-card-title')!.textContent).to.include('Тверская');
         expect(card.querySelector('.pm-card-coords')!.textContent!.trim()).to.not.equal('');
+        await ensureTokensLoaded();
+        document.documentElement.dataset.theme = 'light';
         // Регрессия «белый текст на белом»: вычисленный цвет тёмный.
         const rgb = getComputedStyle(card).color.match(/\d+/g)!.map(Number);
         const lum = (0.2126 * rgb[0]! + 0.7152 * rgb[1]! + 0.0722 * rgb[2]!) / 255;
         expect(lum, 'текст карточки тёмный').to.be.lessThan(0.45);
+        const popup = qs(el.shadowRoot, '.pm-card-popup .maplibregl-popup-content');
+        const lightBackground = getComputedStyle(popup).backgroundColor;
+        document.documentElement.dataset.theme = 'dark';
+        const darkBackground = getComputedStyle(popup).backgroundColor;
+        expect(darkBackground).not.to.equal(lightBackground);
+        expect(darkBackground).to.equal('rgb(35, 37, 43)');
+        expect(getComputedStyle(card).color).to.equal('rgb(245, 246, 252)');
     });
 
     it('rich-карточка: фото + рейтинг + часы + действия, «Маршрут» ставит точку B', async () => {
@@ -1015,6 +1068,16 @@ describe('platform-map', function () {
         await aTimeout(30);
         expect(moves.length, 'pm-move эмитнут').to.equal(1);
         expect(typeof moves[0]!.zoom).to.equal('number');
+    });
+
+    it("scheme:'platform' синхронизирует карту с выбором пользователя", async () => {
+        const bus = getPlatformBus();
+        bus.dispatch(CoreEvents.THEME_CHANGED, { mode: 'dark', source: 'user' });
+        const el = await mapEl({ interactive: true, layers: { fetch: false }, scheme: 'platform' });
+        await waitUntil(() => el._ready, 'map ready', { timeout: 10_000 });
+        expect(el._scheme).to.equal('dark');
+        bus.dispatch(CoreEvents.THEME_CHANGED, { mode: 'light', source: 'user' });
+        await waitUntil(() => el._scheme === 'light', 'map follows user');
     });
 
     it("scheme:'auto' → схема из prefers-color-scheme и следит за сменой", async () => {

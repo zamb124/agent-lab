@@ -67,6 +67,7 @@ RUN n=0; until uv pip install --python /opt/venv/bin/python --index-url "${PIP_I
     && uv pip install --python /opt/venv/bin/python --index-url "${PIP_INDEX_URL}" --force-reinstall --no-deps "torchvision==0.27.1"
 
 COPY core/ ./core/
+COPY mobile/config/products.json ./mobile/config/products.json
 COPY apps/ ./apps/
 COPY --from=ui-builder /out/apps/ ./apps/
 COPY --from=ui-builder /out/core/frontend/embed-dist ./core/frontend/embed-dist

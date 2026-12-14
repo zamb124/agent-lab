@@ -10,7 +10,7 @@ from apps.flows.realtime.operations import (
     require_edit_flow,
     require_view_flow,
 )
-from core.errors.boundary import PlatformNotFoundError
+from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.models.identity_models import User
 from core.sandbox.guest.models import (
     CodeAgentCopyTreeRequest,
@@ -22,8 +22,6 @@ from core.sandbox.guest.models import (
     CodeAgentNodeRefPayload,
     CodeAgentNodeStatusResponse,
     CodeAgentRebuildRequest,
-    GuestBuildBusyError,
-    GuestLeaseCapError,
     GuestRebuildResponse,
     SandboxGuestLogsResponse,
     SandboxGuestUnavailableError,
@@ -42,7 +40,7 @@ T = TypeVar("T")
 def raise_code_agent(exc: Exception) -> Never:
     if isinstance(exc, SandboxGuestUnavailableError):
         raise_unavailable(exc)
-    if isinstance(exc, GuestLeaseCapError | GuestBuildBusyError):
+    if isinstance(exc, PlatformConflictError):
         raise_conflict(exc)
     if isinstance(exc, PlatformNotFoundError | LookupError):
         raise_not_found(exc)
@@ -59,8 +57,7 @@ async def _run_code_agent(awaitable: Awaitable[T]) -> T:
         ValueError,
         RuntimeError,
         SandboxGuestUnavailableError,
-        GuestLeaseCapError,
-        GuestBuildBusyError,
+        PlatformConflictError,
     ) as exc:
         raise_code_agent(exc)
 

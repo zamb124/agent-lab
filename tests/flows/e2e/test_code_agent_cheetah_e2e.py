@@ -9,9 +9,7 @@ from collections.abc import Awaitable, Callable, Sequence
 import pytest
 from httpx2 import AsyncClient
 
-from apps.sandbox.guest.services.slots import require_docker
 from core.clients.flow_ui_client import FlowUIClient
-from core.config import get_settings
 from tests.fixtures.s3 import require_s3_configured
 from tests.sandbox.guest.http_helpers import (
     code_agent_headers,
@@ -135,15 +133,6 @@ async def _require_cheetah_git() -> None:
         pytest.skip(f"github cheetah ls-remote failed: {out.decode('utf-8', errors='replace')}")
 
 
-async def _skip_unless_docker_farm() -> None:
-    if get_settings().sandbox_guest.executor != "docker":
-        pytest.skip("sandbox guest executor is not docker")
-    try:
-        await require_docker()
-    except RuntimeError as exc:
-        pytest.skip(str(exc))
-
-
 async def _create_cheetah_flow(
     flows_client: AsyncClient,
     headers: dict[str, str],
@@ -209,6 +198,7 @@ async def test_code_agent_cheetah_import_git_product_path(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("docker_farm")
 async def test_code_agent_cheetah_docker_flow_ui_chat(
     flows_client_http: AsyncClient,
     office_service: object,
@@ -219,7 +209,6 @@ async def test_code_agent_cheetah_docker_flow_ui_chat(
 ) -> None:
     _ = office_service, sandbox_service
     require_s3_configured()
-    await _skip_unless_docker_farm()
     await _require_cheetah_git()
     await mock_llm_redis(list(CHEETAH_MOCK_LLM))
     headers = code_agent_headers(auth_headers_system)

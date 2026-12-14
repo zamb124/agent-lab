@@ -43,7 +43,7 @@ _POSITIVE_E2E: tuple[CorpusFile, ...] = tuple(
 @pytest.mark.timeout(300)
 @pytest.mark.usefixtures("file_reader_billing_service")
 async def test_capability_files_read_corpus_file(
-    sandbox_capability_di,
+    sandbox_di,
     frontend_di,
     system_user_id: str,
     unique_id: str,
@@ -64,7 +64,7 @@ async def test_capability_files_read_corpus_file(
     )
     assert file_ref.file_id is not None
 
-    registry = sandbox_capability_di.capability_registry
+    registry = sandbox_di.capability_registry
     read_kwargs = read_file_kwargs_for_entry(entry, unique_id=unique_id)
     response = await registry.call(
         capability_files_read_request(

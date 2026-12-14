@@ -181,7 +181,7 @@ def _read_file_capability_kwargs(args: ReadFileArgs, file_ids: list[str]) -> Jso
         "recursive=true (default, только refs): один уровень авто-read nested в окне; "
         "при parts recursive выключается. "
         "Vision/OCR страницы — если текст layout непригоден; nested OCR — recursive/parts. "
-        "Исполнение — capability files.read через capability-gateway."
+        "Исполнение — capability files.read через Sandbox."
     ),
     tags=["files"],
     parameters_model=ReadFileArgs,

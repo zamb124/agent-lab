@@ -19,9 +19,8 @@ from core.events.contract import (
 from core.events.redis_client import require_platform_events_redis
 from core.logging import get_logger
 from core.logging.attributes import EVENT_PLATFORM_EVENT_PUBLISHED
-from core.push.delivery import deliver_offline_push
-from core.realtime.centrifugo_client import centrifugo_presence_stats, centrifugo_publish
-from core.realtime.channels import centrifugo_channels_for_delivery, user_channel
+from core.realtime.centrifugo_client import centrifugo_publish
+from core.realtime.channels import centrifugo_channels_for_delivery
 from core.realtime.command_owners import is_command_event_type, owner_service_for_event_type
 from core.realtime.models import BusProcessingState
 from core.types import JsonObject, require_json_object
@@ -98,7 +97,6 @@ class RealtimeBusService:
 
         await _xadd_platform_event(event)
         await self._publish_to_centrifugo(event)
-        await self._maybe_offline_push(event)
         logger.info(
             EVENT_PLATFORM_EVENT_PUBLISHED,
             platform_event_type=event.type,
@@ -235,47 +233,6 @@ class RealtimeBusService:
         )
         for channel in centrifugo_channels_for_delivery(event.delivery):
             await centrifugo_publish(channel, frame)
-
-    async def _maybe_offline_push(self, event: PlatformEvent) -> None:
-        if event.delivery is None or event.delivery.user_ids is None:
-            return
-        if not event.type.startswith("notify/"):
-            return
-        payload = event.payload
-        if not isinstance(payload, dict):
-            raise ValueError(f"notify payload must be object, got {type(payload).__name__}")
-        title = payload.get("title")
-        message = payload.get("message")
-        if not isinstance(title, str) or not title:
-            raise ValueError("notify payload.title is required")
-        if not isinstance(message, str) or not message:
-            raise ValueError("notify payload.message is required")
-        action_url = payload.get("action_url")
-        if action_url is not None and not isinstance(action_url, str):
-            raise ValueError("notify payload.action_url must be string or null")
-        kind = payload.get("kind")
-        if not isinstance(kind, str) or not kind:
-            raise ValueError("notify payload.kind is required")
-        data_raw = payload.get("data")
-        data: JsonObject = {}
-        if data_raw is not None:
-            data = require_json_object(data_raw, "notify payload.data")
-        priority = payload.get("priority")
-        if not isinstance(priority, str) or not priority:
-            raise ValueError("notify payload.priority is required")
-        for user_id in event.delivery.user_ids:
-            snapshot = await centrifugo_presence_stats(user_channel(user_id))
-            if snapshot.connected:
-                continue
-            _ = await deliver_offline_push(
-                user_id,
-                title=title,
-                message=message,
-                action_url=action_url,
-                tag=kind,
-                priority=priority,
-                data=data,
-            )
 
 
 async def _xadd_platform_event(event: PlatformEvent) -> None:

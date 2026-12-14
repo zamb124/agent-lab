@@ -199,7 +199,7 @@
   },
   "toast": {
     "work_item_created": "Задача создана",
-    "work_item_create_failed": "Не удалось создать задачу",
+    "work_item_create_failed": "Не удалось создать задачу. {detail}",
     "work_item_updated": "Задача обновлена",
     "work_item_update_failed": "Не удалось обновить задачу",
     "work_item_claimed": "Задача взята в работу",

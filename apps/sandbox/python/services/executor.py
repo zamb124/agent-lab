@@ -26,13 +26,9 @@ from core.capabilities import (
     CodeValidationResponse,
     code_execution_failed_response,
     code_validation_failed_response,
-    verify_execution_context,
 )
+from core.capabilities.models import SANDBOX_CAPABILITY_CALL_PATH, SANDBOX_SERVICE
 from core.capabilities.runner_cache import python_sandbox_site_root, sandbox_cache_lock
-from core.capabilities.runner_pool import (
-    sandbox_exec_max_concurrent,
-    sandbox_exec_queue_wait_timeout_seconds,
-)
 from core.capabilities.sandbox_libraries import (
     PYTHON_ALLOWED_IMPORT_ROOTS,
     PYTHON_FORBIDDEN_ATTR_BUILTIN_NAMES,
@@ -50,14 +46,9 @@ from core.capabilities.sandbox_os import (
     monitor_process_rss,
 )
 from core.config.models import ServerConfig
-from core.tracing.context import reset_current_trace_context, set_current_trace_context
-from core.tracing.operation_span import traced_operation
-from core.tracing.tracer import get_tracer
 from core.utils.background import run_with_log_context
 from core.utils.process_env import sandbox_process_env
 
-CAPABILITY_CALL_PATH = "/sandbox/api/v1/capabilities/call"
-SERVICE_NAME = "sandbox"
 WORKER_IPC_STREAM_LIMIT_BYTES = 64 * 1024 * 1024
 _SANDBOX_REQUIREMENTS = Path(__file__).resolve().parents[1] / "sandbox-requirements.txt"
 _REQUIRED_SENTINEL_PACKAGES = (
@@ -119,6 +110,7 @@ def ensure_python_sandbox_site() -> Path:
                 "-r",
                 str(_SANDBOX_REQUIREMENTS),
             ],
+            env=sandbox_process_env(cache_root),
             check=False,
             capture_output=True,
             text=True,
@@ -259,161 +251,38 @@ class PythonSandboxExecutor:
 
     def __init__(self, server: ServerConfig) -> None:
         self._server: ServerConfig = server
-        self._runtime_dir: Path = Path(tempfile.mkdtemp(prefix="code-runner-py-"))
+        self._runtime_dir: Path = Path(tempfile.mkdtemp(prefix="sandbox-py-"))
         self._worker_path: Path = self._runtime_dir / "python_sandbox_entry.py"
         self._sandbox_site: Path = ensure_python_sandbox_site()
-        self._max_concurrent: int = sandbox_exec_max_concurrent("python")
-        self._semaphore: asyncio.Semaphore = asyncio.Semaphore(self._max_concurrent)
         self._zygote: _LinuxZygoteSupervisor | None = None
         self._zygote_init_lock: asyncio.Lock = asyncio.Lock()
         _ = self._worker_path.write_text(self._worker_source(), encoding="utf-8")
 
     async def execute(self, request: CodeExecutionRequest) -> CodeExecutionResponse:
-        security_error = self._verify_execution_request(request)
-        if security_error is not None:
-            return security_error
         if request.language != "python":
-            return self._failed_response(
+            return code_execution_failed_response(
                 request=request,
                 stage="validation",
-                message=f"code-runner-python cannot execute language={request.language}",
+                message=f"sandbox-python cannot execute language={request.language}",
                 exception_type="UnsupportedLanguageError",
             )
 
-        exec_ctx = request.context
-        runtime_mode = "cow_zygote_fork" if sys.platform == "linux" else "ephemeral_subprocess"
-        trace_ctx = get_tracer().create_trace_context(
-            user_id=exec_ctx.user_id,
-            session_agent=exec_ctx.session_id,
-            task_id=exec_ctx.task_id,
-            context_id=exec_ctx.context_id,
-            flow_id=exec_ctx.flow_id,
-            branch_id=exec_ctx.branch_id,
-            channel=exec_ctx.channel,
-        )
-        ambient_token = set_current_trace_context(trace_ctx.to_dict())
-        try:
-            async with traced_operation(
-                "sandbox.python.execute",
-                event_type="sandbox.exec.execute",
-                operation_category="code_execution",
-                trace_ctx=trace_ctx,
-                extra_attributes={
-                    "platform.sandbox_exec.language": request.language,
-                    "platform.sandbox_exec.kind": request.kind,
-                    "platform.sandbox_exec.entrypoint": request.entrypoint or "<first_function>",
-                    "platform.sandbox_exec.runtime": runtime_mode,
-                    "platform.sandbox_exec.sandbox_profile": request.sandbox.profile,
-                    "platform.sandbox_exec.sandbox_memory_limit_mb": request.sandbox.limits.memory_limit_mb,
-                    "platform.sandbox_exec.sandbox_network": request.sandbox.network.mode,
-                    "platform.flow.branch_id": exec_ctx.branch_id,
-                    "platform.flow.session_id": exec_ctx.session_id,
-                    "platform.flow.task_id": exec_ctx.task_id,
-                    "platform.flow.context_id": exec_ctx.context_id,
-                },
-            ):
-                queue_timeout = sandbox_exec_queue_wait_timeout_seconds()
-                try:
-                    async with traced_operation(
-                        "sandbox.python.slot.acquire",
-                        operation_category="code_execution",
-                    ):
-                        _ = await asyncio.wait_for(
-                            self._semaphore.acquire(),
-                            timeout=queue_timeout,
-                        )
-                except TimeoutError as exc:
-                    return self._failed_response(
-                        request=request,
-                        stage="overload",
-                        message=f"code-runner-python concurrency queue wait exceeded {queue_timeout}s",
-                        exception_type=type(exc).__name__,
-                    )
-
-                call_tmp_dir = Path(
-                    tempfile.mkdtemp(prefix="call-", dir=self._runtime_dir)
-                )
-                try:
-                    async with traced_operation(
-                        "sandbox.python.worker.invoke",
-                        operation_category="code_execution",
-                    ):
-                        carrier: dict[str, str] = {}
-                        otel_inject(carrier)
-                        traceparent = carrier.get("traceparent")
-                        if sys.platform == "linux":
-                            return await self._invoke_via_zygote(
-                                request,
-                                call_tmp_dir=call_tmp_dir,
-                                traceparent=traceparent,
-                            )
-                        return await self._invoke_oneshot_subprocess(
-                            request,
-                            call_tmp_dir=call_tmp_dir,
-                            traceparent=traceparent,
-                        )
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    return self._failed_response(
-                        request=request,
-                        stage="runtime",
-                        message=str(exc),
-                        exception_type=type(exc).__name__,
-                        traceback_text="".join(traceback.format_exception(exc)),
-                    )
-                finally:
-                    self._semaphore.release()
-                    shutil.rmtree(call_tmp_dir, ignore_errors=True)
-        finally:
-            reset_current_trace_context(ambient_token)
+        with tempfile.TemporaryDirectory(prefix="call-", dir=self._runtime_dir) as directory:
+            carrier: dict[str, str] = {}
+            otel_inject(carrier)
+            invoke = self._invoke_via_zygote if sys.platform == "linux" else self._invoke_oneshot_subprocess
+            return await invoke(request, call_tmp_dir=Path(directory), traceparent=carrier.get("traceparent"))
 
     async def validate(self, request: CodeValidationRequest) -> CodeValidationResponse:
-        security_error = self._verify_validation_request(request)
-        if security_error is not None:
-            return security_error
         if request.language != "python":
-            return self._failed_validation_response(
+            return code_validation_failed_response(
                 request=request,
                 stage="validation",
-                message=f"code-runner-python cannot validate language={request.language}",
+                message=f"sandbox-python cannot validate language={request.language}",
                 exception_type="UnsupportedLanguageError",
             )
 
-        exec_ctx = request.context
-        trace_ctx = get_tracer().create_trace_context(
-            user_id=exec_ctx.user_id,
-            session_agent=exec_ctx.session_id,
-            task_id=exec_ctx.task_id,
-            context_id=exec_ctx.context_id,
-            flow_id=exec_ctx.flow_id,
-            branch_id=exec_ctx.branch_id,
-            channel=exec_ctx.channel,
-        )
-        ambient_token = set_current_trace_context(trace_ctx.to_dict())
-        try:
-            async with traced_operation(
-                "sandbox.python.validate",
-                event_type="sandbox.exec.validate",
-                operation_category="code_execution",
-                trace_ctx=trace_ctx,
-                extra_attributes={
-                    "platform.sandbox_exec.language": request.language,
-                    "platform.sandbox_exec.kind": request.kind,
-                    "platform.sandbox_exec.entrypoint": request.entrypoint or "<first_function>",
-                    "platform.sandbox_exec.runtime": "ast_compile_validator",
-                    "platform.sandbox_exec.sandbox_profile": request.sandbox.profile,
-                    "platform.sandbox_exec.sandbox_memory_limit_mb": request.sandbox.limits.memory_limit_mb,
-                    "platform.sandbox_exec.sandbox_network": request.sandbox.network.mode,
-                    "platform.flow.branch_id": exec_ctx.branch_id,
-                    "platform.flow.session_id": exec_ctx.session_id,
-                    "platform.flow.task_id": exec_ctx.task_id,
-                    "platform.flow.context_id": exec_ctx.context_id,
-                },
-            ):
-                return await asyncio.to_thread(self._validate_sync, request)
-        finally:
-            reset_current_trace_context(ambient_token)
+        return await asyncio.to_thread(self._validate_sync, request)
 
     def _validate_sync(self, request: CodeValidationRequest) -> CodeValidationResponse:
         stage = "parse"
@@ -450,7 +319,7 @@ class PythonSandboxExecutor:
         except BaseException as exc:
             if isinstance(exc, (KeyboardInterrupt, SystemExit)):
                 raise
-            return self._failed_validation_response(
+            return code_validation_failed_response(
                 request=request,
                 stage=stage,
                 message=str(exc),
@@ -512,7 +381,7 @@ class PythonSandboxExecutor:
 
             header_raw = await asyncio.wait_for(reader.readline(), timeout=10.0)
             if not header_raw:
-                return self._failed_response(
+                return code_execution_failed_response(
                     request=request,
                     stage="worker_ipc",
                     message="python sandbox zygote fork closed socket before header",
@@ -537,14 +406,14 @@ class PythonSandboxExecutor:
             )
             memory_exceeded = rss_task.done() and rss_task.result()
             if memory_exceeded:
-                return self._failed_response(
+                return code_execution_failed_response(
                     request=request,
                     stage="resource_limit",
                     message=f"python sandbox exceeded memory limit ({request.sandbox.limits.memory_limit_mb} MB)",
                     exception_type="MemoryError",
                 )
             if not response_line:
-                return self._failed_response(
+                return code_execution_failed_response(
                     request=request,
                     stage="timeout",
                     message="python sandbox terminated by OS resource limit (CPU or memory)",
@@ -558,7 +427,7 @@ class PythonSandboxExecutor:
         except TimeoutError as exc:
             if child_pid > 0:
                 kill_process_group(child_pid)
-            return self._failed_response(
+            return code_execution_failed_response(
                 request=request,
                 stage="timeout",
                 message="python sandbox exceeded wall time limit",
@@ -635,7 +504,7 @@ class PythonSandboxExecutor:
             _ = await asyncio.wait_for(process.wait(), timeout=2.0)
             memory_exceeded = rss_task.done() and rss_task.result()
             if memory_exceeded:
-                return self._failed_response(
+                return code_execution_failed_response(
                     request=request,
                     stage="resource_limit",
                     message=f"python sandbox exceeded memory limit ({limits.memory_limit_mb} MB)",
@@ -649,14 +518,14 @@ class PythonSandboxExecutor:
                 if is_cpu_rlimit_exit_code(process.returncode) or (
                     process.returncode is not None and process.returncode < 0
                 ):
-                    return self._failed_response(
+                    return code_execution_failed_response(
                         request=request,
                         stage="timeout",
                         message="python sandbox exceeded CPU time limit",
                         exception_type="SandboxCpuLimitExceededError",
                         stderr=stderr_text or None,
                     )
-                return self._failed_response(
+                return code_execution_failed_response(
                     request=request,
                     stage="worker_ipc",
                     message="python sandbox worker exited without response",
@@ -671,7 +540,7 @@ class PythonSandboxExecutor:
             kill_process_group(pid)
             with contextlib.suppress(TimeoutError):
                 _ = await asyncio.wait_for(process.wait(), timeout=2.0)
-            return self._failed_response(
+            return code_execution_failed_response(
                 request=request,
                 stage="timeout",
                 message="python sandbox exceeded wall time limit",
@@ -690,82 +559,6 @@ class PythonSandboxExecutor:
             await self._zygote.close()
             self._zygote = None
         shutil.rmtree(self._runtime_dir, ignore_errors=True)
-
-    def _verify_execution_request(
-        self,
-        request: CodeExecutionRequest,
-    ) -> CodeExecutionResponse | None:
-        try:
-            verify_execution_context(request.context)
-        except Exception as exc:
-            return self._failed_response(
-                request=request,
-                stage="security",
-                message=str(exc),
-                exception_type=type(exc).__name__,
-                traceback_text="".join(traceback.format_exception(exc)),
-            )
-        return None
-
-    def _verify_validation_request(
-        self,
-        request: CodeValidationRequest,
-    ) -> CodeValidationResponse | None:
-        try:
-            verify_execution_context(request.context)
-        except Exception as exc:
-            return self._failed_validation_response(
-                request=request,
-                stage="security",
-                message=str(exc),
-                exception_type=type(exc).__name__,
-                traceback_text="".join(traceback.format_exception(exc)),
-            )
-        return None
-
-    def _failed_response(
-        self,
-        *,
-        request: CodeExecutionRequest,
-        stage: str,
-        message: str,
-        exception_type: str,
-        traceback_text: str | None = None,
-        stdout: str | None = None,
-        stderr: str | None = None,
-    ) -> CodeExecutionResponse:
-        return code_execution_failed_response(
-            request,
-            service=SERVICE_NAME,
-            stage=stage,
-            message=message,
-            exception_type=exception_type,
-            traceback_text=traceback_text,
-            stdout=stdout,
-            stderr=stderr,
-        )
-
-    def _failed_validation_response(
-        self,
-        *,
-        request: CodeValidationRequest,
-        stage: str,
-        message: str,
-        exception_type: str,
-        traceback_text: str | None = None,
-        stdout: str | None = None,
-        stderr: str | None = None,
-    ) -> CodeValidationResponse:
-        return code_validation_failed_response(
-            request,
-            service=SERVICE_NAME,
-            stage=stage,
-            message=message,
-            exception_type=exception_type,
-            traceback_text=traceback_text,
-            stdout=stdout,
-            stderr=stderr,
-        )
 
     def _worker_source(self) -> str:
         return textwrap.dedent(
@@ -813,7 +606,7 @@ class PythonSandboxExecutor:
             for addr_item in socket.getaddrinfo(gateway_host, gateway_port, 0, socket.SOCK_STREAM):
                 gateway_allowed_ips.add(addr_item[4][0])
 
-            capability_call_path = {json.dumps(CAPABILITY_CALL_PATH)}
+            capability_call_path = {json.dumps(SANDBOX_CAPABILITY_CALL_PATH)}
             base_allowed_import_roots = set({json.dumps(sorted(PYTHON_ALLOWED_IMPORT_ROOTS))})
             forbidden_import_roots = set({json.dumps(sorted(PYTHON_FORBIDDEN_IMPORT_ROOTS))})
             forbidden_builtin_names = set({json.dumps(sorted(PYTHON_FORBIDDEN_BUILTIN_NAMES))})
@@ -1964,7 +1757,7 @@ class PythonSandboxExecutor:
                         "state": current_request.get("state", {{}}) if isinstance(current_request, dict) else {{}},
                         "error": {{
                             "language": "python",
-                            "service": {json.dumps(SERVICE_NAME)},
+                            "service": {json.dumps(SANDBOX_SERVICE)},
                             "stage": "resource_limit",
                             "message": str(exc) or "python sandbox exceeded memory limit",
                             "exception_type": "MemoryError",
@@ -1983,7 +1776,7 @@ class PythonSandboxExecutor:
                         "state": current_request.get("state", {{}}) if isinstance(current_request, dict) else {{}},
                         "error": {{
                             "language": current_request.get("language", "python") if isinstance(current_request, dict) else "python",
-                            "service": {json.dumps(SERVICE_NAME)},
+                            "service": {json.dumps(SANDBOX_SERVICE)},
                             "stage": stage,
                             "message": str(exc),
                             "exception_type": type(exc).__name__,

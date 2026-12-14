@@ -1,0 +1,16 @@
+[Unit]
+Description=Linnex Sandbox containerd
+ConditionPathExists=/dev/kvm
+After=local-fs.target
+
+[Service]
+Type=notify
+Environment=PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+ExecStart=/usr/local/bin/containerd
+Delegate=yes
+KillMode=process
+Restart=on-failure
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target

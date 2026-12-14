@@ -1,15 +1,10 @@
 <!DOCTYPE html>
 <html lang="ru" data-theme="dark">
 <head>
-    <script>
-        (function () {
-            var stored = localStorage.getItem('platform:core:theme');
-            var mode = stored === 'light' || stored === 'dark' ? stored : 'dark';
-            document.documentElement.setAttribute('data-theme', mode);
-        })();
-    </script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="color-scheme" content="dark">
+    <meta name="theme-color" content="#141519">
     <script src="/static/core/lib/assets/brand-sync-bootstrap.js"></script>
     <script>
         (function () {
@@ -92,11 +87,6 @@
     
     <!-- PWA Manifest -->
     <link rel="manifest" href="/manifest.json">
-    
-    <!-- Цвет темы -->
-    <meta name="theme-color" content="#141519">
-    <meta name="theme-color" content="#141519" media="(prefers-color-scheme: dark)">
-    <meta name="theme-color" content="#141519" media="(prefers-color-scheme: light)">
     
     <!-- Поддержка iOS PWA -->
     <meta name="mobile-web-app-capable" content="yes">

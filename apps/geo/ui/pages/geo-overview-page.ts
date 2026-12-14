@@ -6,7 +6,7 @@
  * Строка статуса — поколение импорта (`geo/import/status`).
  */
 
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpControllerOf } from '@platform/lib/base/use-resource.js';
 import type { geoImportStatusOp } from '@platform/lib/events/resources/geo-coverage.resource.js';
@@ -37,8 +37,8 @@ export class GeoOverviewPage extends PlatformPage {
             platform-map { flex: 1; min-height: 0; }
             .map-status {
                 position: absolute;
-                top: 56px;
-                left: 12px;
+                top: calc(var(--space-3) + var(--platform-bottom-nav-tap-target) + var(--space-2));
+                left: var(--space-3);
                 z-index: 6;
                 display: flex;
                 gap: var(--space-4);
@@ -46,14 +46,26 @@ export class GeoOverviewPage extends PlatformPage {
                 padding: var(--space-2) var(--space-4);
                 background: var(--glass-solid-medium);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md, 10px);
-                backdrop-filter: blur(12px);
-                -webkit-backdrop-filter: blur(12px);
+                border-radius: var(--radius-md);
                 color: var(--text-tertiary);
-                font-size: var(--text-xs, 12px);
+                font-size: var(--text-xs);
                 pointer-events: none;
             }
             .map-status strong { color: var(--text-primary); font-weight: var(--font-semibold); }
+            @media (max-width: 767px) {
+                .map-wrap { flex-direction: column; gap: var(--space-2); }
+                .map-status {
+                    position: static;
+                    display: grid;
+                    grid-auto-flow: column;
+                    grid-auto-columns: minmax(0, 1fr);
+                    gap: var(--space-2);
+                    padding: var(--space-2);
+                    text-align: center;
+                    overflow-wrap: anywhere;
+                }
+                .map-status strong { display: block; font-variant-numeric: tabular-nums; }
+            }
         `,
     ];
 
@@ -82,6 +94,7 @@ export class GeoOverviewPage extends PlatformPage {
             <div class="map-wrap">
             <platform-map
                 .config=${{
+                    scheme: 'platform',
                     interactive: true,
                     controls: {
                         zoom: true,
@@ -100,13 +113,13 @@ export class GeoOverviewPage extends PlatformPage {
                     statusBar: true,
                 }}
             ></platform-map>
-            <div class="map-status">
-                <span>${this.t('overview.generation')} <strong>${status?.current_generation ?? '—'}</strong></span>
-                <span>${this.t('overview.status')} <strong>${this._statusLabel(status?.status)}</strong></span>
-                <span>${this.t('overview.rows')}
-                    <strong>${status ? (status.rows_addresses ?? 0) + (status.rows_edges ?? 0) : '—'}</strong>
-                </span>
-            </div>
+            ${status ? html`<div class="map-status">
+                <span>${this.t('overview.generation')} <strong>${status.current_generation}</strong></span>
+                <span>${this.t('overview.status')} <strong>${this._statusLabel(status.status)}</strong></span>
+                ${status.rows_addresses !== undefined && status.rows_edges !== undefined ? html`
+                    <span>${this.t('overview.rows')} <strong>${(status.rows_addresses + status.rows_edges).toLocaleString()}</strong></span>
+                ` : nothing}
+            </div>` : nothing}
             </div>
         `;
     }

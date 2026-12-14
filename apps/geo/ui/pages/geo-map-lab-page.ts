@@ -59,6 +59,7 @@ export class GeoMapLabPage extends PlatformPage {
         return {
             center: CENTER,
             zoom: 12,
+            scheme: 'platform',
             interactive: true,
             rotate: true,
             hash: true,
@@ -177,7 +178,7 @@ export class GeoMapLabPage extends PlatformPage {
                                 zoom: 14,
                                 interactive: true,
                                 cooperativeGestures: true,
-                                scheme: 'auto',
+                                scheme: 'platform',
                                 layers: { fetch: false },
                                 markers: [{ key: 'pin', lngLat: CENTER, title: 'HQ' }],
                             }}

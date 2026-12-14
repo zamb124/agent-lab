@@ -72,7 +72,7 @@ SaaS автоматизации средних компаний. Подписк�
 7. **Неявные фолбеки значений.** `value or "default"`, `getattr(obj, "field", fallback)` запрещены. Гейт: `scripts/gates/backend/wider_repo_strictness.py` (getattr); `or`-фолбек `[без гейта]`.
 8. **Широкие типы.** `Any`, `object`, `Unknown`, голые `dict`/`list`, `dict[str, Any]`, `Callable[..., Any]`, `cast`, `# type: ignore`, `# pyright: ignore` запрещены → § Типизация. Гейт: basedpyright, ratchet `cast_calls`, `object_annotations`, `type_ignore`.
 9. **Дублирование функционала.** Совпавшие по смыслу классы и модели сливаются end-to-end. `[без гейта]`
-10. **In-process пользовательский код.** code_node, inline tool, code-condition — только `RemoteSandboxRunner` → `sandbox`; `eval` и `exec` запрещены → `eval.mdc`. Гейт: `scripts/gates/backend/strict_agent_architecture.py`.
+10. **In-process пользовательский код.** code_node, inline tool, code-condition — только `RemoteSandboxRunner` → `SandboxClient` → `CodeService.run`; `eval` и `exec` запрещены → `eval.mdc`. Гейт: `scripts/gates/backend/strict_agent_architecture.py`.
 11. **Translation-слои.** `*_to_*`, `*_from_*`, `convert_*`, `map_*`, `adapt_*`, `normalize_*`, `to_dict`/`from_dict`, proxy между почти одинаковыми моделями запрещены — нужен общий нативный тип. `[без гейта]`
 12. **Обёртки и посредники.** Wrapper, слой «чтобы не трогать callers», patch, метод-делегат запрещены: контракт меняется, consumers обновляются в том же изменении. `[без гейта]`
 13. **Дубли моделей.** Одна сущность — одна модель на всех слоях; `Foo`/`FooDTO`/`FooData`/`FooResponse` с теми же полями запрещены; отдельная модель — только при другой форме. `[без гейта]`
@@ -232,7 +232,7 @@ Python 3.14t free-threaded (`PYTHON_GIL=0`), FastAPI, Granian (uvicorn запр�
 | stock | 8026 | склад |
 | shop | 8027 | витрина, меню, заказ |
 | geo | 8028 | адреса, зоны, маршруты |
-| sandbox | 8029 | исполнение кода, язык в запросе |
+| sandbox | 8029 | выполнение и проверка кода, SDK, capabilities, редактор → `sandbox.mdc` |
 
 Очереди и воркеры TaskIQ — `apps/worker_manifest.py` → `taskiq.mdc`. Команды разработки → `AGENTS.md`.
 
@@ -281,6 +281,7 @@ Python 3.14t free-threaded (`PYTHON_GIL=0`), FastAPI, Granian (uvicorn запр�
 | `mcp.mdc` | внешние MCP во flows |
 | `eval.mdc` | код пользователя — `sandbox` |
 | `sandbox.mdc` | один адрес исполнения и ферма `code_agent` |
+| `mobile.mdc` | Linnex и Linnex Agents для iOS и Android |
 | `desktop.mdc` | Linnex Agent; `local_*` только на клиенте |
 | `ai_models.mdc` | модели через `core.ai` |
 | `crm.mdc` | граф CRM; задача — `WorkItem` |

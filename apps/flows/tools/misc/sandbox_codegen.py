@@ -1,9 +1,4 @@
-"""Мультиязычный инструмент генерации кода через capability sandbox.codegen.
-
-LLM codegen loop и исполнение сгенерированного кода в code-runner-<lang>
-выполняются в sandbox; тул резолвит ExecutionState-проекцию,
-зовёт capability и применяет возвращённые state/platform_effects/interrupt.
-"""
+"""Генерация и исполнение кода через sandbox.codegen с применением эффектов и состояния Flows."""
 
 from __future__ import annotations
 
@@ -16,8 +11,8 @@ from apps.flows.config import get_settings as get_flows_settings
 from apps.flows.src.flow_ui.effects import apply_capability_platform_effects
 from apps.flows.src.runners.capability_context import capability_execution_context
 from apps.flows.src.runners.remote import (
+    RemoteSandboxRunner,
     apply_runner_returned_state,
-    load_sandbox_capability_manifest,
 )
 from apps.flows.src.runners.tool_context_view import build_tool_context_view
 from apps.flows.src.runtime.exceptions import FlowInterrupt
@@ -124,7 +119,7 @@ def _state_json(state: ExecutionState) -> JsonObject:
     name="sandbox_codegen",
     description=(
         "Generate and execute code in an isolated Linnex language runner. "
-        "Supports python, javascript, typescript, go and csharp. The generated code uses capability-gateway for every platform capability."
+        "Supports python, javascript, typescript, go and csharp. Generated code accesses platform capabilities through the Sandbox SDK."
     ),
     tags=["misc"],
     parameters_model=SandboxCodegenArgs,
@@ -142,6 +137,7 @@ async def sandbox_codegen(
     *,
     state: ExecutionState,
     sandbox_client: SandboxClient,
+    sandbox_runner: RemoteSandboxRunner,
 ) -> JsonObject:
     capability_language = language
     if capability_language not in _LANGUAGES:
@@ -182,7 +178,7 @@ async def sandbox_codegen(
             exec_state,
             envelopes,
             context=execution_context,
-            manifest=await load_sandbox_capability_manifest(),
+            manifest=await sandbox_runner.manifest(),
             interface=current_flow_interface(),
         )
     if result.get("interrupted"):

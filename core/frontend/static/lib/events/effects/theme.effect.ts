@@ -11,40 +11,10 @@ import { CoreEvents } from '../contract.js';
 import type { PlatformEvent, EffectCtx } from '../contract.js';
 import type { ThemeState } from '../reducers/theme.js';
 import { payloadFields } from '../payload.js';
-import { platformStorageKey } from '../../utils/storage-keys.js';
-import { storageGet, storageSet } from '../../utils/platform-storage.js';
+import { storageSet } from '../../utils/platform-storage.js';
+import { initialPlatformTheme, syncPlatformThemeDom, THEME_STORAGE_KEY } from '../../utils/platform-theme-dom.js';
 
-const STORAGE_KEY = platformStorageKey('core', 'theme');
-
-type ThemeMode = 'dark' | 'light';
-
-function _lockedDomThemeMode(): ThemeMode | null {
-    const lock = document.documentElement.getAttribute('data-platform-theme-lock');
-    if (lock === 'dark' || lock === 'light') {
-        return lock;
-    }
-    return null;
-}
-
-function _applyToDom(mode: ThemeMode): void {
-    const locked = _lockedDomThemeMode();
-    const applied = locked !== null ? locked : mode;
-    document.documentElement.setAttribute('data-theme', applied);
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) {
-        meta.setAttribute('content', applied === 'dark' ? '#0a0a0c' : '#ffffff');
-    }
-}
-
-export function syncPlatformThemeDom(mode: string): void {
-    if (mode !== 'dark' && mode !== 'light') {
-        throw new Error('syncPlatformThemeDom: mode must be dark or light');
-    }
-    if (typeof document === 'undefined') {
-        return;
-    }
-    _applyToDom(mode);
-}
+export { syncPlatformThemeDom };
 
 export function createThemeEffect(): (event: PlatformEvent, ctx: EffectCtx<{ theme: ThemeState }>) => Promise<void> {
     let listenerInstalled = false;
@@ -63,7 +33,7 @@ export function createThemeEffect(): (event: PlatformEvent, ctx: EffectCtx<{ the
     function installThemeLockObserver(ctx: EffectCtx<{ theme: ThemeState }>): void {
         if (lockObserver !== null) return;
         lockObserver = new MutationObserver(() => {
-            _applyToDom(ctx.getState().theme.mode);
+            syncPlatformThemeDom(ctx.getState().theme.mode);
         });
         lockObserver.observe(document.documentElement, {
             attributes: true,
@@ -77,17 +47,8 @@ export function createThemeEffect(): (event: PlatformEvent, ctx: EffectCtx<{ the
 
         switch (event.type) {
             case CoreEvents.APP_BOOTSTRAP_STARTED: {
-                const stored = storageGet(STORAGE_KEY);
-                let mode: ThemeMode;
-                let source: 'storage' | 'system';
-                if (stored === 'dark' || stored === 'light') {
-                    mode = stored;
-                    source = 'storage';
-                } else {
-                    mode = 'dark';
-                    source = 'system';
-                }
-                _applyToDom(mode);
+                const { mode, source } = initialPlatformTheme();
+                syncPlatformThemeDom(mode);
                 ctx.dispatch(CoreEvents.THEME_CHANGED, { mode, source }, { causation_id: event.id, source: 'storage' });
                 return;
             }
@@ -95,8 +56,8 @@ export function createThemeEffect(): (event: PlatformEvent, ctx: EffectCtx<{ the
             case CoreEvents.THEME_TOGGLE_REQUESTED: {
                 const cur = ctx.getState().theme.mode;
                 const next = cur === 'dark' ? 'light' : 'dark';
-                _applyToDom(next);
-                storageSet(STORAGE_KEY, next);
+                syncPlatformThemeDom(next);
+                storageSet(THEME_STORAGE_KEY, next);
                 ctx.dispatch(CoreEvents.THEME_CHANGED, { mode: next, source: 'user' }, { causation_id: event.id });
                 return;
             }
@@ -104,8 +65,8 @@ export function createThemeEffect(): (event: PlatformEvent, ctx: EffectCtx<{ the
             case CoreEvents.THEME_SET_REQUESTED: {
                 const mode = payloadFields(event).mode;
                 if (mode !== 'dark' && mode !== 'light') return;
-                _applyToDom(mode);
-                storageSet(STORAGE_KEY, mode);
+                syncPlatformThemeDom(mode);
+                storageSet(THEME_STORAGE_KEY, mode);
                 ctx.dispatch(CoreEvents.THEME_CHANGED, { mode, source: 'user' }, { causation_id: event.id });
                 return;
             }
@@ -114,7 +75,7 @@ export function createThemeEffect(): (event: PlatformEvent, ctx: EffectCtx<{ the
                 if (ctx.getState().theme.source !== 'system') return;
                 const mode = payloadFields(event).mode;
                 if (mode === 'dark' || mode === 'light') {
-                    _applyToDom(mode);
+                    syncPlatformThemeDom(mode);
                 }
                 return;
             }

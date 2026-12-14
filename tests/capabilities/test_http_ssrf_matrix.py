@@ -24,18 +24,11 @@ from core.capabilities import (
     issue_execution_token,
     locked_down_code_sandbox_policy,
 )
+from core.capabilities.models import SANDBOX_EXEC_PATH
 from core.types import JsonObject, require_json_object
 from tests.capabilities.capability_language_helpers import fetch_manifest
 
 pytestmark = pytest.mark.timeout(180)
-
-RUNNER_EXECUTE = {
-    "python": ("sandbox", "/sandbox/api/v1/exec"),
-    "javascript": ("sandbox", "/sandbox/api/v1/exec"),
-    "typescript": ("sandbox", "/sandbox/api/v1/exec"),
-    "csharp": ("sandbox", "/sandbox/api/v1/exec"),
-    "go": ("sandbox", "/sandbox/api/v1/exec"),
-}
 
 # case_id -> (url, токен, который обязан быть в тексте отказа; None — любой отказ)
 SSRF_CASES: dict[str, tuple[str, str | None]] = {
@@ -118,14 +111,12 @@ def _execute_payload(
 
 async def _post_execute(
     sandbox_services: dict[str, str],
-    language: CapabilityLanguage,
     payload: dict[str, object],
     *,
     timeout: float = 150.0,
 ) -> CodeExecutionResponse:
-    service_name, path = RUNNER_EXECUTE[language]
     async with AsyncClient(timeout=timeout) as client:
-        response = await client.post(f"{sandbox_services[service_name]}{path}", json=payload)
+        response = await client.post(f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}", json=payload)
     _ = response.raise_for_status()
     return CodeExecutionResponse.model_validate(response.json())
 
@@ -345,7 +336,6 @@ async def test_http_ssrf_matrix_blocks_private_and_allows_gateway_loopback(
     }
     body = await _post_execute(
         sandbox_services,
-        language,
         _execute_payload(language, _LANGUAGE_CODE[language](), state=state, manifest=manifest),
     )
     assert body.status == "completed", body.error.message if body.error is not None else body

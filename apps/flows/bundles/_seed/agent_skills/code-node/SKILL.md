@@ -1,6 +1,6 @@
 ---
 name: code-node
-description: Edit Flows code nodes with isolated runner / capability-gateway contracts. Use when helping with code_node source, mappings, or runner errors.
+description: Edit Flows code nodes with Sandbox SDK contracts. Use when helping with code_node source, mappings, or execution errors.
 allowed-tools: flows_get_node flows_list_nodes flows_patch_node
 ---
 
@@ -19,7 +19,7 @@ Fetch bodies with tools:
 
 ## Runtime contract
 
-User code never runs in-process inside `flows`. Path: runtime → `RemoteCodeRunner` → `code-runner-*` → `capability-gateway`. Do not suggest in-process `exec`/`eval`, `apps.*`/`core.*` imports, language-specific platform APIs, or mock fallbacks.
+Flows submits user code through `RemoteSandboxRunner` and `SandboxClient`. Sandbox runs it with the SDK for the selected language. Use the documented capability namespaces. Never suggest in-process `exec`/`eval`, `apps.*` or `core.*` imports, or mock fallbacks.
 
 Prefer attribute-style state access in Python/JS examples (`state.session_id`).
 
@@ -34,7 +34,7 @@ Prefer attribute-style state access in Python/JS examples (`state.session_id`).
 3. Prefer narrow patches: async/await, explicit return, mappings, capabilities, join/dataflow issues.
 4. Ask short clarifying questions in chat when needed.
 5. Never invent signatures, local files, or platform imports.
-6. On runner errors, use the structured error payload fields when available.
+6. On execution errors, use the structured error payload fields when available.
 
 ## Reference
 

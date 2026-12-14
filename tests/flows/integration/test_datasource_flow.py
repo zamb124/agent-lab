@@ -6,7 +6,6 @@ import pytest
 
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models import Edge
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import DatasourceNode
 from tests.fixtures.auth import service_client_asgi_auth_context
@@ -33,7 +32,7 @@ async def test_datasource_standalone_flow_query_exact_rows(
             "sql": customer_datasource.query_by_id_sql,
             "input_mapping": {"id": "@state:item_id"},
         },
-        execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, datasource_service=di.node_constructor.datasource_service, datasource_executors=di.datasource_executors,
+        execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client, datasource_service=di.node_constructor.datasource_service, datasource_executors=di.datasource_executors,
     )
     flow = Flow(
         flow_id=flow_id,
@@ -42,7 +41,7 @@ async def test_datasource_standalone_flow_query_exact_rows(
         nodes={"orders": node},
         edges=[Edge(from_node="orders", to_node=None)],
         interface=default_chat_document(),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+        execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
     )
     state = workflow_state(
         flow_id=flow_id,

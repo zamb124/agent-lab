@@ -15,7 +15,7 @@ alwaysApply: false
 
 # Sandbox
 
-Под `sandbox` (порт 8029) принимает всю работу исполнения. Вызывающий не выбирает порт языка.
+Все внешние запросы к Sandbox принимает одно приложение на порту 8029. Язык указывается в теле запроса.
 
 ## Модель
 
@@ -23,8 +23,19 @@ alwaysApply: false
 - `POST /sandbox/api/v1/analyze` — язык в теле.
 - `/sandbox/api/v1/capabilities/*` — тулы всех языков, один `CapabilityManifest`.
 - `/sandbox/api/v1/guest/*` — ферма `code_agent`.
-- `/sandbox/api/v1/lsp/{language}/*` — сессия редактора.
-- `TemplateClass.EXEC` — python, node, go, csharp. `TemplateClass.CAPABILITY` — capability и ферма. Дочерние процессы слушают только loopback. Все процессы пода несут `service.name=sandbox`; workload различается атрибутом `service.workload`.
+- `POST /sandbox/api/v1/lsp/session` принимает `CodeLspSessionCreateRequest`. Workspace и stubs строит Sandbox. Проверка сессии и WebSocket используют язык и UUID.
+- Одно приложение `apps/sandbox/main.py`, один `SandboxDi`. HTTP-обработчики и `sandbox.codegen` используют один `CodeService.run`. Он проверяет подпись и контекст до получения слота, задаёт трассировку и освобождает слот при отмене. Язык определяет инструменты SDK и редактора.
+
+### Автономные программы
+
+- Сборка, хранение и исполнение принадлежат платформе. Инфраструктура имеет открытые лицензии. Внешние поставщики не участвуют в запуске опубликованной программы.
+- `ProgramStore` проверяет весь граф OCI по SHA-256 и архитектуре до публикации. Хранилище и namespace узла изолированы по компании. Нет доступа к программе по чужому digest.
+- `ProgramBuild` фиксирует команду и форматы в образе. `build.steps` и `build.outputs` задаются вместе. Сборочная VM возвращает только объявленные файлы. `runtime.apt` проверяется по установленным пакетам окружения.
+- `SandboxProgram` в `platform_shared` неизменяем. Ключ сборки учитывает снимок файлов, команду, архитектуру и digest окружений и гостевого процесса. Для одного ключа в компании допустим только один результат.
+- `ProgramService.execute` разрешает `program_id` в активной компании. Узел принимает только закреплённый digest и ввод `ProgramInput` в своём пространстве.
+- `NodeCapacity` читает политику узла из `/etc/linnex/capacity.toml`. Все компании и процессы разделяют лимиты VM и очереди. Дедлайн включает ожидание, слот удерживается до уборки.
+- `KataWorker` запускает одну попытку по digest через containerd, Kata и Cloud Hypervisor. Ввод не выбирает команду, runtime или путь на хосте. Отсутствие KVM, образа или слоя завершает операцию ошибкой.
+- Имена сущностей Sandbox и пути установки не содержат номеров версий. Установщик и worker используют единый абсолютный путь `KATA_RUNTIME`. Имя файла поставщика остаётся в описании содержимого архива.
 
 ### Code agent и ферма
 
@@ -36,10 +47,10 @@ alwaysApply: false
 
 ## Инварианты
 
-1. Снаружи кластера и у flows один URL: `server.sandbox_service_url`.
-2. Родитель не исполняет пользовательский код. Он пересылает запрос дочернему процессу этого языка и копирует `X-Request-Id`, `X-Trace-Id`, `traceparent`.
-3. Окружение exec собирает `runner_workload_env`: публичный ключ исполнения, `SERVER__SANDBOX_SERVICE_URL`, без приватного ключа и без секретов БД, S3, JWT, OpenFGA.
-4. Раннер зовёт capability по `SERVER__SANDBOX_SERVICE_URL` + `/sandbox/api/v1/capabilities/call`.
+1. Исполнением и валидацией по HTTP владеет `SandboxClient` (`core/clients/sandbox_client.py`). Ноды, редактор и кодогенерация используют один адрес `server.sandbox_service_url`. Выбор адреса по языку запрещён.
+2. Внутри Sandbox зависимости передаёт DI. Запрещены HTTP-вызов собственного API из обработчика, сервер на язык и исполнение пользовательского кода в процессе приложения.
+3. `sandbox_process_env` формирует отдельное окружение для процессов кода и редактора. Передавать окружение сервиса, ключ подписи и секреты инфраструктуры запрещено.
+4. SDK вызывает `/sandbox/api/v1/capabilities/call` с подписанным контекстом исполнения.
 5. Масштаб — `applications.sandbox.replicas`: поды делят Service `:8029`.
 
 ### Ферма code_agent
@@ -48,17 +59,17 @@ alwaysApply: false
 2. Drop ноды — `flows/code_agent/ensure_source_requested` (пустой каталог по placement path), граф до save не патчится; import-git (пустой SHA → `git ls-remote HEAD`, в граф — 40 hex), import-archive, status, rebuild и logs — один `op_*` на verb (`apps/flows/realtime/code_agent_operations.py`); rebuild принимает тело инспектора, пустой `invoke_argv` — 400.
 3. Runtime без `catalog_id` или с пустым `invoke_argv` — `raise`; ферма недоступна — `SandboxGuestUnavailableError` → `unavailable` (503).
 4. Ингест: потолок дерева 50 MiB, пустые файлы пропускаются, запрет torch/cuda/nvidia в путях и манифестах (включая lockfile); HTTP(S)-страница репозитория нормализуется в `.git` с хостом из URL.
-5. Ферма — `apps/sandbox/guest`, дочерний процесс пода `sandbox`. Публичный путь — `/sandbox/api/v1/guest`. Реплики `sandbox` делят Service; контейнер виден каждой реплике на ноде с этим dockerd. Executor явный `docker` или `inprocess` (тесты), без auto-fallback; нет dockerd — `raise`; сборка идёт в host dockerd через `/var/run/docker.sock`, сокет смонтирован в каждый pod `sandbox`. Каталог сборки — emptyDir пода.
+5. Жизненным циклом `apps/sandbox/guest` управляет приложение Sandbox. Публичный путь — `/sandbox/api/v1/guest`. Реплики `sandbox` делят Service; контейнер виден каждой реплике на ноде с этим dockerd. Executor явный `docker` или `inprocess` (тесты), без auto-fallback; нет dockerd — `raise`; сборка идёт в host dockerd через `/var/run/docker.sock`, сокет смонтирован в каждый pod `sandbox`. Каталог сборки — emptyDir пода.
 6. Образ генерирует провайдер (`core/sandbox/guest/providers/dockerfile.py`): multi-stage для компилируемых (go, rust, java, dotnet — артефакт в `debian:trixie-slim`/runtime-образ), manifest-first копирование (слой зависимостей не инвалидируется правкой кода), BuildKit cache mounts dep-manager'ов, apt-пакеты из `sandbox.toml`. Python — `uv sync --frozen --no-install-project` до копирования кода и `uv sync` после, `PATH=/src/.venv/bin:$PATH`; Node — `npm ci` при lockfile; Ruby при Gemfile — multi-stage: builder с `build-essential git` (native-гемы компилируются make/gcc, gemspec зовёт `git ls-files`), runtime slim с `/usr/local/bundle` из builder; gem-разработка (`.gemspec` в корне) копирует всё дерево до `bundle install` — gemspec читает lib/, deps-слой невозможен; Java — multi-module maven кладёт jar в `<module>/target`: рекурсивный `find`, библиотека без runnable jar — не ошибка сборки; inprocess зависимостей не ставит. Пользовательский Dockerfile не принимается.
-7. Лимиты fail-closed: образ 1.5 GiB, бюджет компании 3 GiB (`sandbox_guest.max_image_bytes`, `sandbox_guest.company_image_budget_bytes`), CPU 500m, RAM 512Mi, pids 256, одна сборка в кластере (`max_concurrent_builds == 1`), 2 lease на компанию и 8 на кластер (третья — 409), idle 60 с после последнего вызова при `in_flight == 0`, max lifetime 86400 с; `ensure_lease` timeout 600 с; таймаут сборки `sandbox_guest.build_timeout_seconds` (900), OCI runtime гостей — `sandbox_guest.container_runtime` (пусто — runc, `runsc` — gVisor), mirror-prefix базовых образов — `sandbox_guest.base_image_registry` (пусто — канонический docker.io). Сборка docker-образа — всегда асинхронная: `rebuild` персистит `BUILDING` и отвечает сразу (`image_digest`/`image_bytes` null до ready — синхронный ответ не влезает ни в один клиентский deadline: холодная сборка идёт минуты при `command_deadline_seconds` 60), исход читается через `status` (UI поллит каждые 3 с, кнопка disabled со спиннером на время building); `ensure_lease` того же дерева ждёт уже идущую сборку (`_await_build`, предел 540 с — ниже клиентского timeout 600 с) вместо busy-ошибки, чужое дерево — `GuestBuildBusyError`; BUILDING без живого redis-лока — осиротевшая сборка, помечается failed и пересобирается; на старте фермы все BUILDING → failed (`sweep_interrupted_builds` — docker build умирает вместе с процессом) и лок снимается. inprocess-executor — синхронный READY (сборки нет).
-8. Lease: TTL ключа — оставшийся max lifetime, idle завершает только reaper через `_stop_lease`; счётчики — `expire_at_least` и пересчёт по живым ключам; сбой Redis на пути lease — `raise`; recreate сохраняет `guest_lease_id`.
+7. Квоты и сроки задаёт `SandboxGuestConfig` (`core/config/models.py`). Сборка закрепляется за владельцем до завершения или истечения срока. Перезапуск процесса сохраняет активную сборку другого владельца. Статус читает инспектор. `[без гейта]`
+8. `GuestLeaseStore` (`apps/sandbox/guest/services/lease_store.py`) атомарно проверяет версию аренды при изменении и освобождении. Назначение сохраняет абсолютный срок. Занятая аренда исключает второй вызов. Снимать блокировку вправе только её владелец.
 9. GC образов — refcount `image_digest`, `docker rmi -f` при нуле; `guest-base` и `docker system prune -a` не трогаются.
 10. Env гостя — whitelist платформы (`PATH`, `OPENAI_*`, `CAPABILITY_URL`, `PLATFORM_*`, `HOME=/tmp`, `XDG_CACHE_HOME=/tmp`) + overlay `guest_env` и uppercase-ключи `input_mapping`; платформенные ключи пользователь не перекрывает; пересечение `guest_env` и `input_mapping` — `raise`; loopback URL переписываются `rewrite_loopback_url`; `egress_hosts` — только `--add-host` после DNS resolve. inprocess копирует `PATH` (обязателен) и непустые `HOME`/`LANG` процесса фермы (`apply_inprocess_host_env`); docker задаёт `PATH` образа, `HOME=/tmp`, `XDG_CACHE_HOME=/tmp`.
-11. Metadata: прочие ключи `input_mapping` и `metadata_template` (`@state` без пути — весь state) → A2A `params.metadata`; CLI получает её в `PLATFORM_A2A_METADATA`; ответ гостя — JSON `{text, ...}` и/или `state` → артефакт `state` → dict ноды для `output_mapping`; frozen-поля гость не перекрывает.
-12. Hop: `CodeAgentNode` → `ensure_lease` → A2A `POST /sandbox/api/v1/guest/a2a/{flow_id}/{node_id}`; flows не ходит на IP пода; PID1-обёртка — статический Go-бинарь из `apps/sandbox/guest/shim` (`main.go`, wire-контракт исторического pid1.py: `POST /context` обязателен до `POST /invoke`, stdout cli с `{` — JSON-ответ гостя); резолв/компиляция/кэш — `apps/sandbox/guest/services/shim_build.py` (digest исходников, предсобранный `/opt/sandbox/guest-shim/` → кэш → host-тулчейн); образ копирует `shim` в `/guest/shim`, `ENTRYPOINT ["/guest/shim"]`.
+11. Метаданные передаются в A2A. Ввод CLI явно определён как последний аргумент с `PLATFORM_A2A_METADATA` или JSON в stdin. Вывод CLI определяется декларацией. Повреждённый JSON завершает вызов ошибкой. Поля состояния → flows_runtime.mdc § Состояние.
+12. `CodeAgentNode` (`apps/flows/src/runtime/nodes.py`) использует адрес текущего поколения из `ensure_lease`. Контекст и вход поступают в `apps/sandbox/guest/shim/main.go` одним запросом. Общий изменяемый контекст запрещён. Результаты задач ограничены поколением аренды.
 13. LLM гостя — `/flows/api/v1/llm/v1` с execution token (`OPENAI_BASE_URL`, `OPENAI_API_KEY`); capabilities — `sandbox` (`/sandbox/api/v1/capabilities/call`); эффекты применяет `CodeAgentNode` (`apply_capability_platform_effects`).
 14. Биллинг: `sandbox.guest.start` (`guest:start`), `sandbox.guest.session_usage` (`guest:runtime_second`, любой `_stop_lease`), `sandbox.guest.build_usage` (`guest:build_second`, только реальная сборка); pre-flight `BALANCE_BLOCK_OPERATION_SANDBOX_GUEST` → `billing.mdc`.
-15. Манифест `sandbox.toml` в корне дерева — декларативный override сборки: `language` (pin), `[build].apt` (пакеты, regex-валидация, максимум 64), `[invoke].argv/kind/listen_port`; детект языка и точки входа — pure-функция `core/sandbox/guest/providers/detect.py` (маркеры манифестов, evidence, предложение argv — не решение: в конфиг пишется явно); fallback `generic` — debian slim + apt, любой код через явный argv.
+15. Единственный файловый манифест программы — `sandbox.toml` в корне дерева. Контракт и проверка принадлежат `core/sandbox/guest/providers/models.py` и `core/sandbox/guest/providers/toml.py`. Произвольная программа объявляет команду явно.
 16. Логи гостя — stdout процесса `apps/sandbox/guest/shim` → logger + Redis `guest:logs:{flow_id}:{node_id}` (TTL); REST `GET /flows/api/v1/flows/{flow_id}/nodes/{node_id}/code-agent/logs`; UI — `openModal('flows.logs', {flowId, nodeId})`. Лог сборки — тот же стор с `event="build"`: `docker build` стримится построчно (`build_docker_image(on_line=...)`) в `_execute_docker_build` плюс milestone-строки старта/финала; редактор показывает живой хвост в карте статуса (poll статуса 3с пока building), модалка логов в guest-режиме догоняет строки каждые 2с и follow-scroll прилипает к низу (`platform-log-viewer[follow]`).
 
 ## Интеграции
@@ -84,10 +95,17 @@ alwaysApply: false
 
 ## Гейты
 
-- `scripts/gates/backend/sandbox_exec_isolation.py` (`make lint`) — `database=None` у раннеров, `agentlab.sandboxExecEnv` без секретов.
-- `tests/sandbox/test_supervisor.py` — один путь exec на все языки.
+- `scripts/gates/backend/sandbox_exec_isolation.py` проверяет единственность приложения, границу процессов, зависимости образа и окружение Helm.
+- `tests/sandbox/test_api.py` и `tests/capabilities/test_sandbox_exec_services.py` проверяют контракт исполнения и валидации всех языков SDK.
 
 ### Ферма code_agent
 
 - `deploy/scripts/cluster-health.sh` — docker.sock и `docker info` в поде фермы.
-- Эталоны `apps/sandbox/guest/examples/` (`cli_python`, `cli_node`, `a2a_python`, `fail_cli`, `cli_llm`, `interrupt_cli`, `effects_cli`, `wiki_cli`) в тестах фермы `[без гейта]` для лимитов.
+- `tests/sandbox/guest/test_lease_cap.py` — владение, конкурентное назначение, лимиты.
+- `tests/sandbox/guest/test_providers.py` — контракт манифеста.
+- `tests/sandbox/test_program_store.py` — целостность и публикация.
+- `tests/sandbox/test_node_capacity.py` проверяет межпроцессный лимит, очередь, отмену и освобождение после ошибки.
+- `tests/sandbox/test_kata_publication.py` — публикация в БД и запуск по ID в независимых VM.
+- `scripts/testing/sandbox_kata.py` — проверка на Linux/arm64 с KVM.
+- `apps/sandbox/guest/shim/main_test.go` — контекст, форматы, отмена и пределы вывода.
+- `tests/flows/e2e/test_code_agent_e2e.py` — примеры, CLI и A2A.

@@ -72,7 +72,7 @@ def test_detect_python_wins_over_node() -> None:
 
 def test_detect_no_markers_raises() -> None:
     with pytest.raises(ValueError, match="cannot detect"):
-        detect_language({"readme.md": b"hi\n"})
+        _ = detect_language({"readme.md": b"hi\n"})
 
 
 def test_detect_sandbox_toml_generic_pin() -> None:
@@ -112,22 +112,22 @@ def test_detect_sandbox_toml_argv_override() -> None:
 
 def test_sandbox_toml_rejects_unknown_keys() -> None:
     with pytest.raises(ValueError, match="unknown keys"):
-        parse_sandbox_toml(b'language = "python"\nevil = 1\n')
+        _ = parse_sandbox_toml(b'language = "python"\nevil = 1\n')
 
 
 def test_sandbox_toml_rejects_bad_apt_name() -> None:
     with pytest.raises(ValueError, match="invalid apt package"):
-        parse_sandbox_toml(b'[build]\napt = ["curl; rm -rf /"]\n')
+        _ = parse_sandbox_toml(b'[build]\napt = ["curl; rm -rf /"]\n')
 
 
 def test_sandbox_toml_a2a_requires_listen_port() -> None:
     with pytest.raises(ValueError, match="listen_port is required"):
-        parse_sandbox_toml(b'[invoke]\nkind = "a2a"\nargv = ["python", "server.py"]\n')
+        _ = parse_sandbox_toml(b'[invoke]\nkind = "a2a"\nargv = ["python", "server.py"]\n')
 
 
 def test_sandbox_toml_rejects_empty_argv() -> None:
     with pytest.raises(ValueError, match="must not be empty"):
-        parse_sandbox_toml(b'[invoke]\nargv = []\n')
+        _ = parse_sandbox_toml(b'[invoke]\nargv = []\n')
 
 
 def test_sandbox_toml_valid_a2a() -> None:
@@ -212,3 +212,22 @@ def test_detect_dotnet_root_csproj_preferred() -> None:
     det = detect_language(tree)
     assert det is not None
     assert det.suggested_argv == ["dotnet", "/app/Root.dll"]
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        'steps = [["make"]]',
+        'outputs = ["bin/app"]',
+        'steps = [[]]\noutputs = ["bin/app"]',
+        'steps = [["   "]]\noutputs = ["bin/app"]',
+        'steps = [["make"]]\noutputs = ["../app"]',
+        'steps = [["make"]]\noutputs = ["a", "a"]',
+        'steps = [["make"]]\noutputs = [".linnex-task.json"]',
+        'steps = [["make"]]\noutputs = ["bin/.wh.app"]',
+        '[runtime]\napt = ["--invalid"]',
+    ],
+)
+def test_reject_invalid_build_recipe(spec: str) -> None:
+    with pytest.raises(ValueError):
+        _ = parse_sandbox_toml(f"[build]\n{spec}".encode())

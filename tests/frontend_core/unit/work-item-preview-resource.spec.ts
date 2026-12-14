@@ -8,6 +8,7 @@ import {
     requireWorkItemMoveRecords,
     workItemAssignOp,
     workItemCountsOp,
+    workItemCreateForm,
     workItemGetOp,
     workItemMoveOp,
     workItemsResource,
@@ -38,6 +39,20 @@ const countsState = {
 };
 
 describe('worktrackerWorkItemFactories', () => {
+    it('после ошибки создания задачи сохраняет черновик и разрешает повторную отправку', () => {
+        const form = workItemCreateForm;
+        const initial = { title: 'Проверить маршрут', description: 'До пятницы' };
+        const opened = form.reducer(form.slice.initial, testEvent(form.events.OPENED, { initial }));
+        const submit = testEvent(form.events.SUBMIT_REQUESTED, null);
+        const pending = form.reducer(opened, submit);
+        expect(pending.submitting).toBe(true);
+        const failed = form.reducer(pending, testEvent(workItemsResource.events.CREATE_FAILED, { message: 'timeout' }));
+        expect(failed).toMatchObject({ open: true, submitting: false, draft: initial });
+        const retry = form.reducer(failed, submit);
+        expect(retry.submitting).toBe(true);
+        expect(form.reducer(retry, testEvent(workItemsResource.events.CREATED, {})).submitting).toBe(false);
+    });
+
     it('экспортирует фабрики владельца worktracker', () => {
         expect(worktrackerWorkItemFactories).toContain(workItemGetOp);
         expect(worktrackerWorkItemFactories).toContain(workItemCountsOp);

@@ -1,1 +1,1 @@
-"""Node.js code runner service."""
+"""SDK JavaScript и TypeScript в Sandbox."""

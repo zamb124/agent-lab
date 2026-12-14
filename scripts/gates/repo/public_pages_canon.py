@@ -152,10 +152,15 @@ def main() -> int:
                 product = product_bundles[loc].get(product_key)
                 required = ["meta_title", "meta_description"]
                 if page.kind == "solution":
-                    required.extend((
-                        "nav_description", "lead_comment", "example_item",
-                        "example_options", "example_fulfillment", "product_alt", "order_alt",
-                    ))
+                    required.extend(("nav_description", "lead_comment", "hero_title", "hero_description"))
+                    if page.route_key != f"solution-{product_key}" or f"products/{product_key}" in public_paths:
+                        errors.append(f"'{page.path}': нужен отдельный slug решения и ключ solution-<slug>")
+                    if route_entry and registry[page.route_key].parent == "product-shop":
+                        required.extend((
+                            "example_item", "example_options", "example_fulfillment", "product_alt", "order_alt",
+                        ))
+                    if route_entry and registry[page.route_key].parent == "product-agents":
+                        required.extend(("question_alt", "details_alt", "draft_alt"))
                 for key in required:
                     if not isinstance(product, dict) or not product.get(key):
                         errors.append(f"frontend_products.{product_key}.{key} отсутствует ({loc})")

@@ -301,10 +301,9 @@ k8s-deploy: render-helm-app-conf require-image-tag
 	@bash -ec '\
 	set -euo pipefail; \
 	PREPULL_PULL_SECRET=linnex-cr-pull bash deploy/scripts/prepull-image.sh linnex.cr.cloud.ru/agent-lab:$(IMAGE_TAG); \
-	JSON_ARGS=(); \
 	OPENFGA_SET_ARGS=(); \
 	eval "$$(PLATFORM_NS="$(K8S_NAMESPACE)" bash deploy/scripts/openfga_load_pinned_ids.sh)"; \
-	JSON_ARGS=(--set-json "platformSecrets=$$(HELM_NAMESPACE="$(K8S_NAMESPACE)" bash deploy/scripts/helm_platform_secrets_keep.sh)"); \
+	PLATFORM_SECRETS="$$(HELM_NAMESPACE="$(K8S_NAMESPACE)" bash deploy/scripts/helm_platform_secrets_keep.sh)"; \
 	HELM_WILL_CREATE_PLATFORM_SECRET=1 HELM_RELEASE="$(K8S_RELEASE)" HELM_NAMESPACE="$(K8S_NAMESPACE)" bash deploy/scripts/helm_precheck_install_secret_conflict.sh; \
 	if [ -n "$${OPENFGA_STORE_ID:-}" ]; then OPENFGA_SET_ARGS+=(--set "openfga.storeId=$${OPENFGA_STORE_ID}"); fi; \
 	if [ -n "$${OPENFGA_AUTHORIZATION_MODEL_ID:-}" ]; then OPENFGA_SET_ARGS+=(--set "openfga.authorizationModelId=$${OPENFGA_AUTHORIZATION_MODEL_ID}"); fi; \
@@ -316,7 +315,7 @@ k8s-deploy: render-helm-app-conf require-image-tag
 	  --set image.tag=$(IMAGE_TAG) \
 	  --set litserve.image=$(LITSERVE_IMAGE) \
 	  $${OPENFGA_SET_ARGS[@]+"$${OPENFGA_SET_ARGS[@]}"} \
-	  $${JSON_ARGS[@]+"$${JSON_ARGS[@]}"} \
+	  --values - <<< "{\"platformSecrets\":$${PLATFORM_SECRETS}}" \
 	  --wait --timeout $(HELM_WAIT_TIMEOUT); \
 	PLATFORM_NS="$(K8S_NAMESPACE)" HELM_RELEASE="$(K8S_RELEASE)" HELM_CHART="$(HELM_CHART)" APPLY=1 \
 	  bash deploy/scripts/openfga_bootstrap_cluster.sh \
@@ -449,6 +448,7 @@ help:
 	@echo "============================================================================"
 	@echo "Локальная разработка (Docker для БД/Redis, Python — на хосте):"
 	@echo "============================================================================"
+	@echo "  make mobile          - iOS и Android, проверка, сборка и внутренние выпуски"
 	@echo "  make dev-up          - Инфра: Postgres :54321, Redis :63791, SeaweedFS, OpenFGA :9090 (+ bootstrap reports/openfga-dev.env + backfill tuples)"
 	@echo "  make openfga-backfill - SQL roster/domain → OpenFGA tuples (после нового store / wipe)"
 	@echo "  make dev-down        - Остановить dev"
@@ -533,6 +533,7 @@ include mk/lint.mk
 include mk/app.mk
 include mk/test.mk
 include mk/migrate.mk
+include mk/mobile.mk
 
 # Документация
 .PHONY: doc doc-serve doc-serve-zensical doc-docker doc-clean docs-build docs-serve docs-clean docs-docker-build

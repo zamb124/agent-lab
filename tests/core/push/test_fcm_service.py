@@ -18,6 +18,15 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from core.push.fcm_service import FcmPushService
+from core.push.message import PushMessage, PushOutcome
+from core.push.models import PushSubscription
+
+MESSAGE = PushMessage("evt-2", "Привет", "Сообщение", "/sync/c/abc", "high", "sync", "sync_new_message")
+
+
+def _subscription(token: str) -> PushSubscription:
+    return PushSubscription(push_subscription_id="id", user_id="u", endpoint="fcm:" + token, keys={"device_token": token})
+
 
 
 @pytest.fixture(scope="module")
@@ -69,21 +78,15 @@ async def test_send_alert_delivers_via_fcm(rsa_pem):
             payload = json.loads(request.content)
             assert payload["message"]["token"] == "fake-token-aaaaaaaaaaaaaaaaaa"
             assert payload["message"]["notification"]["title"] == "Привет"
+            assert payload["message"]["data"] == MESSAGE.metadata()
+            assert payload["message"]["android"]["notification"] == {"tag": "evt-2", "sound": "default"}
             return httpx2.Response(200, json={"name": "projects/linnex-app/messages/123"})
         raise AssertionError(f"unexpected url {request.url}")
 
     service = _build_service(rsa_pem)
     with patch("core.push.fcm_service.httpx2.AsyncClient", _make_async_client_factory(handler)):
-        delivered, drop = await service.send_alert(
-            registration_token="fake-token-aaaaaaaaaaaaaaaaaa",
-            title="Привет",
-            body="Сообщение",
-            url="/sync/c/abc",
-            tag="sync_msg",
-            extra={"channel_id": "abc"},
-        )
-    assert delivered is True
-    assert drop is False
+        result = await service.send(_subscription("fake-token-aaaaaaaaaaaaaaaaaa"), MESSAGE)
+    assert result == PushOutcome.ACCEPTED
     assert len(calls) == 2
 
 
@@ -113,31 +116,22 @@ async def test_send_alert_drops_unregistered_token(rsa_pem):
 
     service = _build_service(rsa_pem)
     with patch("core.push.fcm_service.httpx2.AsyncClient", _make_async_client_factory(handler)):
-        delivered, drop = await service.send_alert(
-            registration_token="dead-token-aaaaaaaaaaaaaaaaaa",
-            title="t",
-            body="b",
-        )
-    assert delivered is False
-    assert drop is True
+        result = await service.send(_subscription("dead-token-aaaaaaaaaaaaaaaaaa"), MESSAGE)
+    assert result == PushOutcome.EXPIRED
 
 
 @pytest.mark.asyncio
-async def test_send_alert_keeps_subscription_on_server_error(rsa_pem):
+@pytest.mark.parametrize("code,status", [(500, "INTERNAL"), (400, "INVALID_ARGUMENT"), (404, "NOT_FOUND")])
+async def test_send_alert_keeps_subscription_on_server_error(rsa_pem, code, status):
     def handler(request: httpx2.Request) -> httpx2.Response:
         if "oauth2.googleapis.com" in str(request.url):
             return httpx2.Response(
                 200,
                 json={"access_token": "ya29.fake", "expires_in": 3600, "token_type": "Bearer"},
             )
-        return httpx2.Response(500, json={"error": {"code": 500, "status": "INTERNAL"}})
+        return httpx2.Response(code, json={"error": {"code": code, "status": status}})
 
     service = _build_service(rsa_pem)
     with patch("core.push.fcm_service.httpx2.AsyncClient", _make_async_client_factory(handler)):
-        delivered, drop = await service.send_alert(
-            registration_token="another-token-aaaaaaaaaaaaaaaaaa",
-            title="t",
-            body="b",
-        )
-    assert delivered is False
-    assert drop is False
+        result = await service.send(_subscription("another-token-aaaaaaaaaaaaaaaaaa"), MESSAGE)
+    assert result == PushOutcome.FAILED

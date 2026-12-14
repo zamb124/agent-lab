@@ -14,7 +14,6 @@ from httpx2 import ASGITransport, AsyncClient
 
 from apps.flows.src.models import Edge, FlowConfig
 from apps.flows.src.models.external_api import ExternalAPIConfig, HTTPMethod
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.nodes import ExternalAPINode, create_node
 from apps.flows.src.services.external_api_client import ExternalAPIClient
 from apps.flows.src.state import ExecutionState
@@ -178,7 +177,7 @@ class TestExternalAPINode:
                 "method": "POST",
                 "body_template": '{"message": "@state:message"}',
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
         )
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
@@ -202,7 +201,7 @@ class TestExternalAPINode:
                 "method": "POST",
                 "body_template": '{"message":"hi"}',
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
         )
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
@@ -226,7 +225,7 @@ class TestExternalAPINode:
                 "method": "POST",
                 "headers": {"Authorization": "@var:auth_token"},
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
         )
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",

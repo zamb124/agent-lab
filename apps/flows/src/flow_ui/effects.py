@@ -34,7 +34,7 @@ def apply_capability_platform_effects(
 ) -> None:
     effect_ids = [envelope.effect_id for envelope in envelopes]
     if len(effect_ids) != len(set(effect_ids)):
-        raise ValueError("Duplicate platform effect_id in code-runner response")
+        raise ValueError("Duplicate platform effect_id in Sandbox response")
     for envelope in envelopes:
         _verify_effect_origin(envelope, context)
         _verify_manifest(envelope, manifest)

@@ -130,6 +130,7 @@ async def test_sitemap_marketing_contains_image_namespace_and_preview_urls(front
         "/solutions/restaurant",
         "/solutions/coffee-shop",
         "/solutions/flowers",
+        "/solutions/lawyer",
         "/products/worktracker",
         "/products/stock",
         "/policy",

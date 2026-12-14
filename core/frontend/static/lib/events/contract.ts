@@ -214,6 +214,7 @@ export const CoreEvents = Object.freeze({
     WS_CONNECT_REQUESTED:  'ws/connection/connect_requested',
     WS_CONNECTED:          'ws/connection/connected',
     WS_DISCONNECTED:       'ws/connection/disconnected',
+    WS_TERMINAL_LOOKUP_STARTED: 'ws/command/terminal_lookup_started',
     WS_FRAME_RECEIVED:     'ws/frame/received',
     WS_SEND_REQUESTED:     'ws/frame/send_requested',
     WS_SEND_FAILED:        'ws/frame/send_failed',

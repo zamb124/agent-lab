@@ -199,7 +199,7 @@
   },
   "toast": {
     "work_item_created": "Task created",
-    "work_item_create_failed": "Failed to create task",
+    "work_item_create_failed": "Failed to create task. {detail}",
     "work_item_updated": "Task updated",
     "work_item_update_failed": "Failed to update task",
     "work_item_claimed": "Task claimed",

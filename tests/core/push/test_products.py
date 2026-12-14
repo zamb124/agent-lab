@@ -1,0 +1,87 @@
+"""Продукты, границы доставки и явная адресация без сети."""
+
+from dataclasses import replace
+
+import pytest
+
+from core.config import BaseSettings
+from core.config.models import NativePushProvider, PushConfig
+from core.push.apns_service import ApnsPushService
+from core.push.channels import build_push_channels
+from core.push.message import PushMessage
+from core.push.models import PushSubscription
+from core.push.products import MobileProduct, ProductCatalog, ProductPush, product_catalog
+
+MESSAGE = PushMessage("e1", "t", "m", "/flows/", "normal", "flows", "task_completed")
+
+
+def _device(name: str, scheme: str, app_id: str = "") -> PushSubscription:
+    return PushSubscription(
+        push_subscription_id=name, user_id="u", endpoint=f"{scheme}:{name}",
+        keys={"app_id": app_id} if app_id else {},
+    )
+
+
+WEB = _device("web", "https")
+IOS = _device("ios", "apns", "io.linnex.app")
+AGENTS = _device("agents", "apns", "io.linnex-agents.app")
+ANDROID = _device("android", "fcm", "io.linnex.app")
+LEGACY = _device("legacy", "fcm")
+UNKNOWN = _device("unknown", "fcm", "io.linnex-agents.app")
+
+
+@pytest.mark.parametrize("service,products,expected", [
+    ("flows", None, {"web", "agents", "android", "legacy"}),
+    ("crm", None, {"web", "ios", "android", "legacy"}),
+    ("crm", ("agents",), {"agents"}),
+    ("crm", ("agents", "web"), {"agents", "web"}),
+    ("flows", ("*",), {"web", "ios", "agents", "android", "legacy"}),
+    ("flows", (), set()),
+    ("flows", ("missing",), set()),
+])
+def test_product_selection_by_transport(service, products, expected):
+    devices = [WEB, IOS, AGENTS, ANDROID, LEGACY, UNKNOWN]
+    message = replace(MESSAGE, service=service, products=products)
+    selected = product_catalog().select(message, devices, "linnex")
+    assert {s.push_subscription_id for s in selected} == expected
+
+
+def test_new_product_routes_only_its_kind_without_changing_the_engine():
+    product = MobileProduct(
+        ios="io.test.tasks", android="io.test.tasks",
+        push=ProductPush(routes=["flows/task_completed"], provider="other"),
+    )
+    catalog = ProductCatalog({"tasks": product, "linnex": product_catalog().products["linnex"]})
+    tasks = _device("tasks", "apns", product.ios)
+    assert catalog.select(MESSAGE, [IOS, tasks], None) == [tasks]
+    assert catalog.select(replace(MESSAGE, kind="system"), [IOS, tasks], None) == [IOS]
+    with pytest.raises(ValueError, match="Duplicate apns"):
+        ProductCatalog({"new": product, "other": product})
+
+
+def test_separate_provider_uses_own_topics_and_never_inherits_default_key():
+    product = MobileProduct(
+        ios="io.test.other", android="io.test.other",
+        push=ProductPush(routes=["*"], provider="other"),
+    )
+    catalog = ProductCatalog({**product_catalog().products, "other": product})
+    push = PushConfig(
+        apns_team_id="team", apns_key_id="key", apns_private_key="pem",
+        apns_bundle_id="io.linnex.app",
+    )
+    with pytest.raises(ValueError, match="native_providers.other"):
+        build_push_channels(BaseSettings(push=push), catalog)
+    push.native_providers["other"] = NativePushProvider(
+        apns_team_id="second", apns_key_id="second", apns_private_key="second",
+    )
+    channels = build_push_channels(BaseSettings(push=push), catalog)
+    device = _device("other", "apns", product.ios)
+    default = channels.channel_for(IOS)
+    other = channels.channel_for(device)
+    assert isinstance(default, ApnsPushService)
+    assert isinstance(other, ApnsPushService)
+    assert default.topic_for(AGENTS) == "io.linnex-agents.app"
+    assert default.topic_for(device) is None
+    assert other.topic_for(device) == "io.test.other"
+    assert other.topic_for(AGENTS) is None
+    assert channels.channel_for(UNKNOWN) is None

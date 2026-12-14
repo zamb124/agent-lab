@@ -2232,51 +2232,6 @@ class FilesConfig(BaseModel):
     )
 
 
-class SandboxConfig(BaseModel):
-    """Порты и число процессов granian внутри пода sandbox."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    workload_name: str = Field(default="")
-    capability_port: int = Field(default=8016, ge=1, le=65535)
-    python_port: int = Field(default=8017, ge=1, le=65535)
-    node_port: int = Field(default=8018, ge=1, le=65535)
-    go_port: int = Field(default=8019, ge=1, le=65535)
-    csharp_port: int = Field(default=8020, ge=1, le=65535)
-    guest_port: int = Field(default=8024, ge=1, le=65535)
-    capability_workers: int = Field(default=1, ge=1, le=32)
-    python_workers: int = Field(default=1, ge=1, le=32)
-    node_workers: int = Field(default=1, ge=1, le=32)
-    go_workers: int = Field(default=1, ge=1, le=32)
-    csharp_workers: int = Field(default=1, ge=1, le=32)
-    guest_workers: int = Field(default=1, ge=1, le=32)
-    health_interval_seconds: float = Field(
-        default=5.0,
-        ge=1.0,
-        description="Интервал runtime health-проб дочерних workload супервизором.",
-    )
-    health_probe_timeout_seconds: float = Field(
-        default=2.5,
-        ge=0.5,
-        description="Таймаут одной health-пробы workload; превышение — зависание event loop.",
-    )
-    health_failure_threshold: int = Field(
-        default=2,
-        ge=1,
-        description="Подряд идущие провалы health-пробы до restart workload.",
-    )
-    restart_backoff_base_seconds: float = Field(
-        default=10.0,
-        ge=1.0,
-        description="База backoff между restart одного workload (x2 до cap, anti-flap).",
-    )
-    restart_backoff_cap_seconds: float = Field(
-        default=300.0,
-        ge=10.0,
-        description="Cap backoff restart; сбрасывается после stable-окна health.",
-    )
-
-
 class SandboxGuestConfig(BaseModel):
     """Ферма code_agent: executor без auto-fallback."""
 
@@ -2317,45 +2272,11 @@ class SandboxExecConfig(BaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
-    python_workers: int | None = Field(
-        default=None,
-        ge=1,
-        description="Пул Python worker. Пусто — от 2 до 8 по CPU.",
+    max_concurrent: int = Field(
+        default=16, ge=1, description="Общий предел параллельных запусков и проверок на процесс Sandbox.",
     )
-    node_workers: int | None = Field(
-        default=None,
-        ge=1,
-        description="Пул Node worker. Пусто — от 2 до 8 по CPU.",
-    )
-    go_workers: int | None = Field(
-        default=None,
-        ge=1,
-        description="Параллельные сборки Go. Пусто — от 2 до 8 по CPU; заданное значение не ниже 2.",
-    )
-    csharp_workers: int | None = Field(
-        default=None,
-        ge=1,
-        description="Параллельные сборки C#. Пусто — от 2 до 8 по CPU; заданное значение не ниже 2.",
-    )
-    python_max_concurrent: int = Field(
-        default=64,
-        ge=1,
-        description="Максимум одновременных исполнений Python sandbox.",
-    )
-    node_max_concurrent: int = Field(
-        default=64,
-        ge=1,
-        description="Максимум одновременных исполнений Node sandbox.",
-    )
-    go_max_concurrent: int = Field(
-        default=16,
-        ge=1,
-        description="Максимум одновременных исполнений Go sandbox.",
-    )
-    csharp_max_concurrent: int = Field(
-        default=16,
-        ge=1,
-        description="Максимум одновременных исполнений C# sandbox.",
+    build_concurrency: int = Field(
+        default=2, ge=1, description="Общий предел одновременных компиляций на процесс Sandbox.",
     )
     queue_wait_timeout_seconds: float = Field(
         default=30.0,
@@ -2552,7 +2473,16 @@ class CallsConfig(BaseModel):
     )
 
 
-class PushConfig(BaseModel):
+class NativePushProvider(BaseModel):
+    apns_team_id: str | None = None
+    apns_key_id: str | None = None
+    apns_private_key: str | None = None
+    apns_use_sandbox: bool = False
+    fcm_credentials_json: str | JsonObject | None = None
+    fcm_project_id: str | None = None
+
+
+class PushConfig(NativePushProvider):
     """Web Push (VAPID), APNs и FCM.
 
     Для APNs пустые apns_team_id / apns_key_id / apns_private_key дополняются из
@@ -2569,13 +2499,8 @@ class PushConfig(BaseModel):
     vapid_public_key: str | None = None
     vapid_private_key: str | None = None
     vapid_email: str = "admin@linnex.io"
-    apns_team_id: str | None = None
-    apns_key_id: str | None = None
-    apns_private_key: str | None = None
     apns_bundle_id: str | None = None
-    apns_use_sandbox: bool = False
-    fcm_credentials_json: str | JsonObject | None = None
-    fcm_project_id: str | None = None
+    native_providers: dict[str, NativePushProvider] = Field(default_factory=dict)
 
 
 class PublicSiteConfig(BaseModel):

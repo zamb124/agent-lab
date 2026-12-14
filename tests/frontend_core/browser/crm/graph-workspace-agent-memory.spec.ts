@@ -17,6 +17,7 @@ import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import crmRu from '../../../../core/i18n/translations/ru/crm.json' with { type: 'json' };
 import crmEn from '../../../../core/i18n/translations/en/crm.json' with { type: 'json' };
 import { entityTypesResource } from '../../../../apps/crm/ui/events/resources/entity-types.resource.js';
 import { relationshipTypesResource } from '../../../../apps/crm/ui/events/resources/relationship-types.resource.js';
@@ -33,7 +34,7 @@ import {
 import { graphUiSlice } from '../../../../apps/crm/ui/events/resources/graph-ui.resource.js';
 import { graphViewSlice } from '../../../../apps/crm/ui/events/resources/graph-view.resource.js';
 import '../../../../apps/crm/ui/components/crm-graph-workspace.js';
-import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/crm-graph-workspace-agent-memory.png';
 const realRequest = platformWs.request;
@@ -153,6 +154,70 @@ describe('crm graph workspace — agent memory space', function () {
     afterEach(() => {
         platformWs.request = realRequest;
         fixtureCleanup();
+    });
+
+    it('телефон оставляет полотно свободным, раскрывает одну панель и сохраняет десктопный вид', async () => {
+        await setViewport({ width: 390, height: 660 });
+        const stage = await fixture<TestEl>(html`<crm-graph-workspace style="height:570px"></crm-graph-workspace>`);
+        seedCrm();
+        const root = shadow(stage);
+        await waitUntil(() => !!root.querySelector('crm-mindmap-canvas')?.shadowRoot?.querySelector('svg'));
+        const canvas = qs(root, 'crm-mindmap-canvas');
+        const deck = qs(root, '#graph-panels');
+        expect(deck.getBoundingClientRect().height).to.equal(0);
+        expect(canvas.clientHeight).to.be.greaterThan(390);
+        await waitUntil(() => qs(shadow(canvas), '.node-hit').getBoundingClientRect().height >= 48);
+        const fit = qs(root, '.mobile-controls button[aria-pressed]');
+        fit.click();
+        await waitUntil(() => fit.getAttribute('aria-pressed') === 'true');
+        fit.click();
+        await waitUntil(() => fit.getAttribute('aria-pressed') === 'false');
+        await executeServerCommand('review-screenshot', { path: '/tmp/crm-mobile-graph.png' });
+        for (const [panel, selector] of [
+            ['tools', 'crm-graph-toolbar'], ['timeline', 'crm-graph-timeline'],
+            ['info', 'crm-graph-legend'], ['search', 'crm-graph-search-pill'],
+        ] as const) {
+            const trigger = qs(root, `[data-panel="${panel}"]`);
+            trigger.click();
+            await waitUntil(() => trigger.getAttribute('aria-expanded') === 'true');
+            expect(root.querySelectorAll('[aria-expanded=true]')).to.have.length(1);
+            expect(qs(deck, selector).clientHeight).to.be.greaterThan(0);
+            expect(deck.scrollWidth).to.be.at.most(deck.clientWidth);
+            expect(deck.getBoundingClientRect().bottom).to.be.at.most(canvas.getBoundingClientRect().top + 1);
+            await executeServerCommand('review-screenshot', { path: `/tmp/crm-mobile-${panel}.png` });
+        }
+        stage.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        await waitUntil(() => deck.clientHeight === 0);
+        expect(root.activeElement).to.equal(qs(root, '[data-panel=search]'));
+        await setViewport({ width: 1024, height: 768 });
+        await waitUntil(() => !root.querySelector('.mobile-controls'));
+        expect(qs(root, 'crm-graph-toolbar').clientWidth).to.be.greaterThan(0);
+        expect(qs(root, 'crm-graph-legend').clientWidth).to.be.greaterThan(0);
+        expect(qs(root, 'crm-graph-timeline').clientWidth).to.be.greaterThan(0);
+    });
+
+    it('узкий экран сохраняет читаемые узлы, связи и полноразмерные кнопки', async () => {
+        await setViewport({ width: 320, height: 568 });
+        const stage = await fixture<TestEl>(html`<crm-graph-workspace style="height:484px"></crm-graph-workspace>`);
+        const bus = getPlatformBus();
+        const ru = bus.getState().i18n.translations.ru;
+        bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale: 'ru', bundle: { ...ru, crm: crmRu } });
+        bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale: 'ru', default_namespace: 'crm' });
+        const root = shadow(stage);
+        await waitUntil(() => !!root.querySelector('crm-mindmap-canvas')?.shadowRoot?.querySelector('svg'));
+        const canvas = shadow(qs(root, 'crm-mindmap-canvas'));
+        await waitUntil(() => qs(canvas, '.node-hit').getBoundingClientRect().height >= 48);
+        const viewport = qs(canvas, '.viewport');
+        await executeServerCommand('review-screenshot', { path: '/tmp/crm-graph-narrow.png' });
+        expect(viewport.scrollWidth).to.be.at.most(viewport.clientWidth);
+        expect(viewport.scrollHeight).to.be.greaterThan(viewport.clientHeight);
+        expect(canvas.querySelectorAll('.edge-path')).to.have.length(4);
+        const tools = qs(root, '.mobile-controls');
+        expect(tools.scrollWidth).to.be.at.most(tools.clientWidth);
+        for (const button of tools.querySelectorAll('button')) {
+            expect(button.clientWidth).to.be.at.least(48);
+            expect(button.clientHeight).to.be.at.least(48);
+        }
     });
 
     it('полный экран графа памяти рендерит узлы типов памяти с хромом workspace', async () => {

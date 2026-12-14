@@ -1,4 +1,4 @@
-"""Remote code runner client для isolated code-runner сервисов."""
+"""Контекст, вызов Sandbox и применение результата в Flows."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import asyncio
 import time
 import uuid
 from copy import deepcopy
-from typing import override
 
 from apps.flows.config import get_settings as get_flows_settings
 from apps.flows.src.flow_ui.effects import apply_capability_platform_effects
@@ -15,7 +14,6 @@ from apps.flows.src.models.execution_limits import (
     get_remote_exec_http_timeout_seconds,
     get_remote_validate_http_timeout_seconds,
 )
-from apps.flows.src.runners.base import BaseSandboxRunner
 from apps.flows.src.runners.capability_context import capability_execution_context
 from apps.flows.src.runners.tool_context_view import build_tool_context_view
 from apps.flows.src.runtime.exceptions import FlowInterrupt
@@ -36,7 +34,6 @@ from core.capabilities import (
     CODE_SANDBOX_FILESYSTEM_LIMIT_MB,
     CODE_SANDBOX_MEMORY_LIMIT_MB,
     CODE_SANDBOX_STDOUT_STDERR_LIMIT_BYTES,
-    RUNNER_EXECUTE_PATHS,
     CapabilityExecutionContext,
     CapabilityLanguage,
     CapabilityManifest,
@@ -49,9 +46,8 @@ from core.capabilities import (
     filter_capabilities_by_allowed,
     locked_down_code_sandbox_policy,
     match_capability_language,
-    runner_execute_endpoint,
-    runner_validate_endpoint,
 )
+from core.capabilities.models import SANDBOX_EXEC_PATH, SANDBOX_VALIDATE_PATH
 from core.capabilities.source_sanitize import reject_forbidden_platform_imports
 from core.capabilities.tokens import (
     CapabilityExecutionTokenClaims,
@@ -59,6 +55,7 @@ from core.capabilities.tokens import (
     issue_execution_token,
     verify_execution_token,
 )
+from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
 from core.context import get_context
 from core.errors import CodeExecutionRuntimeError, FrozenStateFieldError
@@ -66,7 +63,6 @@ from core.logging import get_log_context, get_logger
 from core.tracing.operation_span import traced_operation
 from core.types import JsonObject, JsonValue
 
-CAPABILITY_MANIFEST_PATH = "/sandbox/api/v1/capabilities/manifest"
 TOOL_RUNTIME_MANIFEST_PATH = "/flows/api/v1/tool-runtime/manifest"
 _GATEWAY_MANIFEST_TTL_SECONDS = 60.0
 
@@ -80,10 +76,6 @@ class _CachedManifest:
     def __init__(self, manifest: CapabilityManifest, stored_at: float) -> None:
         self.manifest = manifest
         self.stored_at = stored_at
-
-
-_gateway_manifest: _CachedManifest | None = None
-_gateway_manifest_lock = asyncio.Lock()
 
 
 def _sandbox_wall_time_limit_seconds() -> int:
@@ -151,25 +143,6 @@ def _merge_returned_state_fields(
         state[field_name] = field_value
 
 
-async def _load_gateway_manifest(client: ServiceClient, timeout: float) -> CapabilityManifest:
-    global _gateway_manifest
-    cached = _fresh_manifest(_gateway_manifest, _GATEWAY_MANIFEST_TTL_SECONDS)
-    if cached is not None:
-        return cached
-    async with _gateway_manifest_lock:
-        cached = _fresh_manifest(_gateway_manifest, _GATEWAY_MANIFEST_TTL_SECONDS)
-        if cached is not None:
-            return cached
-        raw_gateway = await client.get(
-            "sandbox",
-            CAPABILITY_MANIFEST_PATH,
-            timeout=timeout,
-        )
-        manifest = CapabilityManifest.model_validate(raw_gateway)
-        _gateway_manifest = _CachedManifest(manifest, time.monotonic())
-        return manifest.model_copy(deep=True)
-
-
 async def _load_tools_manifest(client: ServiceClient, timeout: float) -> CapabilityManifest:
     # Tools-манифест не кэшируется: tool create/update/delete должен быть виден
     # sandbox-исполнению немедленно — иначе свежесозданный tool невидим внутри TTL.
@@ -181,37 +154,13 @@ async def _load_tools_manifest(client: ServiceClient, timeout: float) -> Capabil
     return CapabilityManifest.model_validate(raw_tools)
 
 
-async def load_sandbox_capability_manifest(
-    *,
-    allowed_capabilities: list[str] | None = None,
-) -> CapabilityManifest:
-    """Merged manifest (gateway + flows tool-runtime), отфильтрованный по token grant."""
-    client = ServiceClient()
-    # Gateway без AuthMiddleware: только platform caps + builtins.
-    # Company tools — с текущего flows context (signed headers), иначе
-    # sandbox не видит только что созданный tool_repository row.
-    manifest_timeout = float(_sandbox_wall_time_limit_seconds()) + 15.0
-    gateway = await _load_gateway_manifest(client, manifest_timeout)
-    tools = await _load_tools_manifest(client, manifest_timeout)
-    by_name = {capability.name: capability for capability in gateway.capabilities}
-    by_name.update({capability.name: capability for capability in tools.capabilities})
-    manifest = CapabilityManifest(
-        version=gateway.version,
-        capabilities=[by_name[name] for name in sorted(by_name)],
-    )
-    return filter_capabilities_by_allowed(
-        manifest,
-        allowed_capabilities=allowed_capabilities,
-    )
-
-
 def apply_runner_returned_state(
     state: ExecutionState,
     response_state: JsonObject,
     *,
     frozen_snapshot: dict[str, ExecutionStateValue] | None = None,
 ) -> None:
-    """Мержит response.state code-runner'а в ExecutionState с проверкой frozen-полей."""
+    """Применяет response.state из Sandbox к ExecutionState с проверкой неизменяемых полей."""
     returned_keys = frozenset(response_state.keys())
     returned_state = ExecutionState.model_validate(response_state)
     snapshot = frozen_snapshot if frozen_snapshot is not None else snapshot_frozen_fields(state)
@@ -243,81 +192,68 @@ def apply_runner_returned_state(
     )
 
 
-class RemoteSandboxRunner(BaseSandboxRunner):
-    """BaseSandboxRunner adapter over isolated code-runner HTTP services."""
+class RemoteSandboxRunner:
+    """Общий для всех языков исполнитель Flows. Состояние принадлежит вызову."""
 
-    language: str = "remote"
+    def __init__(self, sandbox_client: SandboxClient, service_client: ServiceClient) -> None:
+        self._client: SandboxClient = sandbox_client
+        self._http: ServiceClient = service_client
+        self._gateway_manifest: _CachedManifest | None = None
+        self._gateway_manifest_lock: asyncio.Lock = asyncio.Lock()
 
-    def __init__(self, language: str):
-        known = match_capability_language(language)
-        if known is None or known not in RUNNER_EXECUTE_PATHS:
-            raise ValueError(f"Unsupported code runner language: {language}")
-        self._language: CapabilityLanguage = known
-        self._client: ServiceClient = ServiceClient()
+    async def _load_gateway_manifest(self, timeout: float) -> CapabilityManifest:
+        cached = _fresh_manifest(self._gateway_manifest, _GATEWAY_MANIFEST_TTL_SECONDS)
+        if cached is not None:
+            return cached
+        async with self._gateway_manifest_lock:
+            cached = _fresh_manifest(self._gateway_manifest, _GATEWAY_MANIFEST_TTL_SECONDS)
+            if cached is not None:
+                return cached
+            manifest = await self._client.manifest(timeout=timeout)
+            self._gateway_manifest = _CachedManifest(manifest, time.monotonic())
+            return manifest.model_copy(deep=True)
 
-    @override
-    async def execute(
-        self,
-        code: str,
-        state: ExecutionState,
-        func_name: str | None = None,
-    ) -> JsonValue:
-        response = await self._execute_remote(
-            code=code,
-            state=state,
-            args={},
-            entrypoint=func_name,
-            kind="node",
-        )
-        if response.state_returned:
-            return None
-        return response.result
-
-    @override
-    async def execute_tool(
-        self,
-        code: str,
-        args: JsonObject,
-        state: ExecutionState | None = None,
-        entrypoint: str | None = None,
-    ) -> JsonValue:
-        if state is None:
-            raise ValueError("Remote code execution requires ExecutionState")
-        response = await self._execute_remote(
-            code=code,
-            state=state,
-            args=args,
-            entrypoint=entrypoint,
-            kind="tool",
-        )
-        if response.state_returned:
-            return None
-        return response.result
-
-    @override
-    def validate(self, code: str) -> tuple[bool, str | None]:
-        if not code.strip():
-            return (False, "Код пустой")
-        return (True, None)
-
-    async def validate_remote(
+    async def manifest(
         self,
         *,
+        allowed_capabilities: list[str] | None = None,
+    ) -> CapabilityManifest:
+        """Merged manifest (gateway + flows tool-runtime), отфильтрованный по token grant."""
+        # Gateway без AuthMiddleware: только platform caps + builtins.
+        # Company tools — с текущего flows context (signed headers), иначе
+        # sandbox не видит только что созданный tool_repository row.
+        manifest_timeout = float(_sandbox_wall_time_limit_seconds()) + 15.0
+        gateway = await self._load_gateway_manifest(manifest_timeout)
+        tools = await _load_tools_manifest(self._http, manifest_timeout)
+        by_name = {capability.name: capability for capability in gateway.capabilities}
+        by_name.update({capability.name: capability for capability in tools.capabilities})
+        manifest = CapabilityManifest(
+            version=gateway.version,
+            capabilities=[by_name[name] for name in sorted(by_name)],
+        )
+        return filter_capabilities_by_allowed(
+            manifest,
+            allowed_capabilities=allowed_capabilities,
+        )
+
+    async def validate(
+        self,
+        *,
+        language: CapabilityLanguage,
         code: str,
         entrypoint: str | None,
         kind: CodeExecutionKind,
         flow_id: str | None = None,
         branch_id: str | None = None,
     ) -> CodeValidationResponse:
-        runner_service, runner_path = self._runner_validation_endpoint()
         context = self._validation_context(flow_id=flow_id, branch_id=branch_id)
         claims = verify_execution_token(context.execution_token)
-        manifest = await load_sandbox_capability_manifest(
+        manifest = await self.manifest(
             allowed_capabilities=claims.allowed_capabilities
         )
         request = CodeValidationRequest(
             kind=kind,
-            language=self._language,
+            language=language,
             code=reject_forbidden_platform_imports(code),
             entrypoint=entrypoint,
             wall_time_limit_seconds=_sandbox_wall_time_limit_seconds(),
@@ -332,11 +268,11 @@ class RemoteSandboxRunner(BaseSandboxRunner):
             resource_type="flow",
             resource_id=context.flow_id,
             extra_attributes={
-                "platform.sandbox_exec.language": self._language,
-                "platform.sandbox_exec.kind": kind,
+                "platform.sandbox_exec.language": language,
+                "platform.sandbox_exec.kind": request.kind,
                 "platform.sandbox_exec.entrypoint": entrypoint or "<first_function>",
-                "platform.sandbox_exec.service": runner_service,
-                "platform.sandbox_exec.path": runner_path,
+                "platform.sandbox_exec.service": "sandbox",
+                "platform.sandbox_exec.path": SANDBOX_VALIDATE_PATH,
                 "platform.flow.branch_id": context.branch_id,
                 "platform.flow.session_id": context.session_id,
                 "platform.flow.task_id": context.task_id,
@@ -346,32 +282,30 @@ class RemoteSandboxRunner(BaseSandboxRunner):
                 "platform.sandbox_exec.sandbox_network": request.sandbox.network.mode,
             },
         ):
-            raw_response = await self._client.post(
-                runner_service,
-                runner_path,
-                json=request.model_dump(mode="json", exclude_none=True),
-                timeout=get_remote_validate_http_timeout_seconds(),
+            return await self._client.validate(
+                request, timeout=get_remote_validate_http_timeout_seconds()
             )
-        return CodeValidationResponse.model_validate(raw_response)
 
-    async def _execute_remote(
+    async def execute(
         self,
-        *,
         code: str,
-        state: ExecutionState,
         args: JsonObject,
+        state: ExecutionState,
+        *,
+        language: str,
         entrypoint: str | None,
-        kind: CodeExecutionKind,
-    ) -> CodeExecutionResponse:
-        runner_service, runner_path = self._runner_endpoint()
-        context = self._execution_context(state)
+    ) -> JsonValue:
+        known = match_capability_language(language)
+        if known is None:
+            raise ValueError(f"Unsupported code language: {language}")
+        context = capability_execution_context(state)
         claims = verify_execution_token(context.execution_token)
-        manifest = await load_sandbox_capability_manifest(
+        manifest = await self.manifest(
             allowed_capabilities=claims.allowed_capabilities
         )
         request = CodeExecutionRequest(
-            kind=kind,
-            language=self._language,
+            kind="tool",
+            language=known,
             code=reject_forbidden_platform_imports(code),
             entrypoint=entrypoint,
             wall_time_limit_seconds=_sandbox_wall_time_limit_seconds(),
@@ -389,11 +323,11 @@ class RemoteSandboxRunner(BaseSandboxRunner):
             resource_type="flow",
             resource_id=state.session_flow_id,
             extra_attributes={
-                "platform.sandbox_exec.language": self._language,
-                "platform.sandbox_exec.kind": kind,
+                "platform.sandbox_exec.language": language,
+                "platform.sandbox_exec.kind": request.kind,
                 "platform.sandbox_exec.entrypoint": entrypoint or "<first_function>",
-                "platform.sandbox_exec.service": runner_service,
-                "platform.sandbox_exec.path": runner_path,
+                "platform.sandbox_exec.service": "sandbox",
+                "platform.sandbox_exec.path": SANDBOX_EXEC_PATH,
                 "platform.flow.branch_id": state.branch_id,
                 "platform.flow.session_id": state.session_id,
                 "platform.flow.task_id": state.task_id,
@@ -403,15 +337,11 @@ class RemoteSandboxRunner(BaseSandboxRunner):
                 "platform.sandbox_exec.sandbox_network": request.sandbox.network.mode,
             },
         ):
-            raw_response = await self._client.post(
-                runner_service,
-                runner_path,
-                json=request.model_dump(mode="json", exclude_none=True),
-                timeout=get_remote_exec_http_timeout_seconds(),
+            response = await self._client.execute(
+                request, timeout=get_remote_exec_http_timeout_seconds()
             )
-        response = CodeExecutionResponse.model_validate(raw_response)
         if response.status == "failed":
-            self._raise_execution_failed(response)
+            self._raise_execution_failed(response, known)
         apply_runner_returned_state(state, response.state, frozen_snapshot=frozen_snapshot)
         if response.platform_effects:
             # UI-эффекты адресуют слоты и страницы интерфейса, поэтому допустимы
@@ -424,8 +354,8 @@ class RemoteSandboxRunner(BaseSandboxRunner):
                 interface=current_flow_interface(),
             )
         if response.status == "interrupted":
-            self._raise_interrupted(response)
-        return response
+            self._raise_interrupted(response, known)
+        return None if response.state_returned else response.result
 
     def _sandbox_policy(self) -> CodeSandboxPolicy:
         wall_time_limit_seconds = _sandbox_wall_time_limit_seconds()
@@ -436,9 +366,6 @@ class RemoteSandboxRunner(BaseSandboxRunner):
             filesystem_limit_mb=CODE_SANDBOX_FILESYSTEM_LIMIT_MB,
             stdout_stderr_limit_bytes=CODE_SANDBOX_STDOUT_STDERR_LIMIT_BYTES,
         )
-
-    def _execution_context(self, state: ExecutionState) -> CapabilityExecutionContext:
-        return capability_execution_context(state)
 
     def _validation_context(
         self,
@@ -497,18 +424,12 @@ class RemoteSandboxRunner(BaseSandboxRunner):
             namespace=namespace,
         )
 
-    def _runner_endpoint(self) -> tuple[str, str]:
-        return runner_execute_endpoint(self._language)
-
-    def _runner_validation_endpoint(self) -> tuple[str, str]:
-        return runner_validate_endpoint(self._language)
-
-    def _raise_execution_failed(self, response: CodeExecutionResponse) -> None:
+    def _raise_execution_failed(self, response: CodeExecutionResponse, language: CapabilityLanguage) -> None:
         error = response.error
         if error is None:
             raise CodeExecutionRuntimeError(
-                language=self._language,
-                service=self._runner_endpoint()[0],
+                language=language,
+                service="sandbox",
                 stage="unknown",
                 message="Code runner returned failed status without error envelope",
                 exception_type="CodeExecutionFailure",
@@ -535,12 +456,12 @@ class RemoteSandboxRunner(BaseSandboxRunner):
             trace_id=error.trace_id,
         )
 
-    def _raise_interrupted(self, response: CodeExecutionResponse) -> None:
+    def _raise_interrupted(self, response: CodeExecutionResponse, language: CapabilityLanguage) -> None:
         interrupt = response.interrupt
         if interrupt is None:
             raise CodeExecutionRuntimeError(
-                language=self._language,
-                service=self._runner_endpoint()[0],
+                language=language,
+                service="sandbox",
                 stage="interrupt",
                 message="Code runner returned interrupted status without interrupt envelope",
                 exception_type="CodeExecutionInterruptError",

@@ -134,7 +134,36 @@ export class CRMGraphToolbar extends PlatformElement {
             }
 
             @media (max-width: 767px) {
-                :host { padding: 4px; gap: 4px; }
+                :host {
+                    display: grid;
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                    padding: var(--space-2);
+                    gap: var(--space-2);
+                    overflow: visible;
+                }
+                .view-switch {
+                    grid-column: 1 / -1;
+                    flex-direction: row;
+                    gap: var(--space-2);
+                }
+                .separator { display: none; }
+                .icon-btn {
+                    flex: 1;
+                    width: auto;
+                    min-width: 0;
+                    height: auto;
+                    min-height: var(--platform-bottom-nav-tap-target);
+                    gap: var(--space-2);
+                    padding: var(--space-2);
+                    border-radius: var(--radius-md);
+                    justify-content: flex-start;
+                    text-align: start;
+                    font: inherit;
+                    font-size: var(--text-sm);
+                }
+                .view-switch .icon-btn { justify-content: center; }
+                .icon-btn::after { content: attr(aria-label); overflow-wrap: anywhere; }
+                .icon-btn > * { flex-shrink: 0; }
             }
         `,
     ];
@@ -180,6 +209,7 @@ export class CRMGraphToolbar extends PlatformElement {
                 <button
                     class="icon-btn ${this.canvasView === '3d' ? 'active' : ''}"
                     type="button"
+                    aria-pressed=${String(this.canvasView === '3d')}
                     title=${this.t('graph.view_mode_3d')}
                     aria-label=${this.t('graph.view_mode_3d')}
                     @click=${() => this._onCanvasViewChange('3d')}
@@ -189,6 +219,7 @@ export class CRMGraphToolbar extends PlatformElement {
                 <button
                     class="icon-btn ${this.canvasView === 'mindmap' ? 'active' : ''}"
                     type="button"
+                    aria-pressed=${String(this.canvasView === 'mindmap')}
                     title=${this.t('graph.view_mode_mindmap')}
                     aria-label=${this.t('graph.view_mode_mindmap')}
                     @click=${() => this._onCanvasViewChange('mindmap')}

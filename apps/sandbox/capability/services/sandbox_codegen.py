@@ -1,8 +1,7 @@
-"""sandbox.codegen — LLM codegen loop с исполнением в code-runner-<lang>.
+"""sandbox.codegen — LLM codegen loop с исполнением в Sandbox.
 
 Весь цикл (LLM генерация → execute → feedback) исполняется в процессе
-sandbox capability: billing и AI-resolver trusted, пользовательский код —
-в изолированном runner по тому же CodeExecutionRequest контракту, что и flows.
+Sandbox. Сгенерированный текст проходит через CodeService с контекстом Flows.
 """
 
 from __future__ import annotations
@@ -13,13 +12,13 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from apps.sandbox.services.code import CodeService
 from core.ai.models import ResolvedAIModel
 from core.ai.providers import AICapability, split_provider_prefixed_model
 from core.ai.requirements import AISelection
 from core.ai.resolver import resolve_ai_model
 from core.ai.runtime import LLMRuntime
 from core.capabilities import (
-    CODE_EXEC_HTTP_TIMEOUT_SLACK_SECONDS,
     CODE_SANDBOX_FILESYSTEM_LIMIT_MB,
     CODE_SANDBOX_MEMORY_LIMIT_MB,
     CODE_SANDBOX_STDOUT_STDERR_LIMIT_BYTES,
@@ -34,11 +33,9 @@ from core.capabilities import (
     filter_capabilities_by_allowed,
     issue_execution_token,
     locked_down_code_sandbox_policy,
-    runner_execute_endpoint,
     verify_execution_token,
 )
 from core.capabilities.source_sanitize import reject_forbidden_platform_imports
-from core.clients.service_client import ServiceClient
 from core.config.models import LLMConfig
 from core.types import JsonObject, JsonValue, require_json_object
 
@@ -158,11 +155,11 @@ async def invoke_sandbox_codegen(
     *,
     llm_runtime: LLMRuntime,
     llm: LLMConfig,
-    service_client: ServiceClient,
+    code_service: CodeService,
     manifest: CapabilityManifest,
     documentation_provider: Callable[[CapabilityLanguage], Awaitable[CapabilityDocumentation]],
 ) -> JsonObject:
-    """LLM codegen → execute в code-runner → feedback loop. Вызывается внутри active Context."""
+    """LLM codegen → execute в Sandbox → feedback loop. Вызывается внутри active Context."""
     args = SandboxCodegenCapabilityArgs.model_validate(request.kwargs)
     entrypoint_name = (
         args.entrypoint.strip() if args.entrypoint is not None and args.entrypoint.strip() else None
@@ -216,8 +213,8 @@ async def invoke_sandbox_codegen(
             model=resolved_llm.model,
         )
         last_code = generated.code.strip()
-        response = await _execute_in_runner(
-            service_client,
+        response = await _execute_generated_code(
+            code_service,
             request=request,
             args=args,
             code=last_code,
@@ -287,8 +284,8 @@ async def invoke_sandbox_codegen(
     )
 
 
-async def _execute_in_runner(
-    service_client: ServiceClient,
+async def _execute_generated_code(
+    code_service: CodeService,
     *,
     request: CapabilityCallRequest,
     args: SandboxCodegenCapabilityArgs,
@@ -298,7 +295,6 @@ async def _execute_in_runner(
     entrypoint: str | None,
     manifest: CapabilityManifest,
 ) -> CodeExecutionResponse:
-    runner_service, runner_path = runner_execute_endpoint(args.language)
     # Fresh token на каждый execute — как у RemoteSandboxRunner; scope как у входящего.
     claims = verify_execution_token(request.context.execution_token)
     fresh_claims = claims.model_copy(
@@ -325,11 +321,4 @@ async def _execute_in_runner(
         context=context,
         capability_manifest=manifest,
     )
-    raw_response = await service_client.post(
-        runner_service,
-        runner_path,
-        json=execution_request.model_dump(mode="json", exclude_none=True),
-        timeout=float(args.wall_time_limit_seconds)
-        + CODE_EXEC_HTTP_TIMEOUT_SLACK_SECONDS,
-    )
-    return CodeExecutionResponse.model_validate(raw_response)
+    return await code_service.run(execution_request)

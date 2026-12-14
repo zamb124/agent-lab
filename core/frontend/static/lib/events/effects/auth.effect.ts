@@ -15,6 +15,7 @@
  *   auth/service_attrs/update_requested   → PUT  /api/auth/me/attrs/<service>     → AUTH_SERVICE_ATTRS_UPDATED
  */
 
+import { forgetPushSubscription, pushSubscriptionId } from '../../pwa/push-registration.js';
 import { CoreEvents } from '../contract.js';
 import { httpRequest, HttpError } from '../http.js';
 import { getPlatformApexOriginUrl } from '../../utils/company-url.js';
@@ -173,7 +174,12 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
             }
 
             case CoreEvents.AUTH_LOGOUT_REQUESTED: {
-                await httpRequest({ method: 'POST', url: `${base}/api/auth/logout` });
+                const id = pushSubscriptionId();
+                await httpRequest({
+                    method: 'POST', url: `${base}/api/auth/logout`,
+                    headers: id ? { 'X-Push-Subscription-Id': id } : undefined,
+                });
+                forgetPushSubscription();
                 ctx.dispatch(CoreEvents.AUTH_LOGGED_OUT, null, { causation_id: event.id, source: 'http' });
                 if (typeof globalThis.window !== 'undefined' && globalThis.window.location) {
                     globalThis.window.location.href = getPlatformApexOriginUrl();

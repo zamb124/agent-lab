@@ -65,6 +65,7 @@ from apps.sandbox.capability.services.worktracker_capabilities import (
     invoke_worktracker_client,
     worktracker_capability_definitions,
 )
+from apps.sandbox.services.code import CodeService
 from core.a2a import message_to_json_dict, struct_from_mapping
 from core.ai.runtime import LLMRuntime, synthesize_speech_audio, transcribe_audio_bytes
 from core.authz.models import AuthzObject
@@ -702,6 +703,7 @@ class CapabilityRegistry:
     def __init__(
         self,
         *,
+        code_service: CodeService,
         service_client: ServiceClient,
         wiki_client: WikiClient,
         crm_client: CrmClient,
@@ -720,6 +722,7 @@ class CapabilityRegistry:
         llm: LLMConfig,
         image_gen: ImageGenConfig,
     ) -> None:
+        self._code_service: CodeService = code_service
         self._service_client: ServiceClient = service_client
         self._wiki_client: WikiClient = wiki_client
         self._crm_client: CrmClient = crm_client
@@ -1894,7 +1897,7 @@ class CapabilityRegistry:
                 title="Generate and execute code in isolated runner",
                 description=(
                     "LLM codegen loop: генерирует код по задаче, исполняет в "
-                    "code-runner-<language> и итерирует по feedback до успеха. "
+                    "Sandbox и итерирует по feedback до успеха. "
                     "Тот же контракт, что tool sandbox_codegen; сгенерированный код "
                     "вызывает platform API только через capabilities."
                 ),
@@ -1954,7 +1957,7 @@ class CapabilityRegistry:
                 name="http.request",
                 title="HTTP request",
                 description=(
-                    "Выполняет внешний HTTP/HTTPS запрос из capability-gateway. "
+                    "Выполняет внешний HTTP/HTTPS запрос из Sandbox. "
                     "Для platform services используй tools.<tool_id>/ServiceClient-backed tools, не raw HTTP."
                 ),
                 input_schema=_schema_object(
@@ -3514,7 +3517,7 @@ class CapabilityRegistry:
                 request,
                 llm_runtime=self._llm_runtime,
                 llm=self._llm,
-                service_client=self._service_client,
+                code_service=self._code_service,
                 manifest=await self._build_manifest(),
                 documentation_provider=lambda language: self.documentation(language=language),
             )
@@ -3535,7 +3538,7 @@ class CapabilityRegistry:
             "arguments": arguments_raw,
             "state": request.state,
         }
-        # Как у code-runner: один tool (image edit / read_file + summarization) может
+        # Как у Sandbox: один tool (image edit / read_file + summarization) может
         # идти дольше 120s; лимит = оставшийся TTL execution token, не хардкод.
         claims = verify_execution_token(request.context.execution_token)
         tool_runtime_timeout = max(1.0, float(claims.exp) - datetime.now(UTC).timestamp())

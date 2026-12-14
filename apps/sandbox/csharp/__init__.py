@@ -1,1 +1,1 @@
-"""C# isolated code runner service."""
+"""SDK C# в Sandbox."""

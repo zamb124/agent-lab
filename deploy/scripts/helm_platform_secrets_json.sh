@@ -89,6 +89,9 @@ jq -n \
   --arg pushVapidPrivateKey "${PUSH_VAPID_PRIVATE_KEY:-}" \
   --arg pushApnsPrivateKey "${PUSH_APNS_PRIVATE_KEY:-}" \
   --arg pushFcmCredentialsJson "${PUSH_FCM_CREDENTIALS_JSON:-}" \
+  --arg pushApnsTeamId "${PUSH_APNS_TEAM_ID:-}" \
+  --arg pushApnsKeyId "${PUSH_APNS_KEY_ID:-}" \
+  --arg pushNativeProviders "${PUSH_NATIVE_PROVIDERS:-}" \
   --arg pushFcmProjectId "${PUSH_FCM_PROJECT_ID:-}" \
   --arg s3AccessKey "${S3_ACCESS_KEY:-}" \
   --arg s3SecretKey "${S3_SECRET_KEY:-}" \
@@ -187,6 +190,9 @@ jq -n \
     pushVapidPrivateKey: $pushVapidPrivateKey,
     pushApnsPrivateKey: $pushApnsPrivateKey,
     pushFcmCredentialsJson: $pushFcmCredentialsJson,
+    pushApnsTeamId: $pushApnsTeamId,
+    pushApnsKeyId: $pushApnsKeyId,
+    pushNativeProviders: $pushNativeProviders,
     pushFcmProjectId: $pushFcmProjectId,
     s3AccessKey: $s3AccessKey,
     s3SecretKey: $s3SecretKey,

@@ -1,0 +1,20 @@
+---
+description: "Мобильные оболочки Linnex и Linnex Agents на Capacitor. Читать при правке mobile/ и сборок для сторов"
+globs:
+  - "mobile/**"
+  - ".github/workflows/mobile-android-build.yml"
+alwaysApply: false
+---
+
+# Мобильные приложения
+
+Оболочка iOS и Android живёт в `mobile/`. Веб-интерфейс → `frontend.mdc`. Сборка и выпуск → скил `mobile-engineer`.
+
+## Модель
+
+Профили продуктов — `mobile/config/products.json`. Маршруты push, профиль провайдера, имя, путь входа, Bundle ID и applicationId вычисляются для пары продукт × ОС. База Capacitor — `mobile/capacitor.config.json`.
+
+## Инварианты
+
+1. На ОС один нативный проект. Сборка варианта через `mobile/scripts/prepare.ts` меняет только отдельную копию. Java namespace остаётся общим. `[без гейта]`
+2. Ключи подписи и доступы API сторов живут вне исходников. Подписка связана с парой ОС и ID приложения. Маршрутизация → `events.mdc`, подключение → `mobile/docs/PUSH_PARITY.md`. `[без гейта]`

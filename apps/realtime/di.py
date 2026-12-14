@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import socket
 from collections.abc import AsyncIterator
 from typing import Annotated
 
 from apps.realtime.services.bus_service import RealtimeBusService
+from core.clients.redis_client import RedisClient
 from core.config.models import RealtimeConfig
 from core.di import http_di, recipe, task_di
 from core.di.platform import PlatformDi
+from core.events.consumer import PlatformEventGroupConsumer
 from core.logging import get_logger
+from core.push.consumer import PushConsumer
 from core.realtime.submit import bind_local_event_ingest, unbind_local_event_ingest
-from core.utils.background import run_with_log_context
+from core.utils.background import finish_background_task, run_with_log_context
 
 logger = get_logger(__name__)
 
@@ -51,6 +56,23 @@ async def command_deadline_sweeper(
     await bus_service.command_dispatcher.aclose()
     unbind_local_event_ingest()
     logger.info("realtime.bus")
+
+
+@recipe
+async def notification_delivery(redis_client: RedisClient) -> AsyncIterator[None]:
+    consumer = PlatformEventGroupConsumer(
+        group="realtime",
+        consumer_name=f"{socket.gethostname()}-{os.getpid()}",
+        on_event=PushConsumer(redis_client).handle_event,
+    )
+    await consumer.prepare()
+    task = run_with_log_context(
+        consumer.run(), name="platform_events.realtime_consumer", background_kind="startup",
+    )
+    try:
+        yield
+    finally:
+        await finish_background_task(task)
 
 
 class RealtimeDi(PlatformDi):

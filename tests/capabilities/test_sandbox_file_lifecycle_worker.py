@@ -20,6 +20,7 @@ from core.capabilities import (
     issue_execution_token,
     locked_down_code_sandbox_policy,
 )
+from core.capabilities.models import SANDBOX_EXEC_PATH
 from core.files.reader.models import DEFAULT_VIRTUAL_PAGE_SIZE
 from core.types import JsonObject, JsonValue, model_json_object, require_json_object
 from core.utils.tokens import get_token_service
@@ -409,13 +410,6 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
 """,
 }
 
-_RUNNER_PATHS = {
-    "python": ("sandbox", "/sandbox/api/v1/exec"),
-    "javascript": ("sandbox", "/sandbox/api/v1/exec"),
-    "go": ("sandbox", "/sandbox/api/v1/exec"),
-    "csharp": ("sandbox", "/sandbox/api/v1/exec"),
-}
-
 
 @pytest.mark.asyncio
 async def test_files_edit_ambiguous_and_replace_all_on_every_runner(
@@ -424,7 +418,6 @@ async def test_files_edit_ambiguous_and_replace_all_on_every_runner(
     manifest = CapabilityManifest.model_validate(await fetch_manifest(sandbox_services))
 
     async def run_language(language: CapabilityLanguage, code: str) -> JsonObject:
-        service_name, path = _RUNNER_PATHS[language]
         payload = _runner_request(
             language=language,
             code=code,
@@ -435,7 +428,7 @@ async def test_files_edit_ambiguous_and_replace_all_on_every_runner(
         )
         async with AsyncClient(timeout=120.0) as client:
             response = await client.post(
-                f"{sandbox_services[service_name]}{path}",
+                f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
                 json=payload,
             )
             _ = response.raise_for_status()
@@ -826,10 +819,9 @@ async def test_files_list_glob_grep_stay_inside_company(
         user_id: str,
         args: JsonObject,
     ) -> CodeExecutionResponse:
-        service_name, path = _RUNNER_PATHS[language]
         async with AsyncClient(timeout=120.0) as client:
             response = await client.post(
-                f"{sandbox_services[service_name]}{path}",
+                f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
                 json=_runner_request(
                     language=language,
                     code=code,
@@ -1266,10 +1258,9 @@ async def test_files_search_variations_on_every_language(
     manifest = CapabilityManifest.model_validate(await fetch_manifest(sandbox_services))
 
     async def run(language: CapabilityLanguage, code: str, *, company_id: str, user_id: str, args: JsonObject) -> CodeExecutionResponse:
-        service_name, path = _RUNNER_PATHS[language]
         async with AsyncClient(timeout=120.0) as client:
             response = await client.post(
-                f"{sandbox_services[service_name]}{path}",
+                f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
                 json=_runner_request(
                     language=language,
                     code=code,
@@ -1537,10 +1528,9 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
     manifest = CapabilityManifest.model_validate(await fetch_manifest(sandbox_services))
 
     async def run(language: CapabilityLanguage, code: str, *, company_id: str, user_id: str, args: JsonObject) -> CodeExecutionResponse:
-        service_name, path = _RUNNER_PATHS[language]
         async with AsyncClient(timeout=120.0) as client:
             response = await client.post(
-                f"{sandbox_services[service_name]}{path}",
+                f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
                 json=_runner_request(
                     language=language,
                     code=code,

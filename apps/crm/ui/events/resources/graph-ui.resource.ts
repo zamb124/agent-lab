@@ -39,20 +39,36 @@ export const graphUiSlice = createSlice({
     name: 'crm/graph_ui',
     extraInitial: {
         panels: DEFAULT_PANELS,
+        mobilePanel: null,
+        mobileFit: false,
         timelineSeeded: false,
     },
     extraEvents: {
         PANELS_HYDRATED: 'panels_hydrated',
+        MOBILE_FIT_TOGGLED: 'mobile_fit_toggled',
+        MOBILE_PANEL_CHANGED: 'mobile_panel_changed',
         PANELS_UPDATED: 'panels_updated',
         TIMELINE_SEEDED: 'timeline_seeded',
     },
     actions: {
+        toggleMobileFit: 'mobile_fit_toggled',
+        setMobilePanel: 'mobile_panel_changed',
         setPanels: 'panels_updated',
         hydratePanels: 'panels_hydrated',
         markTimelineSeeded: 'timeline_seeded',
     },
-    extraReducer: (state: CrmGraphUiSlice, event) => {
+    extraReducer: (state: CrmGraphUiSlice, event): CrmGraphUiSlice => {
         switch (event.type) {
+            case 'crm/graph_ui/mobile_fit_toggled':
+                return { ...state, mobileFit: !state.mobileFit };
+            case 'crm/graph_ui/mobile_panel_changed': {
+                if (!isPlainRecord(event.payload)) throw new Error('graph_ui: panel payload required');
+                const panel = event.payload.panel;
+                if (panel !== null && panel !== 'search' && panel !== 'timeline' && panel !== 'info' && panel !== 'tools') {
+                    throw new Error('graph_ui: unknown mobile panel');
+                }
+                return { ...state, mobilePanel: panel };
+            }
             case 'crm/graph_ui/panels_hydrated':
                 return applyPanels(state, event.payload);
             case 'crm/graph_ui/panels_updated':

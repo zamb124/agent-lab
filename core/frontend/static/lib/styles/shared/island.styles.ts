@@ -123,14 +123,15 @@ export const islandStyles = css`
             border-radius: 0;
         }
 
-        .island-surface {
+        :host .island > .island-surface {
+            background: var(--island-bg, var(--bg-primary));
             border-radius: 0;
             border: none;
             box-shadow: none;
         }
 
         .island-header-glow {
-            border-radius: 0;
+            display: none;
         }
 
         .island-content {

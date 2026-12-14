@@ -19,12 +19,14 @@ from apps.sandbox.guest.services.shim_build import (
     host_goarch,
     host_goos,
     resolve_shim_binary,
+    shim_source_digest,
 )
 from core.config.models import SandboxGuestConfig
 from core.logging import get_logger
 from core.sandbox.guest.models import GuestExecutorKind, GuestLanguage, GuestLease
 from core.sandbox.guest.providers.dockerfile import guest_dockerfile
 from core.sandbox.guest.providers.toml import parse_sandbox_toml
+from core.types import JsonObject
 from core.utils.tcp_port import listening_tcp_port
 
 
@@ -49,6 +51,7 @@ class GuestSlot:
     process: asyncio.subprocess.Process | None = None
     log_follow: asyncio.subprocess.Process | None = None
     drain_task: asyncio.Task[None] | None = field(default=None, repr=False)
+    invocation: JsonObject = field(default_factory=dict, repr=False)
     log_task_id: str | None = None
     log_session_id: str | None = None
     log_context_id: str | None = None
@@ -56,19 +59,27 @@ class GuestSlot:
     log_trace_id: str | None = None
 
 
-def compute_source_digest(contents: dict[str, bytes]) -> str:
+def program_build_digest(
+    contents: dict[str, bytes], *, company_id: str, language: GuestLanguage, architecture: str, recipe: str
+) -> str:
+    """Разделяет артефакты по владельцу, платформе, рецепту, launcher и полному дереву."""
     hasher = hashlib.sha256()
+    for value in (company_id, language, architecture, recipe, shim_source_digest()):
+        raw = value.encode("utf-8")
+        hasher.update(len(raw).to_bytes(8, "big"))
+        hasher.update(raw)
     for relative_path in sorted(contents):
-        hasher.update(relative_path.encode("utf-8"))
-        hasher.update(b"\0")
+        path = relative_path.encode("utf-8")
+        hasher.update(len(path).to_bytes(8, "big"))
+        hasher.update(path)
         hasher.update(hashlib.sha256(contents[relative_path]).digest())
     return hasher.hexdigest()
 
 
 def docker_image_tag(source_digest_hex: str) -> str:
-    if len(source_digest_hex) < 16:
-        raise ValueError("source digest hex is too short for docker tag")
-    return f"sandbox-guest:{source_digest_hex[:16]}"
+    if len(source_digest_hex) != 64:
+        raise ValueError("full program digest is required")
+    return f"sandbox-guest:{source_digest_hex}"
 
 
 def docker_cpus(guest_cpu: str) -> str:

@@ -10,7 +10,6 @@ from fastapi import FastAPI
 from apps.flows.di import FlowsDi
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models.flow_config import Edge
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import BaseNode, CodeNode
 from apps.flows.src.state import ExecutionState
@@ -28,7 +27,7 @@ def _code_node(app: FastAPI, node_id: str, language: str, code: str) -> CodeNode
     return CodeNode(
         node_id=node_id,
         config={"node_type": "code", "language": language, "code": code},
-        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        execution=di.node_constructor.execution_context,
         redis_client=di.node_constructor.redis_client,
     )
 
@@ -85,7 +84,7 @@ func Run(args map[string]any, state map[string]any) (any, error) {
             Edge(from_node=javascript_id, to_node=go_id),
         ],
         interface=default_chat_document(),
-        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        execution=di.node_constructor.execution_context,
         emitter_factory=di.node_constructor.emitter_factory,
     )
     state = ExecutionState.model_validate(

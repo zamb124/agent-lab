@@ -1,0 +1,9 @@
+[build]
+steps = [["cp", "main.mts", "program.mts"]]
+outputs = ["program.mts"]
+
+[invoke]
+kind = "cli"
+argv = ["node", "program.mts"]
+input = "stdin_json"
+output = "json"

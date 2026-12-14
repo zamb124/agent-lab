@@ -1,1 +1,0 @@
-"""Сервисы capability-gateway."""

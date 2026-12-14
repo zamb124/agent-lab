@@ -26,6 +26,7 @@ from core.capabilities import (
     issue_execution_token,
     locked_down_code_sandbox_policy,
 )
+from core.capabilities.models import SANDBOX_EXEC_PATH, SANDBOX_VALIDATE_PATH
 from core.types import JsonObject
 
 pytestmark = pytest.mark.timeout(180)
@@ -37,22 +38,6 @@ _TOOL_PACKAGE_SCAN_ROOTS: tuple[tuple[Path, str], ...] = (
     (TOOLS_PACKAGE_ROOT, "apps.flows.tools"),
     (SRC_TOOLS_PACKAGE_ROOT, "apps.flows.src.tools"),
 )
-
-RUNNER_BY_LANGUAGE: dict[CapabilityLanguage, tuple[str, str]] = {
-    "python": ("sandbox", "/sandbox/api/v1/exec"),
-    "javascript": ("sandbox", "/sandbox/api/v1/exec"),
-    "typescript": ("sandbox", "/sandbox/api/v1/exec"),
-    "go": ("sandbox", "/sandbox/api/v1/exec"),
-    "csharp": ("sandbox", "/sandbox/api/v1/exec"),
-}
-
-RUNNER_VALIDATE_BY_LANGUAGE: dict[CapabilityLanguage, tuple[str, str]] = {
-    "python": ("sandbox", "/sandbox/api/v1/validate"),
-    "javascript": ("sandbox", "/sandbox/api/v1/validate"),
-    "typescript": ("sandbox", "/sandbox/api/v1/validate"),
-    "go": ("sandbox", "/sandbox/api/v1/validate"),
-    "csharp": ("sandbox", "/sandbox/api/v1/validate"),
-}
 
 
 def _documented_builtin_tool_ids() -> set[str]:
@@ -577,9 +562,8 @@ async def test_runners_validate_code_without_user_execution(sandbox_services) ->
     async with AsyncClient(timeout=60.0) as client:
         for language, code in valid_cases:
             capability_language = cast(CapabilityLanguage, language)
-            service_name, path = RUNNER_VALIDATE_BY_LANGUAGE[capability_language]
             response = await client.post(
-                f"{sandbox_services[service_name]}{path}",
+                f"{sandbox_services['sandbox']}{SANDBOX_VALIDATE_PATH}",
                 json=_validation_request(capability_language, code),
                 headers={"X-Request-Id": "test-request-id", "X-Trace-Id": "test-trace-id"},
             )
@@ -587,9 +571,8 @@ async def test_runners_validate_code_without_user_execution(sandbox_services) ->
             body = response.json()
             assert body["valid"] is True, {language: body}
 
-        service_name, path = RUNNER_VALIDATE_BY_LANGUAGE["typescript"]
         response = await client.post(
-            f"{sandbox_services[service_name]}{path}",
+            f"{sandbox_services['sandbox']}{SANDBOX_VALIDATE_PATH}",
             json=_validation_request("typescript", "async function run(args: {x: number}) {\n"),
             headers={"X-Request-Id": "test-request-id", "X-Trace-Id": "test-trace-id"},
         )
@@ -762,10 +745,9 @@ async def test_example_bundles_inline_code_tools_execute_on_declared_languages(
             tool = tools[tool_id]
             language = tool.get("language")
             code = tool.get("code")
-            assert language in RUNNER_BY_LANGUAGE
+            assert language in CAPABILITY_LANGUAGES
             assert isinstance(code, str)
             capability_language = cast(CapabilityLanguage, language)
-            service_name, path = RUNNER_BY_LANGUAGE[capability_language]
             payload = _request(
                 capability_language,
                 code,
@@ -777,7 +759,7 @@ async def test_example_bundles_inline_code_tools_execute_on_declared_languages(
                 ),
             )
             response = await client.post(
-                f"{sandbox_services[service_name]}{path}",
+                f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
                 json=payload,
                 headers={"X-Request-Id": "test-request-id", "X-Trace-Id": "test-trace-id"},
             )

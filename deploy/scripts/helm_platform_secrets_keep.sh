@@ -14,6 +14,7 @@ fi
 NS="${HELM_NAMESPACE:-${PLATFORM_NS:-platform}}"
 export HELM_PLATFORM_SECRET_NS="$NS"
 python3 - <<'PY'
+from pathlib import Path
 import base64
 import json
 import os
@@ -70,6 +71,9 @@ fields = {
     "pushVapidPrivateKey": "push-vapid-private-key",
     "pushApnsPrivateKey": "push-apns-private-key",
     "pushFcmCredentialsJson": "push-fcm-credentials-json",
+    "pushApnsTeamId": "push-apns-team-id",
+    "pushApnsKeyId": "push-apns-key-id",
+    "pushNativeProviders": "push-native-providers",
     "pushFcmProjectId": "push-fcm-project-id",
     "s3AccessKey": "s3-access-key",
     "s3SecretKey": "s3-secret-key",
@@ -157,5 +161,22 @@ if payload["proxyUrl"] == "":
     proxies = json.loads(payload["proxyProxies"])
     if isinstance(proxies, list) and proxies and isinstance(proxies[0], str):
         payload["proxyUrl"] = proxies[0]
+# Rotate push credentials independently, preserving all other Secret fields.
+if path := os.getenv("PUSH_APNS_PRIVATE_KEY_FILE"):
+    key = Path(path).read_text()
+    if "BEGIN PRIVATE KEY" not in key or not all(os.getenv(k) for k in ("PUSH_APNS_KEY_ID", "PUSH_APNS_TEAM_ID")):
+        sys.exit("APNs requires a .p8 file, key ID and team ID")
+    payload.update(pushApnsPrivateKey=key, pushApnsKeyId=os.environ["PUSH_APNS_KEY_ID"],
+                   pushApnsTeamId=os.environ["PUSH_APNS_TEAM_ID"])
+if path := os.getenv("PUSH_FCM_CREDENTIALS_FILE"):
+    account = json.loads(Path(path).read_text())
+    if account.get("type") != "service_account" or not all(account.get(k) for k in ("project_id", "private_key", "client_email")):
+        sys.exit("FCM requires service account JSON")
+    payload.update(pushFcmCredentialsJson=json.dumps(account), pushFcmProjectId=account["project_id"])
+if path := os.getenv("PUSH_NATIVE_PROVIDERS_FILE"):
+    profiles = json.loads(Path(path).read_text())
+    if not isinstance(profiles, dict):
+        sys.exit("Push profiles must be a JSON object")
+    payload["pushNativeProviders"] = json.dumps(profiles)
 sys.stdout.write(json.dumps(payload))
 PY

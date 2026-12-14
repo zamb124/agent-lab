@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from core.capabilities.runner_cache import sandbox_lsp_cache_root
+from core.utils.process_env import sandbox_process_env
 
 
 def run_exclusive_lsp_install(
@@ -76,6 +77,7 @@ def python_lsp_interpreter() -> Path:
             raise RuntimeError("uv is required to create the python LSP interpreter")
         venv_completed = subprocess.run(
             [uv_bin, "venv", str(cache), "--python", sys.executable],
+            env=sandbox_process_env(cache.parent),
             check=False,
             capture_output=True,
             text=True,
@@ -84,6 +86,7 @@ def python_lsp_interpreter() -> Path:
             raise RuntimeError(f"python LSP venv failed: {venv_completed.stderr}")
         pip_completed = subprocess.run(
             [uv_bin, "pip", "install", "--python", str(python_bin), "basedpyright>=1.39.4"],
+            env=sandbox_process_env(cache.parent),
             check=False,
             capture_output=True,
             text=True,

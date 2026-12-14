@@ -57,18 +57,16 @@ export const initialNotificationsState: NotificationsState = Object.freeze({
     unread: 0,
 });
 
-let _seq = 0;
-function _nextId() { _seq += 1; return `n_${_seq.toString(36)}`; }
-
 export function notificationsReducer(state: NotificationsState = initialNotificationsState, event: PlatformEvent): NotificationsState {
     if (typeof event.type === 'string' && event.type.startsWith(NOTIFY_PREFIX)) {
+        if (state.list.some((item) => item.id === event.id)) return state;
         const segments = event.type.split('/');
         const scope = segments[1] || 'unknown';
         const kindRaw = segments[2] || 'event';
         const kind = kindRaw.replace(/_received$/, '');
         const p = payloadFields(event);
         const item = {
-            id: _nextId(),
+            id: event.id,
             type: event.type,
             scope,
             kind,

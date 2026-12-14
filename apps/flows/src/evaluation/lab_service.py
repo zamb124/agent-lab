@@ -136,8 +136,8 @@ from apps.flows.src.models.evaluation_lab import (
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.models.node_config import NodeConfig
 from apps.flows.src.registry.nodes import NodeRegistry
+from apps.flows.src.runners.remote import RemoteSandboxRunner
 from apps.flows.src.runtime.effective_llm_config import resolve_effective_llm_config_for_node
-from apps.flows.src.runtime.execution_context import SandboxRunnerRegistry
 from apps.flows.src.runtime.nodes import NodeConstructor, create_node
 from apps.flows.src.services.flow_factory import FlowFactory
 from apps.flows.src.state import ExecutionState
@@ -327,6 +327,7 @@ class EvaluationLabService:
         workflow_runtime: DurableWorkflowRuntime,
         tool_registry: ToolRegistry,
         node_constructor: NodeConstructor,
+        sandbox_runner: RemoteSandboxRunner,
         llm_runtime: LLMRuntime,
         llm_models_service: LLMModelsService,
     ):
@@ -335,6 +336,7 @@ class EvaluationLabService:
         self._workflow_runtime: DurableWorkflowRuntime = workflow_runtime
         self._tool_registry: ToolRegistry = tool_registry
         self._node_constructor: NodeConstructor = node_constructor
+        self._sandbox_runner: RemoteSandboxRunner = sandbox_runner
         self._llm_runtime: LLMRuntime = llm_runtime
         self._llm_models_service: LLMModelsService = llm_models_service
         self._event_locks: dict[str, asyncio.Lock] = {}
@@ -2476,15 +2478,15 @@ class EvaluationLabService:
         response: str,
         dialog: list[EvaluationDialogMessage],
     ) -> CheckOutcome:
-        runner = SandboxRunnerRegistry().runner(check.language)
         dialog_payload: list[JsonValue] = [
             require_json_object(message.model_dump(mode="json"), "evaluation.dialog[]")
             for message in dialog
         ]
-        result = await runner.execute_tool(
+        result = await self._sandbox_runner.execute(
             check.source,
             {"state": state_json, "response": response, "dialog": dialog_payload},
             state,
+            language=check.language,
             entrypoint=check.entrypoint,
         )
         scores = self._normalize_scores(result)
@@ -2654,11 +2656,11 @@ class EvaluationLabService:
         if isinstance(input_config, EvaluationInputText):
             return input_config.content
         if isinstance(input_config, EvaluationInputInlineCode):
-            runner = SandboxRunnerRegistry().runner(input_config.language)
-            result = await runner.execute_tool(
+            result = await self._sandbox_runner.execute(
                 input_config.source,
                 {},
                 state,
+                language=input_config.language,
                 entrypoint=input_config.entrypoint,
             )
             return _json_string(result)

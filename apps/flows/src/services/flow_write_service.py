@@ -87,7 +87,7 @@ class FlowWriteService:
             branches=flow_config.branches,
             nodes=flow_config.nodes,
         )
-        await self._persist(flow_config)
+        await self._persist(flow_config, existing)
         await sync_flow_employee(self._authz_service, self._mail_service, flow_config)
         scope = require_company()
         await publish_event_to_user(
@@ -108,19 +108,11 @@ class FlowWriteService:
             if branch_cfg.interface is not None:
                 assert_flow_ui_publishable(branch_cfg.interface, limits)
 
-    async def _persist(self, flow_config: FlowConfig) -> None:
-        previous = await FlowConfig.current_for_flow(flow_config.flow_id)
-        _ = await FlowConfig.create_version(flow_config)
-        try:
+    async def _persist(self, flow_config: FlowConfig, previous: FlowConfig) -> None:
+        async with FlowConfig.publication(flow_config, previous=previous):
             scope = require_company()
             await self._flow_access_service.sync_flow_saved(
                 flow_config,
                 company_id=scope.company_id,
                 owner_user_id=scope.user_id,
             )
-        except Exception:
-            if previous is None:
-                _ = await FlowConfig.delete_by_flow_id(flow_config.flow_id)
-            else:
-                _ = await FlowConfig.create_version(previous)
-            raise

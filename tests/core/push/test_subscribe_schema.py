@@ -86,3 +86,17 @@ def test_android_fcm_rejects_missing_token():
             transport="android_fcm",
             keys={},
         )
+
+
+@pytest.mark.parametrize("transport, app_id", [
+    ("ios_apns", "io.linnex-agents.app"),
+    ("android_fcm", "io.linnex.agents.app"),
+])
+def test_native_subscription_preserves_app_id(transport, app_id):
+    keys = {"device_token": "a" * 64, "app_id": app_id}
+    assert SubscribeRequest(transport=transport, keys=keys).keys == keys
+
+
+def test_invalid_native_app_id_rejected():
+    with pytest.raises(ValidationError):
+        SubscribeRequest(transport="ios_apns", keys={"device_token": "a" * 64, "app_id": "bad\napp"})

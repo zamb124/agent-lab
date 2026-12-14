@@ -8,7 +8,6 @@ access_token у oauth2.googleapis.com, токен кешируется.
 
 from __future__ import annotations
 
-import json
 import time
 from typing import Literal, NotRequired, Required, TypedDict
 
@@ -18,9 +17,9 @@ from jwt import PyJWTError
 
 from core.logging import get_logger
 from core.models import StrictBaseModel
+from core.push.message import PushMessage, PushOutcome
+from core.push.models import PushSubscription
 from core.types import (
-    JsonObject,
-    JsonValue,
     parse_json_object,
     require_json_array,
     require_json_object,
@@ -46,11 +45,10 @@ class FcmNotification(TypedDict):
 class FcmAndroidNotification(TypedDict, total=False):
     sound: Required[Literal["default"]]
     tag: NotRequired[str]
-    click_action: NotRequired[str]
 
 
 class FcmAndroidConfig(TypedDict):
-    priority: Literal["high"]
+    priority: Literal["high", "normal"]
     notification: FcmAndroidNotification
 
 
@@ -145,51 +143,16 @@ class FcmPushService:
         self._access_token_expires_at = now + token_data.expires_in
         return self._access_token
 
-    async def send_alert(
-        self,
-        registration_token: str,
-        title: str,
-        body: str,
-        url: str | None = None,
-        tag: str | None = None,
-        extra: JsonObject | None = None,
-    ) -> tuple[bool, bool]:
-        """
-        Возвращает:
-            (доставлено, удалить_подписку_из_БД)
-        """
-        token = registration_token.strip()
-        if not token:
-            return False, True
-
-        notification: FcmNotification = {"title": title, "body": body}
-        android_notification: FcmAndroidNotification = {"sound": "default"}
-        if tag:
-            android_notification["tag"] = tag
-        if url:
-            android_notification["click_action"] = url
-        android_block: FcmAndroidConfig = {
-            "priority": "high",
-            "notification": android_notification,
+    async def send(self, subscription: PushSubscription, message: PushMessage) -> PushOutcome:
+        payload: FcmMessage = {
+            "token": subscription.endpoint.removeprefix("fcm:"),
+            "notification": {"title": message.title, "body": message.message},
+            "android": {
+                "priority": "high" if message.urgent else "normal",
+                "notification": {"sound": "default", "tag": message.event_id},
+            },
+            "data": message.metadata(),
         }
-
-        data_payload: dict[str, str] = {}
-        if url:
-            data_payload["url"] = url
-        if tag:
-            data_payload["tag"] = tag
-        if extra:
-            for key, value in extra.items():
-                data_payload[key] = _json_value_to_fcm_data_value(value)
-
-        message: FcmMessage = {
-            "token": token,
-            "notification": notification,
-            "android": android_block,
-        }
-        if data_payload:
-            message["data"] = data_payload
-
         access_token = await self._ensure_access_token()
         response = await self._get_http_client().post(
             self._send_url,
@@ -197,24 +160,14 @@ class FcmPushService:
                 "authorization": f"Bearer {access_token}",
                 "content-type": "application/json",
             },
-            json=FcmSendRequest(message=message),
+            json=FcmSendRequest(message=payload),
         )
-
         if response.status_code == 200:
-            return True, False
-
-        if response.status_code in (400, 404):
-            error_status = _error_status_from_body(response.text)
-            if error_status in {
-                "UNREGISTERED",
-                "INVALID_ARGUMENT",
-                "NOT_FOUND",
-            }:
-                logger.info("push.fcm.status", error_status=error_status, status=response.status_code)
-                return False, True
-
-        logger.error("push.fcm.status.body", status=response.status_code, body=response.text[:500])
-        return False, False
+            return PushOutcome.ACCEPTED
+        if response.status_code == 404 and _error_status_from_body(response.text) == "UNREGISTERED":
+            return PushOutcome.EXPIRED
+        logger.warning("push.fcm.failed", status=response.status_code)
+        return PushOutcome.FAILED
 
 
 def _error_status_from_body(body: str) -> str | None:
@@ -232,9 +185,3 @@ def _error_status_from_body(body: str) -> str | None:
     if isinstance(status, str) and status:
         return status
     return None
-
-
-def _json_value_to_fcm_data_value(value: JsonValue) -> str:
-    if isinstance(value, str):
-        return value
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))

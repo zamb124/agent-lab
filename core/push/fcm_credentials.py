@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from core.config.models import PushConfig
+from core.config.models import NativePushProvider
 from core.types import JsonObject, parse_json_object
 
 
@@ -22,7 +22,7 @@ class ResolvedFcmCredentials:
     token_uri: str
 
 
-def resolve_fcm_credentials(push: PushConfig) -> ResolvedFcmCredentials | None:
+def resolve_fcm_credentials(push: NativePushProvider) -> ResolvedFcmCredentials | None:
     raw = push.fcm_credentials_json
     if raw is None:
         return None

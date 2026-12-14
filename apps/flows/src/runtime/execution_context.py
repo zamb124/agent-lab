@@ -5,17 +5,7 @@ from __future__ import annotations
 from apps.flows.src.durable_execution import DurableWorkflowRuntime, SideEffectPolicy
 from apps.flows.src.runners.remote import RemoteSandboxRunner
 from apps.flows.src.state import ExecutionState
-from core.capabilities import CAPABILITY_LANGUAGE_SET
 from core.types import JsonObject
-
-
-class SandboxRunnerRegistry:
-    """Runner isolated code-runner-* по языку."""
-
-    def runner(self, language: str) -> RemoteSandboxRunner:
-        if language not in CAPABILITY_LANGUAGE_SET:
-            raise ValueError(f"Unsupported language: {language}")
-        return RemoteSandboxRunner(language)
 
 
 class FlowExecutionContext:
@@ -24,10 +14,10 @@ class FlowExecutionContext:
     def __init__(
         self,
         workflow_runtime: DurableWorkflowRuntime,
-        sandbox_runners: SandboxRunnerRegistry,
+        sandbox_runner: RemoteSandboxRunner,
     ) -> None:
         self.workflow_runtime: DurableWorkflowRuntime = workflow_runtime
-        self.sandbox_runners: SandboxRunnerRegistry = sandbox_runners
+        self.sandbox_runner: RemoteSandboxRunner = sandbox_runner
 
     async def execute_code_condition(
         self,
@@ -58,9 +48,10 @@ class FlowExecutionContext:
         attempt_id = await self.workflow_runtime.record_activity_started(activity_id=activity_id)
 
         condition_state = state.model_copy(deep=True)
-        runner = self.sandbox_runners.runner(language)
         try:
-            executed = await runner.execute_tool(code, {}, condition_state, entrypoint=entrypoint)
+            executed = await self.sandbox_runner.execute(
+                code, {}, condition_state, language=language, entrypoint=entrypoint
+            )
         except Exception as exc:
             completed_failed = await self.workflow_runtime.record_activity_completed(
                 activity_attempt_id=attempt_id, error=str(exc),
@@ -82,7 +73,3 @@ class FlowExecutionContext:
                 f"Failed to mark code condition activity as completed: {activity_id!r}"
             )
         return condition_result
-
-
-def execution_context_for(workflow_runtime: DurableWorkflowRuntime) -> FlowExecutionContext:
-    return FlowExecutionContext(workflow_runtime, SandboxRunnerRegistry())

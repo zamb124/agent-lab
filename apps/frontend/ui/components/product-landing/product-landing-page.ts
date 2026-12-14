@@ -2,6 +2,8 @@
  * Базовая страница продуктового лендинга — core Design System.
  */
 import { html } from 'lit';
+import { solutionLinks, solutionRoute } from '../../_helpers/solution-links.js';
+import { FrontendLeadFormModal } from '../../modals/lead-form-modal.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { buildServiceEntryUrl } from '@platform/lib/utils/build-service-entry-url.js';
 import { marketingProductPageStyles } from '@platform/lib/styles/shared/marketing-section.styles.js';
@@ -102,7 +104,8 @@ export class ProductLandingPage extends PlatformPage {
     }
 
     static get marketingPath(): string {
-        return `/products/${this.productKey}`;
+        const solution = solutionRoute(this.productKey);
+        return solution ? `/${solution.path}` : `/products/${this.productKey}`;
     }
 
     _syncProductDocumentMeta() {
@@ -124,6 +127,14 @@ export class ProductLandingPage extends PlatformPage {
 
     _handleProductCtaClick = () => {
         const ctor = this.constructor as typeof ProductLandingPage;
+        const solution = solutionRoute(ctor.productKey);
+        if (solution) {
+            this.openModal(FrontendLeadFormModal, {
+                initialProduct: solution.owner,
+                initialComment: this._t('lead_comment'),
+            });
+            return;
+        }
         const serviceEntry = ctor.serviceEntry;
         if (this._authStatusSel.value === 'authenticated') {
             window.location.href = buildServiceEntryUrl(serviceEntry);
@@ -246,6 +257,22 @@ export class ProductLandingPage extends PlatformPage {
                     <ol class="marketing-download-quickstart-list">
                         ${Array.from({ length: (this.constructor as typeof ProductLandingPage).stepCount }, (_, i) => i + 1).map((index) => html`<li>${this._t(`dl_step${index}`)}</li>`)}
                     </ol>
+                </div>
+            </section>
+        `;
+    }
+
+    protected _renderIndustries() {
+        const title = this._t('industries');
+        return html`
+            <section class="marketing-industries" data-cosmic-chapter data-cosmic-hue="205" data-cosmic-label=${title}>
+                <h2>${title}</h2>
+                <div class="marketing-industry-links">
+                    ${solutionLinks(this, this._localeSel.value, (this.constructor as typeof ProductLandingPage).productKey).map(({ href, title, description }) => html`
+                        <a class="glass-medium glass-interactive" href=${href}>
+                            <strong>${title}</strong>${description}
+                        </a>
+                    `)}
                 </div>
             </section>
         `;

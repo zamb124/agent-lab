@@ -117,9 +117,10 @@ class TestCodeToolSchema:
     """Тесты схемы inline tools."""
 
     @pytest.mark.asyncio
-    async def test_inline_tool_openai_schema(self):
+    async def test_inline_tool_openai_schema(self, di):
         """CodeTool генерирует корректную OpenAI схему."""
         tool = CodeTool(
+            sandbox_runner=di.sandbox_runner,
             tool_id="greeter",
             code="async def run(args, state):\n    return f\"Hello, {args['name']}!\"",
             description="Приветствует пользователя",
@@ -146,6 +147,7 @@ class TestCodeToolSchema:
     async def test_inline_tool_with_state_access(self, di, unique_id):
         """CodeTool имеет доступ к state."""
         tool = CodeTool(
+            sandbox_runner=di.sandbox_runner,
             tool_id="state_reader",
             code="async def run(args, state):\n    user = state.get('user', {})\n    return f\"User: {user.get('name', 'anonymous')}\"\n",
             description="Читает данные пользователя из state",
@@ -169,6 +171,7 @@ class TestCodeToolsExecution:
     async def test_inline_tool_with_complex_logic(self, di, unique_id):
         """Inline tool с complex логикой."""
         tool = CodeTool(
+            sandbox_runner=di.sandbox_runner,
             tool_id="data_processor",
             code="async def run(args, state):\n    items = args.get('items', [])\n    multiplier = args.get('multiplier', 1)\n\n    processed = []\n    for item in items:\n        if isinstance(item, (int, float)):\n            processed.append(item * multiplier)\n        else:\n            processed.append(item)\n\n    return {\n        'processed': processed,\n        'count': len(processed),\n        'sum': sum(x for x in processed if isinstance(x, (int, float)))\n    }\n",
             description="Обрабатывает список элементов",
@@ -196,6 +199,7 @@ class TestCodeToolsExecution:
     async def test_inline_tool_uses_allowed_modules(self, di, unique_id):
         """Inline tool может использовать разрешенные модули."""
         tool = CodeTool(
+            sandbox_runner=di.sandbox_runner,
             tool_id="json_tool",
             code="async def run(args, state):\n    import json\n    data = {'key': args['value']}\n    return json.dumps(data)\n",
             description="Сериализует в JSON",
@@ -218,6 +222,7 @@ class TestCodeToolsExecution:
     async def test_inline_tool_math_operations(self, di, unique_id):
         """Inline tool с math операциями."""
         tool = CodeTool(
+            sandbox_runner=di.sandbox_runner,
             tool_id="math_tool",
             code="async def run(args, state):\n    import math\n    return {\n        'sqrt': math.sqrt(args['x']),\n        'pow': math.pow(args['x'], 2),\n        'ceil': math.ceil(args['x'] / 3)\n    }\n",
             description="Математические операции",

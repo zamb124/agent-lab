@@ -7,6 +7,7 @@ import contextlib
 import hashlib
 import json
 import re
+import shutil
 import tempfile
 import textwrap
 import traceback
@@ -21,14 +22,9 @@ from core.capabilities import (
     CodeValidationResponse,
     code_execution_failed_response,
     code_validation_failed_response,
-    verify_execution_context,
 )
-from core.capabilities.runner_pool import (
-    sandbox_exec_build_timeout_seconds,
-    sandbox_exec_max_concurrent,
-    sandbox_exec_pool_size,
-    sandbox_exec_queue_wait_timeout_seconds,
-)
+from core.capabilities.models import SANDBOX_CAPABILITY_CALL_PATH, SANDBOX_SERVICE
+from core.capabilities.runner_pool import BuildPool
 from core.capabilities.runtime_executables import (
     resolve_runtime_executable,
     runtime_executable_required_message,
@@ -41,51 +37,43 @@ from core.capabilities.sandbox_os import (
     monitor_process_rss,
 )
 from core.config.models import ServerConfig
-from core.tracing.operation_span import traced_operation
 from core.utils.background import run_with_log_context
 from core.utils.process_env import sandbox_process_env
 
-CAPABILITY_CALL_PATH = "/sandbox/api/v1/capabilities/call"
 RESPONSE_PREFIX = "__SANDBOX_RESPONSE__"
-SERVICE_NAME = "sandbox"
 FORBIDDEN_GO_IMPORTS: frozenset[str] = GO_FORBIDDEN_IMPORTS
 
 
 class GoSandboxExecutor:
     """Исполняет Go user code через cached build artifact."""
 
-    def __init__(self, server: ServerConfig) -> None:
+    def __init__(self, server: ServerConfig, builds: BuildPool) -> None:
         self._server: ServerConfig = server
-        self._artifact_root: Path = Path(tempfile.mkdtemp(prefix="code-runner-go-artifacts-"))
-        self._build_locks: dict[str, asyncio.Lock] = {}
-        self._build_locks_guard: asyncio.Lock = asyncio.Lock()
-        self._compile_slots: asyncio.Semaphore | None = None
-        self._compile_slots_guard: asyncio.Lock = asyncio.Lock()
-        self._execution_slots: asyncio.Semaphore | None = None
-        self._execution_slots_guard: asyncio.Lock = asyncio.Lock()
+        self._artifact_root: Path = Path(tempfile.mkdtemp(prefix="sandbox-go-artifacts-"))
+        self._builds: BuildPool = builds
+
+    async def aclose(self) -> None:
+        await asyncio.to_thread(shutil.rmtree, self._artifact_root, ignore_errors=True)
 
     async def execute(self, request: CodeExecutionRequest) -> CodeExecutionResponse:
-        security_error = self._verify_execution_request(request)
-        if security_error is not None:
-            return security_error
         if request.language != "go":
-            return self._failed_response(
+            return code_execution_failed_response(
                 request=request,
                 stage="validation",
-                message=f"code-runner-go cannot execute language={request.language}",
+                message=f"sandbox-go cannot execute language={request.language}",
                 exception_type="UnsupportedLanguageError",
             )
 
         entrypoint = request.entrypoint.strip() if isinstance(request.entrypoint, str) and request.entrypoint.strip() else self._infer_entrypoint(request.code)
         if entrypoint is None:
-            return self._failed_response(
+            return code_execution_failed_response(
                 request=request,
                 stage="validation",
                 message="Entrypoint function not found: declare at least one function",
                 exception_type="EntrypointNotFoundError",
             )
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", entrypoint) is None:
-            return self._failed_response(
+            return code_execution_failed_response(
                 request=request,
                 stage="validation",
                 message=f"invalid Go entrypoint name: {entrypoint!r}",
@@ -94,7 +82,7 @@ class GoSandboxExecutor:
 
         go_bin = resolve_runtime_executable("go")
         if go_bin is None:
-            return self._failed_response(
+            return code_execution_failed_response(
                 request=request,
                 stage="runtime",
                 message=runtime_executable_required_message("go"),
@@ -102,90 +90,61 @@ class GoSandboxExecutor:
             )
 
         gateway_url = self._server.get_service_url("sandbox").rstrip("/")
-        async with traced_operation(
-            "sandbox.go.execute",
-            event_type="sandbox.exec.execute",
-            operation_category="code_execution",
-            extra_attributes={
-                "platform.sandbox_exec.language": request.language,
-                "platform.sandbox_exec.kind": request.kind,
-                "platform.sandbox_exec.entrypoint": entrypoint,
-                "platform.sandbox_exec.runtime": "build_artifact_cache",
-                "platform.sandbox_exec.sandbox_profile": request.sandbox.profile,
-                "platform.sandbox_exec.sandbox_memory_limit_mb": request.sandbox.limits.memory_limit_mb,
-                "platform.sandbox_exec.sandbox_network": request.sandbox.network.mode,
-            },
-        ):
-            try:
-                await self._acquire_execution_slot()
-            except TimeoutError as exc:
-                return self._failed_response(
-                    request=request,
-                    stage="overload",
-                    message=str(exc),
-                    exception_type=type(exc).__name__,
-                )
-            try:
-                artifact_key = self._artifact_key(request, entrypoint)
-                artifact_path = self._artifact_root / artifact_key
-                binary_path = artifact_path / "sandbox"
-                try:
-                    self._validate_user_source(request.code)
-                    await self._ensure_artifact(
-                        request=request,
-                        go_bin=go_bin,
-                        entrypoint=entrypoint,
-                        artifact_path=artifact_path,
-                        binary_path=binary_path,
-                    )
-                except Exception as exc:
-                    return self._failed_response(
-                        request=request,
-                        stage="compile",
-                        message=str(exc),
-                        exception_type=type(exc).__name__,
-                        traceback_text="".join(traceback.format_exception(exc)),
-                    )
-                with tempfile.TemporaryDirectory(prefix="code-runner-go-call-") as call_dir_name:
-                    call_dir = Path(call_dir_name)
-                    request_path = call_dir / "request.json"
-                    _ = request_path.write_text(
-                        self._request_payload_json(request),
-                        encoding="utf-8",
-                    )
-                    completed = await self._run_go(
-                        request=request,
-                        binary_path=binary_path,
-                        request_path=request_path,
-                        gateway_url=gateway_url,
-                        call_dir=call_dir,
-                    )
-            finally:
-                self._release_execution_slot()
+        artifact_key = self._artifact_key(request, entrypoint)
+        artifact_path = self._artifact_root / artifact_key
+        binary_path = artifact_path / "sandbox"
+        try:
+            self._validate_user_source(request.code)
+            await self._ensure_artifact(
+                request=request,
+                go_bin=go_bin,
+                entrypoint=entrypoint,
+                artifact_path=artifact_path,
+                binary_path=binary_path,
+            )
+        except Exception as exc:
+            return code_execution_failed_response(
+                request=request,
+                stage="compile",
+                message=str(exc),
+                exception_type=type(exc).__name__,
+                traceback_text="".join(traceback.format_exception(exc)),
+            )
+        with tempfile.TemporaryDirectory(prefix="sandbox-go-call-") as call_dir_name:
+            call_dir = Path(call_dir_name)
+            request_path = call_dir / "request.json"
+            _ = request_path.write_text(
+                self._request_payload_json(request),
+                encoding="utf-8",
+            )
+            completed = await self._run_go(
+                request=request,
+                binary_path=binary_path,
+                request_path=request_path,
+                gateway_url=gateway_url,
+                call_dir=call_dir,
+            )
         return completed
 
     async def validate(self, request: CodeValidationRequest) -> CodeValidationResponse:
-        security_error = self._verify_validation_request(request)
-        if security_error is not None:
-            return security_error
         if request.language != "go":
-            return self._failed_validation_response(
+            return code_validation_failed_response(
                 request=request,
                 stage="validation",
-                message=f"code-runner-go cannot validate language={request.language}",
+                message=f"sandbox-go cannot validate language={request.language}",
                 exception_type="UnsupportedLanguageError",
             )
 
         entrypoint = request.entrypoint.strip() if isinstance(request.entrypoint, str) and request.entrypoint.strip() else self._infer_entrypoint(request.code)
         if entrypoint is None:
-            return self._failed_validation_response(
+            return code_validation_failed_response(
                 request=request,
                 stage="validation",
                 message="Entrypoint function not found: declare at least one function",
                 exception_type="EntrypointNotFoundError",
             )
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", entrypoint) is None:
-            return self._failed_validation_response(
+            return code_validation_failed_response(
                 request=request,
                 stage="validation",
                 message=f"invalid Go entrypoint name: {entrypoint!r}",
@@ -194,47 +153,33 @@ class GoSandboxExecutor:
 
         go_bin = resolve_runtime_executable("go")
         if go_bin is None:
-            return self._failed_validation_response(
+            return code_validation_failed_response(
                 request=request,
                 stage="runtime",
                 message=runtime_executable_required_message("go"),
                 exception_type="MissingRuntimeExecutableError",
             )
 
-        async with traced_operation(
-            "sandbox.go.validate",
-            event_type="sandbox.exec.validate",
-            operation_category="code_execution",
-            extra_attributes={
-                "platform.sandbox_exec.language": request.language,
-                "platform.sandbox_exec.kind": request.kind,
-                "platform.sandbox_exec.entrypoint": entrypoint,
-                "platform.sandbox_exec.runtime": "build_artifact_cache",
-                "platform.sandbox_exec.sandbox_profile": request.sandbox.profile,
-                "platform.sandbox_exec.sandbox_memory_limit_mb": request.sandbox.limits.memory_limit_mb,
-                "platform.sandbox_exec.sandbox_network": request.sandbox.network.mode,
-            },
-        ):
-            artifact_key = self._artifact_key(request, entrypoint)
-            artifact_path = self._artifact_root / artifact_key
-            binary_path = artifact_path / "sandbox"
-            try:
-                self._validate_user_source(request.code)
-                await self._ensure_artifact(
-                    request=request,
-                    go_bin=go_bin,
-                    entrypoint=entrypoint,
-                    artifact_path=artifact_path,
-                    binary_path=binary_path,
-                )
-            except Exception as exc:
-                return self._failed_validation_response(
-                    request=request,
-                    stage="compile",
-                    message=str(exc),
-                    exception_type=type(exc).__name__,
-                    traceback_text="".join(traceback.format_exception(exc)),
-                )
+        artifact_key = self._artifact_key(request, entrypoint)
+        artifact_path = self._artifact_root / artifact_key
+        binary_path = artifact_path / "sandbox"
+        try:
+            self._validate_user_source(request.code)
+            await self._ensure_artifact(
+                request=request,
+                go_bin=go_bin,
+                entrypoint=entrypoint,
+                artifact_path=artifact_path,
+                binary_path=binary_path,
+            )
+        except Exception as exc:
+            return code_validation_failed_response(
+                request=request,
+                stage="compile",
+                message=str(exc),
+                exception_type=type(exc).__name__,
+                traceback_text="".join(traceback.format_exception(exc)),
+            )
         return CodeValidationResponse(valid=True)
 
     def _artifact_key(self, request: CodeExecutionRequest | CodeValidationRequest, entrypoint: str) -> str:
@@ -395,38 +340,6 @@ class GoSandboxExecutor:
             index += 1
         return index
 
-    def _verify_execution_request(
-        self,
-        request: CodeExecutionRequest,
-    ) -> CodeExecutionResponse | None:
-        try:
-            verify_execution_context(request.context)
-        except Exception as exc:
-            return self._failed_response(
-                request=request,
-                stage="security",
-                message=str(exc),
-                exception_type=type(exc).__name__,
-                traceback_text="".join(traceback.format_exception(exc)),
-            )
-        return None
-
-    def _verify_validation_request(
-        self,
-        request: CodeValidationRequest,
-    ) -> CodeValidationResponse | None:
-        try:
-            verify_execution_context(request.context)
-        except Exception as exc:
-            return self._failed_validation_response(
-                request=request,
-                stage="security",
-                message=str(exc),
-                exception_type=type(exc).__name__,
-                traceback_text="".join(traceback.format_exception(exc)),
-            )
-        return None
-
     def _request_payload_json(self, request: CodeExecutionRequest) -> str:
         payload = request.model_dump(mode="json")
         carrier: dict[str, str] = {}
@@ -435,26 +348,6 @@ class GoSandboxExecutor:
         if traceparent:
             payload["traceparent"] = traceparent
         return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-
-    async def _execution_slots_semaphore(self) -> asyncio.Semaphore:
-        async with self._execution_slots_guard:
-            if self._execution_slots is None:
-                self._execution_slots = asyncio.Semaphore(sandbox_exec_max_concurrent("go"))
-            return self._execution_slots
-
-    async def _acquire_execution_slot(self) -> None:
-        slots = await self._execution_slots_semaphore()
-        timeout = sandbox_exec_queue_wait_timeout_seconds()
-        try:
-            _ = await asyncio.wait_for(slots.acquire(), timeout=timeout)
-        except TimeoutError as exc:
-            raise TimeoutError(
-                f"code-runner-go concurrency queue wait exceeded {timeout}s"
-            ) from exc
-
-    def _release_execution_slot(self) -> None:
-        if self._execution_slots is not None:
-            self._execution_slots.release()
 
     def _toolchain_env(self, workspace: Path, *, memory_limit_mb: int | None) -> dict[str, str]:
         gocache = self._artifact_root / "gocache"
@@ -474,28 +367,11 @@ class GoSandboxExecutor:
         }
         if memory_limit_mb is None:
             # При холодной сборке go build компилирует и стандартную библиотеку.
-            extra["GOMAXPROCS"] = str(min(4, self._compile_slot_count()))
+            extra["GOMAXPROCS"] = str(min(4, self._builds.concurrency))
         else:
             extra["GOMAXPROCS"] = "1"
             extra["GOMEMLIMIT"] = f"{memory_limit_mb}MiB"
         return sandbox_process_env(workspace, extra)
-
-    async def _compile_slots_semaphore(self) -> asyncio.Semaphore:
-        async with self._compile_slots_guard:
-            if self._compile_slots is None:
-                self._compile_slots = asyncio.Semaphore(self._compile_slot_count())
-            return self._compile_slots
-
-    def _compile_slot_count(self) -> int:
-        return sandbox_exec_pool_size("go")
-
-    async def _build_lock(self, artifact_key: str) -> asyncio.Lock:
-        async with self._build_locks_guard:
-            lock = self._build_locks.get(artifact_key)
-            if lock is None:
-                lock = asyncio.Lock()
-                self._build_locks[artifact_key] = lock
-            return lock
 
     async def _ensure_artifact(
         self,
@@ -508,12 +384,10 @@ class GoSandboxExecutor:
     ) -> None:
         if binary_path.exists():
             return
-        lock = await self._build_lock(artifact_path.name)
-        async with lock:
+        async with self._builds.lock(artifact_path.name):
             if binary_path.exists():
                 return
-            slots = await self._compile_slots_semaphore()
-            async with slots:
+            async with self._builds.slots:
                 artifact_path.mkdir(parents=True, exist_ok=True)
                 runtime_dir = artifact_path / "internal" / "sandboxrt"
                 runtime_dir.mkdir(parents=True, exist_ok=True)
@@ -531,7 +405,7 @@ class GoSandboxExecutor:
                 _ = (artifact_path / "sdk.go").write_text(self._sdk_source(request), encoding="utf-8")
                 build_workspace = artifact_path / "toolchain"
                 build_workspace.mkdir(parents=True, exist_ok=True)
-                build_timeout = sandbox_exec_build_timeout_seconds()
+                build_timeout = self._builds.timeout
                 process = await asyncio.create_subprocess_exec(
                     go_bin,
                     "build",
@@ -607,7 +481,7 @@ class GoSandboxExecutor:
         except TimeoutError as exc:
             kill_process_group(pid)
             _ = await process.wait()
-            return self._failed_response(
+            return code_execution_failed_response(
                 request=request,
                 stage="timeout",
                 message="go sandbox exceeded wall time limit",
@@ -623,7 +497,7 @@ class GoSandboxExecutor:
         stdout_text = stdout.decode("utf-8", errors="replace")
         stderr_text = stderr.decode("utf-8", errors="replace")
         if memory_exceeded:
-            return self._failed_response(
+            return code_execution_failed_response(
                 request=request,
                 stage="resource_limit",
                 message=f"go sandbox exceeded memory limit ({limits.memory_limit_mb} MB)",
@@ -633,7 +507,7 @@ class GoSandboxExecutor:
             )
         if process.returncode != 0:
             if is_cpu_rlimit_exit_code(process.returncode):
-                return self._failed_response(
+                return code_execution_failed_response(
                     request=request,
                     stage="timeout",
                     message="go sandbox exceeded CPU time limit",
@@ -641,7 +515,7 @@ class GoSandboxExecutor:
                     stdout=stdout_text,
                     stderr=stderr_text,
                 )
-            return self._failed_response(
+            return code_execution_failed_response(
                 request=request,
                 stage="process",
                 message=f"go sandbox process exited with code {process.returncode}",
@@ -654,7 +528,7 @@ class GoSandboxExecutor:
             response_line = self._extract_response_line(stdout_text)
             response = CodeExecutionResponse.model_validate_json(response_line)
         except Exception as exc:
-            return self._failed_response(
+            return code_execution_failed_response(
                 request=request,
                 stage="response_parse",
                 message=str(exc),
@@ -673,50 +547,6 @@ class GoSandboxExecutor:
             if line.startswith(RESPONSE_PREFIX):
                 return line.removeprefix(RESPONSE_PREFIX)
         raise RuntimeError("go sandbox did not return execution response")
-
-    def _failed_response(
-        self,
-        *,
-        request: CodeExecutionRequest,
-        stage: str,
-        message: str,
-        exception_type: str,
-        traceback_text: str | None = None,
-        stdout: str | None = None,
-        stderr: str | None = None,
-    ) -> CodeExecutionResponse:
-        return code_execution_failed_response(
-            request,
-            service=SERVICE_NAME,
-            stage=stage,
-            message=message,
-            exception_type=exception_type,
-            traceback_text=traceback_text,
-            stdout=stdout,
-            stderr=stderr,
-        )
-
-    def _failed_validation_response(
-        self,
-        *,
-        request: CodeValidationRequest,
-        stage: str,
-        message: str,
-        exception_type: str,
-        traceback_text: str | None = None,
-        stdout: str | None = None,
-        stderr: str | None = None,
-    ) -> CodeValidationResponse:
-        return code_validation_failed_response(
-            request,
-            service=SERVICE_NAME,
-            stage=stage,
-            message=message,
-            exception_type=exception_type,
-            traceback_text=traceback_text,
-            stdout=stdout,
-            stderr=stderr,
-        )
 
     def _infer_entrypoint(self, code: str) -> str | None:
         match = re.search(r"func\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", code)
@@ -905,7 +735,7 @@ class GoSandboxExecutor:
                 "runtime/debug"
             )
 
-            const capabilityCallPath = "{CAPABILITY_CALL_PATH}"
+            const capabilityCallPath = "{SANDBOX_CAPABILITY_CALL_PATH}"
             const responsePrefix = "{RESPONSE_PREFIX}"
 
             type ExecutionRequest struct {{
@@ -1025,7 +855,7 @@ class GoSandboxExecutor:
                     "state": currentRequest.State,
                     "error": map[string]any{{
                         "language": currentRequest.Language,
-                        "service": "{SERVICE_NAME}",
+                        "service": "{SANDBOX_SERVICE}",
                         "stage": stage,
                         "message": message,
                         "exception_type": "GoError",
@@ -1038,7 +868,7 @@ class GoSandboxExecutor:
                 }}
                 responseBytes, marshalErr := json.Marshal(responsePayload)
                 if marshalErr != nil {{
-                    fmt.Println(responsePrefix + `{{"status":"failed","state":{{}},"error":{{"language":"go","service":"{SERVICE_NAME}","stage":"failure_encode","message":"failed to encode error","exception_type":"GoError"}},"logs":[]}}`)
+                    fmt.Println(responsePrefix + `{{"status":"failed","state":{{}},"error":{{"language":"go","service":"{SANDBOX_SERVICE}","stage":"failure_encode","message":"failed to encode error","exception_type":"GoError"}},"logs":[]}}`)
                     return
                 }}
                 fmt.Println(responsePrefix + string(responseBytes))

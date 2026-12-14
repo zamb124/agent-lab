@@ -1,0 +1,3032 @@
+{
+  "date": "2026-12-14",
+  "architecture": "arm64",
+  "manifest": "sha256:7ece3935950ff4bf669124be303dd8fc0a04c48e0307ccee4a1fa810d34486fe",
+  "http": [
+    {
+      "parallel": 8,
+      "count": 1000,
+      "elapsed_ms": 28035.731,
+      "success_per_second": 35.669,
+      "status": {
+        "completed": 1000
+      },
+      "all_ms": {
+        "p50": 177.086,
+        "p95": 404.904,
+        "p99": 1424.659
+      },
+      "languages": {
+        "python": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 140.02,
+            "p95": 245.274,
+            "p99": 324.494
+          }
+        },
+        "javascript": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 277.782,
+            "p95": 412.767,
+            "p99": 464.603
+          }
+        },
+        "typescript": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 295.661,
+            "p95": 439.034,
+            "p99": 496.84
+          }
+        },
+        "go": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 57.823,
+            "p95": 237.123,
+            "p99": 2956.92
+          }
+        },
+        "csharp": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 138.571,
+            "p95": 386.0,
+            "p99": 1533.635
+          }
+        }
+      },
+      "language": "mixed"
+    },
+    {
+      "parallel": 32,
+      "count": 1000,
+      "elapsed_ms": 19593.862,
+      "success_per_second": 51.036,
+      "status": {
+        "completed": 1000
+      },
+      "all_ms": {
+        "p50": 538.179,
+        "p95": 1129.583,
+        "p99": 1267.958
+      },
+      "languages": {
+        "python": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 461.643,
+            "p95": 710.169,
+            "p99": 803.455
+          }
+        },
+        "javascript": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 850.453,
+            "p95": 1129.405,
+            "p99": 1221.628
+          }
+        },
+        "typescript": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 957.187,
+            "p95": 1236.694,
+            "p99": 1405.323
+          }
+        },
+        "go": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 344.168,
+            "p95": 541.069,
+            "p99": 617.805
+          }
+        },
+        "csharp": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 419.945,
+            "p95": 646.798,
+            "p99": 747.25
+          }
+        }
+      },
+      "language": "mixed"
+    },
+    {
+      "parallel": 2,
+      "count": 1000,
+      "elapsed_ms": 82425.992,
+      "success_per_second": 12.132,
+      "status": {
+        "completed": 1000
+      },
+      "all_ms": {
+        "p50": 109.323,
+        "p95": 304.908,
+        "p99": 1272.606
+      },
+      "languages": {
+        "python": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 83.863,
+            "p95": 402.734,
+            "p99": 1272.606
+          }
+        },
+        "javascript": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 182.014,
+            "p95": 268.331,
+            "p99": 321.898
+          }
+        },
+        "typescript": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 195.437,
+            "p95": 296.164,
+            "p99": 391.199
+          }
+        },
+        "go": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 25.22,
+            "p95": 473.588,
+            "p99": 3033.152
+          }
+        },
+        "csharp": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 83.074,
+            "p95": 402.819,
+            "p99": 796.974
+          }
+        }
+      },
+      "language": "mixed"
+    },
+    {
+      "parallel": 1,
+      "count": 1000,
+      "elapsed_ms": 157951.878,
+      "success_per_second": 6.331,
+      "status": {
+        "completed": 1000
+      },
+      "all_ms": {
+        "p50": 90.065,
+        "p95": 244.947,
+        "p99": 1262.699
+      },
+      "languages": {
+        "python": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 81.948,
+            "p95": 508.451,
+            "p99": 1682.493
+          }
+        },
+        "javascript": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 181.795,
+            "p95": 210.849,
+            "p99": 252.721
+          }
+        },
+        "typescript": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 194.466,
+            "p95": 222.212,
+            "p99": 244.947
+          }
+        },
+        "go": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 23.839,
+            "p95": 217.025,
+            "p99": 1202.648
+          }
+        },
+        "csharp": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 79.795,
+            "p95": 501.741,
+            "p99": 1607.672
+          }
+        }
+      },
+      "language": "mixed"
+    },
+    {
+      "parallel": 64,
+      "count": 1000,
+      "elapsed_ms": 22230.736,
+      "success_per_second": 44.983,
+      "status": {
+        "completed": 1000
+      },
+      "all_ms": {
+        "p50": 1265.849,
+        "p95": 2297.796,
+        "p99": 2639.71
+      },
+      "languages": {
+        "python": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 1169.942,
+            "p95": 1782.882,
+            "p99": 2157.556
+          }
+        },
+        "javascript": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 1785.621,
+            "p95": 2496.098,
+            "p99": 2686.233
+          }
+        },
+        "typescript": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 1935.117,
+            "p95": 2578.456,
+            "p99": 2700.968
+          }
+        },
+        "go": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 946.522,
+            "p95": 1394.443,
+            "p99": 1654.589
+          }
+        },
+        "csharp": {
+          "status": {
+            "completed": 200
+          },
+          "all_ms": {
+            "p50": 1062.905,
+            "p95": 1487.404,
+            "p99": 1796.282
+          }
+        }
+      },
+      "language": "mixed"
+    },
+    {
+      "parallel": 8,
+      "count": 1000,
+      "elapsed_ms": 9466.395,
+      "success_per_second": 105.637,
+      "status": {
+        "completed": 1000
+      },
+      "all_ms": {
+        "p50": 62.385,
+        "p95": 159.187,
+        "p99": 209.724
+      },
+      "languages": {
+        "go": {
+          "status": {
+            "completed": 1000
+          },
+          "all_ms": {
+            "p50": 62.385,
+            "p95": 159.187,
+            "p99": 209.724
+          }
+        }
+      },
+      "language": "go"
+    },
+    {
+      "parallel": 8,
+      "count": 1000,
+      "elapsed_ms": 15676.666,
+      "success_per_second": 63.789,
+      "status": {
+        "completed": 1000
+      },
+      "all_ms": {
+        "p50": 114.531,
+        "p95": 194.227,
+        "p99": 238.421
+      },
+      "languages": {
+        "csharp": {
+          "status": {
+            "completed": 1000
+          },
+          "all_ms": {
+            "p50": 114.531,
+            "p95": 194.227,
+            "p99": 238.421
+          }
+        }
+      },
+      "language": "csharp"
+    },
+    {
+      "parallel": 8,
+      "count": 1000,
+      "elapsed_ms": 50023.89,
+      "success_per_second": 19.99,
+      "status": {
+        "completed": 1000
+      },
+      "all_ms": {
+        "p50": 388.888,
+        "p95": 550.105,
+        "p99": 667.573
+      },
+      "languages": {
+        "typescript": {
+          "status": {
+            "completed": 1000
+          },
+          "all_ms": {
+            "p50": 388.888,
+            "p95": 550.105,
+            "p99": 667.573
+          }
+        }
+      },
+      "language": "typescript"
+    },
+    {
+      "parallel": 8,
+      "count": 1000,
+      "elapsed_ms": 33682.571,
+      "success_per_second": 29.689,
+      "status": {
+        "completed": 1000
+      },
+      "all_ms": {
+        "p50": 155.46,
+        "p95": 301.377,
+        "p99": 4183.429
+      },
+      "languages": {
+        "python": {
+          "status": {
+            "completed": 1000
+          },
+          "all_ms": {
+            "p50": 155.46,
+            "p95": 301.377,
+            "p99": 4183.429
+          }
+        }
+      },
+      "language": "python"
+    },
+    {
+      "parallel": 8,
+      "count": 1000,
+      "elapsed_ms": 47201.653,
+      "success_per_second": 21.186,
+      "status": {
+        "completed": 1000
+      },
+      "all_ms": {
+        "p50": 362.543,
+        "p95": 543.789,
+        "p99": 622.446
+      },
+      "languages": {
+        "javascript": {
+          "status": {
+            "completed": 1000
+          },
+          "all_ms": {
+            "p50": 362.543,
+            "p95": 543.789,
+            "p99": 622.446
+          }
+        }
+      },
+      "language": "javascript"
+    }
+  ],
+  "kata": [
+    {
+      "parallel": 1,
+      "slots": 2,
+      "hold": 0,
+      "count": 3,
+      "errors": 0,
+      "elapsed_ms": 40529.45,
+      "success_per_second": 0.074,
+      "before_mib": 3448,
+      "minimum_mib": 3263,
+      "startup_ms": {
+        "p50": 12206.759,
+        "p95": 12322.541,
+        "p99": 12322.541
+      },
+      "assigned_ms": {
+        "p50": 998.568,
+        "p95": 1002.915,
+        "p99": 1002.915
+      },
+      "result_ms": {
+        "p50": 13153.616,
+        "p95": 13325.648,
+        "p99": 13325.648
+      },
+      "total_ms": {
+        "p50": 13478.241,
+        "p95": 13645.417,
+        "p99": 13645.417
+      },
+      "scenario": "serial",
+      "cpus": 4,
+      "memory_gib": 4,
+      "samples": [
+        {
+          "parallel": 1,
+          "hold": 0,
+          "index": 0,
+          "queue_ms": 0.004,
+          "startup_ms": 11905.958,
+          "assigned_ms": 998.568,
+          "result_ms": 12904.604,
+          "total_ms": 13227.246,
+          "boot": "a6d9d211-2661-47fd-9a37-f94c06fd6f48",
+          "error": null
+        },
+        {
+          "parallel": 1,
+          "hold": 0,
+          "index": 1,
+          "queue_ms": 0.004,
+          "startup_ms": 12322.541,
+          "assigned_ms": 1002.915,
+          "result_ms": 13325.648,
+          "total_ms": 13645.417,
+          "boot": "b5a00be0-aefc-470d-b208-89a63522c971",
+          "error": null
+        },
+        {
+          "parallel": 1,
+          "hold": 0,
+          "index": 2,
+          "queue_ms": 0.003,
+          "startup_ms": 12206.759,
+          "assigned_ms": 946.655,
+          "result_ms": 13153.616,
+          "total_ms": 13478.241,
+          "boot": "ed00ddac-761a-4f48-9568-8e19d65ea1e1",
+          "error": null
+        }
+      ]
+    },
+    {
+      "parallel": 2,
+      "slots": 2,
+      "hold": 0,
+      "count": 4,
+      "errors": 0,
+      "elapsed_ms": 47342.165,
+      "success_per_second": 0.0845,
+      "before_mib": 3427,
+      "minimum_mib": 3069,
+      "startup_ms": {
+        "p50": 20951.773,
+        "p95": 21176.219,
+        "p99": 21176.219
+      },
+      "assigned_ms": {
+        "p50": 1912.311,
+        "p95": 2049.921,
+        "p99": 2049.921
+      },
+      "result_ms": {
+        "p50": 22982.811,
+        "p95": 23088.678,
+        "p99": 23088.678
+      },
+      "total_ms": {
+        "p50": 23531.493,
+        "p95": 23691.024,
+        "p99": 23691.024
+      },
+      "scenario": "dual",
+      "cpus": 4,
+      "memory_gib": 4,
+      "samples": [
+        {
+          "parallel": 2,
+          "hold": 0,
+          "index": 0,
+          "queue_ms": 0.003,
+          "startup_ms": 21084.202,
+          "assigned_ms": 1898.527,
+          "result_ms": 22982.811,
+          "total_ms": 23531.493,
+          "boot": "25ea8dfb-429d-4f77-a6a3-0ca4efd651b9",
+          "error": null
+        },
+        {
+          "parallel": 2,
+          "hold": 0,
+          "index": 1,
+          "queue_ms": 0.009,
+          "startup_ms": 21176.219,
+          "assigned_ms": 1912.311,
+          "result_ms": 23088.678,
+          "total_ms": 23552.708,
+          "boot": "9779a302-4ac0-4810-bb7a-e1e08f158770",
+          "error": null
+        },
+        {
+          "parallel": 2,
+          "hold": 0,
+          "index": 3,
+          "queue_ms": 0.002,
+          "startup_ms": 20827.236,
+          "assigned_ms": 2012.388,
+          "result_ms": 22839.749,
+          "total_ms": 23465.349,
+          "boot": "1b15fe51-c3fb-450c-b7c6-2b47d7f4f790",
+          "error": null
+        },
+        {
+          "parallel": 2,
+          "hold": 0,
+          "index": 2,
+          "queue_ms": 0.003,
+          "startup_ms": 20951.773,
+          "assigned_ms": 2049.921,
+          "result_ms": 23001.808,
+          "total_ms": 23691.024,
+          "boot": "7bef1e72-fccc-4ef6-8f9e-d32dba1b1737",
+          "error": null
+        }
+      ]
+    },
+    {
+      "parallel": 8,
+      "slots": 2,
+      "hold": 0,
+      "count": 8,
+      "errors": 2,
+      "elapsed_ms": 122590.668,
+      "success_per_second": 0.0489,
+      "before_mib": 3392,
+      "minimum_mib": 3047,
+      "startup_ms": {
+        "p50": 21707.323,
+        "p95": 48049.059,
+        "p99": 48049.059
+      },
+      "assigned_ms": {
+        "p50": 2887.808,
+        "p95": 5045.401,
+        "p99": 5045.401
+      },
+      "result_ms": {
+        "p50": 49721.686,
+        "p95": 102401.697,
+        "p99": 102401.697
+      },
+      "total_ms": {
+        "p50": 51722.647,
+        "p95": 122544.569,
+        "p99": 122544.569
+      },
+      "scenario": "burst",
+      "cpus": 4,
+      "memory_gib": 4,
+      "samples": [
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 0,
+          "queue_ms": 0.004,
+          "startup_ms": 21707.323,
+          "assigned_ms": 2015.065,
+          "result_ms": 23722.544,
+          "total_ms": 24002.196,
+          "boot": "5b0ccd61-d0d2-4167-a0e2-01183c42d1ef",
+          "error": null
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 1,
+          "queue_ms": 0.002,
+          "startup_ms": 21855.832,
+          "assigned_ms": 2102.647,
+          "result_ms": 23958.534,
+          "total_ms": 24134.651,
+          "boot": "a549941c-8d0f-42c6-a572-8bbcf8a5f41f",
+          "error": null
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 2,
+          "queue_ms": 24001.787,
+          "startup_ms": 21208.882,
+          "assigned_ms": 4510.811,
+          "result_ms": 49721.686,
+          "total_ms": 51304.132,
+          "boot": "0b3e20e3-4c3a-4b81-a2e0-5d5dd6eb68dc",
+          "error": null
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 3,
+          "queue_ms": 24134.503,
+          "startup_ms": 21126.294,
+          "assigned_ms": 5045.401,
+          "result_ms": 50306.343,
+          "total_ms": 51722.647,
+          "boot": "8596a0fa-6b13-4031-81e9-8695eae63476",
+          "error": null
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 5,
+          "queue_ms": 51722.723,
+          "startup_ms": 46862.954,
+          "assigned_ms": 2887.808,
+          "result_ms": 101473.814,
+          "total_ms": 102883.09,
+          "boot": "9b6dd080-ac27-46ae-9c5b-faac312f003f",
+          "error": null
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 4,
+          "queue_ms": 51304.344,
+          "startup_ms": 48049.059,
+          "assigned_ms": 3048.164,
+          "result_ms": 102401.697,
+          "total_ms": 103371.718,
+          "boot": "f289ce9f-8eac-4a30-b880-98735c7a45b3",
+          "error": null
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 7,
+          "queue_ms": 103371.795,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 122325.274,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 6,
+          "queue_ms": 102884.027,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 122544.569,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        }
+      ]
+    },
+    {
+      "parallel": 1,
+      "slots": 2,
+      "hold": 2.0,
+      "count": 3,
+      "errors": 0,
+      "elapsed_ms": 49561.231,
+      "success_per_second": 0.0605,
+      "before_mib": 3420,
+      "minimum_mib": 3231,
+      "startup_ms": {
+        "p50": 12853.226,
+        "p95": 13242.821,
+        "p99": 13242.821
+      },
+      "assigned_ms": {
+        "p50": 1161.738,
+        "p95": 1173.847,
+        "p99": 1173.847
+      },
+      "result_ms": {
+        "p50": 16029.197,
+        "p95": 16405.518,
+        "p99": 16405.518
+      },
+      "total_ms": {
+        "p50": 16427.92,
+        "p95": 16799.577,
+        "p99": 16799.577
+      },
+      "scenario": "ready",
+      "cpus": 4,
+      "memory_gib": 4,
+      "samples": [
+        {
+          "parallel": 1,
+          "hold": 2.0,
+          "index": 0,
+          "queue_ms": 0.004,
+          "startup_ms": 12853.226,
+          "assigned_ms": 1173.847,
+          "result_ms": 16029.197,
+          "total_ms": 16427.92,
+          "boot": "25e2f703-fd4a-4127-9433-8a883dd34177",
+          "error": null
+        },
+        {
+          "parallel": 1,
+          "hold": 2.0,
+          "index": 1,
+          "queue_ms": 0.009,
+          "startup_ms": 12821.81,
+          "assigned_ms": 1047.746,
+          "result_ms": 15870.716,
+          "total_ms": 16271.799,
+          "boot": "0476fd16-b676-4e1b-956f-a41bef7d5491",
+          "error": null
+        },
+        {
+          "parallel": 1,
+          "hold": 2.0,
+          "index": 2,
+          "queue_ms": 0.003,
+          "startup_ms": 13242.821,
+          "assigned_ms": 1161.738,
+          "result_ms": 16405.518,
+          "total_ms": 16799.577,
+          "boot": "1cf135dc-ce11-4a14-8239-38f3ae9a6dc8",
+          "error": null
+        }
+      ]
+    },
+    {
+      "parallel": 8,
+      "slots": 8,
+      "hold": 0,
+      "count": 8,
+      "errors": 8,
+      "elapsed_ms": 29482.009,
+      "success_per_second": 0.0,
+      "before_mib": 9308,
+      "minimum_mib": 8409,
+      "startup_ms": {},
+      "assigned_ms": {},
+      "result_ms": {},
+      "total_ms": {
+        "p50": 29254.399,
+        "p95": 29457.558,
+        "p99": 29457.558
+      },
+      "scenario": "eight",
+      "cpus": 8,
+      "memory_gib": 10,
+      "samples": [
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 1,
+          "queue_ms": 0.004,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 25718.337,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 0,
+          "queue_ms": 0.007,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 29251.743,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 5,
+          "queue_ms": 0.006,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 29250.945,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 3,
+          "queue_ms": 0.002,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 29254.399,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 6,
+          "queue_ms": 0.003,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 29256.024,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 4,
+          "queue_ms": 0.003,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 29441.265,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 7,
+          "queue_ms": 0.006,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 29448.092,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 2,
+          "queue_ms": 0.002,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 29457.558,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        }
+      ]
+    },
+    {
+      "parallel": 1,
+      "slots": 1,
+      "hold": 0,
+      "count": 1,
+      "errors": 0,
+      "elapsed_ms": 15853.171,
+      "success_per_second": 0.0631,
+      "before_mib": 9343,
+      "minimum_mib": 9207,
+      "startup_ms": {
+        "p50": 14158.474,
+        "p95": 14158.474,
+        "p99": 14158.474
+      },
+      "assigned_ms": {
+        "p50": 1280.568,
+        "p95": 1280.568,
+        "p99": 1280.568
+      },
+      "result_ms": {
+        "p50": 15439.122,
+        "p95": 15439.122,
+        "p99": 15439.122
+      },
+      "total_ms": {
+        "p50": 15845.945,
+        "p95": 15845.945,
+        "p99": 15845.945
+      },
+      "scenario": "recovered",
+      "cpus": 8,
+      "memory_gib": 10,
+      "samples": [
+        {
+          "parallel": 1,
+          "hold": 0,
+          "index": 0,
+          "queue_ms": 0.004,
+          "startup_ms": 14158.474,
+          "assigned_ms": 1280.568,
+          "result_ms": 15439.122,
+          "total_ms": 15845.945,
+          "boot": "67e208f4-09f6-4618-afd2-759556a0542a",
+          "error": null
+        }
+      ]
+    },
+    {
+      "parallel": 4,
+      "slots": 4,
+      "hold": 0,
+      "count": 4,
+      "errors": 4,
+      "elapsed_ms": 22089.809,
+      "success_per_second": 0.0,
+      "before_mib": 9346,
+      "minimum_mib": 8893,
+      "startup_ms": {},
+      "assigned_ms": {},
+      "result_ms": {},
+      "total_ms": {
+        "p50": 21869.279,
+        "p95": 22036.791,
+        "p99": 22036.791
+      },
+      "scenario": "four",
+      "cpus": 8,
+      "memory_gib": 10,
+      "samples": [
+        {
+          "parallel": 4,
+          "hold": 0,
+          "index": 1,
+          "queue_ms": 0.005,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 21701.961,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 4,
+          "hold": 0,
+          "index": 0,
+          "queue_ms": 0.006,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 21869.279,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 4,
+          "hold": 0,
+          "index": 2,
+          "queue_ms": 0.002,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 21917.311,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 4,
+          "hold": 0,
+          "index": 3,
+          "queue_ms": 0.005,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 22036.791,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        }
+      ]
+    },
+    {
+      "parallel": 8,
+      "slots": 2,
+      "hold": 0,
+      "count": 8,
+      "errors": 4,
+      "elapsed_ms": 150790.065,
+      "success_per_second": 0.0265,
+      "before_mib": 9337,
+      "minimum_mib": 9021,
+      "startup_ms": {
+        "p50": 42775.294,
+        "p95": 47124.175,
+        "p99": 47124.175
+      },
+      "assigned_ms": {
+        "p50": 4313.685,
+        "p95": 6799.1,
+        "p99": 6799.1
+      },
+      "result_ms": {
+        "p50": 95828.913,
+        "p95": 147376.62,
+        "p99": 147376.62
+      },
+      "total_ms": {
+        "p50": 43344.288,
+        "p95": 150682.418,
+        "p99": 150682.418
+      },
+      "scenario": "limited",
+      "cpus": 8,
+      "memory_gib": 10,
+      "samples": [
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 1,
+          "queue_ms": 0.016,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 19874.732,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 0,
+          "queue_ms": 0.012,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 20397.587,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 2,
+          "queue_ms": 19873.288,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 41904.878,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 3,
+          "queue_ms": 20394.257,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 43344.288,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 5,
+          "queue_ms": 43344.366,
+          "startup_ms": 42775.294,
+          "assigned_ms": 4313.685,
+          "result_ms": 90433.638,
+          "total_ms": 91106.539,
+          "boot": "e68b01bc-9e27-4df4-a4b7-bebdb09fe9b6",
+          "error": null
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 4,
+          "queue_ms": 41905.474,
+          "startup_ms": 47124.175,
+          "assigned_ms": 6799.1,
+          "result_ms": 95828.913,
+          "total_ms": 98258.293,
+          "boot": "f28e2742-c5b7-402d-b2a4-650146384029",
+          "error": null
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 6,
+          "queue_ms": 91106.974,
+          "startup_ms": 45626.196,
+          "assigned_ms": 2502.383,
+          "result_ms": 139236.152,
+          "total_ms": 141128.511,
+          "boot": "a0135bc9-c762-46e2-83b7-ebd17674ceeb",
+          "error": null
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 7,
+          "queue_ms": 98258.482,
+          "startup_ms": 42366.216,
+          "assigned_ms": 6751.728,
+          "result_ms": 147376.62,
+          "total_ms": 150682.418,
+          "boot": "23e9137a-f5a5-4c0f-a0d5-1353f2083bb6",
+          "error": null
+        }
+      ]
+    },
+    {
+      "parallel": 8,
+      "slots": 8,
+      "hold": 0,
+      "count": 8,
+      "errors": 8,
+      "elapsed_ms": 26491.732,
+      "success_per_second": 0.0,
+      "before_mib": 9391,
+      "minimum_mib": 8390,
+      "startup_ms": {},
+      "assigned_ms": {},
+      "result_ms": {},
+      "total_ms": {
+        "p50": 26214.634,
+        "p95": 26360.403,
+        "p99": 26360.403
+      },
+      "scenario": "isolated",
+      "cpus": 8,
+      "memory_gib": 10,
+      "samples": [
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 5,
+          "queue_ms": 0.001,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 24702.227,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 4,
+          "queue_ms": 0.001,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 26105.103,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 3,
+          "queue_ms": 0.001,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 26214.166,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 6,
+          "queue_ms": 0.001,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 26214.951,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 7,
+          "queue_ms": 0.001,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 26214.634,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 1,
+          "queue_ms": 0.002,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 26219.422,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 2,
+          "queue_ms": 0.002,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 26239.102,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 0,
+          "queue_ms": 0.005,
+          "startup_ms": null,
+          "assigned_ms": null,
+          "result_ms": null,
+          "total_ms": 26360.403,
+          "boot": null,
+          "error": "ctr: failed to create shim task / hvsock / connect agent server"
+        }
+      ]
+    },
+    {
+      "parallel": 8,
+      "slots": 1,
+      "hold": 0,
+      "count": 8,
+      "errors": 0,
+      "elapsed_ms": 103326.172,
+      "success_per_second": 0.0774,
+      "before_mib": 3398,
+      "minimum_mib": 3201,
+      "startup_ms": {
+        "p50": 11792.303,
+        "p95": 12057.2,
+        "p99": 12057.2
+      },
+      "assigned_ms": {
+        "p50": 891.283,
+        "p95": 1028.876,
+        "p99": 1028.876
+      },
+      "result_ms": {
+        "p50": 51337.274,
+        "p95": 103060.647,
+        "p99": 103060.647
+      },
+      "total_ms": {
+        "p50": 51492.186,
+        "p95": 103218.827,
+        "p99": 103218.827
+      },
+      "scenario": "queue",
+      "cpus": 4,
+      "memory_gib": 4,
+      "samples": [
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 0,
+          "queue_ms": 0.004,
+          "startup_ms": 11907.536,
+          "assigned_ms": 935.997,
+          "result_ms": 12843.589,
+          "total_ms": 13212.08,
+          "boot": "813d9e40-65ef-4591-ad78-fafee51777af",
+          "error": null
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 1,
+          "queue_ms": 13211.578,
+          "startup_ms": 11826.966,
+          "assigned_ms": 921.659,
+          "result_ms": 25960.312,
+          "total_ms": 26112.617,
+          "boot": "78e4b560-a13c-4dc7-a3a0-5b659f39d292",
+          "error": null
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 2,
+          "queue_ms": 26112.652,
+          "startup_ms": 11718.391,
+          "assigned_ms": 880.339,
+          "result_ms": 38711.496,
+          "total_ms": 39032.758,
+          "boot": "b4be9c81-a814-4871-8e73-826d969811b6",
+          "error": null
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 3,
+          "queue_ms": 39032.793,
+          "startup_ms": 11458.263,
+          "assigned_ms": 846.133,
+          "result_ms": 51337.274,
+          "total_ms": 51492.186,
+          "boot": "6c33c5a5-ca1f-4934-a959-4663b24a48bd",
+          "error": null
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 4,
+          "queue_ms": 51492.227,
+          "startup_ms": 11460.547,
+          "assigned_ms": 888.178,
+          "result_ms": 63841.043,
+          "total_ms": 64002.802,
+          "boot": "784ac507-0de4-49cb-b198-1df3d52f8154",
+          "error": null
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 5,
+          "queue_ms": 64002.844,
+          "startup_ms": 12057.2,
+          "assigned_ms": 929.937,
+          "result_ms": 76990.075,
+          "total_ms": 77299.825,
+          "boot": "db78167e-b80d-4dee-a1c0-f8e9ba6418c9",
+          "error": null
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 6,
+          "queue_ms": 77299.875,
+          "startup_ms": 11792.303,
+          "assigned_ms": 891.283,
+          "result_ms": 89983.577,
+          "total_ms": 90141.75,
+          "boot": "b17cee0e-e4ca-46cf-866f-3893249a4fd7",
+          "error": null
+        },
+        {
+          "parallel": 8,
+          "hold": 0,
+          "index": 7,
+          "queue_ms": 90141.791,
+          "startup_ms": 11889.879,
+          "assigned_ms": 1028.876,
+          "result_ms": 103060.647,
+          "total_ms": 103218.827,
+          "boot": "48b36601-1314-4891-af75-b46aec54d748",
+          "error": null
+        }
+      ]
+    }
+  ],
+  "map": [
+    {
+      "generated_at": "2026-12-14T13:23:53.900836+00:00",
+      "scenario": "large_fanout",
+      "item_count": 1,
+      "duration_seconds": 0.492886,
+      "activity_count": 1,
+      "unique_activity_count": 1,
+      "results_exact": true,
+      "error_count": 0
+    },
+    {
+      "generated_at": "2026-12-14T13:23:56.021871+00:00",
+      "scenario": "large_fanout",
+      "item_count": 10,
+      "duration_seconds": 2.114498,
+      "activity_count": 10,
+      "unique_activity_count": 10,
+      "results_exact": true,
+      "error_count": 0
+    },
+    {
+      "generated_at": "2026-12-14T13:24:05.742392+00:00",
+      "scenario": "large_fanout",
+      "item_count": 50,
+      "duration_seconds": 9.713878,
+      "activity_count": 50,
+      "unique_activity_count": 50,
+      "results_exact": true,
+      "error_count": 0
+    },
+    {
+      "generated_at": "2026-12-14T13:24:26.801825+00:00",
+      "scenario": "large_fanout",
+      "item_count": 100,
+      "duration_seconds": 21.051429,
+      "activity_count": 100,
+      "unique_activity_count": 100,
+      "results_exact": true,
+      "error_count": 0
+    }
+  ],
+  "programs": [
+    {
+      "project": "python",
+      "environment": {
+        "architecture": "arm64",
+        "runtime": {
+          "digest": "sha256:acd745fe9f13205e90aa416fbaf23b2e0ea08ebdde78ed00d57f0b8ed91f9ca8",
+          "packages": []
+        },
+        "builder": {
+          "digest": "sha256:acd745fe9f13205e90aa416fbaf23b2e0ea08ebdde78ed00d57f0b8ed91f9ca8",
+          "packages": []
+        },
+        "shim_digest": "sha256:db68c9597c94b877732d176111e4d8f75a122778fc11c2843280bcda514d891e"
+      },
+      "manifest": "sha256:4a6c080a35d9a641e7f190a325fa18b1b52132fcdf16bca8c6358817b61ea93c",
+      "build": {
+        "startup_ms": 11897.540562,
+        "execution_ms": 498.730482,
+        "cleanup_ms": 417.500746
+      },
+      "vm": {
+        "samples": [
+          {
+            "parallel": 1,
+            "hold": 0,
+            "index": 0,
+            "queue_ms": 0.004,
+            "startup_ms": 12119.76,
+            "assigned_ms": 1117.351,
+            "result_ms": 13237.164,
+            "total_ms": 13545.117,
+            "boot": "9bc65dce-db77-45e3-8c59-4188e915d81f",
+            "error": null
+          },
+          {
+            "parallel": 1,
+            "hold": 0,
+            "index": 1,
+            "queue_ms": 0.003,
+            "startup_ms": 12274.937,
+            "assigned_ms": 1295.828,
+            "result_ms": 13570.871,
+            "total_ms": 13969.05,
+            "boot": "459f3234-a734-4ddb-8777-b1b8740f3388",
+            "error": null
+          }
+        ],
+        "summary": {
+          "summary": true,
+          "parallel": 1,
+          "slots": 1,
+          "hold": 0,
+          "count": 2,
+          "errors": 0,
+          "elapsed_ms": 27686.125,
+          "success_per_second": 0.0722,
+          "before_mib": 3378,
+          "minimum_mib": 3193,
+          "startup_ms": {
+            "p50": 12119.76,
+            "p95": 12274.937,
+            "p99": 12274.937
+          },
+          "assigned_ms": {
+            "p50": 1117.351,
+            "p95": 1295.828,
+            "p99": 1295.828
+          },
+          "result_ms": {
+            "p50": 13237.164,
+            "p95": 13570.871,
+            "p99": 13570.871
+          },
+          "total_ms": {
+            "p50": 13545.117,
+            "p95": 13969.05,
+            "p99": 13969.05
+          }
+        }
+      },
+      "ready": {
+        "samples": [
+          {
+            "parallel": 1,
+            "hold": 2.0,
+            "index": 0,
+            "queue_ms": 0.004,
+            "startup_ms": 13622.031,
+            "assigned_ms": 1816.479,
+            "result_ms": 17439.425,
+            "total_ms": 17898.521,
+            "boot": "396559d1-3287-46d0-8514-5169a8799472",
+            "error": null
+          },
+          {
+            "parallel": 1,
+            "hold": 2.0,
+            "index": 1,
+            "queue_ms": 0.032,
+            "startup_ms": 12829.526,
+            "assigned_ms": 1371.805,
+            "result_ms": 16201.862,
+            "total_ms": 16574.378,
+            "boot": "0bbe78aa-87f9-4709-929e-f9c4b8d5ae8d",
+            "error": null
+          }
+        ],
+        "summary": {
+          "summary": true,
+          "parallel": 1,
+          "slots": 1,
+          "hold": 2.0,
+          "count": 2,
+          "errors": 0,
+          "elapsed_ms": 34533.774,
+          "success_per_second": 0.0579,
+          "before_mib": 3363,
+          "minimum_mib": 3186,
+          "startup_ms": {
+            "p50": 12829.526,
+            "p95": 13622.031,
+            "p99": 13622.031
+          },
+          "assigned_ms": {
+            "p50": 1371.805,
+            "p95": 1816.479,
+            "p99": 1816.479
+          },
+          "result_ms": {
+            "p50": 16201.862,
+            "p95": 17439.425,
+            "p99": 17439.425
+          },
+          "total_ms": {
+            "p50": 16574.378,
+            "p95": 17898.521,
+            "p99": 17898.521
+          }
+        }
+      }
+    },
+    {
+      "project": "go",
+      "environment": {
+        "architecture": "arm64",
+        "runtime": {
+          "digest": "sha256:8864c3e43e6ec689fa46c6b9a1be73de974e57142d41a271f87ab377a8a80f3a",
+          "packages": []
+        },
+        "builder": {
+          "digest": "sha256:a71121c409f9223cd79e018c780df22c64a9c0671dd9a4f715cb276f62805720",
+          "packages": []
+        },
+        "shim_digest": "sha256:db68c9597c94b877732d176111e4d8f75a122778fc11c2843280bcda514d891e"
+      },
+      "manifest": "sha256:17895413025f16df4e20cac77aa2baae87ad4e178a906543cc462534bfa32496",
+      "build": {
+        "startup_ms": 11665.898417,
+        "execution_ms": 3573.719656,
+        "cleanup_ms": 184.685349
+      },
+      "vm": {
+        "samples": [
+          {
+            "parallel": 1,
+            "hold": 0,
+            "index": 0,
+            "queue_ms": 0.004,
+            "startup_ms": 11931.491,
+            "assigned_ms": 275.27,
+            "result_ms": 12206.821,
+            "total_ms": 12529.51,
+            "boot": "6cdecbc6-930f-40fe-8920-e3a0f49e3e9e",
+            "error": null
+          },
+          {
+            "parallel": 1,
+            "hold": 0,
+            "index": 1,
+            "queue_ms": 0.003,
+            "startup_ms": 12389.17,
+            "assigned_ms": 238.679,
+            "result_ms": 12627.946,
+            "total_ms": 12781.464,
+            "boot": "84beacba-7c6d-4a3e-bee3-9fd8506cd625",
+            "error": null
+          }
+        ],
+        "summary": {
+          "summary": true,
+          "parallel": 1,
+          "slots": 1,
+          "hold": 0,
+          "count": 2,
+          "errors": 0,
+          "elapsed_ms": 25475.987,
+          "success_per_second": 0.0785,
+          "before_mib": 3322,
+          "minimum_mib": 3205,
+          "startup_ms": {
+            "p50": 11931.491,
+            "p95": 12389.17,
+            "p99": 12389.17
+          },
+          "assigned_ms": {
+            "p50": 238.679,
+            "p95": 275.27,
+            "p99": 275.27
+          },
+          "result_ms": {
+            "p50": 12206.821,
+            "p95": 12627.946,
+            "p99": 12627.946
+          },
+          "total_ms": {
+            "p50": 12529.51,
+            "p95": 12781.464,
+            "p99": 12781.464
+          }
+        }
+      },
+      "ready": {
+        "samples": [
+          {
+            "parallel": 1,
+            "hold": 2.0,
+            "index": 0,
+            "queue_ms": 0.005,
+            "startup_ms": 12785.975,
+            "assigned_ms": 301.745,
+            "result_ms": 15089.97,
+            "total_ms": 15270.331,
+            "boot": "657a1721-eb19-40a5-8d65-6481e48095f1",
+            "error": null
+          },
+          {
+            "parallel": 1,
+            "hold": 2.0,
+            "index": 1,
+            "queue_ms": 0.003,
+            "startup_ms": 12217.756,
+            "assigned_ms": 310.735,
+            "result_ms": 14529.756,
+            "total_ms": 14852.094,
+            "boot": "3207f210-9595-417d-8583-1dd2ca866672",
+            "error": null
+          }
+        ],
+        "summary": {
+          "summary": true,
+          "parallel": 1,
+          "slots": 1,
+          "hold": 2.0,
+          "count": 2,
+          "errors": 0,
+          "elapsed_ms": 30293.427,
+          "success_per_second": 0.066,
+          "before_mib": 3328,
+          "minimum_mib": 3192,
+          "startup_ms": {
+            "p50": 12217.756,
+            "p95": 12785.975,
+            "p99": 12785.975
+          },
+          "assigned_ms": {
+            "p50": 301.745,
+            "p95": 310.735,
+            "p99": 310.735
+          },
+          "result_ms": {
+            "p50": 14529.756,
+            "p95": 15089.97,
+            "p99": 15089.97
+          },
+          "total_ms": {
+            "p50": 14852.094,
+            "p95": 15270.331,
+            "p99": 15270.331
+          }
+        }
+      }
+    },
+    {
+      "project": "javascript",
+      "environment": {
+        "architecture": "arm64",
+        "runtime": {
+          "digest": "sha256:082d48e71260ee5d119f575637f5f051e34493a02042656128fcd1894e96acd9",
+          "packages": []
+        },
+        "builder": {
+          "digest": "sha256:082d48e71260ee5d119f575637f5f051e34493a02042656128fcd1894e96acd9",
+          "packages": []
+        },
+        "shim_digest": "sha256:db68c9597c94b877732d176111e4d8f75a122778fc11c2843280bcda514d891e"
+      },
+      "manifest": "sha256:5f712606ff56935e3fa84bcb93a2a468975f6e9a5566440c4a12c94805fd00f6",
+      "build": {
+        "startup_ms": 12505.137708,
+        "execution_ms": 533.444631,
+        "cleanup_ms": 291.336841
+      },
+      "vm": {
+        "samples": [
+          {
+            "parallel": 1,
+            "hold": 0,
+            "index": 0,
+            "queue_ms": 0.005,
+            "startup_ms": 12397.842,
+            "assigned_ms": 2670.656,
+            "result_ms": 15068.556,
+            "total_ms": 15457.305,
+            "boot": "9993d109-9091-472b-a55d-8c72210bf614",
+            "error": null
+          },
+          {
+            "parallel": 1,
+            "hold": 0,
+            "index": 1,
+            "queue_ms": 0.003,
+            "startup_ms": 11605.023,
+            "assigned_ms": 2525.944,
+            "result_ms": 14131.099,
+            "total_ms": 14292.498,
+            "boot": "34d1403e-81aa-48c5-821a-2804223982b5",
+            "error": null
+          }
+        ],
+        "summary": {
+          "summary": true,
+          "parallel": 1,
+          "slots": 1,
+          "hold": 0,
+          "count": 2,
+          "errors": 0,
+          "elapsed_ms": 29889.938,
+          "success_per_second": 0.0669,
+          "before_mib": 3338,
+          "minimum_mib": 3151,
+          "startup_ms": {
+            "p50": 11605.023,
+            "p95": 12397.842,
+            "p99": 12397.842
+          },
+          "assigned_ms": {
+            "p50": 2525.944,
+            "p95": 2670.656,
+            "p99": 2670.656
+          },
+          "result_ms": {
+            "p50": 14131.099,
+            "p95": 15068.556,
+            "p99": 15068.556
+          },
+          "total_ms": {
+            "p50": 14292.498,
+            "p95": 15457.305,
+            "p99": 15457.305
+          }
+        }
+      },
+      "ready": {
+        "samples": [
+          {
+            "parallel": 1,
+            "hold": 2.0,
+            "index": 0,
+            "queue_ms": 0.004,
+            "startup_ms": 12731.751,
+            "assigned_ms": 3000.97,
+            "result_ms": 17735.145,
+            "total_ms": 18180.284,
+            "boot": "08cd7ee3-11e2-43eb-93a4-36a40ae34212",
+            "error": null
+          },
+          {
+            "parallel": 1,
+            "hold": 2.0,
+            "index": 1,
+            "queue_ms": 0.016,
+            "startup_ms": 14404.96,
+            "assigned_ms": 2713.439,
+            "result_ms": 19120.14,
+            "total_ms": 19505.643,
+            "boot": "9d214af3-21ce-4159-8495-7ad574b7eb4d",
+            "error": null
+          }
+        ],
+        "summary": {
+          "summary": true,
+          "parallel": 1,
+          "slots": 1,
+          "hold": 2.0,
+          "count": 2,
+          "errors": 0,
+          "elapsed_ms": 37772.077,
+          "success_per_second": 0.0529,
+          "before_mib": 3375,
+          "minimum_mib": 3159,
+          "startup_ms": {
+            "p50": 12731.751,
+            "p95": 14404.96,
+            "p99": 14404.96
+          },
+          "assigned_ms": {
+            "p50": 2713.439,
+            "p95": 3000.97,
+            "p99": 3000.97
+          },
+          "result_ms": {
+            "p50": 17735.145,
+            "p95": 19120.14,
+            "p99": 19120.14
+          },
+          "total_ms": {
+            "p50": 18180.284,
+            "p95": 19505.643,
+            "p99": 19505.643
+          }
+        }
+      }
+    },
+    {
+      "project": "typescript",
+      "environment": {
+        "architecture": "arm64",
+        "runtime": {
+          "digest": "sha256:082d48e71260ee5d119f575637f5f051e34493a02042656128fcd1894e96acd9",
+          "packages": []
+        },
+        "builder": {
+          "digest": "sha256:082d48e71260ee5d119f575637f5f051e34493a02042656128fcd1894e96acd9",
+          "packages": []
+        },
+        "shim_digest": "sha256:db68c9597c94b877732d176111e4d8f75a122778fc11c2843280bcda514d891e"
+      },
+      "manifest": "sha256:c011979481244d3681ff39573b81312f8b839db1fd5850baf76a8e38789f6552",
+      "build": {
+        "startup_ms": 12182.817308,
+        "execution_ms": 524.641407,
+        "cleanup_ms": 161.799221
+      },
+      "vm": {
+        "samples": [
+          {
+            "parallel": 1,
+            "hold": 0,
+            "index": 0,
+            "queue_ms": 0.003,
+            "startup_ms": 11949.632,
+            "assigned_ms": 3475.256,
+            "result_ms": 15424.938,
+            "total_ms": 15847.421,
+            "boot": "c87f047d-a3d9-4ed2-9e41-43fa2736c586",
+            "error": null
+          },
+          {
+            "parallel": 1,
+            "hold": 0,
+            "index": 1,
+            "queue_ms": 0.003,
+            "startup_ms": 11533.917,
+            "assigned_ms": 3294.698,
+            "result_ms": 14828.707,
+            "total_ms": 15196.26,
+            "boot": "df1437e1-3773-47fb-8855-7b23f959edca",
+            "error": null
+          }
+        ],
+        "summary": {
+          "summary": true,
+          "parallel": 1,
+          "slots": 1,
+          "hold": 0,
+          "count": 2,
+          "errors": 0,
+          "elapsed_ms": 31093.452,
+          "success_per_second": 0.0643,
+          "before_mib": 3369,
+          "minimum_mib": 3134,
+          "startup_ms": {
+            "p50": 11533.917,
+            "p95": 11949.632,
+            "p99": 11949.632
+          },
+          "assigned_ms": {
+            "p50": 3294.698,
+            "p95": 3475.256,
+            "p99": 3475.256
+          },
+          "result_ms": {
+            "p50": 14828.707,
+            "p95": 15424.938,
+            "p99": 15424.938
+          },
+          "total_ms": {
+            "p50": 15196.26,
+            "p95": 15847.421,
+            "p99": 15847.421
+          }
+        }
+      },
+      "ready": {
+        "samples": [
+          {
+            "parallel": 1,
+            "hold": 2.0,
+            "index": 0,
+            "queue_ms": 0.004,
+            "startup_ms": 12639.231,
+            "assigned_ms": 3990.219,
+            "result_ms": 18630.483,
+            "total_ms": 19057.496,
+            "boot": "7403b53a-6155-46c5-a887-f47396369af5",
+            "error": null
+          },
+          {
+            "parallel": 1,
+            "hold": 2.0,
+            "index": 1,
+            "queue_ms": 0.007,
+            "startup_ms": 12950.653,
+            "assigned_ms": 11103.956,
+            "result_ms": 26055.906,
+            "total_ms": 26885.384,
+            "boot": "2f277ae9-f429-4618-b367-2fdb727b6cbd",
+            "error": null
+          }
+        ],
+        "summary": {
+          "summary": true,
+          "parallel": 1,
+          "slots": 1,
+          "hold": 2.0,
+          "count": 2,
+          "errors": 0,
+          "elapsed_ms": 46071.829,
+          "success_per_second": 0.0434,
+          "before_mib": 3309,
+          "minimum_mib": 3143,
+          "startup_ms": {
+            "p50": 12639.231,
+            "p95": 12950.653,
+            "p99": 12950.653
+          },
+          "assigned_ms": {
+            "p50": 3990.219,
+            "p95": 11103.956,
+            "p99": 11103.956
+          },
+          "result_ms": {
+            "p50": 18630.483,
+            "p95": 26055.906,
+            "p99": 26055.906
+          },
+          "total_ms": {
+            "p50": 19057.496,
+            "p95": 26885.384,
+            "p99": 26885.384
+          }
+        }
+      }
+    },
+    {
+      "project": "csharp",
+      "environment": {
+        "architecture": "arm64",
+        "runtime": {
+          "digest": "sha256:7dcf1e19acd3a2703710dfbaef8617e02e20d310c5be96b96bef42c6eaf8b216",
+          "packages": []
+        },
+        "builder": {
+          "digest": "sha256:8f1e8f94cb80c2f725cf6b2f78a4bd866592ac4cb9cc43254fdb22a6bc22c724",
+          "packages": []
+        },
+        "shim_digest": "sha256:db68c9597c94b877732d176111e4d8f75a122778fc11c2843280bcda514d891e"
+      },
+      "manifest": "sha256:3bb55b15746f1c3c3b195d386b5a8585b743e310d9bcf0961b216d2e79d6a7c8",
+      "build": {
+        "startup_ms": 12213.304113,
+        "execution_ms": 22041.021633,
+        "cleanup_ms": 483.669775
+      },
+      "build_failure_before_measurement": "Platform-specific Roslyn assemblies: BadImageFormatException",
+      "vm": {
+        "samples": [
+          {
+            "parallel": 1,
+            "hold": 0,
+            "index": 0,
+            "queue_ms": 0.004,
+            "startup_ms": 11869.986,
+            "assigned_ms": 4045.547,
+            "result_ms": 15915.592,
+            "total_ms": 16288.535,
+            "boot": "2a1325b7-ce42-4474-94ac-79287795e408",
+            "error": null
+          },
+          {
+            "parallel": 1,
+            "hold": 0,
+            "index": 1,
+            "queue_ms": 0.004,
+            "startup_ms": 12022.868,
+            "assigned_ms": 4348.736,
+            "result_ms": 16371.708,
+            "total_ms": 16742.835,
+            "boot": "a9b48f86-90c7-4983-b883-a2c0053d169e",
+            "error": null
+          }
+        ],
+        "summary": {
+          "summary": true,
+          "parallel": 1,
+          "slots": 1,
+          "hold": 0,
+          "count": 2,
+          "errors": 0,
+          "elapsed_ms": 33100.461,
+          "success_per_second": 0.0604,
+          "before_mib": 3359,
+          "minimum_mib": 3166,
+          "startup_ms": {
+            "p50": 11869.986,
+            "p95": 12022.868,
+            "p99": 12022.868
+          },
+          "assigned_ms": {
+            "p50": 4045.547,
+            "p95": 4348.736,
+            "p99": 4348.736
+          },
+          "result_ms": {
+            "p50": 15915.592,
+            "p95": 16371.708,
+            "p99": 16371.708
+          },
+          "total_ms": {
+            "p50": 16288.535,
+            "p95": 16742.835,
+            "p99": 16742.835
+          }
+        }
+      },
+      "ready": {
+        "samples": [
+          {
+            "parallel": 1,
+            "hold": 2.0,
+            "index": 0,
+            "queue_ms": 0.008,
+            "startup_ms": 18267.408,
+            "assigned_ms": 4442.622,
+            "result_ms": 24710.724,
+            "total_ms": 25105.571,
+            "boot": "66f041ef-f655-4bf7-b802-fc15c5d6d9f5",
+            "error": null
+          },
+          {
+            "parallel": 1,
+            "hold": 2.0,
+            "index": 1,
+            "queue_ms": 0.04,
+            "startup_ms": 12766.2,
+            "assigned_ms": 3962.725,
+            "result_ms": 18730.743,
+            "total_ms": 19152.387,
+            "boot": "4879ada8-f89b-4c19-b664-929badc9e934",
+            "error": null
+          }
+        ],
+        "summary": {
+          "summary": true,
+          "parallel": 1,
+          "slots": 1,
+          "hold": 2.0,
+          "count": 2,
+          "errors": 0,
+          "elapsed_ms": 44261.506,
+          "success_per_second": 0.0452,
+          "before_mib": 3341,
+          "minimum_mib": 3169,
+          "startup_ms": {
+            "p50": 12766.2,
+            "p95": 18267.408,
+            "p99": 18267.408
+          },
+          "assigned_ms": {
+            "p50": 3962.725,
+            "p95": 4442.622,
+            "p99": 4442.622
+          },
+          "result_ms": {
+            "p50": 18730.743,
+            "p95": 24710.724,
+            "p99": 24710.724
+          },
+          "total_ms": {
+            "p50": 19152.387,
+            "p95": 25105.571,
+            "p99": 25105.571
+          }
+        }
+      }
+    }
+  ],
+  "publication_tests": {
+    "go": 41.84,
+    "javascript": 49.31,
+    "python": 43.79,
+    "typescript": 53.91,
+    "php-semver": 42.46,
+    "csharp": 76.69
+  },
+  "single_application": {
+    "date": "2026-12-14",
+    "architecture": "arm64",
+    "node": {
+      "vm_slots": 1,
+      "queue": 16,
+      "vcpus": 4,
+      "memory_gib": 4
+    },
+    "http": [
+      {
+        "summary": true,
+        "parallel": 8,
+        "count": 1000,
+        "elapsed_ms": 39899.976,
+        "success_per_second": 25.063,
+        "status": {
+          "completed": 1000
+        },
+        "all_ms": {
+          "p50": 221.666,
+          "p95": 1300.044,
+          "p99": 2098.708
+        },
+        "languages": {
+          "python": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 161.894,
+              "p95": 747.218,
+              "p99": 912.481
+            }
+          },
+          "javascript": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 271.077,
+              "p95": 1558.526,
+              "p99": 1989.128
+            }
+          },
+          "typescript": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 285.634,
+              "p95": 1733.757,
+              "p99": 2354.805
+            }
+          },
+          "go": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 99.303,
+              "p95": 443.548,
+              "p99": 2601.33
+            }
+          },
+          "csharp": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 180.173,
+              "p95": 584.095,
+              "p99": 1781.817
+            }
+          }
+        }
+      },
+      {
+        "summary": true,
+        "parallel": 32,
+        "count": 1000,
+        "elapsed_ms": 36265.631,
+        "success_per_second": 27.574,
+        "status": {
+          "completed": 1000
+        },
+        "all_ms": {
+          "p50": 946.425,
+          "p95": 2535.963,
+          "p99": 4332.672
+        },
+        "languages": {
+          "python": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 902.103,
+              "p95": 2168.869,
+              "p99": 3411.644
+            }
+          },
+          "javascript": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 1034.706,
+              "p95": 2835.397,
+              "p99": 4368.05
+            }
+          },
+          "typescript": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 1053.396,
+              "p95": 2845.256,
+              "p99": 4559.875
+            }
+          },
+          "go": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 852.571,
+              "p95": 2213.276,
+              "p99": 3135.64
+            }
+          },
+          "csharp": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 900.167,
+              "p95": 2328.067,
+              "p99": 3407.336
+            }
+          }
+        }
+      },
+      {
+        "summary": true,
+        "parallel": 64,
+        "count": 1000,
+        "elapsed_ms": 29325.59,
+        "success_per_second": 34.1,
+        "status": {
+          "completed": 1000
+        },
+        "all_ms": {
+          "p50": 1767.158,
+          "p95": 2542.952,
+          "p99": 3000.97
+        },
+        "languages": {
+          "python": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 1729.622,
+              "p95": 2484.091,
+              "p99": 2711.4
+            }
+          },
+          "javascript": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 1838.561,
+              "p95": 2668.168,
+              "p99": 3127.075
+            }
+          },
+          "typescript": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 1845.134,
+              "p95": 2775.589,
+              "p99": 3089.933
+            }
+          },
+          "go": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 1627.288,
+              "p95": 2469.074,
+              "p99": 2692.681
+            }
+          },
+          "csharp": {
+            "status": {
+              "completed": 200
+            },
+            "all_ms": {
+              "p50": 1727.434,
+              "p95": 2485.489,
+              "p99": 2808.639
+            }
+          }
+        }
+      }
+    ],
+    "programs": [
+      {
+        "project": "go",
+        "manifest_digest": "sha256:3cfad50fb9f3804eda31548ca643557c83ddb0af6f175c3033c92ac180642bd1",
+        "measurements": [
+          {
+            "parallel": 8,
+            "hold": 0.0,
+            "index": 0,
+            "queue_ms": 0.077,
+            "startup_ms": 13090.048,
+            "assigned_ms": 373.668,
+            "result_ms": 13463.851,
+            "total_ms": 13874.938,
+            "boot": "b394d301-42a8-4494-9586-946634780109",
+            "error": null
+          },
+          {
+            "parallel": 8,
+            "hold": 0.0,
+            "index": 1,
+            "queue_ms": 13886.848,
+            "startup_ms": 13340.573,
+            "assigned_ms": 322.971,
+            "result_ms": 27550.415,
+            "total_ms": 27901.924,
+            "boot": "dc104844-c463-4b4b-bd4d-25f9116f08c7",
+            "error": null
+          },
+          {
+            "parallel": 8,
+            "hold": 0.0,
+            "index": 2,
+            "queue_ms": 27932.133,
+            "startup_ms": 13149.711,
+            "assigned_ms": 318.851,
+            "result_ms": 41400.729,
+            "total_ms": 41804.695,
+            "boot": "cc59f419-9d87-4f05-9afb-011a3ae99e21",
+            "error": null
+          },
+          {
+            "parallel": 8,
+            "hold": 0.0,
+            "index": 3,
+            "queue_ms": 41854.25,
+            "startup_ms": 13414.788,
+            "assigned_ms": 292.358,
+            "result_ms": 55561.422,
+            "total_ms": 55751.548,
+            "boot": "0ee33504-2519-4bbb-baef-1a269311fcd2",
+            "error": null
+          },
+          {
+            "parallel": 8,
+            "hold": 0.0,
+            "index": 4,
+            "queue_ms": 55770.766,
+            "startup_ms": 13198.159,
+            "assigned_ms": 304.28,
+            "result_ms": 69273.231,
+            "total_ms": 69446.801,
+            "boot": "b879327c-e102-4e82-b32f-f6ddf4336084",
+            "error": null
+          },
+          {
+            "parallel": 8,
+            "hold": 0.0,
+            "index": 5,
+            "queue_ms": 69479.192,
+            "startup_ms": 13348.104,
+            "assigned_ms": 317.001,
+            "result_ms": 83144.407,
+            "total_ms": 83547.532,
+            "boot": "34c62c7e-9ab9-4428-9b7c-b68d0a4892d6",
+            "error": null
+          },
+          {
+            "parallel": 8,
+            "hold": 0.0,
+            "index": 6,
+            "queue_ms": 83561.901,
+            "startup_ms": 12838.264,
+            "assigned_ms": 288.836,
+            "result_ms": 96689.032,
+            "total_ms": 97029.873,
+            "boot": "0f40e5b4-fa81-4f14-b94e-c3f677c6ecdd",
+            "error": null
+          },
+          {
+            "parallel": 8,
+            "hold": 0.0,
+            "index": 7,
+            "queue_ms": 97060.304,
+            "startup_ms": 13260.576,
+            "assigned_ms": 420.521,
+            "result_ms": 110741.426,
+            "total_ms": 111073.978,
+            "boot": "f20b1ff6-10d8-43f1-b20f-7ec71eef27b3",
+            "error": null
+          }
+        ],
+        "summary": {
+          "summary": true,
+          "parallel": 8,
+          "slots": 1,
+          "hold": 0.0,
+          "count": 8,
+          "errors": 0,
+          "elapsed_ms": 111128.098,
+          "success_per_second": 0.072,
+          "before_mib": 3277,
+          "minimum_mib": 3178,
+          "queue_ms": {
+            "p50": 41854.25,
+            "p95": 97060.304,
+            "p99": 97060.304
+          },
+          "startup_ms": {
+            "p50": 13198.159,
+            "p95": 13414.788,
+            "p99": 13414.788
+          },
+          "assigned_ms": {
+            "p50": 317.001,
+            "p95": 420.521,
+            "p99": 420.521
+          },
+          "result_ms": {
+            "p50": 55561.422,
+            "p95": 110741.426,
+            "p99": 110741.426
+          },
+          "total_ms": {
+            "p50": 55751.548,
+            "p95": 111073.978,
+            "p99": 111073.978
+          }
+        }
+      },
+      {
+        "project": "python",
+        "manifest_digest": "sha256:4a6c080a35d9a641e7f190a325fa18b1b52132fcdf16bca8c6358817b61ea93c",
+        "measurements": [
+          {
+            "parallel": 3,
+            "hold": 2.0,
+            "index": 0,
+            "queue_ms": 0.074,
+            "startup_ms": 12219.282,
+            "assigned_ms": 1464.422,
+            "result_ms": 15684.911,
+            "total_ms": 15912.182,
+            "boot": "6b1266ba-1678-4da9-8abe-95988624f310",
+            "error": null
+          },
+          {
+            "parallel": 3,
+            "hold": 2.0,
+            "index": 1,
+            "queue_ms": 15926.03,
+            "startup_ms": 14672.416,
+            "assigned_ms": 1481.958,
+            "result_ms": 34081.388,
+            "total_ms": 34253.793,
+            "boot": "dc0cf5f7-37db-446a-80c2-92994b2eb285",
+            "error": null
+          },
+          {
+            "parallel": 3,
+            "hold": 2.0,
+            "index": 2,
+            "queue_ms": 34283.81,
+            "startup_ms": 13005.232,
+            "assigned_ms": 1396.325,
+            "result_ms": 50685.897,
+            "total_ms": 51074.396,
+            "boot": "98091309-5b6f-4dcc-8f19-b1fee1f9f9b5",
+            "error": null
+          }
+        ],
+        "summary": {
+          "summary": true,
+          "parallel": 3,
+          "slots": 1,
+          "hold": 2.0,
+          "count": 3,
+          "errors": 0,
+          "elapsed_ms": 51271.587,
+          "success_per_second": 0.0585,
+          "before_mib": 3362,
+          "minimum_mib": 3161,
+          "queue_ms": {
+            "p50": 15926.03,
+            "p95": 34283.81,
+            "p99": 34283.81
+          },
+          "startup_ms": {
+            "p50": 13005.232,
+            "p95": 14672.416,
+            "p99": 14672.416
+          },
+          "assigned_ms": {
+            "p50": 1464.422,
+            "p95": 1481.958,
+            "p99": 1481.958
+          },
+          "result_ms": {
+            "p50": 34081.388,
+            "p95": 50685.897,
+            "p99": 50685.897
+          },
+          "total_ms": {
+            "p50": 34253.793,
+            "p95": 51074.396,
+            "p99": 51074.396
+          }
+        }
+      },
+      {
+        "project": "javascript",
+        "manifest_digest": "sha256:5f712606ff56935e3fa84bcb93a2a468975f6e9a5566440c4a12c94805fd00f6",
+        "measurements": [
+          {
+            "parallel": 2,
+            "hold": 2.0,
+            "index": 0,
+            "queue_ms": 0.12,
+            "startup_ms": 12875.232,
+            "assigned_ms": 2859.941,
+            "result_ms": 17737.263,
+            "total_ms": 17976.393,
+            "boot": "348a8d28-3da9-4672-8042-cd5829122df8",
+            "error": null
+          },
+          {
+            "parallel": 2,
+            "hold": 2.0,
+            "index": 1,
+            "queue_ms": 17997.255,
+            "startup_ms": 43809.745,
+            "assigned_ms": 4502.642,
+            "result_ms": 68319.526,
+            "total_ms": 68763.681,
+            "boot": "44c833d9-0738-4b1f-a5b0-cd2fa6d170bd",
+            "error": null
+          }
+        ],
+        "summary": {
+          "summary": true,
+          "parallel": 2,
+          "slots": 1,
+          "hold": 2.0,
+          "count": 2,
+          "errors": 0,
+          "elapsed_ms": 68963.241,
+          "success_per_second": 0.029,
+          "before_mib": 3294,
+          "minimum_mib": 3141,
+          "queue_ms": {
+            "p50": 0.12,
+            "p95": 17997.255,
+            "p99": 17997.255
+          },
+          "startup_ms": {
+            "p50": 12875.232,
+            "p95": 43809.745,
+            "p99": 43809.745
+          },
+          "assigned_ms": {
+            "p50": 2859.941,
+            "p95": 4502.642,
+            "p99": 4502.642
+          },
+          "result_ms": {
+            "p50": 17737.263,
+            "p95": 68319.526,
+            "p99": 68319.526
+          },
+          "total_ms": {
+            "p50": 17976.393,
+            "p95": 68763.681,
+            "p99": 68763.681
+          }
+        }
+      },
+      {
+        "project": "typescript",
+        "manifest_digest": "sha256:c011979481244d3681ff39573b81312f8b839db1fd5850baf76a8e38789f6552",
+        "measurements": [
+          {
+            "parallel": 2,
+            "hold": 2.0,
+            "index": 0,
+            "queue_ms": 0.169,
+            "startup_ms": 22283.738,
+            "assigned_ms": 21657.698,
+            "result_ms": 45942.998,
+            "total_ms": 50786.492,
+            "boot": "f6258991-19ba-4998-a592-c6163761d22f",
+            "error": null
+          },
+          {
+            "parallel": 2,
+            "hold": 2.0,
+            "index": 1,
+            "queue_ms": 50834.777,
+            "startup_ms": 17373.927,
+            "assigned_ms": 14137.321,
+            "result_ms": 84346.333,
+            "total_ms": 84712.943,
+            "boot": "147048e1-88a3-4d59-a190-056acdb23eb0",
+            "error": null
+          }
+        ],
+        "summary": {
+          "summary": true,
+          "parallel": 2,
+          "slots": 1,
+          "hold": 2.0,
+          "count": 2,
+          "errors": 0,
+          "elapsed_ms": 84818.825,
+          "success_per_second": 0.0236,
+          "before_mib": 3344,
+          "minimum_mib": 3119,
+          "queue_ms": {
+            "p50": 0.169,
+            "p95": 50834.777,
+            "p99": 50834.777
+          },
+          "startup_ms": {
+            "p50": 17373.927,
+            "p95": 22283.738,
+            "p99": 22283.738
+          },
+          "assigned_ms": {
+            "p50": 14137.321,
+            "p95": 21657.698,
+            "p99": 21657.698
+          },
+          "result_ms": {
+            "p50": 45942.998,
+            "p95": 84346.333,
+            "p99": 84346.333
+          },
+          "total_ms": {
+            "p50": 50786.492,
+            "p95": 84712.943,
+            "p99": 84712.943
+          }
+        }
+      },
+      {
+        "project": "csharp",
+        "manifest_digest": "sha256:3bb55b15746f1c3c3b195d386b5a8585b743e310d9bcf0961b216d2e79d6a7c8",
+        "measurements": [
+          {
+            "parallel": 2,
+            "hold": 2.0,
+            "index": 0,
+            "queue_ms": 0.079,
+            "startup_ms": 13855.936,
+            "assigned_ms": 17873.283,
+            "result_ms": 33730.298,
+            "total_ms": 34634.664,
+            "boot": "8ca6ca9f-86dc-4be3-9dc6-9d5140b63f6b",
+            "error": null
+          },
+          {
+            "parallel": 2,
+            "hold": 2.0,
+            "index": 1,
+            "queue_ms": 34673.173,
+            "startup_ms": 16847.414,
+            "assigned_ms": 6439.997,
+            "result_ms": 59962.819,
+            "total_ms": 60451.934,
+            "boot": "8f4361f6-bc2c-4965-9544-8e7e7573aed2",
+            "error": null
+          }
+        ],
+        "summary": {
+          "summary": true,
+          "parallel": 2,
+          "slots": 1,
+          "hold": 2.0,
+          "count": 2,
+          "errors": 0,
+          "elapsed_ms": 60572.423,
+          "success_per_second": 0.033,
+          "before_mib": 3350,
+          "minimum_mib": 3159,
+          "queue_ms": {
+            "p50": 0.079,
+            "p95": 34673.173,
+            "p99": 34673.173
+          },
+          "startup_ms": {
+            "p50": 13855.936,
+            "p95": 16847.414,
+            "p99": 16847.414
+          },
+          "assigned_ms": {
+            "p50": 6439.997,
+            "p95": 17873.283,
+            "p99": 17873.283
+          },
+          "result_ms": {
+            "p50": 33730.298,
+            "p95": 59962.819,
+            "p99": 59962.819
+          },
+          "total_ms": {
+            "p50": 34634.664,
+            "p95": 60451.934,
+            "p99": 60451.934
+          }
+        }
+      },
+      {
+        "project": "php-semver",
+        "manifest_digest": "sha256:7ece3935950ff4bf669124be303dd8fc0a04c48e0307ccee4a1fa810d34486fe",
+        "measurements": [
+          {
+            "parallel": 2,
+            "hold": 2.0,
+            "index": 0,
+            "queue_ms": 0.081,
+            "startup_ms": 36954.951,
+            "assigned_ms": 4013.119,
+            "result_ms": 42969.77,
+            "total_ms": 43526.819,
+            "boot": "8d2836a2-95ee-49fe-b779-74573a577f7b",
+            "error": null
+          },
+          {
+            "parallel": 2,
+            "hold": 2.0,
+            "index": 1,
+            "queue_ms": 43537.122,
+            "startup_ms": 14852.737,
+            "assigned_ms": 1392.677,
+            "result_ms": 61783.716,
+            "total_ms": 62216.561,
+            "boot": "e519a6c8-9ee4-46cf-83d4-b32d315f6bc1",
+            "error": null
+          }
+        ],
+        "summary": {
+          "summary": true,
+          "parallel": 2,
+          "slots": 1,
+          "hold": 2.0,
+          "count": 2,
+          "errors": 0,
+          "elapsed_ms": 62244.977,
+          "success_per_second": 0.0321,
+          "before_mib": 3345,
+          "minimum_mib": 3184,
+          "queue_ms": {
+            "p50": 0.081,
+            "p95": 43537.122,
+            "p99": 43537.122
+          },
+          "startup_ms": {
+            "p50": 14852.737,
+            "p95": 36954.951,
+            "p99": 36954.951
+          },
+          "assigned_ms": {
+            "p50": 1392.677,
+            "p95": 4013.119,
+            "p99": 4013.119
+          },
+          "result_ms": {
+            "p50": 42969.77,
+            "p95": 61783.716,
+            "p99": 61783.716
+          },
+          "total_ms": {
+            "p50": 43526.819,
+            "p95": 62216.561,
+            "p99": 62216.561
+          }
+        }
+      }
+    ],
+    "build_attempts": {
+      "csharp": [
+        {
+          "status": "timeout",
+          "timeout_s": 90
+        },
+        {
+          "status": "completed",
+          "timeout_s": 90,
+          "startup_ms": 15214.678,
+          "execution_ms": 23229.138,
+          "cleanup_ms": 478.304
+        }
+      ]
+    },
+    "cleanup_check": {
+      "project": "go",
+      "measurements": [
+        {
+          "parallel": 2,
+          "hold": 0,
+          "index": 0,
+          "queue_ms": 0.255,
+          "startup_ms": 13405.904,
+          "assigned_ms": 294.697,
+          "result_ms": 13700.913,
+          "total_ms": 14038.172,
+          "boot": "f443f277-97ad-4aa0-8fe3-81882496cda5",
+          "error": null
+        },
+        {
+          "parallel": 2,
+          "hold": 0,
+          "index": 1,
+          "queue_ms": 14039.876,
+          "startup_ms": 12945.843,
+          "assigned_ms": 301.545,
+          "result_ms": 27287.289,
+          "total_ms": 27627.222,
+          "boot": "f4d0a540-998a-4384-85dc-40a9af936255",
+          "error": null
+        }
+      ],
+      "summary": {
+        "summary": true,
+        "parallel": 2,
+        "slots": 1,
+        "hold": 0,
+        "count": 2,
+        "errors": 0,
+        "elapsed_ms": 27737.091,
+        "success_per_second": 0.0721,
+        "before_mib": 3379,
+        "minimum_mib": 3222,
+        "queue_ms": {
+          "p50": 0.255,
+          "p95": 14039.876,
+          "p99": 14039.876
+        },
+        "startup_ms": {
+          "p50": 12945.843,
+          "p95": 13405.904,
+          "p99": 13405.904
+        },
+        "assigned_ms": {
+          "p50": 294.697,
+          "p95": 301.545,
+          "p99": 301.545
+        },
+        "result_ms": {
+          "p50": 13700.913,
+          "p95": 27287.289,
+          "p99": 27287.289
+        },
+        "total_ms": {
+          "p50": 14038.172,
+          "p95": 27627.222,
+          "p99": 27627.222
+        }
+      },
+      "deadline_s": 3,
+      "deadline_observed": true,
+      "idle_after_deadline": true,
+      "next_result": {
+        "boot": "b8b99c05-80a3-4f5d-9538-a7ebc2c908be",
+        "ok": true,
+        "routes": 0,
+        "source": false,
+        "state": {
+          "n": 1
+        },
+        "writable": false
+      },
+      "idle_after_next_result": true
+    },
+    "publication": {
+      "test_call_seconds": {
+        "csharp": 92.74,
+        "go": 85.26,
+        "javascript": 94.85,
+        "python": 51.06,
+        "typescript": 63.47,
+        "php-semver": 46.17
+      },
+      "passed": 6,
+      "elapsed_s": 435.09,
+      "invocations_per_program": 2,
+      "remaining_tasks": 0,
+      "remaining_containers": 0
+    }
+  }
+}

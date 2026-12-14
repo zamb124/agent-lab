@@ -129,7 +129,7 @@ def merge_shared_definition_config_with_patch(
     Сливает shared definition.config с ResourceReference.config (override).
 
     LLM — единственный runtime resource type. Code/files доступны sandbox-коду
-    через capability-gateway/tools, а не через resources namespace.
+    через SDK Sandbox, а не через resources namespace.
     """
     if not patch:
         return dict(base_config)

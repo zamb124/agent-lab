@@ -901,9 +901,9 @@ async def op_flows_code_validate(
             error=f"Invalid {capability_language} entrypoint name: {entrypoint_for_validation!r}",
         )
 
-    runner = di.sandbox_runners.runner(capability_language)
     try:
-        validation = await runner.validate_remote(
+        validation = await di.sandbox_runner.validate(
+            language=capability_language,
             code=code,
             entrypoint=entrypoint_for_validation,
             kind=validation_kind,

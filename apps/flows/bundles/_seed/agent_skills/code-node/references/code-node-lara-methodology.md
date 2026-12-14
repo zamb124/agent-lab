@@ -29,18 +29,18 @@ Flow — исполняемый граф `FlowConfig`: базовый `entry`, `
 
 State — это `ExecutionState`: `content`, `messages`, `variables`, `files`, `tool_results`, `nested_states`, `interrupt`, `current_nodes` и служебные поля выполнения. `input_mapping` берёт значения из state или констант до запуска ноды. `output_mapping` перекладывает результат ноды обратно в state. При merge параллельных веток `messages` расширяются, `tool_results` объединяются, остальные поля обычно last-wins.
 
-Code-нода — inline-код на поддерживаемом языке. Пользовательский код не исполняется внутри сервиса `flows`: он уходит в isolated code-runner через `RemoteCodeRunner`, а доступ к платформе даётся только через capability gateway. Для Python entry point — последняя функция в исходнике. Code-нода должна возвращать явный результат, обычно словарь, который затем попадает в mappings/state. Импорты `apps.*` и `core.*` в пользовательском коде не являются способом доступа к платформе.
+Code-нода — inline-код на поддерживаемом языке. Sandbox выполняет код и предоставляет доступ к платформе через SDK. Без явного entrypoint вызывается первая объявленная функция. Code-нода должна возвращать явный результат, обычно словарь, который затем попадает в mappings/state. Импорты `apps.*` и `core.*` в пользовательском коде не являются способом доступа к платформе.
 
 Resources merge-ятся слоями flow → branch → node. Code-ресурсы дают общие функции/модули для inline-кода, files-ресурсы дают S3-like операции, LLM-ресурсы задают модельные пресеты. Файлы, прикреплённые к нодам, попадают в `state.files`; в code-ноду их нужно читать через доступные runtime helpers/capabilities, а не через локальный filesystem.
 
 ## Inline code / isolated runner contract
 
-Пользовательский inline-код, inline CodeTool и edge `condition.type="code"` никогда не исполняются in-process внутри `flows`. Каноничный путь: `flows runtime / code API -> RemoteCodeRunner -> code-runner-python | code-runner-node | code-runner-go | code-runner-csharp -> capability-gateway -> trusted platform services`.
+Код ноды, inline CodeTool и условие ребра `condition.type="code"` проходят один путь через `RemoteSandboxRunner`, `SandboxClient` и `CodeService` в Sandbox. К платформе обращайся через пространства имён SDK.
 
 Запреты:
 1. Не предлагай in-process `exec`, `eval`, `safe_eval`, `PythonNamespaceBuilder`, `PythonCompiler` или `apps/flows/src/eval`.
 2. Не предлагай импортировать `apps.*` / `core.*` из пользовательского кода; sanitizer удаляет такие строки до сохранения/исполнения.
-3. Не предлагай language-specific platform API. Новая возможность должна быть capability в `capability-gateway` и появляться во всех языках через `CapabilityManifest`.
+3. Не предлагай language-specific platform API. Новая возможность должна быть capability в `CapabilityRegistry` и появляться во всех языках через `CapabilityManifest`.
 4. Не предлагай mock/fallback runtime path. Если `node`, `go` или `dotnet` отсутствует в окружении, это ошибка окружения.
 
 Entry point: если `entrypoint` не задан в конфиге ноды/tool, runner вызывает первую функцию, объявленную в source. `run` — имя из примеров, не обязательное требование.

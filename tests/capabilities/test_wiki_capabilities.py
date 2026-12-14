@@ -71,8 +71,8 @@ def _execution_context(*, namespace: str) -> CapabilityExecutionContext:
     )
 
 
-async def test_wiki_capabilities_in_manifest(sandbox_capability_di) -> None:
-    manifest = await sandbox_capability_di.capability_registry.manifest()
+async def test_wiki_capabilities_in_manifest(sandbox_di) -> None:
+    manifest = await sandbox_di.capability_registry.manifest()
     names = {item.name for item in manifest.capabilities}
     assert "wiki.create_page" in names
     assert "wiki.get_markdown" in names
@@ -83,7 +83,7 @@ async def test_wiki_capabilities_in_manifest(sandbox_capability_di) -> None:
 async def test_wiki_capability_create_and_get_markdown(
     frontend_di,
     unique_id: str,
-sandbox_capability_di) -> None:
+sandbox_di) -> None:
     company = await Company.get("system")
     assert company is not None
     user = await User.get("system")
@@ -91,7 +91,7 @@ sandbox_capability_di) -> None:
     namespace = f"wiki-cap-{unique_id}"
     await seed_namespace_via_repo(frontend_di, "system", namespace)
 
-    registry = sandbox_capability_di.capability_registry
+    registry = sandbox_di.capability_registry
     context = _execution_context(namespace=namespace)
 
     with _namespace_context(user=user, company=company, namespace=namespace):

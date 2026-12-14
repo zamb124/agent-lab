@@ -26,10 +26,10 @@ from core.capabilities import (
     issue_execution_token,
     locked_down_code_sandbox_policy,
 )
+from core.capabilities.models import SANDBOX_EXEC_PATH
 from core.docs.models import CodeTemplate
 from core.types import require_json_object
 from tests.capabilities.capability_language_helpers import fetch_manifest
-from tests.capabilities.test_http_ssrf_matrix import RUNNER_EXECUTE
 
 pytestmark = pytest.mark.timeout(180)
 
@@ -165,10 +165,9 @@ async def test_starter_executes_end_to_end(
         context=_execution_context(),
         capability_manifest=manifest,
     )
-    service_name, path = RUNNER_EXECUTE[language]
     async with AsyncClient(timeout=150) as client:
         response = await client.post(
-            f"{sandbox_services[service_name]}{path}",
+            f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
             json=request.model_dump(mode="json"),
         )
     _ = response.raise_for_status()

@@ -23,6 +23,7 @@ alwaysApply: false
 
 ### Задача и исполнитель
 
+- Форма создания задачи снимает блокировку отправки по `CREATED` и `CREATE_FAILED` через `submittingClearOnEventTypes`. При отказе введённые поля остаются в черновике.
 - Любая задача любого сервиса — `WorkItem`: HITL flows, CRM-активность, агентская и ручная задача. `[без гейта]`
 - Исполнитель — `UsersAssignment`, `QueueAssignment` или `UnassignedAssignment`; оси «агент» нет: flow-сотрудник назначается как обычный `User` `flow_employee_{flow_id}` в `UsersAssignment` → `flow_employee.mdc § Инварианты`. `[без гейта]`
 - `WorkItemService.reassign` меняет исполнителя любой нетерминальной задачи любого `kind`; `reassign` и `move` терминальной задачи — `ValueError`; повторный `complete` терминальной задачи идемпотентен (`newly_terminal=False`).

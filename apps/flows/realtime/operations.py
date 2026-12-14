@@ -328,15 +328,8 @@ async def persist_flow_with_authz(di: Di, flow_config: FlowConfig) -> None:
     except ValueError as exc:
         raise_invalid(exc)
     previous = await FlowConfig.current_for_flow(flow_config.flow_id)
-    _ = await FlowConfig.create_version(flow_config)
-    try:
+    async with FlowConfig.publication(flow_config, previous=previous):
         await _sync_flow_authz(di, flow_config)
-    except Exception:
-        if previous is None:
-            _ = await FlowConfig.delete_by_flow_id(flow_config.flow_id)
-        else:
-            _ = await FlowConfig.create_version(previous)
-        raise
 
 
 def assert_interface_publishable(interface: FlowUIDocument) -> None:
@@ -1218,15 +1211,11 @@ async def op_flows_branch_remove(
         raise_not_found(PlatformNotFoundError(f"branch {payload.branch_id!r} not found"))
     candidate = flow_config.model_copy(deep=True)
     del candidate.branches[payload.branch_id]
-    _ = await FlowConfig.create_version(candidate)
-    try:
+    async with FlowConfig.publication(candidate, previous=flow_config):
         await di.flow_access_service.sync_branch_deleted(
             payload.flow_id, payload.branch_id, company_id=scope.company_id
         )
         await _sync_flow_authz(di, candidate)
-    except Exception:
-        _ = await FlowConfig.create_version(flow_config)
-        raise
     await publish_event_to_user(
         user_id=scope.user_id,
         type="flows/branch/deleted",

@@ -1,21 +1,11 @@
-"""In-process unit-тесты статической логики code-runner executor-ов.
-
-Code-runners запускаются как отдельные granian-процессы через ``make test-up``;
-coverage собирается только в pytest-процессе, поэтому HTTP E2E-тесты в
-``test_sandbox_exec_services.py`` не инструментируют ``services/executor.py``.
-Эти тесты импортируют executor-классы напрямую и вызывают pure-методы
-(валидация source, верификация execution context, error-shaping) без subprocess.
-
-Паттерн — как ``test_sandbox_exec_security.py::test_go_static_guard_blocks_forbidden_import``.
-"""
+"""Контракт допуска к исполнению и проверки SDK."""
 
 from __future__ import annotations
-
-from typing import Protocol
 
 import pytest
 
 from apps.sandbox.csharp.services.executor import CsharpSandboxExecutor
+from apps.sandbox.di import SandboxDi
 from apps.sandbox.go.services.executor import (
     FORBIDDEN_GO_IMPORTS,
     GoSandboxExecutor,
@@ -23,34 +13,20 @@ from apps.sandbox.go.services.executor import (
 from apps.sandbox.node.services.executor import NodeSandboxExecutor
 from apps.sandbox.python.services.executor import PythonSandboxExecutor
 from core.capabilities import (
+    CAPABILITY_LANGUAGES,
     CapabilityExecutionContext,
     CapabilityExecutionTokenClaims,
     CapabilityLanguage,
     CapabilityManifest,
     CodeExecutionRequest,
-    CodeExecutionResponse,
     CodeSandboxPolicy,
     CodeValidationRequest,
-    CodeValidationResponse,
     execution_token_exp,
     issue_execution_token,
     locked_down_code_sandbox_policy,
 )
+from core.capabilities.runner_pool import BuildPool
 from core.config import get_settings
-
-
-class _SandboxExecutor(Protocol):
-    """Контракт static-security gate всех code-runner executor-ов."""
-
-    def _verify_execution_request(
-        self,
-        request: CodeExecutionRequest,
-    ) -> CodeExecutionResponse | None: ...
-
-    def _verify_validation_request(
-        self,
-        request: CodeValidationRequest,
-    ) -> CodeValidationResponse | None: ...
 
 
 def _sandbox_policy(wall_time_limit_seconds: int) -> CodeSandboxPolicy:
@@ -156,7 +132,7 @@ class TestGoStaticSourceGuard:
     """``GoSandboxExecutor._validate_user_source`` — pure-валидатор импортов."""
 
     def test_blocks_every_forbidden_top_level_import(self) -> None:
-        executor = GoSandboxExecutor(get_settings().server)
+        executor = GoSandboxExecutor(get_settings().server, BuildPool(get_settings().sandbox_exec))
         for forbidden in sorted(FORBIDDEN_GO_IMPORTS):
             source = (
                 "package main\n\n"
@@ -169,7 +145,7 @@ class TestGoStaticSourceGuard:
                 executor._validate_user_source(source)
 
     def test_blocks_forbidden_subpath_import_root(self) -> None:
-        executor = GoSandboxExecutor(get_settings().server)
+        executor = GoSandboxExecutor(get_settings().server, BuildPool(get_settings().sandbox_exec))
         source = (
             "package main\n\n"
             'import "os/exec"\n\n'
@@ -181,7 +157,7 @@ class TestGoStaticSourceGuard:
             executor._validate_user_source(source)
 
     def test_allows_safe_imports(self) -> None:
-        executor = GoSandboxExecutor(get_settings().server)
+        executor = GoSandboxExecutor(get_settings().server, BuildPool(get_settings().sandbox_exec))
         source = (
             "package main\n\n"
             'import "strings"\n\n'
@@ -192,7 +168,7 @@ class TestGoStaticSourceGuard:
         executor._validate_user_source(source)
 
     def test_blocks_stdlib_outside_allowlist(self) -> None:
-        executor = GoSandboxExecutor(get_settings().server)
+        executor = GoSandboxExecutor(get_settings().server, BuildPool(get_settings().sandbox_exec))
         source = (
             "package main\n\n"
             'import "net/http"\n\n'
@@ -204,7 +180,7 @@ class TestGoStaticSourceGuard:
             executor._validate_user_source(source)
 
     def test_go_imports_parses_single_and_multi_line(self) -> None:
-        executor = GoSandboxExecutor(get_settings().server)
+        executor = GoSandboxExecutor(get_settings().server, BuildPool(get_settings().sandbox_exec))
         single = 'package main\nimport "fmt"\n'
         multi = (
             "package main\nimport (\n"
@@ -216,11 +192,11 @@ class TestGoStaticSourceGuard:
         assert executor._go_imports(multi) == ["fmt", "strings"]
 
     def test_go_imports_returns_empty_when_no_imports(self) -> None:
-        executor = GoSandboxExecutor(get_settings().server)
+        executor = GoSandboxExecutor(get_settings().server, BuildPool(get_settings().sandbox_exec))
         assert executor._go_imports("package main\n") == []
 
     def test_go_imports_reads_dot_alias_and_ignores_strings(self) -> None:
-        executor = GoSandboxExecutor(get_settings().server)
+        executor = GoSandboxExecutor(get_settings().server, BuildPool(get_settings().sandbox_exec))
         source = "\n".join(
             [
                 "package main",
@@ -250,7 +226,7 @@ class TestCsharpStaticSourceGuard:
     """``CsharpSandboxExecutor._validate_user_source`` — using + forbidden patterns."""
 
     def test_rejects_disallowed_namespace(self) -> None:
-        executor = CsharpSandboxExecutor(get_settings().server)
+        executor = CsharpSandboxExecutor(get_settings().server, BuildPool(get_settings().sandbox_exec))
         source = (
             "using System.Net.Http;\n\n"
             "object? Run(Dictionary<string, object?> args, Dictionary<string, object?> state)\n"
@@ -262,7 +238,7 @@ class TestCsharpStaticSourceGuard:
             executor._validate_user_source(source)
 
     def test_allows_whitelisted_usings(self) -> None:
-        executor = CsharpSandboxExecutor(get_settings().server)
+        executor = CsharpSandboxExecutor(get_settings().server, BuildPool(get_settings().sandbox_exec))
         source = (
             "using System;\n"
             "using System.Collections.Generic;\n"
@@ -277,7 +253,7 @@ class TestCsharpStaticSourceGuard:
         executor._validate_user_source(source)
 
     def test_rejects_forbidden_pattern_in_body(self) -> None:
-        executor = CsharpSandboxExecutor(get_settings().server)
+        executor = CsharpSandboxExecutor(get_settings().server, BuildPool(get_settings().sandbox_exec))
         source = (
             "using System.Collections.Generic;\n\n"
             "object? Run(Dictionary<string, object?> args, Dictionary<string, object?> state)\n"
@@ -289,7 +265,7 @@ class TestCsharpStaticSourceGuard:
             executor._validate_user_source(source)
 
     def test_allows_forbidden_words_inside_strings_and_comments(self) -> None:
-        executor = CsharpSandboxExecutor(get_settings().server)
+        executor = CsharpSandboxExecutor(get_settings().server, BuildPool(get_settings().sandbox_exec))
         source = (
             "using System.Collections.Generic;\n\n"
             "object? Run(Dictionary<string, object?> args, Dictionary<string, object?> state)\n"
@@ -302,7 +278,7 @@ class TestCsharpStaticSourceGuard:
         executor._validate_user_source(source)
 
     def test_rejects_reflection_pattern(self) -> None:
-        executor = CsharpSandboxExecutor(get_settings().server)
+        executor = CsharpSandboxExecutor(get_settings().server, BuildPool(get_settings().sandbox_exec))
         source = (
             "using System.Collections.Generic;\n\n"
             "object? Run(Dictionary<string, object?> args, Dictionary<string, object?> state)\n"
@@ -314,67 +290,27 @@ class TestCsharpStaticSourceGuard:
             executor._validate_user_source(source)
 
 
-# --- Execution context verification (all four executors) -------------------
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@pytest.mark.asyncio
+async def test_invalid_company_rejected_before_execution(sandbox_di: SandboxDi, language: CapabilityLanguage) -> None:
+    request = _execution_request(language, "x", context=_tampered_context())
+    response = await sandbox_di.code_service.run(request)
+    assert response.status == "failed"
+    assert response.error is not None
+    assert response.error.stage == "security"
+    assert response.error.request_id == request.context.request_id
+    assert response.error.trace_id == request.context.trace_id
 
 
-@pytest.fixture(params=["python", "node", "go", "csharp"])
-def executor(request: pytest.FixtureRequest) -> _SandboxExecutor:
-    """Параметризованный executor по имени."""
-    name = request.param
-    if name == "python":
-        return PythonSandboxExecutor(get_settings().server)
-    if name == "node":
-        return NodeSandboxExecutor(get_settings().server)
-    if name == "go":
-        return GoSandboxExecutor(get_settings().server)
-    if name == "csharp":
-        return CsharpSandboxExecutor(get_settings().server)
-    raise ValueError(f"unknown executor: {name}")
-
-
-class TestExecutionContextVerification:
-    """``_verify_execution_request`` / ``_verify_validation_request`` — security gate."""
-
-    def test_verify_execution_request_returns_failed_on_company_mismatch(
-        self,
-        executor: _SandboxExecutor,
-    ) -> None:
-        request = _execution_request("python", "x = 1\n", context=_tampered_context())
-        result = executor._verify_execution_request(request)
-        assert result is not None
-        assert result.status == "failed"
-        assert result.error is not None
-        assert result.error.stage == "security"
-
-    def test_verify_validation_request_returns_failed_on_company_mismatch(
-        self,
-        executor: _SandboxExecutor,
-    ) -> None:
-        request = _validation_request("python", "x = 1\n", context=_tampered_context())
-        result = executor._verify_validation_request(request)
-        assert result is not None
-        assert result.valid is False
-        assert result.error is not None
-        assert result.error.stage == "security"
-
-    def test_verify_execution_request_returns_none_for_signed_context(
-        self,
-        executor: _SandboxExecutor,
-    ) -> None:
-        request = _execution_request("python", "x = 1\n")
-        result = executor._verify_execution_request(request)
-        assert result is None
-
-    def test_verify_validation_request_returns_none_for_signed_context(
-        self,
-        executor: _SandboxExecutor,
-    ) -> None:
-        request = _validation_request("python", "x = 1\n")
-        result = executor._verify_validation_request(request)
-        assert result is None
-
-
-# --- Python executor specifics ---------------------------------------------
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@pytest.mark.asyncio
+async def test_invalid_company_rejected_before_validation(sandbox_di: SandboxDi, language: CapabilityLanguage) -> None:
+    request = _validation_request(language, "x", context=_tampered_context())
+    response = await sandbox_di.code_service.run(request)
+    assert not response.valid
+    assert response.error is not None
+    assert response.error.stage == "security"
+    assert response.error.language == language
 
 
 class TestPythonExecutorInProcess:
@@ -409,12 +345,12 @@ class TestPythonExecutorInProcess:
         payload = json.loads(
             executor._serialize_ipc_payload(
                 request,
-                call_tmp_dir=Path("/tmp/code-runner-call"),
+                call_tmp_dir=Path("/tmp/sandbox-call"),
                 traceparent=traceparent,
             )
         )
         assert payload["traceparent"] == traceparent
-        assert payload["_call_tmp_dir"] == "/tmp/code-runner-call"
+        assert payload["_call_tmp_dir"] == "/tmp/sandbox-call"
 
     def test_serialize_ipc_payload_omits_traceparent_when_absent(self) -> None:
         import json
@@ -425,7 +361,7 @@ class TestPythonExecutorInProcess:
         payload = json.loads(
             executor._serialize_ipc_payload(
                 request,
-                call_tmp_dir=Path("/tmp/code-runner-call"),
+                call_tmp_dir=Path("/tmp/sandbox-call"),
                 traceparent=None,
             )
         )
@@ -492,7 +428,7 @@ class TestGoExecutorInProcess:
     def test_execute_rejects_wrong_language_without_build(self) -> None:
         import asyncio
 
-        executor = GoSandboxExecutor(get_settings().server)
+        executor = GoSandboxExecutor(get_settings().server, BuildPool(get_settings().sandbox_exec))
         request = _execution_request("python", "x = 1\n")
         response = asyncio.run(executor.execute(request))
         assert response.status == "failed"
@@ -503,7 +439,7 @@ class TestGoExecutorInProcess:
     def test_validate_rejects_wrong_language_without_build(self) -> None:
         import asyncio
 
-        executor = GoSandboxExecutor(get_settings().server)
+        executor = GoSandboxExecutor(get_settings().server, BuildPool(get_settings().sandbox_exec))
         request = _validation_request("python", "x = 1\n")
         response = asyncio.run(executor.validate(request))
         assert response.valid is False
@@ -521,7 +457,7 @@ class TestCsharpExecutorInProcess:
     def test_execute_rejects_wrong_language_without_build(self) -> None:
         import asyncio
 
-        executor = CsharpSandboxExecutor(get_settings().server)
+        executor = CsharpSandboxExecutor(get_settings().server, BuildPool(get_settings().sandbox_exec))
         request = _execution_request("python", "x = 1\n")
         response = asyncio.run(executor.execute(request))
         assert response.status == "failed"
@@ -532,7 +468,7 @@ class TestCsharpExecutorInProcess:
     def test_validate_rejects_wrong_language_without_build(self) -> None:
         import asyncio
 
-        executor = CsharpSandboxExecutor(get_settings().server)
+        executor = CsharpSandboxExecutor(get_settings().server, BuildPool(get_settings().sandbox_exec))
         request = _validation_request("python", "x = 1\n")
         response = asyncio.run(executor.validate(request))
         assert response.valid is False

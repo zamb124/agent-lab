@@ -19,21 +19,11 @@ from core.capabilities import (
     issue_execution_token,
     locked_down_code_sandbox_policy,
 )
+from core.capabilities.models import SANDBOX_EXEC_PATH, SANDBOX_VALIDATE_PATH
 from core.types import JsonObject
 from tests.capabilities.capability_language_helpers import fetch_manifest
 
 pytestmark = pytest.mark.timeout(180)
-
-RUNNER_EXECUTE = {
-    "python": ("sandbox", "/sandbox/api/v1/exec"),
-    "javascript": ("sandbox", "/sandbox/api/v1/exec"),
-    "typescript": ("sandbox", "/sandbox/api/v1/exec"),
-    "csharp": ("sandbox", "/sandbox/api/v1/exec"),
-    "go": ("sandbox", "/sandbox/api/v1/exec"),
-}
-RUNNER_VALIDATE = {
-    "python": ("sandbox", "/sandbox/api/v1/validate"),
-}
 
 
 def _execution_context() -> CapabilityExecutionContext:
@@ -124,15 +114,13 @@ def _validate_payload(language: CapabilityLanguage, code: str) -> dict[str, obje
 
 async def _post_execute(
     sandbox_services: dict[str, str],
-    language: CapabilityLanguage,
     payload: dict[str, object],
     *,
     timeout: float = 60.0,
 ) -> dict[str, object]:
-    service_name, path = RUNNER_EXECUTE[language]
     async with AsyncClient(timeout=timeout) as client:
         response = await client.post(
-            f"{sandbox_services[service_name]}{path}",
+            f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
             json=payload,
             headers={"X-Request-Id": "familiar-request-id", "X-Trace-Id": "familiar-trace-id"},
         )
@@ -156,7 +144,7 @@ async def test_python_execute_csv_json_pathlib(sandbox_services) -> None:
         "    payload = json.dumps({'rows': rows, 'path': joined, 'suffix': suffix})\n"
         "    return json.loads(payload)\n"
     )
-    body = await _post_execute(sandbox_services, "python", _execute_payload("python", code))
+    body = await _post_execute(sandbox_services, _execute_payload("python", code))
     assert body["status"] == "completed", body
     result = body["result"]
     assert isinstance(result, dict)
@@ -176,7 +164,6 @@ async def test_python_execute_pandas_dataframe(sandbox_services) -> None:
     )
     body = await _post_execute(
         sandbox_services,
-        "python",
         _execute_payload("python", code, wall_time_limit_seconds=60, memory_limit_mb=512),
         timeout=90.0,
     )
@@ -205,7 +192,7 @@ async def test_python_execute_zipfile_bs4_email(sandbox_services) -> None:
         "        'text': soup.get_text(),\n"
         "    }\n"
     )
-    body = await _post_execute(sandbox_services, "python", _execute_payload("python", code))
+    body = await _post_execute(sandbox_services, _execute_payload("python", code))
     assert body["status"] == "completed", body
     assert body["result"] == {"zip_files": ["a.txt"], "subject": "hi", "text": "ok"}
 
@@ -218,7 +205,7 @@ async def test_python_execute_rejects_requests(sandbox_services) -> None:
         "async def run(args, state):\n"
         "    return {'ok': True}\n"
     )
-    body = await _post_execute(sandbox_services, "python", _execute_payload("python", code))
+    body = await _post_execute(sandbox_services, _execute_payload("python", code))
     assert body["status"] == "failed", body
     error = body["error"]
     assert isinstance(error, dict)
@@ -234,10 +221,9 @@ async def test_python_validate_rejects_apps_flowinterrupt_import(sandbox_service
         "async def run(args, state):\n"
         "    raise FlowInterrupt(question='nope')\n"
     )
-    service_name, path = RUNNER_VALIDATE["python"]
     async with AsyncClient(timeout=30.0) as client:
         response = await client.post(
-            f"{sandbox_services[service_name]}{path}",
+            f"{sandbox_services['sandbox']}{SANDBOX_VALIDATE_PATH}",
             json=_validate_payload("python", code),
             headers={"X-Request-Id": "familiar-request-id", "X-Trace-Id": "familiar-trace-id"},
         )
@@ -253,7 +239,7 @@ async def test_python_execute_raise_flowinterrupt(sandbox_services) -> None:
         "async def run(args, state):\n"
         "    raise FlowInterrupt(question='Need a name')\n"
     )
-    body = await _post_execute(sandbox_services, "python", _execute_payload("python", code))
+    body = await _post_execute(sandbox_services, _execute_payload("python", code))
     assert body["status"] == "interrupted", body
     interrupt = body["interrupt"]
     assert isinstance(interrupt, dict)
@@ -270,13 +256,12 @@ async def test_python_first_function_is_entrypoint(sandbox_services) -> None:
         "async def run(args, state):\n"
         "    return {'who': 'run'}\n"
     )
-    default_body = await _post_execute(sandbox_services, "python", _execute_payload("python", code))
+    default_body = await _post_execute(sandbox_services, _execute_payload("python", code))
     assert default_body["status"] == "completed", default_body
     assert default_body["result"] == {"who": "helper"}
 
     named_body = await _post_execute(
         sandbox_services,
-        "python",
         _execute_payload("python", code, entrypoint="run"),
     )
     assert named_body["status"] == "completed", named_body
@@ -298,7 +283,6 @@ async def test_python_import_wiki_sdk_module(sandbox_services) -> None:
     )
     body = await _post_execute(
         sandbox_services,
-        "python",
         _execute_payload("python", code, manifest=manifest),
     )
     assert body["status"] == "completed", body
@@ -315,7 +299,7 @@ async def test_javascript_json_date_map(sandbox_services) -> None:
         "  return {n: parsed.n, stamp, mapped: mapped.get('k')};\n"
         "}\n"
     )
-    body = await _post_execute(sandbox_services, "javascript", _execute_payload("javascript", code))
+    body = await _post_execute(sandbox_services, _execute_payload("javascript", code))
     assert body["status"] == "completed", body
     assert body["result"] == {"n": 1, "stamp": "2020-01-01T00:00:00.000Z", "mapped": 2}
 
@@ -329,7 +313,7 @@ async def test_javascript_lodash_static_import(sandbox_services) -> None:
         "  return {sum: lodash.sum([1, 2, 3])};\n"
         "}\n"
     )
-    body = await _post_execute(sandbox_services, "javascript", _execute_payload("javascript", code))
+    body = await _post_execute(sandbox_services, _execute_payload("javascript", code))
     assert body["status"] == "completed", body
     assert body["result"] == {"sum": 6}
 
@@ -347,7 +331,7 @@ async def test_javascript_uuid_date_fns_and_crypto(sandbox_services) -> None:
         "  return {uuid: id.length === 36, day, hex, cloned: structuredClone({n: 1}).n};\n"
         "}\n"
     )
-    body = await _post_execute(sandbox_services, "javascript", _execute_payload("javascript", code))
+    body = await _post_execute(sandbox_services, _execute_payload("javascript", code))
     assert body["status"] == "completed", body
     assert body["result"] == {"uuid": True, "day": "2020-01-02", "hex": 4, "cloned": 1}
 
@@ -364,7 +348,7 @@ async def test_csharp_json_serializer_roundtrip(sandbox_services) -> None:
         "    return new Dictionary<string, object?> { [\"json\"] = json };\n"
         "}\n"
     )
-    body = await _post_execute(sandbox_services, "csharp", _execute_payload("csharp", code))
+    body = await _post_execute(sandbox_services, _execute_payload("csharp", code))
     assert body["status"] == "completed", body
     result = body["result"]
     assert isinstance(result, dict)
@@ -394,7 +378,7 @@ async def test_python_execute_frozenset_hash_slice_and_stdlib(sandbox_services) 
         "        'toml_n': parsed['n'],\n"
         "    }\n"
     )
-    body = await _post_execute(sandbox_services, "python", _execute_payload("python", code))
+    body = await _post_execute(sandbox_services, _execute_payload("python", code))
     assert body["status"] == "completed", body
     result = body["result"]
     assert isinstance(result, dict)
@@ -416,7 +400,7 @@ async def test_javascript_typed_array_and_intl(sandbox_services) -> None:
         "  return {len: bytes.byteLength, first: bytes[0], formatted};\n"
         "}\n"
     )
-    body = await _post_execute(sandbox_services, "javascript", _execute_payload("javascript", code))
+    body = await _post_execute(sandbox_services, _execute_payload("javascript", code))
     assert body["status"] == "completed", body
     assert body["result"] == {"len": 2, "first": 7, "formatted": "1,234"}
 
@@ -432,7 +416,7 @@ async def test_csharp_regex_ismatch(sandbox_services) -> None:
         "    return new Dictionary<string, object?> { [\"ok\"] = Regex.IsMatch(\"abc123\", @\"\\d+\") };\n"
         "}\n"
     )
-    body = await _post_execute(sandbox_services, "csharp", _execute_payload("csharp", code))
+    body = await _post_execute(sandbox_services, _execute_payload("csharp", code))
     assert body["status"] == "completed", body
     result = body["result"]
     assert isinstance(result, dict)
@@ -456,7 +440,7 @@ async def test_go_execute_encoding_xml(sandbox_services) -> None:
         "    return map[string]any{\"xml\": string(payload)}, nil\n"
         "}\n"
     )
-    body = await _post_execute(sandbox_services, "go", _execute_payload("go", code))
+    body = await _post_execute(sandbox_services, _execute_payload("go", code))
     assert body["status"] == "completed", body
     result = body["result"]
     assert isinstance(result, dict)
@@ -488,7 +472,7 @@ async def test_python_native_classes_and_extended_libraries(sandbox_services) ->
         "    score = fuzz.ratio('alpha', 'alfa')\n"
         "    return {'rendered': rendered, 'score': score, 'via_getattr': getattr(row, 'count')}\n"
     )
-    body = await _post_execute(sandbox_services, "python", _execute_payload("python", code))
+    body = await _post_execute(sandbox_services, _execute_payload("python", code))
     assert body["status"] == "completed", body
     result = body["result"]
     assert isinstance(result, dict)
@@ -502,7 +486,6 @@ async def test_python_native_classes_and_extended_libraries(sandbox_services) ->
 async def test_python_blocks_system_file_and_cpu_spin(sandbox_services) -> None:
     blocked = await _post_execute(
         sandbox_services,
-        "python",
         _execute_payload(
             "python",
             "import io\n\nasync def run(args, state):\n    return io.FileIO('/etc/hosts').read()\n",
@@ -517,7 +500,6 @@ async def test_python_blocks_system_file_and_cpu_spin(sandbox_services) -> None:
 
     spun = await _post_execute(
         sandbox_services,
-        "python",
         _execute_payload(
             "python",
             "async def run(args, state):\n    while True:\n        pass\n",
@@ -545,7 +527,6 @@ export async function run(args: Record<string, unknown>, state: Record<string, u
 """
     body = await _post_execute(
         sandbox_services,
-        "typescript",
         _execute_payload(
             "typescript",
             code,
@@ -594,7 +575,6 @@ async def run(args, state):
 """
     body = await _post_execute(
         sandbox_services,
-        "python",
         _execute_payload("python", code, manifest=manifest),
         timeout=90.0,
     )

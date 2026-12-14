@@ -351,22 +351,15 @@ class FlowFactory:
             Flow
         """
         previous = await FlowConfig.current_for_flow(config.flow_id)
-        _ = await FlowConfig.create_version(config)
         ctx = require_context()
         if ctx.active_company is None:
             raise ValueError("active company required for flow authz sync")
-        try:
+        async with FlowConfig.publication(config, previous=previous):
             await self.flow_access_service.sync_flow_saved(
                 config,
                 company_id=ctx.active_company.company_id,
                 owner_user_id=ctx.user.user_id,
             )
-        except Exception:
-            if previous is None:
-                _ = await FlowConfig.delete_by_flow_id(config.flow_id)
-            else:
-                _ = await FlowConfig.create_version(previous)
-            raise
         logger.info("flows.factory.flow_saved", flow_id=config.flow_id)
         return await self._create_flow(config, branch_id, tool_registry=tool_registry)
 

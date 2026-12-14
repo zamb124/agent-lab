@@ -7,7 +7,6 @@
 import pytest
 
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.nodes import LlmNode
 from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
 from apps.flows.src.state import ExecutionState
@@ -61,7 +60,7 @@ def flow_config():
 
 def _llm_node_deps(di):
     return {
-        "execution": execution_context_for(di.node_constructor.workflow_runtime),
+        "execution": di.node_constructor.execution_context,
         "redis_client": di.node_constructor.redis_client,
         "flow_factory": di.flow_factory,
         "crm_client": di.node_constructor.crm_client,
@@ -69,7 +68,7 @@ def _llm_node_deps(di):
         "namespace_service": di.node_constructor.namespace_service,
         "authz_service": di.node_constructor.authz_service,
         "tool_registry": di.tool_registry,
-        "workflow_runtime": di.node_constructor.workflow_runtime,
+        "workflow_runtime": di.workflow_runtime,
         "text_transform_service": di.node_constructor.text_transform_service,
         "emitter_factory": di.node_constructor.emitter_factory,
         "llm_runtime": di.node_constructor.llm_runtime,
@@ -96,7 +95,7 @@ def runner_with_hooks(flow_config, di):
         llm=None,
         prompt=flow_config.prompt,
         llm_node=agent,
-        workflow_runtime=di.node_constructor.workflow_runtime,
+        workflow_runtime=di.workflow_runtime,
         crm_client=di.node_constructor.crm_client,
         text_transform_service=di.node_constructor.text_transform_service,
         emitter_factory=di.node_constructor.emitter_factory,
@@ -127,7 +126,7 @@ def runner_without_hooks(flow_config, di):
         llm=None,
         prompt=flow_config.prompt,
         llm_node=agent,
-        workflow_runtime=di.node_constructor.workflow_runtime,
+        workflow_runtime=di.workflow_runtime,
         crm_client=di.node_constructor.crm_client,
         text_transform_service=di.node_constructor.text_transform_service,
         emitter_factory=di.node_constructor.emitter_factory,

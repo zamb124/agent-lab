@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from core.models.base import StrictBaseModel
@@ -21,16 +23,24 @@ class ComposerJson(BaseModel):
 
 
 class SandboxTomlInvoke(StrictBaseModel):
+    input: Literal["argv_text", "stdin_json"] = "argv_text"
+    output: Literal["json", "text"] = "json"
     argv: list[str] | None = None
     kind: GuestInvokeKind | None = None
     listen_port: int | None = Field(default=None, ge=1, le=65535)
 
 
-class SandboxTomlBuild(StrictBaseModel):
+class SandboxTomlRuntime(StrictBaseModel):
     apt: list[str] = Field(default_factory=list)
+
+
+class SandboxTomlBuild(SandboxTomlRuntime):
+    steps: list[list[str]] = Field(default_factory=list, max_length=64)
+    outputs: list[str] = Field(default_factory=list, max_length=10_000)
 
 
 class SandboxToml(StrictBaseModel):
     language: GuestLanguage | None = None
     build: SandboxTomlBuild = Field(default_factory=SandboxTomlBuild)
+    runtime: SandboxTomlRuntime = Field(default_factory=SandboxTomlRuntime)
     invoke: SandboxTomlInvoke = Field(default_factory=SandboxTomlInvoke)

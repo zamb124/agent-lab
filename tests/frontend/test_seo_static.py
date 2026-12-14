@@ -161,9 +161,9 @@ _SNAPSHOT_HTML = """<!DOCTYPE html>
 </head><body><landing-footer></landing-footer></body></html>"""
 
 
-def test_shop_solutions_have_localized_meta_without_creating_products() -> None:
-    assert public_page_for_path("products/restaurant") is None
-    for slug in ("restaurant", "coffee-shop", "flowers"):
+def test_solutions_have_localized_meta_without_creating_products() -> None:
+    for slug in ("restaurant", "coffee-shop", "flowers", "lawyer"):
+        assert public_page_for_path(f"products/{slug}") is None
         assert slug not in PUBLIC_PRODUCT_KEYS
         page = public_page_for_path(f"solutions/{slug}")
         assert page is not None and page.kind == "solution"
@@ -173,7 +173,8 @@ def test_shop_solutions_have_localized_meta_without_creating_products() -> None:
             )
             path = localized_marketing_path(page.path, locale)
             assert f'<link rel="canonical" href="{_seo_base()}/{path}">' in html
-            assert "<title>Shop " in html
+            title = ("Нейроюрист" if locale == "ru" else "Legal Assistant") if slug == "lawyer" else "Shop"
+            assert f"<title>{title} " in html
             assert "SoftwareApplication" not in html
             assert "BreadcrumbList" in html
 

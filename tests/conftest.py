@@ -51,7 +51,7 @@ pytest_plugins = [
     "tests.fixtures.shop",
     "tests.fixtures.datasources",
     "tests.fixtures.search_platform",
-    "tests.fixtures.sandbox_capability",
+    "tests.fixtures.sandbox",
     "tests.fixtures.openfga",
     "tests.fixtures.platform_redis_stores",
     "tests.profiling.plugin",
@@ -291,7 +291,7 @@ def pytest_configure(config):
         junit_path.parent.mkdir(parents=True, exist_ok=True)
 
 
-_CODE_RUNNER_TEST_PREFIXES = (
+_SANDBOX_TEST_PREFIXES = (
     "tests/flows/api/test_code_api.py",
     "tests/flows/api/test_node_execute.py",
     "tests/flows/core/agent/test_tool_node.py",
@@ -313,7 +313,7 @@ def _is_sandbox_runtime_test(nodeid: str) -> bool:
         return True
     if nodeid.startswith("tests/flows/e2e/"):
         return True
-    return any(nodeid.startswith(prefix) for prefix in _CODE_RUNNER_TEST_PREFIXES)
+    return any(nodeid.startswith(prefix) for prefix in _SANDBOX_TEST_PREFIXES)
 
 
 def _is_sync_db_test(nodeid: str) -> bool:

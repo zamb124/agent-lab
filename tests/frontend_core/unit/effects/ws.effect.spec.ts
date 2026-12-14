@@ -150,7 +150,7 @@ describe('platformWs.request: contract', () => {
             expectedSucceeded: 'svc/cmd/succeeded', expectedFailed: 'svc/cmd/failed',
         }]);
         const expectation = expect(promise).rejects.toMatchObject({ code: 'ws_timeout' });
-        await vi.advanceTimersByTimeAsync(5_001);
+        await vi.advanceTimersByTimeAsync(15_001);
         await expectation;
     });
 
@@ -168,6 +168,49 @@ describe('platformWs.request: contract', () => {
 });
 
 describe('platformWs.request: pre-connect queue', () => {
+    it('при reconnect предыдущая команда сверяется через terminal, новая ждёт соединения один раз', async () => {
+        const { dispatched } = await _connect();
+        const client = MockCentrifuge.latest();
+        const command = {
+            type: 'svc/cmd/requested', timeoutMs: 20_000,
+            expectedSucceeded: 'svc/cmd/succeeded', expectedFailed: 'svc/cmd/failed',
+        };
+        const sent = platformWs.request(command);
+        const firstId = prop(client.rpcCalls[0]?.data, 'event_id');
+        vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json({
+            type: command.expectedSucceeded, payload: 1, meta: { causation_id: firstId },
+        }));
+        client.state = 'connecting';
+        client.handlers.connecting?.({ reason: 'transport closed' });
+        expect(platformWs.isOpen()).toBe(false);
+        expect(dispatched.at(-1)?.type).toBe(CoreEvents.WS_CONNECT_REQUESTED);
+        expect(dispatched.filter((d) => d.type === CoreEvents.WS_TERMINAL_LOOKUP_STARTED))
+            .toMatchObject([{ payload: { type: command.type }, meta: { causation_id: firstId } }]);
+        await expect(sent).resolves.toBe(1);
+        const waiting = platformWs.request(command);
+        await vi.advanceTimersByTimeAsync(7_000);
+        expect(client.rpcCalls).toHaveLength(1);
+        client.connect();
+        expect(client.rpcCalls).toHaveLength(2);
+        client.emitPublication({
+            type: command.expectedSucceeded, payload: 2,
+            meta: { causation_id: prop(client.rpcCalls[1]?.data, 'event_id') },
+        });
+        await expect(waiting).resolves.toBe(2);
+    });
+
+    it('не отправляет просроченную команду при возврате из фоновой вкладки', async () => {
+        const waiting = platformWs.request({
+            type: 'svc/cmd/requested', timeoutMs: 1000,
+            expectedSucceeded: 'svc/cmd/succeeded', expectedFailed: 'svc/cmd/failed',
+        });
+        const rejection = expect(waiting).rejects.toMatchObject({ code: 'ws_timeout' });
+        vi.setSystemTime(Date.now() + 30_000);
+        await _connect();
+        await rejection;
+        expect(MockCentrifuge.latest().rpcCalls).toHaveLength(0);
+    });
+
     it('команда до AUTH_USER_LOADED уходит RPC сразу после connect', async () => {
         const dispatched: DispatchedRecord[] = [];
         const effect = createPlatformWsEffect();

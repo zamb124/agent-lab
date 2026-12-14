@@ -6,7 +6,6 @@ from collections.abc import Callable
 
 import pytest
 
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.nodes import LlmNode
 from core.clients.llm.mock import MockLLMQueuedResponse
 from core.config import get_settings
@@ -65,7 +64,7 @@ async def test_llm_node_datasource_as_tool_writes_state(
                 }
             ],
         },
-        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        execution=di.node_constructor.execution_context,
         redis_client=di.node_constructor.redis_client,
         flow_factory=di.flow_factory,
         crm_client=di.node_constructor.crm_client,
@@ -73,7 +72,7 @@ async def test_llm_node_datasource_as_tool_writes_state(
         namespace_service=di.node_constructor.namespace_service,
         authz_service=di.node_constructor.authz_service,
         tool_registry=di.tool_registry,
-        workflow_runtime=di.node_constructor.workflow_runtime,
+        workflow_runtime=di.workflow_runtime,
         text_transform_service=di.node_constructor.text_transform_service,
         emitter_factory=di.node_constructor.emitter_factory,
         llm_runtime=di.node_constructor.llm_runtime,
@@ -142,7 +141,7 @@ async def test_llm_node_db_schema_query_execute_live_rows(
                 {"tool_id": "db_execute"},
             ],
         },
-        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        execution=di.node_constructor.execution_context,
         redis_client=di.node_constructor.redis_client,
         flow_factory=di.flow_factory,
         crm_client=di.node_constructor.crm_client,
@@ -150,7 +149,7 @@ async def test_llm_node_db_schema_query_execute_live_rows(
         namespace_service=di.node_constructor.namespace_service,
         authz_service=di.node_constructor.authz_service,
         tool_registry=di.tool_registry,
-        workflow_runtime=di.node_constructor.workflow_runtime,
+        workflow_runtime=di.workflow_runtime,
         text_transform_service=di.node_constructor.text_transform_service,
         emitter_factory=di.node_constructor.emitter_factory,
         llm_runtime=di.node_constructor.llm_runtime,

@@ -13,7 +13,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from core.push.channels import PushChannels, install_push_channels, reset_push_channels
+from core.push.delivery import PushReport, deliver_push
+from core.push.message import PushMessage, PushOutcome
 from core.push.models import PushSubscription
+
+MESSAGE = PushMessage("evt-1", "Test Title", "Test Message", "/test/path", "normal", "test", "system")
 
 
 class TestPushSubscriptionModel:
@@ -132,8 +137,8 @@ class TestWebPushService:
 
     @pytest.mark.asyncio
     @patch('core.push.service.webpush')
-    async def test_send_push_calls_webpush(self, mock_webpush, vapid_keys):
-        """send_push вызывает pywebpush с правильными параметрами."""
+    async def test_send_calls_webpush(self, mock_webpush, vapid_keys):
+        """send вызывает pywebpush с правильными параметрами."""
         import json
 
         from core.push.service import WebPushService
@@ -152,15 +157,9 @@ class TestWebPushService:
         subscription.keys = {"p256dh": "test_p256dh", "auth": "test_auth"}
         subscription.platform = "desktop"
 
-        result = await service.send_push(
-            subscription=subscription,
-            title="Test Title",
-            message="Test Message",
-            url="/test/path",
-            tag="test_notification"
-        )
+        result = await service.send(subscription, MESSAGE)
 
-        assert result is True
+        assert result == PushOutcome.ACCEPTED
         mock_webpush.assert_called_once()
 
         # Проверяем payload
@@ -170,17 +169,17 @@ class TestWebPushService:
         assert payload["title"] == "Test Title"
         assert payload["message"] == "Test Message"
         assert payload["url"] == "/test/path"
-        assert payload["tag"] == "test_notification"
+        assert payload["tag"] == payload["event_id"] == "evt-1"
 
     @pytest.mark.asyncio
     @patch('core.push.service.webpush')
-    async def test_send_to_user_sends_to_all_devices(
+    async def test_deliver_push_sends_to_all_devices(
         self,
         mock_webpush,
         test_push_subscriptions_multi_device,
         vapid_keys
     ):
-        """send_to_user отправляет на все устройства из БД."""
+        """deliver_push отправляет на все устройства из БД."""
         from core.push.service import WebPushService
 
         mock_webpush.return_value = MagicMock(status_code=201)
@@ -193,27 +192,29 @@ class TestWebPushService:
             vapid_email=vapid_keys["email"]
         )
 
-        expired = await service.send_to_user(
-            subscriptions=subscriptions,
-            title="Multi-device",
-            message="Sent to all"
-        )
+        install_push_channels(PushChannels(web_push=service, apns_push=None, fcm_push=None))
+        try:
+            report = await deliver_push(user_id, MESSAGE)
+            assert mock_webpush.call_count == len(subscriptions) == 3
+            assert report == PushReport(accepted=3)
+        finally:
+            reset_push_channels()
 
-        # webpush должен быть вызван 3 раза
-        assert mock_webpush.call_count == 3
-        assert expired == []
-
+    @pytest.mark.parametrize("status,expected", [
+        (404, PushOutcome.EXPIRED), (410, PushOutcome.EXPIRED),
+        (429, PushOutcome.FAILED), (500, PushOutcome.FAILED),
+    ])
     @pytest.mark.asyncio
     @patch('core.push.service.webpush')
-    async def test_expired_subscription_returned(self, mock_webpush, vapid_keys):
-        """410 Gone возвращает endpoint в списке expired."""
+    async def test_only_gone_subscriptions_expire(self, mock_webpush, vapid_keys, status, expected):
+        """Временная ошибка оставляет подписку активной."""
         from pywebpush import WebPushException
 
         from core.push.service import WebPushService
 
-        # Мокаем 410 Gone
         mock_response = MagicMock()
-        mock_response.status_code = 410
+        mock_response.status_code = status
+        mock_response.__bool__.return_value = False
         mock_webpush.side_effect = WebPushException("Gone", response=mock_response)  # pyright: ignore[reportCallIssue]
 
         service = WebPushService(
@@ -227,10 +228,4 @@ class TestWebPushService:
         subscription.keys = {"p256dh": "key", "auth": "auth"}
         subscription.platform = "ios"
 
-        expired = await service.send_to_user(
-            subscriptions=[subscription],
-            title="Test",
-            message="Test"
-        )
-
-        assert "https://fcm.googleapis.com/expired" in expired
+        assert await service.send(subscription, MESSAGE) == expected

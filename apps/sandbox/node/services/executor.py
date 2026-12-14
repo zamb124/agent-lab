@@ -23,13 +23,9 @@ from core.capabilities import (
     CodeValidationResponse,
     code_execution_failed_response,
     code_validation_failed_response,
-    verify_execution_context,
 )
+from core.capabilities.models import SANDBOX_CAPABILITY_CALL_PATH, SANDBOX_SERVICE
 from core.capabilities.runner_cache import node_sandbox_modules_root, sandbox_cache_lock
-from core.capabilities.runner_pool import (
-    sandbox_exec_max_concurrent,
-    sandbox_exec_queue_wait_timeout_seconds,
-)
 from core.capabilities.runtime_executables import (
     resolve_runtime_executable,
     runtime_executable_required_message,
@@ -37,15 +33,10 @@ from core.capabilities.runtime_executables import (
 from core.capabilities.sandbox_libraries import NODE_ALLOWED_PACKAGES, NODE_SAFE_GLOBALS
 from core.capabilities.sandbox_os import kill_process_group
 from core.config.models import ServerConfig
-from core.tracing.context import reset_current_trace_context, set_current_trace_context
-from core.tracing.operation_span import traced_operation
-from core.tracing.tracer import get_tracer
 from core.types import JsonObject, parse_json_value
 from core.utils.background import run_with_log_context
 from core.utils.process_env import sandbox_process_env
 
-CAPABILITY_CALL_PATH = "/sandbox/api/v1/capabilities/call"
-SERVICE_NAME = "sandbox"
 WORKER_IPC_STREAM_LIMIT_BYTES = 64 * 1024 * 1024
 _SANDBOX_PACKAGE_JSON = Path(__file__).resolve().parents[1] / "sandbox_modules" / "package.json"
 _REQUIRED_NODE_PACKAGES = ("lodash", "zod", "cheerio", "yaml", "typescript")
@@ -350,6 +341,7 @@ def ensure_node_sandbox_modules() -> Path:
         completed = subprocess.run(
             [npm_bin, "install", "--omit=dev", "--no-audit", "--no-fund"],
             cwd=cache_root,
+            env=sandbox_process_env(cache_root),
             check=False,
             capture_output=True,
             text=True,
@@ -518,157 +510,90 @@ class NodeSandboxExecutor:
 
     def __init__(self, server: ServerConfig) -> None:
         self._server: ServerConfig = server
-        self._runtime_dir: Path = Path(tempfile.mkdtemp(prefix="code-runner-node-"))
+        self._runtime_dir: Path = Path(tempfile.mkdtemp(prefix="sandbox-node-"))
         self._supervisor_path: Path = self._runtime_dir / "node_supervisor.mjs"
         self._worker_entry_path: Path = self._runtime_dir / "node_sandbox_worker.mjs"
         self._sandbox_modules: Path = ensure_node_sandbox_modules()
-        self._max_concurrent: int = sandbox_exec_max_concurrent("node")
-        self._semaphore: asyncio.Semaphore = asyncio.Semaphore(self._max_concurrent)
         self._supervisor: _NodeMultiplexedSupervisor | None = None
         self._init_lock: asyncio.Lock = asyncio.Lock()
         _ = self._supervisor_path.write_text(self._supervisor_source(), encoding="utf-8")
         _ = self._worker_entry_path.write_text(self._worker_thread_source(), encoding="utf-8")
 
     async def execute(self, request: CodeExecutionRequest) -> CodeExecutionResponse:
-        security_error = self._verify_execution_request(request)
-        if security_error is not None:
-            return security_error
         if request.language not in ("javascript", "typescript"):
-            return self._failed_response(
+            return code_execution_failed_response(
                 request=request,
                 stage="validation",
-                message=f"code-runner-node cannot execute language={request.language}",
+                message=f"sandbox-node cannot execute language={request.language}",
                 exception_type="UnsupportedLanguageError",
             )
 
-        exec_ctx = request.context
-        trace_ctx = get_tracer().create_trace_context(
-            user_id=exec_ctx.user_id,
-            session_agent=exec_ctx.session_id,
-            task_id=exec_ctx.task_id,
-            context_id=exec_ctx.context_id,
-            flow_id=exec_ctx.flow_id,
-            branch_id=exec_ctx.branch_id,
-            channel=exec_ctx.channel,
-        )
-        ambient_token = set_current_trace_context(trace_ctx.to_dict())
         try:
-            async with traced_operation(
-                "sandbox.node.execute",
-                event_type="sandbox.exec.execute",
-                operation_category="code_execution",
-                trace_ctx=trace_ctx,
-                extra_attributes={
-                    "platform.sandbox_exec.language": request.language,
-                    "platform.sandbox_exec.kind": request.kind,
-                    "platform.sandbox_exec.entrypoint": request.entrypoint or "<first_function>",
-                    "platform.sandbox_exec.runtime": "isolated_worker_thread",
-                    "platform.sandbox_exec.sandbox_profile": request.sandbox.profile,
-                    "platform.sandbox_exec.sandbox_memory_limit_mb": request.sandbox.limits.memory_limit_mb,
-                    "platform.sandbox_exec.sandbox_network": request.sandbox.network.mode,
-                    "platform.flow.branch_id": exec_ctx.branch_id,
-                    "platform.flow.session_id": exec_ctx.session_id,
-                    "platform.flow.task_id": exec_ctx.task_id,
-                    "platform.flow.context_id": exec_ctx.context_id,
-                },
-            ):
-                queue_timeout = sandbox_exec_queue_wait_timeout_seconds()
-                try:
-                    _ = await asyncio.wait_for(self._semaphore.acquire(), timeout=queue_timeout)
-                except TimeoutError as exc:
-                    return self._failed_response(
-                        request=request,
-                        stage="overload",
-                        message=f"code-runner-node concurrency queue wait exceeded {queue_timeout}s",
-                        exception_type=type(exc).__name__,
-                    )
-                try:
-                    supervisor = await self._ensure_supervisor()
-                    carrier: dict[str, str] = {}
-                    otel_inject(carrier)
-                    req_json = request.model_dump(mode="json", exclude_none=True)
-                    traceparent = carrier.get("traceparent")
-                    if traceparent:
-                        req_json["traceparent"] = traceparent
-                    raw_bytes = await supervisor.call_raw(
-                        "execute",
-                        json.dumps(req_json, ensure_ascii=False, separators=(",", ":")),
-                        timeout_seconds=float(request.wall_time_limit_seconds),
-                    )
-                    return CodeExecutionResponse.model_validate_json(raw_bytes.decode("utf-8"))
-                except asyncio.CancelledError:
-                    raise
-                except TimeoutError as exc:
-                    return self._failed_response(
-                        request=request,
-                        stage="timeout",
-                        message="node sandbox exceeded wall time limit",
-                        exception_type=type(exc).__name__,
-                        traceback_text="".join(traceback.format_exception(exc)),
-                    )
-                except Exception as exc:
-                    return self._failed_response(
-                        request=request,
-                        stage="runtime",
-                        message=str(exc),
-                        exception_type=type(exc).__name__,
-                        traceback_text="".join(traceback.format_exception(exc)),
-                    )
-                finally:
-                    self._semaphore.release()
-        finally:
-            reset_current_trace_context(ambient_token)
+            supervisor = await self._ensure_supervisor()
+            carrier: dict[str, str] = {}
+            otel_inject(carrier)
+            req_json = request.model_dump(mode="json", exclude_none=True)
+            traceparent = carrier.get("traceparent")
+            if traceparent:
+                req_json["traceparent"] = traceparent
+            raw_bytes = await supervisor.call_raw(
+                "execute",
+                json.dumps(req_json, ensure_ascii=False, separators=(",", ":")),
+                timeout_seconds=float(request.wall_time_limit_seconds),
+            )
+            return CodeExecutionResponse.model_validate_json(raw_bytes.decode("utf-8"))
+        except asyncio.CancelledError:
+            raise
+        except TimeoutError as exc:
+            return code_execution_failed_response(
+                request=request,
+                stage="timeout",
+                message="node sandbox exceeded wall time limit",
+                exception_type=type(exc).__name__,
+                traceback_text="".join(traceback.format_exception(exc)),
+            )
+        except Exception as exc:
+            return code_execution_failed_response(
+                request=request,
+                stage="runtime",
+                message=str(exc),
+                exception_type=type(exc).__name__,
+                traceback_text="".join(traceback.format_exception(exc)),
+            )
 
     async def validate(self, request: CodeValidationRequest) -> CodeValidationResponse:
-        security_error = self._verify_validation_request(request)
-        if security_error is not None:
-            return security_error
         if request.language not in ("javascript", "typescript"):
-            return self._failed_validation_response(
+            return code_validation_failed_response(
                 request=request,
                 stage="validation",
-                message=f"code-runner-node cannot validate language={request.language}",
+                message=f"sandbox-node cannot validate language={request.language}",
                 exception_type="UnsupportedLanguageError",
             )
 
-        async with traced_operation(
-            "sandbox.node.validate",
-            event_type="sandbox.exec.validate",
-            operation_category="code_execution",
-            extra_attributes={
-                "platform.sandbox_exec.language": request.language,
-                "platform.sandbox_exec.kind": request.kind,
-                "platform.sandbox_exec.entrypoint": request.entrypoint or "<first_function>",
-                "platform.sandbox_exec.runtime": "isolated_worker_thread",
-                "platform.sandbox_exec.sandbox_profile": request.sandbox.profile,
-                "platform.sandbox_exec.sandbox_memory_limit_mb": request.sandbox.limits.memory_limit_mb,
-                "platform.sandbox_exec.sandbox_network": request.sandbox.network.mode,
-            },
-        ):
-            try:
-                supervisor = await self._ensure_supervisor()
-                raw_bytes = await supervisor.call_raw(
-                    "validate",
-                    request.model_dump_json(),
-                    timeout_seconds=min(15.0, float(request.wall_time_limit_seconds)),
-                )
-                return CodeValidationResponse.model_validate_json(raw_bytes.decode("utf-8"))
-            except TimeoutError as exc:
-                return self._failed_validation_response(
-                    request=request,
-                    stage="timeout",
-                    message="node sandbox validation exceeded wall time limit",
-                    exception_type=type(exc).__name__,
-                    traceback_text="".join(traceback.format_exception(exc)),
-                )
-            except Exception as exc:
-                return self._failed_validation_response(
-                    request=request,
-                    stage="runtime",
-                    message=str(exc),
-                    exception_type=type(exc).__name__,
-                    traceback_text="".join(traceback.format_exception(exc)),
-                )
+        try:
+            supervisor = await self._ensure_supervisor()
+            raw_bytes = await supervisor.call_raw(
+                "validate",
+                request.model_dump_json(),
+                timeout_seconds=min(15.0, float(request.wall_time_limit_seconds)),
+            )
+            return CodeValidationResponse.model_validate_json(raw_bytes.decode("utf-8"))
+        except TimeoutError as exc:
+            return code_validation_failed_response(
+                request=request,
+                stage="timeout",
+                message="node sandbox validation exceeded wall time limit",
+                exception_type=type(exc).__name__,
+                traceback_text="".join(traceback.format_exception(exc)),
+            )
+        except Exception as exc:
+            return code_validation_failed_response(
+                request=request,
+                stage="runtime",
+                message=str(exc),
+                exception_type=type(exc).__name__,
+                traceback_text="".join(traceback.format_exception(exc)),
+            )
 
     async def _ensure_supervisor(self) -> _NodeMultiplexedSupervisor:
         async with self._init_lock:
@@ -692,82 +617,6 @@ class NodeSandboxExecutor:
             await self._supervisor.close()
             self._supervisor = None
         shutil.rmtree(self._runtime_dir, ignore_errors=True)
-
-    def _failed_response(
-        self,
-        *,
-        request: CodeExecutionRequest,
-        stage: str,
-        message: str,
-        exception_type: str,
-        traceback_text: str | None = None,
-        stdout: str | None = None,
-        stderr: str | None = None,
-    ) -> CodeExecutionResponse:
-        return code_execution_failed_response(
-            request,
-            service=SERVICE_NAME,
-            stage=stage,
-            message=message,
-            exception_type=exception_type,
-            traceback_text=traceback_text,
-            stdout=stdout,
-            stderr=stderr,
-        )
-
-    def _failed_validation_response(
-        self,
-        *,
-        request: CodeValidationRequest,
-        stage: str,
-        message: str,
-        exception_type: str,
-        traceback_text: str | None = None,
-        stdout: str | None = None,
-        stderr: str | None = None,
-    ) -> CodeValidationResponse:
-        return code_validation_failed_response(
-            request,
-            service=SERVICE_NAME,
-            stage=stage,
-            message=message,
-            exception_type=exception_type,
-            traceback_text=traceback_text,
-            stdout=stdout,
-            stderr=stderr,
-        )
-
-    def _verify_execution_request(
-        self,
-        request: CodeExecutionRequest,
-    ) -> CodeExecutionResponse | None:
-        try:
-            verify_execution_context(request.context)
-        except Exception as exc:
-            return self._failed_response(
-                request=request,
-                stage="security",
-                message=str(exc),
-                exception_type=type(exc).__name__,
-                traceback_text="".join(traceback.format_exception(exc)),
-            )
-        return None
-
-    def _verify_validation_request(
-        self,
-        request: CodeValidationRequest,
-    ) -> CodeValidationResponse | None:
-        try:
-            verify_execution_context(request.context)
-        except Exception as exc:
-            return self._failed_validation_response(
-                request=request,
-                stage="security",
-                message=str(exc),
-                exception_type=type(exc).__name__,
-                traceback_text="".join(traceback.format_exception(exc)),
-            )
-        return None
 
     def _supervisor_source(self) -> str:
         return textwrap.dedent(
@@ -813,7 +662,7 @@ class NodeSandboxExecutor:
                   valid: false,
                   error: {{
                     language: request.language ?? 'javascript',
-                    service: {json.dumps(SERVICE_NAME)},
+                    service: {json.dumps(SANDBOX_SERVICE)},
                     stage,
                     message: error?.message ?? String(error),
                     exception_type: error?.name ?? 'Error',
@@ -891,7 +740,7 @@ class NodeSandboxExecutor:
                     state: request.state ?? {{}},
                     error: {{
                       language: request.language ?? 'javascript',
-                      service: {json.dumps(SERVICE_NAME)},
+                      service: {json.dumps(SANDBOX_SERVICE)},
                       stage: isOom ? 'resource_limit' : 'runtime',
                       message: isOom ? `node sandbox exceeded memory limit (${{memMb}} MB)` : (err?.message ?? String(err)),
                       exception_type: isOom ? 'MemoryError' : (err?.name ?? 'Error'),
@@ -913,7 +762,7 @@ class NodeSandboxExecutor:
                       state: request.state ?? {{}},
                       error: {{
                         language: request.language ?? 'javascript',
-                        service: {json.dumps(SERVICE_NAME)},
+                        service: {json.dumps(SANDBOX_SERVICE)},
                         stage: 'timeout',
                         message: 'node sandbox exceeded CPU time limit',
                         exception_type: 'SandboxCpuLimitExceededError',
@@ -932,7 +781,7 @@ class NodeSandboxExecutor:
                       state: request.state ?? {{}},
                       error: {{
                         language: request.language ?? 'javascript',
-                        service: {json.dumps(SERVICE_NAME)},
+                        service: {json.dumps(SANDBOX_SERVICE)},
                         stage: 'timeout',
                         message: 'node sandbox exceeded wall time limit',
                         exception_type: 'TimeoutError',
@@ -950,7 +799,7 @@ class NodeSandboxExecutor:
                     state: request.state ?? {{}},
                     error: {{
                       language: request.language ?? 'javascript',
-                      service: {json.dumps(SERVICE_NAME)},
+                      service: {json.dumps(SANDBOX_SERVICE)},
                       stage: 'worker_ipc',
                       message: `node sandbox worker exited unexpectedly with code ${{code}}`,
                       exception_type: 'NodeSandboxWorkerExited',
@@ -999,7 +848,7 @@ class NodeSandboxExecutor:
                   state: {{}},
                   error: {{
                     language: 'javascript',
-                    service: {json.dumps(SERVICE_NAME)},
+                    service: {json.dumps(SANDBOX_SERVICE)},
                     stage: 'bootstrap',
                     message: err?.message ?? String(err),
                     exception_type: err?.name ?? 'Error',
@@ -1062,7 +911,7 @@ class NodeSandboxExecutor:
             }};
 
             const {{ request, gatewayUrl, sandboxModulesPath }} = workerData;
-            const capabilityCallPath = {json.dumps(CAPABILITY_CALL_PATH)};
+            const capabilityCallPath = {json.dumps(SANDBOX_CAPABILITY_CALL_PATH)};
             const nodeSafeGlobals = {json.dumps(list(NODE_SAFE_GLOBALS))};
             const allowedPackages = new Set({json.dumps(sorted(NODE_ALLOWED_PACKAGES))});
             const requirePkg = createRequire(path.join(sandboxModulesPath, 'package.json'));
@@ -1258,7 +1107,7 @@ class NodeSandboxExecutor:
                 installSdkNamespaces(sandbox, request, capability);
 
                 const context = vm.createContext(sandbox, {{
-                  name: 'code-runner-node-sandbox',
+                  name: 'sandbox-node-sandbox',
                   codeGeneration: {{ strings: false, wasm: false }},
                 }});
                 const cpuTimeoutMs = Math.max(1, Number(request.sandbox?.limits?.cpu_time_limit_seconds || 15)) * 1000;
@@ -1307,7 +1156,7 @@ class NodeSandboxExecutor:
                   state: request.state ?? {{}},
                   error: {{
                     language: request.language ?? 'javascript',
-                    service: {json.dumps(SERVICE_NAME)},
+                    service: {json.dumps(SANDBOX_SERVICE)},
                     stage,
                     message: error?.message ?? String(error),
                     exception_type: error?.name ?? 'Error',

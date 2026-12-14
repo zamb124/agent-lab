@@ -5,6 +5,13 @@ import type { PlatformEvent } from '../../../../core/frontend/static/lib/events/
 const ev = (type: string, payload: unknown, ts = 1000): PlatformEvent => ({ id: `id_${type}`, type, payload, meta: { ts, source: 'ws', causation_id: null, correlation_id: null, trace_id: null } });
 
 describe('notificationsReducer', () => {
+    it('один event_id не увеличивает счётчик повторно', () => {
+        const frame = ev('notify/sync/message_received', { title: 'Hi' });
+        const first = notificationsReducer(initialNotificationsState, frame);
+        expect(first.list[0]?.id).toBe(frame.id);
+        expect(notificationsReducer(first, frame)).toBe(first);
+    });
+
     it('initial', () => {
         expect(initialNotificationsState).toEqual({ list: [], unread: 0 });
         expect(notificationsSlice.initial).toBe(initialNotificationsState);
@@ -59,7 +66,7 @@ describe('notificationsReducer', () => {
 
     it('DISMISS убирает уведомление и корректирует unread', () => {
         let s = notificationsReducer(initialNotificationsState, ev('notify/x/y', { title: 't1' }));
-        s = notificationsReducer(s, ev('notify/x/y', { title: 't2' }));
+        s = notificationsReducer(s, { ...ev('notify/x/y', { title: 't2' }), id: 'other' });
         expect(s.unread).toBe(2);
         const targetId = s.list[0]?.id;
         const next = notificationsReducer(s, ev(NOTIFICATIONS_EVENTS.DISMISS, { id: targetId }));
@@ -69,7 +76,7 @@ describe('notificationsReducer', () => {
 
     it('DISMISS_ALL обнуляет', () => {
         let s = notificationsReducer(initialNotificationsState, ev('notify/x/y', { title: 't1' }));
-        s = notificationsReducer(s, ev('notify/x/y', { title: 't2' }));
+        s = notificationsReducer(s, { ...ev('notify/x/y', { title: 't2' }), id: 'other' });
         const next = notificationsReducer(s, ev(NOTIFICATIONS_EVENTS.DISMISS_ALL, null));
         expect(next).toEqual({ list: [], unread: 0 });
     });

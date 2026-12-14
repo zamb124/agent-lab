@@ -88,15 +88,15 @@ class TestPushAPIEndpoints:
             assert data.get("success") is True
             assert "subscription_id" in data
 
-            # Cleanup
-            client.delete(
-                "/frontend/api/push/unsubscribe",
-                params={"endpoint": subscription_data["endpoint"]},
+            # Новый клиент передаёт только ID, токен в URL не попадает.
+            removed = client.delete(
+                f"/frontend/api/push/subscriptions/{data['subscription_id']}",
                 headers={
                     "Authorization": f"Bearer {auth_token_system}",
                     "User-Agent": push_subscription_data["user_agent"],
                 },
             )
+            assert removed.status_code == 200 and removed.json() == {"success": True}
 
     @pytest.mark.e2e
     def test_subscribe_and_unsubscribe_cycle(
@@ -235,3 +235,26 @@ class TestPushAPIValidation:
                 params={"endpoint": endpoint},
                 headers=headers,
             )
+
+    @pytest.mark.e2e
+    def test_android_subscription_requires_correct_platform_app_id(
+        self, frontend_service, auth_token_system, unique_id,
+    ):
+        """Android принимает package из каталога и отклоняет iOS Bundle ID Agents."""
+        token = "device-" + unique_id.replace(".", "-") + "abcdef0123456789"
+        headers = {"Authorization": f"Bearer {auth_token_system}"}
+        with httpx2.Client(base_url=FRONTEND_URL, headers=headers, timeout=30.0) as client:
+            url = "/frontend/api/push/subscribe"
+            response = client.post(url, json={
+                "transport": "android_fcm",
+                "keys": {"device_token": token, "app_id": "io.linnex-agents.app"},
+            })
+            assert response.status_code == 422
+            response = client.post(url, json={
+                "transport": "android_fcm",
+                "keys": {"device_token": token, "app_id": "io.linnex.agents.app"},
+            })
+            assert response.status_code == 200 and response.json()["success"] is True
+            subscription_id = response.json()["subscription_id"]
+            removed = client.delete(f"/frontend/api/push/subscriptions/{subscription_id}")
+            assert removed.status_code == 200 and removed.json() == {"success": True}

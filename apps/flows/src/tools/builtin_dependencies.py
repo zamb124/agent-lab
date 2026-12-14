@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TypeAlias
 
+from apps.flows.src.runners.remote import RemoteSandboxRunner
 from apps.flows.src.services.browser_client import BrowserClient
 from apps.flows.src.services.flows_client import FlowsClient
 from apps.flows.src.services.google_workspace_client import GoogleWorkspaceClient
@@ -46,6 +47,7 @@ BuiltinToolClient: TypeAlias = (
     | CrmClient
     | SyncClient
     | RagClient
+    | RemoteSandboxRunner
     | SandboxClient
     | DocumentsClient
     | DataTableClient
@@ -71,6 +73,7 @@ def builtin_tool_clients(
     service_client: ServiceClient,
     rag_client: RagClient,
     sandbox_client: SandboxClient,
+    sandbox_runner: RemoteSandboxRunner,
 ) -> tuple[BuiltinToolClient, ...]:
     """Собирает клиенты из уже выбранных process-сервисов."""
     return (
@@ -94,6 +97,7 @@ def builtin_tool_clients(
         SyncClient(service_client),
         rag_client,
         sandbox_client,
+        sandbox_runner,
         DocumentsClient(service_client),
         DataTableClient(service_client),
         DatasourceClient(service_client),

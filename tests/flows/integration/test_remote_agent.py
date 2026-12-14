@@ -14,7 +14,6 @@ import pytest
 
 from apps.flows.src.models import Edge, FlowConfig
 from apps.flows.src.runtime.exceptions import RemoteTaskParked
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import RemoteFlowNode, create_node
 from apps.flows.src.state.execution_state import ExecutionState
@@ -64,7 +63,7 @@ def _make_remote_node(di, url: str, node_config_extra: JsonObject | None = None)
     return RemoteFlowNode(
         node_id="remote",
         config=config,
-        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        execution=di.node_constructor.execution_context,
         redis_client=di.node_constructor.redis_client,
         a2a_client=di.node_constructor.a2a_client,
         emitter_factory=di.node_constructor.emitter_factory,

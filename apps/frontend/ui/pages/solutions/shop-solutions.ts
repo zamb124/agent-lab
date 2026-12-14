@@ -1,7 +1,6 @@
 import { html, type CSSResultGroup } from 'lit';
 import { marketingStoryStyles } from '@platform/lib/styles/shared/marketing-section.styles.js';
 import { ProductShopPage } from '../products/product-shop-page.js';
-import { FrontendLeadFormModal } from '../../modals/lead-form-modal.js';
 import type { ProductLandingAccent } from '../../components/product-landing/product-landing-page.js';
 import {
     LAND_IMAGE_BASE,
@@ -18,17 +17,6 @@ abstract class ShopSolutionPage extends ProductShopPage {
     static override productAccent: ProductLandingAccent = 'success';
 
     protected abstract readonly cartHeight: number;
-
-    static override get marketingPath() {
-        return `/solutions/${this.productKey}`;
-    }
-
-    override _handleProductCtaClick = () => {
-        this.openModal(FrontendLeadFormModal, {
-            initialProduct: ShopSolutionPage.serviceEntry,
-            initialComment: this._t('lead_comment'),
-        });
-    };
 
     protected override _faqItems() {
         return [

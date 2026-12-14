@@ -249,6 +249,10 @@ export class PlatformApp extends PlatformElement {
                 display: contents;
             }
             @media (max-width: 767px) {
+                /* Safari после фокуса может оставить layout viewport больше visualViewport.
+                   Вкладки и закрытый launcher привязаны к размерам одной оболочки. */
+                :host { position: relative; background: var(--bg-primary); }
+                platform-bottom-nav { position: absolute; }
                 .route-frame:has(~ platform-bottom-nav:not([hidden])) {
                     display: flex;
                     flex-direction: column;
@@ -271,6 +275,7 @@ export class PlatformApp extends PlatformElement {
                     --nav-accessory: calc(var(--platform-bottom-nav-tap-target) + var(--space-1));
                 }
                 flow-ui-drawer[data-drawer-gestures='off']:not([open]):has(+ platform-bottom-nav:not([hidden])) {
+                    position: absolute;
                     inset: auto
                         calc(max(var(--platform-safe-right), var(--platform-bottom-nav-inset)) + var(--space-2))
                         calc(var(--platform-safe-bottom) + var(--platform-bottom-nav-inset)

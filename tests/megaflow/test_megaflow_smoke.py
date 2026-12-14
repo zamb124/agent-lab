@@ -14,8 +14,6 @@ from tests.megaflow.harness import build_megagraph, run_cohort
 
 pytestmark = [pytest.mark.timeout(900, func_only=True)]
 
-A2A_VERSION_HEADERS = {"A2A-Version": "1.0"}
-
 
 def _smoke_batch_calls() -> list[tuple[str, dict]]:
     """Read/list invocations с высокой вероятностью успеха на живом стеке."""
@@ -92,8 +90,7 @@ async def test_megaflow_smoke_cohort_ladder(
     system_user_id: str,
     auth_headers_system: dict[str, str],
 ) -> None:
-    """Ladder 1 → 10: correctness + первые concurrency-метрики на живом стеке."""
-    _ = sandbox_services
+    """Ladder 1 → 10 → 50: correctness + первые concurrency-метрики на живом стеке."""
     queue_slug = f"mega-q-{unique_id}"
     queue = await di.work_item_service.create_queue(
         company_id="system",
@@ -115,7 +112,6 @@ async def test_megaflow_smoke_cohort_ladder(
         tag=unique_id,
     )
 
-    headers = {**A2A_VERSION_HEADERS, **auth_headers_system}
     reports = []
     for size in (1, 10, 50):
         report = await run_cohort(
@@ -124,7 +120,7 @@ async def test_megaflow_smoke_cohort_ladder(
             worktracker_base="http://127.0.0.1:9021",
             flow_id=flow_id,
             run_tag=f"{unique_id}-s{size}",
-            headers=headers,
+            headers=auth_headers_system,
             timeout_seconds=600.0,
         )
         reports.append(report)
@@ -136,5 +132,6 @@ async def test_megaflow_smoke_cohort_ladder(
         summary = report.summary()
         assert summary["failed"] == 0, summary
         assert summary["completed"] == report.size, summary
-        assert summary["hitl_distinct_items"] == report.size
+        assert summary["hitl_completions"] == report.size, summary
+        assert summary["hitl_distinct_items"] == report.size, summary
         assert summary["ask_user_resumes"] == report.size

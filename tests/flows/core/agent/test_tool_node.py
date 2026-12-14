@@ -14,7 +14,6 @@ import pytest
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.models.enums import NodeType
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.nodes import CodeNode, create_node
 from apps.flows.src.state import ExecutionState
 from core.types import JsonObject
@@ -27,7 +26,7 @@ def code_node(di: FlowsDi, node_id: str, config: JsonObject) -> CodeNode:
     return CodeNode(
         node_id=node_id,
         config={"node_type": NodeType.CODE.value, **config},
-        execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+        execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
     )
 
 

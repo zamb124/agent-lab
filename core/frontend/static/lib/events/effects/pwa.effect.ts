@@ -9,10 +9,11 @@
  *     - native iOS (Capacitor)     -> PushNotifications.register() -> POST /api/push/subscribe transport=ios_apns
  *     - native Android (Capacitor) -> PushNotifications.register() -> POST /api/push/subscribe transport=android_fcm
  *     - браузер / PWA              -> Service Worker + VAPID       -> POST /api/push/subscribe transport=web_vapid
- *   pwa/push/unsubscribe_requested         — отписаться (web: pushManager; native: реализуется отдельно).
+ *   pwa/push/unsubscribe_requested         — отписаться на сервере и устройстве.
  *   pwa/deployment_version/check_requested — GET /<base>/health и сравнить с persisted/state version.
  */
 
+import { listenForPushActions, nativePushAvailable, pushDisabled, registerNativePush, subscribePush, unsubscribePush } from '../../pwa/push-registration.js';
 import { CoreEvents } from '../contract.js';
 import type { PlatformEvent, EffectCtx } from '../contract.js';
 import { httpRequest } from '../http.js';
@@ -115,40 +116,7 @@ function _arrayBufferToBase64(buffer: ArrayBuffer): string {
     return btoa(binary);
 }
 
-async function _registerNativePush(base: string, transport: string, platformLabel: string): Promise<{ transport: string; deviceToken: string }> {
-    const { PushNotifications } = await import('@capacitor/push-notifications');
-    const permission = await PushNotifications.requestPermissions();
-    if (permission.receive !== 'granted') {
-        throw new Error('push permission denied');
-    }
-    const tokenPromise = new Promise<string>((resolve, reject) => {
-        const onRegistration = PushNotifications.addListener('registration', (token: { value: string }) => {
-            void onRegistration.then((handle) => handle.remove());
-            void onError.then((handle) => handle.remove());
-            resolve(token.value);
-        });
-        const onError = PushNotifications.addListener('registrationError', (err: { error?: unknown }) => {
-            void onRegistration.then((handle) => handle.remove());
-            void onError.then((handle) => handle.remove());
-            reject(new Error(err && err.error ? String(err.error) : 'push registration error'));
-        });
-    });
-    await PushNotifications.register();
-    const deviceToken = await tokenPromise;
-    await httpRequest({
-        method: 'POST',
-        url: `${base}/api/push/subscribe`,
-        body: {
-            transport,
-            endpoint: '',
-            keys: { device_token: deviceToken },
-            platform: platformLabel,
-        },
-    });
-    return { transport, deviceToken };
-}
-
-async function _registerWebPush(base: string): Promise<{ transport: string; endpoint: string }> {
+async function _registerWebPush(base: string) {
     const reg = await navigator.serviceWorker.ready;
     if (!reg) {
         throw new Error('service worker not ready');
@@ -169,20 +137,10 @@ async function _registerWebPush(base: string): Promise<{ transport: string; endp
     // привязана к user_id, а юзер мог смениться между сессиями.
     const json = subscription.toJSON();
     const keys = json.keys === undefined ? {} : json.keys;
-    await httpRequest({
-        method: 'POST',
-        url: `${base}/api/push/subscribe`,
-        body: {
-            transport: 'web_vapid',
-            endpoint: subscription.endpoint,
-            keys: {
-                p256dh: keys.p256dh || _arrayBufferToBase64(pushKey(subscription, 'p256dh')),
-                auth: keys.auth || _arrayBufferToBase64(pushKey(subscription, 'auth')),
-            },
-            platform: 'web',
-        },
-    });
-    return { transport: 'web_vapid', endpoint: subscription.endpoint };
+    return subscribePush(base, 'web_vapid', 'web', {
+        p256dh: keys.p256dh || _arrayBufferToBase64(pushKey(subscription, 'p256dh')),
+        auth: keys.auth || _arrayBufferToBase64(pushKey(subscription, 'auth')),
+    }, subscription.endpoint);
 }
 
 async function _deleteLinnexCaches() {
@@ -322,6 +280,7 @@ export function createPwaEffect({ baseUrl, suppressHostIntegrations }: { baseUrl
     const base = typeof baseUrl === 'string' ? baseUrl : '';
     const suppressHost = Boolean(suppressHostIntegrations);
     let attached = false;
+    let registering = false;
     let versionTimer: ReturnType<typeof setInterval> | null = null;
 
     function _scheduleVersionCheck(ctx: EffectCtx<{ pwa?: { deploymentVersion?: string | null } }>): void {
@@ -340,7 +299,13 @@ export function createPwaEffect({ baseUrl, suppressHostIntegrations }: { baseUrl
                 }
                 if (!attached) {
                     attached = true;
-                    if (typeof Notification !== 'undefined' && Notification.permission) {
+                    if (_isCapacitorNative()) {
+                        if (nativePushAvailable(_capacitorPlatform())) {
+                            void listenForPushActions().catch((err: unknown) => {
+                                ctx.dispatch(PWA_EVENTS.PUSH_SUBSCRIBE_FAILED, { message: errorMessage(err) }, { source: 'system' });
+                            });
+                        }
+                    } else if (typeof Notification !== 'undefined' && Notification.permission) {
                         ctx.dispatch(CoreEvents.PWA_PUSH_PERMISSION_REQUESTED, { permission: Notification.permission }, { source: 'system' });
                     }
                     window.addEventListener('beforeinstallprompt', (e) => {
@@ -385,28 +350,27 @@ export function createPwaEffect({ baseUrl, suppressHostIntegrations }: { baseUrl
                 return;
             }
 
-            case PWA_EVENTS.PUSH_PERMISSION_REQUEST_REQUESTED: {
-                if (_isCapacitorNative()) {
-                    const { PushNotifications } = await import('@capacitor/push-notifications');
-                    const result = await PushNotifications.requestPermissions();
-                    ctx.dispatch(
-                        CoreEvents.PWA_PUSH_PERMISSION_REQUESTED,
-                        { permission: result.receive === 'granted' ? 'granted' : 'denied' },
-                        { causation_id: event.id, source: 'system' },
-                    );
-                    return;
-                }
-                if (typeof Notification === 'undefined') return;
-                const perm = await Notification.requestPermission();
-                ctx.dispatch(CoreEvents.PWA_PUSH_PERMISSION_REQUESTED, { permission: perm }, { causation_id: event.id, source: 'system' });
-                return;
-            }
-
+            case PWA_EVENTS.PUSH_PERMISSION_REQUEST_REQUESTED:
             case CoreEvents.AUTH_USER_LOADED: {
-                // Юзер аутентифицирован: если permission уже дан — подписываем.
-                // POST /api/push/subscribe требует сессию, до логина уйдёт в 401.
-                if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-                    ctx.dispatch(PWA_EVENTS.PUSH_SUBSCRIBE_REQUESTED, null, { causation_id: event.id, source: 'system' });
+                const prompt = event.type === PWA_EVENTS.PUSH_PERMISSION_REQUEST_REQUESTED;
+                if (!prompt && pushDisabled()) return;
+                const meta = { causation_id: event.id, source: 'system' as const };
+                try {
+                    if (_isCapacitorNative()) {
+                        if (!nativePushAvailable(_capacitorPlatform())) return;
+                        const { PushNotifications } = await import('@capacitor/push-notifications');
+                        const result = prompt ? await PushNotifications.requestPermissions() : await PushNotifications.checkPermissions();
+                        const permission = result.receive === 'granted' || result.receive === 'denied' ? result.receive : 'default';
+                        ctx.dispatch(CoreEvents.PWA_PUSH_PERMISSION_REQUESTED, { permission }, meta);
+                    } else if (typeof Notification !== 'undefined') {
+                        if (prompt) {
+                            ctx.dispatch(CoreEvents.PWA_PUSH_PERMISSION_REQUESTED, { permission: await Notification.requestPermission() }, meta);
+                        } else if (Notification.permission === 'granted') {
+                            ctx.dispatch(PWA_EVENTS.PUSH_SUBSCRIBE_REQUESTED, null, meta);
+                        }
+                    }
+                } catch (err) {
+                    ctx.dispatch(PWA_EVENTS.PUSH_SUBSCRIBE_FAILED, { message: errorMessage(err) }, meta);
                 }
                 return;
             }
@@ -418,56 +382,35 @@ export function createPwaEffect({ baseUrl, suppressHostIntegrations }: { baseUrl
                 // ветка AUTH_USER_LOADED.
                 const perm = isPlainRecord(event.payload) ? event.payload.permission : null;
                 const authed = (ctx.getState() as { auth?: { status?: string } }).auth?.status === 'authenticated';
-                if (perm === 'granted' && authed) {
+                if (perm === 'granted' && authed && !pushDisabled()) {
                     ctx.dispatch(PWA_EVENTS.PUSH_SUBSCRIBE_REQUESTED, null, { causation_id: event.id, source: 'system' });
                 }
                 return;
             }
 
             case PWA_EVENTS.PUSH_SUBSCRIBE_REQUESTED: {
+                if (registering) return;
+                registering = true;
+                const meta = { causation_id: event.id, source: 'system' as const };
                 try {
-                    let result;
-                    if (_isCapacitorNative()) {
-                        const platform = _capacitorPlatform();
-                        if (platform === 'ios') {
-                            result = await _registerNativePush(base, 'ios_apns', 'ios_native');
-                        } else if (platform === 'android') {
-                            result = await _registerNativePush(base, 'android_fcm', 'android_native');
-                        } else {
-                            return;
-                        }
-                        ctx.dispatch(
-                            CoreEvents.PWA_PUSH_REGISTERED,
-                            { endpoint: `${result.transport === 'ios_apns' ? 'apns' : 'fcm'}:${result.deviceToken}`, transport: result.transport },
-                            { causation_id: event.id, source: 'system' },
-                        );
-                        return;
-                    }
-                    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
-                    result = await _registerWebPush(base);
-                    ctx.dispatch(
-                        CoreEvents.PWA_PUSH_REGISTERED,
-                        { endpoint: result.endpoint, transport: 'web_vapid' },
-                        { causation_id: event.id, source: 'system' },
-                    );
+                    const native = _isCapacitorNative();
+                    const platform = _capacitorPlatform();
+                    if (native && !nativePushAvailable(platform)) return;
+                    if (!native && (!('serviceWorker' in navigator) || !('PushManager' in window))) return;
+                    const result = native ? await registerNativePush(base, platform) : await _registerWebPush(base);
+                    ctx.dispatch(CoreEvents.PWA_PUSH_REGISTERED, result, meta);
                 } catch (err) {
-                    ctx.dispatch(
-                        PWA_EVENTS.PUSH_SUBSCRIBE_FAILED,
-                        { message: errorMessage(err) },
-                        { causation_id: event.id, source: 'system' },
-                    );
+                    ctx.dispatch(PWA_EVENTS.PUSH_SUBSCRIBE_FAILED, { message: errorMessage(err) }, meta);
+                } finally {
+                    registering = false;
                 }
                 return;
             }
 
             case PWA_EVENTS.PUSH_UNSUBSCRIBE_REQUESTED: {
-                if (!('serviceWorker' in navigator)) return;
-                const reg = await navigator.serviceWorker.ready;
-                if (!reg) return;
-                const existing = await reg.pushManager.getSubscription();
-                if (existing) {
-                    await existing.unsubscribe();
-                }
+                const native = _isCapacitorNative();
+                if (native && !nativePushAvailable(_capacitorPlatform())) return;
+                await unsubscribePush(base, native);
                 ctx.dispatch(PWA_EVENTS.PUSH_UNSUBSCRIBED, null, { causation_id: event.id, source: 'system' });
                 return;
             }

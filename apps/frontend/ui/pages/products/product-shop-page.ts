@@ -5,7 +5,6 @@ import {
     type ProductLandingHeroImage,
     type ProductLandingServiceEntry,
 } from '../../components/product-landing/product-landing-page.js';
-import { shopSolutionLinks } from '../../_helpers/shop-solution-links.js';
 import {
     landShopCafeStorefrontUrl,
     landShopCafeGridUrl,
@@ -53,22 +52,6 @@ export class ProductShopPage extends ProductLandingPage {
             { question: this.t('shop.zone_q', null, 'frontend_products'), answer: this.t('shop.zone_a', null, 'frontend_products') },
             { question: this.t('shop.pricing_q', null, 'frontend_products'), answer: this.t('shop.pricing_a', null, 'frontend_products') },
         ];
-    }
-
-    private _renderIndustries() {
-        const title = this.t('shop.industries', null, 'frontend_products');
-        return html`
-            <section class="marketing-industries" data-cosmic-chapter data-cosmic-hue="205" data-cosmic-label=${title}>
-                <h2>${title}</h2>
-                <div class="marketing-industry-links">
-                    ${shopSolutionLinks(this, this._localeSel.value).map(({ href, title, description }) => html`
-                        <a class="glass-medium glass-interactive" href=${href}>
-                            <strong>${title}</strong>${description}
-                        </a>
-                    `)}
-                </div>
-            </section>
-        `;
     }
 
     protected override _renderSections(): TemplateResult[] {

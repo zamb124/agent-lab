@@ -7,7 +7,6 @@ import pytest
 from apps.flows.di import FlowsDi
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.runtime.exceptions import FlowInterrupt
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import BaseNode
 from core.clients.llm import LLMToolCall
@@ -50,7 +49,7 @@ def _bump_node(
     config = {"node_type": "test"}
     if incoming_policy is not None:
         config["incoming_policy"] = incoming_policy
-    return _BumpNode(node_id, config, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
+    return _BumpNode(node_id, config, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client)
 
 
 @pytest.mark.asyncio
@@ -79,7 +78,7 @@ async def test_incoming_policy_all_waits_all_predecessors(
             {"from_node": "3", "to_node": None},
         ],
         interface=default_chat_document(),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+        execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
     )
     state = workflow_state(flow_id=flow.flow_id, unique_id=unique_id)
     out = await run_flow(di=di, flow=flow, state=state)
@@ -92,9 +91,9 @@ async def test_parallel_wave_interrupt_keeps_completed_sibling_state(
     di: FlowsDi, unique_id: str
 ) -> None:
     nodes = {
-        "start": _SetVariableNode("start", {"node_type": "test"}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client),
-        "left": _SetVariableNode("left", {"node_type": "test"}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client),
-        "right": _InterruptNode("right", {"node_type": "test"}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client),
+        "start": _SetVariableNode("start", {"node_type": "test"}, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client),
+        "left": _SetVariableNode("left", {"node_type": "test"}, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client),
+        "right": _InterruptNode("right", {"node_type": "test"}, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client),
     }
     flow = Flow(
         flow_id="parallel_interrupt",
@@ -108,7 +107,7 @@ async def test_parallel_wave_interrupt_keeps_completed_sibling_state(
             {"from_node": "right", "to_node": None},
         ],
         interface=default_chat_document(),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+        execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
     )
 
     out = await run_flow(
@@ -146,7 +145,7 @@ async def test_incoming_policy_any_allows_double_join_when_waves_split(
             {"from_node": "3", "to_node": None},
         ],
         interface=default_chat_document(),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+        execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
     )
     state = workflow_state(flow_id=flow.flow_id, unique_id=unique_id)
     out = await run_flow(di=di, flow=flow, state=state)
@@ -183,7 +182,7 @@ async def test_premature_completion_on_incomplete_and_join(
             {"from_node": "3", "to_node": None},
         ],
         interface=default_chat_document(),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+        execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
     )
     state = workflow_state(flow_id=flow.flow_id, unique_id=unique_id)
     with pytest.raises(FlowPrematureCompletionError) as exc_info:
@@ -222,7 +221,7 @@ async def test_all_conditional_outgoing_false_raises_no_conditional_match(
             {"from_node": "2", "to_node": None},
         ],
         interface=default_chat_document(),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+        execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
     )
     state = workflow_state(flow_id=flow.flow_id, unique_id=unique_id, variables={"route": "stop"})
     with pytest.raises(FlowPrematureCompletionError) as exc_info:
@@ -272,7 +271,7 @@ async def test_router_with_second_branch_reaches_end(
             {"from_node": "3", "to_node": None},
         ],
         interface=default_chat_document(),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+        execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
     )
     state = workflow_state(flow_id=flow.flow_id, unique_id=unique_id, variables={"route": "stop"})
     out = await run_flow(di=di, flow=flow, state=state)
@@ -303,7 +302,7 @@ def test_join_required_skips_edge_with_contributes_to_join_false(
             {"from_node": "5", "to_node": None},
         ],
         interface=default_chat_document(),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+        execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
     )
     assert flow._join_required["5"] == frozenset({"4"})
 
@@ -370,7 +369,7 @@ async def test_conditional_end_is_a_real_exit(di: FlowsDi, unique_id: str, route
             for target, value in [("b", "go"), (None, "stop")]
         ],
         interface=default_chat_document(),
-        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        execution=di.node_constructor.execution_context,
         emitter_factory=di.node_constructor.emitter_factory,
     )
     state = workflow_state(flow_id=flow.flow_id, unique_id=unique_id, variables={"route": route})

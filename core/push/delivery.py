@@ -1,106 +1,91 @@
-"""
-Доставка офлайн-push: Web Push (VAPID), APNs (iOS) и FCM (Android) по типу подписки.
-"""
+"""Единая доставка на установки пользователя для notify/* и проверки из API."""
 
-from __future__ import annotations
+import asyncio
+from collections import Counter
+from dataclasses import dataclass
 
+from core.clients.redis_client import RedisClient
 from core.logging import get_logger
-from core.push.channels import get_push_channels
+from core.push.channels import PushChannels, get_push_channels
+from core.push.message import PushMessage, PushOutcome
 from core.push.models import PushSubscription
-from core.types import JsonObject
 
 logger = get_logger(__name__)
 
 
-def _is_apns_subscription(subscription: PushSubscription) -> bool:
-    return subscription.endpoint.startswith("apns:")
+@dataclass(frozen=True, slots=True)
+class PushReport:
+    accepted: int = 0
+    expired: int = 0
+    failed: int = 0
+    skipped: int = 0
 
 
-def _is_fcm_subscription(subscription: PushSubscription) -> bool:
-    return subscription.endpoint.startswith("fcm:")
+async def _send(
+    channels: PushChannels, subscription: PushSubscription, message: PushMessage
+) -> PushOutcome:
+    scheme = subscription.endpoint.partition(":")[0]
+    channel = channels.channel_for(subscription)
+    if channel is None:
+        return PushOutcome.SKIPPED
+    try:
+        result = await channel.send(subscription, message)
+        if result == PushOutcome.EXPIRED:
+            _ = await subscription.delete_if_unchanged()
+        return result
+    except Exception as exc:
+        # Граница внешнего провайдера. Текст исключения может содержать токен.
+        logger.error(
+            "push.delivery.failed",
+            transport=scheme,
+            event_id=message.event_id,
+            error_type=type(exc).__name__,
+        )
+        return PushOutcome.FAILED
 
 
-async def deliver_offline_push(
-    user_id: str,
-    *,
-    title: str,
-    message: str,
-    action_url: str | None,
-    tag: str,
-    priority: str,
-    data: JsonObject,
-) -> list[str]:
+async def _deliver_once(
+    channels: PushChannels,
+    subscription: PushSubscription,
+    message: PushMessage,
+    redis: RedisClient | None,
+) -> PushOutcome:
+    if redis is None:
+        return await _send(channels, subscription, message)
+
+    # Короткая аренда переживает одновременный XAUTOCLAIM, но не блокирует
+    # повтор после падения процесса. Подтверждение хранится весь срок события.
+    key = f"push:delivery:{message.event_id}:{subscription.push_subscription_id}"
+    if not await redis.set_nx(key, "sending", ttl_seconds=60):
+        return PushOutcome.SKIPPED if await redis.get(key) == "done" else PushOutcome.FAILED
+    result = await _send(channels, subscription, message)
+    if result == PushOutcome.FAILED:
+        _ = await redis.delete(key)
+    elif not await redis.set(key, "done", ttl=3600):
+        raise RuntimeError("push delivery receipt unavailable")
+    return result
+
+
+async def deliver_push(
+    user_id: str, message: PushMessage, *, redis: RedisClient | None = None
+) -> PushReport:
     channels = get_push_channels()
     if not channels.any_configured():
-        return []
-
+        return PushReport()
     subscriptions = await PushSubscription.list_by_last_used_at_desc(user_id)
-    if not subscriptions:
-        return []
-
-    web_subs = [
-        subscription
-        for subscription in subscriptions
-        if not _is_apns_subscription(subscription) and not _is_fcm_subscription(subscription)
-    ]
-    apns_subs = [
-        subscription for subscription in subscriptions if _is_apns_subscription(subscription)
-    ]
-    fcm_subs = [
-        subscription for subscription in subscriptions if _is_fcm_subscription(subscription)
-    ]
-
-    expired_endpoints: list[str] = []
-
-    if web_subs and channels.web_push is not None:
-        expired_endpoints.extend(
-            await channels.web_push.send_to_user(
-                subscriptions=web_subs,
-                title=title,
-                message=message,
-                url=action_url,
-                tag=tag,
-                priority=priority,
-                data=data,
-            )
-        )
-
-    if apns_subs and channels.apns_push is not None:
-        for subscription in apns_subs:
-            token_hex = subscription.endpoint.removeprefix("apns:")
-            delivered, drop = await channels.apns_push.send_alert(
-                device_token_hex=token_hex,
-                title=title,
-                body=message,
-                url=action_url,
-                tag=tag,
-                extra=data,
-            )
-            if not delivered and drop:
-                expired_endpoints.append(subscription.endpoint)
-            elif not delivered:
-                logger.warning("push.apns.endpoint", endpoint=subscription.endpoint[:32])
-
-    if fcm_subs and channels.fcm_push is not None:
-        for subscription in fcm_subs:
-            token = subscription.endpoint.removeprefix("fcm:")
-            delivered, drop = await channels.fcm_push.send_alert(
-                registration_token=token,
-                title=title,
-                body=message,
-                url=action_url,
-                tag=tag,
-                extra=data,
-            )
-            if not delivered and drop:
-                expired_endpoints.append(subscription.endpoint)
-            elif not delivered:
-                logger.warning("push.fcm.endpoint", endpoint=subscription.endpoint[:32])
-
-    for endpoint in expired_endpoints:
-        _ = await PushSubscription.delete_by_endpoint(endpoint)
-
-    if expired_endpoints:
-        logger.info("push.push", expired_endpoints_count=len(expired_endpoints))
-
-    return expired_endpoints
+    counts: Counter[PushOutcome] = Counter()
+    if channels.catalog is not None:
+        available = [sub for sub in subscriptions if channels.channel_for(sub) is not None]
+        selected = channels.catalog.select(message, available, channels.legacy_product)
+        counts[PushOutcome.SKIPPED] = len(subscriptions) - len(selected)
+        subscriptions = selected
+    for start in range(0, len(subscriptions), 8):
+        counts.update(await asyncio.gather(*(
+            _deliver_once(channels, sub, message, redis) for sub in subscriptions[start:start + 8]
+        )))
+    return PushReport(
+        accepted=counts[PushOutcome.ACCEPTED],
+        expired=counts[PushOutcome.EXPIRED],
+        failed=counts[PushOutcome.FAILED],
+        skipped=counts[PushOutcome.SKIPPED],
+    )

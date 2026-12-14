@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+const prepare = join(import.meta.dirname, 'prepare.ts');
+type Profile = { name: string; ios: string; android: string; entry: string };
+const products: Record<string, Profile> = JSON.parse(readFileSync(join(import.meta.dirname, '../config/products.json'), 'utf8'));
+for (const [product, { name, ios, android, entry }] of Object.entries(products)) {
+    for (const platform of ['ios', 'android']) {
+        test(product + ' ' + platform, (t) => {
+            const temp = mkdtempSync(join(tmpdir(), 'mobile-test-'));
+            t.after(() => rmSync(temp, { recursive: true, force: true }));
+            const work = execFileSync(process.execPath, [prepare, product, platform, '1.2.3', '42'], {
+                env: { ...process.env, ANDROID_GOOGLE_SERVICES_JSON_BASE64: '', REQUIRE_PUSH: '0', TMPDIR: temp, TEMP: temp, TMP: temp },
+                encoding: 'utf8',
+            }).trim();
+            const read = (file: string) => readFileSync(join(work, file), 'utf8');
+            const config = JSON.parse(read('capacitor.config.json'));
+            assert.equal(config.appName, name);
+            assert.equal(config.appId, platform === 'ios' ? ios : android);
+            const start = new URL(config.server.url + (config.server.appStartPath ?? ''));
+            assert.equal(start.pathname, entry !== '/' ? '/login' : '/');
+            assert.equal(start.searchParams.get('redirect_uri'), entry !== '/' ? start.origin + entry : null);
+            assert.equal(existsSync(join(work, 'android/app/google-services.json')), false);
+            const icon = platform === 'ios'
+                ? 'ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png'
+                : 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png';
+            const mobile = join(import.meta.dirname, '..');
+            const overlay = join(mobile, 'config', product);
+            const assets = existsSync(join(overlay, icon)) ? overlay : mobile;
+            assert.deepEqual(readFileSync(join(work, icon)), readFileSync(join(assets, icon)));
+            if (platform === 'ios') {
+                const project = read('ios/App/App.xcodeproj/project.pbxproj');
+                assert.equal(project.split('PRODUCT_BUNDLE_IDENTIFIER = ' + ios + ';').length, 3);
+                assert.ok(project.includes('MARKETING_VERSION = 1.2.3;'));
+                assert.ok(project.includes('CURRENT_PROJECT_VERSION = 42;'));
+                assert.ok(read('ios/App/App/Info.plist').includes('<string>' + name + '</string>'));
+            } else {
+                const gradle = read('android/app/build.gradle');
+                assert.ok(gradle.includes('applicationId "' + android + '"'));
+                assert.ok(gradle.includes('versionName "1.2.3"'));
+                assert.ok(gradle.includes('versionCode 42'));
+                assert.ok(read('android/app/src/main/res/values/strings.xml').includes('>' + name + '</string>'));
+                assert.equal(read('android/app/src/main/AndroidManifest.xml').includes('android:pathPrefix="/"'), entry === '/');
+            }
+        });
+    }
+}
+
+test('FCM enabled only for the package in google-services.json', (t) => {
+    const temp = mkdtempSync(join(tmpdir(), 'mobile-fcm-'));
+    t.after(() => rmSync(temp, { recursive: true, force: true }));
+    const services = {
+        project_info: { project_number: '123' },
+        client: [{ client_info: { android_client_info: { package_name: 'io.linnex.agents.app' } } }],
+    };
+    const build = (product: string) => execFileSync(process.execPath, [prepare, product, 'android'], {
+        env: { ...process.env, TMPDIR: temp, TEMP: temp, TMP: temp,
+            ANDROID_GOOGLE_SERVICES_JSON_BASE64: Buffer.from(JSON.stringify(services)).toString('base64') },
+        encoding: 'utf8', stdio: 'pipe',
+    }).trim();
+    const work = build('agents');
+    assert.deepEqual(JSON.parse(readFileSync(join(work, 'android/app/google-services.json'), 'utf8')), services);
+    assert.match(JSON.parse(readFileSync(join(work, 'capacitor.config.json'), 'utf8')).android.overrideUserAgent, /LinnexFCM\/1/);
+    assert.throws(() => build('linnex'), /no Firebase client for io.linnex.app/);
+});

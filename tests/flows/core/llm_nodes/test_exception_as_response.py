@@ -6,7 +6,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.nodes import BaseNode
 from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
 from apps.flows.src.state import ExecutionState
@@ -80,7 +79,7 @@ async def test_llm_runner_absorbs_tool_error_when_enabled(app, unique_id: str, d
         tools=[_FailingTool()],
         llm=None,
         prompt="p",
-        workflow_runtime=di.node_constructor.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
+        workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
     image_gen=get_settings().image_gen)
     state = _minimal_state(unique_id)
     await ensure_workflow_started(
@@ -119,7 +118,7 @@ async def test_llm_runner_raises_when_policy_off(app, unique_id: str, di) -> Non
         tools=[_FailingTool()],
         llm=None,
         prompt="p",
-        workflow_runtime=di.node_constructor.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
+        workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
     image_gen=get_settings().image_gen)
     state = _minimal_state(unique_id)
     await ensure_workflow_started(
@@ -155,7 +154,7 @@ async def test_llm_runner_absorbs_arg_validation_error_when_policy_off(
         tools=[_strict_args_tool],
         llm=None,
         prompt="p",
-        workflow_runtime=di.node_constructor.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
+        workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
     image_gen=get_settings().image_gen)
     state = _minimal_state(unique_id)
     await ensure_workflow_started(
@@ -188,7 +187,7 @@ async def test_base_node_absorbs_run_impl_error_when_enabled(app, unique_id: str
     node = _FailingNode(
         "n1",
         {"node_type": "test_failing", "exception_as_response": True, "exception_allow_types": []},
-        execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+        execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
     )
     state = _minimal_state(unique_id)
     await node.execute(state)
@@ -205,7 +204,7 @@ async def test_base_node_raises_when_whitelist_mismatch(app, unique_id: str, di)
     node = _FailingNode(
         "n1",
         {"node_type": "test_failing", "exception_as_response": True, "exception_allow_types": ["RuntimeError"]},
-        execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+        execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
     )
     state = _minimal_state(unique_id)
     with pytest.raises(ValueError, match="node failed"):

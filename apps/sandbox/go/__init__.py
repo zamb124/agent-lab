@@ -1,1 +1,1 @@
-"""Сервис Go code runner."""
+"""SDK Go в Sandbox."""

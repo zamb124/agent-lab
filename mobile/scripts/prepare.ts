@@ -1,0 +1,119 @@
+// One clean native project per invocation. Never copy local signing files or generated builds.
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+
+const root = resolve(import.meta.dirname, '..');
+const [product, platform, version, build] = process.argv.slice(2);
+type Product = {
+    name: string; entry: string; ios: string; android: string;
+    push: { routes: string[]; provider: string };
+};
+const products: Record<string, Product> = JSON.parse(readFileSync(join(root, 'config/products.json'), 'utf8'));
+for (const [key, profile] of Object.entries(products)) {
+    const push = profile.push;
+    if (!/^[a-z][a-z0-9_-]*$/.test(key) || key === 'web'
+        || !push || !/^[a-z][a-z0-9_-]*$/.test(push.provider) || !Array.isArray(push.routes)
+        || !push.routes.every(route => /^(?:\*|[a-z][a-z0-9_]*\/(?:\*|[a-z][a-z0-9_]*))$/.test(route))) {
+        throw new Error('Invalid push profile for ' + key);
+    }
+}
+for (const os of ['ios', 'android'] as const) {
+    const ids = Object.values(products).map(profile => profile[os]);
+    if (new Set(ids).size !== ids.length) throw new Error('Duplicate app ID for ' + os);
+}
+const spec = product && Object.hasOwn(products, product) ? products[product] : undefined;
+if (!spec || (platform !== 'ios' && platform !== 'android')) {
+    throw new Error('Usage: node mobile/scripts/prepare.ts <product> <ios|android> [version build]');
+}
+const versioned = version !== undefined || build !== undefined;
+if (versioned && (!version || !build || !/^\d+\.\d+\.\d+$/.test(version) || !/^[1-9]\d*$/.test(build) || Number(build) > 2100000000)) {
+    throw new Error('Expected a numeric version and build, e.g. 1.0.0 42');
+}
+const id = spec[platform];
+if (!/^[a-zA-Z]\w*(\.[a-zA-Z]\w*)+$/.test(spec.android) || !/^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$/.test(spec.ios)) {
+    throw new Error('Invalid product ID');
+}
+if (!/^\/(?:[a-z0-9-]+\/)*$/.test(spec.entry) || !/^[a-zA-Z0-9 -]+$/.test(spec.name)) {
+    throw new Error('Expected a local entry path and a product name');
+}
+const out = mkdtempSync(join(tmpdir(), 'linnex-' + product + '-' + platform + '-'));
+function copy(source: string, dest: string) {
+    mkdirSync(dirname(join(out, dest)), { recursive: true });
+    copyFileSync(join(root, source), join(out, dest));
+}
+function projectFiles(path: string, includeNewAssets = false) {
+    if (includeNewAssets && !existsSync(join(root, path))) return [];
+    const flags = includeNewAssets ? ['--cached', '--others', '--exclude-standard'] : [];
+    const files = execFileSync('git', ['ls-files', ...flags, '-z', '--', path], { cwd: root, encoding: 'utf8' });
+    return files.split('\0').filter(Boolean);
+}
+for (const file of ['package.json', 'package-lock.json', ...projectFiles('www'), ...projectFiles(platform)]) {
+    copy(file, file);
+}
+const config = JSON.parse(readFileSync(join(root, 'capacitor.config.json'), 'utf8'));
+config.appId = id;
+config.appName = spec.name;
+const target = new URL(spec.entry, config.server.url);
+// A cold request to a private page redirects to the public home and loses the path.
+const start = spec.entry === '/' ? target : new URL('/login', target);
+if (spec.entry !== '/') start.searchParams.set('redirect_uri', target.href);
+// Android also uses server.url as a WebView origin rule. iOS appStartPath escapes '?'.
+config.server.url = platform === 'android' ? start.origin : start.href;
+if (platform === 'android') config.server.appStartPath = start.pathname + start.search;
+// A native shell without Firebase must never call FirebaseMessaging.getInstance().
+const firebase = process.env.ANDROID_GOOGLE_SERVICES_JSON_BASE64;
+if (platform === 'android' && !firebase && process.env.REQUIRE_PUSH === '1') {
+    throw new Error('Missing google-services.json for ' + id);
+}
+if (platform === 'android' && firebase) {
+    const bytes = Buffer.from(firebase, 'base64');
+    const services = JSON.parse(bytes.toString('utf8'));
+    type Client = { client_info?: { android_client_info?: { package_name?: string } } };
+    if (!services.project_info?.project_number || !Array.isArray(services.client)
+        || !services.client.some((c: Client) => c.client_info?.android_client_info?.package_name === id)) {
+        throw new Error('google-services.json has no Firebase client for ' + id);
+    }
+    writeFileSync(join(out, 'android/app/google-services.json'), bytes, { mode: 0o600 });
+    config.android.overrideUserAgent += ' LinnexFCM/1';
+}
+writeFileSync(join(out, 'capacitor.config.json'), JSON.stringify(config, null, 2) + '\n');
+
+function replace(file: string, pattern: RegExp, value: string, count = 1) {
+    const path = join(out, file);
+    const text = readFileSync(path, 'utf8');
+    if (text.match(pattern)?.length !== count) throw new Error('Check native template: ' + file);
+    writeFileSync(path, text.replace(pattern, value));
+}
+if (platform === 'ios') {
+    const project = 'ios/App/App.xcodeproj/project.pbxproj';
+    replace(project, /PRODUCT_BUNDLE_IDENTIFIER = [^;]+;/g, 'PRODUCT_BUNDLE_IDENTIFIER = ' + id + ';', 2);
+    if (versioned) {
+        replace(project, /MARKETING_VERSION = [^;]+;/g, 'MARKETING_VERSION = ' + version + ';', 2);
+        replace(project, /CURRENT_PROJECT_VERSION = [^;]+;/g, 'CURRENT_PROJECT_VERSION = ' + build + ';', 2);
+    }
+    replace('ios/App/App/Info.plist', /(<key>CFBundleDisplayName<\/key>\s*<string>)[^<]+/g, '$1' + spec.name);
+} else {
+    // Keep the Java namespace shared. Only the installed application ID varies.
+    const gradle = 'android/app/build.gradle';
+    replace(gradle, /applicationId "[^"]+"/g, 'applicationId "' + id + '"');
+    if (versioned) {
+        replace(gradle, /versionName "[^"]+"/g, 'versionName "' + version + '"');
+        replace(gradle, /versionCode \d+/g, 'versionCode ' + build);
+    }
+    const strings = 'android/app/src/main/res/values/strings.xml';
+    replace(strings, /(<string name="(?:app_name|title_activity_main)">)[^<]+/g, '$1' + spec.name, 2);
+    replace(strings, /(<string name="(?:package_name|custom_url_scheme)">)[^<]+/g, '$1' + id, 2);
+    if (spec.entry !== '/') {
+        replace('android/app/src/main/AndroidManifest.xml', /(<data android:pathPrefix="[^"]+" \/>\s*)+(?=<\/intent-filter>)/g,
+            '<data android:pathPrefix="' + spec.entry + '" />\n            ');
+    }
+}
+const overlay = 'config/' + product + '/' + platform + '/';
+for (const file of projectFiles(overlay, true)) {
+    const relative = file.slice(overlay.length);
+    if (!relative.endsWith('.png')) throw new Error('Expected a PNG: ' + file);
+    copy(file, platform + '/' + relative);
+}
+console.log(out);

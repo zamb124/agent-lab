@@ -7,7 +7,7 @@ from core.config.service_settings import ServiceSettingsCache
 
 
 class SandboxSettings(BaseSettings):
-    """Настройки супервизора исполнения."""
+    """Настройки Sandbox."""
 
 
 _settings_cache = ServiceSettingsCache("sandbox", SandboxSettings)

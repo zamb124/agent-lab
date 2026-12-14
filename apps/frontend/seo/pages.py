@@ -104,6 +104,10 @@ PUBLIC_PAGES: tuple[PublicPage, ...] = (
         "solutions/flowers", "solution", "0.90", "weekly", True,
         ("breadcrumb",), route_key="solution-flowers",
     ),
+    PublicPage(
+        "solutions/lawyer", "solution", "0.90", "weekly", True,
+        ("breadcrumb",), route_key="solution-lawyer",
+    ),
     PublicPage("policy", "legal", "0.30", "monthly", False, (), route_key="policy"),
     PublicPage("terms", "legal", "0.30", "monthly", False, (), route_key="terms"),
     PublicPage("cookies", "legal", "0.30", "monthly", False, (), route_key="cookies"),

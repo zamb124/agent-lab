@@ -7,7 +7,6 @@ from collections.abc import Awaitable, Callable, Sequence
 import pytest
 from httpx2 import AsyncClient
 
-from apps.sandbox.guest.services.slots import require_docker
 from core.clients.a2a_client import A2AClient
 from core.clients.flow_ui_client import FlowUIClient, FlowUIClientError
 from core.clients.sandbox_client import SandboxClient
@@ -394,7 +393,10 @@ async def test_code_agent_python_a2a_and_direct_farm(
     turn = await sdk.send(prompt)
     assert turn.status == "completed"
     assert prompt in turn.response
-    farm_url = f"http://127.0.0.1:9029/sandbox/api/v1/guest/a2a/{flow_id}/{node_id}"
+    sandbox = SandboxClient(ServiceClient(), get_settings().server)
+    active = await sandbox.status(flow_id, node_id)
+    assert active.lease is not None
+    farm_url = sandbox.a2a_url(active.lease)
     a2a = A2AClient(timeout=60.0)
     direct_prompt = f"direct-{unique_id}"
     sent = await a2a.send_message(
@@ -948,17 +950,9 @@ async def test_code_agent_platform_effects(
     assert prompt in turn.response
 
 
-async def _skip_unless_docker_farm() -> None:
-    if get_settings().sandbox_guest.executor != "docker":
-        pytest.skip("sandbox guest executor is not docker")
-    try:
-        await require_docker()
-    except RuntimeError as exc:
-        pytest.skip(str(exc))
-
-
 @pytest.mark.asyncio
 @pytest.mark.timeout(600, func_only=True)
+@pytest.mark.usefixtures("docker_farm")
 async def test_code_agent_docker_python3_cli(
     flows_client_http: AsyncClient,
     office_service: object,
@@ -968,7 +962,6 @@ async def test_code_agent_docker_python3_cli(
 ) -> None:
     _ = office_service, sandbox_service
     require_s3_configured()
-    await _skip_unless_docker_farm()
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_dpy_{unique_id}"
     node_id = "agent"

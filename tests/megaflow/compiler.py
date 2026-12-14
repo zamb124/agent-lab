@@ -13,20 +13,10 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any
 
-# ---------------------------------------------------------------------------
-# Модель
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class CapabilitySpec:
-    name: str
-    sdk_namespace: str
-    sdk_method: str
-    schema: dict[str, Any]
-    kind: str  # platform | tool
+from core.capabilities import CapabilityDefinition
 
 
 @dataclass
@@ -34,13 +24,10 @@ class Invocation:
     """Один вызов capability в mega-graph."""
 
     capability: str
-    sdk_namespace: str
-    sdk_method: str
     # literal — python literal; ("state_ref", producer_key, path) — runtime lookup
     args: dict[str, Any]
     produces: str | None = None  # ключ state для результата
     destructive: bool = False
-    node_hint: str = "batch"
 
 
 @dataclass
@@ -54,31 +41,6 @@ class CoverageInventory:
         return len({i.capability for i in self.invocations})
 
 
-# ---------------------------------------------------------------------------
-# Загрузка live manifest
-# ---------------------------------------------------------------------------
-
-
-def specs_from_manifest(caps: list[dict[str, Any]]) -> list[CapabilitySpec]:
-    out = []
-    for c in caps:
-        name = c["name"]
-        sdk_ns = c.get("sdk_namespace") or name.split(".", 1)[0]
-        sdk_method = c.get("sdk_method") or name.split(".", 1)[-1]
-        kind = "tool" if name.startswith("tools.") else "platform"
-        out.append(
-            CapabilitySpec(
-                name=name,
-                sdk_namespace=sdk_ns,
-                sdk_method=sdk_method,
-                schema=c.get("input_schema") if isinstance(c.get("input_schema"), dict) else {},
-                kind=kind,
-            )
-        )
-    return out
-
-
-# ---------------------------------------------------------------------------
 # Синтез значений из JSON Schema
 # ---------------------------------------------------------------------------
 
@@ -231,7 +193,7 @@ def is_destructive(capability: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def compile_invocations(specs: list[CapabilitySpec]) -> CoverageInventory:
+def compile_invocations(specs: list[CapabilityDefinition]) -> CoverageInventory:
     """Строит invocation list с resource wiring из manifest specs."""
     uncovered: dict[str, str] = {}
     invocations: list[Invocation] = []
@@ -250,7 +212,7 @@ def compile_invocations(specs: list[CapabilitySpec]) -> CoverageInventory:
         if spec.name in CONTROL_CAPABILITIES:
             uncovered[spec.name] = "control-plane: dedicated topology node"
             continue
-        schema = spec.schema
+        schema = spec.input_schema
         props = schema.get("properties") or {}
         required = schema.get("required") or []
         args: dict[str, Any] = {}
@@ -304,8 +266,6 @@ def compile_invocations(specs: list[CapabilitySpec]) -> CoverageInventory:
         invocations.append(
             Invocation(
                 capability=spec.name,
-                sdk_namespace=spec.sdk_namespace,
-                sdk_method=spec.sdk_method,
                 args=args,
                 produces=spec.name if is_producer else None,
                 destructive=is_destructive(spec.name),
@@ -316,42 +276,27 @@ def compile_invocations(specs: list[CapabilitySpec]) -> CoverageInventory:
 
 def order_invocations(invocations: list[Invocation]) -> list[Invocation]:
     """Топологический порядок: producer перед consumers по state_ref-зависимостям,
-    destructive в хвосте. Циклы разрешаются stable-order fallback."""
-    destructive = [i for i in invocations if i.destructive]
-    normal = [i for i in invocations if not i.destructive]
-
-    by_cap: dict[str, list[Invocation]] = {}
-    for inv in normal:
-        by_cap.setdefault(inv.capability, []).append(inv)
-
-    def deps(inv: Invocation) -> set[str]:
-        out: set[str] = set()
-        for value in inv.args.values():
-            if isinstance(value, tuple) and value and value[0] == "state_ref":
-                out.add(value[1])
-        return out
-
+    destructive в хвосте."""
     ordered: list[Invocation] = []
     emitted: set[str] = set()
-    remaining = list(normal)
-    guard = len(remaining) * 4 + 10
-    while remaining and guard > 0:
-        guard -= 1
-        progressed = False
-        for inv in list(remaining):
-            needed = deps(inv) - emitted - {inv.capability}
-            needed = {n for n in needed if n in by_cap}
-            if not needed:
-                ordered.append(inv)
-                emitted.add(inv.capability)
-                remaining.remove(inv)
-                progressed = True
-        if not progressed:
-            # цикл — emit first remaining stable
-            inv = remaining.pop(0)
-            ordered.append(inv)
-            emitted.add(inv.capability)
-    return ordered + destructive
+    for destructive in (False, True):
+        pending = [inv for inv in invocations if inv.destructive == destructive]
+        while pending:
+            deferred = []
+            for inv in pending:
+                dependencies = {
+                    value[1] for value in inv.args.values()
+                    if isinstance(value, tuple) and value[0] == "state_ref"
+                }
+                if dependencies <= emitted:
+                    ordered.append(inv)
+                    emitted.add(inv.capability)
+                else:
+                    deferred.append(inv)
+            if len(deferred) == len(pending):
+                raise ValueError(f"Unresolved invocation dependencies: {[inv.capability for inv in pending]}")
+            pending = deferred
+    return ordered
 
 
 # ---------------------------------------------------------------------------
@@ -427,10 +372,6 @@ def python_coverage_node_code(invocations: list[Invocation], *, tag: str) -> str
     lines.append(f"    state['covrec_{tag}'] = records")
     lines.append("    return {'records': records}")
     return "\n".join(lines)
-
-
-def chunk_invocations(ordered: list[Invocation], size: int) -> list[list[Invocation]]:
-    return [ordered[i : i + size] for i in range(0, len(ordered), size)]
 
 
 # ---------------------------------------------------------------------------
@@ -667,3 +608,24 @@ COVERAGE_CODEGEN = {
     "go": go_coverage_node_code,
     "csharp": csharp_coverage_node_code,
 }
+
+
+def linear_code_graph(sources: dict[str, str], *, language: str) -> dict[str, Any]:
+    if not sources:
+        raise ValueError("MegaFlow requires at least one node")
+    nodes = {
+        key: {"node_type": "code", "language": language, "code": code}
+        for key, code in sources.items()
+    }
+    edges = [{"from_node": a, "to_node": b} for a, b in pairwise([*nodes, None])]
+    return {"entry": next(iter(nodes)), "nodes": nodes, "edges": edges}
+
+
+def build_coverage_graph(ordered: list[Invocation], *, language: str) -> dict[str, Any]:
+    codegen = COVERAGE_CODEGEN[language]
+    batch_size = 40
+    sources = {}
+    for idx, start in enumerate(range(0, len(ordered), batch_size)):
+        node_id = f"cov_{idx}"
+        sources[node_id] = codegen(ordered[start:start + batch_size], tag=node_id)
+    return linear_code_graph(sources, language=language)

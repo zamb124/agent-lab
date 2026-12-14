@@ -3,7 +3,7 @@
 
 Проверки: ``Flow.from_config`` с явными конструктором нод, реестром tools и фабрикой flow;
 ``getattr(..., default)`` в runtime агента; встроенные ``eval``/``exec`` вне песочницы
-code-runner-*; литералы trace-атрибутов агента вне канона; рёбра bundles только
+Sandbox; литералы trace-атрибутов агента вне канона; рёбра bundles только
 ``from_node``/``to_node``; UI-контракты reflection, code_agent, observability и истории.
 """
 
@@ -198,10 +198,6 @@ IN_PROCESS_EXEC_BUILTINS: frozenset[str] = frozenset({"eval", "exec"})
 # Пользовательский код исполняет только sandbox. Исходники bundles уходят туда же
 # через RemoteSandboxRunner и в процессе платформы не выполняются.
 SANDBOX_SOURCE_PREFIXES: tuple[str, ...] = (
-    "apps/sandbox/python/",
-    "apps/sandbox/node/",
-    "apps/sandbox/go/",
-    "apps/sandbox/csharp/",
     "apps/flows/bundles/",
 )
 
@@ -312,7 +308,7 @@ def in_process_exec_violations(path: Path, source: str) -> list[Violation]:
         Violation(
             path=path,
             lineno=node.lineno,
-            message=f"in-process {node.func.id}() is forbidden; user code runs only in code-runner-* via RemoteSandboxRunner",
+            message=f"in-process {node.func.id}() is forbidden; user code runs only in Sandbox via RemoteSandboxRunner",
         )
         for node in ast.walk(tree)
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in IN_PROCESS_EXEC_BUILTINS

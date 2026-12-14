@@ -178,9 +178,20 @@ export class CRMGraphSearchPill extends PlatformElement {
             }
 
             @media (max-width: 767px) {
-                .pill { width: 176px; }
-                .mode-pills { gap: 3px; }
-                .mode-pill { font-size: 11px; padding: 4px 8px; }
+                :host { --graph-control-height: var(--platform-bottom-nav-tap-target); }
+                .pill, .mode-pills, .search-mode-toggle, .score-threshold { width: 100%; }
+                .score-threshold { order: 1; }
+                .score-threshold::before { content: attr(title); font-size: var(--text-xs); color: var(--text-secondary); }
+                .score-threshold input[type="range"] { flex: 1; min-width: 0; height: 100%; accent-color: var(--accent); }
+                .mode-pill, .search-mode-btn {
+                    flex: 1;
+                    justify-content: center;
+                    padding: 0 var(--space-1);
+                    font-size: var(--text-sm);
+                    min-height: var(--graph-control-height);
+                }
+                .search-mode-toggle { height: auto; }
+                .pill-icon-btn { width: var(--platform-bottom-nav-tap-target); height: var(--platform-bottom-nav-tap-target); }
             }
         `,
     ];
@@ -263,6 +274,7 @@ export class CRMGraphSearchPill extends PlatformElement {
                     <button
                         class="search-mode-btn ${this.searchMode === mode ? 'active' : ''}"
                         type="button"
+                        aria-pressed=${String(this.searchMode === mode)}
                         title=${this.t(`graph.search_mode_${mode}`)}
                         @click=${() => this._onSearchModeChange(mode)}
                     >${this.t(`entities.search_modes.${mode}`)}</button>
@@ -273,6 +285,7 @@ export class CRMGraphSearchPill extends PlatformElement {
                     <button
                         class="mode-pill ${this.viewMode === mode ? 'active' : ''}"
                         type="button"
+                        aria-pressed=${String(this.viewMode === mode)}
                         @click=${() => this._onModeChange(mode)}
                     >${this.t(`graph.view_mode_${mode}`)}</button>
                 `)}

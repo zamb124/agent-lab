@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createThemeEffect, syncPlatformThemeDom } from '@platform/lib/events/effects/theme.effect.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
 import { installDomShim } from '../../helpers/dom-shim.js';
@@ -21,12 +21,25 @@ import { testEvent as ev } from '../../helpers/bus-fixtures.js';
 import type { DispatchedRecord } from '../../helpers/bus-fixtures.js';
 
 describe('themeEffect: bootstrap', () => {
+    it('применяет стартовую тему, когда webview блокирует доступ к хранилищу', async () => {
+        vi.spyOn(storage.localStorage, 'getItem').mockImplementationOnce(() => {
+            throw new DOMException('Storage disabled', 'SecurityError');
+        });
+        const effect = createThemeEffect();
+        await effect(ev(CoreEvents.APP_BOOTSTRAP_STARTED), buildCtx(() => ({ theme: { mode: 'dark', source: 'system' } }), []));
+        expect(dom.documentElement.style.colorScheme).toBe('dark');
+        expect(dom.themeColorMeta.getAttribute('content')).toBe('#141519');
+    });
+
     it('из storage применяет mode и эмитит THEME_CHANGED', async () => {
         storage.localStorage.setItem('platform:core:theme', 'light');
         const effect = createThemeEffect();
         const dispatched: DispatchedRecord[] = [];
         await effect(ev(CoreEvents.APP_BOOTSTRAP_STARTED), buildCtx(() => ({ theme: { mode: 'dark', source: 'system' } }), dispatched));
         expect(dom.documentElement.getAttribute('data-theme')).toBe('light');
+        expect(dom.documentElement.style.colorScheme).toBe('light');
+        expect(dom.documentElement.style.backgroundColor).toBe('#F6F7F9');
+        expect(dom.themeColorMeta.getAttribute('content')).toBe('#F6F7F9');
         const changed = dispatched.find((d) => d.type === CoreEvents.THEME_CHANGED);
         expect(changed?.payload).toEqual({ mode: 'light', source: 'storage' });
     });
@@ -63,7 +76,7 @@ describe('themeEffect: theme lock observer', () => {
         dom.documentElement.setAttribute('data-platform-theme-lock', 'dark');
         await Promise.resolve();
         expect(dom.documentElement.getAttribute('data-theme')).toBe('dark');
-        expect(dom.themeColorMeta.getAttribute('content')).toBe('#0a0a0c');
+        expect(dom.themeColorMeta.getAttribute('content')).toBe('#141519');
         dom.documentElement.removeAttribute('data-platform-theme-lock');
         await Promise.resolve();
         expect(dom.documentElement.getAttribute('data-theme')).toBe('light');
@@ -97,7 +110,7 @@ describe('themeEffect: SET_REQUESTED', () => {
         await effect(ev(CoreEvents.THEME_SET_REQUESTED, { mode: 'light' }), buildCtx(() => ({ theme: { mode: 'dark', source: 'system' } }), dispatched));
         expect(storage.localStorage.getItem('platform:core:theme')).toBe('light');
         expect(dom.documentElement.getAttribute('data-theme')).toBe('dark');
-        expect(dom.themeColorMeta.getAttribute('content')).toBe('#0a0a0c');
+        expect(dom.themeColorMeta.getAttribute('content')).toBe('#141519');
     });
 
     it('невалидный mode → no-op', async () => {

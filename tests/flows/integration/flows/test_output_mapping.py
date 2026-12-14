@@ -12,7 +12,6 @@
 
 import pytest
 
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.nodes import (
     CodeNode,
     LlmNode,
@@ -37,7 +36,7 @@ def code_node(di, node_id: str, config: dict[str, object]) -> CodeNode:
     return CodeNode(
         node_id=node_id,
         config={"node_type": "code", **config},
-        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        execution=di.node_constructor.execution_context,
         redis_client=di.node_constructor.redis_client,
     )
 
@@ -170,7 +169,7 @@ class TestLlmNodeOutputMapping:
         node = LlmNode(
             node_id="test_agent",
             config={"node_type": "llm_node", "prompt": "You are a helpful assistant"},
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
             crm_client=di.node_constructor.crm_client,
@@ -178,7 +177,7 @@ class TestLlmNodeOutputMapping:
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
+            workflow_runtime=di.workflow_runtime,
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
@@ -205,7 +204,7 @@ class TestLlmNodeOutputMapping:
                 "prompt": "You are a helpful assistant",
                 "output_mapping": {"response": "agent_answer"},
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
             crm_client=di.node_constructor.crm_client,
@@ -213,7 +212,7 @@ class TestLlmNodeOutputMapping:
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
+            workflow_runtime=di.workflow_runtime,
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
@@ -250,7 +249,7 @@ class TestLlmNodeStructuredOutput:
                     "required": ["name", "age"],
                 },
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
             crm_client=di.node_constructor.crm_client,
@@ -258,7 +257,7 @@ class TestLlmNodeStructuredOutput:
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
+            workflow_runtime=di.workflow_runtime,
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,
@@ -297,7 +296,7 @@ class TestLlmNodeStructuredOutput:
                 },
                 "output_mapping": {"name": "user_name", "score": "user_score"},
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
             crm_client=di.node_constructor.crm_client,
@@ -305,7 +304,7 @@ class TestLlmNodeStructuredOutput:
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
+            workflow_runtime=di.workflow_runtime,
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,

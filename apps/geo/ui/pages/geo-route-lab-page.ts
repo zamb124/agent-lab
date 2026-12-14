@@ -248,6 +248,7 @@ export class GeoRouteLabPage extends PlatformPage {
             overlays.push({ name: 'order', data: this._orderGeometry, color: '#8b5cf6', width: 5 });
         }
         return {
+            scheme: 'platform',
             interactive: true,
             controls: { zoom: true, layers: true, locate: true },
             layers: { fetch: true },

@@ -1,0 +1,9 @@
+[build]
+steps = [["cp", "main.mjs", "program.mjs"]]
+outputs = ["program.mjs"]
+
+[invoke]
+kind = "cli"
+argv = ["node", "program.mjs"]
+input = "stdin_json"
+output = "json"

@@ -137,29 +137,14 @@ def locked_down_code_sandbox_policy(
     )
 
 
+SANDBOX_SERVICE = "sandbox"
 SANDBOX_EXEC_PATH = "/sandbox/api/v1/exec"
 SANDBOX_VALIDATE_PATH = "/sandbox/api/v1/validate"
 SANDBOX_ANALYZE_PATH = "/sandbox/api/v1/analyze"
 SANDBOX_CAPABILITIES_PREFIX = "/sandbox/api/v1/capabilities"
+SANDBOX_CAPABILITY_CALL_PATH = f"{SANDBOX_CAPABILITIES_PREFIX}/call"
 SANDBOX_GUEST_PREFIX = "/sandbox/api/v1/guest"
 SANDBOX_LSP_PREFIX = "/sandbox/api/v1/lsp"
-
-# language -> (service_name, path). Сервис один: язык лежит в теле запроса.
-RUNNER_EXECUTE_PATHS: dict[str, tuple[str, str]] = {
-    "python": ("sandbox", SANDBOX_EXEC_PATH),
-    "javascript": ("sandbox", SANDBOX_EXEC_PATH),
-    "typescript": ("sandbox", SANDBOX_EXEC_PATH),
-    "go": ("sandbox", SANDBOX_EXEC_PATH),
-    "csharp": ("sandbox", SANDBOX_EXEC_PATH),
-}
-
-RUNNER_VALIDATE_PATHS: dict[str, tuple[str, str]] = {
-    "python": ("sandbox", SANDBOX_VALIDATE_PATH),
-    "javascript": ("sandbox", SANDBOX_VALIDATE_PATH),
-    "typescript": ("sandbox", SANDBOX_VALIDATE_PATH),
-    "go": ("sandbox", SANDBOX_VALIDATE_PATH),
-    "csharp": ("sandbox", SANDBOX_VALIDATE_PATH),
-}
 
 CODE_SANDBOX_CPU_TIME_LIMIT_SECONDS = 15
 CODE_SANDBOX_DEFAULT_WALL_TIME_LIMIT_SECONDS = 120
@@ -167,22 +152,6 @@ CODE_SANDBOX_MEMORY_LIMIT_MB = 512
 CODE_SANDBOX_FILESYSTEM_LIMIT_MB = 64
 CODE_SANDBOX_STDOUT_STDERR_LIMIT_BYTES = 1_048_576
 CODE_EXEC_HTTP_TIMEOUT_SLACK_SECONDS = 60.0
-
-
-def runner_execute_endpoint(language: str) -> tuple[str, str]:
-    """Единственная точка разрешения execute-эндпоинта runner'а по языку."""
-    endpoint = RUNNER_EXECUTE_PATHS.get(language)
-    if endpoint is None:
-        raise ValueError(f"Unsupported code runner language: {language}")
-    return endpoint
-
-
-def runner_validate_endpoint(language: str) -> tuple[str, str]:
-    """Единственная точка разрешения validate-эндпоинта runner'а по языку."""
-    endpoint = RUNNER_VALIDATE_PATHS.get(language)
-    if endpoint is None:
-        raise ValueError(f"Unsupported code runner language: {language}")
-    return endpoint
 
 
 def filter_capabilities_by_allowed(
@@ -315,16 +284,21 @@ class CapabilityExecutionContext(BaseModel):
     )
 
 
-class CapabilityCallRequest(BaseModel):
-    """RPC-вызов capability из language sandbox."""
+class CapabilityInvocation(BaseModel):
+    """Программа передаёт только данные вызова."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
-    context: CapabilityExecutionContext
     name: str = Field(..., min_length=1)
     args: list[JsonValue] = Field(default_factory=list)
     kwargs: JsonObject = Field(default_factory=dict)
     state: JsonObject = Field(default_factory=dict)
+
+
+class CapabilityCallRequest(CapabilityInvocation):
+    """Контекст добавляет доверенная сторона исполнения."""
+
+    context: CapabilityExecutionContext
 
 
 class CapabilityInterruptEnvelope(BaseModel):

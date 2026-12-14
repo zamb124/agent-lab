@@ -1,16 +1,20 @@
-"""Доставка офлайн-push идёт только в каналы, которые стоят на процессе."""
+"""Доставка push идёт только в каналы, которые стоят на процессе."""
 
 from typing import override
 
 import pytest
 
 from apps.frontend.di import FrontendDi
+from core.events.contract import EventDelivery, PlatformEvent
 from core.push.apns_service import ApnsPushService
 from core.push.channels import PushChannels, install_push_channels, reset_push_channels
-from core.push.delivery import deliver_offline_push
+from core.push.consumer import PushConsumer
+from core.push.delivery import PushReport, deliver_push
+from core.push.message import PushMessage, PushOutcome
 from core.push.models import PushSubscription
 from core.push.service import WebPushService
-from core.types import JsonObject
+
+MESSAGE = PushMessage("id", "t", "m", "/", "normal", "test", "system")
 
 
 class _RecordingWebPush(WebPushService):
@@ -23,23 +27,14 @@ class _RecordingWebPush(WebPushService):
         self.endpoints: list[str] = []
 
     @override
-    async def send_to_user(
-        self,
-        subscriptions: list[PushSubscription],
-        title: str,
-        message: str,
-        url: str | None = None,
-        tag: str | None = None,
-        priority: str = "normal",
-        data: JsonObject | None = None,
-    ) -> list[str]:
-        del title, message, url, tag, priority, data
-        self.endpoints = [subscription.endpoint for subscription in subscriptions]
-        return []
+    async def send(self, subscription: PushSubscription, message: PushMessage) -> PushOutcome:
+        assert message.title == MESSAGE.title
+        self.endpoints.append(subscription.endpoint)
+        return PushOutcome.ACCEPTED
 
 
 @pytest.mark.asyncio
-async def test_deliver_offline_push_sends_only_web_when_mobile_channels_absent(
+async def test_deliver_push_sends_only_web_when_mobile_channels_absent(
     frontend_di: FrontendDi,
     vapid_keys: dict[str, str],
     unique_id: str,
@@ -70,16 +65,7 @@ async def test_deliver_offline_push_sends_only_web_when_mobile_channels_absent(
         platform="android",
     )
     try:
-        removed = await deliver_offline_push(
-            user_id,
-            title="t",
-            message="m",
-            action_url=None,
-            tag="system",
-            priority="normal",
-            data={},
-        )
-        assert removed == []
+        assert await deliver_push(user_id, MESSAGE) == PushReport(accepted=1, skipped=2)
         assert web_push.endpoints == [web_sub.endpoint]
         remaining = await PushSubscription.list_by_last_used_at_desc(user_id)
         assert {subscription.endpoint for subscription in remaining} == {
@@ -109,16 +95,7 @@ async def test_deliver_without_channels_keeps_subscription(
         platform="desktop",
     )
     try:
-        removed = await deliver_offline_push(
-            user_id,
-            title="t",
-            message="m",
-            action_url=None,
-            tag="system",
-            priority="normal",
-            data={},
-        )
-        assert removed == []
+        assert await deliver_push(user_id, MESSAGE) == PushReport()
         remaining = await PushSubscription.list_by_last_used_at_desc(user_id)
         assert [subscription.endpoint for subscription in remaining] == [endpoint]
     finally:
@@ -153,16 +130,7 @@ async def test_deliver_apns_channel_signs_and_does_not_drop_on_bad_key(
         platform="ios_native",
     )
     try:
-        with pytest.raises(ValueError, match="Unable to load PEM file"):
-            _ = await deliver_offline_push(
-                user_id,
-                title="t",
-                message="m",
-                action_url=None,
-                tag="system",
-                priority="normal",
-                data={},
-            )
+        assert await deliver_push(user_id, MESSAGE) == PushReport(failed=1)
         remaining = await PushSubscription.list_by_last_used_at_desc(user_id)
         assert [subscription.endpoint for subscription in remaining] == [endpoint]
     finally:
@@ -197,18 +165,52 @@ async def test_deliver_web_subscription_is_not_sent_on_apns_only_channel(
         platform="desktop",
     )
     try:
-        removed = await deliver_offline_push(
-            user_id,
-            title="t",
-            message="m",
-            action_url=None,
-            tag="system",
-            priority="normal",
-            data={},
-        )
-        assert removed == []
+        assert await deliver_push(user_id, MESSAGE) == PushReport(skipped=1)
         remaining = await PushSubscription.list_by_last_used_at_desc(user_id)
         assert [subscription.endpoint for subscription in remaining] == [endpoint]
     finally:
         reset_push_channels()
         _ = await PushSubscription.delete_by_user_and_endpoint(user_id, endpoint)
+
+
+@pytest.mark.asyncio
+async def test_retry_skips_successful_devices_and_preserves_invalid_key_subscription(
+    frontend_di: FrontendDi, vapid_keys: dict[str, str], unique_id: str,
+) -> None:
+    """Два прохода группы по одному notify, сбой APNs не дублирует Web Push."""
+    web = _RecordingWebPush(vapid_keys)
+    ios = ApnsPushService(
+        team_id="team", key_id="key", private_key_pem="invalid", bundle_id="io.linnex.app",
+        use_sandbox=True,
+    )
+    user = f"retry-{unique_id}"
+    event = PlatformEvent(
+        event_id=unique_id, type="notify/test/system_received",
+        delivery=EventDelivery(user_ids=[user]),
+        payload={"kind": "system", "service": "test", "title": "t", "message": "m"},
+    )
+    endpoint = f"https://push.example/{unique_id}"
+    stale = await PushSubscription.upsert_by_endpoint(
+        user, endpoint, {"p256dh": "p", "auth": "a"},
+    )
+    mobile = await PushSubscription.upsert_by_endpoint(
+        user, f"apns:{unique_id}", {"device_token": unique_id},
+    )
+    install_push_channels(PushChannels(web_push=web, apns_push=ios, fcm_push=None))
+    try:
+        consumer = PushConsumer(frontend_di.redis_client)
+        for _ in range(2):
+            with pytest.raises(RuntimeError, match="incomplete for 1 subscriptions"):
+                await consumer.handle_event(event)
+        assert web.endpoints == [endpoint]
+        assert {s.endpoint for s in await PushSubscription.list_by_last_used_at_desc(user)} == {
+            endpoint, mobile.endpoint,
+        }
+        refreshed = await PushSubscription.upsert_by_endpoint(user, endpoint, stale.keys)
+        assert await stale.delete_if_unchanged() is False
+        assert await PushSubscription.delete_by_user_and_id("other", refreshed.push_subscription_id) is False
+        assert await PushSubscription.delete_by_user_and_id(user, refreshed.push_subscription_id) is True
+    finally:
+        reset_push_channels()
+        _ = await PushSubscription.delete_by_user_and_endpoint(user, endpoint)
+        _ = await PushSubscription.delete_by_user_and_endpoint(user, mobile.endpoint)

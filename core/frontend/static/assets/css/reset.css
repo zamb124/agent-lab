@@ -31,7 +31,7 @@ html {
     scroll-behavior: smooth;
     min-height: 100%;
     min-height: -webkit-fill-available;
-    background: var(--bg-gradient);
+    background: var(--bg-primary) var(--bg-gradient);
     /*
      * Резервируем место под вертикальный скроллбар: без gutter появление
      * скроллбара при росте контента за фолд сужает viewport и дёргает
@@ -44,7 +44,7 @@ body {
     min-height: 100vh;
     min-height: var(--app-vh);
     min-height: -webkit-fill-available;
-    background: var(--bg-gradient);
+    background: var(--bg-primary) var(--bg-gradient);
     background-attachment: fixed;
     color: var(--text-primary);
     font-family: var(--font-sans);
@@ -89,6 +89,11 @@ body.platform-shell::after {
  * уменьшенной видимой области при клавиатуре: пустой зазор и «улёт» композера вверх.
  */
 @media (max-width: 767px) {
+    html:has(body.platform-shell),
+    body.platform-shell {
+        background: var(--bg-primary);
+    }
+
     html:has(body.platform-shell) {
         height: var(--app-vh, 100%);
         min-height: var(--app-vh, 100%);

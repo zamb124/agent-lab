@@ -28,7 +28,6 @@ from apps.flows.src.models.execution_limits import (
 )
 from apps.flows.src.models.flow_config import FlowConfig, FlowType
 from apps.flows.src.models.node_config import NodeConfig
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import CodeNode
 from apps.flows.src.state.cancellation import (
@@ -145,7 +144,7 @@ async def test_code_node_node_timeout_stops_overlong_await(
     node = CodeNode(
         f"sleep_node_{unique_id}",
         config={"node_type": "code", "code": code, "node_timeout_seconds": 1},
-        execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+        execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
     )
     state = make_test_state(
         task_id=f"task-{unique_id}",
@@ -166,7 +165,7 @@ async def test_flow_run_aborts_on_expired_deadline_before_node(
     code = '\nasync def run(args, state):\n    state.proof = "must_not_run"\n    return state\n'
     n_id = f"step1_{unique_id}"
     flow_id = f"linear_{unique_id}"
-    node = CodeNode(n_id, config={"node_type": "code", "code": code}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
+    node = CodeNode(n_id, config={"node_type": "code", "code": code}, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client)
     flow = Flow(
         flow_id=flow_id,
         name="linear",
@@ -174,7 +173,7 @@ async def test_flow_run_aborts_on_expired_deadline_before_node(
         nodes={n_id: node},
         edges=[{"from_node": n_id, "to_node": None}],
         interface=default_chat_document(),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+        execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
     )
     state = make_test_state(
         task_id=f"task-{unique_id}",

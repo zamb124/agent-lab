@@ -32,6 +32,7 @@ export const FRONTEND_ROUTES: FrontendRoute[] = [
     { key: 'solution-restaurant', path: 'solutions/restaurant', parent: 'product-shop', titleKey: 'routes.solution-restaurant', ownsDocumentMeta: true },
     { key: 'solution-coffee-shop', path: 'solutions/coffee-shop', parent: 'product-shop', titleKey: 'routes.solution-coffee-shop', ownsDocumentMeta: true },
     { key: 'solution-flowers', path: 'solutions/flowers', parent: 'product-shop', titleKey: 'routes.solution-flowers', ownsDocumentMeta: true },
+    { key: 'solution-lawyer', path: 'solutions/lawyer', parent: 'product-agents', titleKey: 'routes.solution-lawyer', ownsDocumentMeta: true },
     { key: 'policy',                  path: 'policy',                   parent: 'landing',     titleKey: 'routes.policy',            ownsDocumentMeta: true },
     { key: 'terms',                   path: 'terms',                    parent: 'landing',     titleKey: 'routes.terms',             ownsDocumentMeta: true },
     { key: 'cookies',                 path: 'cookies',                  parent: 'landing',     titleKey: 'routes.cookies',           ownsDocumentMeta: true },

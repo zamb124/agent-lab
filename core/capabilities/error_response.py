@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from core.capabilities.models import (
+    SANDBOX_SERVICE,
     CodeExecutionErrorEnvelope,
     CodeExecutionRequest,
     CodeExecutionResponse,
@@ -14,7 +15,6 @@ from core.capabilities.models import (
 def code_execution_failed_response(
     request: CodeExecutionRequest,
     *,
-    service: str,
     stage: str,
     message: str,
     exception_type: str,
@@ -28,7 +28,7 @@ def code_execution_failed_response(
         state=request.state,
         error=CodeExecutionErrorEnvelope(
             language=request.language,
-            service=service,
+            service=SANDBOX_SERVICE,
             stage=stage,
             message=message,
             exception_type=exception_type,
@@ -44,7 +44,6 @@ def code_execution_failed_response(
 def code_validation_failed_response(
     request: CodeValidationRequest,
     *,
-    service: str,
     stage: str,
     message: str,
     exception_type: str,
@@ -57,7 +56,7 @@ def code_validation_failed_response(
         valid=False,
         error=CodeExecutionErrorEnvelope(
             language=request.language,
-            service=service,
+            service=SANDBOX_SERVICE,
             stage=stage,
             message=message,
             exception_type=exception_type,

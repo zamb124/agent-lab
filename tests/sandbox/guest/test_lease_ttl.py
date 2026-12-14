@@ -17,6 +17,7 @@ def _lease(
     in_flight: int,
 ) -> GuestLease:
     return GuestLease(
+        generation=unique_id,
         guest_lease_id=f"lease-ttl-{unique_id}",
         company_id=f"co_ttl_{unique_id}",
         user_id=f"user_ttl_{unique_id}",

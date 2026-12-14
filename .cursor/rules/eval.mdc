@@ -10,14 +10,14 @@ alwaysApply: false
 
 # Исполнение кода
 
-Код пользователя (code-нода, inline tool, code-условие ребра) никогда не исполняется в процессе `flows`: `RemoteSandboxRunner` (`apps/flows/src/runners/remote.py`) → `sandbox` → дочерний раннер языка → capability того же пода → доверенные сервисы. Целый агент из дерева исходников — `code_agent` через `sandbox` → `sandbox.mdc`. `X-Request-Id` и `traceparent` несёт раннер языка. Подробности адреса → `sandbox.mdc`.
+Ноды, условия рёбер, инструменты и Evaluation Lab получают один `RemoteSandboxRunner` (`apps/flows/src/runners/remote.py`) из DI. Язык, состояние и полномочия принадлежат вызову. Клиент исполнения и валидации → sandbox.mdc § Инварианты. Исполнение пользовательского кода в процессе Flows запрещено.
 
 ## Модель
 
 - `CapabilityManifest` (`core/capabilities/models.py`) — единый источник API платформы для Python, JS/TS, Go и C#; реестр и handlers — `apps/sandbox/capability/services/registry.py` (`CapabilityDefinition`, `CAPABILITY_LANGUAGES`).
-- SDK namespaces: `tools`, `files`, `http`, `text`, `voice`, `flow_state`, `log`, `trace`, `platform`, `channel`, `flow`, `wiki`, `documents`, `crm`, `sync`, `worktracker`, `rag`, `tables`, `db`, `ui` — строятся в каждом runner из manifest.
-- `execution_token` (`core/capabilities/tokens.py`) — AuthN runner'а к подписанному контексту исполнения, не PDP.
-- Процессы: `Sandbox<Lang>Di(ServiceDi)` (поле `executor`, recipe `lsp_manager`), `SandboxCapabilityDi(ServiceDi)` (поле `capability_registry`).
+- SDK namespaces: `tools`, `files`, `http`, `text`, `voice`, `flow_state`, `log`, `trace`, `platform`, `channel`, `flow`, `wiki`, `documents`, `crm`, `sync`, `worktracker`, `rag`, `tables`, `db`, `ui` — формируются из манифеста для каждого SDK.
+- `execution_token` (`core/capabilities/tokens.py`) подтверждает подлинность контекста. Право на операцию проверяется отдельно.
+- `SandboxDi` предоставляет `code_service`, `capability_registry`, `lsp_manager` и `farm_service` одному приложению.
 
 ## Инварианты
 
@@ -26,13 +26,13 @@ alwaysApply: false
 3. Библиотеки sandbox — allowlist `core/capabilities/sandbox_libraries.py` (Python stdlib ETL + `pandas`, `numpy`, `dateutil`, `yaml`, `openpyxl`, `bs4`, `defusedxml`, `pydantic`, `jinja2` только через `SandboxedEnvironment`, `rapidfuzz`, `lxml` без внешних entity/DTD/XInclude/XSLT; jail процесса (seatbelt/landlock) закрывает чтение вне корней библиотек и каталога вызова, а `/tmp` и `/private/tmp` для этого каталога — один и тот же путь. SDK-имя из stdlib (`http`, `platform`, `trace`) остаётся глобалом песочницы и не подменяет `sys.modules`, `PIL`, `pypdf`, `docx`, `pptx`, `reportlab` без `trustedSchemes`, `jsonschema`, `markdown`, `croniter`, `segno`, `jwt`, `cryptography`, `phonenumbers`; JS/TS `lodash`, `uuid`, `date-fns`, `zod`, `cheerio`, `yaml` и безопасный `Buffer` без `allocUnsafe`; C# `System.Text.Json`, `System.Xml.Linq` без загрузки XML из файла или потока и без `System.Xml`; Go `GO_ALLOWED_STDLIB_MODULES`); импорт вне allowlist — `PermissionError`; LSP видит те же пакеты. Образы предсобирают `/opt/sandbox/python-site` и `/opt/sandbox/node-modules`. Node supervisor стартует с `--disallow-code-generation-from-strings`.
 4. Файлы — только `files.*`: `files.create` пишет приватный файл в S3, `files.replace` меняет все байты того же `file_id`, `files.edit` заменяет точную UTF-8 подстроку `search_text` на `replacement_text` (`replace_all` для всех вхождений), `files.delete` удаляет объект. `files.list` и `files.glob` возвращают не больше `limit` (1..100) живых файлов компании запуска, которые `authorize_file` разрешает пользователю: `name` — подстрока имени, glob — `fnmatch` по `original_name`. `files.grep` ищет подстроку в UTF-8 файлах не больше 1 МБ из того же контура; `glob` — fnmatch по имени, регистр шаблона важен. Доступ — компания и пользователь запуска. `files.read` — `file_ids` + полный `ReadFileArgs` без `names` → `ReadFileEnvelope`. Итерация по файлу — `page_start`/`page_end` и `continuation.next_page_start`; подсказка `next_actions` для capability зовёт `files.read(file_ids=..., page_start=...)`. Генерация/редактирование изображений — `images.*` (`images.generate`/`images.edit` → `ImageGenSpec` `core/clients/image_gen.py`), HTTP — только `http.get`/`http.request` через capability `http.*` с SSRF-фильтром, таблицы — `tables.*`, живые БД — `db.*`; `open()` вне одноразового каталога вызова, `sqlite3`, `requests`/`httpx`/`httpx2`/`fetch`/`net/http`/`HttpClient`, `System.IO`, `Process` недоступны. Нативный Python (`getattr`, `hasattr`, `super`, классы) разрешён; `getattr`/`hasattr`/`setattr`/`delattr` и `operator.attrgetter` режут те же dunder-имена, что и AST. Побег через `__subclasses__`, `__globals__`, `gi_frame` и прямой `socket` режет `sys.addaudithook`.
 5. Импорт `apps.*`/`core.*` в коде пользователя удаляет source sanitizer (`core/capabilities/source_sanitize.py`) до сохранения и исполнения; `raise FlowInterrupt(question=...)` — builtin sandbox.
-6. Каждый вызов — одноразовый процесс или worker thread: Python на Linux — CoW-fork от зиготы, на macOS — чистый subprocess; Node — `worker_threads` с `resourceLimits`; Go и C# — отдельный пакет/класс рантайма и бинарник. Лимиты разделены: `cpu_time_limit_seconds` (по умолчанию 15), `wall_time_limit_seconds` (по умолчанию 120, верх — `node_execution_wall_time_cap_seconds`), `memory_limit_mb` 512. Параллельность — `sandbox_exec.{python,node,go,csharp}_max_concurrent` (64/64/16/16) и `queue_wait_timeout_seconds` 30; сборка Go/C# дополнительно ограничена `sandbox_exec.go_workers` / `csharp_workers`. Каталоги: `sandbox_exec.lsp_cache`, `sandbox_exec.python_sandbox_site`, `sandbox_exec.node_sandbox_modules`; в поде — `/opt/sandbox/*` и `/tmp`.
-7. `execution_token` подписывается Ed25519 приватным ключом в `flows` и `sandbox`; раннер проверяет только публичный ключ. Раннер стартует с `database=None`. Окружение exec собирает `runner_workload_env`: без секретов БД, S3, Redis, JWT и OpenFGA. Вызов тула несёт `X-Request-Id`, `X-Trace-Id` и `traceparent`. Адрес один — `sandbox` → `sandbox.mdc`.
+6. Каждый вызов — одноразовый процесс или worker thread: Python на Linux — CoW-fork от зиготы, на macOS — чистый subprocess; Node — `worker_threads` с `resourceLimits`; Go и C# — отдельный пакет/класс рантайма и бинарник. Лимиты разделены: `cpu_time_limit_seconds` (по умолчанию 15), `wall_time_limit_seconds` (по умолчанию 120, верх — `node_execution_wall_time_cap_seconds`), `memory_limit_mb` 512. Все языки делят лимиты `sandbox_exec.max_concurrent`, `queue_wait_timeout_seconds` и `build_concurrency`. Каталоги: `sandbox_exec.lsp_cache`, `sandbox_exec.python_sandbox_site`, `sandbox_exec.node_sandbox_modules`; в поде — `/opt/sandbox/*` и `/tmp`.
+7. `flows` и `sandbox` подписывают `execution_token` ключом Ed25519. Проверка использует публичный ключ. `sandbox_process_env` изолирует окружение исполнения от секретов приложения. Вызов инструмента сохраняет `X-Request-Id`, `X-Trace-Id` и `traceparent`. Границы исполнения определяет `sandbox.mdc`.
 8. Flow UI из кода — `await ui.render(...)`/`await ui.navigate(...)`: gateway валидирует блоки грамматикой, подписывает `PlatformEffectEnvelope` (origin: hash `execution_token`, `capability_call_id`, ids исполнения), flows применяет `apply_capability_platform_effects` (проверка origin, manifest, slot/page) → `flow_ui.mdc`.
-9. Ошибка runner — `CodeExecutionResponse` с `language`, `service`, `stage`, `message`, `exception_type`, `traceback`, `stdout`/`stderr`, `request_id`, `trace_id`; `/flows/api/v1/code/execute` отдаёт его в `error_payload` без потерь.
+9. Ошибка исполнения — `CodeExecutionResponse` с `language`, `service`, `stage`, `message`, `exception_type`, `traceback`, `stdout`/`stderr`, `request_id`, `trace_id`; `/flows/api/v1/code/execute` отдаёт его в `error_payload` без потерь.
 10. Локальные каталоги LSP, Python и Node определяет `core/capabilities/runner_cache.py`. По умолчанию они изолированы в `<repo>/.sandbox-cache/`. Каталог `<repo>/.cache/` очищает сборка документации.
 11. `node`, `npm`, `go` и `dotnet` ищет `resolve_runtime_executable`: явный `sandbox_exec.{node,npm,go,dotnet}_bin`, затем `sandbox_exec.runtime_dir/bin` (пусто — `~/.cache/agent-lab/runtimes`), затем PATH. Нет бинарника — ошибка с перечисленными путями.
-12. Трейсинг runner — `traced_operation("sandbox.<lang>.execute")` с `trace_ctx` из `CapabilityExecutionContext` (session/task/flow → колонки spans); этапы — `sandbox.<lang>.slot.acquire` и `sandbox.<lang>.worker.invoke`. OTEL-родитель — входящий `traceparent` (ServiceClient инжектит, FastAPI instrumentation извлекает). В sandbox payload IPC прокидывается поле `traceparent` (спан `worker.invoke` через `propagate.inject`); worker шлёт его заголовком на capability → `sandbox.capability.call` и `files.read`/`llm.*` вложены в то же OTEL-дерево, что и `sandbox.<lang>.execute`.
+12. `CodeService.run` создаёт `sandbox.exec.execute` или `sandbox.exec.validate` с контекстом сессии, задачи и графа. Язык записывается в `platform.sandbox_exec.language`. SDK передаёт `traceparent` в вызов capability.
 
 ### Границы исполнения
 
@@ -40,18 +40,18 @@ alwaysApply: false
 
 | Работа | Процесс-исполнитель |
 |---|---|
-| Пользовательский код — code-нода, inline tool, code-условие ребра | workload `<language>` пода `sandbox`; в процессе `flows` он не исполняется |
+| Код ноды, inline tool и условие ребра | `RemoteSandboxRunner` → `SandboxClient` → `CodeService` |
 | Функция-библиотека без процесса-владельца — pipeline `FileReader`, рендеринг `FileWriter` и `DocxTemplater` (`core/files/docx_template/service.py`), `materialize_image_regions` (`core/files/image_region.py`), `core.viz`, LLM-transform, внешний HTTP из sandbox | Handler `apps/sandbox/capability/services/`; вызов из другого процесса — только `SandboxClient` (`core/clients/sandbox_client.py`) |
 | Доменная операция сервиса | Процесс владельца: из trusted-кода — typed клиент `core/clients/<svc>_client.py`, из sandbox — capability-прокси того же клиента (`wiki.*`, `crm.*` и т.д.) |
 | Builtin tool (`apps/flows/tools/**`) | Адаптер в процессе `flows`: резолв контекста, один вызов исполнителя, side-effects в `state`; pipeline в адаптере запрещён |
 | Ingest байтов из источника при импорте/сохранении flow (`FlowsLoader._materialize_node_files`) | Процесс `flows` (HTTP/ws-вход, не воркер графа): `FileReader.resolve_source` — единственный примитив резолва байтов из Path/URL/file_id без parse/LLM-pipeline; это не чтение документа, а материализация ассета перед upload в FilesService |
 
-Одна capability исполняется в workload `capability` пода `sandbox` независимо от вызывающего: builtin tool в воркере, `tools.*` из sandbox и code-нода любого языка различаются только лёгкой обвязкой вызова. `[без гейта]`
+Одна capability исполняется в `CapabilityRegistry` сервиса `sandbox` независимо от вызывающего: builtin tool в воркере, `tools.*` из sandbox и code-нода любого языка различаются только лёгкой обвязкой вызова. `[без гейта]`
 
 ### LSP редактора
 
-1. Редактор `flows-code-editor` — npm CodeMirror + `@codemirror/lsp-client` (lazy-чанк `core/frontend/static/lib/codemirror/codemirror-lazy.ts`); intelligence — language-native stubs из `CapabilityManifest` + allowlist → language servers в workload `<lang>` пода `sandbox` (basedpyright, tsserver, gopls, csharp-ls) на изолированной vfs (`core/capabilities/lsp_workspace.py`).
-2. Bootstrap — `POST /flows/api/v1/code/lsp/session` (фабрика `flows/code_lsp_session`); кадры — `WS /flows/api/v1/code/lsp/ws/{language}/{session_id}`: flows проверяет `GET {runner}/lsp/session/{id}` и проксирует через `core/clients/service_websocket.py`; нет сессии или cookie — close `1008`.
+1. Редактор `flows-code-editor` — npm CodeMirror + `@codemirror/lsp-client` (lazy-чанк `core/frontend/static/lib/codemirror/codemirror-lazy.ts`); intelligence — language-native stubs из `CapabilityManifest` + allowlist → language servers под управлением `LspSessionManager` в Sandbox (basedpyright, tsserver, gopls, csharp-ls) на изолированной vfs (`core/capabilities/lsp_workspace.py`).
+2. `POST /flows/api/v1/code/lsp/session` создаёт сессию через `SandboxClient.create_lsp_session`. Для `WS /flows/api/v1/code/lsp/ws/{language}/{session_id}` Flows проверяет пользователя, Sandbox сверяет UUID и язык. Недоступная сессия или отсутствие авторизации дают close `1008`.
 3. Language server живёт в bridge-процессе `core.capabilities.lsp_bridge` (сессии — `core/capabilities/lsp_session.py`), не в памяти granian worker; аргументы процесса — `session_id`, корень vfs и JSON команды (`bridge_invocation`); REST-зеркало кадров не требуется.
 4. `GET /flows/api/v1/code/documentation` — markdown для человека, редактор его не читает.
 
@@ -59,7 +59,7 @@ alwaysApply: false
 
 1. `CapabilityDefinition` + handler в `registry.py` (или модуль рядом, например `wiki_capabilities.py`), общий — через `CAPABILITY_LANGUAGES`.
 2. SDK языков руками не пишется — он строится из manifest.
-3. Тесты manifest/docs и исполнения через каждый runner.
+3. Тесты manifest/docs и исполнения для всех языков SDK.
 4. Пара с builtin tool — тот же контракт аргументов и ответа; тяжёлый пайплайн живёт в gateway, tool — адаптер → `tools.mdc` § Инварианты п.3–4.
 
 ## Запреты
@@ -71,6 +71,6 @@ alwaysApply: false
 
 ## Гейты
 
-- `scripts/gates/backend/strict_agent_architecture.py` (`make lint`) — вызов встроенных `eval`/`exec` в `apps/` и `core/` вне `apps/sandbox/python`, `apps/sandbox/node`, `apps/sandbox/go`, `apps/sandbox/csharp` и исходников `apps/flows/bundles/` (`_scan_in_process_code_execution`).
-- `scripts/gates/backend/sandbox_exec_isolation.py` (`make lint`) — `database=None`, Helm env детей без секретов платформы, NetworkPolicy, совпадение allowlist с `sandbox-requirements.txt` и `sandbox_modules/package.json`.
-- `tests/` runners и gateway — исполнение через каждый язык на реальном стеке `[без гейта]` для allowlist библиотек.
+- `scripts/gates/backend/strict_agent_architecture.py` запрещает вызовы встроенных `eval` и `exec` в приложениях и ядре. Исходники программ в `apps/flows/bundles/` проверяются при исполнении.
+- `scripts/gates/backend/sandbox_exec_isolation.py` проверяет единственность приложения, создание исполнителей только в `CodeService`, окружение процессов и зависимости образа.
+- `tests/capabilities/test_sandbox_exec_services.py` проверяет SDK, инструменты и валидацию на живом стеке. `tests/flows/test_code_example_templates.py` проверяет примеры на всех языках SDK.

@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from datetime import datetime, timezone
 
 from core.clients.redis_client import RedisClient
 from core.config.models import SandboxGuestConfig
-from core.sandbox.guest.models import GuestLease, GuestLeaseCapError, GuestLogLine
+from core.sandbox.guest.models import (
+    GuestLease,
+    GuestLeaseCapError,
+    GuestLeaseConflictError,
+    GuestLogLine,
+)
 from core.types import JsonValue
 
 _LEASE_PREFIX = "guest:lease:"
@@ -33,8 +39,7 @@ local function expire_at_least(key, wanted)
   end
 end
 if redis.call('EXISTS', lease_key) == 1 then
-  redis.call('SET', lease_key, lease_json, 'EX', ttl)
-  return {1, redis.call('GET', company_key) or '0', redis.call('GET', cluster_key) or '0'}
+  return {-1, 0, 0}
 end
 local company = tonumber(redis.call('GET', company_key) or '0')
 local cluster = tonumber(redis.call('GET', cluster_key) or '0')
@@ -52,13 +57,29 @@ redis.call('SET', lease_key, lease_json, 'EX', ttl)
 return {1, company + 1, cluster + 1}
 """
 
+_REPLACE_LUA = """
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then
+  return 0
+end
+redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL')
+return 1
+"""
+
+_UNLOCK_LUA = """
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then
+  return 0
+end
+return redis.call('DEL', KEYS[1])
+"""
+
 _RELEASE_LUA = """
 local lease_key = KEYS[1]
 local company_key = KEYS[2]
 local cluster_key = KEYS[3]
-if redis.call('DEL', lease_key) == 0 then
+if redis.call('GET', lease_key) ~= ARGV[1] then
   return 0
 end
+redis.call('DEL', lease_key)
 local company = tonumber(redis.call('GET', company_key) or '0')
 if company > 0 then
   redis.call('DECR', company_key)
@@ -136,17 +157,30 @@ class GuestLeaseStore:
             return None
         return GuestLease.model_validate_json(raw)
 
-    async def put_existing(self, lease: GuestLease, *, ttl_seconds: int) -> None:
-        ok = await self._redis.set(
-            lease_key(lease.flow_id, lease.node_id),
-            lease.model_dump_json(),
-            ttl=ttl_seconds,
+    async def replace(self, previous: GuestLease, current: GuestLease) -> None:
+        """Обновляет только прочитанную версию аренды, сохраняя абсолютный срок."""
+        if (
+            previous.guest_lease_id != current.guest_lease_id
+            or previous.flow_id != current.flow_id
+            or previous.node_id != current.node_id
+            or previous.company_id != current.company_id
+            or previous.user_id != current.user_id
+            or previous.image_digest != current.image_digest
+            or previous.started_at != current.started_at
+        ):
+            raise ValueError("guest lease identity is immutable")
+        result = await self._redis.eval(
+            _REPLACE_LUA,
+            1,
+            lease_key(previous.flow_id, previous.node_id),
+            previous.model_dump_json(),
+            current.model_dump_json(),
         )
-        if not ok:
-            raise RuntimeError("Redis set failed for guest lease")
+        if _lua_int(result, label="lease replace") != 1:
+            raise GuestLeaseConflictError("guest lease changed or expired")
 
     async def acquire_new(self, lease: GuestLease, *, ttl_seconds: int) -> None:
-        await self._acquire_count_lock()
+        owner = await self._acquire_count_lock()
         try:
             if await self._try_acquire(lease, ttl_seconds=ttl_seconds):
                 return
@@ -155,7 +189,7 @@ class GuestLeaseStore:
                 return
             raise GuestLeaseCapError("guest lease cap exceeded")
         finally:
-            await self._release_count_lock()
+            await self._unlock(_COUNT_LOCK_KEY, owner)
 
     async def _try_acquire(self, lease: GuestLease, *, ttl_seconds: int) -> bool:
         result = await self._redis.eval(
@@ -172,6 +206,8 @@ class GuestLeaseStore:
         if not isinstance(result, list) or len(result) != 3:
             raise RuntimeError(f"guest lease acquire lua returned {type(result).__name__}")
         flag = result[0]
+        if flag in {-1, "-1"}:
+            raise GuestLeaseConflictError("guest lease already exists")
         if flag == 0 or flag == "0":
             return False
         if flag not in {1, "1"}:
@@ -179,11 +215,11 @@ class GuestLeaseStore:
         return True
 
     async def rebuild_counts(self) -> None:
-        await self._acquire_count_lock()
+        owner = await self._acquire_count_lock()
         try:
             await self._rebuild_counts()
         finally:
-            await self._release_count_lock()
+            await self._unlock(_COUNT_LOCK_KEY, owner)
 
     async def _rebuild_counts(self) -> None:
         leases = await self.list_all()
@@ -218,32 +254,34 @@ class GuestLeaseStore:
             if not company_ok:
                 raise RuntimeError(f"Redis set failed for guest company lease count {company_id}")
 
-    async def release(self, lease: GuestLease) -> None:
-        await self._acquire_count_lock()
+    async def release(self, lease: GuestLease) -> bool:
+        owner = await self._acquire_count_lock()
         try:
-            _ = await self._redis.eval(
+            result = await self._redis.eval(
                 _RELEASE_LUA,
                 3,
                 lease_key(lease.flow_id, lease.node_id),
                 f"{_COMPANY_COUNT_PREFIX}{lease.company_id}",
                 _CLUSTER_COUNT_KEY,
+                lease.model_dump_json(),
             )
+            return _lua_int(result, label="lease release") == 1
         finally:
-            await self._release_count_lock()
+            await self._unlock(_COUNT_LOCK_KEY, owner)
 
-    async def _acquire_count_lock(self) -> None:
+    async def _acquire_count_lock(self) -> str:
         # SET счётчика в rebuild_counts затирает параллельный INCR другой компании.
+        owner = uuid.uuid4().hex
         deadline = asyncio.get_running_loop().time() + 30
         while True:
-            if await self._redis.set_nx(_COUNT_LOCK_KEY, "1", 30):
-                return
+            if await self._redis.set_nx(_COUNT_LOCK_KEY, owner, 30):
+                return owner
             if asyncio.get_running_loop().time() >= deadline:
                 raise RuntimeError("guest lease count lock was not released")
             await asyncio.sleep(0.05)
 
-    async def _release_count_lock(self) -> None:
-        deleted = await self._redis.delete(_COUNT_LOCK_KEY)
-        _ = deleted
+    async def _unlock(self, key: str, owner: str) -> None:
+        _ = await self._redis.eval(_UNLOCK_LUA, 1, key, owner)
 
     async def list_all(self) -> list[GuestLease]:
         keys = await self._redis.scan_keys(f"{_LEASE_PREFIX}*")
@@ -255,13 +293,13 @@ class GuestLeaseStore:
             leases.append(GuestLease.model_validate_json(raw))
         return leases
 
-    async def store_task(self, task_id: str, payload: str, *, ttl_seconds: int) -> None:
-        ok = await self._redis.set(f"{_TASK_PREFIX}{task_id}", payload, ttl=ttl_seconds)
+    async def store_task(self, generation: str, task_id: str, payload: str, *, ttl_seconds: int) -> None:
+        ok = await self._redis.set(f"{_TASK_PREFIX}{generation}:{task_id}", payload, ttl=ttl_seconds)
         if not ok:
             raise RuntimeError("Redis set failed for guest A2A task")
 
-    async def get_task(self, task_id: str) -> str | None:
-        return await self._redis.get(f"{_TASK_PREFIX}{task_id}")
+    async def get_task(self, generation: str, task_id: str) -> str | None:
+        return await self._redis.get(f"{_TASK_PREFIX}{generation}:{task_id}")
 
     async def incr_image_ref(self, digest: str, *, ttl_seconds: int) -> int:
         result: JsonValue = await self._redis.eval(
@@ -280,26 +318,26 @@ class GuestLeaseStore:
         )
         return _lua_int(result, label="image ref decr")
 
-    async def acquire_build_lock(self, digest: str, *, ttl_seconds: int) -> bool:
-        return await self._redis.set_nx(_BUILD_LOCK_KEY, digest, ttl_seconds)
+    async def acquire_build_lock(self, digest: str, *, ttl_seconds: int) -> str | None:
+        owner = f"{digest}:{uuid.uuid4().hex}"
+        acquired = await self._redis.set_nx(_BUILD_LOCK_KEY, owner, ttl_seconds)
+        return owner if acquired else None
 
     async def read_build_lock(self) -> str | None:
         return await self._redis.get(_BUILD_LOCK_KEY)
 
-    async def release_build_lock(self) -> None:
-        deleted = await self._redis.delete(_BUILD_LOCK_KEY)
-        _ = deleted
+    async def release_build_lock(self, owner: str) -> None:
+        await self._unlock(_BUILD_LOCK_KEY, owner)
 
-    async def acquire_slot_lock(self, flow_id: str, node_id: str, *, ttl_seconds: int) -> bool:
-        return await self._redis.set_nx(
-            f"guest:slot_lock:{flow_id}:{node_id}",
-            "1",
-            ttl_seconds,
+    async def acquire_slot_lock(self, flow_id: str, node_id: str, *, ttl_seconds: int) -> str | None:
+        owner = uuid.uuid4().hex
+        acquired = await self._redis.set_nx(
+            f"guest:slot_lock:{flow_id}:{node_id}", owner, ttl_seconds
         )
+        return owner if acquired else None
 
-    async def release_slot_lock(self, flow_id: str, node_id: str) -> None:
-        deleted = await self._redis.delete(f"guest:slot_lock:{flow_id}:{node_id}")
-        _ = deleted
+    async def release_slot_lock(self, flow_id: str, node_id: str, owner: str) -> None:
+        await self._unlock(f"guest:slot_lock:{flow_id}:{node_id}", owner)
 
     async def append_log(
         self,

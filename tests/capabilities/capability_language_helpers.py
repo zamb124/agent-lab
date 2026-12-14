@@ -9,7 +9,6 @@ from httpx2 import AsyncClient
 
 from core.capabilities import (
     CAPABILITY_LANGUAGES,
-    RUNNER_EXECUTE_PATHS,
     CapabilityDocumentation,
     CapabilityExecutionContext,
     CapabilityExecutionTokenClaims,
@@ -20,6 +19,7 @@ from core.capabilities import (
     issue_execution_token,
     locked_down_code_sandbox_policy,
 )
+from core.capabilities.models import SANDBOX_EXEC_PATH
 from core.ui_document.protocol import CONVERSATION_SLOT_ID
 
 STATIC_PLATFORM_CAPABILITIES = {
@@ -117,7 +117,6 @@ def sdk_stable_capability_names_from_manifest(manifest: Mapping[str, object]) ->
 
 
 EXPECTED_FILE_BASE64 = "Y2FwYWJpbGl0eSBzbW9rZQ=="
-RUNNER_ENDPOINTS = RUNNER_EXECUTE_PATHS
 
 
 def go_exported_name(raw: str) -> str:
@@ -1278,7 +1277,6 @@ async def assert_language_runs_interrupt_platform_capabilities(
     sandbox_services: Mapping[str, str],
 ) -> None:
     manifest = CapabilityManifest.model_validate(await fetch_manifest(sandbox_services))
-    service_name, path = RUNNER_ENDPOINTS[language]
     claims = CapabilityExecutionTokenClaims(
         company_id="system",
         user_id="test_user",
@@ -1324,7 +1322,7 @@ async def assert_language_runs_interrupt_platform_capabilities(
     )
     async with AsyncClient(timeout=60.0) as client:
         response = await client.post(
-            f"{sandbox_services[service_name]}{path}",
+            f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
             json=request.model_dump(mode="json"),
             headers={
                 "X-Request-Id": f"capability-interrupt-{language}",

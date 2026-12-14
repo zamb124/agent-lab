@@ -15,7 +15,6 @@ import pytest
 
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models import Edge
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import CodeNode
 from apps.flows.src.state import ExecutionState
@@ -34,7 +33,7 @@ def make_state(unique_id: str, *, flow_id: str, **kwargs) -> ExecutionState:
 
 
 def code_node(di, node_id: str, config: dict[str, object]) -> CodeNode:
-    return CodeNode(node_id=node_id, config={"node_type": "code", **config}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
+    return CodeNode(node_id=node_id, config={"node_type": "code", **config}, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client)
 
 
 async def run_single_node(di, node: CodeNode, state: ExecutionState) -> ExecutionState:
@@ -286,7 +285,7 @@ class TestAllNodeTypesDataFlow:
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
         state = make_state(unique_id, flow_id=flow_id)
         result = await run_flow(di=di, flow=flow, state=state)
@@ -319,7 +318,7 @@ class TestAllNodeTypesDataFlow:
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
         state = make_state(unique_id, flow_id=flow_id)
         result = await run_flow(di=di, flow=flow, state=state)
@@ -366,7 +365,7 @@ class TestAllNodeTypesDataFlow:
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
         state = make_state(unique_id, flow_id=flow_id, initial=5)
         result = await run_flow(di=di, flow=flow, state=state)
@@ -396,7 +395,7 @@ class TestAllNodeTypesDataFlow:
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
         state = make_state(unique_id, flow_id=flow_id)
         result = await run_flow(di=di, flow=flow, state=state)
@@ -436,7 +435,7 @@ class TestAllNodeTypesDataFlow:
             ],
             variables={"bonus_amount": 50},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
         state = make_state(unique_id, flow_id=flow_id, messages=[])
         result = await run_flow(di=di, flow=flow, state=state)
@@ -580,7 +579,7 @@ class TestComplexPipeline:
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
         state = make_state(unique_id, flow_id=flow_id, messages=[])
         result = await run_flow(di=di, flow=flow, state=state)
@@ -672,7 +671,7 @@ class TestComplexPipeline:
             ],
             variables={},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
         state1 = make_state(
             f"{unique_id}-urgent",

@@ -1,11 +1,11 @@
 # Android: Capacitor Shell для Google Play
 
-Android-оболочка построена на **Capacitor 6** — тот же стек, что у iOS-сборки. `applicationId = io.linnex.app` совпадает с iOS bundle id; общий [`mobile/capacitor.config.json`](../capacitor.config.json), общий [`www/`](../www/), общий import map в `apps/<svc>/ui/index.html`. Веб-код, deeplink-префиксы и shell-helpers ([`native-app-shell.js`](../../core/frontend/static/lib/utils/native-app-shell.js) уже обрабатывает `androidBridge`) — без изменений между платформами.
+Android-оболочка построена на **Capacitor 8** — тот же стек, что у iOS-сборки. ID обоих продуктов заданы в [products.json](../config/products.json); общий [`mobile/capacitor.config.json`](../capacitor.config.json), общий [`www/`](../www/), общий import map в `apps/<svc>/ui/index.html`. Веб-код, deeplink-префиксы и shell-helpers ([`native-app-shell.js`](../../core/frontend/static/lib/utils/native-app-shell.js) уже обрабатывает `androidBridge`) — без изменений между платформами.
 
 ## Предварительные условия
 
 1. Production URL и PWA на том же хосте, что в `server.url` (см. [`mobile/README.md`](../README.md)).
-2. Установлены **JDK 17+** и **Android SDK** (Android Studio Hedgehog+ или command-line tools `cmdline-tools` + `platform-tools` + `build-tools 34`).
+2. Установлены **JDK 21** и **Android SDK** (`platforms;android-36`, `build-tools;35.0.0`).
 3. В корне `mobile/`: `npm install`.
 
 ## Структура каталога
@@ -105,4 +105,4 @@ Wildcard покрывает tenant slug-поддомены каждой комп
 
 ## Альтернативные витрины
 
-Тот же AAB можно загружать в **RuStore**, **AppGallery** и аналогичные витрины — package, подпись и App Links совпадают. Каждое соглашение и модерация — отдельно (см. [`docs/RU_OPS_ACCOUNTS.md`](../docs/RU_OPS_ACCOUNTS.md)).
+Для [RuStore](../../.cursor/skills/mobile-engineer/rustore.md) получи универсальный APK с подписью Google Play. У AAB ключ загрузки и ключ подписи установленного приложения могут различаться. Проверь сертификат, App Links и запуск вне Play.

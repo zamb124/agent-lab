@@ -80,6 +80,8 @@ export class CRMGraphTimeline extends PlatformElement {
 
             .track-active {
                 position: absolute;
+                top: var(--range-end);
+                bottom: var(--range-start);
                 width: 3px;
                 border-radius: 2px;
                 background: var(--accent);
@@ -155,9 +157,28 @@ export class CRMGraphTimeline extends PlatformElement {
             }
 
             @media (max-width: 767px) {
-                :host { width: 48px; padding: var(--space-1); }
-                .sliders { height: 100px; }
-                .slider { width: 100px; }
+                :host {
+                    width: auto;
+                    display: grid;
+                    grid-template-columns: 1fr 1fr auto;
+                    gap: 0 var(--space-2);
+                    padding-inline: var(--space-3);
+                }
+                .title { grid-column: 1 / 3; font-size: var(--text-xs); }
+                .sliders { grid-column: 1 / 3; grid-row: 2; width: 100%; height: var(--platform-bottom-nav-tap-target); }
+                .slider { width: 100%; height: 100%; transform: none; }
+                .track, .track-active { width: auto; height: 3px; }
+                .track { inset-inline: 0; }
+                .track-active { top: auto; bottom: auto; left: var(--range-start); right: var(--range-end); }
+                .slider::-webkit-slider-thumb { width: 28px; height: 28px; margin-top: -12px; }
+                .date-label { grid-row: 3; font-size: var(--text-xs); text-align: start; }
+                .title + .date-label { grid-column: 2; text-align: end; }
+                .reset-btn {
+                    grid-column: 3;
+                    grid-row: 1 / 4;
+                    width: var(--platform-bottom-nav-tap-target);
+                    height: var(--platform-bottom-nav-tap-target);
+                }
             }
         `,
     ];
@@ -231,7 +252,7 @@ export class CRMGraphTimeline extends PlatformElement {
                 <div class="track"></div>
                 <div
                     class="track-active"
-                    style="top:${100 - this.endPercent}%;bottom:${this.startPercent}%"
+                    style="--range-end:${100 - this.endPercent}%;--range-start:${this.startPercent}%"
                 ></div>
                 <input
                     class="slider start"

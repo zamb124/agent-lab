@@ -1,4 +1,3 @@
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.nodes import BaseNode
 from core.types import JsonObject
 
@@ -14,6 +13,6 @@ class NodeFromDi(BaseNode):
         super().__init__(
             node_id,
             config,
-            execution=execution_context_for(di.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.redis_client,
         )

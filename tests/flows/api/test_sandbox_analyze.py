@@ -1,4 +1,4 @@
-"""HTTP contract tests for code-runner /analyze endpoints."""
+"""HTTP contract tests for the Sandbox /analyze endpoint."""
 
 from __future__ import annotations
 

@@ -180,6 +180,14 @@ class PlatformEventGroupConsumer:
                         error=str(close_exc),
                     )
 
+    async def prepare(self) -> None:
+        """Создать группу до приёма первого события при старте сервиса."""
+        client = require_platform_events_redis().open_reader()
+        try:
+            await self._ensure_group(client)
+        finally:
+            await client.aclose()
+
     async def _ensure_group(self, client: PlatformEventsConnection) -> None:
         try:
             _ = await client.xgroup_create(

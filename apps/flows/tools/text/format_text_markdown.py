@@ -1,4 +1,4 @@
-"""Тул: структурировать текст в Markdown через capability text.format_markdown (capability-gateway)."""
+"""Тул: структурировать текст в Markdown через capability text.format_markdown (Sandbox)."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ class FormatTextMarkdownArgs(BaseModel):
     description=(
         "Превращает произвольный текст в аккуратный Markdown. "
         "Провайдер и модель берутся из company capability llm_format_markdown. "
-        "Исполнение — capability text.format_markdown через capability-gateway."
+        "Исполнение — capability text.format_markdown через Sandbox."
     ),
     tags=["text"],
     parameters_model=FormatTextMarkdownArgs,

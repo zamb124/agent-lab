@@ -47,6 +47,7 @@ alwaysApply: false
 
 ### Mobile shell
 
+- На телефоне фон полноэкранного острова и оболочки по умолчанию совпадает с `--bg-primary`. Скрипт `brand-sync-bootstrap` применяет сохранённую тему до загрузки модулей через `platform-theme-dom`. В каждой точке входа SPA перед ним расположены одиночные `theme-color` и `color-scheme`. Нижняя навигация и закрытый launcher привязаны к высоте оболочки `--app-vh`.
 - На `≤767px` навигация — `<platform-bottom-nav>` (`core/frontend/static/lib/components/layout/platform-bottom-nav.ts`, капсула на 2–5 вкладок), sheets и опциональный `<platform-top-bar>` (`core/frontend/static/lib/components/layout/platform-top-bar.ts`); десктопный sidebar (`≥768px`) на мобиле скрыт. Все три рендерит только `PlatformApp.render()`.
 - Конфигурация — статические поля наследника `PlatformApp`: `bottomNavItems` (элемент — `key`, `icon`, `labelKey: 'bottom_nav.<key>'`, ровно одно из `routeKey` и `sheet`, `badge?`), `bottomNavHideOnRoutes`, `topBarEnabled` (по умолчанию `false`), `topBarHideOnRoutes`.
 - Активный таб — первый ключ цепочки «маршрут → `parent`», совпавший с `routeKey` таба; таб только с `sheet` по маршруту не активен. Top-bar: back при `parent` у маршрута, заголовок — `routes.<routeKey>`, edge-swipe назад.

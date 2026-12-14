@@ -402,15 +402,8 @@ class FlowsLoader:
         owner_user_id: str | None = "system"
         if overrides.get("source") == "api":
             owner_user_id = require_company().user_id if previous is None else None
-        _ = await FlowConfig.create_version(flow_config)
-        try:
+        async with FlowConfig.publication(flow_config, previous=previous):
             await self._sync_loaded_flow(flow_config, owner_user_id=owner_user_id)
-        except Exception:
-            if previous is None:
-                _ = await FlowConfig.delete_by_flow_id(flow_config.flow_id)
-            else:
-                _ = await FlowConfig.create_version(previous)
-            raise
 
         logger.info(
             "flows.loader.bundle_saved",

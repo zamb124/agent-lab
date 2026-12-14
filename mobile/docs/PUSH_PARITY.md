@@ -1,45 +1,41 @@
-# Паритет push (Web Push, APNs, FCM)
+# Уведомления Linnex
 
-Один backend-эндпоинт `/api/push/subscribe` принимает три транспорта; выбор зависит от того, где запущен клиент.
+Домен выбирает пользователя, учитывает его настройки и один раз вызывает `notify_user`. В `Notification` укажи `service`, `type`, заголовок, текст и внутренний `action_url`. Уведомления для всей компании через `notify_company` остаются в интерфейсе.
 
-## Таблица транспортов
+## Как выбирается приложение
 
-| Платформа | Канал доставки | Транспорт в `SubscribeRequest` | Ключ | Backend сервис |
-|-----------|----------------|-------------------------------|------|----------------|
-| Браузер / PWA standalone | Web Push (VAPID) + Service Worker | `web_vapid` | `keys.p256dh`, `keys.auth` | [`WebPushService`](../../core/push/service.py) |
-| iOS из App Store (Capacitor) | Apple Push Notification service | `ios_apns` | `keys.device_token` (hex) | [`ApnsPushService`](../../core/push/apns_service.py) |
-| Android из Google Play (Capacitor) | Firebase Cloud Messaging HTTP v1 | `android_fcm` | `keys.device_token` (FCM registration token) | [`FcmPushService`](../../core/push/fcm_service.py) |
+Единый [каталог](../config/products.json) читают сборка и сервер. Ключ записи — продукт, `ios` и `android` — его идентификаторы. `push.routes` содержит `service/kind`, `service/*` или `*` для общей оболочки. Сервер выбирает все подходящие профильные подписки отдельно на каждой ОС. Если их нет, использует общую оболочку на этой ОС. Web и PWA получают персональные события параллельно.
 
-Маршрутизация — в [`deliver_offline_push`](../../core/push/delivery.py): подписки разделяются по префиксу `endpoint` (`https://…` для web, `apns:<hex>` для iOS, `fcm:<token>` для Android).
+| Событие | Web и PWA | На ОС есть Linnex и Agents | Только Linnex | Только Agents |
+|---|---|---|---|---|
+| `flows/task_completed` | Да | Agents | Linnex | Agents |
+| `crm/crm_task_updated` | Да | Linnex | Linnex | — |
 
-## Web (браузер и PWA)
+Для исключений задай `Notification.push_products`. Список `["agents", "web"]` ограничит системные баннеры, `["*"]` выберет все подписки, `[]` оставит только интерфейс. По умолчанию работают маршруты. Адресация не выдаёт права на данные. Центр уведомлений общий для авторизованного пользователя.
 
-- Регистрация — в эффекте [`pwa.effect.js`](../../core/frontend/static/lib/events/effects/pwa.effect.js) на событие `pwa/push/subscribe_requested`.
-- VAPID ключ выдаёт `GET .../api/push/vapid-public-key`.
-- В TWA на Android (если бы использовался): web push работал бы автоматически через Chrome, но мы публикуемся через **Capacitor**, не TWA.
+## Новый продукт
 
-## iOS (Capacitor + APNs)
+1. Добавь профиль в каталог. Выбери уникальные ID на каждой ОС, вход, название, иконки и маршруты. Выполни `make mobile-test` и пересобери сервер с каталогом.
+2. `push.provider = "default"` использует настройки `push` сервера. Для отдельной команды Apple или проекта Firebase укажи имя и создай `push.native_providers.<имя>` с собственными параметрами APNs и FCM. Неизвестный профиль не получает ключи соседнего приложения.
+3. **iOS** — включи Push Notifications для каждого App ID. Проверь entitlement подписанной сборки, доступ ключа APNs к каждому topic и параметры `apns_team_id`, `apns_key_id`, `apns_private_key`. Для TestFlight и App Store укажи `apns_use_sandbox=false`, для разработки — `true`. `push.apns_bundle_id` задаёт основное приложение для подписок без ID.
+4. **Android** — зарегистрируй package в Firebase. Положи клиентский файл в `~/.android-keys/<package>/google-services.json` или задай `ANDROID_GOOGLE_SERVICES_JSON_BASE64` в окружении продукта. Серверу передай `fcm_credentials_json` от сервисного аккаунта того же проекта. Ключ Play для этого не подходит. Сборка с `REQUIRE_PUSH=1` остановится без файла.
+5. **Web и PWA** — настрой `push.enabled`, пару VAPID и email. Подписка браузера и установленной PWA с одним endpoint обновляет одну запись.
 
-1. Зависимость `@capacitor/push-notifications` уже в [`mobile/package.json`](../package.json), `npx cap sync ios`.
-2. В Xcode — capability **Push Notifications** + **Background Modes → Remote notifications**.
-3. JS на `Capacitor.getPlatform() === 'ios'` зовёт `PushNotifications.register()` и шлёт `transport: "ios_apns"` + `keys.device_token`.
-4. Backend: учётные данные собирает [`resolve_apns_credentials`](../../core/push/apns_credentials.py); при пустых `push.apns_team_id` / `push.apns_key_id` / `push.apns_private_key` подставляются `auth.providers.apple` (тот же `.p8`, что для Sign in with Apple, если у ключа в Apple Developer включён APNs). В `conf.json` обязателен `push.apns_bundle_id`.
+## Проверка
 
-## Android (Capacitor + FCM)
+- `make mobile-push-check` проверяет локальную конфигурацию всех профилей. Для одного добавь `PRODUCT=agents`. Проверка не отправляет сообщения.
+- На устройстве войди в аккаунт и нажми колокольчик. Клиент регистрирует установку через `POST /<service>/api/push/subscribe`. При следующем входе обновит токен. При выходе привязка этой установки снимается.
+- `POST /<service>/api/push/test-send` с телом `{}` от тестового пользователя проверяет все его подписки. `sent_to_devices` означает принятие провайдером. Проверь `failed`, `skipped`, `expired_subscriptions` и отдельно получение на устройстве.
+- Оставь браузер открытым, сверни приложения и заверши задачу Flows. Сверь таблицу, открой баннер и проверь переход в сессию. Повтори без Agents.
 
-1. Зависимость `@capacitor/push-notifications` ставится через `mobile/package.json` (плагин общий для iOS и Android, нативные модули добавляет `npx cap sync android`).
-2. **Firebase project** (бесплатный): Console → Project settings → **Add app → Android**, package name `io.linnex.app`. Скачать `google-services.json`, положить в `mobile/android/app/google-services.json` (в `.gitignore`).
-3. В `mobile/android/build.gradle` уже подключён `classpath 'com.google.gms:google-services:...'`, в `mobile/android/app/build.gradle` — условный `apply plugin: 'com.google.gms.google-services'` при наличии `google-services.json`.
-4. JS на `Capacitor.getPlatform() === 'android'` зовёт `PushNotifications.register()` и шлёт `transport: "android_fcm"` + `keys.device_token`.
-5. Backend: учётные данные собирает [`resolve_fcm_credentials`](../../core/push/fcm_credentials.py) из `push.fcm_credentials_json` (объект service account JSON либо строка JSON в ENV `PUSH__FCM_CREDENTIALS_JSON`). Service account — Firebase Console → **Project settings → Service accounts → Generate new private key**. `project_id` берётся из самого JSON, либо переопределяется `push.fcm_project_id`.
-6. [`FcmPushService`](../../core/push/fcm_service.py) использует HTTP v1 API (`POST https://fcm.googleapis.com/v1/projects/<project>/messages:send`). На ошибки `UNREGISTERED` / `INVALID_ARGUMENT` / `NOT_FOUND` — подписка удаляется автоматически (как у APNs `410`).
+## Доставка
 
-## Permissions
+Один `event_id` связывает центр через Centrifugo и баннер. Группа `realtime` читает `platform:events` в фоне. Она пропускает события старше часа. Движок записывает в Redis результат для каждой подписки, повторяет сбои через механизм группы и отправляет исчерпавшие попытки события в `platform:events:dlq`. Между принятием провайдером и записью результата возможен повтор. Произвольные `data` и `actions` остаются на платформе.
 
-- iOS: `UIBackgroundModes → remote-notification` в [`Info.plist`](../ios/App/App/Info.plist), `aps-environment` в [`App.entitlements`](../ios/App/App/App.entitlements).
-- Android: `POST_NOTIFICATIONS` (Android 13+) и `WAKE_LOCK` в [`AndroidManifest.xml`](../android/app/src/main/AndroidManifest.xml).
+Справочники — [Capacitor](https://capacitorjs.com/docs/apis/push-notifications), [ответы APNs](https://developer.apple.com/documentation/usernotifications/handling-notification-responses-from-apns), [ошибки FCM](https://firebase.google.com/docs/cloud-messaging/error-codes).
 
-## Не поддерживается
+## Production
 
-- Android WebView (Capacitor) **не** даёт рабочий Web Push — отсюда необходимость FCM.
-- Десктопные оболочки (Mac App Store через Catalyst или Mac Safari PWA) используют тот же `web_vapid` через системный браузер.
+При обычном релизе Helm сохраняет ключи из кластера. При ротации на существующем кластере без `POSTGRES_PASSWORD` передай в `make prod` пути `PUSH_FCM_CREDENTIALS_FILE` и/или `PUSH_APNS_PRIVATE_KEY_FILE` вместе с `PUSH_APNS_KEY_ID`, `PUSH_APNS_TEAM_ID`. Дополнительные профили передавай через `PUSH_NATIVE_PROVIDERS_FILE` в формате JSON. Файлы храни вне Git.
+
+`VERIFY_PUSH=1 bash deploy/scripts/check-push.sh` проверяет конфигурацию, подпись APNs и запрос FCM с `validate_only`. Доставку проверяй отдельно на устройстве после входа и разрешения уведомлений.

@@ -3,18 +3,9 @@ from __future__ import annotations
 import pytest
 
 from apps.flows.src.flow_ui.templates import default_chat_document
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import BaseNode, CodeNode, NodeInputs, NodeRunResult, create_node
 from apps.flows.src.state import ExecutionState
-from apps.flows.src.streaming.emitter import EmitterFactory
-from core.clients.redis_client import RedisClient
-
-
-class _NoWorkflowRuntime:
-    async def get_active_execution_position(self, session_id: str) -> None:
-        _ = session_id
-        return None
 
 
 class _PureNode(BaseNode):
@@ -59,10 +50,9 @@ def test_side_effect_node_constructor_requires_execution() -> None:
 
 
 @pytest.mark.asyncio
-async def test_flow_run_requires_existing_workflow_instance() -> None:
-    runtime = _NoWorkflowRuntime()
-    execution = execution_context_for(runtime)
-    redis_client = RedisClient.__new__(RedisClient)
+async def test_flow_run_requires_existing_workflow_instance(di) -> None:
+    execution = di.node_constructor.execution_context
+    redis_client = di.redis_client
     flow = Flow(
         flow_id="strict_flow",
         name="Strict",
@@ -71,7 +61,7 @@ async def test_flow_run_requires_existing_workflow_instance() -> None:
         edges=[],
         interface=default_chat_document(),
         execution=execution,
-        emitter_factory=EmitterFactory.__new__(EmitterFactory),
+        emitter_factory=di.node_constructor.emitter_factory,
     )
 
     with pytest.raises(RuntimeError, match="requires durable workflow instance"):
@@ -79,13 +69,12 @@ async def test_flow_run_requires_existing_workflow_instance() -> None:
 
 
 @pytest.mark.asyncio
-async def test_side_effect_node_run_requires_existing_workflow_instance() -> None:
-    runtime = _NoWorkflowRuntime()
+async def test_side_effect_node_run_requires_existing_workflow_instance(di) -> None:
     node = CodeNode(
         "code",
         config={"node_type": "code", "code": "def execute(args, state): return {}"},
-        execution=execution_context_for(runtime),
-        redis_client=RedisClient.__new__(RedisClient),
+        execution=di.node_constructor.execution_context,
+        redis_client=di.redis_client,
     )
 
     with pytest.raises(RuntimeError, match="requires durable workflow instance"):

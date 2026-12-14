@@ -23,7 +23,6 @@ from apps.flows.src.models.a2a_projection.task_event import A2ATaskEvent
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
 from apps.flows.src.models.resource import ResourceReference
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.nodes import LlmNode
 from core.config import get_settings
 from core.types import JsonObject, require_json_array, require_json_object
@@ -94,7 +93,7 @@ async def test_recall_chain_resolution_compile_crm_artifact(
         node = LlmNode(
             node_id=node_config.node_id,
             config=cast(JsonObject, node_config.model_dump(mode="json")),
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
             crm_client=di.node_constructor.crm_client,
@@ -102,7 +101,7 @@ async def test_recall_chain_resolution_compile_crm_artifact(
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
+            workflow_runtime=di.workflow_runtime,
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,

@@ -82,8 +82,17 @@ class PushSubscription(PlatformModel):
         return deleted > 0
 
     @classmethod
-    async def delete_by_endpoint(cls, endpoint: str) -> bool:
-        deleted = await cls.objects.filter(endpoint=endpoint).delete()
-        if deleted > 0:
-            logger.info("push.endpoint.expired")
+    async def delete_by_user_and_id(cls, user_id: str, subscription_id: str) -> bool:
+        deleted = await cls.objects.filter(
+            user_id=user_id, push_subscription_id=subscription_id,
+        ).delete()
+        return deleted > 0
+
+    async def delete_if_unchanged(self) -> bool:
+        """Ответ провайдера мог прийти уже после повторной регистрации."""
+        deleted = await type(self).objects.filter(
+            push_subscription_id=self.push_subscription_id,
+            user_id=self.user_id,
+            last_used_at=self.last_used_at,
+        ).delete()
         return deleted > 0

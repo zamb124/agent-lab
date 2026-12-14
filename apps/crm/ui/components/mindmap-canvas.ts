@@ -32,7 +32,6 @@ import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import '@platform/lib/components/platform-icon.js';
 import { readMindmapView, writeMindmapView } from '../_helpers/mindmap-view-preference.js';
-import { cssVar } from '@platform/lib/utils/css-var.js';
 import type {
     CSSResultGroup,
     PropertyDeclarations,
@@ -43,7 +42,7 @@ import type {
 const LEVEL_GAP = 340;
 const LEAF_BLOCK = 58;
 const V_GAP_SIBLINGS = 36;
-const ROOT_CENTER_FILL = cssVar('--text-tertiary', 'rgba(255, 255, 255, 0.45)');
+const ROOT_CENTER_FILL = 'var(--text-tertiary)';
 const ICON_SLOT = 34;
 const NODE_H = 44;
 /** Скругление ноды в user space SVG и в CSS foreignObject; обводка рисуется отдельным inset-rect. */
@@ -58,14 +57,8 @@ function mindmapNeighbors(lists: Map<string, string[]>, id: string): string[] {
 }
 
 const BRANCH_PALETTE = [
-    '#22c55e',
-    '#eab308',
-    '#f97316',
-    '#ef4444',
-    '#a855f7',
-    '#06b6d4',
-    '#ec4899',
-    '#84cc16',
+    'var(--success)', 'var(--warning)', 'var(--accent-secondary)', 'var(--error)',
+    'var(--accent-tertiary)', 'var(--info)', 'var(--accent)', 'var(--accent-quaternary)',
 ];
 
 /**
@@ -240,6 +233,20 @@ function _layoutSubtree(nodeId: string, depth: number, yTop: number, treeChildre
     positions.set(nodeId, { x: depth * LEVEL_GAP, y: py, depth, w, h });
 }
 
+// На телефоне ветка читается сверху вниз. Вложенность обозначена отступом,
+// под названием связи остаётся своя строка, ширина подписи не зависит от числа узлов.
+function layoutPortrait(root: string, children: Map<string, string[]>, width: number) {
+    const positions = new Map<string, MindmapBox & { depth: number }>();
+    function place(id: string, depth: number): void {
+        const left = 14 + depth * 24;
+        const w = Math.max(148, width - left - 14);
+        positions.set(id, { x: left + w / 2, y: 40 + positions.size * 88, w, h: 56, depth });
+        for (const child of children.get(id) ?? []) place(child, depth + 1);
+    }
+    place(root, 0);
+    return positions;
+}
+
 /**
  * @param {number} minX
  * @param {number} minY
@@ -370,6 +377,8 @@ export class CRMMindmapCanvas extends PlatformElement {
         entityTypeIcons: { type: Object },
         defaultAccent: { type: String },
         fitNonce: { type: Number },
+        portrait: { type: Boolean, reflect: true },
+        fitAll: { type: Boolean },
         compact: { type: Boolean, reflect: true },
         compactZoom: { type: Number },
         relationshipTypeLabels: { type: Object },
@@ -391,6 +400,8 @@ export class CRMMindmapCanvas extends PlatformElement {
     declare entityTypeIcons: Record<string, string>;
     declare defaultAccent: string;
     declare fitNonce: number;
+    declare portrait: boolean;
+    declare fitAll: boolean;
     declare compact: boolean;
     declare compactZoom: number;
     declare relationshipTypeLabels: Record<string, unknown>;
@@ -422,6 +433,23 @@ export class CRMMindmapCanvas extends PlatformElement {
                 height: 100%;
                 overflow: hidden;
             }
+            :host([portrait]) { touch-action: auto; }
+            :host([portrait]) .viewport {
+                overflow: auto;
+                overscroll-behavior: contain;
+                scrollbar-width: thin;
+            }
+            :host([portrait]) .mm-label {
+                white-space: normal;
+                display: -webkit-box;
+                -webkit-line-clamp: 2;
+                -webkit-box-orient: vertical;
+                overflow-wrap: anywhere;
+                font-size: var(--text-sm);
+                line-height: var(--leading-tight);
+            }
+            :host([portrait]) .mm-edge-label { font-size: var(--text-xs); fill: var(--text-secondary); }
+            :host([portrait]) .node-hit { cursor: pointer; }
             :host([compact]) .viewport {
                 overflow: auto;
                 touch-action: pan-x pan-y;
@@ -509,8 +537,10 @@ export class CRMMindmapCanvas extends PlatformElement {
         this.rootEntityId = '';
         this.entityTypeColors = {};
         this.entityTypeIcons = {};
-        this.defaultAccent = cssVar('--accent', '#99A6F9');
+        this.defaultAccent = 'var(--accent)';
         this.fitNonce = 0;
+        this.portrait = false;
+        this.fitAll = false;
         this.compact = false;
         this.compactZoom = 1;
         this.relationshipTypeLabels = {};
@@ -540,7 +570,7 @@ export class CRMMindmapCanvas extends PlatformElement {
     }
 
     override disconnectedCallback(): void {
-        this._flushPersistMindmapView();
+        if (!this.portrait) this._flushPersistMindmapView();
         this._teardownViewportResizeObserver();
         super.disconnectedCallback();
     }
@@ -569,14 +599,6 @@ export class CRMMindmapCanvas extends PlatformElement {
             }
         });
         this._viewportResizeObserver.observe(viewport);
-        const initialW = viewport.clientWidth;
-        if (Number.isFinite(initialW) && initialW > 0) {
-            this._viewportWidthPx = initialW;
-        }
-        const initialH = viewport.clientHeight;
-        if (Number.isFinite(initialH) && initialH > 0) {
-            this._viewportHeightPx = initialH;
-        }
     }
 
     _teardownViewportResizeObserver() {
@@ -588,6 +610,10 @@ export class CRMMindmapCanvas extends PlatformElement {
 
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
+        if (this.portrait) {
+            if (changed.has('rootEntityId') || changed.has('fitAll')) this.renderRoot.querySelector('.viewport')?.scrollTo(0, 0);
+            return;
+        }
         const compact = this.compact === true;
         if (changed.has('fitNonce')) {
             this._panUx = 0;
@@ -602,7 +628,7 @@ export class CRMMindmapCanvas extends PlatformElement {
                 });
             }
         }
-        if (changed.has('rootEntityId') || changed.has('compact')) {
+        if (changed.has('rootEntityId') || changed.has('compact') || changed.has('portrait')) {
             const rid = typeof this.rootEntityId === 'string' ? this.rootEntityId.trim() : '';
             const ck = `${rid}:${compact}`;
             if (rid.length > 0 && this._viewHydrationKey !== ck) {
@@ -706,7 +732,7 @@ export class CRMMindmapCanvas extends PlatformElement {
      */
     _typeColor(entityType: unknown, access: boolean): string {
         if (access === false) {
-            return cssVar('--text-tertiary', 'rgba(255, 255, 255, 0.45)');
+            return 'var(--text-tertiary)';
         }
         if (typeof entityType === 'string' && entityType.length > 0) {
             const raw = this.entityTypeColors[entityType];
@@ -804,6 +830,7 @@ export class CRMMindmapCanvas extends PlatformElement {
      * @param {PointerEvent} e
      */
     _onWheel(e: WheelEvent) {
+        if (this.portrait) return;
         if (this.compact === true) {
             if (!(e.ctrlKey || e.metaKey)) {
                 return;
@@ -856,6 +883,7 @@ export class CRMMindmapCanvas extends PlatformElement {
      * @param {PointerEvent} e
      */
     _onPointerDownScene(e: PointerEvent) {
+        if (this.portrait) return;
         const t = e.target;
         if (t instanceof Element && typeof t.closest === 'function' && t.closest('.node-hit')) {
             return;
@@ -958,9 +986,14 @@ export class CRMMindmapCanvas extends PlatformElement {
         const adj = _buildAdjacency(rootId, filteredEdges);
         const { treeChildren, reachable } = _bfsTree(rootId, adj);
 
-        const heights = _computeSubtreeBlockHeights(treeChildren, rootId);
-        const positions = new Map<string, { x: number; y: number; depth: number; w: number; h: number }>();
-        _layoutSubtree(rootId, 0, 0, treeChildren, heights, labelMap, positions);
+        const portrait = this.portrait && this._viewportWidthPx > 0;
+        const positions = portrait
+            ? layoutPortrait(rootId, treeChildren, this._viewportWidthPx)
+            : new Map<string, MindmapBox & { depth: number }>();
+        if (!portrait) {
+            const heights = _computeSubtreeBlockHeights(treeChildren, rootId);
+            _layoutSubtree(rootId, 0, 0, treeChildren, heights, labelMap, positions);
+        }
 
         const strokeByNode = this._branchStrokeByNode(rootId, treeChildren);
 
@@ -981,7 +1014,9 @@ export class CRMMindmapCanvas extends PlatformElement {
             maxY = Math.max(maxY, p.y + halfH);
         }
         const pad = this.compact ? 28 : 48;
-        const { vbX, vbY, vbW, vbH } = _finalizeViewBox(minX, minY, maxX, maxY, pad);
+        const { vbX, vbY, vbW, vbH } = portrait
+            ? { vbX: 0, vbY: 0, vbW: maxX + 14, vbH: maxY + 12 }
+            : _finalizeViewBox(minX, minY, maxX, maxY, pad);
         this._lastSceneBBox = { vbX, vbY, vbW, vbH };
         this._lastNodePositions = positions;
 
@@ -999,9 +1034,18 @@ export class CRMMindmapCanvas extends PlatformElement {
                     continue;
                 }
                 const stroke = strokeByNode.get(c);
-                const strokeColor = typeof stroke === 'string' && stroke.length > 0 ? stroke : cssVar('--text-tertiary', 'rgba(255, 255, 255, 0.45)');
+                const strokeColor = typeof stroke === 'string' && stroke.length > 0 ? stroke : 'var(--text-tertiary)';
                 const depth = typeof pb.depth === 'number' ? pb.depth : 1;
                 const strokeWidth = Math.max(1.2, 3.2 - depth * 0.35);
+                if (portrait) {
+                    const x = pa.x - pa.w / 2 + 12;
+                    const left = pb.x - pb.w / 2;
+                    const d = `M${x} ${pa.y + pa.h / 2} V${pb.y - 10} Q${x} ${pb.y} ${x + 10} ${pb.y} H${left}`;
+                    edgePaths.push({ d, stroke: strokeColor, strokeWidth });
+                    const text = this._edgeRelationshipCaption(_relationshipTypeForUndirectedPair(filteredEdges, id, c));
+                    if (text) edgeLabels.push({ x: left + 8, y: pb.y - pb.h / 2 - 15, angleDeg: 0, text });
+                    continue;
+                }
                 const d = this._curveBetween(pa, pb);
                 edgePaths.push({ d, stroke: strokeColor, strokeWidth });
                 const bp = _mindmapBezierControlPoints(pa, pb);
@@ -1032,7 +1076,7 @@ export class CRMMindmapCanvas extends PlatformElement {
         }
 
         const nodeEls = [];
-        for (const id of reachable) {
+        for (const id of portrait ? positions.keys() : reachable) {
             const p = positions.get(id);
             if (!p) {
                 continue;
@@ -1052,9 +1096,9 @@ export class CRMMindmapCanvas extends PlatformElement {
             const isHl = hlList.includes(id);
             let ringStroke = accent;
             if (isSel) {
-                ringStroke = cssVar('--text-primary', 'rgba(255, 255, 255, 0.95)');
+                ringStroke = 'var(--text-primary)';
             } else if (isHl) {
-                ringStroke = cssVar('--accent-quaternary', '#f59e0b');
+                ringStroke = 'var(--accent-quaternary)';
             }
             const sw = isSel ? 3 : 2;
             const inset = sw / 2;
@@ -1062,7 +1106,7 @@ export class CRMMindmapCanvas extends PlatformElement {
             const innerH = p.h - sw;
             const rxStroke =
                 innerW > 0 && innerH > 0 ? Math.max(0, MM_NODE_CORNER_RX - inset) : 0;
-            const fillBg = isRoot ? accent : cssVar('--crm-surface', 'rgba(35, 35, 55, 0.85)');
+            const fillBg = isRoot ? accent : 'var(--crm-surface)';
             const fo = html`
                 <div xmlns="http://www.w3.org/1999/xhtml" class=${innerCls}>
                     <platform-icon name=${iconName} size=${this.compact ? '14' : '18'}></platform-icon>
@@ -1074,7 +1118,14 @@ export class CRMMindmapCanvas extends PlatformElement {
                     class="node-hit"
                     transform="translate(${p.x - p.w / 2} ${p.y - p.h / 2})"
                     role="button"
+                    aria-label=${label}
                     tabindex="0"
+                    @keydown=${(event: KeyboardEvent) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            this.emit('node-click', { node: { id }, event });
+                        }
+                    }}
                     @pointerdown=${(e: Event) => e.stopPropagation()}
                     @click=${(e: MouseEvent) => {
                         e.stopPropagation();
@@ -1130,7 +1181,7 @@ export class CRMMindmapCanvas extends PlatformElement {
         const gx = this._panUx;
         const gy = this._panUy;
         const gz = this._zoom;
-        const graphTransform = `translate(${gx} ${gy}) translate(${cx} ${cy}) scale(${gz}) translate(${-cx} ${-cy})`;
+        const graphTransform = portrait ? '' : `translate(${gx} ${gy}) translate(${cx} ${cy}) scale(${gz}) translate(${-cx} ${-cy})`;
 
         const compact = this.compact === true;
         const containerW = this._viewportWidthPx;
@@ -1144,7 +1195,7 @@ export class CRMMindmapCanvas extends PlatformElement {
         const scaledW = containerW * cz;
         const compactNeedsScroll =
             compact && scaledH > 0 && containerH > 0 && (scaledH > containerH || cz !== 1);
-        let svgStyle = '';
+        let svgStyle = portrait && !this.fitAll ? `width:${vbW}px;height:${vbH}px` : '';
         if (compact) {
             if (cz !== 1 && containerW > 0) {
                 svgStyle = `width:${Math.round(scaledW)}px;height:${Math.max(220, Math.round(scaledH))}px;`;
@@ -1182,7 +1233,7 @@ export class CRMMindmapCanvas extends PlatformElement {
                                 x=${lb.x}
                                 y=${lb.y}
                                 transform="rotate(${lb.angleDeg} ${lb.x} ${lb.y})"
-                                text-anchor="middle"
+                                text-anchor=${portrait ? 'start' : 'middle'}
                                 dominant-baseline="middle"
                                 paint-order="stroke"
                                 stroke="var(--bg-secondary)"
@@ -1226,13 +1277,8 @@ export class CRMMindmapCanvas extends PlatformElement {
         if (!p) {
             return;
         }
-        const hw = viewport.clientWidth;
-        const hh = viewport.clientHeight;
-        if (hw <= 0 || hh <= 0) {
-            return;
-        }
-        const sigma = this._viewBoxPixelsPerUnit(bbox, hw, hh);
-        if (!Number.isFinite(sigma) || sigma <= 0) {
+        if (this.portrait) {
+            viewport.scrollTo({ top: p.y - viewport.clientHeight / 2 });
             return;
         }
         const cx = bbox.vbX + bbox.vbW / 2;

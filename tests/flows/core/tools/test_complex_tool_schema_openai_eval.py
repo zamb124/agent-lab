@@ -224,9 +224,10 @@ def test_tool_reference_rejects_unknown_field() -> None:
 
 
 @pytest.mark.asyncio
-async def test_code_tool_to_openai_schema_complex_parameters_schema(app) -> None:
+async def test_code_tool_to_openai_schema_complex_parameters_schema(app, di) -> None:
     schema = sanitize_parameters_schema_for_llm(pydantic_model_to_parameters_schema(ComplexArgs))
     tool = CodeTool(
+        sandbox_runner=di.sandbox_runner,
         tool_id="complex_openai_tool",
         code=COMPLEX_TOOL_CODE.strip(),
         description="Сложный демо-тул",
@@ -257,6 +258,7 @@ async def test_llm_node_runner_build_tools_schema_matches_openai_canon(app, di) 
 
     schema = sanitize_parameters_schema_for_llm(pydantic_model_to_parameters_schema(ComplexArgs))
     complex_tool = CodeTool(
+        sandbox_runner=di.sandbox_runner,
         tool_id="runner_complex_tool",
         code=COMPLEX_TOOL_CODE.strip(),
         description="runner complex",
@@ -274,7 +276,7 @@ async def test_llm_node_runner_build_tools_schema_matches_openai_canon(app, di) 
         tools=[complex_tool],
         llm=None,
         prompt="p",
-        workflow_runtime=di.node_constructor.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
+        workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
     image_gen=get_settings().image_gen)
     built = runner._build_tools_schema()
     assert len(built) == 1
@@ -291,6 +293,7 @@ async def test_code_tool_run_applies_json_defaults_and_executes(app, di) -> None
 
     schema = sanitize_parameters_schema_for_llm(pydantic_model_to_parameters_schema(ComplexArgs))
     tool = CodeTool(
+        sandbox_runner=di.sandbox_runner,
         tool_id="complex_exec",
         code=COMPLEX_TOOL_CODE.strip(),
         description="exec",
@@ -313,6 +316,7 @@ async def test_code_tool_explicit_args_override_defaults(app, di) -> None:
 
     schema = sanitize_parameters_schema_for_llm(pydantic_model_to_parameters_schema(ComplexArgs))
     tool = CodeTool(
+        sandbox_runner=di.sandbox_runner,
         tool_id="complex_exec2",
         code=COMPLEX_TOOL_CODE.strip(),
         description="exec2",

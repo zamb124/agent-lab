@@ -21,6 +21,7 @@ from core.config import get_settings
 from core.di.platform import Di, PlatformDi
 from core.logging import get_logger
 from core.models import AuthProvider, AuthRequest
+from core.push.models import PushSubscription
 from core.types import JsonObject, require_json_object
 from core.utils.domain import build_url, get_cookie_domain, get_host_with_port, is_local
 from core.utils.tokens import TokenData, TokenService, get_token_service
@@ -466,6 +467,9 @@ async def logout(
     удаляет запись сессии и снимает auth_token/session_id в браузере.
     """
     token_data = _request_token_data(request)
+    subscription_id = request.headers.get("X-Push-Subscription-Id")
+    if token_data is not None and subscription_id and session_id is None:
+        _ = await PushSubscription.delete_by_user_and_id(token_data.user_id, subscription_id)
     resolved_session_id = session_id
     if resolved_session_id is None and token_data is not None:
         resolved_session_id = token_data.session_id

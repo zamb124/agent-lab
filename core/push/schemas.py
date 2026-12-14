@@ -26,9 +26,9 @@ def _normalize_apns_device_token(raw: str) -> str:
 
 def _normalize_fcm_registration_token(raw: str) -> str:
     s = raw.strip()
-    if not re.fullmatch(r"[A-Za-z0-9_:\-]{20,4096}", s):
+    if not re.fullmatch(r"[A-Za-z0-9_:\-]{20,2044}", s):
         raise ValueError(
-            'android_fcm: keys.device_token must be an FCM registration token (letters, digits, _, -, :, length 20–4096)'
+            'android_fcm: keys.device_token must be an FCM registration token (letters, digits, _, -, :, length 20–2044)'
         )
     return s
 
@@ -99,25 +99,26 @@ class SubscribeRequest(StrictBaseModel):
             payload["platform"] = platform
             return payload
 
-        if transport == "ios_apns":
-            token_raw = keys.get("device_token")
-            if not token_raw:
-                raise ValueError('ios_apns: keys.device_token is required')
-            normalized = _normalize_apns_device_token(token_raw)
-            payload["transport"] = transport
-            payload["endpoint"] = f"apns:{normalized}"
-            payload["keys"] = {"device_token": normalized}
-            payload["platform"] = "ios_native" if platform == "unknown" else platform
-            return payload
-
         token_raw = keys.get("device_token")
         if not token_raw:
-            raise ValueError('android_fcm: keys.device_token is required')
-        normalized = _normalize_fcm_registration_token(token_raw)
+            raise ValueError(f"{transport}: keys.device_token is required")
+        ios = transport == "ios_apns"
+        normalized = (
+            _normalize_apns_device_token(token_raw) if ios
+            else _normalize_fcm_registration_token(token_raw)
+        )
+        native_keys: JsonObject = {"device_token": normalized}
+        app_id = keys.get("app_id")
+        if app_id is not None:
+            if not re.fullmatch(r"[a-zA-Z0-9._-]{1,255}", app_id):
+                raise ValueError("Invalid keys.app_id")
+            native_keys["app_id"] = app_id
         payload["transport"] = transport
-        payload["endpoint"] = f"fcm:{normalized}"
-        payload["keys"] = {"device_token": normalized}
-        payload["platform"] = "android_native" if platform == "unknown" else platform
+        payload["endpoint"] = ("apns:" if ios else "fcm:") + normalized
+        payload["keys"] = native_keys
+        if platform == "unknown":
+            platform = "ios_native" if ios else "android_native"
+        payload["platform"] = platform
         return payload
 
 
@@ -143,3 +144,5 @@ class TestPushResponse(StrictBaseModel):
     success: bool
     sent_to_devices: int
     expired_subscriptions: int
+    failed: int
+    skipped: int

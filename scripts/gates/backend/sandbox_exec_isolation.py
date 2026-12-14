@@ -1,18 +1,13 @@
-"""Изоляция sandbox exec: database=None у runner, helm без секретов, allowlist библиотек."""
+"""Граница исполнения Sandbox, окружение дочерних процессов и поставка библиотек."""
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
 from scripts.gates.kit import REPO_ROOT, report
 
-_RUNNERS = (
-    "apps/sandbox/python/main.py",
-    "apps/sandbox/node/main.py",
-    "apps/sandbox/go/main.py",
-    "apps/sandbox/csharp/main.py",
-)
 _SECRET_MARKERS = (
     "POSTGRES_PASSWORD",
     "DATABASE__",
@@ -56,19 +51,38 @@ _NODE_TOOLCHAIN_PACKAGES = frozenset({"typescript", "@types/lodash"})
 
 def collect_errors(root: Path = REPO_ROOT) -> list[str]:
     errors: list[str] = []
-    errors.extend(_runner_mains(root))
+    errors.extend(_application(root))
     errors.extend(_helm(root))
-    errors.extend(_supervisor_env(root))
+    errors.extend(_process_boundary(root))
     errors.extend(_libraries(root))
     return errors
 
 
-def _runner_mains(root: Path) -> list[str]:
+def _application(root: Path) -> list[str]:
     errors: list[str] = []
-    for relative in _RUNNERS:
-        text = (root / relative).read_text(encoding="utf-8")
-        if "database=None" not in text:
-            errors.append(f"{relative}: runner sandbox должен стартовать с database=None")
+    sandbox = root / "apps/sandbox"
+    applications: list[Path] = []
+    code_service = sandbox / "services/code.py"
+    for path in sandbox.rglob("*.py"):
+        if "node_modules" in path.parts:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                name = ast.unparse(node.func).split(".")[-1]
+                if name in {"create_service_app", "FastAPI"}:
+                    applications.append(path)
+                if ast.unparse(node.func) in {"exec", "eval", "builtins.exec", "builtins.eval"}:
+                    errors.append(f"{path}:{node.lineno}: execution in the service process")
+                if name.endswith("SandboxExecutor") and path != code_service:
+                    errors.append(f"{path}:{node.lineno}: only CodeService may create an SDK executor")
+            if isinstance(node, ast.ImportFrom) and node.module == "core.clients.sandbox_client":
+                errors.append(f"{path}: Sandbox must use its own DI for nested execution")
+            if isinstance(node, ast.ImportFrom) and node.module and node.module.endswith(".services.executor"):
+                if path != code_service and any(item.name.endswith("SandboxExecutor") for item in node.names):
+                    errors.append(f"{path}:{node.lineno}: SDK execution belongs to CodeService")
+    if applications != [sandbox / "main.py"]:
+        errors.append("Sandbox requires exactly one application in apps/sandbox/main.py")
     return errors
 
 
@@ -110,16 +124,27 @@ def _helm(root: Path) -> list[str]:
     return errors
 
 
-def _supervisor_env(root: Path) -> list[str]:
+def _process_boundary(root: Path) -> list[str]:
     errors: list[str] = []
-    process_env = (root / "core/utils/process_env.py").read_text(encoding="utf-8")
-    if "_RUNNER_COPIED_KEYS" not in process_env:
-        errors.append("process_env.py: нет allowlist _RUNNER_COPIED_KEYS для runner env")
-    if 'key.startswith("SANDBOX_EXEC__")' not in process_env:
-        errors.append("process_env.py: runner env не копирует SANDBOX_EXEC__ ключи")
-    for marker in _SECRET_MARKERS:
-        if f'"{marker}' in process_env:
-            errors.append(f"process_env.py: runner env копирует секретный ключ {marker}")
+    sources = [
+        *(root / "apps/sandbox").glob("*/services/executor.py"),
+        *(root / "apps/sandbox").glob("*/services/lsp.py"),
+        root / "core/capabilities/lsp_session.py",
+        root / "core/capabilities/lsp_commands.py",
+    ]
+    for path in sources:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            name = ast.unparse(node.func)
+            if name in {"child_process_env", "dict"} and (
+                name == "child_process_env" or any(ast.unparse(arg) == "os.environ" for arg in node.args)
+            ):
+                errors.append(f"{path}:{node.lineno}: inherited service environment")
+            if name in {"asyncio.create_subprocess_exec", "subprocess.run", "subprocess.Popen"}:
+                if not any(k.arg == "env" and ast.unparse(k.value) not in {"None", "os.environ"} for k in node.keywords):
+                    errors.append(f"{path}:{node.lineno}: explicit process environment required")
     return errors
 
 

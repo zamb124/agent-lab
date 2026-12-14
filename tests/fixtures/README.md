@@ -65,10 +65,10 @@ Session-scoped readiness-проверки HTTP-сервисов стека (`GET
 - `flows_service` (9001), `rag_service` (9002), `crm_service` (9003),
   `frontend_service` (9004), `sync_service` (9005), `office_service` (9008),
   `search_service` (9010), `provider_litserve_service` (9014),
-  `voice_service` (9015), `sandbox_service` (9016),
-  `code_runner_*_service` (9017-9020), `worktracker_http_service` (9021),
-  `secrets_service` (9022)
-- `sandbox_services` — контур capability_gateway + code-runner-*
+  `voice_service` (9015), `worktracker_http_service` (9021),
+  `secrets_service` (9022),
+  `sandbox_service` (9029)
+- `sandbox_services` — единый HTTP-адрес Sandbox для всех языков, capabilities и code_agent
 - `all_services` — проверка всех сервисов сразу
 
 Если сервис недоступен — `pytest.fail("... выполните make test-up")`.

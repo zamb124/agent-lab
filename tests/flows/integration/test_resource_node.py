@@ -5,7 +5,6 @@ import uuid
 import pytest
 
 from apps.flows.src.models.enums import NodeType
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.nodes import ResourceNode, create_node
 from apps.flows.src.state import ExecutionState
 
@@ -37,7 +36,7 @@ class TestResourceNode:
         node = ResourceNode(
             node_id="res_b",
             config={"node_type": NodeType.RESOURCE.value, "resources": {}},
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
         )
         state = _minimal_state()
         state.content = "keep"

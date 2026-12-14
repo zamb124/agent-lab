@@ -1,0 +1,16 @@
+{
+  "linnex": {
+    "name": "Linnex",
+    "entry": "/",
+    "ios": "io.linnex.app",
+    "android": "io.linnex.app",
+    "push": { "routes": ["*"], "provider": "default" }
+  },
+  "agents": {
+    "name": "Linnex Agents",
+    "entry": "/flows/",
+    "ios": "io.linnex-agents.app",
+    "android": "io.linnex.agents.app",
+    "push": { "routes": ["flows/*"], "provider": "default" }
+  }
+}

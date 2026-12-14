@@ -16,9 +16,9 @@ from core.sandbox.guest.models import (
 
 @pytest.fixture
 async def sandbox_guest_record_ids(
-    sandbox_guest_di,
+    sandbox_di,
 ) -> AsyncIterator[list[str]]:
-    _ = sandbox_guest_di
+    _ = sandbox_di
     ids: list[str] = []
     yield ids
     for runtime_id in ids:
@@ -28,7 +28,7 @@ async def sandbox_guest_record_ids(
 
 @pytest.mark.asyncio
 async def test_company_image_budget_exceeded(
-    sandbox_guest_di,
+    sandbox_di,
     sandbox_guest_record_ids: list[str],
     unique_id: str,
 ) -> None:
@@ -36,7 +36,7 @@ async def test_company_image_budget_exceeded(
     flow_id = f"flow_budget_{unique_id}"
     node_id = "agent"
     runtime_id = sandbox_guest_id(flow_id, node_id)
-    budget = sandbox_guest_di.farm_service.farm_config.company_image_budget_bytes
+    budget = sandbox_di.farm_service.farm_config.company_image_budget_bytes
     runtime = SandboxGuest(
         sandbox_guest_id=runtime_id,
         flow_id=flow_id,
@@ -55,7 +55,7 @@ async def test_company_image_budget_exceeded(
     assert saved is True
     sandbox_guest_record_ids.append(runtime_id)
     with pytest.raises(ValueError, match="company image budget"):
-        await sandbox_guest_di.farm_service._assert_company_budget(
+        await sandbox_di.farm_service._assert_company_budget(
             company_id,
             1,
             f"inprocess:new-{unique_id}",

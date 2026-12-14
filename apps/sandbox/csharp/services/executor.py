@@ -7,6 +7,7 @@ import contextlib
 import hashlib
 import json
 import re
+import shutil
 import tempfile
 import textwrap
 import traceback
@@ -21,14 +22,9 @@ from core.capabilities import (
     CodeValidationResponse,
     code_execution_failed_response,
     code_validation_failed_response,
-    verify_execution_context,
 )
-from core.capabilities.runner_pool import (
-    sandbox_exec_build_timeout_seconds,
-    sandbox_exec_max_concurrent,
-    sandbox_exec_pool_size,
-    sandbox_exec_queue_wait_timeout_seconds,
-)
+from core.capabilities.models import SANDBOX_CAPABILITY_CALL_PATH, SANDBOX_SERVICE
+from core.capabilities.runner_pool import BuildPool
 from core.capabilities.runtime_executables import (
     resolve_runtime_executable,
     runtime_executable_required_message,
@@ -41,13 +37,10 @@ from core.capabilities.sandbox_os import (
     monitor_process_rss,
 )
 from core.config.models import ServerConfig
-from core.tracing.operation_span import traced_operation
 from core.utils.background import run_with_log_context
 from core.utils.process_env import sandbox_process_env
 
-CAPABILITY_CALL_PATH = "/sandbox/api/v1/capabilities/call"
 RESPONSE_PREFIX = "__SANDBOX_RESPONSE__"
-SERVICE_NAME = "sandbox"
 CSHARP_METHOD_RE = re.compile(
     r"(?m)^\s*"
     + r"(?:(?:public|private|protected|internal|static|async|virtual|override|sealed|new|partial)\s+)*"
@@ -80,31 +73,26 @@ FORBIDDEN_CSHARP_PATTERNS: tuple[re.Pattern[str], ...] = (
 class CsharpSandboxExecutor:
     """Исполняет C# user code через cached .NET build artifact."""
 
-    def __init__(self, server: ServerConfig) -> None:
+    def __init__(self, server: ServerConfig, builds: BuildPool) -> None:
         self._server: ServerConfig = server
-        self._artifact_root: Path = Path(tempfile.mkdtemp(prefix="code-runner-csharp-artifacts-"))
-        self._build_locks: dict[str, asyncio.Lock] = {}
-        self._build_locks_guard: asyncio.Lock = asyncio.Lock()
-        self._compile_slots: asyncio.Semaphore | None = None
-        self._compile_slots_guard: asyncio.Lock = asyncio.Lock()
-        self._execution_slots: asyncio.Semaphore | None = None
-        self._execution_slots_guard: asyncio.Lock = asyncio.Lock()
+        self._artifact_root: Path = Path(tempfile.mkdtemp(prefix="sandbox-csharp-artifacts-"))
+        self._builds: BuildPool = builds
+
+    async def aclose(self) -> None:
+        await asyncio.to_thread(shutil.rmtree, self._artifact_root, ignore_errors=True)
 
     async def execute(self, request: CodeExecutionRequest) -> CodeExecutionResponse:
-        security_error = self._verify_execution_request(request)
-        if security_error is not None:
-            return security_error
         if request.language != "csharp":
-            return self._failed_response(
+            return code_execution_failed_response(
                 request=request,
                 stage="validation",
-                message=f"code-runner-csharp cannot execute language={request.language}",
+                message=f"sandbox-csharp cannot execute language={request.language}",
                 exception_type="UnsupportedLanguageError",
             )
         try:
             self._validate_user_source(request.code)
         except Exception as exc:
-            return self._failed_response(
+            return code_execution_failed_response(
                 request=request,
                 stage="security",
                 message=str(exc),
@@ -114,7 +102,7 @@ class CsharpSandboxExecutor:
 
         dotnet_bin = resolve_runtime_executable("dotnet")
         if dotnet_bin is None:
-            return self._failed_response(
+            return code_execution_failed_response(
                 request=request,
                 stage="runtime",
                 message=runtime_executable_required_message("dotnet"),
@@ -122,94 +110,52 @@ class CsharpSandboxExecutor:
             )
 
         gateway_url = self._server.get_service_url("sandbox").rstrip("/")
+        artifact_key = self._artifact_key(request)
+        artifact_path = self._artifact_root / artifact_key
+        output_path = artifact_path / "out"
+        dll_path = output_path / "Sandbox.dll"
         try:
-            await self._acquire_execution_slot()
-        except TimeoutError as exc:
-            return self._failed_response(
+            await self._ensure_artifact(
                 request=request,
-                stage="overload",
+                dotnet_bin=dotnet_bin,
+                artifact_path=artifact_path,
+                output_path=output_path,
+                dll_path=dll_path,
+            )
+        except Exception as exc:
+            return code_execution_failed_response(
+                request=request,
+                stage="compile",
                 message=str(exc),
                 exception_type=type(exc).__name__,
+                traceback_text="".join(traceback.format_exception(exc)),
             )
-        try:
-            return await self._execute_with_slot(
-                request, dotnet_bin=dotnet_bin, gateway_url=gateway_url
+        with tempfile.TemporaryDirectory(prefix="sandbox-csharp-call-") as call_dir_name:
+            call_dir = Path(call_dir_name)
+            request_path = call_dir / "request.json"
+            _ = request_path.write_text(self._request_payload_json(request), encoding="utf-8")
+            completed = await self._run_dotnet(
+                request=request,
+                dotnet_bin=dotnet_bin,
+                dll_path=dll_path,
+                request_path=request_path,
+                gateway_url=gateway_url,
+                call_dir=call_dir,
             )
-        finally:
-            self._release_execution_slot()
-
-    async def _execute_with_slot(
-        self,
-        request: CodeExecutionRequest,
-        *,
-        dotnet_bin: str,
-        gateway_url: str,
-    ) -> CodeExecutionResponse:
-        async with traced_operation(
-            "sandbox.csharp.execute",
-            event_type="sandbox.exec.execute",
-            operation_category="code_execution",
-            extra_attributes={
-                "platform.sandbox_exec.language": request.language,
-                "platform.sandbox_exec.kind": request.kind,
-                "platform.sandbox_exec.entrypoint": request.entrypoint or "<first_function>",
-                "platform.sandbox_exec.runtime": "build_artifact_cache",
-                "platform.sandbox_exec.dotnet_target": "net10.0",
-                "platform.sandbox_exec.csharp_lang_version": "14.0",
-                "platform.sandbox_exec.sandbox_profile": request.sandbox.profile,
-                "platform.sandbox_exec.sandbox_memory_limit_mb": request.sandbox.limits.memory_limit_mb,
-                "platform.sandbox_exec.sandbox_network": request.sandbox.network.mode,
-            },
-        ):
-            artifact_key = self._artifact_key(request)
-            artifact_path = self._artifact_root / artifact_key
-            output_path = artifact_path / "out"
-            dll_path = output_path / "Sandbox.dll"
-            try:
-                await self._ensure_artifact(
-                    request=request,
-                    dotnet_bin=dotnet_bin,
-                    artifact_path=artifact_path,
-                    output_path=output_path,
-                    dll_path=dll_path,
-                )
-            except Exception as exc:
-                return self._failed_response(
-                    request=request,
-                    stage="compile",
-                    message=str(exc),
-                    exception_type=type(exc).__name__,
-                    traceback_text="".join(traceback.format_exception(exc)),
-                )
-            with tempfile.TemporaryDirectory(prefix="code-runner-csharp-call-") as call_dir_name:
-                call_dir = Path(call_dir_name)
-                request_path = call_dir / "request.json"
-                _ = request_path.write_text(self._request_payload_json(request), encoding="utf-8")
-                completed = await self._run_dotnet(
-                    request=request,
-                    dotnet_bin=dotnet_bin,
-                    dll_path=dll_path,
-                    request_path=request_path,
-                    gateway_url=gateway_url,
-                    call_dir=call_dir,
-                )
         return completed
 
     async def validate(self, request: CodeValidationRequest) -> CodeValidationResponse:
-        security_error = self._verify_validation_request(request)
-        if security_error is not None:
-            return security_error
         if request.language != "csharp":
-            return self._failed_validation_response(
+            return code_validation_failed_response(
                 request=request,
                 stage="validation",
-                message=f"code-runner-csharp cannot validate language={request.language}",
+                message=f"sandbox-csharp cannot validate language={request.language}",
                 exception_type="UnsupportedLanguageError",
             )
         try:
             self._validate_user_source(request.code)
         except Exception as exc:
-            return self._failed_validation_response(
+            return code_validation_failed_response(
                 request=request,
                 stage="security",
                 message=str(exc),
@@ -219,21 +165,21 @@ class CsharpSandboxExecutor:
 
         entrypoint = request.entrypoint.strip() if isinstance(request.entrypoint, str) and request.entrypoint.strip() else self._infer_entrypoint(request.code)
         if entrypoint is None:
-            return self._failed_validation_response(
+            return code_validation_failed_response(
                 request=request,
                 stage="validation",
                 message="Entrypoint function not found: declare at least one function",
                 exception_type="EntrypointNotFoundError",
             )
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", entrypoint) is None:
-            return self._failed_validation_response(
+            return code_validation_failed_response(
                 request=request,
                 stage="validation",
                 message=f"invalid C# entrypoint name: {entrypoint!r}",
                 exception_type="InvalidEntrypointError",
             )
         if entrypoint not in self._method_names(request.code):
-            return self._failed_validation_response(
+            return code_validation_failed_response(
                 request=request,
                 stage="validation",
                 message=f"Entrypoint function not found: {entrypoint}",
@@ -242,50 +188,34 @@ class CsharpSandboxExecutor:
 
         dotnet_bin = resolve_runtime_executable("dotnet")
         if dotnet_bin is None:
-            return self._failed_validation_response(
+            return code_validation_failed_response(
                 request=request,
                 stage="runtime",
                 message=runtime_executable_required_message("dotnet"),
                 exception_type="MissingRuntimeExecutableError",
             )
 
-        async with traced_operation(
-            "sandbox.csharp.validate",
-            event_type="sandbox.exec.validate",
-            operation_category="code_execution",
-            extra_attributes={
-                "platform.sandbox_exec.language": request.language,
-                "platform.sandbox_exec.kind": request.kind,
-                "platform.sandbox_exec.entrypoint": entrypoint,
-                "platform.sandbox_exec.runtime": "build_artifact_cache",
-                "platform.sandbox_exec.dotnet_target": "net10.0",
-                "platform.sandbox_exec.csharp_lang_version": "14.0",
-                "platform.sandbox_exec.sandbox_profile": request.sandbox.profile,
-                "platform.sandbox_exec.sandbox_memory_limit_mb": request.sandbox.limits.memory_limit_mb,
-                "platform.sandbox_exec.sandbox_network": request.sandbox.network.mode,
-            },
-        ):
-            request_for_build = request.model_copy(update={"entrypoint": entrypoint})
-            artifact_key = self._artifact_key(request_for_build)
-            artifact_path = self._artifact_root / artifact_key
-            output_path = artifact_path / "out"
-            dll_path = output_path / "Sandbox.dll"
-            try:
-                await self._ensure_artifact(
-                    request=request_for_build,
-                    dotnet_bin=dotnet_bin,
-                    artifact_path=artifact_path,
-                    output_path=output_path,
-                    dll_path=dll_path,
-                )
-            except Exception as exc:
-                return self._failed_validation_response(
-                    request=request,
-                    stage="compile",
-                    message=str(exc),
-                    exception_type=type(exc).__name__,
-                    traceback_text="".join(traceback.format_exception(exc)),
-                )
+        request_for_build = request.model_copy(update={"entrypoint": entrypoint})
+        artifact_key = self._artifact_key(request_for_build)
+        artifact_path = self._artifact_root / artifact_key
+        output_path = artifact_path / "out"
+        dll_path = output_path / "Sandbox.dll"
+        try:
+            await self._ensure_artifact(
+                request=request_for_build,
+                dotnet_bin=dotnet_bin,
+                artifact_path=artifact_path,
+                output_path=output_path,
+                dll_path=dll_path,
+            )
+        except Exception as exc:
+            return code_validation_failed_response(
+                request=request,
+                stage="compile",
+                message=str(exc),
+                exception_type=type(exc).__name__,
+                traceback_text="".join(traceback.format_exception(exc)),
+            )
         return CodeValidationResponse(valid=True)
 
     def _artifact_key(self, request: CodeExecutionRequest | CodeValidationRequest) -> str:
@@ -303,23 +233,6 @@ class CsharpSandboxExecutor:
         encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
-    async def _compile_slots_semaphore(self) -> asyncio.Semaphore:
-        async with self._compile_slots_guard:
-            if self._compile_slots is None:
-                self._compile_slots = asyncio.Semaphore(self._compile_slot_count())
-            return self._compile_slots
-
-    def _compile_slot_count(self) -> int:
-        return sandbox_exec_pool_size("csharp")
-
-    async def _build_lock(self, artifact_key: str) -> asyncio.Lock:
-        async with self._build_locks_guard:
-            lock = self._build_locks.get(artifact_key)
-            if lock is None:
-                lock = asyncio.Lock()
-                self._build_locks[artifact_key] = lock
-            return lock
-
     async def _ensure_artifact(
         self,
         *,
@@ -331,12 +244,10 @@ class CsharpSandboxExecutor:
     ) -> None:
         if dll_path.exists():
             return
-        lock = await self._build_lock(artifact_path.name)
-        async with lock:
+        async with self._builds.lock(artifact_path.name):
             if dll_path.exists():
                 return
-            slots = await self._compile_slots_semaphore()
-            async with slots:
+            async with self._builds.slots:
                 artifact_path.mkdir(parents=True, exist_ok=True)
                 output_path.mkdir(parents=True, exist_ok=True)
                 project_path = artifact_path / "Sandbox.csproj"
@@ -353,7 +264,7 @@ class CsharpSandboxExecutor:
                     _ = entrypoint_check_path.write_text(
                         self._entrypoint_check_source(entrypoint), encoding="utf-8"
                     )
-                build_timeout = sandbox_exec_build_timeout_seconds()
+                build_timeout = self._builds.timeout
                 process = await asyncio.create_subprocess_exec(
                     dotnet_bin,
                     "build",
@@ -439,7 +350,7 @@ class CsharpSandboxExecutor:
         except TimeoutError as exc:
             kill_process_group(pid)
             _ = await process.wait()
-            return self._failed_response(
+            return code_execution_failed_response(
                 request=request,
                 stage="timeout",
                 message="csharp sandbox exceeded wall time limit",
@@ -455,7 +366,7 @@ class CsharpSandboxExecutor:
         stdout_text = stdout.decode("utf-8", errors="replace")
         stderr_text = stderr.decode("utf-8", errors="replace")
         if memory_exceeded:
-            return self._failed_response(
+            return code_execution_failed_response(
                 request=request,
                 stage="resource_limit",
                 message=f"csharp sandbox exceeded memory limit ({limits.memory_limit_mb} MB)",
@@ -464,7 +375,7 @@ class CsharpSandboxExecutor:
                 stderr=stderr_text,
             )
         if is_cpu_rlimit_exit_code(process.returncode):
-            return self._failed_response(
+            return code_execution_failed_response(
                 request=request,
                 stage="timeout",
                 message="csharp sandbox exceeded CPU time limit",
@@ -473,7 +384,7 @@ class CsharpSandboxExecutor:
                 stderr=stderr_text,
             )
         if process.returncode != 0:
-            return self._failed_response(
+            return code_execution_failed_response(
                 request=request,
                 stage="process",
                 message=f"csharp sandbox process exited with code {process.returncode}",
@@ -486,7 +397,7 @@ class CsharpSandboxExecutor:
             response_line = self._extract_response_line(stdout_text)
             response = CodeExecutionResponse.model_validate_json(response_line)
         except Exception as exc:
-            return self._failed_response(
+            return code_execution_failed_response(
                 request=request,
                 stage="response_parse",
                 message=str(exc),
@@ -508,26 +419,6 @@ class CsharpSandboxExecutor:
         if traceparent:
             payload["traceparent"] = traceparent
         return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-
-    async def _execution_slots_semaphore(self) -> asyncio.Semaphore:
-        async with self._execution_slots_guard:
-            if self._execution_slots is None:
-                self._execution_slots = asyncio.Semaphore(sandbox_exec_max_concurrent("csharp"))
-            return self._execution_slots
-
-    async def _acquire_execution_slot(self) -> None:
-        slots = await self._execution_slots_semaphore()
-        timeout = sandbox_exec_queue_wait_timeout_seconds()
-        try:
-            _ = await asyncio.wait_for(slots.acquire(), timeout=timeout)
-        except TimeoutError as exc:
-            raise TimeoutError(
-                f"code-runner-csharp concurrency queue wait exceeded {timeout}s"
-            ) from exc
-
-    def _release_execution_slot(self) -> None:
-        if self._execution_slots is not None:
-            self._execution_slots.release()
 
     def _dotnet_env(
         self,
@@ -556,82 +447,6 @@ class CsharpSandboxExecutor:
             if line.startswith(RESPONSE_PREFIX):
                 return line.removeprefix(RESPONSE_PREFIX)
         raise RuntimeError("csharp sandbox did not return execution response")
-
-    def _failed_response(
-        self,
-        *,
-        request: CodeExecutionRequest,
-        stage: str,
-        message: str,
-        exception_type: str,
-        traceback_text: str | None = None,
-        stdout: str | None = None,
-        stderr: str | None = None,
-    ) -> CodeExecutionResponse:
-        return code_execution_failed_response(
-            request,
-            service=SERVICE_NAME,
-            stage=stage,
-            message=message,
-            exception_type=exception_type,
-            traceback_text=traceback_text,
-            stdout=stdout,
-            stderr=stderr,
-        )
-
-    def _failed_validation_response(
-        self,
-        *,
-        request: CodeValidationRequest,
-        stage: str,
-        message: str,
-        exception_type: str,
-        traceback_text: str | None = None,
-        stdout: str | None = None,
-        stderr: str | None = None,
-    ) -> CodeValidationResponse:
-        return code_validation_failed_response(
-            request,
-            service=SERVICE_NAME,
-            stage=stage,
-            message=message,
-            exception_type=exception_type,
-            traceback_text=traceback_text,
-            stdout=stdout,
-            stderr=stderr,
-        )
-
-    def _verify_execution_request(
-        self,
-        request: CodeExecutionRequest,
-    ) -> CodeExecutionResponse | None:
-        try:
-            verify_execution_context(request.context)
-        except Exception as exc:
-            return self._failed_response(
-                request=request,
-                stage="security",
-                message=str(exc),
-                exception_type=type(exc).__name__,
-                traceback_text="".join(traceback.format_exception(exc)),
-            )
-        return None
-
-    def _verify_validation_request(
-        self,
-        request: CodeValidationRequest,
-    ) -> CodeValidationResponse | None:
-        try:
-            verify_execution_context(request.context)
-        except Exception as exc:
-            return self._failed_validation_response(
-                request=request,
-                stage="security",
-                message=str(exc),
-                exception_type=type(exc).__name__,
-                traceback_text="".join(traceback.format_exception(exc)),
-            )
-        return None
 
     def _validate_user_source(self, code: str) -> None:
         scanned = re.sub(r"\s*\.\s*", ".", self._csharp_code_for_static_check(code))
@@ -998,7 +813,7 @@ class CsharpSandboxExecutor:
                         requestBody = JsonSerializer.Serialize(payload, Program.JsonOptions);
                     }}
                     using var content = new StringContent(requestBody, Encoding.UTF8, "application/json");
-                    using var httpRequest = new HttpRequestMessage(HttpMethod.Post, gatewayUrl + "{CAPABILITY_CALL_PATH}")
+                    using var httpRequest = new HttpRequestMessage(HttpMethod.Post, gatewayUrl + "{SANDBOX_CAPABILITY_CALL_PATH}")
                     {{
                         Content = content,
                     }};
@@ -1166,7 +981,7 @@ class CsharpSandboxExecutor:
                             ["error"] = new Dictionary<string, object?>
                             {{
                                 ["language"] = request.Language,
-                                ["service"] = "{SERVICE_NAME}",
+                                ["service"] = "{SANDBOX_SERVICE}",
                                 ["stage"] = stage,
                                 ["message"] = exc.Message,
                                 ["exception_type"] = exc.GetType().Name,

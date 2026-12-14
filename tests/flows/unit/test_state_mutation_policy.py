@@ -15,7 +15,6 @@ from apps.flows.src.durable_execution.state_delta import (
     replay_activity_result,
 )
 from apps.flows.src.flow_ui.runtime import render_conversation
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.nodes import BaseNode, NodeInputs, NodeRunResult
 from apps.flows.src.runtime.state_merge import merge_parallel_branch
 from apps.flows.src.state import (
@@ -83,7 +82,7 @@ class _DummyNode(BaseNode):
 
 def test_apply_output_mapping_rejects_frozen_key(app, di) -> None:
     _ = app
-    node = _DummyNode("n1", config={"node_type": "test_dummy"}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)  # pyright: ignore[reportArgumentType]
+    node = _DummyNode("n1", config={"node_type": "test_dummy"}, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client)  # pyright: ignore[reportArgumentType]
     state = _minimal_state()
     with pytest.raises(FrozenStateFieldError):
         node.apply_output_mapping_for_test(state, {"session_id": "x:y"})

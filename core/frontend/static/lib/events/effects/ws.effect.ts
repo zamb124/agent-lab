@@ -17,7 +17,8 @@
  * Granian; в проде `/realtime/connection/websocket` снимает префикс ingress.
  */
 
-import { CoreEvents, assertEventType } from '../contract.js';
+import { CoreEvents, assertEventType, createEvent } from '../contract.js';
+import { devtoolsLog } from '../devtools.js';
 import { isPlainRecord } from '../payload.js';
 import { getActivePlatformNamespaceName } from '../../utils/platform-namespace.js';
 import { formatPlatformError } from '../../utils/platform-error-message.js';
@@ -25,7 +26,10 @@ import { Centrifuge, UnauthorizedError } from 'centrifuge';
 import type { PlatformEvent, EffectCtx } from '../contract.js';
 
 const BASE_DELAY_MS = 600;
-const MAX_DELAY_MS = 60_000;
+// В бюджет до отправки входят две попытки подключения и пауза между ними.
+const CONNECT_TIMEOUT_MS = 5_000;
+const MAX_DELAY_MS = 5_000;
+const PRE_CONNECT_MAX_WAIT_MS = 2 * CONNECT_TIMEOUT_MS + MAX_DELAY_MS;
 
 type CentrifugeCtor = typeof Centrifuge;
 
@@ -47,6 +51,7 @@ interface QueuedCommand {
     eventId?: string;
     resolve: (value: unknown) => void;
     reject: (err: Error) => void;
+    expiresAt: number;
     preTimeoutHandle: ReturnType<typeof setTimeout> | null;
 }
 
@@ -70,7 +75,6 @@ let _ctxRef: EffectCtx | null = null;
 let _requestSeq = 0;
 const _pending = new Map<string, PendingEntry>();
 const _preConnectQueue: QueuedCommand[] = [];
-const PRE_CONNECT_MAX_WAIT_MS = 5_000;
 // Серверный deadline команды: realtime.command_deadline_seconds (30s) +
 // sweeper_interval (5s) + запас сети — к этому моменту терминал
 // гарантирован исполнением либо синтетическим deadline_exceeded.
@@ -184,6 +188,7 @@ function _generateEventId(): string {
 }
 
 interface WsFrame {
+    event_id?: string;
     type: string;
     payload?: unknown;
     meta?: { correlation_id?: string; causation_id?: string; trace_id?: string } | undefined;
@@ -200,7 +205,9 @@ function frameMeta(value: unknown): WsFrame['meta'] {
 
 function wsFrame(value: unknown): WsFrame | null {
     if (!isPlainRecord(value) || typeof value.type !== 'string' || value.type.length === 0) return null;
-    return { type: value.type, payload: value.payload, meta: frameMeta(value.meta) };
+    const frame: WsFrame = { type: value.type, payload: value.payload, meta: frameMeta(value.meta) };
+    if (typeof value.event_id === 'string' && value.event_id) frame.event_id = value.event_id;
+    return frame;
 }
 
 function publicationFrame(ctx: unknown): WsFrame | null {
@@ -241,12 +248,17 @@ function _dispatchPlatformEvent(frame: WsFrame | null | undefined): void {
         return;
     }
     assertEventType(frame.type);
-    _ctxRef?.dispatch(frame.type, frame.payload === undefined ? null : frame.payload, {
-        source: 'ws',
+    const meta = {
+        source: 'ws' as const,
         correlation_id: frame.meta?.correlation_id,
         causation_id: frame.meta?.causation_id,
         trace_id: frame.meta?.trace_id,
-    });
+    };
+    if (frame.event_id && frame.type.startsWith('notify/')) {
+        _ctxRef?.dispatch({ ...createEvent(frame.type, frame.payload, meta), id: frame.event_id });
+        return;
+    }
+    _ctxRef?.dispatch(frame.type, frame.payload === undefined ? null : frame.payload, meta);
 }
 
 function _matchPending(frame: WsFrame | null | undefined): boolean {
@@ -301,6 +313,7 @@ function _open(): void {
     _ctxRef?.dispatch(CoreEvents.WS_CONNECT_REQUESTED, { url }, { source: 'system' });
     _client = new _CentrifugeCtor(url, {
         getToken: _getToken,
+        timeout: CONNECT_TIMEOUT_MS,
         minReconnectDelay: BASE_DELAY_MS,
         maxReconnectDelay: MAX_DELAY_MS,
     });
@@ -309,22 +322,38 @@ function _open(): void {
         _ctxRef?.dispatch(CoreEvents.WS_CONNECTED, { url }, { source: 'ws' });
         _flushPreConnectQueue();
     });
+    // При временном обрыве SDK переходит прямо в connecting.
+    _client.on('connecting', (ctxRaw) => {
+        if (!_connected) return;
+        _connectionLost(ctxRaw);
+        _ctxRef?.dispatch(CoreEvents.WS_CONNECT_REQUESTED, { url }, { source: 'ws' });
+    });
     _client.on('disconnected', (ctxRaw) => {
-        _connected = false;
-        const reason = disconnectReason(ctxRaw);
-        _ctxRef?.dispatch(CoreEvents.WS_DISCONNECTED, { reason }, { source: 'ws' });
-        if (!_intentionalClose) {
-            // Обрыв сокета ≠ *_failed: отправленная команда могла быть
-            // доставлена и исполнена — исход определяет только terminal
-            // lookup. Слепой reject провоцирует повтор оператора и дубль
-            // мутации на сервере.
-            for (const [eventId] of _pending) {
-                _scheduleTerminalLookup(eventId);
-            }
-        }
+        _connectionLost(ctxRaw);
+        _rejectAllPreConnect(disconnectedError());
+    });
+    _client.on('error', (ctxRaw) => {
+        if (isPlainRecord(ctxRaw)) devtoolsLog('ws', 'connection error', { type: ctxRaw.type });
     });
     _client.on('publication', _onPublication);
     _client.connect();
+}
+
+function _connectionLost(ctxRaw: unknown): void {
+    _connected = false;
+    const reason = disconnectReason(ctxRaw);
+    _ctxRef?.dispatch(CoreEvents.WS_DISCONNECTED, { reason }, { source: 'ws' });
+    if (_intentionalClose) return;
+    // Уже отправленные команды могли исполниться. Повторять RPC нельзя.
+    for (const eventId of _pending.keys()) _scheduleTerminalLookup(eventId);
+}
+
+function disconnectedError(): WsTransportError {
+    return new WsTransportError(formatPlatformError('ws_disconnected'), 'ws_disconnected');
+}
+
+function connectionTimeout(): WsTransportError {
+    return new WsTransportError(formatPlatformError('ws_connect_timeout'), 'ws_timeout');
 }
 
 function _close(): void {
@@ -334,8 +363,8 @@ function _close(): void {
         _client.disconnect();
         _client = null;
     }
-    _rejectAllPending(new WsTransportError('WebSocket closed', 'ws_disconnected'));
-    _rejectAllPreConnect(new WsTransportError('WebSocket closed', 'ws_disconnected'));
+    _rejectAllPending(disconnectedError());
+    _rejectAllPreConnect(disconnectedError());
 }
 
 function _rejectAllPending(error: WsTransportError): void {
@@ -353,7 +382,9 @@ function _flushPreConnectQueue(): void {
             throw new Error('ws: pre-connect queue item missing');
         }
         if (queued.preTimeoutHandle !== null) clearTimeout(queued.preTimeoutHandle);
-        _sendRpcNow(queued);
+        // В фоновой вкладке таймер мог быть приостановлен до reconnect.
+        if (Date.now() >= queued.expiresAt) queued.reject(connectionTimeout());
+        else _sendRpcNow(queued);
     }
 }
 
@@ -388,7 +419,7 @@ function _buildCommandEvent(queued: QueuedCommand): { event_id: string; type: st
 
 function _sendRpcNow(queued: QueuedCommand): void {
     if (!_client || !_connected) {
-        queued.reject(new WsTransportError('WebSocket is not connected', 'ws_disconnected'));
+        queued.reject(disconnectedError());
         return;
     }
     const event = _buildCommandEvent(queued);
@@ -426,6 +457,9 @@ function _scheduleTerminalLookup(eventId: string): void {
         return;
     }
     entry.terminalLookupActive = true;
+    _ctxRef?.dispatch(CoreEvents.WS_TERMINAL_LOOKUP_STARTED, { type: entry.type }, {
+        source: 'ws', causation_id: eventId,
+    });
     void _terminalLookupLoop(eventId);
 }
 
@@ -454,8 +488,8 @@ async function _terminalLookupLoop(eventId: string): Promise<void> {
                     return;
                 }
             }
-        } catch {
-            // Сеть или сервер недоступны — продолжаем опрос до дедлайна.
+        } catch (err) {
+            devtoolsLog('ws', 'terminal lookup failed', { attempt, error: err instanceof Error ? err.name : typeof err });
         }
         await _sleep(TERMINAL_LOOKUP_INTERVAL_MS);
     }
@@ -466,7 +500,7 @@ async function _terminalLookupLoop(eventId: string): Promise<void> {
     _pending.delete(eventId);
     clearTimeout(current.timeoutHandle);
     current.reject(new WsTransportError(
-        `WS command "${current.type}" produced no terminal before command deadline`,
+        formatPlatformError('ws_terminal_timeout'),
         'ws_timeout',
     ));
 }
@@ -529,6 +563,7 @@ export const platformWs = {
                     : opts.causationEventId,
                 resolve,
                 reject,
+                expiresAt: Date.now() + PRE_CONNECT_MAX_WAIT_MS,
                 preTimeoutHandle: null,
             };
 
@@ -537,8 +572,8 @@ export const platformWs = {
                 return;
             }
 
-            if (_intentionalClose) {
-                reject(new WsTransportError('WebSocket is closed (logged out)', 'ws_disconnected'));
+            if (_intentionalClose || _client?.state === 'disconnected') {
+                reject(disconnectedError());
                 return;
             }
 
@@ -546,10 +581,7 @@ export const platformWs = {
                 const idx = _preConnectQueue.indexOf(queued);
                 if (idx >= 0) {
                     _preConnectQueue.splice(idx, 1);
-                    queued.reject(new WsTransportError(
-                        `WS command "${opts.type}" timed out waiting for connection (${PRE_CONNECT_MAX_WAIT_MS}ms)`,
-                        'ws_timeout',
-                    ));
+                    queued.reject(connectionTimeout());
                 }
             }, PRE_CONNECT_MAX_WAIT_MS);
             _preConnectQueue.push(queued);

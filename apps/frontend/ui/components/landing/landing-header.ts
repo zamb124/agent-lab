@@ -9,7 +9,7 @@ import { isAllowedLandingScrollSectionId, storePendingLandingSectionTarget } fro
 import { getPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
-import { shopSolutionLinks } from '../../_helpers/shop-solution-links.js';
+import { solutionLinks } from '../../_helpers/solution-links.js';
 import { FRONTEND_ROUTES } from '../../app/frontend-routes.js';
 
 const ROUTE_BY_HREF = new Map(FRONTEND_ROUTES.map(({ path, key }) => [`/${path}`, key]));
@@ -1142,9 +1142,9 @@ export class LandingHeader extends PlatformElement {
 
     private _renderIndustryLinks(mobile: boolean) {
         return html`
-            <div class="industry-heading">${this.t('shop.industries', null, 'frontend_products')}</div>
-            ${shopSolutionLinks(this, this._localeSel.value).map(({ href, title, description }) =>
-                this._renderProductNavCard(href, '/static/core/assets/service_logos/shop_logo.svg', title, description, mobile),
+            <div class="industry-heading">${this.t('industries', null, 'frontend_products')}</div>
+            ${solutionLinks(this, this._localeSel.value).map(({ href, title, description, owner }) =>
+                this._renderProductNavCard(href, `/static/core/assets/service_logos/${owner}_logo.svg`, title, description, mobile),
             )}
         `;
     }

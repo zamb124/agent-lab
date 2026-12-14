@@ -588,7 +588,7 @@ class CodeAgentSourceService:
             updated = True
         if not updated:
             raise LookupError(f"code_agent node not found: {node_id}")
-        saved = await FlowConfig.create_version(flow)
+        saved = await FlowConfig.create_version(flow, base_version=flow.version)
         if not saved:
             raise RuntimeError("failed to persist flow after code_agent source update")
 

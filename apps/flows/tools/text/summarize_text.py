@@ -1,4 +1,4 @@
-"""Тул суммаризации текста через capability text.summarize (capability-gateway)."""
+"""Тул суммаризации текста через capability text.summarize (Sandbox)."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ class SummarizeTextArgs(BaseModel):
     description=(
         "Кратко суммирует текст через платформенный LLM. "
         "Провайдер и модель сначала берутся из company capability settings. "
-        "Исполнение — capability text.summarize через capability-gateway."
+        "Исполнение — capability text.summarize через Sandbox."
     ),
     tags=["text"],
     parameters_model=SummarizeTextArgs,

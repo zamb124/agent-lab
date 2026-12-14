@@ -42,7 +42,6 @@ from core.config.models import (
     RAGConfig,
     RealtimeConfig,
     S3Config,
-    SandboxConfig,
     SandboxExecConfig,
     SandboxGuestConfig,
     SecretsConfig,
@@ -110,7 +109,6 @@ class BaseSettings(PydanticBaseSettings):
     secrets: SecretsConfig = Field(default_factory=SecretsConfig)
     files: FilesConfig = Field(default_factory=FilesConfig)
     sandbox_guest: SandboxGuestConfig = Field(default_factory=SandboxGuestConfig)
-    sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
     mcp_branding: MCPBrandingConfig = Field(default_factory=MCPBrandingConfig)
     mcp_catalog: MCPCatalogConfig = Field(default_factory=MCPCatalogConfig)
     voice: SpeechProvidersConfig = Field(default_factory=SpeechProvidersConfig)

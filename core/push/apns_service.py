@@ -5,36 +5,20 @@
 from __future__ import annotations
 
 import time
-from typing import Literal, NotRequired, Required, TypedDict
 
 import httpx2
 import jwt
 from jwt import PyJWTError
 
 from core.logging import get_logger
+from core.push.message import PushMessage, PushOutcome
+from core.push.models import PushSubscription
 from core.types import JsonObject
 
 logger = get_logger(__name__)
 
 APNS_PROD_HOST = "https://api.push.apple.com"
 APNS_SANDBOX_HOST = "https://api.sandbox.push.apple.com"
-
-
-class ApnsAlert(TypedDict):
-    title: str
-    body: str
-
-
-class ApnsAps(TypedDict):
-    alert: ApnsAlert
-    sound: Literal["default"]
-
-
-class ApnsPayload(TypedDict, total=False):
-    aps: Required[ApnsAps]
-    url: NotRequired[str]
-    tag: NotRequired[str]
-    data: NotRequired[JsonObject]
 
 
 class ApnsPushService:
@@ -47,6 +31,7 @@ class ApnsPushService:
         private_key_pem: str,
         bundle_id: str,
         use_sandbox: bool,
+        additional_bundle_ids: tuple[str, ...] = (),
     ) -> None:
         pem = private_key_pem.strip()
         if not team_id or not key_id or not pem or not bundle_id:
@@ -57,6 +42,7 @@ class ApnsPushService:
         self._key_id: str = key_id
         self._private_key_pem: str = pem
         self._bundle_id: str = bundle_id
+        self._topics: frozenset[str] = frozenset((bundle_id, *additional_bundle_ids))
         self._base_url: str = APNS_SANDBOX_HOST if use_sandbox else APNS_PROD_HOST
         self._jwt_token: str | None = None
         self._jwt_expires_at: float = 0.0
@@ -97,57 +83,38 @@ class ApnsPushService:
         self._jwt_expires_at = now + 3500
         return self._jwt_token
 
-    async def send_alert(
-        self,
-        device_token_hex: str,
-        title: str,
-        body: str,
-        url: str | None = None,
-        tag: str | None = None,
-        extra: JsonObject | None = None,
-    ) -> tuple[bool, bool]:
-        """
-        Возвращает:
-            (доставлено, удалить_подписку_из_БД)
-        """
-        token = device_token_hex.lower().replace(" ", "")
-        apns_body: ApnsPayload = {
-            "aps": {
-                "alert": {"title": title, "body": body},
-                "sound": "default",
-            }
-        }
-        if url:
-            apns_body["url"] = url
-        if tag:
-            apns_body["tag"] = tag
-        if extra:
-            apns_body["data"] = extra
+    def topic_for(self, subscription: PushSubscription) -> str | None:
+        topic = subscription.keys.get("app_id", self._bundle_id)
+        return topic if topic in self._topics else None
 
-        req_url = f"{self._base_url}/3/device/{token}"
+    async def send(self, subscription: PushSubscription, message: PushMessage) -> PushOutcome:
+        topic = self.topic_for(subscription)
+        if topic is None:
+            logger.warning("push.apns.unknown_topic")
+            return PushOutcome.SKIPPED
+        token = subscription.endpoint.removeprefix("apns:")
+        payload: JsonObject = {
+            **message.metadata(),
+            "aps": {
+                "alert": {"title": message.title, "body": message.message},
+                "sound": "default",
+            },
+        }
         bearer = self._ensure_jwt()
         response = await self._get_http_client().post(
-            req_url,
+            f"{self._base_url}/3/device/{token}",
             headers={
                 "authorization": f"bearer {bearer}",
-                "apns-topic": self._bundle_id,
+                "apns-topic": topic,
                 "apns-push-type": "alert",
-                "apns-priority": "10",
+                "apns-priority": "10" if message.urgent else "5",
                 "content-type": "application/json",
             },
-            json=apns_body,
+            json=payload,
         )
-
         if response.status_code == 200:
-            return True, False
-
+            return PushOutcome.ACCEPTED
         if response.status_code == 410:
-            logger.info("push.apns")
-            return False, True
-
-        if response.status_code == 400:
-            logger.info("push.apns", text=response.text[:200])
-            return False, True
-
-        logger.error("push.apns.status.body", status=response.status_code, body=response.text[:500])
-        return False, False
+            return PushOutcome.EXPIRED
+        logger.warning("push.apns.failed", status=response.status_code)
+        return PushOutcome.FAILED

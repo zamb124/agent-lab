@@ -189,7 +189,6 @@ class TaskiqWorkerService:
     stream_name: str
     workers: int
     readiness_timeout: float
-    max_async_tasks: int | None = None
     env: dict[str, str] = field(default_factory=dict)
 
 
@@ -202,7 +201,7 @@ class ExternalReadiness:
     readiness_timeout: float
 
 
-def _bootstrap_parent_test_env() -> None:
+def bootstrap_test_environment() -> None:
     """Probe-токены подписываются в родительском процессе test_stack — env как у дочерних сервисов."""
     import core.config.base
 
@@ -307,15 +306,6 @@ def service_worker_count(
     )
 
 
-def _scaled_sandbox_python_workers(pytest_workers: int | None = None) -> int:
-    # Каждый granian worker — отдельный процесс со своими пулами и event loop.
-    # Параллельных code-exec вызовов не больше pytest-воркеров; baseline 12×4=48
-    # процессов на 14 ядрах — чистая перепровизия: CPU starvation и swap.
-    return service_worker_count(
-        "sandbox_python", 6, pytest_workers, stress_default=4
-    )
-
-
 def _test_flows_worker_concurrency(pytest_workers: int | None = None) -> int:
     """Параллельные process_flow_task: OCC ledger per-session, не глобальный lock.
 
@@ -331,44 +321,16 @@ def _test_flows_worker_concurrency(pytest_workers: int | None = None) -> int:
 
 
 def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianService, ...]:
-    sandbox_python_workers = _scaled_sandbox_python_workers(pytest_workers)
-    gateway_workers = service_worker_count(
-        "sandbox_capability", 4, pytest_workers, stress_default=8
-    )
+    concurrency = service_worker_count("sandbox", 6, pytest_workers, stress_default=4)
     sandbox_env: dict[str, str] = {
-        "SANDBOX__CAPABILITY_PORT": "9016",
-        "SANDBOX__PYTHON_PORT": "9017",
-        "SANDBOX__NODE_PORT": "9018",
-        "SANDBOX__GO_PORT": "9019",
-        "SANDBOX__CSHARP_PORT": "9020",
-        "SANDBOX__GUEST_PORT": "9024",
-        "SANDBOX__CAPABILITY_WORKERS": str(gateway_workers),
-        "SANDBOX__PYTHON_WORKERS": str(sandbox_python_workers),
-        "SANDBOX__NODE_WORKERS": str(sandbox_python_workers),
-        "SANDBOX__GO_WORKERS": str(sandbox_python_workers),
-        "SANDBOX__CSHARP_WORKERS": str(sandbox_python_workers),
-        "SANDBOX_EXEC__PYTHON_WORKERS": str(sandbox_python_workers),
-        "SANDBOX_EXEC__NODE_WORKERS": str(sandbox_python_workers),
-        "SANDBOX_EXEC__GO_WORKERS": str(sandbox_python_workers),
-        "SANDBOX_EXEC__CSHARP_WORKERS": str(sandbox_python_workers),
+        "SANDBOX_EXEC__BUILD_CONCURRENCY": str(concurrency),
         "SANDBOX_EXEC__EXECUTION_TOKEN_PUBLIC_KEY": active_execution_token_public_key_b64(),
         "SANDBOX_GUEST__EXECUTOR": "inprocess",
         "SANDBOX_GUEST__MAX_LEASES_PER_COMPANY": "32",
         "SANDBOX_GUEST__MAX_LEASES_CLUSTER": "128",
     }
     if stress_profile_enabled():
-        sandbox_env["SANDBOX_EXEC__PYTHON_MAX_CONCURRENT"] = os.environ.get(
-            "STRESS_CODE_RUNNER_PYTHON_MAX_CONCURRENT", "16"
-        )
-        sandbox_env["SANDBOX_EXEC__NODE_MAX_CONCURRENT"] = os.environ.get(
-            "STRESS_CODE_RUNNER_NODE_MAX_CONCURRENT", "16"
-        )
-        sandbox_env["SANDBOX_EXEC__GO_MAX_CONCURRENT"] = os.environ.get(
-            "STRESS_CODE_RUNNER_GO_MAX_CONCURRENT", "8"
-        )
-        sandbox_env["SANDBOX_EXEC__CSHARP_MAX_CONCURRENT"] = os.environ.get(
-            "STRESS_CODE_RUNNER_CSHARP_MAX_CONCURRENT", "8"
-        )
+        sandbox_env["SANDBOX_EXEC__MAX_CONCURRENT"] = os.environ.get("STRESS_SANDBOX_MAX_CONCURRENT", "16")
     return (
     GranianService(
         name="secrets",
@@ -545,8 +507,6 @@ def build_taskiq_worker_services(pytest_workers: int | None = None) -> tuple[Tas
         worker_module="apps.flows.worker:worker_app",
         stream_name="flows_worker",
         workers=_test_flows_worker_concurrency(pytest_workers),
-        # Весь локальный стек делит один Sandbox. Избыток запросов ждёт в очереди TaskIQ.
-        max_async_tasks=2,
         readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
     ),
     TaskiqWorkerService(
@@ -700,7 +660,7 @@ def _granian_command(service: GranianService) -> list[str]:
 
 
 def _taskiq_command(service: TaskiqWorkerService) -> list[str]:
-    command = [
+    return [
         sys.executable,
         "-m",
         "taskiq",
@@ -709,9 +669,6 @@ def _taskiq_command(service: TaskiqWorkerService) -> list[str]:
         "-w",
         str(service.workers),
     ]
-    if service.max_async_tasks is not None:
-        command.extend(["--max-async-tasks", str(service.max_async_tasks)])
-    return command
 
 
 def _log_paths(name: str) -> tuple[Path, Path]:
@@ -1140,7 +1097,7 @@ def _seed_shared_stack_services(*args: str, timeout: float = 600) -> bool:
 
 def cmd_up() -> int:
     _require_listen_backlog()
-    _bootstrap_parent_test_env()
+    bootstrap_test_environment()
     cmd_down(quiet=True)
 
     # Reseed системной компании один раз до спауна: иначе каждый granian-воркер

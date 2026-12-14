@@ -11,7 +11,6 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
-from core.config import get_settings
 from core.config.models import TracingConfig
 from core.logging import get_logger
 
@@ -28,9 +27,6 @@ def _tracing_resource(service_name: str) -> Resource:
         "service.name": service_name,
         "service.version": "0.1.0",
     }
-    workload = get_settings().sandbox.workload_name.strip()
-    if workload:
-        attributes["sandbox.workload"] = workload
     return Resource.create(attributes)
 
 

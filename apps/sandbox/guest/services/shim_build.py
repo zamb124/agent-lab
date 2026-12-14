@@ -27,7 +27,6 @@ from core.utils.process_env import child_process_env
 logger = get_logger(__name__)
 
 _SHIM_SOURCE_DIR = Path(__file__).resolve().parents[1] / "shim"
-_SHIM_SOURCE_FILES = ("main.go", "go.mod")
 _PREBUILT_ROOT = Path("/opt/sandbox/guest-shim")
 
 
@@ -37,8 +36,9 @@ def shim_source_dir() -> Path:
 
 def shim_source_digest() -> str:
     digest = hashlib.sha256()
-    for name in sorted(_SHIM_SOURCE_FILES):
-        path = _SHIM_SOURCE_DIR / name
+    sources = [path for path in _SHIM_SOURCE_DIR.glob("*.go") if not path.name.endswith("_test.go")]
+    for path in sorted([*sources, _SHIM_SOURCE_DIR / "go.mod"]):
+        name = path.name
         digest.update(name.encode("utf-8"))
         digest.update(b"\x00")
         digest.update(path.read_bytes())

@@ -19,7 +19,6 @@ from apps.flows.src.durable_execution import RunStartedPayload, WorkflowEventTyp
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import CodeNode, LlmNode
 from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
@@ -58,7 +57,7 @@ def _code_node(app: FastAPI, node_id: str, config: dict[str, object]) -> CodeNod
     return CodeNode(
         node_id=node_id,
         config=config,
-        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        execution=di.node_constructor.execution_context,
         redis_client=di.node_constructor.redis_client,
     )
 
@@ -68,7 +67,7 @@ def _llm_node(app: FastAPI, node_id: str, config: dict[str, object]) -> LlmNode:
     return LlmNode(
         node_id=node_id,
         config=config,
-        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        execution=di.node_constructor.execution_context,
         redis_client=di.node_constructor.redis_client,
         flow_factory=di.flow_factory,
         crm_client=di.node_constructor.crm_client,
@@ -76,7 +75,7 @@ def _llm_node(app: FastAPI, node_id: str, config: dict[str, object]) -> LlmNode:
         namespace_service=di.node_constructor.namespace_service,
         authz_service=di.node_constructor.authz_service,
         tool_registry=di.tool_registry,
-        workflow_runtime=di.node_constructor.workflow_runtime,
+        workflow_runtime=di.workflow_runtime,
         text_transform_service=di.node_constructor.text_transform_service,
         emitter_factory=di.node_constructor.emitter_factory, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
         image_gen=get_settings().image_gen,
@@ -134,7 +133,7 @@ async def _run_single_node_flow(
         nodes={node.node_id: node},
         edges=[],
         interface=default_chat_document(),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+        execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
     )
     _ = await run_flow(di=di, flow=flow, state=state)
 
@@ -326,11 +325,13 @@ async def run(args, state):
 """
 
         t_a = CodeTool(
+            sandbox_runner=_flows_di(app).sandbox_runner,
             tool_id=f"t_a_{unique_id}",
             code=code_a,
             parameters_schema=EMPTY_PARAMETERS_SCHEMA,
         )
         t_b = CodeTool(
+            sandbox_runner=_flows_di(app).sandbox_runner,
             tool_id=f"t_b_{unique_id}",
             code=code_b,
             parameters_schema=EMPTY_PARAMETERS_SCHEMA,
@@ -352,7 +353,7 @@ async def run(args, state):
             tools=[t_a, t_b],
             llm=None,
             prompt="Call tools.",
-            workflow_runtime=di.node_constructor.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
+            workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
         image_gen=get_settings().image_gen)
 
         frozen_before = frozen_snapshot(state)
@@ -395,11 +396,13 @@ async def run(args, state):
 """
 
         t_ok = CodeTool(
+            sandbox_runner=_flows_di(app).sandbox_runner,
             tool_id=f"t_ok_{unique_id}",
             code=code_ok,
             parameters_schema=EMPTY_PARAMETERS_SCHEMA,
         )
         t_evil = CodeTool(
+            sandbox_runner=_flows_di(app).sandbox_runner,
             tool_id=f"t_evil_{unique_id}",
             code=code_evil,
             parameters_schema=EMPTY_PARAMETERS_SCHEMA,
@@ -421,7 +424,7 @@ async def run(args, state):
             tools=[t_ok, t_evil],
             llm=None,
             prompt="Tools.",
-            workflow_runtime=di.node_constructor.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
+            workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
         image_gen=get_settings().image_gen)
 
         frozen_before = frozen_snapshot(state)

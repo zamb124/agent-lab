@@ -90,8 +90,7 @@ DB_PROFILE=0 PYTEST_WORKERS_PROFILE=0 TEST_COVERAGE=0 make test   # без пр�
 | `flows` granian | 14 | CRM note-analyze A2A на live `:9001` делит процесс с параллельными A2A e2e |
 | `crm` granian | 8 | 10 gw бьют `/crm/api`; 1 worker — HOL `GET /tasks` и knowledge-import |
 | `secrets` granian | 4 | A2A analyze делает `require_can_view(company)` на resolve |
-| `sandbox` capability granian | 6 | capability-вызовы sandbox из всех тестов |
-| sandbox exec python/node/go/csharp | 12 (+ `SANDBOX_EXEC__*_WORKERS=12`) | один granian на go/csharp: неограниченные `dotnet`/`go build` под `-n10` дают ReadTimeout 60 с |
+| `sandbox` granian | 1 | общий предел `SANDBOX_EXEC__MAX_CONCURRENT`, сборки делят `SANDBOX_EXEC__BUILD_CONCURRENCY` |
 | `search` granian, `search_worker`, `sync_worker` | 2 | — |
 | `crm_summary_worker` | 2 | daily/period summary идут очередью `crm_summary`, а не `crm` |
 | `flows_worker` | 8 | OCC ledger — per `session_id`; один consumer сериализует A2A, note-analyze остаётся `running` до poll 90 с |
@@ -109,7 +108,7 @@ DB_PROFILE=0 PYTEST_WORKERS_PROFILE=0 TEST_COVERAGE=0 make test   # без пр�
 |---|---|---|
 | `@pytest.mark.real_taskiq` | 180 с | `False`: setup `crm_client`/`rag_worker` под `-n10` и shared Postgres дольше 5 с |
 | `tests/crm/e2e/**` | 120 с | `False`; перекрывает более короткий маркер и `func_only=True`, явный ≥120 с с `func_only=False` не трогает |
-| sandbox: `tests/capabilities/**`, `tests/flows/integration/**`, `tests/flows/e2e/**`, `_CODE_RUNNER_TEST_PREFIXES` | 180 с | `True` |
+| sandbox: `tests/capabilities/**`, `tests/flows/integration/**`, `tests/flows/e2e/**`, `_SANDBOX_TEST_PREFIXES` | 180 с | `True` |
 | RAG global maintenance (`tests/core/rag/test_execute_reembed_tick_integration.py`, `delete_orphan_company_chunks` в `tests/rag/test_pgvector_provider.py`) | 120 с | `False` |
 | `tests/core/websocket/test_notification_e2e.py` | 120 с | `False` |
 | `tests/sync/db/**`, `tests/files/**`, `file_retention_purge` в `tests/idle/test_idle_worker_tasks.py` | 60 с | `True` |
@@ -128,7 +127,7 @@ DB_PROFILE=0 PYTEST_WORKERS_PROFILE=0 TEST_COVERAGE=0 make test   # без пр�
 - CRM lifespan N granian: `session_advisory_lock` (`core/db/advisory_lock.py`, отдельное соединение) и UniqueViolation `company_mapping` как успех; `CompanyInitService.initialize_company` в pytest — insert-only (`reseed=False`);
 - knowledge-import e2e не применяет seed `sales`: минимальный шаблон + `note`/`meeting`/`task`.
 
-Почему sandbox — 180 с с `func_only=True`: пакеты autouse-зависят от HTTP `sandbox_services` (sandbox parent 9029 + дети 9016–9024); глобальные 5 с дают ложный timeout, а не сигнал зависания runner. Изоляция code-node CRM — около 33 с; httpx2 `timeout` на `POST /flows/api/v1/code/execute` и `POST /flows/api/v1/code/lsp/session` — тоже 180 с (60 с на живом `:9001` под `-n10` даёт ReadTimeout в очереди granian).
+Почему sandbox — 180 с с `func_only=True`: пакеты autouse-зависят от HTTP `sandbox_services` (один адрес на 9029); глобальные 5 с дают ложный timeout, а не сигнал зависания runner. Изоляция code-node CRM — около 33 с; httpx2 `timeout` на `POST /flows/api/v1/code/execute` и `POST /flows/api/v1/code/lsp/session` — тоже 180 с (60 с на живом `:9001` под `-n10` даёт ReadTimeout в очереди granian).
 
 Прочие ожидания: HTTP-фикстуры `*_client_http` — timeout 60 с (очередь granian, не бюджет графа); A2A HTTP e2e длинного графа — `returnImmediately` + GetTask poll 60 с (`a2a_wait_task_completed`, `tests/flows/_a2a_v1.py`), blocking `SendMessage` держит flows granian и под `-n10` даёт `httpx2.ReadTimeout`; пока задача в `TASK_STATE_SUBMITTED`/`TASK_STATE_WORKING`, poll пропускает ответ с `result: null`; `wait_result` TaskIQ — `TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS` (90 с, `tests/fixtures/taskiq_timeouts.py`); tracing `_wait_spans` для graph-path ждёт `required_operation_substrings` до 30 с, а не первый span.
 
@@ -245,3 +244,10 @@ tests/
 ├── frontend_core/         # unit (Vitest), browser (WTR), helpers
 └── ui/                    # движок UI-тестов; e2e/, design-system/, perf/
 ```
+
+
+## Проверка Sandbox
+
+После `make test-up` прогони `uv run pytest -q tests/scripts/test_sandbox_kata.py tests/sandbox/test_program_store.py tests/sandbox/test_node_capacity.py tests/sandbox/test_api.py tests/core/capabilities/test_runner_pool.py tests/capabilities/test_sandbox_executor_unit.py tests/flows/tools/test_capability_routed_tools.py tests/capabilities/test_code_lsp_language_servers.py tests/sandbox/guest/test_lease_cap.py tests/sandbox/guest/test_providers.py tests/capabilities/test_sandbox_exec_services.py tests/flows/test_code_starter_templates.py tests/flows/test_code_example_templates.py`. При изменении сборки и запуска выполни проверку Kata из `devops-engineer`. Для изменения контракта гостя добавь `tests/flows/e2e/test_code_agent_e2e.py` и `go test -race -count=1 ./...` из `apps/sandbox/guest/shim`. Проверь выдачу и исполнение примеров без правки исходников.
+
+Проверь гонки публикации в `tests/flows/integration/test_flow_publication.py`, последовательное выполнение и fan-out в `test_code_sequence.py` и `test_map_node.py`. С запущенным узлом проверь публикацию и запуск по ID для Python, Go, JavaScript, TypeScript, C# и PHP командой `LINNEX_KATA_KIT="$KIT" uv run pytest -q tests/sandbox/test_kata_publication.py`. Сверь [нагрузочные серии](../../../../docs/research/sandbox/load.md) отдельно на границах HTTP, Flows и worker.

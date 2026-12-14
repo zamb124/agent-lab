@@ -7,7 +7,6 @@ from apps.flows.di import FlowsDi
 from apps.flows.src.durable_execution import EdgeActivatedPayload
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models.a2a_projection import A2ATaskProjection
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import ResourceNode
 from core.a2a import get_part_data
@@ -29,7 +28,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.no_test_doubles]
 async def test_edge_activation_order(
     di: FlowsDi, unique_id: str, links: list[tuple[str, str]], join: str | None,
 ) -> None:
-    execution = execution_context_for(di.node_constructor.workflow_runtime)
+    execution = di.node_constructor.execution_context
     nodes = {
         node_id: ResourceNode(
             node_id, {"node_type": "resource", "incoming_policy": "all" if node_id == join else "any"},

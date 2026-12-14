@@ -55,7 +55,6 @@ from apps.flows.src.runtime.exceptions import (
 )
 from apps.flows.src.runtime.execution_context import (
     FlowExecutionContext,
-    execution_context_for,
 )
 from apps.flows.src.runtime.flow_interface_context import flow_interface_scope
 from apps.flows.src.runtime.state_diff import (
@@ -1129,6 +1128,6 @@ class Flow:
             interface=FlowUIDocument.model_validate(
                 require_json_object(config_json.get("interface"), "flow_config.interface")
             ),
-            execution=execution_context_for(node_constructor.workflow_runtime),
+            execution=node_constructor.execution_context,
             emitter_factory=node_constructor.emitter_factory,
         )

@@ -207,14 +207,6 @@ export class PlatformNotificationManager extends PlatformElement {
         this._anchor = null;
     }
 
-    override connectedCallback(): void {
-        super.connectedCallback();
-        const push = this._pushSelect.value;
-        if (push.permission === 'default') {
-            this.dispatch(PWA_EVENTS.PUSH_PERMISSION_REQUEST_REQUESTED, null);
-        }
-    }
-
     override updated(changed: PropertyValues<this>): void {
         super.updated && super.updated(changed);
         if (this._anchor === null) {
@@ -235,6 +227,9 @@ export class PlatformNotificationManager extends PlatformElement {
     _togglePanel(e: Event) {
         if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
         this._panelOpen = !this._panelOpen;
+        if (this._panelOpen && this._pushSelect.value.permission === 'default') {
+            this.dispatch(PWA_EVENTS.PUSH_PERMISSION_REQUEST_REQUESTED, null);
+        }
     }
 
     _onPopoverDismiss(): void {

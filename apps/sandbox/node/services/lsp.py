@@ -17,7 +17,7 @@ from core.capabilities.runtime_executables import (
     resolve_runtime_executable,
     runtime_executable_required_message,
 )
-from core.utils.process_env import child_process_env
+from core.utils.process_env import sandbox_process_env
 
 _LSP_PACKAGE_JSON = Path(__file__).resolve().parents[1] / "lsp_modules" / "package.json"
 
@@ -44,7 +44,7 @@ def prepare_node_lsp_workspace(root: Path, workspace: LspWorkspace) -> None:
 
 
 def _ensure_node_lsp_modules() -> Path:
-    cache = sandbox_lsp_cache_root() / "code-runner-node-lsp-modules"
+    cache = sandbox_lsp_cache_root() / "sandbox-node-lsp-modules"
     digest = hashlib.sha256(_LSP_PACKAGE_JSON.read_bytes()).hexdigest()
     marker = cache / ".package.sha256"
     binary = cache / "node_modules" / ".bin" / "typescript-language-server"
@@ -66,7 +66,7 @@ def _ensure_node_lsp_modules() -> Path:
         npm_bin = resolve_runtime_executable("npm")
         if npm_bin is None:
             raise RuntimeError(runtime_executable_required_message("npm"))
-        env = child_process_env()
+        env = sandbox_process_env(cache)
         env["PATH"] = f"{platform_runtime_bin_dir()}{os.pathsep}{env.get('PATH', '')}"
         completed = subprocess.run(
             [npm_bin, "install", "--omit=dev"],

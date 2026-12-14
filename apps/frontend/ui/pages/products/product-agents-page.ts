@@ -6,6 +6,7 @@
  */
 import { html, css } from 'lit';
 import { ProductLandingPage } from '../../components/product-landing/product-landing-page.js';
+import { marketingIndustryStyles } from '@platform/lib/styles/shared/marketing-section.styles.js';
 import { cosmicUiStyles, cosmicPinStyles } from '@platform/lib/styles/shared/cosmic-marketing.styles.js';
 import { CosmicScope } from '../../components/cosmic/cosmic-scope.js';
 import {
@@ -43,6 +44,7 @@ export class ProductAgentsPage extends ProductLandingPage {
 
     static override styles: CSSResultGroup = [
         ProductLandingPage.styles,
+        marketingIndustryStyles,
         cosmicUiStyles,
         cosmicPinStyles,
         css`
@@ -829,6 +831,7 @@ export class ProductAgentsPage extends ProductLandingPage {
             <cosmic-scope class="marketing-page-container">
                 <landing-header></landing-header>
                 ${this._renderAgentsHero()}
+                ${this._renderIndustries()}
                 ${this._renderMemoryShowcase()}
                 ${this._renderMemoryTraverse()}
                 ${this._renderCanvasShowcase()}

@@ -13,6 +13,7 @@ from io import BytesIO
 import pytest
 from docx import Document
 
+from apps.flows.src.runners.remote import RemoteSandboxRunner
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.files.docx_template import fill_docx_template
@@ -38,7 +39,9 @@ from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
 
-_PEER_CLIENTS = (SandboxClient(ServiceClient(), get_settings().server),)
+_HTTP = ServiceClient()
+_SANDBOX = SandboxClient(_HTTP, get_settings().server)
+_PEER_CLIENTS = (_SANDBOX, RemoteSandboxRunner(_SANDBOX, _HTTP))
 
 
 _EMBEDDED_PDF = "pdf/embedded-images.pdf"

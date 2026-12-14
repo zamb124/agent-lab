@@ -24,7 +24,7 @@ from apps.flows.src.durable_execution.models.contracts import ActivityStatus
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.state import ExecutionState
-from core.types import JsonObject
+from core.types import JsonObject, require_json_array, require_json_object
 from tests.flows.durable_runtime_harness import run_flow, workflow_state
 
 pytestmark = pytest.mark.timeout(300)
@@ -169,13 +169,14 @@ async def run(args, state):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("item_count", [1, 10, 50, 100])
 async def test_map_large_fanout_preserves_order_and_creates_one_activity_per_item(
     app: FastAPI,
     sandbox_services: dict[str, str],
     unique_id: str,
+    item_count: int,
 ) -> None:
     _ = sandbox_services
-    item_count = 50
     code = """
 async def run(args, state):
     return {"square": args["item"] * args["item"], "index": args["index"]}
@@ -430,13 +431,13 @@ async def run(args, state):
     assert resumed["item_count"] == 2
     assert resumed["completed_count"] == 2
     assert resumed["error_count"] == 0
-    assert len(resumed["results"]) == 2
-    assert [item["index"] for item in resumed["results"]] == [0, 1]
+    results = [require_json_object(item) for item in require_json_array(resumed["results"])]
+    assert [item["index"] for item in results] == [0, 1]
     assert len(rows_after) == 2
     assert len({row.activity_id for row in rows_after}) == 2
 
-    first_fingerprint = resumed["results"][0]["fingerprint"]
-    second_fingerprint = resumed["results"][1]["fingerprint"]
+    first_fingerprint = results[0]["fingerprint"]
+    second_fingerprint = results[1]["fingerprint"]
     assert first_fingerprint == first_fingerprint_before_restart
     assert isinstance(second_fingerprint, str) and second_fingerprint
     rows_final = await _map_activity_rows(state.session_id)

@@ -1,6 +1,8 @@
 # Сборки магазинов (iOS + Android, обе на Capacitor)
 
-Каталог **`mobile/`** — оболочки, конфиги и документация для упаковки PWA в магазины приложений. **UI и бизнес-логика** — в `core/` и `apps/*/ui/`. iOS и Android используют один и тот же стек (Capacitor 6), общий [`capacitor.config.json`](capacitor.config.json) и общий веб-код; различия — только нативная подложка под каждую платформу.
+Каталог **`mobile/`** — оболочки, конфиги и документация для упаковки PWA в магазины приложений. **UI и бизнес-логика** — в `core/` и `apps/*/ui/`. iOS и Android используют один и тот же стек (Capacitor 8), общий [`capacitor.config.json`](capacitor.config.json) и общий веб-код; различия — только нативная подложка под каждую платформу.
+
+**Следующий выпуск** — из корня `make mobile` для справки и `make mobile-check` для проверки окружения. **Сборка вариантов и релиз** → [mobile-engineer](../.cursor/skills/mobile-engineer/SKILL.md). Профили → [products.json](config/products.json).
 
 ## Операционные гиды
 
@@ -15,6 +17,10 @@
 | **Push** — паритет Web / APNs / FCM | [`docs/PUSH_PARITY.md`](docs/PUSH_PARITY.md) |
 | **Скриншоты** — ресайз под слоты ASC и Play | [`screens/README.md`](screens/README.md), `uv run python mobile/screens/generate_app_store_screenshots.py` |
 
+## Уведомления
+
+[Маршруты, подключение приложения и проверка push](docs/PUSH_PARITY.md) · `make mobile-push-check`.
+
 ## Проверки PWA (production)
 
 Нужны для той же среды, что откроет оболочка.
@@ -25,11 +31,8 @@
 
 ## Релизы и обновления
 
-- **Только веб:** деплой `core/` и `apps/` — обе оболочки подхватывают изменения **без** нового бинарника, пока не меняются `applicationId` / bundle id, signing, домены, нативные плагины или разрешения.
-- **Новый билд:** смена package/bundle id, новые разрешения (Info.plist / AndroidManifest), обновление Capacitor / SDK / нативных плагинов.
-- **Версии:** Android — монотонно `versionCode`; iOS — `CFBundleShortVersionString` / `CFBundleVersion` по правилам Apple.
-- **Витрина App Store:** тексты и скриншоты — только вручную в [App Store Connect](https://appstoreconnect.apple.com); чеклист — [`docs/APPLE_MANUAL.md`](docs/APPLE_MANUAL.md).
-- **Витрина Google Play:** тексты, скриншоты, Data safety, Content rating — вручную в [Play Console](https://play.google.com/console); чеклист — [`docs/PLAY_MANUAL.md`](docs/PLAY_MANUAL.md).
+- Для отправки в стор проверьте встроенный UI, разрешения, идентификаторы и подпись. Текущий `server.url` открывает удалённый сайт.
+- Метаданные и скриншоты обновляются через API. Первичная настройка карточек и декларации — в консолях.
 - **CI:** подпись только в защищённых ветках; секреты не в git. Lighthouse PWA по URL: [`.github/workflows/mobile-pwa-lighthouse.yml`](../.github/workflows/mobile-pwa-lighthouse.yml). Сборка Android AAB: [`.github/workflows/mobile-android-build.yml`](../.github/workflows/mobile-android-build.yml).
 
 ## Связь с репозиторием
@@ -41,7 +44,7 @@
 | Digital Asset Links (Android App Links) | `core/frontend/pwa/assetlinks.json`, шаблон [`assetlinks.json.example`](../core/frontend/pwa/assetlinks.json.example) |
 | Universal Links (iOS) | `core/frontend/pwa/apple-app-site-association`; префиксы — [`platform-deeplink-paths.js`](../core/frontend/static/lib/utils/platform-deeplink-paths.js) |
 | ESM Capacitor для веб-страницы | [`core/frontend/static/assets/js/vendor/@capacitor/`](../core/frontend/static/assets/js/vendor/@capacitor/) — копии из `mobile/node_modules/@capacitor/{core,app,splash-screen,push-notifications}` (`dist/esm` → `vendor/.../index.js` + `definitions.js`); обновлять при смене версии плагинов в [`mobile/package.json`](package.json) |
-| Регистрация push (web/iOS/Android) | [`core/frontend/static/lib/events/effects/pwa.effect.js`](../core/frontend/static/lib/events/effects/pwa.effect.js) |
+| Регистрация push (web/iOS/Android) | [`core/frontend/static/lib/events/effects/pwa.effect.ts`](../core/frontend/static/lib/events/effects/pwa.effect.ts) |
 | Доставка push (Web Push / APNs / FCM) | [`core/push/`](../core/push/) |
 
 ## Справочники

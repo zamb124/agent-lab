@@ -215,6 +215,7 @@ import '../pages/products/product-geo-page.js';
 import '../pages/products/product-wiki-page.js';
 import '../pages/products/product-shop-page.js';
 import '../pages/solutions/shop-solutions.js';
+import '../pages/solutions/lawyer-solution.js';
 import '../pages/legal-page.js';
 import '../components/landing/cookie-consent-banner.js';
 import '../pages/support-page.js';
@@ -743,6 +744,7 @@ export class FrontendApp extends PlatformApp {
             case 'solution-restaurant': page = html`<solution-restaurant-page></solution-restaurant-page>`; break;
             case 'solution-coffee-shop': page = html`<solution-coffee-shop-page></solution-coffee-shop-page>`; break;
             case 'solution-flowers': page = html`<solution-flowers-page></solution-flowers-page>`; break;
+            case 'solution-lawyer': page = html`<solution-lawyer-page></solution-lawyer-page>`; break;
             case 'policy':             page = html`<legal-page kind="policy"></legal-page>`; break;
             case 'terms':              page = html`<legal-page kind="terms"></legal-page>`; break;
             case 'cookies':            page = html`<legal-page kind="cookies"></legal-page>`; break;

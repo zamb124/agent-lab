@@ -16,7 +16,6 @@ import pytest
 
 from apps.flows.src.models import FlowConfig, TriggerConfig, TriggerStatus, TriggerType
 from apps.flows.src.models.flow_dispatch import FlowDispatch, FlowRun
-from apps.flows.src.runtime.execution_context import execution_context_for
 from core.authz.company_sync import sync_company_member_roles
 from tests.flows.conftest import persist_owned_flow
 from tests.flows.durable_runtime_harness import run_flow, workflow_state
@@ -1507,7 +1506,7 @@ class TestChannelNode:
                 "action": "send_message",
                 "channel_config": {"bot_token": "test_token"},
             },
-            execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, channel_registry=di.node_constructor.channel_registry, mail_service=di.mail_service,
+            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client, channel_registry=di.node_constructor.channel_registry, mail_service=di.mail_service,
         )
         assert node.channel == ChannelType.TELEGRAM
         assert node.action == "send_message"

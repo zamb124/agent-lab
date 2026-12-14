@@ -21,6 +21,7 @@
 
 import { html, css, nothing } from 'lit';
 import type { PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import { CoreEvents } from '../events/contract.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import type { SliceControllerOf, OpControllerOf } from '../base/use-resource.js';
 import { maplibreCssLink, loadMapLibre, basemapStyleUrl } from '@platform/lib/map/maplibre.js';
@@ -82,8 +83,8 @@ export interface PlatformMapConfig {
     interactive?: boolean;
     /** Безопасные поля камеры — панели хоста не перекрывают контент. */
     padding?: number;
-    /** Схема базовой карты: light/dark/auto (auto — prefers-color-scheme, следит за системой). */
-    scheme?: 'light' | 'dark' | 'auto';
+    /** Схема базовой карты: platform следует теме SPA, auto — системной теме. */
+    scheme?: 'light' | 'dark' | 'auto' | 'platform';
     /** Поворот/наклон камеры жестами (dragRotate/two-finger); нужен для compass. */
     rotate?: boolean;
     /** Embed-режим: Ctrl/⌘+scroll для зума — страница не залипает на карте. */
@@ -285,6 +286,7 @@ export class PlatformMapEl extends PlatformElement {
     private _isoOp: OpControllerOf<typeof geoIsochroneOp> | null = null;
     private _routeSeq = 0;
     private _isoSeq = 0;
+    private readonly _theme = this.select((s) => s.theme.mode);
     private _scheme: BasemapScheme = 'light';
     private _schemeMedia: MediaQueryList | null = null;
     private _lpTimer: number | null = null;
@@ -386,6 +388,11 @@ export class PlatformMapEl extends PlatformElement {
     override connectedCallback(): void {
         super.connectedCallback();
         if (this.config.addressesPanel) this._panelSize.observe(this);
+        const syncScheme = () => {
+            if (this._ready && this.config.scheme === 'platform') this._applyScheme(this._resolveScheme());
+        };
+        this.useEvent(CoreEvents.THEME_CHANGED, syncScheme);
+        this.useEvent(CoreEvents.THEME_SYSTEM_CHANGED, syncScheme);
         if (this._layersFetch) {
             this._mapCtl = this.useSlice('geo/map');
             this._featuresOp = this.useOp('geo/layer_features');
@@ -1284,6 +1291,7 @@ export class PlatformMapEl extends PlatformElement {
     /** Схема по config: 'auto' следует prefers-color-scheme. */
     private _resolveScheme(): BasemapScheme {
         const s = this.config.scheme;
+        if (s === 'platform') return this._theme.value;
         if (s === 'auto') {
             return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
         }
@@ -1621,23 +1629,36 @@ export class PlatformMapEl extends PlatformElement {
     private async _initMap(): Promise<void> {
         const el = this._el;
         if (!el || this._map) return;
-        const maplibre = await loadMapLibre();
-        // Пока ждали loadMapLibre/стиль, элемент мог быть detached —
-        // disconnectedCallback уже обнулил _el/_map; не монтируем в мёртвый div.
-        if (!this.isConnected || this._el !== el) return;
-        this._maplibre = maplibre;
-        this._scheme = this._resolveScheme();
         const interactive = this._interactive;
-        const map = await createBasemap(el, {
-            center: this.config.center ?? DEFAULT_CENTER,
-            zoom: this.config.zoom ?? DEFAULT_ZOOM,
-            interactive,
-            scheme: this._scheme,
-            rotate: this.config.rotate === true,
-            cooperativeGestures: this.config.cooperativeGestures === true,
-            hash: this.config.hash === true,
-            preserveBuffer: this.config.controls?.export === true,
-        });
+        let maplibre: MapLibreModule;
+        let map: PlatformMap;
+        try {
+            maplibre = await loadMapLibre();
+            if (!this.isConnected || this._el !== el) return;
+            this._maplibre = maplibre;
+            this._scheme = this._resolveScheme();
+            map = await createBasemap(el, {
+                center: this.config.center ?? DEFAULT_CENTER,
+                zoom: this.config.zoom ?? DEFAULT_ZOOM,
+                interactive,
+                scheme: this._scheme,
+                rotate: this.config.rotate === true,
+                cooperativeGestures: this.config.cooperativeGestures === true,
+                hash: this.config.hash === true,
+                preserveBuffer: this.config.controls?.export === true,
+            });
+        } catch (error) {
+            if (!this.isConnected || this._el !== el) return;
+            // При недоступном WebGL конструктор успевает вставить canvas до ошибки.
+            el.replaceChildren();
+            this._error = 'init';
+            this.emit('pm-error', { stage: 'init', error });
+            return;
+        }
+        if (!this.isConnected || this._el !== el) {
+            map.remove();
+            return;
+        }
         if (this.config.minZoom !== undefined) map.setMinZoom(this.config.minZoom);
         if (this.config.maxZoom !== undefined) map.setMaxZoom(this.config.maxZoom);
         if (this.config.padding !== undefined) {
@@ -1678,7 +1699,7 @@ export class PlatformMapEl extends PlatformElement {
                 if (this._map === map) this._map = null;
                 if (!ok) {
                     this._error = 'style';
-                    this.dispatchEvent(new CustomEvent('pm-error', { detail: { stage: 'style' }, bubbles: true, composed: true }));
+                    this.emit('pm-error', { stage: 'style' });
                 }
                 return;
             }
@@ -1710,6 +1731,7 @@ export class PlatformMapEl extends PlatformElement {
             });
         }
         this._watchAutoScheme();
+        if (this.config.scheme === 'platform') this._applyScheme(this._resolveScheme());
         if (this.config.locateWatch === true && interactive) {
             this._startLocateWatch();
         }
@@ -2971,6 +2993,13 @@ export class PlatformMapEl extends PlatformElement {
         .pm-hint {
             font-size: var(--text-xs);
         }
+        :host .maplibregl-popup-content {
+            background: var(--bg-elevated);
+            color: var(--text-primary);
+        }
+        :host .maplibregl-popup-close-button { color: inherit; }
+        :host .maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: var(--bg-elevated); }
+        :host .maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: var(--bg-elevated); }
         :host .pm-card-popup .maplibregl-popup-content {
             border-radius: var(--radius-md);
             box-shadow: 0 6px 24px rgba(15, 23, 42, 0.18);
@@ -3214,6 +3243,14 @@ export class PlatformMapEl extends PlatformElement {
             color: var(--text-primary);
             outline: none;
             transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        @media (max-width: 767px) {
+            /* iOS увеличивает страницу при фокусе на мелком тексте. */
+            .pm-search-input { font-size: max(16px, var(--text-sm)); min-height: var(--platform-bottom-nav-tap-target); }
+            .pm-controls { --platform-button-icon-size: var(--platform-bottom-nav-tap-target); }
+            .pm-search:not(.with-panel) {
+                width: min(320px, calc(100% - var(--platform-bottom-nav-tap-target) - 3 * var(--space-3)));
+            }
         }
         .pm-search-input:focus {
             border-color: var(--accent);

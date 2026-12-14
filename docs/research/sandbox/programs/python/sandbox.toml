@@ -1,0 +1,9 @@
+[build]
+steps = [["cp", "main.py", "program.py"]]
+outputs = ["program.py"]
+
+[invoke]
+kind = "cli"
+argv = ["python3", "program.py"]
+input = "stdin_json"
+output = "json"

@@ -119,23 +119,21 @@ async def _invoke_shim_cli(
     text: str,
 ) -> JsonObject:
     async with get_httpx_client(timeout=30.0) as client:
-        context = await client.post(
-            f"{shim_url}/context",
-            json={
-                "invoke_kind": "cli",
-                "invoke_argv": invoke_argv,
-                "request_id": "req",
-                "trace_id": "tr",
-                "session_id": "sess",
-                "task_id": "task",
-                "flow_id": flow_id,
-                "sandbox_guest_id": "rt",
-                "guest_lease_id": "lease",
-                "env": {},
-            },
-        )
-        assert context.status_code == 200, context.text
-        invoked = await client.post(f"{shim_url}/invoke", json={"text": text})
+        context = {
+            "invoke_kind": "cli",
+            "input": "argv_text",
+            "output": "json",
+            "invoke_argv": invoke_argv,
+            "request_id": "req",
+            "trace_id": "tr",
+            "session_id": "sess",
+            "task_id": "task",
+            "flow_id": flow_id,
+            "sandbox_guest_id": "rt",
+            "guest_lease_id": "lease",
+            "env": {},
+        }
+        invoked = await client.post(f"{shim_url}/invoke", json={"text": text, "context": context})
         assert invoked.status_code == 200, invoked.text
         payload = invoked.json()
         if not isinstance(payload, dict):
@@ -281,7 +279,7 @@ async def test_docker_farm_rebuild_and_ensure_lease(
     flows_client_http: AsyncClient,
     office_service: object,
     sandbox_service: object,
-    sandbox_guest_di,
+    sandbox_di,
     guest_farm_service: tuple[GuestFarmService, list[tuple[str, str]]],
     auth_headers_system: dict[str, str],
     system_user_id: str,
@@ -334,12 +332,12 @@ async def test_docker_farm_rebuild_and_ensure_lease(
         raise RuntimeError("system company required")
     docker_farm = GuestFarmService(
         lease_store=GuestLeaseStore(
-            sandbox_guest_di.redis_client,
-            sandbox_guest_di.farm_service.farm_config,
+            sandbox_di.redis_client,
+            sandbox_di.farm_service.farm_config,
         ),
         files_client=FilesClient(ServiceClient(), service="office"),
         farm=SandboxGuestConfig(executor="docker", data_dir=str(tmp_path)),
-        billing_service=sandbox_guest_di.billing_service,
+        billing_service=sandbox_di.billing_service,
     )
     held.append((flow_id, node_id))
     async with guest_identity_scope(user=user, company=company):
@@ -413,7 +411,9 @@ async def test_docker_farm_rebuild_and_ensure_lease(
             "method": "SendMessage",
             "params": {"message": {"parts": [{"text": "hello-docker-farm"}]}},
         }
-        invoked = await docker_farm.invoke_a2a(flow_id, node_id, rpc)
+        active = await docker_farm.get_lease(flow_id, node_id)
+        assert active is not None and active.guest_lease_id == lease.guest_lease_id
+        invoked = await docker_farm.invoke_a2a(active, rpc)
         result = invoked["result"]["task"]
         if not isinstance(result, dict):
             raise AssertionError(f"farm invoke missing result: {invoked}")

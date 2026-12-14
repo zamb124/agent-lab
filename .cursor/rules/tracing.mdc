@@ -32,7 +32,7 @@ alwaysApply: false
 8. Handoff: операции `flows.handoff.initiated`, `flows.handoff.route_reply`, `flows.handback.completed`, атрибуты `platform.handoff.*`; TaskIQ kickoff/resume передаёт `TraceContext` → `handoff.mdc`.
 9. Контекст трассы через процессы — `TraceContext`, `get_current_trace_context`/`set_current_trace_context`; `PlatformTracer` без явного `trace_ctx` читает ambient-контекст из ContextVar.
 10. Спан пишется в `platform_tracing` дважды: при открытии (`status='RUNNING'`, `end_time=NULL`, `duration_ms=NULL`) и при закрытии (`upsert_span` той же строки). Все контекст-менеджеры `PlatformTracer` вызывают `_save_span_started` сразу после `start_as_current_span` и `_save_span` в `finally`. Читатель обязан терпеть `end_time IS NULL` как «спан выполняется».
-11. Trace context через HTTP — W3C `traceparent`: `ServiceClient` инжектит заголовок из `TraceContext.to_traceparent()`, принимающий сервис делает `propagate.extract` и строит `TraceContext` из своего execution context (capability — `apps/sandbox/capability/api/v1/capabilities.py` + `services/registry.py::CapabilityRegistry.call`, операция `sandbox.capability.call`).
+11. Trace context через HTTP — W3C `traceparent`: `ServiceClient` инжектит заголовок из `TraceContext.to_traceparent()`, принимающий сервис делает `propagate.extract` и строит `TraceContext` из своего execution context (capability — `apps/sandbox/api/v1/capabilities.py` + `services/registry.py::CapabilityRegistry.call`, операция `sandbox.capability.call`).
 
 ### Процесс
 

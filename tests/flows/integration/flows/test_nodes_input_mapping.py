@@ -10,7 +10,6 @@ from a2a.types.a2a_pb2 import ROLE_AGENT, ROLE_USER
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.models.enums import NodeType
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.nodes import (
     CodeNode,
     FlowNode,
@@ -34,7 +33,7 @@ def llm_node(di: FlowsDi, *, node_id: str, config: JsonObject) -> LlmNode:
     return LlmNode(
         node_id=node_id,
         config=_typed_config(NodeType.LLM_NODE, config),
-        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        execution=di.node_constructor.execution_context,
         redis_client=di.node_constructor.redis_client,
         flow_factory=di.flow_factory,
         crm_client=di.node_constructor.crm_client,
@@ -42,7 +41,7 @@ def llm_node(di: FlowsDi, *, node_id: str, config: JsonObject) -> LlmNode:
         namespace_service=di.node_constructor.namespace_service,
         authz_service=di.node_constructor.authz_service,
         tool_registry=di.tool_registry,
-        workflow_runtime=di.node_constructor.workflow_runtime,
+        workflow_runtime=di.workflow_runtime,
         text_transform_service=di.node_constructor.text_transform_service,
         emitter_factory=di.node_constructor.emitter_factory,
         llm_runtime=di.node_constructor.llm_runtime,
@@ -55,7 +54,7 @@ def flow_node(di: FlowsDi, *, node_id: str, config: JsonObject) -> FlowNode:
     return FlowNode(
         node_id=node_id,
         config=_typed_config(NodeType.FLOW, config),
-        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        execution=di.node_constructor.execution_context,
         redis_client=di.node_constructor.redis_client,
         flow_factory=di.flow_factory,
         tool_registry=di.tool_registry,
@@ -72,7 +71,7 @@ def remote_flow_node(
     return RemoteFlowNode(
         node_id=node_id,
         config=_typed_config(NodeType.REMOTE_FLOW, config),
-        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        execution=di.node_constructor.execution_context,
         redis_client=di.node_constructor.redis_client,
         a2a_client=di.node_constructor.a2a_client,
         emitter_factory=di.node_constructor.emitter_factory,
@@ -83,7 +82,7 @@ def code_node(di: FlowsDi, *, node_id: str, config: JsonObject) -> CodeNode:
     return CodeNode(
         node_id=node_id,
         config=_typed_config(NodeType.CODE, config),
-        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        execution=di.node_constructor.execution_context,
         redis_client=di.node_constructor.redis_client,
     )
 

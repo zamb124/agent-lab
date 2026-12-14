@@ -12,7 +12,7 @@ import copy
 from typing import TYPE_CHECKING, ClassVar, override
 
 from apps.flows.src.models.enums import ReactToolRole
-from apps.flows.src.runtime.execution_context import SandboxRunnerRegistry
+from apps.flows.src.runners.remote import RemoteSandboxRunner
 from apps.flows.src.tools.base import (
     BaseTool,
     Permission,
@@ -44,6 +44,7 @@ class CodeTool(BaseTool):
         code: str,
         *,
         parameters_schema: JsonObject,
+        sandbox_runner: RemoteSandboxRunner,
         title: str | None = None,
         description: str | None = None,
         permission: Permission = None,
@@ -64,7 +65,7 @@ class CodeTool(BaseTool):
         )
         self._code: str = code
         self._resources_config: JsonObject = resources or {}
-        self._sandbox_runners: SandboxRunnerRegistry = SandboxRunnerRegistry()
+        self._sandbox_runner: RemoteSandboxRunner = sandbox_runner
         self._parameters: ToolParametersSchema
 
         schema_obj = require_json_object(parameters_schema, f"CodeTool.{tool_id}.parameters_schema")
@@ -100,9 +101,10 @@ class CodeTool(BaseTool):
             schema=self._parameters, arguments=dict(full_args)
         )
 
-        runner = self._sandbox_runners.runner(self.language)
         return require_json_value(
-            await runner.execute_tool(self._code, full_args, state, entrypoint=self.entrypoint),
+            await self._sandbox_runner.execute(
+                self._code, full_args, state, language=self.language, entrypoint=self.entrypoint
+            ),
             f"CodeTool.{self.name}.result",
         )
 

@@ -1,4 +1,4 @@
-"""Tool runtime для capability-gateway: каждый platform tool как capability `tools.<tool_id>`.
+"""Tool runtime для Sandbox: каждый platform tool как capability `tools.<tool_id>`.
 
 Вызов исполняется в контексте подписанного `CapabilityExecutionContext`, а не сессии
 вызывающего: контекст пользователя/компании поднимается из него, как в фоновой задаче.

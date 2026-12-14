@@ -26,9 +26,13 @@ export type CrmItem = ResourceItem;
 // crm/graph_ui (graph-ui.resource.ts)
 // ============================================================================
 
+export type GraphMobilePanel = 'search' | 'timeline' | 'info' | 'tools';
+
 export interface CrmGraphUiSlice extends Record<string, unknown> {
     panels: Readonly<Record<string, boolean>>;
     timelineSeeded: boolean;
+    mobilePanel: GraphMobilePanel | null;
+    mobileFit: boolean;
 }
 
 

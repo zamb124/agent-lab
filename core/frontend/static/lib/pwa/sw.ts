@@ -6,6 +6,8 @@
  * Типы realm'а объявлены локально — lib.webworker несовместим с lib.dom в общем tsconfig.
  */
 
+import { notificationUrl } from './notification-url.js';
+
 interface SwExtendableEvent {
     waitUntil(promise: Promise<unknown>): void;
 }
@@ -463,79 +465,51 @@ sw.addEventListener('push', (event) => {
     return;
   }
 
-  let data: any;
+  let payload: unknown;
   try {
-    data = event.data.json();
-  } catch (e) {
-    data = {
-      title: '__PLATFORM_NAME__',
-      message: event.data.text()
-    };
+    payload = event.data.json();
+  } catch {
+    payload = { message: event.data.text() };
   }
-
-  const options = {
+  const data = pushFields(payload);
+  const tag = data.event_id || data.tag || data.type || 'notification';
+  event.waitUntil(sw.registration.showNotification(data.title || '__PLATFORM_NAME__', {
     body: data.message || data.body || '',
     icon: '/static/core/pwa/icons/icon-192x192.png',
     badge: '/static/core/pwa/icons/badge-72x72.png',
     vibrate: [100, 50, 100],
-    tag: data.tag || data.type || 'notification',
-    renotify: true,
+    tag,
+    renotify: false,
     requireInteraction: data.priority === 'urgent' || data.priority === 'high',
-    data: {
-      url: data.action_url || data.url || '/',
-      ...data.data
-    },
-    actions: data.actions || []
-  };
-
-  event.waitUntil(
-    (async () => {
-      const clientList = await sw.clients.matchAll({
-        type: 'window',
-        includeUncontrolled: true,
-      });
-      for (const client of clientList) {
-        if (client.url && client.url.startsWith(sw.location.origin)) {
-          client.postMessage({
-            type: 'linnex-web-push',
-            payload: {
-              title: data.title || '__PLATFORM_NAME__',
-              message: data.message || data.body || '',
-              tag: data.tag || data.type,
-              priority: data.priority,
-              url: data.url || data.action_url,
-              data: data.data,
-            },
-          });
-        }
-      }
-      await sw.registration.showNotification(data.title || '__PLATFORM_NAME__', options);
-    })()
-  );
+    data: { url: notificationUrl(data.url || data.action_url, sw.location.origin), event_id: tag },
+  }));
 });
 
-// Клик по уведомлению
+function pushFields(payload: unknown): Record<string, string> {
+  const fields: Record<string, string> = {};
+  if (payload && typeof payload === 'object') {
+    for (const [key, value] of Object.entries(payload)) {
+      if (typeof value === 'string') fields[key] = value;
+    }
+  }
+  return fields;
+}
+
 sw.addEventListener('notificationclick', (event) => {
-  console.log('[SW] Notification clicked');
-
   event.notification.close();
-
-  const url = event.notification.data?.url || '/';
-
-  event.waitUntil(
-    sw.clients.matchAll({ type: 'window', includeUncontrolled: true })
-      .then((clientList) => {
-        // Ищем открытое окно приложения
-        for (const client of clientList) {
-          if (client.url.includes(sw.location.origin) && 'focus' in client) {
-            client.navigate?.(url);
-            return client.focus?.();
-          }
-        }
-        // Открываем новое окно
-        return sw.clients.openWindow(url);
-      })
-  );
+  const url = notificationUrl(event.notification.data?.url, sw.location.origin);
+  event.waitUntil((async () => {
+    const windows = await sw.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of windows) {
+      if (new URL(client.url).origin !== sw.location.origin || !client.focus) continue;
+      if (client.url !== url) {
+        if (!client.navigate) continue;
+        await client.navigate(url);
+      }
+      return client.focus();
+    }
+    return sw.clients.openWindow(url);
+  })());
 });
 
 // Закрытие уведомления

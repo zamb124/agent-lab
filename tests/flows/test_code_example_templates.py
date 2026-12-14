@@ -9,7 +9,7 @@ text через mock-провайдер LLM тестового контура).
 
 http-post-json целится в testing-only echo endpoint capability-gateway:
 внешний интернет в тестах недоступен, SSRF пропускает только origin gateway —
-echo единственный POST-positive target (см. apps/sandbox/capability/api/v1/
+echo единственный POST-positive target (см. apps/sandbox/api/v1/
 capabilities.py::post_testing_echo). Это одновременно проверяет контракт
 входов: args.url подменяет дефолтный адрес примера.
 """
@@ -25,28 +25,84 @@ from httpx2 import AsyncClient
 from apps.flows.src.models.code_api import TemplatesResponse
 from core.capabilities import CapabilityLanguage
 from core.docs.models import CodeTemplate
-from core.types import JsonObject, require_json_object
+from core.types import JsonObject, require_json_array, require_json_object
 
 pytestmark = pytest.mark.timeout(240)
 
 LANGUAGES: list[CapabilityLanguage] = ["python", "javascript", "typescript", "go", "csharp"]
 
 CURATED_EXAMPLE_IDS = (
-    "http-post-json",
-    "files-create-report",
-    "state-accumulate",
-    "text-format-markdown",
-    "rag-knowledge-pipeline",
-    "files-read-attached",
-    "llm-complete",
-    "text-summarize",
     "channel-notify-user",
-    "tables-sql-report",
-    "data-validate-order",
+    "crm-create-contact",
     "csv-sales-etl",
+    "data-compare-periods",
+    "data-csv-write",
+    "data-dedupe-merge",
+    "data-diff-compare",
+    "data-flatten",
+    "data-group-aggregate",
+    "data-histogram",
+    "data-jsonl-parse",
+    "data-markdown-report",
+    "data-moving-average",
+    "data-normalize-input",
+    "data-pivot-table",
+    "data-resilient-pipeline",
+    "data-schema-infer",
+    "data-stats-percentiles",
+    "data-time-buckets",
+    "data-top-n-pareto",
+    "data-unflatten-rows",
+    "data-validate-order",
+    "files-create-report",
+    "files-grep-search",
+    "files-list-inventory",
+    "files-read-attached",
+    "files-roundtrip",
+    "files-template-fill",
     "http-pagination",
+    "http-parallel-batch",
+    "http-post-json",
     "http-retry-backoff",
+    "json-transform-nested",
+    "llm-classify",
+    "llm-complete",
+    "llm-extract-json",
+    "rag-knowledge-pipeline",
+    "state-accumulate",
+    "sync-digest",
+    "tables-crud-full",
+    "tables-schema-discovery",
+    "tables-sql-join",
+    "tables-sql-report",
+    "text-chunk-overlap",
+    "text-format-markdown",
+    "text-regex-extract",
+    "text-summarize",
+    "text-template-render",
+    "wiki-publish-report",
+    "worktracker-create-task",
 )
+
+
+def _number(value: object) -> float:
+    assert isinstance(value, int | float | str) and not isinstance(value, bool), value
+    return float(value)
+
+
+async def _templates(
+    flows_client_http: AsyncClient,
+    auth_headers: Mapping[str, str],
+    language: CapabilityLanguage,
+) -> list[CodeTemplate]:
+    response = await flows_client_http.get(
+        "/flows/api/v1/code/templates",
+        headers=dict(auth_headers),
+        params={"language": language},
+        timeout=30,
+    )
+    _ = response.raise_for_status()
+    return TemplatesResponse.model_validate(response.json()).templates
 
 
 async def _fetch_template(
@@ -55,19 +111,12 @@ async def _fetch_template(
     language: CapabilityLanguage,
     example_id: str,
 ) -> CodeTemplate:
-    response = await flows_client_http.get(
-        "/flows/api/v1/code/templates",
-        headers=dict(auth_headers),
-        params={"language": language},
-        timeout=30,
-    )
-    _ = response.raise_for_status()
-    payload = TemplatesResponse.model_validate(response.json())
+    templates = await _templates(flows_client_http, auth_headers, language)
     full_id = f"{language}-{example_id}"
-    for template in payload.templates:
+    for template in templates:
         if template.id == full_id:
             return template
-    available = [template.id for template in payload.templates]
+    available = [template.id for template in templates]
     raise AssertionError(
         f"{language}: пример {full_id} не отдан endpoint'ом — доступные: {available}"
     )
@@ -113,8 +162,12 @@ async def test_curated_examples_served_with_schemas(
     language: CapabilityLanguage,
 ) -> None:
     """REST отдаёт все curated-примеры языка с нетривиальным кодом и parameters_schema."""
+    templates = await _templates(flows_client_http, auth_headers_system, language)
+    by_id = {template.id: template for template in templates}
+    assert len(by_id) == len(templates)
     for example_id in CURATED_EXAMPLE_IDS:
-        template = await _fetch_template(flows_client_http, auth_headers_system, language, example_id)
+        template = by_id[f"{language}-{example_id}"]
+        assert template.language == language
         assert template.category != "starter", template.id
         assert template.parameters_schema is not None, template.id
         assert len(template.code) > 150, f"{template.id}: пример тривиален"
@@ -445,7 +498,7 @@ async def test_data_validate_order_example_executes(
         f"{language}: демо-заказ должен быть валиден — {str(valid_state)[:400]}"
     )
     total = valid_state.get("total")
-    assert isinstance(total, (int, float)) and abs(float(total) - 10970.0) < 0.01, (
+    assert isinstance(total, (int, float)) and abs(_number(total) - 10970.0) < 0.01, (
         f"{language}: total != 10970 — {str(total)[:100]}"
     )
     assert valid_state.get("positions") == 2, (
@@ -579,13 +632,13 @@ async def test_data_group_aggregate_example_executes(
     assert first.get("region") == "msk", (
         f"{language}: лидер должен быть msk — {str(first)[:200]}"
     )
-    assert abs(float(first.get("total") or 0) - 320.0) < 0.01, (
+    assert abs(_number(first.get("total")) - 320.0) < 0.01, (
         f"{language}: total msk должен быть 320 — {str(first)[:200]}"
     )
     assert first.get("count") == 2, (
         f"{language}: count msk должен быть 2 — {str(first)[:200]}"
     )
-    assert abs(float(first.get("average") or 0) - 160.0) < 0.01, (
+    assert abs(_number(first.get("average")) - 160.0) < 0.01, (
         f"{language}: average msk должен быть 160 — {str(first)[:200]}"
     )
 
@@ -698,7 +751,7 @@ async def test_json_transform_nested_example_executes(
     assert output_state.get("row_count") == 3, (
         f"{language}: ожидались 3 строки — {str(output_state)[:400]}"
     )
-    assert abs(float(output_state.get("grand_total") or 0) - 950.0) < 0.01, (
+    assert abs(_number(output_state.get("grand_total")) - 950.0) < 0.01, (
         f"{language}: grand_total должен быть 950 — {str(output_state)[:300]}"
     )
     rows = output_state.get("rows")
@@ -709,7 +762,7 @@ async def test_json_transform_nested_example_executes(
     assert first.get("order_id") == "ORD-1" and first.get("sku") == "A-1", (
         f"{language}: первая строка должна быть ORD-1/A-1 — {str(first)[:200]}"
     )
-    assert abs(float(first.get("line_total") or 0) - 200.0) < 0.01, (
+    assert abs(_number(first.get("line_total")) - 200.0) < 0.01, (
         f"{language}: line_total первой строки должен быть 200 — {str(first)[:200]}"
     )
 
@@ -740,11 +793,11 @@ async def test_tables_crud_full_example_executes(
     assert isinstance(first, list) and first[0] == "A-1", (
         f"{language}: первая строка должна быть A-1 — {str(first)[:200]}"
     )
-    assert float(first[1]) == 25.0, (
+    assert _number(first[1]) == 25.0, (
         f"{language}: qty A-1 после update должен быть 25 — {str(first)[:200]}"
     )
     second = rows[1]
-    assert isinstance(second, list) and second[0] == "B-2" and float(second[1]) == 5.0, (
+    assert isinstance(second, list) and second[0] == "B-2" and _number(second[1]) == 5.0, (
         f"{language}: вторая строка должна быть B-2/5 — {str(second)[:200]}"
     )
 
@@ -777,7 +830,7 @@ async def test_llm_extract_json_example_executes(
         f"{language}: customer не извлечён — {str(extracted)[:300]}"
     )
     total = extracted.get("total")
-    assert total is not None and abs(float(total) - 12500.0) < 0.01, (
+    assert total is not None and abs(_number(total) - 12500.0) < 0.01, (
         f"{language}: total должен быть 12500 — {str(extracted)[:300]}"
     )
 
@@ -831,11 +884,11 @@ async def test_tables_sql_join_example_executes(
     assert isinstance(first, list) and first[0] == "Анна", (
         f"{language}: лидер должна быть Анна — {str(first)[:200]}"
     )
-    assert float(first[2]) == 2.0 and abs(float(first[3]) - 8000.0) < 0.01, (
+    assert _number(first[2]) == 2.0 and abs(_number(first[3]) - 8000.0) < 0.01, (
         f"{language}: у Анны 2 заказа на 8000 — {str(first)[:200]}"
     )
     second = rows[1]
-    assert isinstance(second, list) and second[0] == "Борис" and abs(float(second[3]) - 1500.0) < 0.01, (
+    assert isinstance(second, list) and second[0] == "Борис" and abs(_number(second[3]) - 1500.0) < 0.01, (
         f"{language}: у Бориса 1500 — {str(second)[:200]}"
     )
 
@@ -886,7 +939,7 @@ async def test_data_resilient_pipeline_example_executes(
     assert output_state.get("error_count") == 2, (
         f"{language}: ожидались 2 ошибки — {str(output_state)[:300]}"
     )
-    assert abs(float(output_state.get("total") or 0) - 960.0) < 0.01, (
+    assert abs(_number(output_state.get("total")) - 960.0) < 0.01, (
         f"{language}: total должен быть 960 — {str(output_state)[:300]}"
     )
     errors = output_state.get("errors")
@@ -924,7 +977,7 @@ async def test_http_parallel_batch_example_executes(
     assert output_state.get("items") == 7, (
         f"{language}: ожидались 7 элементов — {str(output_state)[:300]}"
     )
-    assert abs(float(output_state.get("total_price") or 0) - 2800.0) < 0.01, (
+    assert abs(_number(output_state.get("total_price")) - 2800.0) < 0.01, (
         f"{language}: total_price должен быть 2800 — {str(output_state)[:300]}"
     )
     names = output_state.get("names")
@@ -1023,11 +1076,11 @@ async def test_data_unflatten_rows_example_executes(
     assert isinstance(items, list) and len(items) == 2, (
         f"{language}: у ORD-1 две позиции — {str(first)[:300]}"
     )
-    assert abs(float(first.get("total") or 0) - 450.0) < 0.01, (
+    assert abs(_number(first.get("total")) - 450.0) < 0.01, (
         f"{language}: total ORD-1 должен быть 450 — {str(first)[:200]}"
     )
     second = require_json_object(orders[1], "orders[1]")
-    assert abs(float(second.get("total") or 0) - 500.0) < 0.01, (
+    assert abs(_number(second.get("total")) - 500.0) < 0.01, (
         f"{language}: total ORD-2 должен быть 500 — {str(second)[:200]}"
     )
 
@@ -1115,7 +1168,7 @@ async def test_data_time_buckets_example_executes(
     assert first.get("date") == "2024-06-01", (
         f"{language}: первый день 2024-06-01 — {str(first)[:200]}"
     )
-    assert first.get("count") == 2 and abs(float(first.get("total") or 0) - 350.0) < 0.01, (
+    assert first.get("count") == 2 and abs(_number(first.get("total")) - 350.0) < 0.01, (
         f"{language}: 01 число — 2 события на 350 — {str(first)[:200]}"
     )
     assert output_state.get("skipped") == 0, (
@@ -1145,10 +1198,10 @@ async def test_data_pivot_table_example_executes(
     )
     msk = next((require_json_object(row, "row") for row in rows if require_json_object(row, "row").get("key") == "msk"), None)
     assert msk is not None, f"{language}: нет строки msk — {str(rows)[:300]}"
-    assert abs(float(msk.get("Q1") or 0) - 100.0) < 0.01 and abs(float(msk.get("total") or 0) - 250.0) < 0.01, (
+    assert abs(_number(msk.get("Q1")) - 100.0) < 0.01 and abs(_number(msk.get("total")) - 250.0) < 0.01, (
         f"{language}: msk Q1=100 total=250 — {str(msk)[:200]}"
     )
-    assert abs(float(output_state.get("grand_total") or 0) - 480.0) < 0.01, (
+    assert abs(_number(output_state.get("grand_total")) - 480.0) < 0.01, (
         f"{language}: grand_total 480 — {str(output_state)[:300]}"
     )
 
@@ -1173,7 +1226,7 @@ async def test_files_list_inventory_example_executes(
     assert isinstance(by_ext, list) and len(by_ext) >= 2, (
         f"{language}: by_extension минимум из 2 — {str(by_ext)[:300]}"
     )
-    extensions = {require_json_object(bucket, "bucket").get("extension") for bucket in by_ext}
+    extensions = [require_json_object(bucket, "bucket").get("extension") for bucket in by_ext]
     assert "csv" in extensions and "txt" in extensions, (
         f"{language}: расширения csv/txt — {str(extensions)[:200]}"
     )
@@ -1216,7 +1269,7 @@ async def test_data_diff_compare_example_executes(
         f"{language}: одна изменённая запись — {str(changed)[:200]}"
     )
     entry = require_json_object(changed[0], "changed[0]")
-    assert entry.get("key") == "A-1" and "price" in [str(f) for f in (entry.get("fields") or [])], (
+    assert entry.get("key") == "A-1" and "price" in require_json_array(entry.get("fields"), "fields"), (
         f"{language}: A-1 изменён в price — {str(entry)[:200]}"
     )
 
@@ -1266,16 +1319,16 @@ async def test_data_stats_percentiles_example_executes(
     assert output_state.get("count") == 10, (
         f"{language}: count 10 — {str(output_state)[:400]}"
     )
-    assert abs(float(output_state.get("mean") or 0) - 17.4) < 0.01, (
+    assert abs(_number(output_state.get("mean")) - 17.4) < 0.01, (
         f"{language}: mean 17.4 — {str(output_state)[:300]}"
     )
-    assert abs(float(output_state.get("median") or 0) - 16.0) < 0.01, (
+    assert abs(_number(output_state.get("median")) - 16.0) < 0.01, (
         f"{language}: median 16 — {str(output_state)[:300]}"
     )
-    assert abs(float(output_state.get("p95") or 0) - 28.3) < 0.01, (
+    assert abs(_number(output_state.get("p95")) - 28.3) < 0.01, (
         f"{language}: p95 28.3 — {str(output_state)[:300]}"
     )
-    assert abs(float(output_state.get("spread") or 0) - 22.0) < 0.01, (
+    assert abs(_number(output_state.get("spread")) - 22.0) < 0.01, (
         f"{language}: spread 22 — {str(output_state)[:300]}"
     )
 
@@ -1331,7 +1384,7 @@ async def test_data_schema_infer_example_executes(
     assert isinstance(fields, list) and len(fields) == 4, (
         f"{language}: 4 поля — {str(fields)[:300]}"
     )
-    by_name = {}
+    by_name: dict[str, str] = {}
     for item in fields:
         entry = require_json_object(item, "field")
         by_name[str(entry.get("field"))] = str(entry.get("type"))

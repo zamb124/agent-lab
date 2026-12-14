@@ -135,8 +135,9 @@ class TestToolRegistryPolicy:
         from apps.flows.src.tools.code_tool import CodeTool
         from apps.flows.src.tools.registry import ToolRegistry
 
-        reg = ToolRegistry(flow_factory=di.flow_factory)
+        reg = ToolRegistry(flow_factory=di.flow_factory, sandbox_runner=di.sandbox_runner)
         ct = CodeTool(
+            sandbox_runner=di.sandbox_runner,
             tool_id="ephemeral",
             code="async def run(args, state):\n    return {}",
             parameters_schema=EMPTY_PARAMETERS_SCHEMA,

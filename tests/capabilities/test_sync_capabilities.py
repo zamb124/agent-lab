@@ -73,8 +73,8 @@ def _execution_context(*, namespace: str) -> CapabilityExecutionContext:
     )
 
 
-async def test_sync_capabilities_cover_every_client_method(sandbox_capability_di) -> None:
-    manifest = await sandbox_capability_di.capability_registry.manifest()
+async def test_sync_capabilities_cover_every_client_method(sandbox_di) -> None:
+    manifest = await sandbox_di.capability_registry.manifest()
     names = {item.name for item in manifest.capabilities}
     expected = {f"sync.{method}" for method in SYNC_CLIENT_METHOD_NAMES}
     assert expected <= names
@@ -89,7 +89,7 @@ async def test_sync_capabilities_cover_every_client_method(sandbox_capability_di
 async def test_sync_capability_create_channel_send_and_list_messages(
     frontend_di,
     unique_id: str,
-sandbox_capability_di) -> None:
+sandbox_di) -> None:
     company = await Company.get("system")
     assert company is not None
     user = await User.get("system")
@@ -97,7 +97,7 @@ sandbox_capability_di) -> None:
     namespace = f"sync-cap-{unique_id}"
     await seed_namespace_via_repo(frontend_di, "system", namespace)
 
-    registry = sandbox_capability_di.capability_registry
+    registry = sandbox_di.capability_registry
     context = _execution_context(namespace=namespace)
     text = f"hello from capability {unique_id}"
 

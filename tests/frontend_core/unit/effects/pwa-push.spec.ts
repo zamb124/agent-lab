@@ -4,6 +4,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { notificationUrl } from '@platform/lib/pwa/notification-url.js';
 import { CoreEvents, createEvent } from '@platform/lib/events/contract.js';
 import type { EffectCtx, PlatformEvent } from '@platform/lib/events/contract.js';
 import { createPwaEffect, PWA_EVENTS } from '@platform/lib/events/effects/pwa.effect.js';
@@ -170,7 +171,7 @@ describe('pwaEffect: разрешение на уведомления', () => {
 describe('pwaEffect: веб-подписка', () => {
     it('существующая подписка всё равно upsert-ится на бэке (юзер мог смениться)', async () => {
         stubBrowser({ existing: makeSubscription({ p256dh: 'P', auth: 'A' }) });
-        const fetchSpy = stubFetchJson({ '/svc/api/push/subscribe': {} });
+        const fetchSpy = stubFetchJson({ '/svc/api/push/subscribe': { subscription_id: 'id' } });
         const { ctx, dispatched } = makeCtx();
         await createPwaEffect({ baseUrl: '/svc' })(eventOf(PWA_EVENTS.PUSH_SUBSCRIBE_REQUESTED), ctx);
         expect(subscribeBody(fetchSpy)).toEqual({
@@ -180,14 +181,14 @@ describe('pwaEffect: веб-подписка', () => {
             platform: 'web',
         });
         expect(dispatched).toEqual([
-            { type: CoreEvents.PWA_PUSH_REGISTERED, payload: { endpoint: 'https://push.example/sub1', transport: 'web_vapid' } },
+            { type: CoreEvents.PWA_PUSH_REGISTERED, payload: { subscription_id: 'id', transport: 'web_vapid' } },
         ]);
     });
 
     it('создаёт подписку по VAPID-ключу и отправляет ключи на сервер', async () => {
         const created = makeSubscription({ p256dh: 'P', auth: 'A' });
         const { subscribe } = stubBrowser({ created });
-        const fetchSpy = stubFetchJson({ '/svc/api/push/vapid-public-key': { publicKey: 'AQAB' }, '/svc/api/push/subscribe': {} });
+        const fetchSpy = stubFetchJson({ '/svc/api/push/vapid-public-key': { publicKey: 'AQAB' }, '/svc/api/push/subscribe': { subscription_id: 'id' } });
         const { ctx, dispatched } = makeCtx();
         await createPwaEffect({ baseUrl: '/svc' })(eventOf(PWA_EVENTS.PUSH_SUBSCRIBE_REQUESTED), ctx);
         expect(subscribe).toHaveBeenCalledOnce();
@@ -202,7 +203,7 @@ describe('pwaEffect: веб-подписка', () => {
 
     it('ключи берутся из getKey, когда toJSON их не отдал', async () => {
         stubBrowser({ created: makeSubscription({}) });
-        const fetchSpy = stubFetchJson({ '/svc/api/push/vapid-public-key': { publicKey: 'AQAB' }, '/svc/api/push/subscribe': {} });
+        const fetchSpy = stubFetchJson({ '/svc/api/push/vapid-public-key': { publicKey: 'AQAB' }, '/svc/api/push/subscribe': { subscription_id: 'id' } });
         const { ctx } = makeCtx();
         await createPwaEffect({ baseUrl: '/svc' })(eventOf(PWA_EVENTS.PUSH_SUBSCRIBE_REQUESTED), ctx);
         expect(subscribeBody(fetchSpy)).toMatchObject({ keys: { p256dh: 'AQID', auth: 'AQID' } });
@@ -240,5 +241,54 @@ describe('pwaEffect: отписка', () => {
         const { ctx, dispatched } = makeCtx();
         await createPwaEffect()(eventOf(PWA_EVENTS.PUSH_UNSUBSCRIBE_REQUESTED), ctx);
         expect(dispatched.map((d) => d.type)).toEqual([PWA_EVENTS.PUSH_UNSUBSCRIBED]);
+    });
+});
+
+describe('системные уведомления', () => {
+    it('на Android без Firebase не регистрирует токен', async () => {
+        vi.stubGlobal('navigator', { userAgent: 'Android' });
+        vi.stubGlobal('window', { Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android' } });
+        const { ctx, dispatched } = makeCtx({ auth: { status: 'authenticated' } });
+        const effect = createPwaEffect();
+        await effect(eventOf(CoreEvents.AUTH_USER_LOADED), ctx);
+        await effect(eventOf(PWA_EVENTS.PUSH_SUBSCRIBE_REQUESTED), ctx);
+        expect(dispatched).toEqual([]);
+    });
+
+    it('отписка удаляет на сервере только текущую установку', async () => {
+        const sub = makeSubscription({});
+        stubBrowser({ existing: sub });
+        const storage = new Map<string, string>();
+        vi.stubGlobal('window', {
+            PushManager: {},
+            localStorage: {
+                getItem: (key: string) => storage.get(key) ?? null,
+                setItem: (key: string, value: string) => storage.set(key, value),
+                removeItem: (key: string) => storage.delete(key),
+            },
+        });
+        const fetchSpy = stubFetchJson({
+            '/api/push/subscribe': { subscription_id: 'active-device' },
+            '/api/push/subscriptions/active-device': { success: true },
+        });
+        const { ctx, dispatched } = makeCtx();
+        const effect = createPwaEffect();
+        await effect(eventOf(PWA_EVENTS.PUSH_SUBSCRIBE_REQUESTED), ctx);
+        await effect(eventOf(PWA_EVENTS.PUSH_UNSUBSCRIBE_REQUESTED), ctx);
+        vi.stubGlobal('Notification', { permission: 'granted' });
+        await effect(eventOf(CoreEvents.AUTH_USER_LOADED), ctx);
+        expect(fetchSpy.mock.calls[1]?.[0]).toBe('/api/push/subscriptions/active-device');
+        expect(fetchSpy.mock.calls[1]?.[1]?.method).toBe('DELETE');
+        expect(dispatched.map((d) => d.type)).toEqual([CoreEvents.PWA_PUSH_REGISTERED, PWA_EVENTS.PUSH_UNSUBSCRIBED]);
+        expect(JSON.stringify(dispatched)).not.toContain(sub.endpoint);
+    });
+
+    it('web и native открывают один внутренний маршрут с query и fragment', () => {
+        const origin = 'https://example.org';
+        const path = '/flows/42/?tab=log#task';
+        expect(notificationUrl(path, origin)).toBe(origin + path);
+        for (const url of ['//outside.example', 'javascript:alert(1)', origin + '.invalid/', 'https://u@example.org']) {
+            expect(notificationUrl(url, origin)).toBe(origin + '/');
+        }
     });
 });

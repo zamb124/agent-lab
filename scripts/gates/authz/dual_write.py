@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 import sys
 
@@ -235,19 +236,10 @@ _CREATE_COMPENSATE: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         ("except Exception", "delete_returning"),
     ),
     (
-        "persist_flow_with_authz",
-        "apps/flows/realtime/operations.py",
-        ("except Exception", "FlowConfig.delete_by_flow_id"),
-    ),
-    (
-        "create_flow",
-        "apps/flows/src/services/flow_factory.py",
-        ("except Exception", "FlowConfig.delete_by_flow_id"),
-    ),
-    (
-        "_load_flow_bundle",
-        "apps/flows/src/services/flows_loader.py",
-        ("except Exception", "FlowConfig.delete_by_flow_id"),
+        "publication",
+        "apps/flows/src/models/flow_config.py",
+        ("except (Exception, CancelledError)", "current.version == version",
+         "cls.delete_by_id(current.flow_row_id)", "previous.is_current = True"),
     ),
     (
         "_persist_user",
@@ -313,8 +305,35 @@ def _check_symbol(
             )
 
 
+def _check_flow_publications(errors: list[str]) -> None:
+    """Синхронизация прав должна исполняться внутри компенсируемой публикации."""
+    for path, symbol, operation in (
+        ("realtime/operations.py", "persist_flow_with_authz", "_sync_flow_authz"),
+        ("realtime/operations.py", "op_flows_branch_remove", "sync_branch_deleted"),
+        ("src/services/flow_factory.py", "create_flow", "sync_flow_saved"),
+        ("src/services/flows_loader.py", "_load_flow_bundle", "_sync_loaded_flow"),
+        ("src/services/flow_write_service.py", "_persist", "sync_flow_saved"),
+    ):
+        tree = ast.parse((_ROOT / "apps/flows" / path).read_text(encoding="utf-8"))
+        found = any(
+            fn.name == symbol
+            and isinstance(block, ast.AsyncWith)
+            and any(isinstance(item.context_expr, ast.Call)
+                    and ast.unparse(item.context_expr.func) == "FlowConfig.publication"
+                    for item in block.items)
+            and any(isinstance(node, ast.Await) and isinstance(node.value, ast.Call)
+                    and ast.unparse(node.value.func).split(".")[-1] == operation
+                    for node in ast.walk(block))
+            for fn in ast.walk(tree) if isinstance(fn, ast.AsyncFunctionDef)
+            for block in fn.body
+        )
+        if not found:
+            errors.append(f"{path}: {symbol} must await {operation} within FlowConfig.publication")
+
+
 def main() -> int:
     errors: list[str] = []
+    _check_flow_publications(errors)
     for symbol, rel_path, required in _MUTATORS:
         _check_symbol(errors, symbol, rel_path, required)
     for symbol, rel_path, required in _CREATE_COMPENSATE:

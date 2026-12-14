@@ -19,18 +19,11 @@ from core.capabilities import (
     issue_execution_token,
     locked_down_code_sandbox_policy,
 )
+from core.capabilities.models import SANDBOX_EXEC_PATH
 from core.types import JsonObject, JsonValue, model_json_object, require_json_object
 from tests.flows._flow_ui_session import a2a_send, text_message
 
 pytestmark = pytest.mark.timeout(300)
-
-_RUNNER_EXECUTE = {
-    "python": ("sandbox", "/sandbox/api/v1/exec"),
-    "javascript": ("sandbox", "/sandbox/api/v1/exec"),
-    "typescript": ("sandbox", "/sandbox/api/v1/exec"),
-    "go": ("sandbox", "/sandbox/api/v1/exec"),
-    "csharp": ("sandbox", "/sandbox/api/v1/exec"),
-}
 
 
 def _context() -> CapabilityExecutionContext:
@@ -96,9 +89,8 @@ async def _execute(
     language: CapabilityLanguage,
     code: str,
 ) -> CodeExecutionResponse:
-    service_name, path = _RUNNER_EXECUTE[language]
     async with AsyncClient(timeout=120.0) as client:
-        response = await client.post(f"{sandbox_services[service_name]}{path}", json=_payload(language, code))
+        response = await client.post(f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}", json=_payload(language, code))
     _ = response.raise_for_status()
     return _execution(response)
 

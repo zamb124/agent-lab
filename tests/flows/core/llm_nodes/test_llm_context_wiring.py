@@ -11,7 +11,6 @@ from apps.flows.di import FlowsDi
 from apps.flows.src.durable_execution import RunStartedPayload, WorkflowEventType
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.nodes import LlmNode
 from core.ai.company_settings import METADATA_KEY, CompanyAIProviders, LLMContextPatch
 from core.config import get_settings
@@ -81,7 +80,7 @@ async def test_llm_node_source_registry_respects_mode_and_retrieval(
         node_id=node_config.node_id,
         config=cast(JsonObject, node_config.model_dump(mode="json")),
         node_config=node_config,
-        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        execution=di.node_constructor.execution_context,
         redis_client=di.node_constructor.redis_client,
         flow_factory=di.flow_factory,
         crm_client=di.node_constructor.crm_client,
@@ -89,7 +88,7 @@ async def test_llm_node_source_registry_respects_mode_and_retrieval(
         namespace_service=di.node_constructor.namespace_service,
         authz_service=di.node_constructor.authz_service,
         tool_registry=di.tool_registry,
-        workflow_runtime=di.node_constructor.workflow_runtime,
+        workflow_runtime=di.workflow_runtime,
         text_transform_service=di.node_constructor.text_transform_service,
         emitter_factory=di.node_constructor.emitter_factory,
         llm_runtime=di.node_constructor.llm_runtime,
@@ -139,7 +138,7 @@ async def test_llm_node_memory_source_follows_agent_memory_resource(
         node_id=node_config.node_id,
         config=cast(JsonObject, node_config.model_dump(mode="json")),
         node_config=node_config,
-        execution=execution_context_for(di.node_constructor.workflow_runtime),
+        execution=di.node_constructor.execution_context,
         redis_client=di.node_constructor.redis_client,
         flow_factory=di.flow_factory,
         crm_client=di.node_constructor.crm_client,
@@ -147,7 +146,7 @@ async def test_llm_node_memory_source_follows_agent_memory_resource(
         namespace_service=di.node_constructor.namespace_service,
         authz_service=di.node_constructor.authz_service,
         tool_registry=di.tool_registry,
-        workflow_runtime=di.node_constructor.workflow_runtime,
+        workflow_runtime=di.workflow_runtime,
         text_transform_service=di.node_constructor.text_transform_service,
         emitter_factory=di.node_constructor.emitter_factory,
         llm_runtime=di.node_constructor.llm_runtime,
@@ -201,7 +200,7 @@ async def test_llm_node_applies_company_llm_context_patch(
             node_id=node_config.node_id,
             config=cast(JsonObject, node_config.model_dump(mode="json")),
             node_config=node_config,
-            execution=execution_context_for(di.node_constructor.workflow_runtime),
+            execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
             crm_client=di.node_constructor.crm_client,
@@ -209,7 +208,7 @@ async def test_llm_node_applies_company_llm_context_patch(
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
             tool_registry=di.tool_registry,
-            workflow_runtime=di.node_constructor.workflow_runtime,
+            workflow_runtime=di.workflow_runtime,
             text_transform_service=di.node_constructor.text_transform_service,
             emitter_factory=di.node_constructor.emitter_factory,
             llm_runtime=di.node_constructor.llm_runtime,

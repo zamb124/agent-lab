@@ -12,7 +12,6 @@ import pytest
 from apps.flows.di import FlowsDi
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models.execution_limits import get_graph_max_iterations
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import (
     BaseNode,
@@ -85,7 +84,7 @@ def patch_node(
     config: JsonObject = {"node_type": node_type, "patch": patch or {}}
     if max_visits_per_run is not None:
         config["max_visits_per_run"] = max_visits_per_run
-    return _StatePatchNode(node_id, config=config, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
+    return _StatePatchNode(node_id, config=config, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client)
 
 
 def make_state(flow_id: str, unique_id: str, **extra: object) -> ExecutionState:
@@ -128,7 +127,7 @@ class TestCodeNode:
             "code": """async def run(args, state):
     state.result = "done"
     return {"result": "done"}"""
-        }, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
+        }, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client)
         with pytest.raises(RuntimeError, match="requires durable workflow instance"):
             _ = await node.execute(make_state("code_context", unique_id))
 
@@ -143,7 +142,7 @@ class TestCodeNode:
             "code": """async def run(args, state):
     state.async_result = "async_done"
     return {"async_result": "async_done"}"""
-        }, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
+        }, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client)
         with pytest.raises(RuntimeError, match="requires durable workflow instance"):
             _ = await node.execute(make_state("code_context", unique_id))
 
@@ -158,7 +157,7 @@ class TestCodeNode:
             "code": """async def run(args, state):
     state.stage = "next"
     return {"stage": "next"}"""
-        }, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
+        }, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client)
         state = make_state("code_context", unique_id, stage="init")
         with pytest.raises(RuntimeError, match="requires durable workflow instance"):
             _ = await node.execute(state)
@@ -248,7 +247,7 @@ class TestFlowWithEdges:
                 {"from_node": "step2", "to_node": None},
             ],
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
 
         result = await run_test_flow(di=di, flow=flow, unique_id=unique_id)
@@ -281,7 +280,7 @@ class TestFlowWithEdges:
                 {"from_node": "invalid_path", "to_node": None},
             ],
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
 
         result = await run_test_flow(di=di, flow=flow, unique_id=unique_id)
@@ -312,7 +311,7 @@ class TestFlowWithEdges:
                 {"from_node": "invalid_path", "to_node": None},
             ],
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
 
         result = await run_test_flow(di=di, flow=flow, unique_id=unique_id)
@@ -340,7 +339,7 @@ class TestFlowWithEdges:
                 {"from_node": "success", "to_node": None},
             ],
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
 
         result = await run_test_flow(di=di, flow=flow, unique_id=unique_id)
@@ -368,7 +367,7 @@ class TestFlowWithEdges:
                 {"from_node": "step2", "to_node": None},
             ],
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
 
         result = await run_test_flow(di=di, flow=flow, unique_id=unique_id)
@@ -393,7 +392,7 @@ class TestFlowWithEdges:
             nodes=nodes,
             edges=[],
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
 
         with pytest.raises(ValueError, match="not found"):
@@ -405,7 +404,7 @@ class TestFlowWithEdges:
         self, di: FlowsDi, unique_id: str, node_type: str,
     ) -> None:
         """Цикл без лимита посещений узла завершается на реальном лимите графа."""
-        execution = execution_context_for(di.node_constructor.workflow_runtime)
+        execution = di.node_constructor.execution_context
         nodes: dict[str, BaseNode] = {
             node_id: patch_node(node_id, di=di, node_type=node_type)
             if node_type == "function"
@@ -450,7 +449,7 @@ class TestFlowWithEdges:
             nodes=nodes,
             edges=[{"from_node": "prep", "to_node": None}],
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
         state = make_state(flow.flow_id, unique_id)
         state.current_nodes = ["prep"]
@@ -483,7 +482,7 @@ class TestFlowWithEdges:
             nodes=nodes,
             edges=[{"from_node": "loop", "to_node": "loop"}],
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
         from core.errors import NodeCallLimitError
 
@@ -500,7 +499,7 @@ class TestFlowWithEdges:
             "nc": _PassthroughNonCodeNode("nc", config={
                 "node_type": "external_api",
                 "max_visits_per_run": 2,
-            }, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client),
+            }, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client),
         }
         flow = Flow(
             flow_id="ncmv",
@@ -509,7 +508,7 @@ class TestFlowWithEdges:
             nodes=nodes,
             edges=[{"from_node": "nc", "to_node": "nc"}],
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
         from core.errors import NodeCallLimitError
 
@@ -558,7 +557,7 @@ class TestFlowVariables:
             "main": _CaptureVariablesNode(
                 "main",
                 config={"node_type": "function"},
-                execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+                execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
             ),
         }
 
@@ -570,7 +569,7 @@ class TestFlowVariables:
             edges=[{"from_node": "main", "to_node": None}],
             variables={"company": "TestCorp", "phone": "123-456"},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
 
         result = await run_test_flow(di=di, flow=flow, unique_id=unique_id)
@@ -587,7 +586,7 @@ class TestFlowVariables:
             "main": _GreetingFromVariablesNode(
                 "main",
                 config={"node_type": "function"},
-                execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client,
+                execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
             ),
         }
 
@@ -599,7 +598,7 @@ class TestFlowVariables:
             edges=[{"from_node": "main", "to_node": None}],
             variables={"company": "Acme Inc"},
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
 
         result = await run_test_flow(di=di, flow=flow, unique_id=unique_id)
@@ -722,7 +721,7 @@ class TestFlowConditionEvaluation:
                 {"from_node": "active", "to_node": None},
             ],
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
 
         result = await run_test_flow(di=di, flow=flow, unique_id=unique_id)
@@ -753,7 +752,7 @@ class TestFlowConditionEvaluation:
                 {"from_node": "low", "to_node": None},
             ],
             interface=default_chat_document(),
-            execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+            execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
 
         result = await run_test_flow(di=di, flow=flow, unique_id=unique_id)

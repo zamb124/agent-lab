@@ -65,6 +65,7 @@ RUN groupadd --system --gid 10001 sandbox \
     && chmod -R a+rX /opt/sandbox
 
 COPY core/ ./core/
+COPY mobile/config/products.json ./mobile/config/products.json
 COPY apps/ ./apps/
 COPY scripts/ ./scripts/
 COPY migrations/ ./migrations/

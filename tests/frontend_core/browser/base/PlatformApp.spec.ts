@@ -15,6 +15,7 @@ import { hasFactory } from '@platform/lib/events/factory-registry.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import { CRMApp } from '../../../../apps/crm/ui/app/crm-app.js';
 import { FlowsApp } from '../../../../apps/flows/ui/app/flows-app.js';
+import { GeoApp } from '../../../../apps/geo/ui/app/geo-app.js';
 import { FrontendApp } from '../../../../apps/frontend/ui/app/frontend-app.js';
 import { OfficeApp } from '../../../../apps/office/ui/app/office-app.js';
 import { LinnexModelsApp } from '../../../../apps/provider_litserve/ui/app/litserve-app.js';
@@ -26,6 +27,7 @@ import { ensureTokensLoaded, q, qs, shadow, type TestEl } from '../helpers/dom.j
 const PLATFORM_ASSISTANT_BRANCH_MATRIX = Object.freeze([
     { serviceId: 'frontend', branchId: 'console', app: FrontendApp },
     { serviceId: 'crm', branchId: 'crm', app: CRMApp },
+    { serviceId: 'geo', branchId: 'geo', app: GeoApp },
     { serviceId: 'flows', branchId: 'flows', app: FlowsApp },
     { serviceId: 'sync', branchId: 'sync', app: SyncApp },
     { serviceId: 'rag', branchId: 'documents', app: RagApp },
@@ -177,7 +179,10 @@ describe('PlatformApp: render', () => {
             const launcher = qs(shadow(drawer), '.launcher');
             const tabs = shadow(nav).querySelectorAll('button');
             expect(tabs.length).to.equal(5);
+            // Safari оставляет layout viewport прежним при уменьшенном visualViewport.
+            app.style.setProperty('--app-vh', '490px');
             const bar = nav.getBoundingClientRect();
+            expect(bar.bottom).to.be.at.most(app.getBoundingClientRect().bottom);
             const button = launcher.getBoundingClientRect();
             expect(qs(root, '.main').getBoundingClientRect().bottom).to.be.at.most(bar.top);
             expect(button.top).to.be.at.least(bar.top);
@@ -194,6 +199,7 @@ describe('PlatformApp: render', () => {
             await elementUpdated(drawer);
             expect(launcher.isConnected).to.equal(false);
             expect(lastTab.getBoundingClientRect().right).to.be.greaterThan(before);
+            app.style.removeProperty('--app-vh');
             await setViewport({ width: 1024, height: 768 });
             expect(nav.getClientRects().length).to.equal(0);
             expect(qs(root, '.main').getBoundingClientRect().height).to.equal(innerHeight);

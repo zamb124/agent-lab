@@ -1,4 +1,4 @@
-"""REST-зеркало tool runtime для capability-gateway (`flows/tool_runtime/*`)."""
+"""REST-зеркало tool runtime для Sandbox (`flows/tool_runtime/*`)."""
 
 from __future__ import annotations
 

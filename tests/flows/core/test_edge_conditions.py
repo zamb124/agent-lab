@@ -13,7 +13,6 @@ from pydantic import ValidationError
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.flow_ui.templates import default_chat_document
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import BaseNode, NodeInputs, NodeRunResult
 from apps.flows.src.state import ExecutionState
@@ -63,7 +62,7 @@ def patch_node(
         {"node_type": "test_state_patch", "patch": dict(patch)},
         f"nodes.{node_id}",
     )
-    return StatePatchNode(node_id=node_id, config=config, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
+    return StatePatchNode(node_id=node_id, config=config, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client)
 
 
 def make_flow(
@@ -83,7 +82,7 @@ def make_flow(
         nodes=runtime_nodes,
         edges=edges,
         interface=default_chat_document(),
-        execution=execution_context_for(di.node_constructor.workflow_runtime), emitter_factory=di.node_constructor.emitter_factory,
+        execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
     )
 
 
@@ -91,7 +90,7 @@ def make_flow(
 class TestStrictConditionContract:
     def test_node_config_requires_explicit_type(self, di: FlowsDi) -> None:
         with pytest.raises(ValueError, match="config.node_type is required"):
-            _ = StatePatchNode(node_id="bad", config={"patch": {}}, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
+            _ = StatePatchNode(node_id="bad", config={"patch": {}}, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client)
 
     @pytest.mark.asyncio
     async def test_string_condition_rejected(self, di: FlowsDi) -> None:

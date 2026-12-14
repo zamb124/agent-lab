@@ -1,6 +1,7 @@
 {
   "name": "@linnex/mobile-build",
   "private": true,
+  "type": "module",
   "description": "Оболочки магазинов для PWA Linnex: Android Capacitor (Google Play), iOS Capacitor (App Store)",
   "scripts": {
     "pwa:lighthouse": "bash scripts/run-lighthouse-ci.sh",

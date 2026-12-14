@@ -1,0 +1,12 @@
+[build]
+steps = [
+  ["/opt/stdlib/compile", "-p", "main", "-importcfg", "/opt/stdlib/imports", "-o", "main.o", "main.go"],
+  ["/opt/stdlib/link", "-s", "-w", "-importcfg", "/opt/stdlib/imports", "-o", "program", "main.o"],
+]
+outputs = ["program"]
+
+[invoke]
+kind = "cli"
+argv = ["./program"]
+input = "stdin_json"
+output = "json"

@@ -1004,6 +1004,7 @@ class TestExplicitModeStreaming:
         """
         flow_id = f"explicit_streaming_{unique_id}"
         finish_tool = CodeTool(
+            sandbox_runner=di.sandbox_runner,
             tool_id="finish",
             code="async def execute(args: dict, state: dict = None):\n    return args.get('answer', '')",
             description="Завершает агента",
@@ -1034,7 +1035,7 @@ class TestExplicitModeStreaming:
             tools=[finish_tool],
             llm=None,
             prompt="Отвечай через finish.",
-            workflow_runtime=di.node_constructor.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
+            workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
         image_gen=get_settings().image_gen)
         state = make_flow_state(flow_id)
         state.messages = []
@@ -1080,7 +1081,7 @@ class TestExplicitModeStreaming:
             tools=[],
             llm=None,
             prompt="Отвечай как хочешь.",
-            workflow_runtime=di.node_constructor.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
+            workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
         image_gen=get_settings().image_gen)
         state = make_flow_state(flow_id)
         state.messages = []

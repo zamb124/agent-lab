@@ -1,4 +1,4 @@
-"""Сборка CapabilityExecutionContext для code-runner и builtin tools через gateway."""
+"""Контекст выполнения кода и встроенных инструментов в Sandbox."""
 
 from __future__ import annotations
 

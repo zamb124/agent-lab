@@ -11,7 +11,6 @@ FlowNode поддерживает input_mapping для передачи конк
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.models.enums import NodeType
-from apps.flows.src.runtime.execution_context import execution_context_for
 from apps.flows.src.runtime.nodes import FlowNode
 from apps.flows.src.state import ExecutionState
 from core.types import JsonObject
@@ -23,7 +22,7 @@ def flow_node(di: FlowsDi, *, node_id: str, config: JsonObject) -> FlowNode:
     return FlowNode(
         node_id=node_id,
         config={"node_type": NodeType.FLOW.value, **config},
-        execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, tool_registry=di.tool_registry, handoff_orchestrator_service=di.node_constructor.handoff_orchestrator_service,
+        execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client, flow_factory=di.flow_factory, tool_registry=di.tool_registry, handoff_orchestrator_service=di.node_constructor.handoff_orchestrator_service,
     )
 
 

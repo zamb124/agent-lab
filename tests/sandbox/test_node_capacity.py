@@ -1,0 +1,81 @@
+"""Реальные блокировки узла между процессами, очередь и отмена."""
+
+import asyncio
+import sys
+from pathlib import Path
+
+import pytest
+
+from apps.sandbox.worker import NodeCapacity
+
+
+@pytest.mark.parametrize(("slots", "queue"), [(0, 1), (257, 1), (1, -1), (1, 1025)])
+def test_invalid_capacity_rejected(tmp_path: Path, slots: int, queue: int) -> None:
+    with pytest.raises(ValueError):
+        _ = NodeCapacity(tmp_path, slots, queue)
+
+
+@pytest.mark.asyncio
+async def test_independent_process_obeys_node_limit(tmp_path: Path) -> None:
+    capacity = NodeCapacity(tmp_path, slots=1, queue=0)
+    source = """
+import asyncio
+import sys
+from pathlib import Path
+
+from apps.sandbox.worker import NodeCapacity
+
+async def reserve():
+    async with NodeCapacity(Path(sys.argv[1]), slots=1, queue=0).admit():
+        print("assigned")
+
+asyncio.run(reserve())
+"""
+    async with capacity.admit():
+        process = await asyncio.create_subprocess_exec(
+            sys.executable, "-c", source, str(tmp_path),
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
+        out, err = await process.communicate()
+        assert process.returncode != 0
+        assert b"node queue full" in err
+        assert not out
+    async with capacity.admit():
+        assert (tmp_path / "vm-0").exists()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_waiter_and_expired_deadline_release_queue(tmp_path: Path) -> None:
+    capacity = NodeCapacity(tmp_path, slots=1, queue=1)
+    entered = asyncio.Event()
+
+    async def wait_for_slot() -> None:
+        entered.set()
+        async with capacity.admit():
+            pytest.fail("occupied VM slot was assigned")
+
+    async with capacity.admit():
+        task = asyncio.create_task(wait_for_slot())
+        await entered.wait()
+        with pytest.raises(RuntimeError, match="node queue full"):
+            async with capacity.admit():
+                pytest.fail("queue limit ignored")
+        _ = task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        with pytest.raises(TimeoutError):
+            async with asyncio.timeout(0.01):
+                await wait_for_slot()
+    async with capacity.admit():
+        assert (tmp_path / "vm-0").exists()
+
+
+@pytest.mark.asyncio
+async def test_worker_releases_slot_on_failure(tmp_path: Path) -> None:
+    capacity = NodeCapacity(tmp_path, slots=2, queue=0)
+    async with capacity.admit():
+        with pytest.raises(ValueError, match="task failed"):
+            async with capacity.admit():
+                raise ValueError("task failed")
+        async with capacity.admit():
+            assert (tmp_path / "vm-1").exists()

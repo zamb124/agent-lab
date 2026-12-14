@@ -18,13 +18,18 @@ import websockets
 from fastapi import WebSocket, WebSocketDisconnect
 
 from core.capabilities.lsp_stdio import BRIDGE_PID_FILENAME, BRIDGE_PORT_FILENAME
-from core.capabilities.models import CapabilityLanguage, CodeLspSession, LspWorkspace
+from core.capabilities.models import (
+    SANDBOX_LSP_PREFIX,
+    CapabilityLanguage,
+    CodeLspSession,
+    LspWorkspace,
+)
 from core.capabilities.runtime_executables import (
     platform_runtime_bin_dir,
     resolve_runtime_executable,
 )
 from core.logging import get_logger
-from core.utils.process_env import child_process_env
+from core.utils.process_env import sandbox_process_env
 
 logger = get_logger(__name__)
 
@@ -46,60 +51,63 @@ class _LiveSession:
     bridge: asyncio.subprocess.Process
 
 
+@dataclass(frozen=True, slots=True)
+class LspTools:
+    command: LspCommandFactory
+    prepare: WorkspacePrepare | None = None
+    env: dict[str, str] | None = None
+
+
 @final
 class LspSessionManager:
-    """Один manager на языковой workload sandbox: temp vfs + LS bridge-процесс + WS proxy."""
+    """Жизненный цикл всех редакторских сессий Sandbox."""
 
-    def __init__(
-        self,
-        *,
-        command_factory: LspCommandFactory,
-        extra_prepare: WorkspacePrepare | None = None,
-        extra_env: dict[str, str] | None = None,
-        public_ws_prefix: str,
-    ) -> None:
-        self._command_factory = command_factory
-        self._extra_prepare = extra_prepare
-        self._extra_env = extra_env
-        self._public_ws_prefix = public_ws_prefix.rstrip("/")
+    def __init__(self) -> None:
         self._sessions: dict[str, _LiveSession] = {}
         self._lock = asyncio.Lock()
 
-    async def create(self, workspace: LspWorkspace) -> CodeLspSession:
+    async def create(self, workspace: LspWorkspace, tools: LspTools) -> CodeLspSession:
         async with self._lock:
             await self._evict_if_needed()
             session_id = str(uuid.uuid4())
             root = Path(f"/tmp/platform-code-lsp-{session_id}")
-            if root.exists():
-                shutil.rmtree(root)
-            root.mkdir(parents=True, exist_ok=True)
-            for item in workspace.files:
-                path = root / item.path
-                path.parent.mkdir(parents=True, exist_ok=True)
-                _ = path.write_text(item.content, encoding="utf-8")
-            if self._extra_prepare is not None:
-                self._extra_prepare(root, workspace)
-            command = self._command_factory()
-            solution = root / "UserCode.sln"
-            if solution.is_file():
-                command = [*command, "--solution", str(solution)]
-            env = _bridge_process_env()
-            if self._extra_env is not None:
-                env.update(self._extra_env)
-            bridge = await asyncio.create_subprocess_exec(
-                sys.executable,
-                "-m",
-                "core.capabilities.lsp_bridge",
-                session_id,
-                str(root),
-                json.dumps(command),
-                str(workspace.language),
-                cwd=str(_REPO_ROOT),
-                env=env,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=None,
-            )
-            await _wait_bridge_port(root, bridge)
+            root.mkdir(mode=0o700)
+            bridge: asyncio.subprocess.Process | None = None
+            try:
+                _ = (root / ".language").write_text(workspace.language, encoding="utf-8")
+                for item in workspace.files:
+                    path = root / item.path
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    _ = path.write_text(item.content, encoding="utf-8")
+                if tools.prepare is not None:
+                    await asyncio.to_thread(tools.prepare, root, workspace)
+                command = await asyncio.to_thread(tools.command)
+                solution = root / "UserCode.sln"
+                if solution.is_file():
+                    command = [*command, "--solution", str(solution)]
+                env = _bridge_process_env(root)
+                if tools.env is not None:
+                    env.update(tools.env)
+                bridge = await asyncio.create_subprocess_exec(
+                    sys.executable,
+                    "-m",
+                    "core.capabilities.lsp_bridge",
+                    session_id,
+                    str(root),
+                    json.dumps(command),
+                    str(workspace.language),
+                    cwd=str(_REPO_ROOT),
+                    env=env,
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=None,
+                )
+                await _wait_bridge_port(root, bridge)
+            except BaseException:
+                if bridge is not None and bridge.returncode is None:
+                    bridge.kill()
+                    _ = await bridge.wait()
+                shutil.rmtree(root, ignore_errors=True)
+                raise
             live = _LiveSession(
                 session_id=session_id,
                 language=workspace.language,
@@ -131,8 +139,15 @@ class LspSessionManager:
         for live in sessions:
             await self._destroy(live)
 
-    def exists(self, session_id: str) -> bool:
-        return _read_bridge_port(Path(f"/tmp/platform-code-lsp-{session_id}")) is not None
+    def exists(self, session_id: str, language: CapabilityLanguage) -> bool:
+        root = Path(f"/tmp/platform-code-lsp-{session_id}")
+        try:
+            return (
+                (root / ".language").read_text(encoding="utf-8") == language
+                and _read_bridge_port(root) is not None
+            )
+        except FileNotFoundError:
+            return False
 
     async def attach_websocket(self, websocket: WebSocket, session_id: str) -> None:
         port = _read_bridge_port(Path(f"/tmp/platform-code-lsp-{session_id}"))
@@ -187,7 +202,7 @@ class LspSessionManager:
             language_id=live.language_id,
             root_uri=live.root.as_uri(),
             document_uri=document.as_uri(),
-            ws_path=f"{self._public_ws_prefix}/{live.session_id}",
+            ws_path=f"{SANDBOX_LSP_PREFIX}/{live.language}/ws/{live.session_id}",
         )
 
     async def _evict_if_needed(self) -> None:
@@ -218,14 +233,14 @@ class LspSessionManager:
         logger.info("code_lsp.session_closed", session_id=live.session_id)
 
 
-def _bridge_process_env() -> dict[str, str]:
-    env = child_process_env()
+def _bridge_process_env(root: Path) -> dict[str, str]:
+    temporary = root / ".tmp"
+    temporary.mkdir(mode=0o700)
+    env = sandbox_process_env(temporary)
+    env["HOME"] = str(root)
     runtime_bin = str(platform_runtime_bin_dir())
     env["PATH"] = f"{runtime_bin}{os.pathsep}{env.get('PATH', '')}"
-    pythonpath = env.get("PYTHONPATH", "")
-    repo = str(_REPO_ROOT)
-    env["PYTHONPATH"] = repo if pythonpath == "" else f"{repo}{os.pathsep}{pythonpath}"
-    env["PYTHONNOUSERSITE"] = "1"
+    env["PYTHONPATH"] = str(_REPO_ROOT)
     dotnet = resolve_runtime_executable("dotnet")
     if dotnet is not None:
         env["DOTNET_ROOT"] = str(Path(dotnet).resolve().parent)

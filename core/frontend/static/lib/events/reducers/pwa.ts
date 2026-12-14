@@ -4,7 +4,7 @@
  * Поля state.pwa:
  *   pushPermission:    'default' | 'granted' | 'denied'
  *   pushRegistered:    boolean
- *   pushEndpoint:      string|null
+ *   pushSubscriptionId:      string|null
  *   installAvailable:  boolean
  *   installed:         boolean
  *   updateAvailable:   boolean
@@ -17,7 +17,7 @@ import type { PlatformEvent } from '../contract.js';
 export interface PwaState {
     pushPermission: 'default' | 'granted' | 'denied';
     pushRegistered: boolean;
-    pushEndpoint: string | null;
+    pushSubscriptionId: string | null;
     installAvailable: boolean;
     installed: boolean;
     updateAvailable: boolean;
@@ -29,7 +29,7 @@ import { payloadFields } from '../payload.js';
 export const initialPwaState: PwaState = Object.freeze({
     pushPermission: 'default',
     pushRegistered: false,
-    pushEndpoint: null,
+    pushSubscriptionId: null,
     installAvailable: false,
     installed: false,
     updateAvailable: false,
@@ -44,11 +44,12 @@ export function pwaReducer(state: PwaState = initialPwaState, event: PlatformEve
             return state.pushPermission === perm ? state : { ...state, pushPermission: perm };
         }
         case CoreEvents.PWA_PUSH_REGISTERED: {
-            const endpoint = (payloadFields(event)).endpoint;
-            return { ...state, pushRegistered: true, pushEndpoint: typeof endpoint === 'string' && endpoint ? endpoint : state.pushEndpoint };
+            const id = payloadFields(event).subscription_id;
+            return { ...state, pushRegistered: true, pushSubscriptionId: typeof id === 'string' ? id : null };
         }
+        case CoreEvents.AUTH_LOGGED_OUT:
         case PWA_EVENTS.PUSH_UNSUBSCRIBED:
-            return { ...state, pushRegistered: false, pushEndpoint: null };
+            return { ...state, pushRegistered: false, pushSubscriptionId: null };
         case CoreEvents.PWA_INSTALL_AVAILABLE:
             return state.installAvailable ? state : { ...state, installAvailable: true };
         case CoreEvents.PWA_INSTALLED:

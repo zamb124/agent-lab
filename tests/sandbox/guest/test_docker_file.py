@@ -39,11 +39,13 @@ def test_docker_file_python_requirements() -> None:
     )
     assert "pip install -r requirements.txt" in dockerfile
     assert "uv sync" not in dockerfile
+    assert "COPY --from=" not in dockerfile
 
 
 def test_docker_file_python_stdlib_has_no_install() -> None:
     dockerfile = docker_file(GuestLanguage.PYTHON, {"main.py": b"print(1)\n"})
     assert "uv sync" not in dockerfile
+    assert "COPY --from=" not in dockerfile
     assert "pip install" not in dockerfile
     assert "ENTRYPOINT" in dockerfile
 
@@ -135,14 +137,14 @@ def test_docker_file_base_registry_prefix() -> None:
         base_registry="linnex.cr.cloud.ru/library",
     )
     assert "FROM linnex.cr.cloud.ru/library/python:3.14-slim" in dockerfile
-    assert "ghcr.io/astral-sh/uv:latest" in dockerfile
+    assert "ghcr.io/" not in dockerfile
 
 
 def test_docker_file_apt_rejects_invalid_names() -> None:
     import pytest
 
     with pytest.raises(ValueError, match="invalid apt package"):
-        docker_file(GuestLanguage.GENERIC, {"run.sh": b"x\n"}, apt=["curl;rm -rf /"])
+        _ = docker_file(GuestLanguage.GENERIC, {"run.sh": b"x\n"}, apt=["curl;rm -rf /"])
 
 
 def test_docker_file_java_multi_module_jar_discovery() -> None:

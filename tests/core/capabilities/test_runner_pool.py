@@ -1,43 +1,46 @@
-"""Размер пула sandbox exec читается из Settings."""
+"""Конфигурация и разделение ресурсов Sandbox."""
+
+import asyncio
 
 import pytest
 
-from core.capabilities.runner_pool import sandbox_exec_pool_size
-from core.config import get_settings
+from core.capabilities.runner_pool import BuildPool
 from core.config.base import BaseSettings
+from core.config.models import SandboxExecConfig
 
 
-def test_sandbox_exec_python_workers_reads_nested_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SANDBOX_EXEC__PYTHON_WORKERS", "4")
-    assert BaseSettings().sandbox_exec.python_workers == 4
+def test_sandbox_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SANDBOX_EXEC__MAX_CONCURRENT", "4")
+    monkeypatch.setenv("SANDBOX_EXEC__BUILD_CONCURRENCY", "1")
+    cfg = BaseSettings().sandbox_exec
+    assert cfg.max_concurrent == 4
+    assert cfg.build_concurrency == 1
 
 
-def test_sandbox_exec_pool_size_uses_configured_value() -> None:
-    pool = get_settings().sandbox_exec
-    previous = pool.python_workers
-    pool.python_workers = 3
-    try:
-        assert sandbox_exec_pool_size("python") == 3
-    finally:
-        pool.python_workers = previous
+@pytest.mark.asyncio
+async def test_build_pool_limits_distinct_artifacts() -> None:
+    pool = BuildPool(SandboxExecConfig(build_concurrency=1))
+    async with pool.slots:
+        assert pool.slots.locked()
+    assert not pool.slots.locked()
 
 
-def test_sandbox_exec_go_pool_floor_is_two() -> None:
-    pool = get_settings().sandbox_exec
-    previous = pool.go_workers
-    pool.go_workers = 1
-    try:
-        assert sandbox_exec_pool_size("go") == 2
-    finally:
-        pool.go_workers = previous
+@pytest.mark.asyncio
+async def test_build_lock_shared_only_for_same_artifact() -> None:
+    pool = BuildPool(SandboxExecConfig())
+    async with pool.lock("a"):
+        assert pool.lock("a").locked()
+        assert not pool.lock("b").locked()
+    assert not pool.lock("a").locked()
 
 
-def test_sandbox_exec_pool_size_default_follows_cpu() -> None:
-    pool = get_settings().sandbox_exec
-    previous = pool.node_workers
-    pool.node_workers = None
-    try:
-        size = sandbox_exec_pool_size("node")
-        assert 2 <= size <= 8
-    finally:
-        pool.node_workers = previous
+@pytest.mark.asyncio
+async def test_cancel_waiter_releases_no_extra_slot() -> None:
+    pool = BuildPool(SandboxExecConfig(build_concurrency=1))
+    async with pool.slots:
+        waiter = asyncio.create_task(pool.slots.acquire())
+        await asyncio.sleep(0)
+        _ = waiter.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            _ = await waiter
+        assert pool.slots.locked()

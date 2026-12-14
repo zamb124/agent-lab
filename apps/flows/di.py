@@ -10,7 +10,7 @@ from apps.flows.src.durable_execution.manager import DurableWorkflowRuntime
 from apps.flows.src.evaluation.lab_service import EvaluationLabService
 from apps.flows.src.models import TriggerType
 from apps.flows.src.registry.nodes import NodeRegistry, create_default_node_registry
-from apps.flows.src.runtime.execution_context import SandboxRunnerRegistry
+from apps.flows.src.runners.remote import RemoteSandboxRunner
 from apps.flows.src.runtime.nodes import NodeConstructor
 from apps.flows.src.services.agent_memory_provisioner import AgentMemoryNamespaceProvisioner
 from apps.flows.src.services.browser_preview import (
@@ -127,8 +127,10 @@ def tool_registry(
     service_client: ServiceClient,
     rag_client: RagClient,
     sandbox_client: SandboxClient,
+    sandbox_runner: RemoteSandboxRunner,
 ) -> ToolRegistry:
     registry = ToolRegistry(
+        sandbox_runner=sandbox_runner,
         clients=builtin_tool_clients(
             work_item_service=work_item_service,
             schedule_service=schedule_service,
@@ -142,6 +144,7 @@ def tool_registry(
             service_client=service_client,
             rag_client=rag_client,
             sandbox_client=sandbox_client,
+            sandbox_runner=sandbox_runner,
         ),
         node_constructor=node_constructor,
         flow_factory=flow_factory,
@@ -247,7 +250,7 @@ class FlowsDi(
     llm_runtime: LLMRuntime
     image_gen: ImageGenConfig
     node_constructor: NodeConstructor
-    sandbox_runners: SandboxRunnerRegistry
+    sandbox_runner: RemoteSandboxRunner
     code_agent_source_service: CodeAgentSourceService
     sandbox_client: SandboxClient
     code_lsp_service: CodeLspService

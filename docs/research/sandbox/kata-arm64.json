@@ -1,0 +1,125 @@
+{
+  "date": "2026-12-14",
+  "arch": "linux/arm64",
+  "node_kernel": "7.0.0-44-generic",
+  "guest_kernel": "6.18.62",
+  "containerd": "2.4.3",
+  "kata": "4.4.0",
+  "cloud_hypervisor": "54.1",
+  "runtime_manifest": "sha256:f12caa4f7354b3084c56ab39ff6d24027bd77f0d350b12578e6d835bd17d7c09",
+  "archive_bytes": 45035520,
+  "archive_sha256": "a01279484e4767f7133df873c606fef3941fbed9eaa0e26f882259a69a3cb635",
+  "publish": {
+    "calls": [
+      {
+        "version": "2.5.1",
+        "boot": "c35322e2-eb94-47ab-b08a-38072340ed83",
+        "kernel": "6.18.62",
+        "ok": true,
+        "routes": 0,
+        "source": false,
+        "state": {
+          "n": 5
+        },
+        "writable": false,
+        "startup_ms": 12609.226299,
+        "execution_ms": 1008.486331,
+        "cleanup_ms": 384.570543
+      },
+      {
+        "version": "3.0.0",
+        "boot": "a558a571-a187-4d97-9252-8ef2fda57468",
+        "kernel": "6.18.62",
+        "ok": false,
+        "routes": 0,
+        "source": false,
+        "state": {
+          "n": 5
+        },
+        "writable": false,
+        "startup_ms": 11907.751599,
+        "execution_ms": 1024.10283,
+        "cleanup_ms": 381.050794
+      }
+    ],
+    "build": {
+      "startup_ms": 11885.225194,
+      "execution_ms": 1284.134995,
+      "cleanup_ms": 227.74662
+    }
+  },
+  "offline_restore": {
+    "calls": [
+      {
+        "version": "2.5.1",
+        "boot": "21c85522-25b3-4bcf-81f5-5fc8fd2ffbae",
+        "kernel": "6.18.62",
+        "ok": true,
+        "routes": 0,
+        "source": false,
+        "state": {
+          "n": 5
+        },
+        "writable": false,
+        "startup_ms": 13032.138048,
+        "execution_ms": 1038.949667,
+        "cleanup_ms": 373.954959
+      },
+      {
+        "version": "3.0.0",
+        "boot": "27a0568e-78e7-45c1-942f-913f4f794b6c",
+        "kernel": "6.18.62",
+        "ok": false,
+        "routes": 0,
+        "source": false,
+        "state": {
+          "n": 5
+        },
+        "writable": false,
+        "startup_ms": 12046.856839,
+        "execution_ms": 974.202084,
+        "cleanup_ms": 323.959875
+      }
+    ]
+  },
+  "offline_rebuild": {
+    "calls": [
+      {
+        "version": "2.5.1",
+        "boot": "f34c52ca-2c90-4ca0-a58b-e6e786c576a9",
+        "kernel": "6.18.62",
+        "ok": true,
+        "routes": 0,
+        "source": false,
+        "state": {
+          "n": 5
+        },
+        "writable": false,
+        "startup_ms": 13002.013631,
+        "execution_ms": 1667.364168,
+        "cleanup_ms": 493.396458
+      },
+      {
+        "version": "3.0.0",
+        "boot": "194a4191-a856-41dc-b566-8566c3eb8adf",
+        "kernel": "6.18.62",
+        "ok": false,
+        "routes": 0,
+        "source": false,
+        "state": {
+          "n": 5
+        },
+        "writable": false,
+        "startup_ms": 13594.688381,
+        "execution_ms": 1194.412709,
+        "cleanup_ms": 443.215751
+      }
+    ],
+    "build": {
+      "startup_ms": 12193.52563,
+      "execution_ms": 1292.645793,
+      "cleanup_ms": 395.610416
+    }
+  },
+  "program_manifest": "sha256:7ece3935950ff4bf669124be303dd8fc0a04c48e0307ccee4a1fa810d34486fe"
+}

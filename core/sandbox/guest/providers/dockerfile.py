@@ -106,14 +106,11 @@ def _copy_lines(tree: Mapping[str, bytes], names: list[str]) -> list[str]:
 def _python_dockerfile(
     tree: Mapping[str, bytes], apt: list[str], registry: str
 ) -> list[str]:
-    lines = [
-        f"FROM {_img(registry, _PYTHON_BASE)}",
-        f"COPY --from={_UV_IMAGE} /uv /uvx /bin/",
-        "ENV UV_PYTHON_DOWNLOADS=0",
-        *_apt_layer(apt),
-        _SHIM_COPY,
-        "WORKDIR /src",
-    ]
+    has_pyproject = "pyproject.toml" in tree
+    lines = [f"FROM {_img(registry, _PYTHON_BASE)}"]
+    if has_pyproject:
+        lines.extend([f"COPY --from={_UV_IMAGE} /uv /uvx /bin/", "ENV UV_PYTHON_DOWNLOADS=0"])
+    lines.extend([*_apt_layer(apt), _SHIM_COPY, "WORKDIR /src"])
     manifest_names = [
         "pyproject.toml",
         "uv.lock",
@@ -123,7 +120,6 @@ def _python_dockerfile(
         "pipfile.lock",
     ]
     lines.extend(_copy_lines(tree, manifest_names))
-    has_pyproject = "pyproject.toml" in tree
     has_uv_lock = "uv.lock" in tree
     has_requirements = "requirements.txt" in tree
     if has_pyproject and has_uv_lock:

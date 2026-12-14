@@ -15,14 +15,14 @@ from core.capabilities.runtime_executables import (
     resolve_runtime_executable,
     runtime_executable_required_message,
 )
-from core.utils.process_env import child_process_env
+from core.utils.process_env import sandbox_process_env
 
 
 def csharp_lsp_command() -> list[str]:
     existing = shutil.which("csharp-ls")
     if existing is not None:
         return [existing]
-    cache = sandbox_lsp_cache_root() / "code-runner-csharp-lsp"
+    cache = sandbox_lsp_cache_root() / "sandbox-csharp-lsp"
     binary = cache / "csharp-ls"
 
     def ready() -> bool:
@@ -37,7 +37,7 @@ def csharp_lsp_command() -> list[str]:
                 runtime_executable_required_message("dotnet")
             )
         cache.mkdir(parents=True, exist_ok=True)
-        env = _dotnet_env(dotnet)
+        env = _dotnet_env(dotnet, cache)
         completed = subprocess.run(
             [
                 dotnet,
@@ -81,14 +81,14 @@ def prepare_csharp_lsp_workspace(root: Path, workspace: LspWorkspace) -> None:
         check=False,
         capture_output=True,
         text=True,
-        env=_dotnet_env(dotnet),
+        env=_dotnet_env(dotnet, root),
     )
     if completed.returncode != 0:
         raise RuntimeError(f"csharp LSP restore failed: {completed.stderr}")
 
 
-def _dotnet_env(dotnet: str) -> dict[str, str]:
-    env = child_process_env()
+def _dotnet_env(dotnet: str, home: Path) -> dict[str, str]:
+    env = sandbox_process_env(home)
     env["PATH"] = f"{platform_runtime_bin_dir()}{os.pathsep}{env.get('PATH', '')}"
     env["DOTNET_ROOT"] = str(Path(dotnet).resolve().parent)
     return env

@@ -22,17 +22,17 @@ describe('pwaReducer', () => {
         expect(next).toBe(initialPwaState);
     });
 
-    it('PWA_PUSH_REGISTERED ставит endpoint', () => {
-        const next = pwaReducer(initialPwaState, ev(CoreEvents.PWA_PUSH_REGISTERED, { endpoint: 'https://example.com/push' }));
+    it('PWA_PUSH_REGISTERED сохраняет только ID подписки', () => {
+        const next = pwaReducer(initialPwaState, ev(CoreEvents.PWA_PUSH_REGISTERED, { subscription_id: 'sub-id' }));
         expect(next.pushRegistered).toBe(true);
-        expect(next.pushEndpoint).toBe('https://example.com/push');
+        expect(next.pushSubscriptionId).toBe('sub-id');
     });
 
     it('PUSH_UNSUBSCRIBED обнуляет', () => {
-        const seeded = pwaReducer(initialPwaState, ev(CoreEvents.PWA_PUSH_REGISTERED, { endpoint: 'x' }));
+        const seeded = pwaReducer(initialPwaState, ev(CoreEvents.PWA_PUSH_REGISTERED, { subscription_id: 'x' }));
         const next = pwaReducer(seeded, ev(PWA_EVENTS.PUSH_UNSUBSCRIBED));
         expect(next.pushRegistered).toBe(false);
-        expect(next.pushEndpoint).toBeNull();
+        expect(next.pushSubscriptionId).toBeNull();
     });
 
     it('PWA_INSTALL_AVAILABLE и PWA_INSTALLED', () => {

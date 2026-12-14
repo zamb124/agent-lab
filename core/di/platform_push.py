@@ -1,4 +1,4 @@
-"""Каналы офлайн-push процесса.
+"""Каналы push процесса.
 
 Lifespan собирает Web Push, APNs и FCM из настроек и снимает их на выходе.
 """
@@ -14,8 +14,10 @@ from core.push.channels import build_push_channels, install_push_channels, reset
 
 @recipe
 async def bind_push_channels(settings: BaseSettings) -> AsyncIterator[None]:
-    install_push_channels(build_push_channels(settings))
+    channels = build_push_channels(settings)
+    install_push_channels(channels)
     try:
         yield
     finally:
         reset_push_channels()
+        await channels.aclose()

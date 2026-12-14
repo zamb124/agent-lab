@@ -1,0 +1,9 @@
+language = "generic"
+[build]
+steps = [["mkdir", "out"], ["cp", "main.php", "out/app.php"], ["php", "-l", "out/app.php"]]
+outputs = ["out/app.php"]
+[invoke]
+kind = "cli"
+argv = ["php", "out/app.php"]
+input = "stdin_json"
+output = "json"

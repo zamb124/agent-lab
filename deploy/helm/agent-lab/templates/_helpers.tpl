@@ -305,6 +305,24 @@ env в одном container spec: Kubernetes strategic-merge patch падает 
       name: {{ .Values.platformSecretName }}
       key: push-fcm-credentials-json
       optional: true
+- name: PUSH__APNS_TEAM_ID
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.platformSecretName }}
+      key: push-apns-team-id
+      optional: true
+- name: PUSH__APNS_KEY_ID
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.platformSecretName }}
+      key: push-apns-key-id
+      optional: true
+- name: PUSH__NATIVE_PROVIDERS
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.platformSecretName }}
+      key: push-native-providers
+      optional: true
 - name: PUSH__FCM_PROJECT_ID
   valueFrom:
     secretKeyRef:

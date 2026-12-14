@@ -4,7 +4,7 @@ Kills stale local processes created by pytest fixtures and test_stack before a
 new test run. The matcher is intentionally narrow: HTTP ports and app modules
 of the test stack (derived from ``scripts.testing.stack`` catalogs), pytest/
 xdist from this repository, repo-cwd multiprocessing children, and Python
-sandbox workers from ``/tmp/code-runner-python-runtime-*``.
+sandbox workers from ``/tmp/sandbox-py-*``.
 """
 
 from __future__ import annotations
@@ -101,10 +101,10 @@ def _listening_test_ports_by_pid() -> dict[int, set[int]]:
 
 def _runtime_dir_from_command(command: str) -> Path | None:
     for token in command.split():
-        if "/code-runner-python-runtime-" not in token:
+        if "/sandbox-py-" not in token:
             continue
         path = Path(token)
-        if path.name == "python_worker.py":
+        if path.name == "python_sandbox_entry.py":
             return path.parent
     return None
 
@@ -125,8 +125,8 @@ def _candidate_reason(process: psutil.Process, ports_by_pid: dict[int, set[int]]
     if ports:
         return "test-http-port:" + ",".join(str(port) for port in sorted(ports))
 
-    if "code-runner-python-runtime-" in command and "python_worker.py" in command:
-        return "code-runner-python-runtime"
+    if "sandbox-py-" in command and "python_sandbox_entry.py" in command:
+        return "sandbox-py"
 
     # Осиротевшие multiprocessing-дети (litserve spawn-воркеры, resource_tracker):
     # cmdline без pytest/портов — узнаём только по cwd внутри репозитория.
@@ -229,7 +229,7 @@ def _cleanup_runtime_dirs(candidates: dict[int, Candidate]) -> int:
             continue
         resolved_runtime_dir = runtime_dir.resolve()
         if resolved_runtime_dir.parent != TEMP_DIR or not resolved_runtime_dir.name.startswith(
-            "code-runner-python-runtime-"
+            "sandbox-py-"
         ):
             raise RuntimeError(f"refusing to remove unexpected runtime dir: {runtime_dir}")
         shutil.rmtree(resolved_runtime_dir)

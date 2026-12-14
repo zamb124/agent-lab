@@ -137,6 +137,8 @@ class SandboxGuest(PlatformModel):
 
 
 class GuestLease(StrictBaseModel):
+    generation: str = Field(..., min_length=1)
+    stopping: bool = False
     guest_lease_id: str = Field(..., min_length=1)
     company_id: str = Field(..., min_length=1)
     user_id: str = Field(..., min_length=1)
@@ -154,6 +156,9 @@ class GuestLease(StrictBaseModel):
     shim_url: str = Field(..., min_length=1)
     process_id: int | None = None
     container_id: str | None = None
+
+    def a2a_path(self) -> str:
+        return f"/sandbox/api/v1/guest/a2a/{self.flow_id}/{self.node_id}/{self.generation}"
 
 
 class GuestEnsureLeaseRequest(StrictBaseModel):
@@ -241,12 +246,22 @@ class SandboxGuestLogsResponse(StrictBaseModel):
     items: list[GuestLogLine] = Field(default_factory=list)
 
 
+class GuestLeaseConflictError(PlatformConflictError):
+    """The requested lease generation is unavailable."""
+
+    _default_error_code: ClassVar[str] = "guest_lease_conflict"
+
+
 class GuestLeaseCapError(PlatformConflictError):
     """Company or cluster lease cap exceeded."""
+
+    _default_error_code: ClassVar[str] = "guest_lease_cap_exceeded"
 
 
 class GuestBuildBusyError(PlatformConflictError):
     """Cluster already has a guest image build in progress."""
+
+    _default_error_code: ClassVar[str] = "guest_build_busy"
 
 
 class SandboxGuestUnavailableError(Exception):
@@ -343,6 +358,7 @@ __all__ = [
     "GuestLanguage",
     "GuestLease",
     "GuestLeaseCapError",
+    "GuestLeaseConflictError",
     "GuestLogLine",
     "GuestRebuildRequest",
     "GuestRebuildResponse",

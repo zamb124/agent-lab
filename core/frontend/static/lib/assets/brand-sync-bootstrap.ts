@@ -5,6 +5,12 @@
  */
 
 import type { PlatformBrandBootstrap } from '../utils/platform-brand.js';
+import { initialPlatformTheme, syncPlatformThemeDom } from '../utils/platform-theme-dom.js';
+
+// До блокирующего запроса бренда и первого кадра SPA.
+if (document.querySelector('meta[name="color-scheme"]')) {
+    syncPlatformThemeDom(initialPlatformTheme().mode);
+}
 
 interface PlatformBrandResponse {
     base_domain?: string;

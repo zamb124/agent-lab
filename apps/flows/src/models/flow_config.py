@@ -14,20 +14,23 @@ Zero-Guess Architecture:
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from asyncio import CancelledError
+from collections.abc import AsyncGenerator, Mapping
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Annotated, ClassVar, Literal, Self, override
 
 from oxyde import Field as DbField
-from oxyde import Index, Query, execute_raw
+from oxyde import Index, Query, atomic, execute_raw
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models.execution_limits import get_flow_execution_wall_time_cap_seconds
 from apps.flows.src.models.node_config import GraphNodeConfig
 from apps.flows.src.models.urn import extract_resource_id
-from core.context.context import get_context
+from core.context.context import get_context, require_active_company
+from core.errors.boundary import PlatformConflictError
 from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.models.platform_model import CompanyScopedModel
@@ -695,36 +698,52 @@ class FlowConfig(CompanyScopedModel):
 
 
     @classmethod
-    async def create_version(cls, entity: Self) -> bool:
+    @asynccontextmanager
+    async def _version_transaction(cls, flow_id: str) -> AsyncGenerator[Self | None]:
+        company_id = require_active_company().company_id
+        async with atomic(using="flows"):
+            _ = await execute_raw(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0)) IS NULL AS locked",
+                [f"flows:{len(company_id)}:{company_id}:{flow_id}"],
+                using="flows",
+            )
+            yield await cls.current_for_flow(flow_id)
+
+    @classmethod
+    async def create_version(cls, entity: Self, *, base_version: str | None = None) -> bool:
         _require_canonical_graph_nodes(entity.nodes, "nodes")
         for branch_key, branch in entity.branches.items():
             _require_canonical_graph_nodes(branch.nodes, f"branches.{branch_key}.nodes", fragments=True)
-        context = get_context()
-        if context is None or context.active_company is None or context.active_company.company_id == "":
-            raise ValueError("flow save requires an active company")
-        previous = await cls.current_for_flow(entity.flow_id)
-        if previous is not None and previous.content_signature() == entity.content_signature():
-            entity.version = previous.version
+        async with cls._version_transaction(entity.flow_id) as previous:
+            current = previous.version if previous is not None else ""
+            if base_version is not None and base_version != current:
+                raise PlatformConflictError(
+                    "flow version conflict",
+                    error_code="flow_version_conflict",
+                    error_params={"base_version": base_version, "current_version": current},
+                )
+            if previous is not None and previous.content_signature() == entity.content_signature():
+                entity.version = previous.version
+                entity.is_current = True
+                entity.company_id = previous.company_id
+                entity.flow_row_id = previous.flow_row_id
+                logger.info("flows.repo.unchanged", flow_id=entity.flow_id, version=previous.version)
+                return True
+            version = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S%f")
+            now = datetime.now(timezone.utc)
+            entity.version = version
             entity.is_current = True
-            entity.company_id = previous.company_id
-            entity.flow_row_id = previous.flow_row_id
-            logger.info("flows.repo.unchanged", flow_id=entity.flow_id, version=previous.version)
+            entity.company_id = require_active_company().company_id
+            entity.flow_row_id = cls.row_id_for_active_company_and_version(entity.flow_id, version)
+            if entity.created_at is None:
+                entity.created_at = now
+            entity.updated_at = now
+            if previous is not None:
+                previous.is_current = False
+                _ = await previous.save(update_fields={"is_current"})
+            _ = await cls.objects.create(instance=entity)
+            logger.info("flows.repo.saved", flow_id=entity.flow_id, version=version)
             return True
-        version = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S%f")
-        now = datetime.now(timezone.utc)
-        entity.version = version
-        entity.is_current = True
-        entity.company_id = context.active_company.company_id
-        entity.flow_row_id = cls.row_id_for_active_company_and_version(entity.flow_id, version)
-        if entity.created_at is None:
-            entity.created_at = now
-        entity.updated_at = now
-        if previous is not None:
-            previous.is_current = False
-            _ = await previous.save(update_fields={"is_current"})
-        _ = await cls.objects.create(instance=entity)
-        logger.info("flows.repo.saved", flow_id=entity.flow_id, version=version)
-        return True
 
     @classmethod
     def _current_flows(cls) -> Query[Self]:
@@ -798,7 +817,8 @@ class FlowConfig(CompanyScopedModel):
     async def delete_by_flow_id(cls, flow_id: str) -> bool:
         if flow_id == "":
             raise ValueError("flow_id is required")
-        deleted = await cls.objects.filter(flow_id=flow_id).delete()
+        async with cls._version_transaction(flow_id):
+            deleted = await cls.objects.filter(flow_id=flow_id).delete()
         if deleted == 0:
             logger.info("flows.repo.delete_missing", flow_id=flow_id)
             return False
@@ -807,14 +827,37 @@ class FlowConfig(CompanyScopedModel):
 
     @classmethod
     async def rollback_to_version(cls, flow_id: str, version: str) -> bool:
-        snapshot = await cls.by_flow_id_and_version(flow_id, version)
-        if snapshot is None:
-            return False
-        current = await cls.current_for_flow(flow_id)
-        if current is not None and current.flow_row_id != snapshot.flow_row_id:
-            current.is_current = False
-            _ = await current.save(update_fields={"is_current"})
-        snapshot.is_current = True
-        _ = await snapshot.save(update_fields={"is_current"})
+        async with cls._version_transaction(flow_id) as current:
+            snapshot = await cls.by_flow_id_and_version(flow_id, version)
+            if snapshot is None:
+                return False
+            if current is not None:
+                if current.version == version:
+                    return True
+                current.is_current = False
+                _ = await current.save(update_fields={"is_current"})
+            snapshot.is_current = True
+            _ = await snapshot.save(update_fields={"is_current"})
         logger.info("flows.repo.rolled_back", flow_id=flow_id, version=version)
         return True
+
+    @classmethod
+    @asynccontextmanager
+    async def publication(cls, entity: Self, *, previous: Self | None) -> AsyncGenerator[None]:
+        """После коммита внешняя синхронизация может отменить только собственную запись."""
+        if previous is not None and previous.flow_id != entity.flow_id:
+            raise ValueError("flow identity differs from publication base")
+        base = previous.version if previous is not None else ""
+        _ = await cls.create_version(entity, base_version=base)
+        version = entity.version
+        try:
+            yield
+        except (Exception, CancelledError):
+            if version != base:
+                async with cls._version_transaction(entity.flow_id) as current:
+                    if current is not None and current.version == version:
+                        _ = await cls.delete_by_id(current.flow_row_id)
+                        if previous is not None:
+                            previous.is_current = True
+                            _ = await previous.save(update_fields={"is_current"})
+            raise

@@ -475,6 +475,7 @@ export const workItemCreateForm = createForm({
     },
     initial: { title: '', description: '', board_id: '', priority: 'normal' },
     submitEvent: workItemsResource.events.CREATE_REQUESTED,
+    submittingClearOnEventTypes: [workItemsResource.events.CREATED, workItemsResource.events.CREATE_FAILED],
     buildPayload: (draft) => {
         const payload: Record<string, unknown> = {
             title: typeof draft.title === 'string' ? draft.title.trim() : '',

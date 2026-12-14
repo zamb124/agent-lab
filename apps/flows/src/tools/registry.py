@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from apps.flows.src.contracts import FlowFactoryProtocol
 from apps.flows.src.models import FlowToolReference, MCPServerConfig, NodeConfig, ToolReference
 from apps.flows.src.models.enums import CodeMode, NodeType
+from apps.flows.src.runners.remote import RemoteSandboxRunner
 from apps.flows.src.runtime.nodes import NodeConstructor
 from apps.flows.src.tools.base import BaseTool
 from apps.flows.src.tools.builtin_dependencies import BuiltinToolClient
@@ -48,7 +49,9 @@ class ToolRegistry:
         clients: tuple[BuiltinToolClient, ...] = (),
         node_constructor: NodeConstructor | None = None,
         flow_factory: FlowFactoryProtocol,
+        sandbox_runner: RemoteSandboxRunner,
     ):
+        self._sandbox_runner: RemoteSandboxRunner = sandbox_runner
         self._tools: dict[str, BaseTool] = {}
         self._initialized: bool = False
         self._clients: tuple[BuiltinToolClient, ...] = clients
@@ -267,6 +270,7 @@ class ToolRegistry:
         code = reject_forbidden_platform_imports(code)
 
         tool = CodeTool(
+            sandbox_runner=self._sandbox_runner,
             tool_id=tool_id,
             code=code,
             title=config.title,

@@ -86,7 +86,6 @@ from apps.flows.src.reflection import (
     ReflectionTargetSnapshot,
     evaluate_reflection_gate,
 )
-from apps.flows.src.runners.remote import RemoteSandboxRunner, load_sandbox_capability_manifest
 from apps.flows.src.runtime.agent_memory_resource import resolve_agent_memory_settings_for_runtime
 from apps.flows.src.runtime.agent_skill_runtime import AgentSkillRuntimeHost
 from apps.flows.src.runtime.exception_policy import node_exception_policy, should_absorb_exception
@@ -97,7 +96,6 @@ from apps.flows.src.runtime.exceptions import (
 )
 from apps.flows.src.runtime.execution_context import (
     FlowExecutionContext,
-    execution_context_for,
 )
 from apps.flows.src.runtime.flow_interface_context import current_flow_interface
 from apps.flows.src.runtime.llm_context_memory import (
@@ -1528,7 +1526,7 @@ class LlmNode(BaseNode):
         Создаёт tools из inline конфигов.
 
         Code tools execute in isolated runners. Platform access goes through
-        capability-gateway, so resources are not injected into tool namespaces.
+        Sandbox, so resources are not injected into tool namespaces.
         """
         _ = state
         return await self.tool_registry.materialize_many(self.tool_refs)
@@ -1572,7 +1570,7 @@ class CodeNode(BaseNode):
     Универсальная нода для выполнения кода.
 
     Поддерживает языки python, javascript, typescript, go, csharp.
-    Только function-entrypoint через runner.execute_tool(code, args, state) по строке ``code`` из конфига;
+    Только function-entrypoint через RemoteSandboxRunner.execute по строке ``code`` из конфига;
     ``tool_id`` — идентификатор для UI/ссылок, не путь к FunctionTool в процессе.
     """
 
@@ -1602,14 +1600,10 @@ class CodeNode(BaseNode):
         self.tool_id: str | None = raw_tool_id if isinstance(raw_tool_id, str) else None
         self.parameters_schema: JsonObject | None = _config_parameters_schema(cfg)
 
-    def _get_runner(self):
-        """Возвращает isolated runner для текущего языка."""
-        return self.execution.sandbox_runners.runner(self.language)
-
     @override
     async def _run_impl(self, state: ExecutionState, inputs: NodeInputs) -> NodeRunResult:
         """
-        Выполняет только inline ``code`` через runner.execute_tool(code, args, state).
+        Выполняет только inline ``code`` через RemoteSandboxRunner.execute.
         """
         code = self.code
         if code is None or code.strip() == "":
@@ -1624,7 +1618,6 @@ class CodeNode(BaseNode):
         args = self._build_args(inputs)
         logger.info("flows.node.tool_execute", node_id=self.node_id, arg_keys=list(args.keys()))
 
-        runner = self._get_runner()
         input_payload = require_json_object(
             {
                 "node_id": self.node_id,
@@ -1638,10 +1631,11 @@ class CodeNode(BaseNode):
         )
 
         async def invoke(_attempt_id: str) -> NodeRunResult:
-            return await runner.execute_tool(
+            return await self.execution.sandbox_runner.execute(
                 code,
                 args,
                 state,
+                language=self.language,
                 entrypoint=self.entrypoint,
             )
 
@@ -1726,9 +1720,6 @@ class MapNode(BaseNode):
                         f"Map node '{self.node_id}': input_mapping target {reserved_key!r} is reserved"
                     )
 
-    def _runner(self):
-        return self.execution.sandbox_runners.runner(self.language)
-
     def _item_activity_input(
         self,
         state: ExecutionState,
@@ -1754,7 +1745,6 @@ class MapNode(BaseNode):
         self,
         state: ExecutionState,
         *,
-        runner: RemoteSandboxRunner,
         code: str,
         shared_args: JsonObject,
         item: JsonValue,
@@ -1773,10 +1763,11 @@ class MapNode(BaseNode):
 
         async def invoke(_attempt_id: str) -> NodeRunResult:
             try:
-                result = await runner.execute_tool(
+                result = await self.execution.sandbox_runner.execute(
                     code,
                     args,
                     item_state,
+                    language=self.language,
                     entrypoint=self.entrypoint,
                 )
             except CodeExecutionRuntimeError as exc:
@@ -1821,7 +1812,6 @@ class MapNode(BaseNode):
             )
         items: list[JsonValue] = list(items_value)
         shared_args: JsonObject = {key: value for key, value in inputs.items() if key != "items"}
-        runner = self._runner()
         results: list[JsonValue] = [None] * len(items)
         errors: list[JsonObject] = []
 
@@ -1836,7 +1826,6 @@ class MapNode(BaseNode):
                 *(
                     self._run_item(
                         state,
-                        runner=runner,
                         code=code,
                         shared_args=shared_args,
                         item=item,
@@ -2960,7 +2949,7 @@ class CodeAgentNode(A2ANode):
                 state,
                 effect_envelopes,
                 context=execution_context,
-                manifest=await load_sandbox_capability_manifest(),
+                manifest=await self.execution.sandbox_runner.manifest(),
                 interface=current_flow_interface(),
             )
         if interrupt_payload is not None:
@@ -3996,7 +3985,7 @@ class NodeConstructor:
     def __init__(
         self,
         *,
-        workflow_runtime: DurableWorkflowRuntime,
+        execution_context: FlowExecutionContext,
         redis_client: RedisClient,
         emitter_factory: EmitterFactory,
         crm_client: CrmClient,
@@ -4020,7 +4009,7 @@ class NodeConstructor:
         hitl_work_item_service: HitlWorkItemService,
         hitl_conversation_service: HitlConversationService,
     ) -> None:
-        self.workflow_runtime: DurableWorkflowRuntime = workflow_runtime
+        self.execution_context: FlowExecutionContext = execution_context
         self.redis_client: RedisClient = redis_client
         self.emitter_factory: EmitterFactory = emitter_factory
         self.crm_client: CrmClient = crm_client
@@ -4053,7 +4042,7 @@ class NodeConstructor:
         tool_registry: ToolRegistryProtocol,
         flow_factory: FlowFactoryProtocol,
     ) -> BaseNode:
-        execution = execution_context_for(self.workflow_runtime)
+        execution = self.execution_context
         redis_client = self.redis_client
         emitter_factory = self.emitter_factory
         if issubclass(node_cls, LlmNode):
@@ -4068,7 +4057,7 @@ class NodeConstructor:
                 namespace_service=self.namespace_service,
                 authz_service=self.authz_service,
                 tool_registry=tool_registry,
-                workflow_runtime=self.workflow_runtime,
+                workflow_runtime=execution.workflow_runtime,
                 text_transform_service=self.text_transform_service,
                 llm_runtime=self.llm_runtime,
                 llm_models_service=self.llm_models_service,
@@ -4129,7 +4118,7 @@ class NodeConstructor:
                 redis_client=redis_client,
                 datasource_service=self.datasource_service,
                 datasource_executors=build_datasource_executors(
-                    workflow_runtime=self.workflow_runtime,
+                    workflow_runtime=execution.workflow_runtime,
                     flow_factory=flow_factory,
                     tool_registry=tool_registry,
                 ),

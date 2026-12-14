@@ -5,7 +5,7 @@
 `publish_event_to_user(user_id, type, payload, ...)` (см.
 `core/events/publisher.py`). Этот модуль предоставляет тонкий
 адаптер `notify_user(...)`, который дополнительно умеет доставить
-push-уведомление при offline-пользователе.
+системный push на подписанные устройства.
 
 Тип события собирается как `notify/<service>/<kind>_received`, где
 service — имя бэкенд-сервиса источника (crm/sync/office/...), kind —
@@ -26,7 +26,7 @@ from core.events import (
     publish_event_to_user,
 )
 from core.logging import get_logger
-from core.types import JsonArray, JsonObject, parse_json_object
+from core.types import JsonObject, parse_json_object
 
 logger = get_logger(__name__)
 
@@ -62,9 +62,9 @@ class NotificationAction(BaseModel):
 
 
 class Notification(BaseModel):
-    """Уведомление для пользователя — `PlatformEvent(notify/…)` + опционально Web Push."""
+    """Уведомление для пользователя — `PlatformEvent(notify/…)` + системный push."""
 
-    type: NotificationType
+    type: NotificationType = Field(serialization_alias="kind")
     title: str
     message: str
     title_i18n_key: str | None = None
@@ -74,6 +74,7 @@ class Notification(BaseModel):
     data: JsonObject = Field(default_factory=dict)
     service: str
     priority: str = "normal"
+    push_products: list[str] | None = None
     action_url: str | None = None
     action_label: str | None = None
     action_label_i18n_key: str | None = None
@@ -87,34 +88,11 @@ def _event_type_for(notification: Notification) -> str:
 
 
 def _notification_payload(notification: Notification) -> JsonObject:
-    actions_payload: JsonArray = [
-        parse_json_object(action.model_dump_json(), "NotificationAction")
-        for action in notification.actions
-    ]
-    return {
-        "title": notification.title,
-        "message": notification.message,
-        "title_i18n_key": notification.title_i18n_key,
-        "title_i18n_vars": notification.title_i18n_vars,
-        "message_i18n_key": notification.message_i18n_key,
-        "message_i18n_vars": notification.message_i18n_vars,
-        "data": notification.data,
-        "priority": notification.priority,
-        "action_url": notification.action_url,
-        "action_label": notification.action_label,
-        "action_label_i18n_key": notification.action_label_i18n_key,
-        "actions": actions_payload,
-        "created_at": notification.created_at.isoformat(),
-        "service": notification.service,
-        "kind": notification.type.value,
-    }
+    return parse_json_object(notification.model_dump_json(by_alias=True), "Notification")
 
 
 async def notify_user(user_id: str, notification: Notification) -> None:
-    """
-    Опубликовать notify PlatformEvent. Offline Web Push делает bus после
-    Centrifugo presence, не in-memory сокеты процесса.
-    """
+    """Одна публикация для центра уведомлений и подписанных устройств."""
     event_type = _event_type_for(notification)
     payload = _notification_payload(notification)
     await publish_event_to_user(user_id, event_type, payload)

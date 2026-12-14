@@ -1,1 +1,1 @@
-"""Сервис Python code runner."""
+"""SDK Python в Sandbox."""

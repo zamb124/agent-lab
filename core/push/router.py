@@ -2,13 +2,17 @@
 API endpoints для управления push-подписками
 """
 
+from uuid import uuid4
+
 from fastapi import APIRouter, HTTPException, Request
 
 from core.context import get_context
 from core.logging import get_logger
 from core.push.channels import get_push_channels
-from core.push.delivery import deliver_offline_push
+from core.push.delivery import PushReport, deliver_push
+from core.push.message import PushMessage
 from core.push.models import PushSubscription
+from core.push.products import product_catalog
 from core.push.schemas import (
     PushSuccessResponse,
     SubscribeRequest,
@@ -35,8 +39,12 @@ async def get_vapid_public_key() -> VapidPublicKeyResponse:
 
 @router.post("/subscribe", response_model=SubscribeResponse)
 async def subscribe(request: Request, body: SubscribeRequest) -> SubscribeResponse:
-    """Подписаться на push-уведомления (web_vapid или ios_apns)."""
+    """Подписаться на push-уведомления (web_vapid, ios_apns или android_fcm)."""
     user_id = _require_current_user_id()
+
+    app_id = body.keys.get("app_id")
+    if app_id and product_catalog().product(body.endpoint.partition(":")[0], app_id) is None:
+        raise HTTPException(status_code=422, detail="Unknown application for push transport")
 
     raw_user_agent = request.headers.get("user-agent")
     user_agent = raw_user_agent[:512] if raw_user_agent is not None else None
@@ -56,6 +64,13 @@ async def subscribe(request: Request, body: SubscribeRequest) -> SubscribeRespon
         platform=body.platform,
     )
     return SubscribeResponse(success=True, subscription_id=subscription.push_subscription_id)
+
+
+@router.delete("/subscriptions/{subscription_id}", response_model=PushSuccessResponse)
+async def remove_subscription(subscription_id: str) -> PushSuccessResponse:
+    """Отписка без передачи токена устройства в URL."""
+    _ = await PushSubscription.delete_by_user_and_id(_require_current_user_id(), subscription_id)
+    return PushSuccessResponse(success=True)
 
 
 @router.delete("/unsubscribe", response_model=PushSuccessResponse)
@@ -85,41 +100,29 @@ async def test_send_push(
     Требует авторизации и наличия подписки.
     """
     user_id = _require_current_user_id()
-    channels = get_push_channels()
-    if channels.web_push is None and channels.apns_push is None:
+    if not get_push_channels().any_configured():
         raise HTTPException(status_code=503, detail="Push not configured")
-
-    subscriptions = await PushSubscription.list_by_last_used_at_desc(user_id)
-    if not subscriptions:
-        raise HTTPException(
-            status_code=404,
-            detail="No push subscriptions found. Please subscribe first.",
-        )
-
-    before = len(subscriptions)
-    expired_endpoints = await deliver_offline_push(
+    report = await deliver_push(
         user_id,
-        title=body.title,
-        message=body.message,
-        action_url="/dashboard",
-        tag="test_notification",
-        priority="normal",
-        data={},
+        PushMessage(
+            event_id=str(uuid4()),
+            title=body.title,
+            message=body.message,
+            url="/dashboard",
+            priority="normal",
+            service="test",
+            kind="system",
+            products=("*",),
+        ),
     )
-    expired_count = len(expired_endpoints)
-    sent_ok = before - expired_count
-
-    logger.info(
-        "test.push.delivered.user.sent_ok",
-        user_id=user_id,
-        sent_ok=sent_ok,
-        expired=expired_count,
-    )
-
+    if report == PushReport():
+        raise HTTPException(status_code=404, detail="No push subscriptions found. Please subscribe first.")
     return TestPushResponse(
-        success=True,
-        sent_to_devices=sent_ok,
-        expired_subscriptions=expired_count,
+        success=report.accepted > 0,
+        sent_to_devices=report.accepted,
+        expired_subscriptions=report.expired,
+        failed=report.failed,
+        skipped=report.skipped,
     )
 
 

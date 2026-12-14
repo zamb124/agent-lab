@@ -3,10 +3,13 @@ from __future__ import annotations
 import pytest
 from httpx2 import AsyncClient
 
+from apps.sandbox.di import SandboxDi
 from apps.sandbox.guest.services.farm_service import GuestFarmService
 from apps.sandbox.guest.services.identity import guest_identity_scope
-from core.sandbox.guest.models import GuestInvokeKind, GuestLanguage
+from apps.sandbox.guest.services.lease_store import GuestLeaseStore
+from core.clients.files_client import FilesClient
 from core.models.identity_models import Company, User
+from core.sandbox.guest.models import GuestInvokeKind, GuestLanguage
 from tests.fixtures.s3 import require_s3_configured
 from tests.sandbox.guest.http_helpers import (
     code_agent_headers,
@@ -26,6 +29,7 @@ async def test_lease_recreate_when_slots_empty(
     flows_client_http: AsyncClient,
     office_service: object,
     sandbox_service: object,
+    sandbox_di: SandboxDi,
     guest_farm_service: tuple[GuestFarmService, list[tuple[str, str]]],
     auth_headers_system: dict[str, str],
     system_user_id: str,
@@ -48,7 +52,7 @@ async def test_lease_recreate_when_slots_empty(
     catalog_id = await ensure_code_agent_catalog(
         flows_client_http, headers, flow_id=flow_id, node_id=node_id
     )
-    await upload_code_agent_file(
+    _ = await upload_code_agent_file(
         flows_client_http,
         headers,
         flow_id=flow_id,
@@ -89,7 +93,13 @@ async def test_lease_recreate_when_slots_empty(
     async with guest_identity_scope(user=user, company=company):
         first = await farm.ensure_lease(body)
         assert first.image_digest == digest
-        farm._slots.clear()
-        second = await farm.ensure_lease(body)
+        replica = GuestFarmService(
+            lease_store=GuestLeaseStore(sandbox_di.redis_client, farm.farm_config),
+            files_client=FilesClient(sandbox_di.service_client, service="office"),
+            farm=farm.farm_config,
+            billing_service=sandbox_di.billing_service,
+        )
+        second = await replica.ensure_lease(body)
     assert second.guest_lease_id == first.guest_lease_id
     assert second.image_digest == first.image_digest
+    assert second.a2a_url != first.a2a_url
