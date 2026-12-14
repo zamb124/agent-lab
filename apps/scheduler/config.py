@@ -11,7 +11,7 @@ class SchedulerSettings(BaseSettings):
     """Настройки scheduler сервиса."""
 
     memory_bank_refresh_cron: str = Field(
-        default="17 2 * * *", description="Сверка выпусков системных банков памяти, UTC"
+        default="*/5 * * * *", description="Сверка выпусков системных банков памяти, UTC"
     )
 
 

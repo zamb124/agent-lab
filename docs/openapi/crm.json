@@ -8761,6 +8761,18 @@
       },
       "MemoryManifest": {
         "properties": {
+          "index_sha256": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index Sha256"
+          },
           "edition": {
             "anyOf": [
               {
@@ -8777,7 +8789,6 @@
             },
             "type": "array",
             "maxItems": 2048,
-            "minItems": 1,
             "title": "Articles"
           }
         },

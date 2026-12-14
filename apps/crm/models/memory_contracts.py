@@ -72,11 +72,17 @@ class MemoryEdition(StrictBaseModel):
 
 
 class MemoryManifest(StrictBaseModel):
+    index_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     edition: MemoryEdition | None = None
-    articles: list[MemoryArticle] = Field(min_length=1, max_length=2048)
+    articles: list[MemoryArticle] = Field(max_length=2048)
 
     @model_validator(mode="after")
     def validate_links(self) -> Self:
+        if self.index_sha256 is not None:
+            if self.articles or self.edition is not None:
+                raise ValueError("An indexed release cannot contain inline articles")
+        elif not self.articles:
+            raise ValueError("A publication must contain articles")
         periods: dict[str, list[MemoryPeriod]] = {}
         for index, article in enumerate(self.articles, 1):
             if article.period is not None:

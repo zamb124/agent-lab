@@ -70,7 +70,7 @@ class MemoryRelease(PlatformModel):
     async def first_by_revision_desc(cls, publication_id: str) -> Self | None:
         return await cls.objects.filter(publication_id=publication_id).order_by("-revision").first()
 
-    async def edition_on(self, day: date) -> Self:
+    async def edition_on_by_revision_desc(self, day: date) -> Self:
         """История только внутри той же цепочки источника, не новее закреплённого выпуска."""
         edition = self.manifest.get("edition")
         if not isinstance(edition, dict) or str(edition["as_of"]) <= day.isoformat():
@@ -134,7 +134,9 @@ class MemoryRelease(PlatformModel):
         previous_sha256: str | None = None,
     ) -> tuple[Self, bool]:
         """Ручная публикация требует следующий номер. Джоба сверяет также содержимое."""
-        if not reconcile and request.manifest.edition is not None:
+        if not reconcile and (
+            request.manifest.edition is not None or request.manifest.index_sha256 is not None
+        ):
             raise PlatformConflictError("Only the refresh job can set source provenance")
         candidate = cls.from_request(publisher, request)
         async with atomic(using="crm"):

@@ -2,8 +2,13 @@
   "flow_id": "lawyer",
   "name": "Юридический аналитик (РФ)",
   "description": "ИИ-аналитик по праву РФ: структурированный разбор, ориентиры по реестрам и НПА. Не замена очной консультации; требуется сверка с актуальными источниками.",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "resources": {
+    "legislation": {
+      "resource_type": "agent_memory",
+      "name": "Законодательство России",
+      "config": { "publication_id": "ru-legislation" }
+    },
     "labor_law": {
       "resource_type": "agent_memory",
       "name": "Трудовое право РФ",

@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from apps.crm.models.api import MemoryRecallItem, MemoryRecallResponse
 from apps.crm.models.memory_contracts import MemoryManifest, PublicationRecallRequest
+from apps.crm.models.memory_document import MemoryDocument
 from apps.crm.models.memory_release import MemoryRelease
 from core.llm_context.token_counter import SimpleTokenCounter
 from core.utils.time import utcnow
@@ -46,12 +47,65 @@ def _query_date(request: PublicationRecallRequest) -> date | None:
     return day
 
 
+async def _indexed_recall(
+    row: MemoryRelease, request: PublicationRecallRequest, day: date | None
+) -> MemoryRecallResponse:
+    namespace = f"publication:{row.publication_id}"
+    items: list[MemoryRecallItem] = []
+    today = utcnow().astimezone(ZoneInfo("Europe/Moscow")).date()
+    query = _DATE.sub(" ", request.query).strip()
+    # У карточек есть дата просмотра статуса, но нет интервалов действия отдельных норм.
+    if day == today and query:
+        limit = {"narrow": 4, "standard": 8, "wide": 16}[request.budget]
+        hits = await MemoryDocument.search_by_score_desc(
+            row.publication_id, row.revision, query, limit
+        )
+        remaining = request.max_tokens
+        counter = SimpleTokenCounter()
+        for hit in hits:
+            heading = f"{hit.title} · {hit.summary[:160]}" if hit.summary else hit.title
+            text = f"Карточка ИПС от {hit.inspected_at:%d.%m.%Y} — «{hit.state}». "
+            if hit.excerpt and hit.edition:
+                text += (
+                    f"Дата в заголовке текста — {hit.edition:%d.%m.%Y}. Фрагмент — {hit.excerpt}"
+                )
+            else:
+                text += (
+                    "Только карточка. Откройте источник для проверки текста и даты действия нормы."
+                )
+            cost = counter.count_text(f"{heading}\n{text}\n{hit.source_url}") + 24
+            if cost > remaining:
+                continue
+            remaining -= cost
+            items.append(
+                MemoryRecallItem(
+                    entity_id=hit.document_id,
+                    namespace=namespace,
+                    entity_type="reference",
+                    name=heading,
+                    content=text,
+                    source_url=hit.source_url,
+                    match_types=["text"],
+                    score=hit.score,
+                )
+            )
+    return MemoryRecallResponse(
+        namespace=namespace,
+        namespaces=[namespace],
+        recall_mission=row.description,
+        revision=row.revision,
+        items=items,
+    )
+
+
 async def recall_release(
     row: MemoryRelease, request: PublicationRecallRequest
 ) -> MemoryRecallResponse:
     """Сессия закрепляет верхнюю границу истории. Ссылки содержат фактический выпуск."""
     day = _query_date(request)
-    selected = await row.edition_on(day) if day is not None else row
+    if row.manifest.get("index_sha256"):
+        return await _indexed_recall(row, request, day)
+    selected = await row.edition_on_by_revision_desc(day) if day is not None else row
     result = search_release(selected, request)
     result.revision = row.revision
     return result

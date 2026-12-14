@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import date
 from urllib.parse import urlparse
 
 import httpx2
@@ -207,7 +208,17 @@ class PravoClient:
         """Ищет документы в каталоге IPS через POST search.json (гибридный поиск)."""
         if page < 1:
             raise ValueError("page must be >= 1")
-        query_lexemes = self._format_hybrid_search_query(keyword)
+        return self._hits_from_search_json(await self.catalog_page(
+            query=self._format_hybrid_search_query(keyword), page=page, limit=limit,
+            bpas=bpas, in_all_redactions=in_all_redactions,
+        ))
+
+    async def catalog_page(
+        self, *, page: int, bpas: str, query: str = "", limit: int = 200, in_all_redactions: bool = False,
+    ) -> JsonObject:
+        """Без ключевой фразы портал выдаёт реестр в порядке убывания даты принятия."""
+        if page < 1:
+            raise ValueError("page must be >= 1")
         page_size = self._coerce_ips_search_limit(limit)
         url = f"{_IPS_ORIGIN}{_IPS_SEARCH_JSON_PATH}"
         headers = {
@@ -218,7 +229,7 @@ class PravoClient:
             "Origin": _IPS_ORIGIN,
         }
         form = {
-            "query": query_lexemes,
+            "query": query,
             "in_all_redactions": "true" if in_all_redactions else "false",
             "case_sensitive": "false",
             "bpas": bpas,
@@ -231,7 +242,7 @@ class PravoClient:
             body = parse_json_object(response.text, "pravo.search.response")
         except ValueError as exc:
             raise PravoClientError("IPS search response is not a JSON object") from exc
-        return self._hits_from_search_json(body)
+        return body
 
     async def document_rag_search(
         self,
@@ -326,6 +337,22 @@ class PravoClient:
         canonical = self.legislation_document_api_url(self.extract_legislation_document_hash(url))
         if url not in {canonical, canonical.replace("http://", "https://", 1)}:
             raise ValueError("Invalid IPS document URL")
+        return await self._read_html(url)
+
+    async def register_page(self, base:str, page:int, through:date)->bytes:
+        """Страница поиска интегрированного банка по дате принятия, нумерация с единицы."""
+        if not re.fullmatch(r"(?:r[0-9]{6}|[vt][0-9]{4})",base) or page < 1:
+            raise ValueError("Invalid legislation register")
+        url=(f"http://pravo.gov.ru/proxy/ips/?list_itself=&bpas={base}&a7type=4"
+             f"&a7from=01.01.1917&a7to={through:%d.%m.%Y}&sort=7&start={(page-1)*20}&page=first")
+        return await self._read_html(url)
+
+    async def register_text(self,number:str)->bytes:
+        if not re.fullmatch(r"[0-9]{1,32}",number):
+            raise ValueError("Invalid legislation number")
+        return await self._read_html(f"http://pravo.gov.ru/proxy/ips/?doc_itself=&nd={number}&page=1&rdk=0")
+
+    async def _read_html(self,url:str)->bytes:
         data = bytearray()
         async with get_httpx_client(
             timeout=self._timeout, strategy=ProxyStrategy.DIRECT_ONLY, follow_redirects=False

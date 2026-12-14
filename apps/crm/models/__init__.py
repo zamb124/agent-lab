@@ -18,6 +18,8 @@ from apps.crm.models.catalog_revision import EntityTypeCatalogRevision
 from apps.crm.models.company_mapping import CompanyMapping
 from apps.crm.models.crm_entity import CRMEntity
 from apps.crm.models.entity_type import EntityType
+from apps.crm.models.memory_document import MemoryDocument
+from apps.crm.models.memory_feed import MemoryFeed
 from apps.crm.models.memory_policy import MemoryPolicy
 from apps.crm.models.memory_release import MemoryRelease
 from apps.crm.models.memory_source_day import MemorySourceDay
@@ -30,6 +32,8 @@ from apps.crm.models.task import CRMTask
 
 __all__ = [
     "AccessRequest",
+    "MemoryDocument",
+    "MemoryFeed",
     "MemoryPolicy",
     "MemoryRelease",
     "MemorySourceDay",

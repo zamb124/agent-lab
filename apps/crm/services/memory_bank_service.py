@@ -2,7 +2,7 @@
 
 import asyncio
 import gzip
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Self
 from zoneinfo import ZoneInfo
@@ -10,9 +10,11 @@ from zoneinfo import ZoneInfo
 from pydantic import Field, model_validator
 
 from apps.crm.models.memory_contracts import MemoryEdition, MemoryManifest, MemoryPublishRequest
+from apps.crm.models.memory_feed import MemoryFeed
 from apps.crm.models.memory_release import MemoryRelease
 from apps.crm.models.memory_source_day import MemorySourceDay
 from apps.crm.services.code_edition import code_articles
+from apps.crm.services.memory_index import MemoryIndexPlan
 from core.authz.errors import AuthzDenied
 from core.clients.pravo import PravoClient
 from core.clients.pravo_code import CodeEdition, PravoCode
@@ -154,6 +156,12 @@ class MemoryBankPlan(StrictBaseModel):
         ), previous
 
 
+def _fresh(checked_at: datetime) -> bool:
+    # PostgreSQL возвращает timestamp without time zone в UTC.
+    instant = checked_at if checked_at.tzinfo is not None else checked_at.replace(tzinfo=UTC)
+    return instant > utcnow() - timedelta(days=1)
+
+
 class MemoryBankService:
     def __init__(self, database: DatabaseConfig) -> None:
         self._crm_url: str | None = database.crm_url
@@ -165,22 +173,42 @@ class MemoryBankService:
             if not acquired:
                 return {"status": "busy"}
             paths = sorted(_BANKS.glob("*.json"))
-            if not paths:
+            indexes = sorted((_BANKS / "indexes").glob("*.json"))
+            if set(path.stem for path in indexes).intersection(path.stem for path in paths):
+                raise ValueError("Duplicate public bank definition")
+            if not paths and not indexes:
                 raise ValueError("Missing memory bank definitions")
             resolver = require_brand_resolver()
             client = PravoPublicationClient(resolver)
             ips = PravoClient(resolver)
             results: JsonObject = {}
             failures: list[Exception] = []
+            for path in indexes:
+                try:
+                    index = MemoryIndexPlan.model_validate_json(path.read_bytes())
+                    if index.publication_id != path.stem:
+                        raise ValueError("Index identifier does not match its filename")
+                    results[path.stem] = await index.refresh(ips, _BANKS / "sources")
+                    logger.info("crm.memory_bank.indexed", bank=path.stem, stats=results[path.stem])
+                except Exception as exc:
+                    logger.exception("crm.memory_bank.index_failed", bank=path.stem)
+                    failures.append(exc)
             discover = False
+            has_sources = False
             for path in paths:
                 try:
                     plan = MemoryBankPlan.load(path)
-                    discover = discover or bool(plan.sources)
                     current = await MemoryRelease.first_by_revision_desc(path.stem)
                     if current is not None and current.withdrawn:
                         results[path.stem] = {"withdrawn": True, "revision": current.revision}
                         continue
+                    has_sources = has_sources or bool(plan.sources)
+                    audit_id = f"{path.stem}/originals/{plan.release.revision}"
+                    audit = await MemoryFeed.get(audit_id)
+                    if current and audit and _fresh(audit.checked_at):
+                        results[path.stem] = {"revision": current.revision, "created": False}
+                        continue
+                    discover = discover or bool(plan.sources)
                     request = plan.release
                     expected = plan.previous_sha256
                     installed = False
@@ -208,6 +236,7 @@ class MemoryBankService:
                         reconcile=True,
                         previous_sha256=expected,
                     )
+                    _ = await MemoryFeed.set(MemoryFeed(feed_id=audit_id))
                     results[path.stem] = {
                         "revision": row.revision,
                         "created": installed or created,
@@ -219,6 +248,9 @@ class MemoryBankService:
                     logger.exception("crm.memory_bank.refresh_failed", bank=path.stem)
                     failures.append(exc)
             days: JsonObject = {}
+            if not discover and has_sources:
+                latest = await MemorySourceDay.first_by_day_desc("publication.pravo.gov.ru")
+                discover = latest is None or not _fresh(latest.checked_at)
             if discover:
                 try:
                     yesterday = utcnow().astimezone(ZoneInfo("Europe/Moscow")).date() - timedelta(

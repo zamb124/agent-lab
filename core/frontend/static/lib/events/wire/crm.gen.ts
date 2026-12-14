@@ -1631,6 +1631,7 @@ export interface MemoryEdition {
  * MemoryManifest
  */
 export interface MemoryManifest {
+    "index_sha256"?: string | null | undefined;
     "edition"?: MemoryEdition | null | undefined;
     "articles": MemoryArticle[];
     [key: string]: unknown;
