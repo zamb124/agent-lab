@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,13 +20,7 @@ import (
 	"time"
 )
 
-var (
-	a2aInvocation     sync.Mutex
-	listenMu          sync.Mutex
-	listenProc        *exec.Cmd
-	listenDone        chan struct{}
-	listenFingerprint string
-)
+var a2aInvocation sync.Mutex
 
 func logEvent(payload map[string]any) {
 	raw, err := json.Marshal(payload)
@@ -108,165 +101,6 @@ func listenPortOf(ctx map[string]any) (int, bool) {
 		return 0, false
 	}
 	return port, true
-}
-
-func fingerprintForListen(ctx map[string]any) (string, error) {
-	argv, err := argvFromContext(ctx)
-	if err != nil {
-		return "", err
-	}
-	var port any
-	if value, ok := ctx["invoke_listen_port"]; ok {
-		port = value
-	}
-	overlayRaw, ok := ctx["env"]
-	if !ok {
-		return "", errors.New("context.env is required")
-	}
-	overlay, ok := overlayRaw.(map[string]any)
-	if !ok {
-		return "", errors.New("context.env is required")
-	}
-	pairs := make([][2]string, 0, len(overlay))
-	for key, valueRaw := range overlay {
-		pairs = append(pairs, [2]string{key, fmt.Sprintf("%v", valueRaw)})
-	}
-	sort.Slice(pairs, func(i, j int) bool {
-		if pairs[i][0] != pairs[j][0] {
-			return pairs[i][0] < pairs[j][0]
-		}
-		return pairs[i][1] < pairs[j][1]
-	})
-	envItems := make([]any, 0, len(pairs))
-	for _, pair := range pairs {
-		envItems = append(envItems, []string{pair[0], pair[1]})
-	}
-	argvItems := make([]any, 0, len(argv))
-	for _, item := range argv {
-		argvItems = append(argvItems, item)
-	}
-	raw, err := json.Marshal(map[string]any{"argv": argvItems, "port": port, "env": envItems})
-	if err != nil {
-		return "", err
-	}
-	return string(raw), nil
-}
-
-func waitListenPort(port int, done chan struct{}, exitCode *int) error {
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		select {
-		case <-done:
-			return fmt.Errorf("a2a listen process exited %d", *exitCode)
-		default:
-		}
-		conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 200*time.Millisecond)
-		if err == nil {
-			_ = conn.Close()
-			return nil
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	return fmt.Errorf("a2a listen port %d did not open", port)
-}
-
-func channelClosed(done chan struct{}) bool {
-	if done == nil {
-		return true
-	}
-	select {
-	case <-done:
-		return true
-	default:
-		return false
-	}
-}
-
-func stopListen() {
-	listenMu.Lock()
-	proc := listenProc
-	done := listenDone
-	listenProc = nil
-	listenDone = nil
-	listenFingerprint = ""
-	listenMu.Unlock()
-	if proc == nil || proc.Process == nil || channelClosed(done) {
-		return
-	}
-	_ = proc.Process.Signal(syscall.SIGTERM)
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		_ = proc.Process.Kill()
-		<-done
-	}
-}
-
-func listenAlive() bool {
-	listenMu.Lock()
-	proc := listenProc
-	done := listenDone
-	listenMu.Unlock()
-	return proc != nil && !channelClosed(done)
-}
-
-func startA2aListen(ctx map[string]any) error {
-	port, ok := listenPortOf(ctx)
-	if !ok {
-		return errors.New("invoke_listen_port is required for a2a invoke")
-	}
-	argv, err := argvFromContext(ctx)
-	if err != nil {
-		return err
-	}
-	childEnv, err := envFromContext(ctx)
-	if err != nil {
-		return err
-	}
-	fingerprint, err := fingerprintForListen(ctx)
-	if err != nil {
-		return err
-	}
-	stopListen()
-	proc := exec.Command(argv[0], argv[1:]...)
-	proc.Env = childEnv
-	proc.Stdout = os.Stdout
-	proc.Stderr = os.Stdout
-	if err := proc.Start(); err != nil {
-		return fmt.Errorf("a2a listen process failed to start: %v", err)
-	}
-	done := make(chan struct{})
-	exitCode := new(int)
-	*exitCode = 0
-	go func() {
-		waitErr := proc.Wait()
-		*exitCode = 0
-		var exitErr *exec.ExitError
-		if errors.As(waitErr, &exitErr) {
-			*exitCode = exitErr.ExitCode()
-		}
-		close(done)
-	}()
-	listenMu.Lock()
-	listenProc = proc
-	listenDone = done
-	listenFingerprint = fingerprint
-	listenMu.Unlock()
-	return waitListenPort(port, done, exitCode)
-}
-
-func maybeRefreshA2aListen(ctx map[string]any) error {
-	fingerprint, err := fingerprintForListen(ctx)
-	if err != nil {
-		return err
-	}
-	listenMu.Lock()
-	current := listenFingerprint
-	listenMu.Unlock()
-	if listenAlive() && current == fingerprint {
-		return nil
-	}
-	return startA2aListen(ctx)
 }
 
 const maxOutputBytes = 1 << 20
@@ -388,7 +222,7 @@ func commandOutput(parent context.Context, argv, childEnv []string, dir string, 
 	return stdoutBuf.buf.Bytes(), nil
 }
 
-func invokeA2a(parent context.Context, ctx map[string]any, text string, metadata map[string]any) (map[string]any, error) {
+func invokeA2a(parent context.Context, ctx map[string]any, text string, metadata map[string]any, channel *taskChannel) (map[string]any, error) {
 	port, ok := listenPortOf(ctx)
 	if !ok {
 		return nil, errors.New("invoke_listen_port is required for a2a invoke")
@@ -397,8 +231,42 @@ func invokeA2a(parent context.Context, ctx map[string]any, text string, metadata
 		return nil, errors.New("a2a session is busy")
 	}
 	defer a2aInvocation.Unlock()
-	if err := maybeRefreshA2aListen(ctx); err != nil {
+	argv, err := argvFromContext(ctx)
+	if err != nil {
 		return nil, err
+	}
+	env, err := envFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	session, cancel := context.WithCancel(parent)
+	done := make(chan struct{})
+	var runErr error
+	go func() {
+		defer close(done)
+		_, runErr = commandOutput(session, argv, env, "", nil, channel)
+	}()
+	defer func() { cancel(); <-done }()
+	address := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	startup, stop := context.WithTimeout(session, 30*time.Second)
+	defer stop()
+	dialer := net.Dialer{Timeout: 200 * time.Millisecond}
+	for {
+		conn, err := dialer.DialContext(startup, "tcp", address)
+		if err == nil {
+			_ = conn.Close()
+			break
+		}
+		select {
+		case <-done:
+			if runErr != nil {
+				return nil, runErr
+			}
+			return nil, errors.New("a2a process exited before readiness")
+		case <-startup.Done():
+			return nil, fmt.Errorf("a2a startup: %w", startup.Err())
+		case <-time.After(50 * time.Millisecond):
+		}
 	}
 	body := map[string]any{"text": text}
 	if metadata != nil {
@@ -408,9 +276,13 @@ func invokeA2a(parent context.Context, ctx map[string]any, text string, metadata
 	if err != nil {
 		return nil, err
 	}
-	url := fmt.Sprintf("http://127.0.0.1:%d/invoke", port)
-	client := &http.Client{Timeout: 120 * time.Second}
-	request, err := http.NewRequestWithContext(parent, http.MethodPost, url, bytes.NewReader(payload))
+	url := "http://" + address + "/invoke"
+	client := &http.Client{
+		Timeout:       120 * time.Second,
+		Transport:     &http.Transport{DisableKeepAlives: true},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	request, err := http.NewRequestWithContext(session, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
 	}
@@ -527,7 +399,7 @@ func handleInvoke(w http.ResponseWriter, r *http.Request) {
 	case "cli":
 		result, invokeErr = invokeCli(r.Context(), ctx, text, metadata)
 	case "a2a":
-		result, invokeErr = invokeA2a(r.Context(), ctx, text, metadata)
+		result, invokeErr = invokeA2a(r.Context(), ctx, text, metadata, nil)
 	default:
 		invokeErr = errors.New("invoke_kind must be cli or a2a")
 	}

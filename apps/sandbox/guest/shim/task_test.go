@@ -34,7 +34,7 @@ func TestStructuredTask(t *testing.T) {
 	if err := runTask(t.Context(), source, strings.NewReader(assignment(input)), &result); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(result.String(), `{"ready":"cli"}`+"\n") || !strings.Contains(result.String(), "9007199254740993") || !strings.Contains(result.String(), "Привет") {
+	if !strings.HasPrefix(result.String(), `{"ready":"program"}`+"\n") || !strings.Contains(result.String(), "9007199254740993") || !strings.Contains(result.String(), "Привет") {
 		t.Fatal(result.String())
 	}
 	for _, invalid := range []string{input + input, "null", "{}", `{"args":{},"state":{},"metadata":{},"argv":["cat"]}`, strings.Repeat(" ", maxOutputBytes+1)} {
@@ -85,7 +85,7 @@ func TestToolChannel(t *testing.T) {
 	if err := runTask(t.Context(), source, strings.NewReader(input), &out); err != nil {
 		t.Fatal(err)
 	}
-	want := `{"ready":"cli"}` + "\n" + taskID + `:1:call {"name":"one"}` + "\n" + taskID + `:2:call {"name":"two"}` + "\n" + taskID + `:3:result {"call":[11,22]}` + "\n"
+	want := `{"ready":"program"}` + "\n" + taskID + `:1:call {"name":"one"}` + "\n" + taskID + `:2:call {"name":"two"}` + "\n" + taskID + `:3:result {"call":[11,22]}` + "\n"
 	if out.String() != want {
 		t.Fatal(out.String())
 	}
@@ -93,6 +93,22 @@ func TestToolChannel(t *testing.T) {
 		out.Reset()
 		if err := runTask(t.Context(), source, strings.NewReader(assignment(body)+reply), &out); err == nil || strings.Contains(out.String(), ":result ") {
 			t.Errorf("accepted %q", reply)
+		}
+	}
+}
+
+func TestA2aTask(t *testing.T) {
+	t.Setenv("SHIM_TEST_HELPER", "1")
+	port := freePort(t)
+	source := taskTree(t, taskSpec{Kind: "a2a", ListenPort: port, Argv: []any{os.Args[0], "-test.run", "TestHelperProcess"}})
+	input := assignment(`{"args":{"text":"ping"},"state":{},"metadata":{}}`)
+	for range 2 {
+		var out bytes.Buffer
+		if err := runTask(t.Context(), source, strings.NewReader(input), &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.String() != `{"ready":"program"}`+"\n"+taskID+`:1:result {"echo":"ping"}`+"\n" {
+			t.Fatal(out.String())
 		}
 	}
 }

@@ -295,7 +295,7 @@ class KataWorker:
             async with asyncio.TaskGroup() as streams:
                 stderr = streams.create_task(_read(process.stderr, _MESSAGE_BYTES))
                 try:
-                    expected = b'{"ready":"build"}\n' if build else b'{"ready":"cli"}\n'
+                    expected = b'{"ready":"build"}\n' if build else b'{"ready":"program"}\n'
                     ready = await process.stdout.readuntil(b"\n")
                     if ready != expected:
                         raise RuntimeError("unexpected guest readiness frame")

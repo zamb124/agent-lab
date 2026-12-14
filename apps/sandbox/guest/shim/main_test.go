@@ -74,11 +74,6 @@ func postJSON(t *testing.T, port int, path string, payload map[string]any) (int,
 	return response.StatusCode, parsed
 }
 
-func resetState() {
-	stopListen()
-
-}
-
 func cliContext(argv []string) map[string]any {
 	items := make([]any, 0, len(argv))
 	for _, item := range argv {
@@ -93,7 +88,6 @@ func cliContext(argv []string) map[string]any {
 }
 
 func TestHealth(t *testing.T) {
-	resetState()
 	port := startShimServer(t)
 	response, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/health", port))
 	if err != nil {
@@ -106,7 +100,6 @@ func TestHealth(t *testing.T) {
 }
 
 func TestInvokeRequiresContext(t *testing.T) {
-	resetState()
 	port := startShimServer(t)
 	status, body := postJSON(t, port, "/invoke", map[string]any{"text": "hi"})
 	if status != http.StatusBadRequest {
@@ -118,7 +111,6 @@ func TestInvokeRequiresContext(t *testing.T) {
 }
 
 func TestCliJsonOutput(t *testing.T) {
-	resetState()
 	port := startShimServer(t)
 	ctx := cliContext([]string{"sh", "-c", "printf '{\"answer\": 42}'"})
 	ctx["output"] = "json"
@@ -132,7 +124,6 @@ func TestCliJsonOutput(t *testing.T) {
 }
 
 func TestCliPlainTextOutput(t *testing.T) {
-	resetState()
 	port := startShimServer(t)
 	ctx := cliContext([]string{"sh", "-c", "printf 'hello world'"})
 	status, body := postJSON(t, port, "/invoke", map[string]any{"context": ctx, "text": "x"})
@@ -145,7 +136,6 @@ func TestCliPlainTextOutput(t *testing.T) {
 }
 
 func TestCliTextAppendedAsLastArgv(t *testing.T) {
-	resetState()
 	port := startShimServer(t)
 	ctx := cliContext([]string{"sh", "-c", "printf '%s' \"${1}\"", "sh"})
 	status, body := postJSON(t, port, "/invoke", map[string]any{"context": ctx, "text": "payload-abc"})
@@ -158,7 +148,6 @@ func TestCliTextAppendedAsLastArgv(t *testing.T) {
 }
 
 func TestCliExitError(t *testing.T) {
-	resetState()
 	port := startShimServer(t)
 	ctx := cliContext([]string{"sh", "-c", "echo boom >&2; exit 3"})
 	status, body := postJSON(t, port, "/invoke", map[string]any{"context": ctx, "text": "x"})
@@ -172,7 +161,6 @@ func TestCliExitError(t *testing.T) {
 }
 
 func TestCliMetadataEnv(t *testing.T) {
-	resetState()
 	port := startShimServer(t)
 	ctx := cliContext([]string{"sh", "-c", "printf 'meta:%s' \"$PLATFORM_A2A_METADATA\""})
 	status, body := postJSON(t, port, "/invoke", map[string]any{"context": ctx,
@@ -201,7 +189,7 @@ func TestHelperProcess(t *testing.T) {
 	if os.Getenv("SHIM_TEST_HELPER") != "1" {
 		return
 	}
-	port, _ := strconv.Atoi(os.Getenv("SHIM_TEST_HELPER_PORT"))
+	port, _ := strconv.Atoi(os.Getenv("GUEST_LISTEN_PORT"))
 	mux := http.NewServeMux()
 	mux.HandleFunc("/invoke", func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
@@ -216,7 +204,6 @@ func TestHelperProcess(t *testing.T) {
 }
 
 func TestA2aInvoke(t *testing.T) {
-	resetState()
 	port := startShimServer(t)
 	childPort := freePort(t)
 	testBinary := os.Args[0]
@@ -225,11 +212,9 @@ func TestA2aInvoke(t *testing.T) {
 		"invoke_argv":        []any{testBinary, "-test.run", "TestHelperProcess"},
 		"invoke_listen_port": float64(childPort),
 		"env": map[string]any{
-			"SHIM_TEST_HELPER":      "1",
-			"SHIM_TEST_HELPER_PORT": strconv.Itoa(childPort),
+			"SHIM_TEST_HELPER": "1",
 		},
 	}
-	t.Cleanup(stopListen)
 	status, body := postJSON(t, port, "/invoke", map[string]any{"context": ctx, "text": "ping"})
 	if status != http.StatusOK {
 		t.Fatalf("invoke status %d: %v", status, body)
@@ -240,7 +225,6 @@ func TestA2aInvoke(t *testing.T) {
 }
 
 func TestContextValidation(t *testing.T) {
-	resetState()
 	port := startShimServer(t)
 	ctx := map[string]any{
 		"invoke_kind": "a2a",

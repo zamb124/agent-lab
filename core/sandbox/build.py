@@ -66,6 +66,12 @@ class _CliTask(StrictBaseModel):
     output: Literal["json", "text"]
 
 
+class _A2aTask(StrictBaseModel):
+    kind: Literal["a2a"] = "a2a"
+    argv: list[str]
+    listen_port: int = Field(ge=1, le=65535)
+
+
 class _Artifact(StrictBaseModel):
     files: dict[str, str] = Field(min_length=1, max_length=10_000)
     executables: list[str] = Field(max_length=10_000)
@@ -111,9 +117,15 @@ class ProgramBuild:
         self._shim: bytes = shim
         self._recipe: SandboxToml = parse_sandbox_toml(self._source.pop(SANDBOX_TOML_NAME))
         invoke = self._recipe.invoke
-        if invoke.kind != "cli" or not invoke.argv or invoke.listen_port is not None:
-            raise ValueError("expected an explicit CLI program and invoke.argv")
-        self._task: _CliTask = _CliTask(argv=invoke.argv, input=invoke.input, output=invoke.output)
+        if not invoke.argv:
+            raise ValueError("expected explicit invoke.argv")
+        self._task: _CliTask | _A2aTask
+        if invoke.kind == "a2a" and invoke.listen_port is not None:
+            self._task = _A2aTask(argv=invoke.argv, listen_port=invoke.listen_port)
+        elif invoke.kind == "cli" and invoke.listen_port is None:
+            self._task = _CliTask(argv=invoke.argv, input=invoke.input, output=invoke.output)
+        else:
+            raise ValueError("expected explicit CLI or A2A program")
         _require_packages(environment.runtime, self._recipe.runtime.apt)
         if self._recipe.build.steps:
             if environment.builder is None:
@@ -188,7 +200,7 @@ class ProgramBuild:
     def _compose(
         self,
         image: Environment,
-        task: _BuildTask | _CliTask,
+        task: _BuildTask | _CliTask | _A2aTask,
         files: dict[str, bytes],
         executables: frozenset[str],
     ) -> str:

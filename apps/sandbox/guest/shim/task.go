@@ -18,12 +18,13 @@ const taskManifest = ".linnex-task.json"
 const maxArtifactBytes = 64 << 20
 
 type taskSpec struct {
-	Kind    string     `json:"kind"`
-	Argv    []any      `json:"argv"`
-	Input   string     `json:"input"`
-	Output  string     `json:"output"`
-	Steps   [][]string `json:"steps"`
-	Outputs []string   `json:"outputs"`
+	ListenPort int        `json:"listen_port"`
+	Kind       string     `json:"kind"`
+	Argv       []any      `json:"argv"`
+	Input      string     `json:"input"`
+	Output     string     `json:"output"`
+	Steps      [][]string `json:"steps"`
+	Outputs    []string   `json:"outputs"`
 }
 
 type artifact struct {
@@ -62,10 +63,22 @@ func runTask(parent context.Context, source string, in io.Reader, out io.Writer)
 	if _, err := readFrame(file, &spec); err != nil {
 		return err
 	}
-	if spec.Kind != "build" && spec.Kind != "cli" {
+	stage := "program"
+	switch spec.Kind {
+	case "build":
+		stage = "build"
+	case "cli":
+		if spec.ListenPort != 0 {
+			return errors.New("unexpected CLI port")
+		}
+	case "a2a":
+		if spec.ListenPort < 1 || spec.ListenPort > 65535 || spec.Input != "" || spec.Output != "" {
+			return errors.New("invalid a2a program")
+		}
+	default:
 		return errors.New("unknown task kind")
 	}
-	if err := json.NewEncoder(out).Encode(map[string]string{"ready": spec.Kind}); err != nil {
+	if err := json.NewEncoder(out).Encode(map[string]string{"ready": stage}); err != nil {
 		return err
 	}
 	channel := &taskChannel{in: bufio.NewReaderSize(in, maxOutputBytes+128), out: out}
@@ -84,7 +97,7 @@ func runTask(parent context.Context, source string, in io.Reader, out io.Writer)
 			return err
 		}
 		return channel.send("result", result)
-	case "cli":
+	case "cli", "a2a":
 		var request struct {
 			Args     map[string]any `json:"args"`
 			State    map[string]any `json:"state"`
@@ -98,11 +111,17 @@ func runTask(parent context.Context, source string, in io.Reader, out io.Writer)
 			return errors.New("args, state and metadata are required")
 		}
 		text, ok := request.Args["text"].(string)
-		if spec.Input == "argv_text" && !ok {
+		if (spec.Kind == "a2a" || spec.Input == "argv_text") && !ok {
 			return errors.New("args.text must be a string")
 		}
 		ctx := map[string]any{"invoke_argv": spec.Argv, "input": spec.Input, "output": spec.Output, "env": map[string]any{}}
-		result, err := invokeProgram(parent, ctx, text, request.Metadata, raw, channel)
+		var result map[string]any
+		if spec.Kind == "a2a" {
+			ctx["invoke_listen_port"] = float64(spec.ListenPort)
+			result, err = invokeA2a(parent, ctx, text, request.Metadata, channel)
+		} else {
+			result, err = invokeProgram(parent, ctx, text, request.Metadata, raw, channel)
+		}
 		if err != nil {
 			return err
 		}
