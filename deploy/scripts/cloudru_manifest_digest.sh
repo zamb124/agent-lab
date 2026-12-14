@@ -41,12 +41,19 @@ accept = (
     "application/vnd.docker.distribution.manifest.v2+json"
 )
 
-challenge = subprocess.run(
-    ["curl", "-sS", "-D", "-", "-o", "/dev/null", manifest_url],
-    check=True,
-    capture_output=True,
-    text=True,
-).stdout
+def request(*arguments):
+    result = subprocess.run(
+        ["curl", "-sS", "--connect-timeout", "15", "--max-time", "45",
+         "--retry", "3", "--retry-delay", "2", "--retry-connrefused", *arguments],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode:
+        raise SystemExit(f"реестр {repo}:{tag} недоступен (curl {result.returncode})")
+    return result.stdout
+
+
+challenge = request("-D", "-", "-o", "/dev/null", manifest_url)
 www = ""
 for line in challenge.splitlines():
     if line.lower().startswith("www-authenticate:"):
@@ -64,33 +71,15 @@ while 'scope="' in rest:
 query = [("service", "")]
 query.extend(("scope", scope) for scope in scopes)
 token_url = realm + "?" + urllib.parse.urlencode(query)
-token_body = subprocess.run(
-    ["curl", "-fsS", "-u", f"{user}:{secret}", token_url],
-    check=True,
-    capture_output=True,
-    text=True,
-).stdout
+token_body = request("-f", "-u", f"{user}:{secret}", token_url)
 token = json.loads(token_body).get("token")
 if not token:
     raise SystemExit(f"нет token для {repo}")
-manifest = subprocess.run(
-    [
-        "curl",
-        "-sS",
-        "-D",
-        "-",
-        "-o",
-        "/dev/null",
-        "-H",
-        f"Authorization: Bearer {token}",
-        "-H",
-        f"Accept: {accept}",
-        manifest_url,
-    ],
-    check=True,
-    capture_output=True,
-    text=True,
-).stdout
+manifest = request(
+    "-D", "-", "-o", "/dev/null",
+    "-H", f"Authorization: Bearer {token}",
+    "-H", f"Accept: {accept}", manifest_url,
+)
 status = ""
 digest = ""
 for line in manifest.splitlines():
