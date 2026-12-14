@@ -25,6 +25,7 @@
     "appendUserAgent": "Linnex/1"
   },
   "plugins": {
+    "SystemBars": { "style": "DARK" },
     "PushNotifications": {
       "presentationOptions": [
         "badge",

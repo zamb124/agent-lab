@@ -40,6 +40,7 @@ for (const [product, { name, ios, android, entry }] of Object.entries(products))
             const start = new URL(shell.entry);
             assert.equal(config.server.url, undefined);
             assert.equal(config.plugins.SplashScreen, undefined);
+            assert.equal(config.plugins.SystemBars.style, 'DARK');
             assert.equal(config[platform].overrideUserAgent, undefined);
             assert.ok(shell.timeoutMs > shell.progressMs && shell.progressMs > 0);
             assert.ok(read('www/index.html').includes(JSON.stringify(start.href)));
