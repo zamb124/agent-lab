@@ -1,3 +1,5 @@
+import { mobileShell } from '../utils/mobile-shell.js';
+import { MobileDrafts } from '../utils/mobile-drafts.js';
 /** Личная навигация полноэкранного Flow UI. Embed, оператор и редактор её не монтируют. */
 import { html, nothing, type PropertyValues } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
@@ -187,7 +189,7 @@ export class FlowUiWorkspace extends PlatformElement {
             this._draftOwner = owner;
         }
         if (this.userId && chat.sessionNavigation) {
-            const drafts: ConversationDrafts = this._drafts.get(scope) ?? new Map();
+            const drafts: ConversationDrafts = this._drafts.get(scope) ?? (mobileShell && chat.companyId ? new MobileDrafts(scope) : new Map());
             this._drafts.set(scope, drafts);
             chat.conversationDrafts = drafts;
         } else chat.conversationDrafts = undefined;

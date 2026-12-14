@@ -155,14 +155,18 @@ UI_DURABLE_HISTORY_CONTRACTS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "durable_history_modal.action_patch",
         ),
     ),
-    ("apps/flows/ui/index.ts", ("./modals/flows-durable-history-modal.js",)),
+    (
+        "apps/flows/ui/modals/observability.ts",
+        ("import './flows-durable-history-modal.js'", "import './flows-span-details-modal.js'"),
+    ),
+    ("apps/flows/ui/pages/flow-editor-page.ts", ("import '../modals/observability.js'",)),
     (
         "apps/flows/ui/modals/flows-sessions-modal.ts",
-        ("openModal('flows.durable_history'", "history_aria", "trace-timeline"),
+        ("await import('../modals/observability.js')", "openModal('flows.durable_history'", "history_aria", "trace-timeline"),
     ),
     (
         "apps/flows/ui/pages/chat-page.ts",
-        ("openModal('flows.durable_history'", "btn_history", "trace-timeline"),
+        ("await import('../modals/observability.js')", "openModal('flows.durable_history'", "btn_history", "trace-timeline"),
     ),
     (
         "apps/flows/ui/modals/flows-span-details-modal.ts",

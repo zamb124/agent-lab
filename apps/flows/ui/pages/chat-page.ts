@@ -191,11 +191,13 @@ export class ChatPage extends PlatformPage {
         const contextId = ownContext.length > 0 ? ownContext : presentText(rendererContext);
         return contextId ? `${this.flowId}:${contextId}` : '';
     }
-    _openHistory() {
+    async _openHistory() {
         const sessionId = this._sessionId();
         if (!sessionId) {
             throw new Error('chat-page: durable history requires an active session');
         }
+        await import('../modals/observability.js');
+        if (!this.isConnected) return;
         this.openModal('flows.durable_history', { sessionId });
     }
 
@@ -211,7 +213,7 @@ export class ChatPage extends PlatformPage {
         });
     }
     /** Кнопки «трейс»/«логи» у ответа ассистента: модалки по session_id и task_id хода. */
-    _onOpenObservability(event: CustomEvent) {
+    async _onOpenObservability(event: CustomEvent) {
         const detail = event.detail;
         if (!detail || (detail.kind !== 'tracing' && detail.kind !== 'logs')) {
             throw new Error('chat-page: flow-ui-open-observability requires kind tracing|logs');
@@ -221,6 +223,8 @@ export class ChatPage extends PlatformPage {
         }
         const props: { sessionId: string; taskId?: string } = { sessionId: `${this.flowId}:${detail.contextId}` };
         if (typeof detail.taskId === 'string' && detail.taskId !== '') props.taskId = detail.taskId;
+        await import('../modals/observability.js');
+        if (!this.isConnected) return;
         this.openModal(detail.kind === 'tracing' ? 'flows.tracing' : 'flows.logs', props);
     }
     _editor() {

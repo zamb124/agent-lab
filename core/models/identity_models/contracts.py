@@ -68,6 +68,11 @@ class AuthRequest(BaseModel):
     )
 
 
+class MobileLogin(BaseModel):
+    app_id: str = Field(min_length=3, max_length=128)
+    challenge: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class AuthState(BaseModel):
     """Временное OAuth state, сохраненное между start_auth и callback."""
 
@@ -75,6 +80,7 @@ class AuthState(BaseModel):
     redirect_uri: str = Field(description="OAuth redirect_uri, использованный при старте")
     original_host: str | None = Field(default=None, description="Хост, с которого начат вход")
     return_path: str | None = Field(default=None, description="Путь возврата после входа")
+    mobile: MobileLogin | None = None
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),
         description="Время создания state",
@@ -256,5 +262,3 @@ class NamespaceKind(str, Enum):
 
 
 _ = SidebarNavEntry.model_rebuild()
-
-

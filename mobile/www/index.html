@@ -1,9 +1,32 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ru">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>Linnex</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="dark">
+    <title>__PRODUCT__</title>
+    <style>
+        html { background: #141519; color: #e8eaf1; font: 1rem system-ui; }
+        body { margin: 0; height: 100dvh; display: grid; place-items: center; }
+        progress { accent-color: #979eff; max-width: 42vw; }
+    </style>
 </head>
-<body></body>
+<body>
+    <progress aria-label="Открываем приложение"></progress>
+    <script>
+        (async () => {
+            const start = new URL("__START_URL__");
+            const launch = await window.Capacitor.Plugins.App.getLaunchUrl();
+            if (launch?.url) {
+                const link = new URL(launch.url);
+                if (link.protocol === 'https:' && __HOSTS__.some(host =>
+                    link.hostname === host || link.hostname.endsWith('.' + host))) {
+                    location.replace(link.href);
+                    return;
+                }
+            }
+            location.replace(start.href);
+        })();
+    </script>
+</body>
 </html>

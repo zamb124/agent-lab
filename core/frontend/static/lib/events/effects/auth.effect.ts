@@ -1,3 +1,5 @@
+import { clearMobileDrafts } from '../../utils/mobile-drafts.js';
+import { mobileShell, openMobileLogin, prepareMobileLogin } from '../../utils/mobile-shell.js';
 /**
  * Эффект auth.
  *
@@ -26,6 +28,7 @@ import type { AuthUser } from '../reducers/auth.js';
 export const CoreAuthEvents = Object.freeze({
     USER_LOAD_REQUESTED:           'auth/user/load_requested',
     USER_SILENT_PROBE_REQUESTED:   'auth/user/silent_probe_requested',
+    OAUTH_CANCELLED:               'auth/oauth/cancelled',
     OAUTH_START_REQUESTED:         'auth/oauth/start_requested',
     OAUTH_REDIRECTED:              'auth/oauth/redirected',
     OAUTH_FAILED:                  'auth/oauth/failed',
@@ -179,6 +182,7 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                     method: 'POST', url: `${base}/api/auth/logout`,
                     headers: id ? { 'X-Push-Subscription-Id': id } : undefined,
                 });
+                if (mobileShell) clearMobileDrafts();
                 forgetPushSubscription();
                 ctx.dispatch(CoreEvents.AUTH_LOGGED_OUT, null, { causation_id: event.id, source: 'http' });
                 if (typeof globalThis.window !== 'undefined' && globalThis.window.location) {
@@ -204,7 +208,16 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                     ? `${base}/api/auth/login/${encodeURIComponent(provider)}?return_path=${encodeURIComponent(returnPath)}`
                     : `${base}/api/auth/login/${encodeURIComponent(provider)}`;
                 try {
-                    const authUrl = requireAuthUrl(await httpRequest({ method: 'GET', url: path }), 'auth_url');
+                    const login = mobileShell ? await prepareMobileLogin() : null;
+                    const url = login ? path + (returnPath === null ? '?' : '&')
+                        + new URLSearchParams({ mobile_app: login.appId, challenge: login.challenge }).toString() : path;
+                    const authUrl = requireAuthUrl(await httpRequest({ method: 'GET', url }), 'auth_url');
+                    if (login) {
+                        if (!await openMobileLogin(authUrl, base, login)) {
+                            ctx.dispatch(CoreAuthEvents.OAUTH_CANCELLED, null, { causation_id: event.id, source: 'system' });
+                        }
+                        return;
+                    }
                     ctx.dispatch(CoreAuthEvents.OAUTH_REDIRECTED, { provider, auth_url: authUrl }, { causation_id: event.id, source: 'http' });
                     window.location.href = authUrl;
                 } catch (err) {

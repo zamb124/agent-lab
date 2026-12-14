@@ -139,6 +139,7 @@ export class AuthModal extends PlatformModal {
         if (!providers.loading && providers.list.length === 0 && !providers.error) {
             this.dispatch(CoreAuthEvents.PROVIDERS_LOAD_REQUESTED, null);
         }
+        this.useEvent(CoreAuthEvents.OAUTH_CANCELLED, () => { this.loading = false; });
         this.useEvent(CoreAuthEvents.OAUTH_FAILED, (event) => {
             this.loading = false;
             const message = payloadMessage(event.payload);

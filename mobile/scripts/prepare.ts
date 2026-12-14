@@ -55,13 +55,14 @@ for (const file of ['package.json', 'package-lock.json', ...projectFiles('www'),
 const config = JSON.parse(readFileSync(join(root, 'capacitor.config.json'), 'utf8'));
 config.appId = id;
 config.appName = spec.name;
-const target = new URL(spec.entry, config.server.url);
+const target = new URL(spec.entry, config.plugins.LinnexShell.origin);
 // A cold request to a private page redirects to the public home and loses the path.
-const start = spec.entry === '/' ? target : new URL('/login', target);
+const start = new URL('/login', target);
 if (spec.entry !== '/') start.searchParams.set('redirect_uri', target.href);
-// Android also uses server.url as a WebView origin rule. iOS appStartPath escapes '?'.
-config.server.url = platform === 'android' ? start.origin : start.href;
-if (platform === 'android') config.server.appStartPath = start.pathname + start.search;
+const bootstrap = join(out, 'www/index.html');
+writeFileSync(bootstrap, readFileSync(bootstrap, 'utf8').replace('__START_URL__', start.href).replace('__PRODUCT__', spec.name)
+    .replace('__HOSTS__', JSON.stringify(config.server.allowNavigation.filter((host: string) => !host.startsWith('*.')))));
+config.plugins.LinnexShell.entry = start.href;
 // A native shell without Firebase must never call FirebaseMessaging.getInstance().
 const firebase = process.env.ANDROID_GOOGLE_SERVICES_JSON_BASE64;
 if (platform === 'android' && !firebase && process.env.REQUIRE_PUSH === '1') {
@@ -76,7 +77,7 @@ if (platform === 'android' && firebase) {
         throw new Error('google-services.json has no Firebase client for ' + id);
     }
     writeFileSync(join(out, 'android/app/google-services.json'), bytes, { mode: 0o600 });
-    config.android.overrideUserAgent += ' LinnexFCM/1';
+    config.android.appendUserAgent += ' LinnexFCM/1';
 }
 writeFileSync(join(out, 'capacitor.config.json'), JSON.stringify(config, null, 2) + '\n');
 

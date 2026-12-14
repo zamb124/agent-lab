@@ -1,3 +1,6 @@
+import { routeModule } from '@platform/lib/utils/route-module.js';
+const editorPage = routeModule(() => import('../pages/flow-editor-page.js'));
+const evaluationPage = routeModule(() => import('../pages/flows-evaluation-page.js'));
 /**
  * FlowsApp — корневой Lit-компонент сервиса flows.
  *
@@ -574,23 +577,23 @@ export class FlowsApp extends PlatformApp {
                     </div>
                 `;
             case 'flow_canvas':
-                return html`<flow-editor-page blank .flowId=${params.draftId} branch-id="base"></flow-editor-page>`;
+                return editorPage(html`<flow-editor-page blank .flowId=${params.draftId} branch-id="base"></flow-editor-page>`);
             case 'flow_editor':
             case 'flow_editor_branch':
-                return html`
+                return editorPage(html`
                     <flow-editor-page
                         .flowId=${params.flowId}
                         .branchId=${typeof params.branchId === 'string' && params.branchId.length > 0 ? params.branchId : 'base'}
                     ></flow-editor-page>
-                `;
+                `);
             case 'flow_evaluation':
             case 'flow_evaluation_branch':
-                return html`
+                return evaluationPage(html`
                     <flows-evaluation-page
                         .flowId=${params.flowId}
                         .branchId=${typeof params.branchId === 'string' && params.branchId.length > 0 ? params.branchId : 'default'}
                     ></flows-evaluation-page>
-                `;
+                `);
             case 'agent_skills':
                 return html`
                     ${this._flowsDesktopSidebarColumn()}

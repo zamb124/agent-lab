@@ -1,3 +1,4 @@
+import { reportRenderedRoute } from '../utils/mobile-shell.js';
 /**
  * PlatformApp — канонический Event Sourcing корень приложения.
  *
@@ -524,6 +525,12 @@ export class PlatformApp extends PlatformElement {
         super.updated(changed);
         this._renderToasts();
         this._handleAuthSideEffects();
+        const auth = this._authSelect?.value;
+        const route = this._routerSelect?.value;
+        if (this._fatalShell || route?.notFound || (route?.routeKey && auth
+            && (auth.status === 'authenticated' || (auth.status === 'unauthenticated' && this.rendersUnauthenticated())))) {
+            reportRenderedRoute();
+        }
     }
 
     _renderToasts(): void {

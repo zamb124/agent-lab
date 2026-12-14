@@ -29,28 +29,6 @@ export function isCapacitorNativePlatform(): boolean {
     return window.Capacitor.isNativePlatform();
 }
 
-/**
- * Полная загрузка нового документа в нативном Capacitor: слой SplashScreen, затем assign.
- * В PWA/браузере — обычный assign.
- */
-export function assignInNativeShell(href: string): void {
-    if (typeof window === 'undefined') {
-        return;
-    }
-    if (!isCapacitorNativePlatform()) {
-        window.location.assign(href);
-        return;
-    }
-    void import('@capacitor/splash-screen')
-        .then(({ SplashScreen }) => SplashScreen.show({ autoHide: false }))
-        .then(() => {
-            window.location.assign(href);
-        })
-        .catch(() => {
-            window.location.assign(href);
-        });
-}
-
 export function isStandaloneOrNativeAppShell(): boolean {
     if (typeof window === 'undefined') {
         return false;
@@ -88,9 +66,9 @@ function _sameProductSiteHostnames(a: string, b: string): boolean {
     if (h1 === h2) {
         return true;
     }
-    const suffixes = ['.linnex.io', '.humanetic.ru', '.agents-lab.ru'];
+    const suffixes = ['linnex.io', 'humanetic.ru', 'agents-lab.ru'];
     for (const s of suffixes) {
-        if (h1.endsWith(s) && h2.endsWith(s)) {
+        if ((h1 === s || h1.endsWith(`.${s}`)) && (h2 === s || h2.endsWith(`.${s}`))) {
             return true;
         }
     }
@@ -155,7 +133,7 @@ export function installNativeAppShellWindowOpenPatch(): void {
         }
         const parsed = new URL(url, window.location.href);
         if (isInternalProductNavigationUrl(parsed)) {
-            assignInNativeShell(parsed.href);
+            window.location.assign(parsed.href);
             return null;
         }
         return originalOpen.call(window, url, target, features);
@@ -206,7 +184,7 @@ export function installNativeAppShellLinkCapture(): void {
             }
             event.preventDefault();
             event.stopPropagation();
-            assignInNativeShell(el.href);
+            window.location.assign(el.href);
         },
         true,
     );
@@ -214,7 +192,7 @@ export function installNativeAppShellLinkCapture(): void {
 
 export function openUrlSameWindowOrTab(url: string): void {
     if (isStandaloneOrNativeAppShell()) {
-        assignInNativeShell(url);
+        window.location.assign(url);
         return;
     }
     window.open(url, '_blank', 'noopener,noreferrer');

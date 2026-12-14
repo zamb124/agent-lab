@@ -29,9 +29,13 @@
 - Lighthouse: `export PWA_LIGHTHOUSE_URL="https://<host>/"`, затем [`scripts/run-lighthouse-ci.sh`](scripts/run-lighthouse-ci.sh) или `npm run pwa:lighthouse` в `mobile/`; пороги — [`lighthouserc.json`](lighthouserc.json).
 - VAPID: `GET /<service>/api/push/vapid-public-key` на том же origin (см. [`core/push/router.py`](../core/push/router.py)).
 
+## Старт приложения
+
+Обе ОС открывают локальный [index.html](www/index.html). [Подготовка](scripts/prepare.ts) подставляет профиль, адрес входа и хосты продукта. Холодная ссылка обрабатывается в локальном документе, тёплая — в активном интерфейсе. Параметры панели ожидания берутся из [общего конфига](capacitor.config.json). Системная авторизация завершается в исходном приложении по одноразовому подтверждению. При обновлении сначала опубликуйте сервер и UI, затем пакеты.
+
 ## Релизы и обновления
 
-- Для отправки в стор проверьте встроенный UI, разрешения, идентификаторы и подпись. Текущий `server.url` открывает удалённый сайт.
+- Для отправки в стор проверьте встроенный UI, разрешения, идентификаторы и подпись. Стартует локальный документ из www. Вход и рабочие экраны открываются по HTTPS.
 - Метаданные и скриншоты обновляются через API. Первичная настройка карточек и декларации — в консолях.
 - **CI:** подпись только в защищённых ветках; секреты не в git. Lighthouse PWA по URL: [`.github/workflows/mobile-pwa-lighthouse.yml`](../.github/workflows/mobile-pwa-lighthouse.yml). Сборка Android AAB: [`.github/workflows/mobile-android-build.yml`](../.github/workflows/mobile-android-build.yml).
 
@@ -43,7 +47,7 @@
 | Маршруты `/manifest.json`, `/sw.js`, `/.well-known/assetlinks.json`, `/.well-known/apple-app-site-association` | [`core/app/pwa_routes.py`](../core/app/pwa_routes.py) |
 | Digital Asset Links (Android App Links) | `core/frontend/pwa/assetlinks.json`, шаблон [`assetlinks.json.example`](../core/frontend/pwa/assetlinks.json.example) |
 | Universal Links (iOS) | `core/frontend/pwa/apple-app-site-association`; префиксы — [`platform-deeplink-paths.js`](../core/frontend/static/lib/utils/platform-deeplink-paths.js) |
-| ESM Capacitor для веб-страницы | [`core/frontend/static/assets/js/vendor/@capacitor/`](../core/frontend/static/assets/js/vendor/@capacitor/) — копии из `mobile/node_modules/@capacitor/{core,app,splash-screen,push-notifications}` (`dist/esm` → `vendor/.../index.js` + `definitions.js`); обновлять при смене версии плагинов в [`mobile/package.json`](package.json) |
+| Мост Capacitor | [Сигналы приложения и вход](../core/frontend/static/lib/utils/mobile-shell.ts) |
 | Регистрация push (web/iOS/Android) | [`core/frontend/static/lib/events/effects/pwa.effect.ts`](../core/frontend/static/lib/events/effects/pwa.effect.ts) |
 | Доставка push (Web Push / APNs / FCM) | [`core/push/`](../core/push/) |
 
@@ -90,8 +94,8 @@ mobile/
     init-android.sh, build-android.sh
     check-pwa-manifest-url.sh, run-lighthouse-ci.sh
   screens/                          # Скриншоты + Play feature graphic + Play 512 icon
-  config/                           # env.example, capacitor.config.json.example, assetlinks.json.template
-  www/                              # Заглушка Capacitor webDir
+  config/                           # env.example, assetlinks.json.template
+  www/                              # Локальный старт и выбор первого URL
 ```
 
 ## Секреты

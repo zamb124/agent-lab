@@ -4,7 +4,7 @@ Android-оболочка построена на **Capacitor 8** — тот же
 
 ## Предварительные условия
 
-1. Production URL и PWA на том же хосте, что в `server.url` (см. [`mobile/README.md`](../README.md)).
+1. Проверьте доступность сайта из профиля LinnexShell.
 2. Установлены **JDK 21** и **Android SDK** (`platforms;android-36`, `build-tools;35.0.0`).
 3. В корне `mobile/`: `npm install`.
 
@@ -17,7 +17,7 @@ mobile/android/
   build.gradle, settings.gradle, gradle.properties     # Gradle root
   gradle/, gradlew, gradlew.bat                        # Gradle wrapper
   variables.gradle                                     # SDK/Android X версии
-  capacitor.settings.gradle                            # генерируется cap sync, плагины (app/push/splash)
+  capacitor.settings.gradle                            # генерируется cap sync, плагины (app/push)
   app/
     build.gradle                                       # applicationId, signingConfigs.release из ENV
     capacitor.build.gradle                             # генерируется cap sync
@@ -25,7 +25,7 @@ mobile/android/
       AndroidManifest.xml                              # permissions + intent-filter с autoVerify (App Links)
       java/io/linnex/app/
         MainActivity.java
-        LinnexBridgeWebChromeClient.java            # перехват window.open, аналог LinnexWebViewNewWindowFix.swift
+        LinnexBridgeWebChromeClient.java            # перехват window.open
       res/
         mipmap-*/ic_launcher*.png                      # генерируется scripts/generate/pwa_icons.py
         mipmap-anydpi-v26/ic_launcher*.xml             # adaptive icon
@@ -61,11 +61,9 @@ npm run cap:android:build   # mobile/scripts/build-android.sh: cap sync android 
 
 Без ENV сборка пройдёт, но AAB **не будет подписан** — Play Console такой не примет; в логах Gradle будет `WARN: подпись не настроена`.
 
-## Window.open / target=_blank (аналог iOS swizzle)
+## Window.open
 
-Capacitor по умолчанию игнорирует `window.open` в Android WebView. В [`MainActivity.java`](app/src/main/java/io/linnex/app/MainActivity.java) включается `setSupportMultipleWindows(true)` и устанавливается [`LinnexBridgeWebChromeClient`](app/src/main/java/io/linnex/app/LinnexBridgeWebChromeClient.java): URL продукта (`server.url`, `localUrl`, шаблоны `server.allowNavigation` из [`capacitor.config.json`](../capacitor.config.json)) загружаются в текущем WebView, остальные — `Intent.ACTION_VIEW` в системный браузер. Симметрично [`LinnexWebViewNewWindowFix.swift`](../ios/App/App/LinnexWebViewNewWindowFix.swift) на iOS.
-
-JS-уровень ([`native-app-shell.js`](../../core/frontend/static/lib/utils/native-app-shell.js)) дополнительно патчит `window.open` и перехватывает клики по `<a target="_blank">` — это работает независимо от платформы и срабатывает раньше нативного fallback.
+Внутренние ссылки открывает веб-интерфейс. [MainActivity](app/src/main/java/io/linnex/app/MainActivity.java) подключает обработчик новых окон, системную навигацию и локальную панель запуска.
 
 ## App Links (Digital Asset Links)
 
@@ -91,13 +89,9 @@ Wildcard покрывает tenant slug-поддомены каждой комп
 2. `mobile/android/build.gradle` уже содержит `classpath 'com.google.gms:google-services:...'`; `mobile/android/app/build.gradle` подключает плагин при наличии файла.
 3. Service account JSON (Firebase Console → Project settings → Service accounts → Generate new private key) → ENV `PUSH__FCM_CREDENTIALS_JSON` или поле `push.fcm_credentials_json` в `conf.json`. См. [`core/push/fcm_credentials.py`](../../core/push/fcm_credentials.py), [`core/push/fcm_service.py`](../../core/push/fcm_service.py).
 
-## OAuth (Google / Yandex / Apple / GitHub)
+## Вход и запуск
 
-`server.allowNavigation` в [`capacitor.config.json`](../capacitor.config.json) перечисляет hostname-шаблоны, где WebView **не** уходит в системный браузер. Список идентичен iOS. Для Android тот же `overrideUserAgent` с Chrome-строкой — без него Yandex иногда отдаёт сломанный JS на встроенный WebView. После правки конфига — `npm run cap:android:sync`.
-
-## Иконки и Splash
-
-Иконки (mipmap всех плотностей + adaptive icon с фоном `#1A1A2E`) генерирует [`scripts/generate/pwa_icons.py`](../../scripts/generate/pwa_icons.py). Splash — стандартный механизм Capacitor (`@capacitor/splash-screen`, конфиг в [`capacitor.config.json`](../capacitor.config.json)).
+OAuth открывается в Auth Tab. Возврат выполняется по схеме applicationId. Для системного экрана используются AndroidX SplashScreen, тёмный фон и значок профиля. [Панель запуска](app/src/main/java/io/linnex/app/LaunchPanel.java) работает независимо от загрузки сайта.
 
 ## Обновление только веба
 

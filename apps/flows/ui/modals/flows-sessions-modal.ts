@@ -274,11 +274,13 @@ export class FlowsSessionsModal extends PlatformModal {
         this.close();
     }
 
-    _openDurableHistory(session: unknown) {
+    async _openDurableHistory(session: unknown) {
         const sessionId = this._sessionId(session);
         if (sessionId.length === 0) {
             return;
         }
+        await import('../modals/observability.js');
+        if (!this.isConnected) return;
         this.openModal('flows.durable_history', { sessionId });
     }
 

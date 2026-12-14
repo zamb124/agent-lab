@@ -4,13 +4,14 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 
 const prepare = join(import.meta.dirname, 'prepare.ts');
 type Profile = { name: string; ios: string; android: string; entry: string };
 const products: Record<string, Profile> = JSON.parse(readFileSync(join(import.meta.dirname, '../config/products.json'), 'utf8'));
 for (const [product, { name, ios, android, entry }] of Object.entries(products)) {
     for (const platform of ['ios', 'android']) {
-        test(product + ' ' + platform, (t) => {
+        test(product + ' ' + platform, async (t) => {
             const temp = mkdtempSync(join(tmpdir(), 'mobile-test-'));
             t.after(() => rmSync(temp, { recursive: true, force: true }));
             const work = execFileSync(process.execPath, [prepare, product, platform, '1.2.3', '42'], {
@@ -21,8 +22,26 @@ for (const [product, { name, ios, android, entry }] of Object.entries(products))
             const config = JSON.parse(read('capacitor.config.json'));
             assert.equal(config.appName, name);
             assert.equal(config.appId, platform === 'ios' ? ios : android);
-            const start = new URL(config.server.url + (config.server.appStartPath ?? ''));
-            assert.equal(start.pathname, entry !== '/' ? '/login' : '/');
+            const shell = config.plugins.LinnexShell;
+            const start = new URL(shell.entry);
+            assert.equal(config.server.url, undefined);
+            assert.equal(config.plugins.SplashScreen, undefined);
+            assert.equal(config[platform].overrideUserAgent, undefined);
+            assert.ok(shell.timeoutMs > shell.progressMs && shell.progressMs > 0);
+            assert.ok(read('www/index.html').includes(JSON.stringify(start.href)));
+            assert.doesNotMatch(read('www/index.html'), /__[A-Z_]+__/);
+            assert.deepEqual(config.server.allowNavigation.filter((host: string) => host.includes('google')), []);
+            assert.equal(start.pathname, '/login');
+            const script = read('www/index.html').split('<script>')[1].split('</script>')[0];
+            for (const url of [undefined, 'https://demo.linnex.io/flows/', 'https://linnex.io.example.org/', 'http://linnex.io/']) {
+                const navigations: string[] = [];
+                const App = { getLaunchUrl: async () => url ? { url } : undefined };
+                await runInNewContext(script, {
+                    URL, window: { Capacitor: { Plugins: { App } } },
+                    location: { replace: (value: string) => navigations.push(value) },
+                });
+                assert.deepEqual(navigations, [url === 'https://demo.linnex.io/flows/' ? url : start.href]);
+            }
             assert.equal(start.searchParams.get('redirect_uri'), entry !== '/' ? start.origin + entry : null);
             assert.equal(existsSync(join(work, 'android/app/google-services.json')), false);
             const icon = platform === 'ios'
@@ -64,6 +83,6 @@ test('FCM enabled only for the package in google-services.json', (t) => {
     }).trim();
     const work = build('agents');
     assert.deepEqual(JSON.parse(readFileSync(join(work, 'android/app/google-services.json'), 'utf8')), services);
-    assert.match(JSON.parse(readFileSync(join(work, 'capacitor.config.json'), 'utf8')).android.overrideUserAgent, /LinnexFCM\/1/);
+    assert.match(JSON.parse(readFileSync(join(work, 'capacitor.config.json'), 'utf8')).android.appendUserAgent, /LinnexFCM\/1/);
     assert.throws(() => build('linnex'), /no Firebase client for io.linnex.app/);
 });

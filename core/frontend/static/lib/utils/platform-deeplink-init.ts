@@ -3,7 +3,6 @@
  */
 import { hrefForDeepLinkNavigation } from './platform-deeplink-paths.js';
 import {
-    assignInNativeShell,
     isInternalProductNavigationUrl,
     isStandaloneOrNativeAppShell,
 } from './native-app-shell.js';
@@ -19,7 +18,7 @@ function _handleDeepLink(urlString: string | null | undefined): void {
         return;
     }
     const target = hrefForDeepLinkNavigation(parsed, window.location.origin);
-    assignInNativeShell(target);
+    if (new URL(target, window.location.origin).href !== window.location.href) window.location.assign(target);
 }
 
 function installCapacitorAppUrlOpenListener(): void {
@@ -37,15 +36,6 @@ function installCapacitorAppUrlOpenListener(): void {
     }
 
     void import('@capacitor/app').then(({ App }) => {
-        // Холодный старт: URL, которым запустили приложение из закрытого состояния
-        App.getLaunchUrl().then((result) => {
-            if (result?.url) {
-                _handleDeepLink(result.url);
-            }
-        }).catch(() => {
-            // getLaunchUrl может упасть на некоторых платформах
-        });
-
         // Тёплый старт: ссылки после того, как приложение уже открыто
         App.addListener('appUrlOpen', (event) => {
             if (!event?.url) {

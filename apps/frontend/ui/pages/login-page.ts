@@ -1,3 +1,4 @@
+import { mobileShell } from '@platform/lib/utils/mobile-shell.js';
 /**
  * Страница login — public-маршрут /login.
  *
@@ -25,6 +26,13 @@ export class LoginPage extends PlatformPage {
 
     constructor() {
         super();
+        const session = this.select(state => state.auth.status);
+        this.useEvent(CoreEvents.AUTH_USER_LOADED, () => {
+            if (mobileShell && session.value === 'authenticated') {
+                const target = this._loginReturnPathFromAddress();
+                window.location.replace(target === null ? '/dashboard' : target);
+            }
+        });
         const loginClosed = this.select((state) => state.router.routeKey === 'login' && state.modals.stack.length === 0);
         this.useEvent(CoreEvents.UI_MODAL_CLOSED, () => {
             if (loginClosed.value) {

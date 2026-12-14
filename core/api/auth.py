@@ -21,7 +21,9 @@ from core.config import get_settings
 from core.di.platform import Di, PlatformDi
 from core.logging import get_logger
 from core.models import AuthProvider, AuthRequest
+from core.models.identity_models.contracts import MobileLogin
 from core.push.models import PushSubscription
+from core.push.products import product_catalog
 from core.types import JsonObject, require_json_object
 from core.utils.domain import build_url, get_cookie_domain, get_host_with_port, is_local
 from core.utils.tokens import TokenData, TokenService, get_token_service
@@ -237,6 +239,8 @@ async def start_auth(
     di: Di,
     redirect_uri: str | None = None,
     return_path: str | None = None,
+    mobile_app: str | None = None,
+    challenge: str | None = None,
 ):
     """
     Начинает процесс авторизации с выбранным провайдером.
@@ -259,6 +263,18 @@ async def start_auth(
             status_code=400,
             detail='For demo login use POST /login/demo with email and password fields',
         )
+
+    mobile = None
+    if mobile_app is not None or challenge is not None:
+        catalog = product_catalog()
+        if not mobile_app or not challenge or redirect_uri is not None or not (
+            catalog.product("apns", mobile_app) or catalog.product("fcm", mobile_app)
+        ):
+            raise HTTPException(status_code=400, detail="Invalid mobile login")
+        try:
+            mobile = MobileLogin(app_id=mobile_app, challenge=challenge)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid login challenge") from exc
 
     # Сохраняем оригинальный хост для редиректа после авторизации
     original_host = request.headers.get("host", "localhost:8002")
@@ -291,6 +307,7 @@ async def start_auth(
             redirect_uri,
             original_host=original_host,
             return_path=return_path,
+            mobile=mobile,
         )
         return {"auth_url": auth_url, "provider": provider_name}
     except ValueError as e:
@@ -309,6 +326,7 @@ async def _complete_oauth_callback(
     di: PlatformDi,
     error: str | None = None,
     oauth_first_login_user_json: str | None = None,
+    mobile_completion: bool = False,
 ) -> RedirectResponse:
     """Общая логика GET/POST callback (Apple form_post передаёт поля в теле формы)."""
     settings = get_settings()
@@ -358,6 +376,14 @@ async def _complete_oauth_callback(
         oauth_first_login_user_json=oauth_first_login_user_json,
     )
 
+    if auth_state.provider != provider:
+        raise HTTPException(status_code=400, detail="Unexpected login provider")
+    if auth_state.mobile is not None and not mobile_completion:
+        callback = await di.auth_service.defer_mobile_login(auth_request, auth_state.mobile)
+        return RedirectResponse(callback, status_code=303, headers={"Cache-Control": "no-store"})
+    if mobile_completion and (auth_state.mobile is None or original_host != request.headers.get("host")):
+        raise HTTPException(status_code=400, detail="Invalid mobile login origin")
+
     result = await di.auth_service.complete_auth(auth_request)
 
     logger.info("auth.callback_result", success=result.success, error=result.error_message)
@@ -396,12 +422,11 @@ async def _complete_oauth_callback(
         else:
             redirect_url = build_url(target_host, "/select-company")
 
-    response = RedirectResponse(url=redirect_url)
+    response = RedirectResponse(url=redirect_url, status_code=303)
 
     logger.info(
         "auth.cookies.set",
         session_id=session.session_id,
-        token_prefix=token[:8],
         domain=get_cookie_domain(target_host),
         secure=settings.server.env == "production",
     )
@@ -410,6 +435,23 @@ async def _complete_oauth_callback(
 
     logger.info("auth.completed", user_id=user.user_id)
     return response
+
+
+@router.post("/login/mobile/complete")
+async def complete_mobile_login(
+    request: Request,
+    di: Di,
+    ticket: Annotated[str, Form(pattern=r"^[A-Za-z0-9_-]{43}$")],
+    verifier: Annotated[str, Form(pattern=r"^[0-9a-f]{64}$")],
+) -> RedirectResponse:
+    pending = await di.auth_service.consume_mobile_login(ticket, verifier)
+    if pending is None:
+        raise HTTPException(status_code=400, detail="Mobile login expired")
+    return await _complete_oauth_callback(
+        request, pending.provider.value, pending.code, pending.state, di,
+        oauth_first_login_user_json=pending.oauth_first_login_user_json,
+        mobile_completion=True,
+    )
 
 
 @router.get("/callback/{provider_name}")

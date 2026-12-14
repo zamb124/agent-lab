@@ -213,9 +213,10 @@ export class FlowUIConversation extends LitElement {
         if (changed.has('host')) this._subscribe();
         const key = this._draftContext;
         if (key && this._drafts && (changed.has('_text') || changed.has('_files'))) {
-            this._drafts.delete(key);
             if (this._text || this._files.length) {
                 this._drafts.set(key, { text: this._text, files: this._files });
+            } else {
+                this._drafts.delete(key);
             }
         }
         if (changed.has('_text') && !this._text) {

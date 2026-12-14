@@ -27,8 +27,6 @@ import './app/flows-app.js';
 // Shell pages
 import './pages/flows-home-page.js';
 import './pages/chat-page.js';
-import './pages/flow-editor-page.js';
-import './pages/flows-evaluation-page.js';
 import './pages/flows-agent-skills-page.js';
 
 // Shell components
@@ -57,10 +55,6 @@ import './modals/flows-embedded-tool-config-modal.js';
 import './modals/flows-library-picker-modal.js';
 
 // Observability modals (chat + editor header)
-import './modals/flows-tracing-modal.js';
-import './modals/flows-span-details-modal.js';
-import './modals/flows-logs-modal.js';
-import './modals/flows-durable-history-modal.js';
 import './modals/flows-browser-preview-modal.js';
 import './modals/flows-preview-share-modal.js';
 import './modals/flows-interface-template-modal.js';

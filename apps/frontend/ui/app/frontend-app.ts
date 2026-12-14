@@ -202,28 +202,9 @@ import { captureLeadAttribution } from '../_helpers/lead-attribution.js';
 
 import '@platform/lib/components/layout/platform-island.js';
 import '../components/frontend-sidebar.js';
-import '../pages/landing-page.js';
-import '../pages/search-page.js';
-import '../pages/products/product-worktracker-page.js';
-import '../pages/products/product-stock-page.js';
-import '../pages/products/product-agents-page.js';
-import '../pages/products/product-linnex-agent-page.js';
-import '../pages/products/product-crm-page.js';
-import '../pages/products/product-sync-page.js';
-import '../pages/products/product-documents-page.js';
-import '../pages/products/product-geo-page.js';
-import '../pages/products/product-wiki-page.js';
-import '../pages/products/product-shop-page.js';
-import '../pages/solutions/shop-solutions.js';
-import '../pages/solutions/lawyer-solution.js';
-import '../pages/legal-page.js';
 import '../components/landing/cookie-consent-banner.js';
-import '../pages/support-page.js';
-import '../pages/landing-digital-workers-page.js';
-import '../pages/blog-list-page.js';
-import '../pages/blog-post-page.js';
-import '../pages/about-page.js';
-import '../pages/roadmap-page.js';
+import { routeModule } from '@platform/lib/utils/route-module.js';
+const marketingPage = routeModule(() => import('./marketing-pages.js'));
 import '../pages/login-page.js';
 import '../pages/desktop-auth-page.js';
 import '../pages/join-page.js';
@@ -761,6 +742,7 @@ export class FrontendApp extends PlatformApp {
             case 'desktop-auth':       page = html`<desktop-auth-page></desktop-auth-page>`; break;
             default:                   page = html`<landing-page></landing-page>`; break;
         }
+        if (LANDING_ROUTE_KEYS.has(routeKey)) page = marketingPage(page);
         return html`${page}<cookie-consent-banner></cookie-consent-banner>`;
     }
 

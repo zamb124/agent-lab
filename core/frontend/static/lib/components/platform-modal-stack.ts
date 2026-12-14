@@ -1,3 +1,4 @@
+import { mobileShell } from '../utils/mobile-shell.js';
 /**
  * platform-modal-stack — единственное место, где модалка попадает в DOM.
  *
@@ -44,12 +45,32 @@ export class PlatformModalStack extends PlatformElement {
         this._closing = new Set();
     }
 
+    private _nativeOpen = false;
+    private readonly _nativeBack = () => {
+        const top = this._stackSel.value.at(-1);
+        if (top && !top.closing) this.dispatch(CoreEvents.UI_MODAL_CLOSE, { id: top.id });
+    };
+
+    override disconnectedCallback(): void {
+        if (this._nativeOpen) this._setNativeOpen(false);
+        super.disconnectedCallback();
+    }
+
+    private _setNativeOpen(open: boolean): void {
+        if (!mobileShell || open === this._nativeOpen) return;
+        this._nativeOpen = open;
+        if (open) window.addEventListener('linnex-back', this._nativeBack);
+        else window.removeEventListener('linnex-back', this._nativeBack);
+        void mobileShell.modal({ open });
+    }
+
     override createRenderRoot(): this {
         return this;
     }
 
     override updated(): void {
         const stack = this._stackSel.value;
+        this._setNativeOpen(stack.length > 0);
         const wantIds = new Set(stack.map((m) => m.id));
 
         for (const [id, el] of Array.from(this._mounted.entries())) {

@@ -1,3 +1,4 @@
+import '../modals/observability.js';
 /**
  * FlowEditorPage — визуальный редактор flow.
  *

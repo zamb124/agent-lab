@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import secrets
 import uuid
 from collections.abc import Callable
@@ -31,6 +32,7 @@ from core.models.identity_models import (
     User,
     UserProviderRecord,
 )
+from core.models.identity_models.contracts import MobileLogin
 from core.platform_brand.resolver import resolve_auth_apple_client_id
 from core.utils.tokens import get_token_service
 
@@ -134,6 +136,7 @@ class AuthService:
         redirect_uri: str,
         original_host: str | None = None,
         return_path: str | None = None,
+        mobile: MobileLogin | None = None,
     ) -> str:
         """
         Начинает процесс авторизации.
@@ -152,7 +155,7 @@ class AuthService:
 
         state = secrets.token_urlsafe(32)
 
-        await self._save_auth_state(state, provider_name, redirect_uri, original_host, return_path)
+        await self._save_auth_state(state, provider_name, redirect_uri, original_host, return_path, mobile)
 
         apple_client_id: str | None = None
         if provider_name == AuthProvider.APPLE and original_host is not None and str(original_host).strip():
@@ -374,6 +377,7 @@ class AuthService:
         redirect_uri: str,
         original_host: str | None = None,
         return_path: str | None = None,
+        mobile: MobileLogin | None = None,
     ) -> None:
         """Сохраняет временное состояние авторизации"""
         auth_state = AuthState(
@@ -381,10 +385,24 @@ class AuthService:
             redirect_uri=redirect_uri,
             original_host=original_host,
             return_path=return_path,
+            mobile=mobile,
             created_at=datetime.now(timezone.utc),
         )
         key = f"auth_state:{state}"
         _ = await self._redis.set(key, auth_state.model_dump_json(), ttl=600)
+
+    async def defer_mobile_login(self, request: AuthRequest, mobile: MobileLogin) -> str:
+        """Return only a short-lived reference to the originating application."""
+        ticket = secrets.token_urlsafe(32)
+        key = f"mobile_login:{mobile.challenge}:{ticket}"
+        if not await self._redis.set(key, request.model_dump_json(), ttl=90):
+            raise RuntimeError("Unable to save mobile login")
+        return f"{mobile.app_id}://login?ticket={ticket}"
+
+    async def consume_mobile_login(self, ticket: str, verifier: str) -> AuthRequest | None:
+        challenge = hashlib.sha256(verifier.encode()).hexdigest()
+        raw = await self._redis.getdel(f"mobile_login:{challenge}:{ticket}")
+        return AuthRequest.model_validate_json(raw) if raw is not None else None
 
     async def get_auth_state(self, state: str) -> AuthState | None:
         """Получает временное состояние авторизации"""
