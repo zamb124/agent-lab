@@ -44,3 +44,26 @@ def test_previous_turn_url_requires_current_evidence() -> None:
     text = f"[п. 3]({_URL})"
     assert resolve_source_links(text, {"source:abc": _URL}) == text
     assert resolve_source_links(text, {"source:abc": _URL + "1"}) == "[п. 3]"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("trailing", ["", " "])
+async def test_single_source_omitted_by_model(trailing: str) -> None:
+    text = "См. пункт 3." + trailing
+    sources = {"source:abc": _URL}
+    expected = f"{text}\n\n[Материал из памяти]({_URL})"
+
+    async def events() -> AsyncIterator[StreamEvent]:
+        yield TaskArtifactUpdateEvent(
+            artifact=Artifact(name="response", parts=[Part(text=text)]), append=True,
+        )
+        yield TaskStatusUpdateEvent()
+        yield TaskStatusUpdateEvent()
+
+    parts = [
+        event.artifact.parts[0].text async for event in stream_source_links(events(), sources)
+        if isinstance(event, TaskArtifactUpdateEvent)
+    ]
+    assert "".join(parts) == resolve_source_links(text, sources) == expected
+    assert resolve_source_links(text, {}) == text
+    assert resolve_source_links(text, {**sources, "source:def": _URL + "1"}) == text
