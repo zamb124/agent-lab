@@ -270,6 +270,7 @@ export const blockStyles = css`
     .memory-entity .entity-dot[data-type='company'] { background: #fbbf24; }
     .memory-entity .entity-dot[data-type='person'] { background: #34d399; }
     .memory-entity .entity-name { font-weight: 600; color: var(--flow-ui-text); white-space: normal; flex: 1; min-width: 0; }
+    .memory-entity a.entity-name { text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
     .memory-entity .entity-score { flex: 0 1 64px; height: 4px; border-radius: 99px; background: color-mix(in srgb, #7c3aed 14%, transparent); overflow: hidden; min-width: 40px; }
     .memory-entity .score-bar { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #a78bfa, #7c3aed); }
     .memory-entity .entity-type { color: var(--flow-ui-muted); font-size: 10px; flex: none; }

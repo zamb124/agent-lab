@@ -5,8 +5,6 @@
  * транзитивно через `frontend-app.js`.
  */
 
-// До регистрации компонентов и запуска platform bus.
-import './app/discard-public-snapshot.js';
 import './app/frontend-app.js';
 
 import '@platform/lib/utils/viewport-app-vh.js';

@@ -38,3 +38,9 @@ async def test_citations_across_chunks_and_status() -> None:
 def test_no_source_or_invented_identifier() -> None:
     assert resolve_source_links("[ст. 3](source:123)", {}) == "[ст. 3]"
     assert resolve_source_links("source:123", {"source:123": _URL}) == f"[Источник]({_URL})"
+
+
+def test_previous_turn_url_requires_current_evidence() -> None:
+    text = f"[п. 3]({_URL})"
+    assert resolve_source_links(text, {"source:abc": _URL}) == text
+    assert resolve_source_links(text, {"source:abc": _URL + "1"}) == "[п. 3]"

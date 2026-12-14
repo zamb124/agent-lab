@@ -111,6 +111,15 @@ function readI18nNamespace(ctor: unknown): string | undefined {
     return undefined;
 }
 
+// Общие чанки регистрируют дочерние элементы раньше кода приложения.
+// Удаляем SEO-снимок до первой регистрации, пока у компонентов ещё нет bus.
+// Уже запущенные приложения (в том числе при загрузке embed) не трогаем.
+if (typeof document !== 'undefined') {
+    for (const app of document.querySelectorAll('[data-platform-app]:not(:defined)')) {
+        app.shadowRoot?.replaceChildren();
+    }
+}
+
 export class PlatformElement extends LitElement {
     static override styles: CSSResultGroup = [baseStyles, glassStyles, formStyles, buttonStyles, iconButtonStyles, motionStyles];
     // serializable — DSD-снапшоты публичных страниц (documentElement.getHTML

@@ -21,6 +21,10 @@ def resolve_source_links(text: str, sources: dict[str, str]) -> str:
     """Модель указывает ключ. Незнакомый адрес не превращается в ссылку."""
     def replace(match: re.Match[str]) -> str:
         key = match.group("target") or match.group("bare") or ""
+        # В истории собеседника уже подставлены адреса прошлых ответов.
+        # Разрешаем их только при точном совпадении с текущей выдачей.
+        if key in sources.values() and key.startswith(("https://", "http://")):
+            return match.group()
         url = sources.get(key)
         if not url or not url.startswith(("https://", "http://")):
             return "]" if match.group("target") is not None else "(ссылка не подтверждена)"

@@ -168,6 +168,7 @@
   "memory_detail_duration": "in",
   "memory_detail_ms": "ms",
   "memory_detail_written": "written",
+  "memory_entity_type_reference": "source",
   "memory_entity_type_fact": "fact",
   "memory_entity_type_note": "note",
   "memory_entity_type_company": "company",

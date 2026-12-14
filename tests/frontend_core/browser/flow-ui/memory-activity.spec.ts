@@ -115,6 +115,21 @@ it('recall чип несёт структурную деталь для раск
         expect(memory.entities[0]!.entityType).to.equal('fact');
     });
 
+    it('ссылки из опубликованной памяти видны в обоих языках чата', async () => {
+        const task = taskWith([recallArtifact('source', {
+            kind: 'recall', namespace: 'publication:example', hit_count: 1,
+            channels: { graph: 1 },
+            top: [{ name: 'Статья 614', entity_type: 'reference', score: 1, source_url: 'https://example.org/doc#p690' }],
+        })]);
+        for (const locale of ['ru', 'en'] as const) {
+            const items = taskActivity(task as never, {} as never, locale);
+            const markup = await renderActivityChips(items.map(item => ({ ...item })), locale);
+            expect(markup).to.contain('Статья 614');
+            expect(markup).to.contain('href="https://example.org/doc#p690"');
+            expect(markup).to.contain(locale === 'ru' ? 'источник' : 'source');
+        }
+    });
+
     it('memory-бадж раскрывается карточкой с сущностями, скорами и метаданными', async () => {
         const html = await renderActivityChips([{
             id: 'x', kind: 'memory', status: 'done', label: 'Вспомнил 5 из памяти', detail: '',

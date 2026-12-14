@@ -33,6 +33,8 @@ export class LandingDemo {
     private readonly locale;
     private selected: DemoCard | null = null;
     private opened = false;
+    private access: { embedId: string; token: string; expiresAt: number } | null = null;
+    private issuing: { embedId: string; request: Promise<{ Authorization: string }> } | null = null;
 
     constructor(private readonly host: PlatformElement) {
         this.catalog = host.useOp('frontend/landing_agents_load');
@@ -58,6 +60,7 @@ export class LandingDemo {
     }
 
     open(card: DemoCard) {
+        if (card.embed_id !== this.selected?.embed_id) this.access = null;
         this.selected = card;
         this.opened = true;
         this.host.requestUpdate();
@@ -65,10 +68,30 @@ export class LandingDemo {
     }
 
     private async headers(embedId: string) {
-        const result = await this.session.run({ embed_id: embedId });
-        if (!isPlainRecord(result) || typeof result.token !== 'string' || !result.token) {
+        // Загрузка интерфейса, сообщения и голос принадлежат одному гостю.
+        if (this.access?.embedId === embedId && this.access.expiresAt > Date.now() + 15_000) {
+            return { Authorization: `Bearer ${this.access.token}` };
+        }
+        if (this.issuing?.embedId === embedId) return this.issuing.request;
+        const request = this.issueHeaders(embedId);
+        this.issuing = { embedId, request };
+        try {
+            return await request;
+        } finally {
+            if (this.issuing?.request === request) this.issuing = null;
+        }
+    }
+
+    private async issueHeaders(embedId: string) {
+        const result = await this.session.run({ embed_id: embedId, expires_in_seconds: 900 });
+        const expiresAt = isPlainRecord(result) && typeof result.expires_at === 'string'
+            ? Date.parse(result.expires_at) : NaN;
+        if (!isPlainRecord(result) || typeof result.token !== 'string' || !result.token || !Number.isFinite(expiresAt)) {
             this.host.toast('digital_workers.session_error_generic', { namespace: 'landing', type: 'error' });
             throw new Error('Landing demo session unavailable');
+        }
+        if (this.selected?.embed_id === embedId) {
+            this.access = { embedId, token: result.token, expiresAt };
         }
         return { Authorization: `Bearer ${result.token}` };
     }

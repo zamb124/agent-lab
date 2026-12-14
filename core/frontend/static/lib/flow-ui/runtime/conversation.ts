@@ -51,7 +51,7 @@ export interface FlowUiMemoryDetail {
     writtenCount: number;
     durationMs: number;
     channels: string[];
-    entities: Array<{ name: string; entityType: string; score: number }>;
+    entities: Array<{ name: string; entityType: string; sourceUrl?: string; score: number }>;
 }
 
 export interface FlowUiActivityItem {
@@ -251,6 +251,8 @@ export function taskActivity(task: FlowUiTask, settings: FlowUiSettings, locale:
                 .filter((t) => isPlainRecord(t) && typeof t.name === 'string' && t.name !== '')
                 .map((t) => ({
                     name: String(t.name),
+                    ...(typeof t.source_url === 'string' && /^https?:\/\//i.test(t.source_url)
+                        ? { sourceUrl: t.source_url } : {}),
                     entityType: typeof t.entity_type === 'string' ? t.entity_type : '',
                     score: typeof t.score === 'number' ? t.score : 0,
                 }));

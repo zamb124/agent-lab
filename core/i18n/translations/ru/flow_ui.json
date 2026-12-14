@@ -168,6 +168,7 @@
   "memory_detail_duration": "за",
   "memory_detail_ms": "мс",
   "memory_detail_written": "записано",
+  "memory_entity_type_reference": "источник",
   "memory_entity_type_fact": "факт",
   "memory_entity_type_note": "заметка",
   "memory_entity_type_company": "компания",
