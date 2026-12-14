@@ -108,6 +108,7 @@ description: "Проектировать, создавать, изменять �
 ## Держи границу безопасности на сервере
 
 - Для кода Flows получай `RemoteSandboxRunner` из DI. Внутри Sandbox используй `CodeService` из того же контейнера DI. Проверь один tool через ноду, Lab и прямой запуск. Для доверенного pipeline без сервиса-владельца используй обработчик `apps/sandbox/capability/services/`. В builtin оставь контекст, типизированный клиент и применение эффектов.
+- Для опубликованной программы передавай только `CapabilityInvocation`. Подпись и контекст исполнения остаются в Sandbox. Проверь отказ для инструмента за пределами выданных прав.
 - Проверяй actor, tenant, flow, source node, tool id/version, resources и argument hash в executor/gateway.
 - Выдавай runner только subset manifest, разрешённый конкретному invocation grant.
 - Не передавай runner полный `ExecutionState`; собери allowlisted context view.

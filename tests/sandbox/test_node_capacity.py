@@ -79,3 +79,42 @@ async def test_worker_releases_slot_on_failure(tmp_path: Path) -> None:
                 raise ValueError("task failed")
         async with capacity.admit():
             assert (tmp_path / "vm-1").exists()
+
+
+@pytest.mark.asyncio
+async def test_burst_respects_node_queue_and_recovers(tmp_path: Path) -> None:
+    capacity = NodeCapacity(tmp_path, slots=1, queue=16)
+    clients = 1024
+    waiting = asyncio.Event()
+    started = 0
+    rejected = 0
+    completed = 0
+    running = 0
+
+    async def submit() -> None:
+        nonlocal started, rejected, completed, running
+        started += 1
+        if started == clients:
+            waiting.set()
+        try:
+            async with capacity.admit():
+                running += 1
+                assert running == 1
+                await asyncio.sleep(0)
+                running -= 1
+                completed += 1
+        except RuntimeError as exc:
+            assert str(exc) == "node queue full"
+            rejected += 1
+
+    async with asyncio.TaskGroup() as requests:
+        async with capacity.admit():
+            for _ in range(clients):
+                _ = requests.create_task(submit())
+            await waiting.wait()
+            assert rejected == clients - capacity.queue
+            assert completed == 0
+    assert completed == capacity.queue
+    assert running == 0
+    async with capacity.admit():
+        assert len(list(tmp_path.glob("vm-*"))) == 1
