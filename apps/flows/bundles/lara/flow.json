@@ -713,6 +713,7 @@
       "resource_type": "agent_memory",
       "config": {
         "namespace": "lara-memory",
+        "read_scope": "company",
         "capture_enabled": true,
         "reflect_enabled": true,
         "recall_budget": "standard",

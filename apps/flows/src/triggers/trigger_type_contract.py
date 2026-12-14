@@ -9,17 +9,7 @@ from apps.flows.src.models.enums import TriggerType
 
 
 def trigger_supports_post_flow_output(trigger_type: TriggerType) -> bool:
-    if trigger_type in (TriggerType.CRON, TriggerType.PLATFORM_EVENT):
-        return False
-    return True
-
-
-def default_post_flow_output_enabled(trigger_type: TriggerType) -> bool:
-    return trigger_supports_post_flow_output(trigger_type)
-
-
-def trigger_show_output_tab_in_ui(trigger_type: TriggerType) -> bool:
-    return trigger_supports_post_flow_output(trigger_type)
+    return trigger_type not in (TriggerType.CRON, TriggerType.PLATFORM_EVENT)
 
 
 def effective_output_actions_for_trigger(trigger: TriggerConfig) -> list[OutputAction]:
@@ -33,8 +23,6 @@ def effective_output_actions_for_trigger(trigger: TriggerConfig) -> list[OutputA
 
 
 __all__ = [
-    "default_post_flow_output_enabled",
     "effective_output_actions_for_trigger",
-    "trigger_show_output_tab_in_ui",
     "trigger_supports_post_flow_output",
 ]

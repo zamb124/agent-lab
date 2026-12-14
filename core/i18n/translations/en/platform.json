@@ -299,6 +299,7 @@
         "address_unknown": "Saved address not found",
         "address_unverifiable": "Could not verify the address — please refine it",
         "agent_memory_analysis_active": "Note analysis is already running for note {note_id}.",
+        "agent_memory_read_only": "Memory bank {namespace} is read-only.",
         "agent_memory_namespace_conflict": "Namespace {namespace} already exists and is not an agent memory bank.",
         "agent_memory_namespace_not_found": "Memory namespace {namespace} not found.",
         "ai_empty_result": "AI returned an empty result",

@@ -31,7 +31,7 @@ from apps.flows.src.durable_execution.models.contracts import (
     WorkflowStateTransitionWrite,
     WorkflowStatus,
     apply_state_delta,
-    build_state_delta,
+    build_projection_delta,
     parse_workflow_event_payload,
     workflow_event_payload_json,
 )
@@ -464,10 +464,14 @@ class WorkflowInstance(PlatformModel):
             )
         base_state_json = projection_json(base_state)
         base_state_hash = hash_state_json(base_state_json)
-        next_state = target_state or base_state
-        next_state_json = projection_json(next_state)
-        next_state_hash = hash_state_json(next_state_json)
-        delta = build_state_delta(base_state, next_state)
+        if target_state is None:
+            next_state_json = base_state_json
+            next_state_hash = base_state_hash
+            delta = ExecutionStateDelta()
+        else:
+            next_state_json = projection_json(target_state)
+            next_state_hash = hash_state_json(next_state_json)
+            delta = build_projection_delta(base_state_json, next_state_json)
 
         branch_id = str(uuid4())
         snapshot_id = str(uuid4())

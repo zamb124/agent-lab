@@ -17,6 +17,7 @@ from apps.flows.src.runners.tool_context_view import build_tool_context_view
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.runtime.tool_call_context import active_tool_call_context
 from apps.flows.src.state import ExecutionState
+from apps.flows.src.tools.base import tool_sdk_method_name
 from core.capabilities import (
     CAPABILITY_LANGUAGES,
     CapabilityCallResponse,
@@ -37,8 +38,6 @@ from core.websocket import raise_forbidden, raise_invalid
 
 logger = get_logger(__name__)
 
-_RESERVED_SDK_METHODS = frozenset({"call", "then"})
-
 
 class ToolRuntimeManifestPayload(StrictBaseModel):
     allowed_capabilities: list[str] | None = None
@@ -49,17 +48,6 @@ class ToolRuntimeCallPayload(StrictBaseModel):
     tool_id: str = Field(min_length=1)
     arguments: JsonObject = Field(default_factory=dict)
     state: JsonObject = Field(default_factory=dict)
-
-
-def _sdk_method_name(raw: str) -> str:
-    name = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in raw).strip("_")
-    if not name:
-        name = "tool"
-    if name[0].isdigit():
-        name = f"tool_{name}"
-    if name in _RESERVED_SDK_METHODS:
-        name = f"tool_{name}"
-    return name
 
 
 def _tool_capability_definition(
@@ -79,7 +67,7 @@ def _tool_capability_definition(
         languages=list(CAPABILITY_LANGUAGES),
         tags=["tools", *tags],
         sdk_namespace="tools",
-        sdk_method=_sdk_method_name(tool_id),
+        sdk_method=tool_sdk_method_name(tool_id),
     )
 
 

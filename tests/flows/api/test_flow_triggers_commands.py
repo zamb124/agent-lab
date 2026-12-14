@@ -91,7 +91,7 @@ async def test_triggers_list_rest_and_op_share_payload(
     assert listed.model_dump(mode="json") == http_resp.json()
 
 
-async def test_triggers_create_get_remove_rest_and_op_share_payload(
+async def test_triggers_create_update_get_remove_rest_and_op_share_payload(
     client: AsyncClient,
     di: FlowsDi,
     unique_id: str,
@@ -126,6 +126,18 @@ async def test_triggers_create_get_remove_rest_and_op_share_payload(
     created = TriggerResponse.model_validate(http_create.json())
     assert created.trigger_id == "wh_cmd"
 
+    http_update = await client.put(
+        f"/flows/api/v1/flows/{flow_id}/triggers/wh_cmd",
+        headers=auth_headers_system,
+        json={"name": "Renamed webhook", "enabled": False, "output_mapping": {}},
+    )
+    assert http_update.status_code == 200, http_update.text
+    changed = TriggerResponse.model_validate(http_update.json())
+    assert changed.name == "Renamed webhook"
+    assert changed.enabled is False
+    assert changed.output_mapping == {}
+    assert changed.config == created.config
+
     http_get = await client.get(
         f"/flows/api/v1/flows/{flow_id}/triggers/wh_cmd",
         headers=auth_headers_system,
@@ -137,7 +149,7 @@ async def test_triggers_create_get_remove_rest_and_op_share_payload(
             user=user,
             di=di,
         )
-    assert op_item.model_dump(mode="json") == http_get.json()
+    assert op_item.model_dump(mode="json") == http_get.json() == http_update.json()
 
     http_delete = await client.delete(
         f"/flows/api/v1/flows/{flow_id}/triggers/wh_cmd",

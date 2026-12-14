@@ -12,8 +12,8 @@ Endpoints (в приложении под префиксом /{server.name}, н�
 
 from __future__ import annotations
 
-from collections.abc import Awaitable
-from typing import Annotated, ClassVar, NoReturn, Protocol
+from collections.abc import Awaitable, Callable
+from typing import Annotated, ClassVar, NoReturn
 
 import httpx2
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -66,28 +66,9 @@ logger = get_logger(__name__)
 
 router = APIRouter(prefix="/api/v1/integrations", tags=["integrations"])
 
-class FlowResumeHandler(Protocol):
-    def __call__(
-        self,
-        *,
-        flow_id: str,
-        session_id: str,
-        user_id: str,
-        content: str,
-        branch_id: str,
-        channel: str,
-        task_id: str,
-        context_id: str,
-        metadata: JsonObject,
-        is_resume: bool,
-        files: list[JsonObject],
-        context_data: JsonObject,
-        trace_context: JsonObject | None,
-    ) -> Awaitable[None]: ...
+FlowResumeHandler = Callable[["FlowResumeContext", str], Awaitable[None]]
 
 
-# Реестр callback для resume flow после OAuth.
-# Регистрируется из apps/ при старте сервиса (apps/flows/main.py).
 _flow_resume_handler: FlowResumeHandler | None = None
 
 
@@ -402,21 +383,7 @@ async def _resume_flow(
 
     resume_context = FlowResumeContext.model_validate(flow_context)
 
-    await _flow_resume_handler(
-        flow_id=resume_context.flow_id,
-        session_id=resume_context.session_id,
-        user_id=resume_context.user_id,
-        content=f"oauth_completed:{provider}:{service}",
-        branch_id=resume_context.branch_id,
-        channel=resume_context.channel,
-        task_id=resume_context.task_id,
-        context_id=resume_context.context_id,
-        metadata={},
-        is_resume=True,
-        files=[],
-        context_data=resume_context.context_data,
-        trace_context=resume_context.trace_context,
-    )
+    await _flow_resume_handler(resume_context, f"oauth_completed:{provider}:{service}")
     logger.info(
         "api.oauth.auto.resume.kicked.flow_id",
         flow_id=resume_context.flow_id,

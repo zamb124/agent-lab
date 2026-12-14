@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from typing import cast
+from typing import Annotated, cast
 
 from a2a.types import (
     Artifact,
@@ -20,6 +20,7 @@ from a2a.types import (
 from google.protobuf.json_format import MessageToDict, Parse, ParseDict
 from google.protobuf.message import Message as ProtoMessage
 from google.protobuf.struct_pb2 import Struct, Value
+from pydantic import BeforeValidator, PlainSerializer, WithJsonSchema
 
 from core.types import JsonObject, JsonValue, require_json_object, require_json_value
 
@@ -37,6 +38,20 @@ def message_from_json_dict(payload: Mapping[str, JsonValue]) -> Message:
     message = Message()
     _ = ParseDict(dict(payload), message)
     return message
+
+
+def _parse_message(value: Message | JsonValue) -> Message:
+    if isinstance(value, Message):
+        return value
+    return message_from_json_dict(require_json_object(value, "Message"))
+
+
+A2AMessage = Annotated[
+    Message,
+    BeforeValidator(_parse_message),
+    PlainSerializer(message_to_json_dict),
+    WithJsonSchema({"type": "object"}),
+]
 
 
 def artifact_to_json_dict(artifact: Artifact) -> JsonObject:
@@ -173,19 +188,6 @@ def get_part_data(part: Part) -> JsonValue:
     return json_from_value(part.data)
 
 
-def messages_from_json_list(items: Sequence[JsonValue | Message]) -> list[Message]:
-    """Нормализует list[Message|dict] в list[Message] (для Pydantic validators)."""
-    result: list[Message] = []
-    for item in items:
-        if isinstance(item, Message):
-            result.append(item)
-        elif isinstance(item, dict):
-            result.append(message_from_json_dict(item))
-        else:
-            raise ValueError(f"Expected Message or dict, got {type(item)}")
-    return result
-
-
 def messages_to_json_list(messages: Sequence[Message]) -> list[JsonObject]:
     return [message_to_json_dict(message) for message in messages]
 
@@ -270,7 +272,7 @@ __all__ = [
     "get_part_raw",
     "get_part_url",
     "get_part_data",
-    "messages_from_json_list",
+    "A2AMessage",
     "messages_to_json_list",
     "rpc_result_to_json_dict",
     "status_update_from_json_dict",

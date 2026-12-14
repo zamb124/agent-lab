@@ -399,7 +399,7 @@ def flow_variable_models(
 def graph_nodes_payload(nodes: Mapping[str, GraphNodeConfig]) -> dict[str, JsonObject]:
     return {
         node_id: parse_json_object(
-            node.model_dump_json(by_alias=True, exclude_none=True), f"nodes.{node_id}"
+            node.model_dump_json(by_alias=True, exclude_none=True, exclude_unset=True), f"nodes.{node_id}"
         )
         for node_id, node in nodes.items()
     }

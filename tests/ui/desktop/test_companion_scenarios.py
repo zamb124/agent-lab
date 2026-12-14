@@ -12,10 +12,12 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
 from typing import cast
 
 import httpx2 as httpx
 import pytest
+import pytest_asyncio
 from playwright.async_api import Locator, expect
 
 from apps.flows.src.models.client_tool_dispatch import ClientToolPendingItem
@@ -49,6 +51,27 @@ async def _sign_in(shell: Locator) -> None:
     await expect(shell.locator(".bar")).to_be_visible(timeout=60_000)
 
 
+@pytest_asyncio.fixture
+async def desktop_chat_models(unique_id: str) -> AsyncIterator[str]:
+    """Два доступных варианта помимо «Авто». Параллельные тесты удаляют только свои записи."""
+    seeded: list[AIModelRecord] = []
+    target = f"e2e-model-beta-{unique_id}"
+    try:
+        for model_id in (f"e2e-model-alpha-{unique_id}", target):
+            record = AIModelRecord(
+                provider="openrouter",
+                model_id=model_id,
+                capabilities=(AICapability.LLM_CHAT,),
+            )
+            _ = await AIModelRecord.set(record)
+            seeded.append(record)
+        yield target
+    finally:
+        for record in seeded:
+            _ = await AIModelRecord.objects.filter(ai_model_id=record.ai_model_id).delete()
+
+
+@pytest.mark.usefixtures("desktop_chat_models")
 @pytest.mark.scenario(
     service="desktop",
     tag="getting-started",
@@ -121,12 +144,12 @@ async def test_desktop_companion_first_run(
         details=(
             "После входа сразу открывается чат с ассистентом. Пока рабочая папка не выбрана, агент "
             "не трогает файлы на компьютере — папку можно выбрать под полем ввода. Модель ответа "
-            "выбирается в поле ввода: «Модель компании» — настройка вашей компании."
+            "по умолчанию выбирает агент. Если доступен выбор, он действует только в этом диалоге."
         ),
         details_en=(
             "Right after sign-in the assistant chat opens. Until a workspace folder is chosen the agent "
             "does not touch files on your computer — choose a folder below the composer. The response model is "
-            "picked in the composer: “Company model” is your company’s setting."
+            "chosen automatically by the agent. When available, your selection applies only to this conversation."
         ),
         focus=shell.locator("flow-ui-workspace .folder"),
     )
@@ -760,25 +783,18 @@ async def test_desktop_companion_device_routing(
 
 
 @pytest.mark.asyncio
-async def test_desktop_model_picker_selection_reaches_turn_llm(desktop: DesktopBridge) -> None:
-    """Выбор модели в пикере persist per-agent и уходит в metadata.llm_selection хода.
+async def test_desktop_model_picker_selection_reaches_turn_llm(
+    desktop: DesktopBridge, unique_id: str, desktop_chat_models: str,
+) -> None:
+    """Выбор модели в пикере сохраняется в диалоге и уходит в metadata.llm_selection хода.
 
     Corner матрицы model_picker. Каталог тестового стека пуст по умолчанию — сидируем
     две chat-модели openrouter, как sync делает в проде; выбор не-default beta доказывает
-    сквозную проводку. Точки наблюдения — контракт corner'а: localStorage per-flowId и
+    сквозную проводку. Точки наблюдения — контракт corner'а: localStorage per-context и
     тело SendStreamingMessage на проводе. Применение модели сервером в testing-режиме
     принципиально ненаблюдаемо через capture: фабрика переписывает любое имя на mock-gpt-4
     (llm.testing_model_replaced) — покрыто API-тестом test_a2a_turn_metadata и unit-резолвером.
     """
-    seeded: list[AIModelRecord] = []
-    for model_id in ("e2e-model-alpha", "e2e-model-beta"):
-        record = AIModelRecord(
-            provider="openrouter",
-            model_id=model_id,
-            capabilities=(AICapability.LLM_CHAT,),
-        )
-        _ = await AIModelRecord.set(record)
-        seeded.append(record)
     scope = ui_e2e_test_scope()
     redis_client = RedisClient(get_settings().database.redis_url)
     try:
@@ -810,17 +826,20 @@ async def test_desktop_model_picker_selection_reaches_turn_llm(desktop: DesktopB
         # Пикер настоящий: trigger в shadow DOM, playwright пирсит его нативно.
         trigger = chat.locator("flow-ui-model-picker button.trigger").first
         await expect(trigger).to_be_visible(timeout=30_000)
+        await expect(trigger).to_have_text("Авто")
         await trigger.click()
-        beta = chat.locator("flow-ui-model-picker .option", has_text="e2e-model-beta").first
+        beta = chat.locator("flow-ui-model-picker .option", has_text=desktop_chat_models).first
         await expect(beta).to_be_visible(timeout=10_000)
         await beta.click()
+        await expect(trigger).to_contain_text(desktop_chat_models)
         composer = chat.locator('textarea[data-canon="composer"]').first
-        await composer.fill("привет")
+        question = f"Привет {unique_id}"
+        await composer.fill(question)
         await composer.press("Enter")
         # Ход завершается: mock-ответ виден в ленте — выбор не ломает ход.
         feed_text = chat.locator("flow-ui-conversation").first
         await expect(feed_text).to_contain_text("Модель выбрана и применена.", timeout=45_000)
-        # persist per-agent: selection записана под ключом flowId агента (контракт llm-selection).
+        # сохраняется в диалоге: выбор хранится отдельно для каждого диалога.
         stored = cast(
             "str | None",
             await page.evaluate(
@@ -829,19 +848,32 @@ async def test_desktop_model_picker_selection_reaches_turn_llm(desktop: DesktopB
         )
         assert stored is not None, "selection не персистирован в localStorage"
         stored_map = parse_json_value(stored, "llm_selection storage")
-        assert isinstance(stored_map, dict), f"storage должен быть map per-agent: {stored!r}"
-        agent_key = next(iter(stored_map), "")
-        assert agent_key != "" and "e2e-model-beta" in str(stored_map[agent_key]), (
-            f"selection не персистирован per-agent: {stored!r}"
+        assert isinstance(stored_map, dict), f"storage должен быть map per-context: {stored!r}"
+        dialog_key = next(iter(stored_map), "")
+        scope_key = parse_json_value(dialog_key, "llm_selection scope")
+        assert isinstance(scope_key, list) and len(scope_key) == 6
+        assert scope_key[-1] == await chat.evaluate("el => el.contextId")
+        assert desktop_chat_models in str(stored_map[dialog_key]), (
+            f"selection не персистирован per-context: {stored!r}"
         )
         # уходит в metadata.llm_selection: кадр SendStreamingMessage на проводе несёт выбор.
         tap = cast("list[object]", await page.evaluate("() => window.__linnex_fetch_tap ?? []"))
         assert len(tap) > 0, "SendStreamingMessage кадр не перехвачен"
         body = str(tap[-1])
-        assert '"llm_selection":{"provider":"openrouter","model":"e2e-model-beta"}' in body, (
+        assert f'"llm_selection":{{"provider":"openrouter","model":"{desktop_chat_models}"}}' in body, (
             f"metadata.llm_selection не ушла на провод: {body[:400]!r}"
         )
+        panel = shell.locator("flow-ui-workspace")
+        first = panel.get_by_title(question, exact=True)
+        await expect(first).to_have_attribute("aria-current", "page", timeout=15_000)
+        await panel.locator('platform-button[data-action="reset-context"]').click()
+        await expect(trigger).to_have_text("Авто")
+        await first.click()
+        await expect(trigger).to_contain_text(desktop_chat_models, timeout=15_000)
+        await trigger.click()
+        await chat.locator("flow-ui-model-picker .option", has_text="Авто").first.click()
+        await expect(trigger).to_have_text("Авто")
+        _ = await page.reload(wait_until="domcontentloaded")
+        await expect(trigger).to_have_text("Авто", timeout=30_000)
     finally:
         await redis_client.close()
-        for record in seeded:
-            _ = await AIModelRecord.objects.filter(ai_model_id=record.ai_model_id).delete()

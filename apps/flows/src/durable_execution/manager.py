@@ -40,8 +40,8 @@ from apps.flows.src.durable_execution.models import (
     WorkflowStateTransitionWrite,
     WorkflowStatus,
     apply_state_delta,
-    build_state_delta,
 )
+from apps.flows.src.durable_execution.models.contracts import build_projection_delta
 from apps.flows.src.models import SessionConfig
 from apps.flows.src.models.enums import SessionStatus
 from apps.flows.src.services.client_tool_wave_projection import project_client_tool_wave
@@ -51,6 +51,7 @@ from apps.flows.src.state.execution_state import (
     ExecutionState,
     ExecutionTaskState,
 )
+from core.a2a import message_to_json_dict
 from core.clients.redis_client import RedisClient
 from core.context import get_context
 from core.logging import get_logger
@@ -60,30 +61,9 @@ from core.types import JsonObject, parse_json_object, require_json_object
 logger = get_logger(__name__)
 
 
-def create_initial_state(
-    task_id: str,
-    context_id: str,
-    user_id: str,
-    session_id: str,
-    content: str | None = None,
-    branch_id: str = "default",
-    initiator_user_id: str | None = None,
-) -> ExecutionState:
-    """Создаёт новую проекцию ExecutionState для сессии workflow."""
-    return ExecutionState(
-        task_id=task_id,
-        context_id=context_id,
-        user_id=user_id,
-        initiator_user_id=initiator_user_id,
-        session_id=session_id,
-        content=content,
-        branch_id=branch_id,
-    )
-
-
 @dataclass(frozen=True)
 class WorkflowStateEventSpec:
-    state: ExecutionState | JsonObject
+    state: ExecutionState
     event_type: WorkflowEventType
     payload: WorkflowEventPayload | None = None
     snapshot: bool = False
@@ -132,7 +112,7 @@ class DurableWorkflowRuntime:
         head_hash = instance.head_state_hash
         if head_hash is None:
             raise RuntimeError(f"Workflow instance has no head_state_hash: {session_id!r}")
-        status = self._workflow_status_from_value(instance.status)
+        status = instance.status
         cache_key = self._cache_key(company_id, session_id)
         if status not in _TERMINAL_WORKFLOW_STATUSES:
             raw = await self._redis.get(cache_key)
@@ -182,14 +162,8 @@ class DurableWorkflowRuntime:
             state,
             instance.head_sequence,
             instance.active_execution_branch_id,
-            self._workflow_status_from_value(instance.status),
+            instance.status,
         )
-
-    @staticmethod
-    def _require_side_effect_policy(value: SideEffectPolicy) -> SideEffectPolicy:
-        if type(value) is not SideEffectPolicy:
-            raise TypeError("side_effect_policy must be SideEffectPolicy")
-        return value
 
     async def get_state(
         self,
@@ -302,9 +276,8 @@ class DurableWorkflowRuntime:
                 raise ValueError(f"Workflow instance not found: {session_id!r}")
             if any(existing.message_id == message.message_id for existing in state.messages):
                 return False
-            after = state.model_copy(deep=True)
-            after.messages.append(message)
-            state_json = projection_json(after)
+            state.messages.append(message)
+            state_json = projection_json(state)
             try:
                 result, = await WorkflowInstance.append_state_transitions(
                     company_id=company_id,
@@ -312,7 +285,7 @@ class DurableWorkflowRuntime:
                     transitions=[WorkflowStateTransitionWrite(
                         event_type=WorkflowEventType.conversation_message_appended,
                         payload=payload,
-                        state_delta=build_state_delta(state, after),
+                        state_delta=ExecutionStateDelta(messages_append=[message_to_json_dict(message)]),
                         state_json=state_json,
                         status=status,
                         snapshot=False,
@@ -337,24 +310,6 @@ class DurableWorkflowRuntime:
         raise WorkflowConcurrencyError(
             f"Failed to append conversation message for workflow {session_id!r}"
         )
-
-    async def save_state(
-        self,
-        session_id: str,
-        state: ExecutionState | JsonObject,
-        *,
-        event_type: WorkflowEventType = WorkflowEventType.state_projection_committed,
-        payload: WorkflowEventPayload | None = None,
-        snapshot: bool = False,
-    ) -> bool:
-        _ = await self.record_state_event(
-            session_id,
-            state,
-            event_type=event_type,
-            payload=payload,
-            snapshot=snapshot,
-        )
-        return True
 
     async def update_state_atomic(
         self,
@@ -388,10 +343,10 @@ class DurableWorkflowRuntime:
             after = transform(before.model_copy(deep=True))
             if after.session_id != session_id:
                 raise ValueError("Atomic state transform changed session identity")
-            delta = build_state_delta(before, after)
+            state_json = projection_json(after)
+            delta = build_projection_delta(projection_json(before), state_json)
             if delta.is_empty():
                 return before, after, None
-            state_json = projection_json(after)
             status = workflow_status or current_status
             payload = payload_factory(before, after)
             try:
@@ -435,9 +390,9 @@ class DurableWorkflowRuntime:
     async def record_state_event(
         self,
         session_id: str,
-        state: ExecutionState | JsonObject,
+        state: ExecutionState,
         *,
-        event_type: WorkflowEventType,
+        event_type: WorkflowEventType = WorkflowEventType.state_projection_committed,
         payload: WorkflowEventPayload | None = None,
         snapshot: bool = False,
     ) -> WorkflowAppendResult:
@@ -451,16 +406,14 @@ class DurableWorkflowRuntime:
         self,
         session_id: str,
         events: Sequence[WorkflowStateEventSpec],
+        *,
+        execution_branch_id: str | None = None,
     ) -> list[WorkflowAppendResult]:
         if not events:
             return []
 
-        states = [
-            ExecutionState.model_validate(event.state)
-            if isinstance(event.state, dict)
-            else event.state
-            for event in events
-        ]
+        if any(event.state.session_id != session_id for event in events):
+            raise ValueError("Workflow event session does not match projection")
         company_id = self._company_id()
         before, expected_head_sequence, expected_execution_branch_id, _status = (
             await self._load_head_for_append(
@@ -469,12 +422,15 @@ class DurableWorkflowRuntime:
             )
         )
 
+        if execution_branch_id is not None and execution_branch_id != expected_execution_branch_id:
+            raise WorkflowConcurrencyError(f"Workflow branch changed during execution: {session_id!r}")
+
         transitions: list[WorkflowStateTransitionWrite] = []
         snapshot_head_sequence = expected_head_sequence
-        previous = before
-        for event, state in zip(events, states, strict=True):
-            state_json = projection_json(state)
-            delta = build_state_delta(previous, state)
+        previous = projection_json(before) if before is not None else None
+        for event in events:
+            state_json = projection_json(event.state)
+            delta = build_projection_delta(previous, state_json)
             transitions.append(
                 WorkflowStateTransitionWrite(
                     event_type=event.event_type,
@@ -490,7 +446,7 @@ class DurableWorkflowRuntime:
                     ),
                 )
             )
-            previous = state
+            previous = state_json
             snapshot_head_sequence = (
                 1 if snapshot_head_sequence is None else snapshot_head_sequence + 1
             )
@@ -528,21 +484,22 @@ class DurableWorkflowRuntime:
     async def save_terminal_state(
         self,
         session_id: str,
-        state: ExecutionState | JsonObject,
+        state: ExecutionState,
         terminal_task_state: ExecutionTaskState,
         *,
         error: str | None = None,
     ) -> bool:
         if terminal_task_state not in TERMINAL_TASK_STATES:
             raise ValueError(f"Unknown terminal task state: {terminal_task_state!r}")
-        st = ExecutionState.model_validate(state) if isinstance(state, dict) else state
-        st.terminal_task_state = terminal_task_state
-        st.terminal_task_error = error
+        if state.session_id != session_id:
+            raise ValueError("Terminal state session does not match projection")
+        state.terminal_task_state = terminal_task_state
+        state.terminal_task_error = error
         if terminal_task_state == "canceled":
-            st.interrupt = None
-            st.breakpoint_hit = None
-            st.remote_wait = None
-            st.client_tool_results = None
+            state.interrupt = None
+            state.breakpoint_hit = None
+            state.remote_wait = None
+            state.client_tool_results = None
 
         status = self._workflow_status_for_terminal(terminal_task_state)
         company_id = self._company_id()
@@ -557,19 +514,19 @@ class DurableWorkflowRuntime:
         # Парковые input-required/auth-required/handback финалами не считаются —
         # после resume terminal пишется заново легально.
         if (
-            before is not None and before.task_id == st.task_id
+            before is not None and before.task_id == state.task_id
             and before.terminal_task_state == "canceled" and terminal_task_state != "canceled"
         ):
-            raise FlowCancelled(st.task_id)
-        if before is not None and before.task_id == st.task_id and before.terminal_task_state in (
+            raise FlowCancelled(state.task_id)
+        if before is not None and before.task_id == state.task_id and before.terminal_task_state in (
             "completed",
             "failed",
             "canceled",
             "rejected",
         ):
             return True
-        state_json = projection_json(st)
-        delta = build_state_delta(before, st)
+        state_json = projection_json(state)
+        delta = build_projection_delta(projection_json(before) if before is not None else None, state_json)
         # Волна client tools проецируется в той же транзакции, что RunTerminal (I5):
         # nested atomic внутри append_state_transition — savepoint, откат общий.
         async with atomic(using="flows"):
@@ -593,7 +550,7 @@ class DurableWorkflowRuntime:
             await project_client_tool_wave(
                 company_id=company_id,
                 session_id=session_id,
-                state=st,
+                state=state,
                 terminal_task_state=terminal_task_state,
             )
         await self._cache_projection(
@@ -830,17 +787,14 @@ class DurableWorkflowRuntime:
         self,
         session_id: str,
         sequence: int,
-        patched_state: ExecutionState | JsonObject,
+        patched_state: ExecutionState,
         *,
         execution_branch_id: str | None = None,
         activate: bool = True,
     ) -> WorkflowBranchResult:
         company_id = self._company_id()
-        target = (
-            ExecutionState.model_validate(patched_state)
-            if isinstance(patched_state, dict)
-            else patched_state
-        )
+        if patched_state.session_id != session_id:
+            raise ValueError("Patched state session does not match projection")
         result = await WorkflowInstance.create_branch_transition(
             company_id=company_id,
             session_id=session_id,
@@ -848,14 +802,14 @@ class DurableWorkflowRuntime:
             source_sequence=sequence,
             reason=ExecutionBranchReason.manual_patch,
             event_type=WorkflowEventType.manual_state_patch_applied,
-            target_state=target,
+            target_state=patched_state,
             activate=activate,
         )
         if activate:
             await self._cache_projection(
                 company_id=company_id,
                 session_id=session_id,
-                state_json=projection_json(target),
+                state_json=projection_json(patched_state),
                 head_sequence=result.sequence,
                 head_state_hash=result.state_hash,
                 execution_branch_id=result.execution_branch_id,
@@ -967,10 +921,9 @@ class DurableWorkflowRuntime:
         input_payload: JsonObject,
         node_id: str | None = None,
         tool_call_id: str | None = None,
-        idempotency_key: str | None = None,
+        execution_branch_id: str | None,
         side_effect_policy: SideEffectPolicy,
     ) -> JsonObject | None:
-        resolved_side_effect_policy = self._require_side_effect_policy(side_effect_policy)
         company_id = self._company_id()
         instance = await WorkflowInstance.any_by_company_and_session(
             company_id=company_id,
@@ -978,6 +931,8 @@ class DurableWorkflowRuntime:
         )
         if instance is None:
             raise ValueError(f"Workflow instance not found before activity schedule: {session_id!r}")
+        if execution_branch_id != instance.active_execution_branch_id:
+            raise WorkflowConcurrencyError(f"Activity scheduled outside active branch: {activity_id!r}")
         record = await ActivityTask.cache_activity(
             company_id=company_id,
             session_id=session_id,
@@ -987,15 +942,16 @@ class DurableWorkflowRuntime:
             input_hash=hash_state_json(input_payload),
             node_id=node_id,
             tool_call_id=tool_call_id,
-            idempotency_key=idempotency_key,
-            side_effect_policy=resolved_side_effect_policy,
+            side_effect_policy=side_effect_policy,
         )
         if record.was_created:
-            await self._record_activity_lifecycle_event(
+            _ = await self._record_activity_lifecycle_event(
                 record,
                 WorkflowEventType.activity_scheduled,
             )
         if record.status is ActivityStatus.completed:
+            if record.result_json is None:
+                raise ValueError(f"Completed activity has no result: {record.activity_id!r}")
             return record.result_json
         if record.was_created:
             return None
@@ -1016,11 +972,11 @@ class DurableWorkflowRuntime:
                     + f"{record.activity_id!r}"
                 )
             if reschedule.expired_attempt is not None:
-                await self._record_activity_lifecycle_event(
+                _ = await self._record_activity_lifecycle_event(
                     reschedule.expired_attempt,
                     WorkflowEventType.activity_failed,
                 )
-            await self._record_activity_lifecycle_event(
+            _ = await self._record_activity_lifecycle_event(
                 reschedule.scheduled_attempt,
                 WorkflowEventType.activity_scheduled,
             )
@@ -1032,74 +988,49 @@ class DurableWorkflowRuntime:
             )
         return None
 
-    async def get_completed_activity_result(
-        self,
-        *,
-        session_id: str,
-        activity_id: str | None = None,
-        idempotency_key: str | None = None,
-        input_payload: JsonObject,
-    ) -> JsonObject | None:
-        company_id = self._company_id()
-        instance = await WorkflowInstance.any_by_company_and_session(
-            company_id=company_id,
-            session_id=session_id,
-        )
-        if instance is None:
-            raise ValueError(f"Workflow instance not found: {session_id!r}")
-        return await ActivityTask.completed_result(
-            company_id=company_id,
-            session_id=session_id,
-            execution_branch_id=instance.active_execution_branch_id,
-            activity_id=activity_id,
-            idempotency_key=idempotency_key,
-            input_hash=hash_state_json(input_payload),
-        )
-
     async def record_activity_completed(
         self,
         *,
-        activity_id: str,
+        activity_attempt_id: str,
         result_json: JsonObject | None = None,
         error: str | None = None,
     ) -> bool:
         record = await ActivityTask.complete_activity(
-            activity_id=activity_id,
+            activity_attempt_id=activity_attempt_id,
             result_json=result_json,
             error=error,
         )
         if record is None:
             return False
-        await self._record_activity_lifecycle_event(
+        return await self._record_activity_lifecycle_event(
             record,
-            WorkflowEventType.activity_failed if error else WorkflowEventType.activity_completed,
+            WorkflowEventType.activity_failed if record.status is ActivityStatus.failed else WorkflowEventType.activity_completed,
         )
-        return True
 
-    async def record_activity_started(self, *, activity_id: str) -> bool:
+    async def record_activity_started(self, *, activity_id: str) -> str:
         record = await ActivityTask.start_activity(activity_id=activity_id)
         if record is None:
-            return False
-        await self._record_activity_lifecycle_event(
+            raise RuntimeError(f"Activity could not be started: {activity_id!r}")
+        _ = await self._record_activity_lifecycle_event(
             record,
             WorkflowEventType.activity_started,
         )
-        return True
+        return record.activity_attempt_id
 
     async def _record_activity_lifecycle_event(
         self,
         record: ActivityRecord,
         event_type: WorkflowEventType,
-    ) -> None:
+    ) -> bool:
         for attempt_index in range(64):
-            state, expected_head_sequence, expected_execution_branch_id, status = (
-                await self._load_head_for_append(
-                    company_id=record.company_id,
-                    session_id=record.session_id,
-                )
-            )
-            if state is None or expected_head_sequence is None:
-                return
+            loaded = await self._load_head(company_id=record.company_id, session_id=record.session_id)
+            if loaded is None or loaded[1].active_execution_branch_id != record.execution_branch_id:
+                # После rewind результат остаётся у исходной попытки и не запускает новую ветку.
+                if record.status in {ActivityStatus.completed, ActivityStatus.failed}:
+                    return False
+                raise WorkflowConcurrencyError(f"Activity outside active branch: {record.activity_id!r}")
+            state, instance = loaded
+            status = instance.status
             state_json = projection_json(state)
             try:
                 result, = await WorkflowInstance.append_state_transitions(
@@ -1125,11 +1056,11 @@ class DurableWorkflowRuntime:
                         ),
                         state_delta=ExecutionStateDelta(),
                         state_json=state_json,
-                        status=status or WorkflowStatus.running,
+                        status=status,
                         snapshot=False,
                     )],
-                    expected_head_sequence=expected_head_sequence,
-                    expected_execution_branch_id=expected_execution_branch_id,
+                    expected_head_sequence=instance.head_sequence,
+                    expected_execution_branch_id=record.execution_branch_id,
                 )
             except WorkflowConcurrencyError:
                 if attempt_index == 63:
@@ -1149,9 +1080,9 @@ class DurableWorkflowRuntime:
                 head_sequence=result.sequence,
                 head_state_hash=result.state_hash,
                 execution_branch_id=result.execution_branch_id,
-                status=status or WorkflowStatus.running,
+                status=status,
             )
-            return
+            return True
         raise WorkflowConcurrencyError(
             f"Failed to append activity lifecycle event for workflow {record.session_id!r}"
         )
@@ -1233,7 +1164,3 @@ class DurableWorkflowRuntime:
         if terminal_task_state == "canceled":
             return WorkflowStatus.canceled
         return WorkflowStatus.suspended
-
-    @staticmethod
-    def _workflow_status_from_value(value: str) -> WorkflowStatus:
-        return WorkflowStatus(value)

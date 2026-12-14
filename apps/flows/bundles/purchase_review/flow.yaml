@@ -1,0 +1,179 @@
+flow_id: purchase_review
+name: Согласование закупки
+description: Два независимых решения в Worktracker и итоговый протокол Word. Без подписания и заказа.
+tags: [worktracker, documents]
+permission: []
+entry: review
+nodes:
+  review:
+    node_type: code
+    name: Сверить решения с текущей редакцией заявки
+    language: python
+    entrypoint: run
+    code: |
+      import re
+      from datetime import datetime, timedelta, timezone
+
+      ROLES = ["Руководитель", "Финансы"]
+      GUIDE = "Укажите поставщика, номер договора и сумму в рублях на трёх строках. Например, «Север», «Д-42» и «100000»."
+      HELP = "Запишите в итог задачи одно слово «Согласовано» или «Отклонено»."
+
+
+      def summary(order):
+          money = f"{order['amount']:,}".replace(",", " ")
+          return f"{order['vendor']} · договор {order['contract']} · {money} ₽ · версия {order['version']}"
+
+
+      def button(order, name, label):
+          return {"type": "button", "block_id": name, "label": label,
+                  "action": {"name": name, "payload": {"ticket": order["ticket"]}}}
+
+
+      async def render(order, message, extra):
+          blocks = [{"type": "heading", "block_id": "order", "text": summary(order)}]
+          views = []
+          for i, row in enumerate(order["checks"]):
+              tone = {"Согласовано": "success", "Отклонено": "danger", "Ждём решения": "info"}
+              views.append({"width": 6, "blocks": [
+                  {"type": "alert", "block_id": f"status_{i}", "tone": tone.get(row["status"], "warning"),
+                   "title": row["status"], "message": row["display"]},
+                  {"type": "link", "block_id": f"review_{i}", "url": "/worktracker/tasks/" + row["id"],
+                   "label": ROLES[i] + " · открыть задачу"},
+              ]})
+          blocks.append({"type": "columns", "block_id": "reviews", "columns": views})
+          await ui.render(slot_id="conversation", blocks=blocks + extra)
+          return {"order": order, "response": message}
+
+
+      async def decisions(order):
+          for row in order["checks"]:
+              item = await worktracker.get(work_item_id=row["id"])
+              result = item.get("resolution") or {}
+              actor = result.get("resolved_by") or {}
+              decision = result.get("text", "").strip().casefold()
+              if item["description"] != row["description"] or item["assignment"].get("user_ids") != [row["person"]]:
+                  status = "Задача изменена"
+              elif item["state"] in ("open", "blocked", "in_progress"):
+                  status = "Ждём решения"
+              elif item["state"] != "done":
+                  status = "Без решения"
+              elif actor.get("actor_kind") != "user" or actor.get("user_id") != row["person"]:
+                  status = "Ответил другой сотрудник"
+              elif decision in ("согласовано", "отклонено"):
+                  status = decision.capitalize()
+              else:
+                  status = "Нужен точный ответ"
+              row["status"] = status
+              row["updated"] = item["updated_at"]
+
+
+      async def run(args, state):
+          action = state.get("ui_action")
+          order = state.get("order")
+          if not action:
+              lines = [s.strip() for s in (state.get("content") or "").strip().splitlines()]
+              if (len(lines) != 3 or any(not re.fullmatch(r"[\w .№«»/()-]{1,65}", s) for s in lines[:2])
+                      or not re.fullmatch(r"[1-9][0-9]{0,9}", lines[2].replace(" ", ""))):
+                  return {"response": GUIDE}
+              vendor, contract, raw = lines
+              amount = int(raw.replace(" ", ""))
+              if order and (vendor, contract, amount) == (order["vendor"], order["contract"], order["amount"]):
+                  if order.get("file"):
+                      return await render(order, "Протокол уже готов.", [
+                          {"type": "file_card", "block_id": "record", "file_id": order["file"]}])
+                  if order["checks"]:
+                      return await render(order, "Заявка уже отправлена.", [button(order, "refresh", "Проверить решения")])
+              draft = {"vendor": vendor, "contract": contract, "amount": amount, "checks": [],
+                       "version": order["version"] + 1 if order else 1, "ticket": state["task_id"]}
+              warning = " После отправки прежние решения не учитываются." if order else ""
+              await ui.render(slot_id="conversation", blocks=[button(draft, "prepare", "Выбрать согласующих")])
+              return {"draft": draft, "form": {}, "response": summary(draft) + warning}
+          name = action["name"]
+          ticket = action["payload"].get("ticket")
+          if name in ("prepare", "submit"):
+              draft = state.get("draft")
+              if not draft or draft["ticket"] != ticket:
+                  return {"response": "Этот черновик уже закрыт. Откройте последнюю заявку."}
+              roster = await tools.team_list_members()
+              team = {row["user_id"]: row
+                      for row in roster["items"] if not row.get("is_flow_employee") and row["user_id"] != state["user_id"]}
+              names = {uid: row.get("name") or uid for uid, row in team.items()}
+              labels = {uid: names[uid] + " · " + (row.get("email") or uid) for uid, row in team.items()}
+              if len(team) < 2:
+                  return {"response": "Нужны ещё два сотрудника компании. Заявитель не может согласовать закупку."}
+              if name == "prepare":
+                  options = [{"value": uid, "label": label} for uid, label in labels.items()]
+                  blocks = [{"type": "heading", "block_id": "title", "text": summary(draft)}]
+                  for field, role in zip(["manager", "finance"], ROLES):
+                      blocks.append({"type": "select", "field": "form." + field, "block_id": field,
+                                     "label": role, "options": options, "required": True, "placeholder": "Выберите сотрудника"})
+                  blocks.append(button(draft, "submit", "Отправить две задачи"))
+                  await ui.render(slot_id="reviewers", blocks=blocks)
+                  await ui.navigate(page_id="select")
+                  return {"response": "Срок согласования — два дня. В Worktracker появятся две задачи."}
+              people = [state["form"].get(field) for field in ("manager", "finance")]
+              if people[0] == people[1] or any(uid not in team for uid in people):
+                  await ui.navigate(page_id="dialog")
+                  await ui.render(slot_id="conversation", blocks=[button(draft, "prepare", "Выбрать согласующих")])
+                  return {"response": "Выберите двух разных сотрудников."}
+              due = (datetime.now(timezone.utc) + timedelta(days=2)).replace(microsecond=0).isoformat()
+              for role, person in zip(ROLES, people):
+                  description = summary(draft) + "\n" + role + ". " + HELP
+                  task = await worktracker.create_manual_task(
+                      title=f"Согласование · {role} · {draft['vendor']}", description=description, due_date=due,
+                      assignment={"assignee_kind": "users", "user_ids": [person]})
+                  draft["checks"].append({"id": task["work_item_id"], "person": person, "description": description,
+                                          "label": labels[person], "display": names[person], "status": "Ждём решения"})
+              draft["due"] = due
+              await ui.navigate(page_id="dialog")
+              result = await render(draft, "Две задачи отправлены. " + HELP, [button(draft, "refresh", "Проверить решения")])
+              return {**result, "draft": {}, "form": {}}
+          if name != "refresh" or not order or ticket != order["ticket"]:
+              return {"response": "Эта версия заменена. Проверьте решения в последней заявке."}
+          if order.get("file"):
+              return await render(order, "Протокол уже готов.", [
+                  {"type": "file_card", "block_id": "record", "file_id": order["file"]}])
+          await decisions(order)
+          statuses = [row["status"] for row in order["checks"]]
+          pending = [ROLES[i] for i, status in enumerate(statuses) if status not in ("Согласовано", "Отклонено")]
+          if pending:
+              return await render(order, "Нет решения · " + ", ".join(pending) + ". При изменении задачи начните новую версию.",
+                                  [button(order, "refresh", "Проверить решения")])
+          outcome = "Закупка отклонена" if "Отклонено" in statuses else "Оба согласования получены"
+          lines = ["# " + outcome, summary(order), "Срок (UTC) · " + order["due"]]
+          for role, row in zip(ROLES, order["checks"]):
+              lines.extend(["", "## " + role, row["label"] + " · " + row["status"], row["id"], row["updated"]])
+          doc = await files.create(content="\n\n".join(lines), original_name=f"Решения-{order['version']}.docx",
+                                   content_mode="markdown", docx_language="ru")
+          order["file"] = doc["file_id"]
+          result = await render(order, outcome + ". Заказ не оформлен.", [
+              {"type": "file_card", "block_id": "record", "file_id": order["file"]}])
+          return {**result, "files": [doc]}
+edges:
+  - from_node: review
+    to_node: null
+branches: {}
+interface:
+  start_page_id: dialog
+  pages:
+    - page_id: dialog
+      title: Закупка
+      show_title: false
+      blocks:
+        - type: conversation
+          block_id: conversation
+          settings:
+            greeting: "Введите поставщика, договор и сумму в рублях на трёх строках. Выберите двух коллег для проверки. Заказ не оформляется."
+            placeholder: "Поставщик, договор и сумма — по строке"
+    - page_id: select
+      show_in_navigation: false
+      title: Согласующие
+      show_title: false
+      blocks:
+        - type: button
+          block_id: back
+          label: ← К заявке
+          page_id: dialog
+          variant: ghost
+        - type: slot
+          block_id: reviewers

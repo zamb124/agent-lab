@@ -71,7 +71,7 @@ async def test_llm_runner_absorbs_tool_error_when_enabled(app, unique_id: str, d
         node_type=NodeType.LLM_NODE,
         name="A",
         description="",
-        llm=NodeLLMConfig(provider="mock"),
+        llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
         exception_as_response=True,
         exception_allow_types=[],
     )
@@ -93,10 +93,9 @@ async def test_llm_runner_absorbs_tool_error_when_enabled(app, unique_id: str, d
         LLMToolCall(name="fail_tool", id="tc1", arguments={}),
         state,
     )
-    assert len(out) == 1
-    assert out[0]["tool_call_id"] == "tc1"
-    assert "TypeError" in out[0]["content"]
-    assert "tool failed" in out[0]["content"]
+    assert out["tool_call_id"] == "tc1"
+    assert "TypeError" in out["content"]
+    assert "tool failed" in out["content"]
     assert len(state.execution_exceptions) == 1
     assert state.execution_exceptions[0].source == "tool"
     assert state.execution_exceptions[0].exception_type == "TypeError"
@@ -112,7 +111,7 @@ async def test_llm_runner_raises_when_policy_off(app, unique_id: str, di) -> Non
         node_type=NodeType.LLM_NODE,
         name="A",
         description="",
-        llm=NodeLLMConfig(provider="mock"),
+        llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
         exception_as_response=False,
     )
     runner = LlmNodeRunner(
@@ -148,7 +147,7 @@ async def test_llm_runner_absorbs_arg_validation_error_when_policy_off(
         node_type=NodeType.LLM_NODE,
         name="A",
         description="",
-        llm=NodeLLMConfig(provider="mock"),
+        llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
         exception_as_response=False,
     )
     runner = LlmNodeRunner(
@@ -169,10 +168,9 @@ async def test_llm_runner_absorbs_arg_validation_error_when_policy_off(
         LLMToolCall(name="strict_args_tool", id="tc_val", arguments={}),
         state,
     )
-    assert len(out) == 1
-    assert out[0]["tool_call_id"] == "tc_val"
-    assert "ValidationError" in out[0]["content"]
-    assert "required_field" in out[0]["content"]
+    assert out["tool_call_id"] == "tc_val"
+    assert "ValidationError" in out["content"]
+    assert "required_field" in out["content"]
     assert len(state.execution_exceptions) == 1
     assert state.execution_exceptions[0].source == "tool"
     assert state.execution_exceptions[0].exception_type == "ValidationError"

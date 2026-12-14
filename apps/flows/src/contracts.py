@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Protocol, TypeAlias, TypedDict
 
 from core.mail.service import MailService
-from core.types import JsonObject, JsonValue
+from core.types import JsonObject
 from core.ui_document.document import FlowUIDocument
 
 if TYPE_CHECKING:
@@ -17,21 +17,11 @@ if TYPE_CHECKING:
         NodeConfig,
         ResourceMapInput,
         ToolReference,
-        TriggerConfig,
     )
-    from apps.flows.src.models.enums import ChannelType, NodeType
-    from apps.flows.src.models.evaluation_lab import (
-        EvaluationGatePolicyRunRequest,
-        EvaluationMonitorCycleRequest,
-        EvaluationMonitorCycleResult,
-        EvaluationRunJob,
-        EvaluationRunWithCases,
-        EvaluationTaskiqExecutionContext,
-    )
+    from apps.flows.src.models.enums import ChannelType
     from apps.flows.src.models.flow_config import Edge
     from apps.flows.src.state import ExecutionState
     from apps.flows.src.tools.base import BaseTool
-    from core.mail.service import MailService
 
 
 class EffectiveFlowConfig(TypedDict):
@@ -44,11 +34,6 @@ class EffectiveFlowConfig(TypedDict):
 FlowNodeRuntimeConfig: TypeAlias = JsonObject
 
 
-class RuntimeFlowConfig(TypedDict, total=False):
-    version: JsonValue
-    nodes: dict[str, FlowNodeRuntimeConfig]
-
-
 class RuntimeFlowProtocol(Protocol):
     flow_id: str
     entry: str
@@ -57,19 +42,6 @@ class RuntimeFlowProtocol(Protocol):
     interface: FlowUIDocument
 
     async def run(self, state: ExecutionState) -> ExecutionState: ...
-
-
-class RuntimeNodeProtocol(Protocol):
-    config: JsonObject
-    run: Callable[["ExecutionState"], Awaitable["ExecutionState"]]
-
-
-class RuntimeNodeClassProtocol(Protocol):
-    """Класс ноды, который реестр отдаёт по NodeType."""
-
-
-class NodeRegistryProtocol(Protocol):
-    def get(self, key: str | NodeType) -> RuntimeNodeClassProtocol: ...
 
 
 class ToolRegistryProtocol(Protocol):
@@ -156,64 +128,3 @@ class FlowFactoryProtocol(Protocol):
     def apply_branch(self, config: FlowConfig, branch_id: str) -> EffectiveFlowConfig: ...
 
     async def get_branches(self, flow_id: str) -> dict[str, BranchConfig]: ...
-
-
-class TriggerRegistryProtocol(Protocol):
-    async def sync_triggers(
-        self,
-        flow_id: str,
-        previous_config: FlowConfig | None,
-        current_config: FlowConfig,
-    ) -> FlowConfig: ...
-
-    async def reregister_trigger(
-        self,
-        flow_id: str,
-        trigger: TriggerConfig,
-    ) -> TriggerConfig: ...
-
-
-class EvaluationLabServiceProtocol(Protocol):
-    async def create_run_job(
-        self,
-        run_id: str,
-        *,
-        context_data: JsonObject,
-        trace_context: JsonObject | None,
-    ) -> EvaluationRunJob: ...
-
-    async def get_run_job(self, run_id: str) -> EvaluationRunJob: ...
-
-    async def list_pending_run_jobs(self, limit: int) -> list[EvaluationRunJob]: ...
-
-    async def mark_run_job_enqueued(self, run_id: str) -> EvaluationRunJob: ...
-
-    async def mark_run_job_failed(self, run_id: str, error: str) -> EvaluationRunJob: ...
-
-    async def mark_run_enqueue_failed(
-        self,
-        run_id: str,
-        error: str,
-    ) -> EvaluationRunWithCases: ...
-
-    async def execute_run_from_taskiq(
-        self,
-        run_id: str,
-        execution: EvaluationTaskiqExecutionContext,
-    ) -> EvaluationRunWithCases: ...
-
-    async def get_run(self, run_id: str) -> EvaluationRunWithCases: ...
-
-    async def create_gate_policy_run(
-        self,
-        gate_policy_id: str,
-        request: EvaluationGatePolicyRunRequest,
-    ) -> EvaluationRunWithCases: ...
-
-    async def run_monitor_cycle(
-        self,
-        monitor_id: str,
-        request: EvaluationMonitorCycleRequest,
-    ) -> EvaluationMonitorCycleResult: ...
-
-

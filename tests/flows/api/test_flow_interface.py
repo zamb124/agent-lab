@@ -8,6 +8,8 @@ from httpx2 import AsyncClient
 from apps.flows.src.flow_ui.schema import flow_ui_schema
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models import FlowConfig
+from apps.flows.src.models.enums import MergeMode
+from apps.flows.src.models.resource import ResourceReference
 from apps.flows.src.state.mutation_policy import FROZEN_STATE_FIELDS
 from core.context import clear_context, set_context
 from core.models.context_models import Context
@@ -152,7 +154,7 @@ async def test_flow_interface_session_auth_defaults(flows_client: AsyncClient, e
         "auth_mode": "platform",
     }
     assert payload["look"] is None
-    assert payload["capabilities"] == {"cancel": True, "files": True, "voice": True}
+    assert payload["capabilities"] == {"cancel": True, "files": True, "voice": True, "model_selection": False}
     assert isinstance(payload["flow_identity"]["title"], str)
     assert payload["flow_identity"]["image_url"] is None
     document = FlowUIDocument.model_validate(payload["document"])
@@ -173,7 +175,7 @@ async def test_flow_interface_capabilities_follow_conversation_settings(
     response = await flows_client.get(f"/flows/api/v1/{flow_id}/interface", headers=auth_headers)
     assert response.status_code == 200, response.text
     payload = response.json()
-    assert payload["capabilities"] == {"cancel": False, "files": False, "voice": False}
+    assert payload["capabilities"] == {"cancel": False, "files": False, "voice": False, "model_selection": False}
     document = FlowUIDocument.model_validate(payload["document"])
     assert _conversation(document).settings.greeting == "Привет"
 
@@ -191,9 +193,10 @@ async def test_flow_interface_unknown_flow_403(
 
 @pytest.mark.asyncio
 async def test_flow_interface_branch_document_and_unknown_branch_404(
-    flows_client: AsyncClient, embed_test_auth, unique_id,
-    di,
-):
+    flows_client: AsyncClient,
+    embed_test_auth: tuple[dict[str, str], str, str, str],
+    unique_id: str,
+) -> None:
     from apps.flows.src.models.flow_config import BranchConfig
 
     auth_headers, flow_id, company_id, user_id = embed_test_auth
@@ -208,9 +211,37 @@ async def test_flow_interface_branch_document_and_unknown_branch_404(
     try:
         config = await FlowConfig.current_for_flow(flow_id)
         assert config is not None
+        config.nodes = {"main": {
+            "node_type": "llm_node", "prompt": "Help", "llm": {"allow_model_selection": True},
+        }}
         config.branches = {
-            "support": BranchConfig(name="Support", interface=_chat_document(greeting="Support")),
-            "sales": BranchConfig(name="Sales"),
+            "support": BranchConfig(
+                name="Support", interface=_chat_document(greeting="Support"),
+                nodes_mode=MergeMode.MERGE,
+                nodes={"main": {"llm": {"allow_model_selection": False}}},
+            ),
+            "sales": BranchConfig(
+                name="Sales", nodes_mode=MergeMode.MERGE,
+                nodes={"main": {"llm": {"temperature": 0.3}}},
+            ),
+            "pinned": BranchConfig(
+                name="Pinned", nodes_mode=MergeMode.MERGE,
+                nodes={"main": {"llm": {"provider": "mock", "model": "fixed"}}},
+            ),
+            "resource": BranchConfig(
+                name="Resource", nodes_mode=MergeMode.MERGE,
+                nodes={"main": {"llm": {"llm_resource_key": "fixed"}}},
+                resources={"fixed": ResourceReference.model_validate({
+                    "resource_type": "llm", "config": {"provider": "mock", "model": "fixed"},
+                })},
+            ),
+            "summary": BranchConfig(
+                name="Summary", nodes_mode=MergeMode.REPLACE,
+                nodes={"main": {
+                    "node_type": "llm_node", "llm_capability": "llm_summarize",
+                    "llm": {"allow_model_selection": True},
+                }},
+            ),
         }
         await FlowConfig.create_version(config)
     finally:
@@ -221,6 +252,7 @@ async def test_flow_interface_branch_document_and_unknown_branch_404(
     )
     assert own_document.status_code == 200, own_document.text
     assert own_document.json()["branch_id"] == "support"
+    assert own_document.json()["capabilities"]["model_selection"] is False
     support = FlowUIDocument.model_validate(own_document.json()["document"])
     assert _conversation(support).settings.greeting == "Support"
 
@@ -228,7 +260,15 @@ async def test_flow_interface_branch_document_and_unknown_branch_404(
         f"/flows/api/v1/{flow_id}/interface", headers=auth_headers, params={"branch_id": "sales"}
     )
     assert inherited.status_code == 200, inherited.text
+    assert inherited.json()["capabilities"]["model_selection"] is True
     assert FlowUIDocument.model_validate(inherited.json()["document"]) == default_chat_document()
+
+    for branch_id in ("summary", "pinned", "resource"):
+        locked = await flows_client.get(
+            f"/flows/api/v1/{flow_id}/interface", headers=auth_headers, params={"branch_id": branch_id}
+        )
+        assert locked.status_code == 200, locked.text
+        assert locked.json()["capabilities"]["model_selection"] is False, branch_id
 
     missing = await flows_client.get(
         f"/flows/api/v1/{flow_id}/interface",
@@ -259,6 +299,15 @@ async def test_embed_interface_with_embed_session_token(
         "can_share": False,
         "auth_mode": "embed",
     }
+    assert payload["capabilities"]["model_selection"] is False
+    denied = await flows_client.post(
+        f"/flows/api/v1/embed/{embed_id}", headers=_embed_headers(embed_token),
+        json={
+            "jsonrpc": "2.0", "id": "selection", "method": "SendMessage",
+            "params": {"metadata": {"llm_selection": {"provider": "mock", "model": "mock-gpt-4"}}},
+        },
+    )
+    assert denied.json()["error"]["message"] == "Model selection is not permitted for this session"
     look = payload["look"]
     assert look is not None
     assert look["assistant_title"] == "Лара"
@@ -301,6 +350,7 @@ async def test_embed_interface_applies_conversation_override(
         "cancel": False,
         "files": False,
         "voice": False,
+        "model_selection": False,
     }
     embed_document = FlowUIDocument.model_validate(embed_interface.json()["document"])
     assert _conversation(embed_document).settings.greeting == "Embed greeting"
@@ -313,6 +363,7 @@ async def test_embed_interface_applies_conversation_override(
         "cancel": True,
         "files": True,
         "voice": True,
+        "model_selection": False,
     }
     session_document = FlowUIDocument.model_validate(session_interface.json()["document"])
     assert _conversation(session_document).settings.greeting == "Flow greeting"

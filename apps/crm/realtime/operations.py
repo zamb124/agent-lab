@@ -101,6 +101,15 @@ from apps.crm.models.graph import (
     RelatedEntitiesResponse,
     ShortestPathResponse,
 )
+from apps.crm.models.memory_contracts import (
+    MemoryBankPolicy,
+    MemoryBankRef,
+    MemoryCatalog,
+    MemoryPublication,
+    MemoryPublicationRef,
+    MemoryPublishRequest,
+    PublicationRecallRequest,
+)
 from apps.crm.models.namespace_template import NamespaceTemplate
 from apps.crm.models.namespace_template_type import NamespaceTemplateType
 from apps.crm.models.relationship import Relationship
@@ -2144,6 +2153,9 @@ async def op_relationships_create(
     _ = user
     _ = di
     scope = _company_scope()
+    await di.entity_service.require_mutable_relationship(
+        payload.namespace, payload.source_entity_id, payload.target_entity_id
+    )
     all_types = await RelationshipType.list_unordered(
         scope.company_id,
         include_system=True,
@@ -2181,6 +2193,11 @@ async def op_relationships_remove(
     _ = user
     _ = di
     _ = _company_scope()
+    relationship = await Relationship.get(payload.relationship_id)
+    if relationship is not None:
+        await di.entity_service.require_mutable_relationship(
+            relationship.namespace, relationship.source_entity_id, relationship.target_entity_id
+        )
     deleted = await Relationship.delete_by_id(payload.relationship_id)
     if not deleted:
         raise_not_found(PlatformNotFoundError("Relationship not found"))
@@ -3189,6 +3206,55 @@ def _validate_attribution_coherence_value(user_id: str | None) -> None:
         allowed.add(initiator)
     if user_id.strip() not in allowed:
         raise ValueError("attribution forgery: user_id must be the executor or the execution initiator")
+
+
+async def op_memory_catalog(
+    payload: EmptyPayload, *, user: User, di: Di,
+) -> MemoryCatalog:
+    _ = user
+    _ = _company_scope()
+    _ = payload
+    return await di.entity_service.memory_catalog()
+
+
+async def op_memory_policy_get(
+    payload: MemoryBankRef, *, user: User, di: Di,
+) -> MemoryBankPolicy:
+    _ = user
+    _ = _company_scope()
+    return await di.entity_service.get_memory_policy(payload.namespace)
+
+
+async def op_memory_policy(
+    payload: MemoryBankPolicy, *, user: User, di: Di,
+) -> MemoryBankPolicy:
+    _ = user
+    _ = _company_scope()
+    return await di.entity_service.set_memory_policy(payload)
+
+
+async def op_memory_publish(
+    payload: MemoryPublishRequest, *, user: User, di: Di,
+) -> MemoryPublication:
+    _ = user
+    _ = _company_scope()
+    return await di.entity_service.publish_memory(payload)
+
+
+async def op_memory_withdraw(
+    payload: MemoryPublicationRef, *, user: User, di: Di,
+) -> MemoryPublicationRef:
+    _ = user
+    _ = _company_scope()
+    return await di.entity_service.withdraw_memory(payload)
+
+
+async def op_memory_read(
+    payload: PublicationRecallRequest, *, user: User, di: Di,
+) -> MemoryRecallResponse:
+    _ = user
+    _ = _company_scope()
+    return await di.entity_service.read_memory_publication(payload)
 
 
 async def op_memory_retain(

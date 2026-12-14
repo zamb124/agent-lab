@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import ClassVar, Self
+from typing import Annotated, ClassVar, Self
 from uuid import uuid4
 
-from a2a.types import Message, Task
+from a2a.types import Task
 from oxyde import Field as DbField
 from oxyde import Index, atomic
-from pydantic import Field
+from pydantic import ConfigDict, Field, PlainSerializer
 
 from apps.flows.src.a2a.ingress_message import resolve_ingress_input_message, submitted_task
 from apps.flows.src.models.a2a_projection import A2ATaskProjection, fingerprint_proto, task_from_row
-from core.a2a import is_interrupted_a2a_task_state, message_from_json_dict
+from core.a2a import is_interrupted_a2a_task_state
+from core.a2a.codec import A2AMessage
+from core.files.file_ref import FileRef
 from core.models import StrictBaseModel
+from core.models.context_models import Context
 from core.models.platform_model import PlatformModel
 from core.secrets.crypto import decrypt_secret, encrypt_secret
 from core.types import JsonObject
@@ -26,20 +29,21 @@ _DELIVERY_INTERVAL = timedelta(seconds=30)
 class FlowRun(StrictBaseModel):
     """Команда исполнения хода или продолжения, сформированная на стороне отправителя."""
 
+    model_config: ClassVar[ConfigDict] = ConfigDict(arbitrary_types_allowed=True)
+
     flow_id: str = Field(min_length=1)
     session_id: str = Field(min_length=1)
     task_id: str = Field(min_length=1)
     context_id: str = Field(min_length=1)
-    user_id: str = Field(min_length=1)
     content: str
-    context_data: JsonObject
+    context: Annotated[Context, PlainSerializer(Context.to_dict, when_used="json")] = Field(repr=False)
     background_kind: str
     branch_id: str = "default"
     channel: str = "a2a"
     metadata: JsonObject | None = None
-    message: JsonObject | None = None
+    message: A2AMessage | None = None
     is_resume: bool = False
-    files: list[JsonObject] = Field(default_factory=list)
+    files: list[FileRef] = Field(default_factory=list)
     trace_context: JsonObject | None = None
     initiator_user_id: str | None = None
     schedule_task_id: str | None = None
@@ -69,7 +73,15 @@ class FlowDispatch(PlatformModel):
     deliver_at: datetime | None = DbField(default=None)
 
     @classmethod
-    async def stage(cls, run: FlowRun, *, message: Message | None = None) -> Self:
+    async def stage(cls, run: FlowRun) -> Self:
+        """Внутренняя доставка без нового пользовательского хода."""
+        if run.message is not None:
+            raise ValueError("A2A messages require FlowDispatch.accept_turn")
+        return await cls._stage(run)
+
+    @classmethod
+    async def _stage(cls, run: FlowRun) -> Self:
+        message = run.message
         return await cls.objects.create(
             dispatch_id=str(uuid4()),
             session_id=run.session_id,
@@ -83,16 +95,19 @@ class FlowDispatch(PlatformModel):
 
     @classmethod
     async def accept_turn(
-        cls, run: FlowRun, *, company_id: str,
+        cls, run: FlowRun, *,
         execution_branch_id: str | None = None, flow_config_version: str | None = None,
     ) -> tuple[Task, int | None, Self | None]:
         """Одна транзакция для Task, истории, курсора ответа и поручения воркеру."""
         if run.message is None:
             raise ValueError("A2A ingress requires a message")
-        message = message_from_json_dict(run.message)
+        if run.context.active_company is None:
+            raise ValueError("A2A requires active_company for durable A2A projection")
+        company_id = run.context.active_company.company_id
+        message = run.message
         if not message.message_id.strip():
             raise ValueError("A2A messageId is required")
-        owner = run.initiator_user_id if run.initiator_user_id is not None else run.user_id
+        owner = run.initiator_user_id if run.initiator_user_id is not None else run.context.user.user_id
         incoming = resolve_ingress_input_message(message, run.content, run.task_id)
         async with atomic(using="flows"):
             row = await A2ATaskProjection.objects.filter(task_id=run.task_id).for_update().get_or_none()
@@ -106,7 +121,7 @@ class FlowDispatch(PlatformModel):
                 )
                 row = await A2ATaskProjection.objects.filter(task_id=run.task_id).for_update().get()
                 if created:
-                    dispatch = await cls.stage(run, message=message)
+                    dispatch = await cls._stage(run)
                     return task_from_row(row), row.latest_sequence, dispatch
             row.validate_existing_scope(
                 company_id=company_id, session_id=run.session_id, flow_id=run.flow_id,
@@ -129,7 +144,7 @@ class FlowDispatch(PlatformModel):
                 current = await A2ATaskProjection.append_ingress_user_message(
                     company_id=company_id, task_id=run.task_id, message=incoming,
                 )
-            dispatch = await cls.stage(run, message=message)
+            dispatch = await cls._stage(run)
             return current, row.latest_sequence, dispatch
 
     @classmethod

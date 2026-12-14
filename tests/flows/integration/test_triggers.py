@@ -2183,15 +2183,13 @@ class TestProcessTaskTriggerOutput:
         dispatch = await FlowDispatch.stage(FlowRun(
             flow_id=flow_id,
             session_id=session_id,
-            user_id="tg:1",
             content="question",
             branch_id="default",
             channel="telegram",
             task_id=f"task_{unique_id}",
             context_id=context_id,
             metadata=metadata,
-            is_resume=False,
-            context_data=ctx.to_dict(),
+            context=ctx,
             background_kind="flow_task",
         ))
         result = await process_flow_task(
@@ -2257,13 +2255,12 @@ class TestProcessTaskTriggerOutput:
             flow_id=flow_id,
             session_id=session_id,
             task_id=f"task-{session_id}",
-            user_id="u1",
             content="a",
             branch_id="default",
             channel="telegram",
             context_id=context_id,
             metadata=metadata,
-            context_data=ctx.to_dict(),
+            context=ctx,
             background_kind="flow_task",
         ))
         await process_flow_task(

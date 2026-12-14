@@ -41,7 +41,7 @@ async def lara_crm_tool_context(
 
 
 def _tool_state(*, unique_id: str, system_user_id: str) -> ExecutionState:
-    return ExecutionState.create(
+    return ExecutionState(
         task_id=f"lara-pending-{unique_id}",
         context_id=f"embed-ctx-{unique_id}",
         user_id=system_user_id,

@@ -144,3 +144,22 @@ async def test_reflect_tool_injected_by_default_removed_when_disabled(
         assert len(reflect_calls) == 1, f"reflect не дошёл до клиента; calls={len(reflect_calls)}"
         assert reflect_calls[0]["namespace"] == namespace
         assert reflect_calls[0]["query"] == "что известно о регламенте?"
+
+
+@pytest.mark.no_test_doubles
+async def test_read_only_publication_does_not_enable_reflect(di) -> None:
+    config = NodeConfig(
+        node_id="published_memory",
+        node_type=NodeType.LLM_NODE,
+        name="Published memory",
+        prompt="Answer.",
+        tools=[],
+        resources={
+            "knowledge": {
+                "resource_type": "agent_memory",
+                "config": {"publication_id": "handbook", "revision": 1},
+            },
+        },
+    )
+    node = _build_node(config, di)
+    assert "crm_memory_reflect" not in {tool.name for tool in await node.get_tools()}

@@ -65,6 +65,16 @@ from apps.crm.models.crm_entity import (
     resolve_crm_company_id,
 )
 from apps.crm.models.entity_type import EntityType
+from apps.crm.models.memory_contracts import (
+    MemoryBankPolicy,
+    MemoryCatalog,
+    MemoryPublication,
+    MemoryPublicationRef,
+    MemoryPublishRequest,
+    PublicationRecallRequest,
+)
+from apps.crm.models.memory_policy import MemoryPolicy
+from apps.crm.models.memory_release import MemoryRelease
 from apps.crm.models.relationship import Relationship
 from apps.crm.models.relationship_type import RelationshipType
 from apps.crm.models.task import CRMTask
@@ -85,6 +95,7 @@ from apps.crm.services.note_attachment_description import (
     split_text_into_summarize_chunks,
     truncate_attachment_text_for_note,
 )
+from apps.crm.services.publication_search import search_release
 from apps.crm.services.saga import EntityDeletionSaga, SagaCompensationError, SagaStep
 from apps.crm.services.user_person_service import UserPersonService
 from apps.crm.system_templates import SYSTEM_RELATIONSHIP_TYPE_TEMPLATES
@@ -96,9 +107,12 @@ from apps.idle.tasks.task_names import TASK_A2A_CALL_FINISHED
 from core.a2a import iter_json_parts, part_json_has_data, part_json_has_text
 from core.a2a.pending_call import PendingCallStatus, PlatformA2APendingCall
 from core.a2a.submit import A2ACallPending, a2a_resume_nonce, submit_a2a_call
+from core.authz.errors import AuthzDenied
+from core.authz.models import AuthzCheckItem, AuthzObject, AuthzSubject
 from core.authz.service import AuthzService
+from core.authz.types import AuthzRelation
 from core.clients.a2a_client import A2AClient, A2AClientError, A2ATaskResult
-from core.context import get_context, resolve_namespace_or_raise
+from core.context import get_context, require_context, resolve_namespace_or_raise
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.llm_context import (
     LLMContextBudgetError,
@@ -110,7 +124,7 @@ from core.llm_context.resolver import resolve_llm_context_policy
 from core.llm_context.token_counter import SimpleTokenCounter
 from core.logging import get_logger
 from core.models.i18n_models import Language
-from core.models.identity_models import NamespaceCRMSettings
+from core.models.identity_models import SYSTEM_COMPANY_ID, NamespaceCRMSettings
 from core.models.identity_models.contracts import NamespaceKind
 from core.models.identity_models.namespace import Namespace
 from core.namespace import NamespaceService, personal_namespace_name
@@ -1208,6 +1222,7 @@ class EntityService:
             user_id = context.user.user_id
 
         namespace = self._resolve_namespace_for_write(namespace)
+        await self.require_mutable_namespace(namespace)
         await self._ensure_namespace_exists(namespace)
 
         storage_type, storage_subtype = await self._resolve_storage_type_for_note_family(
@@ -1455,6 +1470,8 @@ class EntityService:
         company_id = self._get_company_id()
         if survivor.company_id != company_id or source.company_id != company_id:
             raise ValueError("Entities must belong to the active company")
+        await self.require_mutable_namespace(survivor.namespace)
+        await self.require_mutable_namespace(source.namespace)
 
         if survivor.namespace != source.namespace:
             raise ValueError("Different namespace: merge is forbidden")
@@ -1648,6 +1665,8 @@ class EntityService:
         if next_namespace_raw is not None and not isinstance(next_namespace_raw, str):
             raise ValueError("namespace must be a string or null")
         next_namespace = self._resolve_namespace_for_write(next_namespace_raw)
+        await self.require_mutable_namespace(namespace_before)
+        await self.require_mutable_namespace(next_namespace)
         next_entity_type_raw = (
             updates["entity_type"] if "entity_type" in updates else entity.entity_type
         )
@@ -2210,6 +2229,7 @@ class EntityService:
         if not entity:
             logger.warning("crm.entity.delete_missing", entity_id=entity_id)
             return False
+        await self.require_mutable_namespace(entity.namespace)
 
         if entity.entity_type == NOTE_ROOT_ENTITY_TYPE_ID:
             exclusive_related_entity_ids = await self._collect_exclusive_related_entities_for_note(
@@ -2545,6 +2565,110 @@ class EntityService:
             except UniqueViolationError:
                 continue  # гонка seed-if-missing — строку создал параллельный запрос
 
+    @staticmethod
+    def _require_memory_editor() -> None:
+        context = require_context()
+        if context.flow_id or context.session_id:
+            raise AuthzDenied("Memory administration requires a direct request")
+
+    async def memory_catalog(self) -> MemoryCatalog:
+        context = require_context()
+        company = self._get_company_id()
+        await self._authz.require_can_view(AuthzObject.company(company))
+        can_manage = (
+            not (context.flow_id or context.session_id) and await self._authz.check_company_admin()
+        )
+        locked = set(await MemoryPolicy.list_read_only_by_namespace_asc(company))
+        banks: list[MemoryBankPolicy] = []
+        offset = 0
+        while True:
+            page = await self._namespace_service.list_company_workspaces(limit=100, offset=offset)
+            names = [
+                ns.name for ns in page if ns.crm_settings and ns.crm_settings.agent_memory_bank
+            ]
+            checks = [
+                AuthzCheckItem(
+                    subject=AuthzSubject.user(context.user.user_id),
+                    relation=AuthzRelation.CAN_VIEW,
+                    obj=AuthzObject.platform_namespace(company, name),
+                    correlation_id=str(index),
+                )
+                for index, name in enumerate(names)
+            ]
+            allowed = await self._authz.batch_check(checks)
+            banks.extend(
+                MemoryBankPolicy(namespace=name, read_only=name in locked)
+                for name, visible in zip(names, allowed, strict=True)
+                if visible
+            )
+            if len(page) < 100:
+                break
+            offset += len(page)
+        return MemoryCatalog(
+            banks=banks,
+            publications=await MemoryRelease.list_current_by_title_asc(),
+            can_manage=can_manage,
+            can_publish=can_manage and company == SYSTEM_COMPANY_ID,
+        )
+
+    async def get_memory_policy(self, namespace: str) -> MemoryBankPolicy:
+        company = self._get_company_id()
+        await self._authz.require_can_view(AuthzObject.company(company))
+        return MemoryBankPolicy(
+            namespace=namespace, read_only=await MemoryPolicy.is_read_only(company, namespace)
+        )
+
+    async def set_memory_policy(self, policy: MemoryBankPolicy) -> MemoryBankPolicy:
+        self._require_memory_editor()
+        await self._authz.require_company_admin()
+        company = self._get_company_id()
+        await self._authz.require_can_edit(
+            AuthzObject.platform_namespace(company, policy.namespace)
+        )
+        ns = await self._namespace_service.get(policy.namespace)
+        if ns is None or ns.crm_settings is None or not ns.crm_settings.agent_memory_bank:
+            raise PlatformNotFoundError("Memory bank not found")
+        await MemoryPolicy.set_read_only(company, policy.namespace, policy.read_only)
+        return policy
+
+    async def _require_memory_publisher(self) -> str:
+        self._require_memory_editor()
+        company = self._get_company_id()
+        if company != SYSTEM_COMPANY_ID:
+            raise AuthzDenied("Publishing requires the system company")
+        await self._authz.require_company_admin()
+        return company
+
+    async def publish_memory(self, request: MemoryPublishRequest) -> MemoryPublication:
+        publisher = await self._require_memory_publisher()
+        current = await MemoryRelease.first_by_revision_desc(request.publication_id)
+        if request.revision != (1 if current is None else current.revision + 1):
+            raise PlatformConflictError("Refresh the catalog before publishing")
+        release = MemoryRelease.from_request(publisher, request)
+        try:
+            return (await MemoryRelease.create(release)).publication()
+        except UniqueViolationError as exc:
+            raise PlatformConflictError("Revision already published") from exc
+
+    async def withdraw_memory(self, request: MemoryPublicationRef) -> MemoryPublicationRef:
+        _ = await self._require_memory_publisher()
+        current = await MemoryRelease.first_by_revision_desc(request.publication_id)
+        if current is None or current.revision != request.revision:
+            raise PlatformConflictError("Refresh the catalog before withdrawal")
+        _ = await MemoryRelease.revoke(request.publication_id, request.revision)
+        return request
+
+    async def read_memory_publication(self, request: PublicationRecallRequest) -> MemoryRecallResponse:
+        await self._authz.require_can_view(AuthzObject.company(self._get_company_id()))
+        row = (
+            await MemoryRelease.first_by_revision_desc(request.publication_id)
+            if request.revision is None
+            else await MemoryRelease.get(f"{request.publication_id}/{request.revision}")
+        )
+        if row is None or row.withdrawn or row.publication_id != request.publication_id:
+            raise PlatformNotFoundError("Memory publication unavailable")
+        return search_release(row, request)
+
     async def require_agent_memory_bank(self, namespace_name: str) -> Namespace:
         """Пространство-банк памяти или ошибка. Пустое имя — ValueError, чужое/не банк — boundary error."""
         name = namespace_name.strip()
@@ -2566,6 +2690,32 @@ class EntityService:
             )
         return namespace
 
+    async def require_mutable_relationship(self, namespace: str, source: str, target: str) -> None:
+        rows = await CRMEntity.list_by_entity_ids_unordered([source, target])
+        for name in {namespace, *(row.namespace for row in rows)}:
+            await self.require_mutable_namespace(name)
+
+    async def require_mutable_namespace(self, name: str | None) -> None:
+        if name and await MemoryPolicy.is_read_only(self._get_company_id(), name):
+            raise PlatformConflictError(
+                f"Memory bank {name} is read-only",
+                error_code="agent_memory_read_only",
+                error_params={"namespace": name},
+            )
+
+    async def _memory_namespaces(
+        self, name: str, read_scope: str, initiator: str | None
+    ) -> list[str]:
+        names = [name]
+        if read_scope == "company":
+            workspaces = await self._namespace_service.list_company_workspaces(limit=200)
+            names.extend(ws.name for ws in workspaces if ws.name != name)
+        if read_scope != "bank" and initiator:
+            personal = await self._namespace_service.get(personal_namespace_name(initiator))
+            if personal and personal.name not in names:
+                names.append(personal.name)
+        return names
+
     async def require_memory_writable_namespace(self, namespace_name: str) -> Namespace:
         """Пространство для retain: банк памяти ИЛИ personal namespace (scopes.mdc триумвират).
 
@@ -2584,6 +2734,7 @@ class EntityService:
                 error_code="agent_memory_namespace_not_found",
                 error_params={"namespace": name},
             )
+        await self.require_mutable_namespace(name)
         if namespace.kind == NamespaceKind.PERSONAL:
             return namespace
         crm_settings = namespace.crm_settings
@@ -2598,33 +2749,19 @@ class EntityService:
     async def recall_memory(self, request: MemoryRecallRequest) -> MemoryRecallResponse:
         """Recall агента: FTS + semantic + graph 1-2 hop + occurred window, RRF, rerank, max_tokens.
 
-        Читает названное пространство и остальные company_workspace компании; читаемость
-        сущностей проверяется OpenFGA внутри рук (batch_filter_readable). Ранг экранного
-        hybrid_search_by_score_desc здесь не используется и не меняется.
-
-        Триумвират скоупов: subject_user_id добавляет personal namespace собеседника
-        в веер (user-scope слой); session-штампованные факты фильтруются scope_visible
-        по session_id запроса — вечные, но видимые только внутри своей сессии.
+        Область поиска задаёт ресурс. Личная память и сессия берутся из контекста.
         """
         namespace = await self.require_agent_memory_bank(request.namespace)
         width, depth = self._MEMORY_BUDGET_SHAPE[request.budget]
-        workspaces = await self._namespace_service.list_company_workspaces(limit=200)
-        ns_names = [ws.name for ws in workspaces]
-        namespaces = [namespace.name] + [n for n in ns_names if n != namespace.name]
         # Zero-trust: измерения исполнения — только из platform context (envelope HMAC
         # для service-to-service, auth-сессия для человека). Клиентский payload скоупы
         # не выражает никогда — подделать initiator/session снаружи невозможно (scopes.mdc).
         platform_ctx = get_context()
         if platform_ctx is None:
             raise ValueError("recall_memory requires user context")
-        initiator_user_id = initiator_from_context(platform_ctx)
-        if initiator_user_id is not None:
-            personal = await self._namespace_service.get(
-                personal_namespace_name(initiator_user_id)
-            )
-            if personal is not None and personal.name not in namespaces:
-                namespaces.append(personal.name)
-
+        namespaces = await self._memory_namespaces(
+            namespace.name, request.read_scope, initiator_from_context(platform_ctx)
+        )
         scope_ctx = scope_context_from_context(platform_ctx, company_id=self._get_company_id())
 
         def scope_visible_entity(entity: CRMEntity) -> bool:
@@ -2672,10 +2809,9 @@ class EntityService:
                 "time": time_ranked,
             }
         )
-        merged = self._memory_recall_dedupe_same_names(merged)
         reranked = await self._memory_recall_rerank(merged, request.query, width * 2)
         reranked = await self._memory_recall_drop_superseded_observations(reranked)
-        items = await self._memory_recall_build_items(reranked, request)
+        items = await self._memory_recall_build_items(reranked, request, set(namespaces), scope_visible_entity)
         return MemoryRecallResponse(
             namespace=namespace.name,
             namespaces=namespaces,
@@ -2720,11 +2856,10 @@ class EntityService:
             return []
         seed_namespaces = {entity.namespace for entity, _ in [*fts_ranked, *semantic_ranked]}
         frontier = list(seed_ids)
-        scores: dict[str, float] = {}
+        graph_hits: dict[str, tuple[CRMEntity, float]] = {}
         visited = set(seed_ids)
         for hop in range(1, depth + 1):
             incident = await Relationship.incident_edges_by_entity_id(frontier)
-            next_frontier: list[str] = []
             hop_scores: dict[str, float] = {}
             for source_id, edges in incident.items():
                 for edge in edges:
@@ -2738,33 +2873,27 @@ class EntityService:
                     hop_weight = edge.confidence / (1.0 + max(edge.weight, 0.0)) / hop
                     if hop_weight > hop_scores.get(neighbor, 0.0):
                         hop_scores[neighbor] = hop_weight
-            for neighbor, score in hop_scores.items():
-                if score > scores.get(neighbor, 0.0):
-                    scores[neighbor] = score
-                if neighbor not in visited:
-                    visited.add(neighbor)
-                    next_frontier.append(neighbor)
-            frontier = next_frontier
-            if len(frontier) == 0:
+            rows = await CRMEntity.list_by_entity_ids_unordered(list(hop_scores))
+            candidates = [
+                row for row in rows
+                if row.namespace in seed_namespaces
+                and (type_filter is None or row.entity_type in type_filter)
+                and (scope_filter is None or scope_filter(row))
+            ]
+            readable = await self._entity_access.batch_filter_readable(
+                candidates, self._get_user_id(), self._get_company_id()
+            )
+            readable.sort(key=lambda row: (-hop_scores[row.entity_id], row.entity_id))
+            for row in readable:
+                weight = hop_scores[row.entity_id]
+                previous = graph_hits.get(row.entity_id)
+                if previous is None or previous[1] < weight:
+                    graph_hits[row.entity_id] = (row, weight)
+            frontier = [row.entity_id for row in readable if row.entity_id not in visited][:width]
+            if not frontier:
                 break
-        if len(scores) == 0:
-            return []
-        top_ids = sorted(scores, key=lambda eid: scores[eid], reverse=True)[:width]
-        rows = await CRMEntity.list_by_entity_ids_unordered(top_ids)
-        rows = await self._entity_access.batch_filter_readable(
-            rows, self._get_user_id(), self._get_company_id()
-        )
-        ranked: list[tuple[CRMEntity, float]] = []
-        for row in rows:
-            if type_filter is not None and row.entity_type not in type_filter:
-                continue
-            if row.namespace not in seed_namespaces:
-                continue
-            if scope_filter is not None and not scope_filter(row):
-                continue
-            ranked.append((row, scores[row.entity_id]))
-        ranked.sort(key=lambda pair: pair[1], reverse=True)
-        return ranked
+            visited.update(frontier)
+        return sorted(graph_hits.values(), key=lambda pair: (-pair[1], pair[0].entity_id))[:width]
 
     async def _memory_recall_time_arm(
         self,
@@ -2826,36 +2955,6 @@ class EntityService:
             merged.append((entity, score, match_types))
         merged.sort(key=lambda item: item[1], reverse=True)
         return merged
-
-    @staticmethod
-    def _memory_recall_dedupe_same_names(
-        merged: list[tuple[CRMEntity, float, list[str]]],
-    ) -> list[tuple[CRMEntity, float, list[str]]]:
-        """Одноимённые сущности разных id сливаются в одну запись памяти.
-
-        Анализ заметок может создать копии одного факта разными сущностями —
-        для агента три одинаковые строки всегда шум. Ключ — точная нормализованная
-        форма (имя+тип), никакого fuzzy: тёзки с разным написанием не сливаются.
-        Выживает лучший score, каналы поиска объединяются честно.
-        """
-        best: dict[tuple[str, str], tuple[CRMEntity, float, list[str]]] = {}
-        order: list[tuple[str, str]] = []
-        for entity, score, match_types in merged:
-            key = (" ".join(entity.name.strip().lower().split()), entity.entity_type)
-            existing = best.get(key)
-            if existing is None:
-                best[key] = (entity, score, list(match_types))
-                order.append(key)
-                continue
-            ex_entity, ex_score, ex_types = existing
-            merged_types = list(dict.fromkeys([*ex_types, *match_types]))
-            if score > ex_score:
-                best[key] = (entity, score, merged_types)
-            else:
-                best[key] = (ex_entity, ex_score, merged_types)
-        result = [best[key] for key in order]
-        result.sort(key=lambda item: item[1], reverse=True)
-        return result
 
     async def _memory_recall_rerank(
         self,
@@ -2926,24 +3025,28 @@ class EntityService:
         self,
         ranked: list[tuple[CRMEntity, float, list[str]]],
         request: MemoryRecallRequest,
+        namespaces: set[str],
+        scope_filter: Callable[[CRMEntity], bool],
     ) -> list[MemoryRecallItem]:
         """Mental model в начало ответа, затем остальные; обрезка по max_tokens."""
         counter = SimpleTokenCounter()
         entities = [entity for entity, _, _ in ranked]
         evidence_map = await self._memory_recall_evidence_ids(entities)
+        source_ids = {sid for entity in entities if (sid := self._memory_recall_source_note_id(entity))}
+        source_ids.update(sid for ids in evidence_map.values() for sid in ids)
         source_notes: dict[str, CRMEntity] = {}
-        if request.include_source:
-            source_ids: list[str] = []
-            for entity in entities:
-                source_id = self._memory_recall_source_note_id(entity)
-                if source_id is not None and source_id not in source_ids:
-                    source_ids.append(source_id)
-            for row in await CRMEntity.list_by_entity_ids_unordered(source_ids):
-                source_notes[row.entity_id] = row
+        if source_ids:
+            rows = await CRMEntity.list_by_entity_ids_unordered(list(source_ids))
+            readable = await self._entity_access.batch_filter_readable(
+                [row for row in rows if row.namespace in namespaces and scope_filter(row)],
+                self._get_user_id(), self._get_company_id(),
+            )
+            source_notes = {row.entity_id: row for row in readable}
 
         mental: list[MemoryRecallItem] = []
         rest: list[MemoryRecallItem] = []
         for entity, score, match_types in ranked:
+            note_id = self._memory_recall_source_note_id(entity)
             item = MemoryRecallItem(
                 entity_id=entity.entity_id,
                 namespace=entity.namespace,
@@ -2955,8 +3058,8 @@ class EntityService:
                 occurred_end=entity.occurred_end,
                 score=score,
                 match_types=match_types,
-                evidence_entity_ids=evidence_map.get(entity.entity_id, []),
-                source_note_id=self._memory_recall_source_note_id(entity),
+                evidence_entity_ids=[sid for sid in evidence_map.get(entity.entity_id, []) if sid in source_notes],
+                source_note_id=note_id if note_id in source_notes else None,
                 source_excerpt=(
                     self._memory_recall_source_excerpt(entity, source_notes)
                     if request.include_source
@@ -2974,8 +3077,8 @@ class EntityService:
             cost = counter.count_text(item.content) + counter.count_text(item.name) + 16
             if item.source_excerpt is not None:
                 cost += counter.count_text(item.source_excerpt)
-            if used + cost > request.max_tokens and len(items) > 0:
-                break
+            if used + cost > request.max_tokens:
+                continue
             used += cost
             items.append(item)
         return items
@@ -3014,11 +3117,13 @@ class EntityService:
     def _memory_recall_source_excerpt(
         self, entity: CRMEntity, source_notes: dict[str, CRMEntity]
     ) -> str | None:
+        source_id = self._memory_recall_source_note_id(entity)
+        if source_id is not None and source_id not in source_notes:
+            return None
         attributes = entity.attributes or {}
         quote = attributes.get("quote")
         if isinstance(quote, str) and quote.strip() != "":
             return quote.strip()[: self._SOURCE_EXCERPT_CHARS]
-        source_id = self._memory_recall_source_note_id(entity)
         if source_id is None:
             return None
         note = source_notes.get(source_id)
@@ -3079,7 +3184,15 @@ class EntityService:
             timeout_seconds=get_crm_settings().reflect_a2a_timeout_seconds,
         )
 
-        retrieved_by_id = {entity.entity_id: entity for entity, _score, _mt in ranked}
+        supplied_ids = {
+            entity_id
+            for bucket in layers.values() if isinstance(bucket, list)
+            for row in bucket if isinstance(row, dict) and isinstance(entity_id := row.get("entity_id"), str)
+        }
+        retrieved_by_id = {
+            entity.entity_id: entity for entity, _score, _mt in ranked
+            if entity.entity_id in supplied_ids
+        }
         citations: list[NamespacesReflectCitation] = []
         dropped_citations = 0
         raw_citations = data.get("citations")
@@ -3092,6 +3205,13 @@ class EntityService:
                 quote = raw.get("quote")
                 entity = retrieved_by_id.get(entity_id) if isinstance(entity_id, str) else None
                 if entity is None or not isinstance(quote, str) or quote.strip() == "":
+                    dropped_citations += 1
+                    continue
+                fragment = " ".join(quote.casefold().split())
+                if not any(
+                    fragment in " ".join(text.casefold().split())
+                    for text in (entity.name, entity.description or "")
+                ):
                     dropped_citations += 1
                     continue
                 citations.append(
@@ -3143,17 +3263,10 @@ class EntityService:
         if platform_ctx is None:
             raise ValueError("reflect memory hands require user context")
         if is_memory_bank:
-            workspaces = await self._namespace_service.list_company_workspaces(limit=200)
-            ns_names = [ws.name for ws in workspaces]
-            namespaces = [namespace_name] + [n for n in ns_names if n != namespace_name]
+            namespaces = await self._memory_namespaces(
+                namespace_name, request.read_scope, initiator_from_context(platform_ctx)
+            )
             type_filter: frozenset[str] | None = self._MEMORY_ENTITY_TYPES
-            initiator_user_id = initiator_from_context(platform_ctx)
-            if initiator_user_id is not None:
-                personal = await self._namespace_service.get(
-                    personal_namespace_name(initiator_user_id)
-                )
-                if personal is not None and personal.name not in namespaces:
-                    namespaces.append(personal.name)
         else:
             namespaces = [namespace_name]
             type_filter = None
@@ -3190,7 +3303,6 @@ class EntityService:
         merged = self._memory_recall_rrf_merge(
             {"text": fts_ranked, "semantic": semantic_ranked, "graph": graph_ranked}
         )
-        merged = self._memory_recall_dedupe_same_names(merged)
         reranked = await self._memory_recall_rerank(merged, request.query, width * 2)
         return await self._memory_recall_drop_superseded_observations(reranked)
 
@@ -3236,8 +3348,8 @@ class EntityService:
                 row_name = row["name"] if isinstance(row["name"], str) else ""
                 row_description = row["description"] if isinstance(row["description"], str) else ""
                 cost = counter.count_text(row_name) + counter.count_text(row_description) + 24
-                if used + cost > max_tokens and (len(fitted) > 0 or len(layers_used) > 0):
-                    break
+                if used + cost > max_tokens:
+                    continue
                 used += cost
                 fitted.append(row)
             layers[layer] = fitted

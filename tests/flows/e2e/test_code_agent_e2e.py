@@ -13,8 +13,8 @@ from core.clients.flow_ui_client import FlowUIClient, FlowUIClientError
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient, ServiceClientError
 from core.config import get_settings
-from core.sandbox.guest.models import GuestInvokeKind, GuestLanguage
 from core.models.identity_models import Company, User
+from core.sandbox.guest.models import GuestInvokeKind, GuestLanguage
 from core.utils.tokens import get_token_service
 from tests.fixtures.ai_provider_defaults import make_test_company
 from tests.fixtures.auth import set_test_company_member_roles
@@ -220,26 +220,13 @@ async def test_code_agent_composition_with_remote_flow_and_code(
     sandbox_service,
     auth_headers_system: dict[str, str],
     unique_id: str,
+    test_a2a_sample: str,
 ) -> None:
     _ = office_service, sandbox_service
     require_s3_configured()
     headers = code_agent_headers(auth_headers_system)
-    echo_flow_id = f"ca_echo_{unique_id}"
-    echo = await flows_client_http.post(
-        "/flows/api/v1/flows/",
-        headers=headers,
-        json={
-            "flow_id": echo_flow_id,
-            "name": echo_flow_id,
-            "entry": "main",
-            "nodes": {"main": {"node_type": "code", "code": ECHO_CODE}},
-            "edges": [{"from_node": "main", "to_node": None}],
-        },
-    )
-    assert echo.status_code == 200, echo.text
     flow_id = f"ca_comp_{unique_id}"
     invoke_argv = ["python3", "main.py"]
-    remote_url = f"http://127.0.0.1:9001/flows/api/v1/{echo_flow_id}"
     create = await flows_client_http.post(
         "/flows/api/v1/flows/",
         headers=headers,
@@ -262,7 +249,8 @@ async def test_code_agent_composition_with_remote_flow_and_code(
                 },
                 "remote": {
                     "node_type": "remote_flow",
-                    "url": remote_url,
+                    "url": test_a2a_sample,
+                    "headers": {"X-API-Key": "test-api-key-12345"},
                     "branch_id": "default",
                 },
                 "merge": {"node_type": "code", "code": MERGE_CODE},
@@ -286,8 +274,7 @@ async def test_code_agent_composition_with_remote_flow_and_code(
     prompt = f"comp-{unique_id}"
     turn = await sdk.send(prompt)
     assert turn.status == "completed"
-    assert prompt in turn.response
-    assert f"ECHO:{prompt}" in turn.response
+    assert f"{prompt}|Echo: {prompt}" in turn.response
     status_a = await flows_client_http.get(
         f"/flows/api/v1/flows/{flow_id}/nodes/agent_a/code-agent",
         headers=headers,

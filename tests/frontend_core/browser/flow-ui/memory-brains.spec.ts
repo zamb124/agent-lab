@@ -137,6 +137,23 @@ describe('flow-ui-memory-brains', () => {
         expect(panelBox.bottom).to.be.at.most(window.innerHeight + 1);
     });
 
+    it('публикация ведёт к первоисточнику и не открывает пространство CRM', async () => {
+        const namespace = 'publication:ru-law';
+        const el = await brainsFixture([{ namespace, name: 'Трудовое право' }], []);
+        el.networkleHref = ns => `/crm/graph?ns=${ns}`;
+        const url = 'https://example.org/doc';
+        el.events = [{
+            id: 'ref', kind: 'recall', namespace, namespaces: [namespace], hitCount: 1, writtenCount: 0,
+            channels: ['text'], entities: [{ name: 'Example', entityType: 'reference', sourceUrl: url }],
+        }];
+        await elementUpdated(el);
+        el.shadowRoot!.querySelector<HTMLButtonElement>('.brain-btn')!.click();
+        await elementUpdated(el);
+        expect(el.shadowRoot!.querySelector('.networkle-link')).to.equal(null);
+        expect(el.shadowRoot!.querySelector<HTMLAnchorElement>('.feed-names a')?.href).to.equal(url);
+        expect(el.shadowRoot!.querySelector('.panel-sub')?.textContent).to.contain('только чтение');
+    });
+
     it('networkle-ссылка только когда профиль её передал', async () => {
         const el = await brainsFixture();
         el.networkleHref = (ns: string) => `/crm/graph?ns=${ns}`;

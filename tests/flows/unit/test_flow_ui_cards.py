@@ -95,16 +95,20 @@ def test_action_preview_has_apply_button_with_payload(unique_id: str) -> None:
         summary="Ann, ann@example.com",
         parameters={"name": "Ann", "patch": "{not a template}"},
         apply_action="crm_apply",
-        apply_payload={"draft_id": "d1"},
+        apply_payload={"pending_action_id": "d1"},
         apply_label="Apply",
     )
     assert render == _only_render(state)
-    preview, button = render.blocks
+    preview, button, reject = render.blocks
     assert isinstance(preview, FlowUIActionPreview) and isinstance(button, FlowUIButton)
-    assert preview.block_id == "crm-create" and preview.parameters == {"name": "Ann", "patch": "{not a template}"}
+    assert preview.block_id == "crm-create"
+    assert preview.parameters == {"name": "Ann", "patch": "{not a template}", "pending_action_id": "d1"}
+    assert isinstance(reject, FlowUIButton) and reject.block_id == "crm-create-reject"
+    assert reject.action is not None and reject.action.name == "reject_pending_action"
+    assert reject.action.payload == {"pending_action_id": "d1"}
     assert button.block_id == "crm-create-apply"
     assert button.action is not None
-    assert button.action.name == "crm_apply" and button.action.payload == {"draft_id": "d1"}
+    assert button.action.name == "crm_apply" and button.action.payload == {"pending_action_id": "d1"}
     assert state.ui_slots == {}
 
 

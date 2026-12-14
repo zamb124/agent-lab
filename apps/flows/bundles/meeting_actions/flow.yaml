@@ -1,0 +1,190 @@
+flow_id: meeting_actions
+name: Поручения из встречи
+description: Сохраните протокол в Word. Выберите договорённость, проверьте срок и исполнителя и передайте только её в Worktracker.
+tags: [meetings, worktracker]
+permission: []
+entry: minutes
+nodes:
+  minutes:
+    node_type: code
+    name: Разобрать протокол и согласовать поручение
+    language: python
+    entrypoint: run
+    code: |
+      import re
+      from datetime import date, timedelta
+
+      GUIDE = ("Сначала укажите дату и ссылку на встречу. Ниже вставьте по одной записи на строку. "
+               "Вопросы завершите знаком вопроса.\n\n"
+               "2026-12-14 https://example.org/meeting/42\n\n"
+               "Ира пришлёт смету в пятницу.\n\nКто согласует запуск?")
+      DAYS = ["понедельник", "вторник", "среду", "четверг", "пятницу", "субботу", "воскресенье"]
+
+
+      def suggested_date(quote, day):
+          text = quote.casefold().strip(" .!")
+          if text.endswith(" завтра"):
+              return (day + timedelta(days=1)).isoformat()
+          for index, name in enumerate(DAYS):
+              if text.endswith((" в " + name, " во " + name)):
+                  offset = (index - day.weekday()) % 7
+                  if offset:
+                      return (day + timedelta(days=offset)).isoformat()
+          return ""
+
+
+      def parse(text):
+          lines = [line.strip() for line in text.splitlines() if line.strip()]
+          if not 2 <= len(lines) <= 21:
+              raise ValueError(GUIDE)
+          header = lines[0].split()
+          if len(header) != 2 or not re.fullmatch(r"https://[a-zA-Z0-9.-]+/[a-zA-Z0-9_./-]+", header[1]):
+              raise ValueError(GUIDE)
+          try:
+              day = date.fromisoformat(header[0])
+          except ValueError:
+              raise ValueError("Проверьте дату встречи. Нужен формат ГГГГ-ММ-ДД.")
+          if not 2000 <= day.year <= 2099:
+              raise ValueError("Проверьте год проведения встречи.")
+          notes = []
+          questions = []
+          for line in lines[1:]:
+              if len(line) > 180 or any(char in line for char in "[]{}<>"):
+                  raise ValueError("Одна строка — до 180 символов обычного текста без разметки.")
+              if line.endswith("?"):
+                  questions.append(line)
+              elif line not in notes:
+                  notes.append(line)
+          return day, header[1], notes, questions
+
+
+      def choose(index, quote, ticket):
+          return {"type": "button", "variant": "secondary", "label": quote, "block_id": f"quote_{index}",
+                  "action": {"name": "prepare_task", "payload": {"index": index, "ticket": ticket}}}
+
+
+      def receipt(item_id):
+          return {"type": "link", "block_id": "task_link", "label": "Открыть задачу",
+                  "url": "/worktracker/tasks/" + item_id}
+
+
+      async def members():
+          roster = await tools.team_list_members()
+          return {row["user_id"]: (row.get("name") or row["user_id"]) + " · " + (row.get("email") or row["user_id"])
+                  for row in roster["items"] if not row.get("is_flow_employee")}
+
+
+      async def run(args, state):
+          ticket = state["task_id"]
+          action = state.get("ui_action")
+          meeting = state.get("meeting")
+          assigned = state.get("assigned") or []
+          if not action:
+              try:
+                  day, link, notes, questions = parse(state.get("content") or "")
+              except ValueError as exc:
+                  return {"response": str(exc)}
+              lines = ["# Протокол встречи · " + day.isoformat(), link]
+              for title, rows in (("Записи", notes), ("Открытые вопросы", questions)):
+                  if rows:
+                      lines.extend(["", "## " + title, ""])
+                      lines.extend("- " + row for row in rows)
+              doc = await files.create(content="\n".join(lines), original_name=f"Протокол-{day}.docx",
+                                       content_mode="markdown", docx_language="ru")
+              meeting = {"date": day.isoformat(), "link": link, "notes": notes, "ticket": ticket}
+              cards = [{"type": "file_card", "block_id": "minutes", "file_id": doc["file_id"]}]
+              cards.extend(choose(i, quote, ticket) for i, quote in enumerate(notes))
+              await ui.render(slot_id="conversation", blocks=cards)
+              text = "Выберите договорённость для задачи." if notes else "В протоколе только вопросы."
+              return {"meeting": meeting, "files": [doc], "task_form": {},
+                      "response": f"Открытых вопросов · {len(questions)}. {text} Новых задач пока нет."}
+          payload = action["payload"]
+          if not meeting or payload.get("ticket") != meeting["ticket"]:
+              await ui.navigate(page_id="dialog")
+              return {"response": "Откройте последний протокол. Эта версия уже заменена."}
+          index = payload.get("index")
+          if type(index) is not int or not 0 <= index < len(meeting["notes"]):
+              return {"response": "Выберите запись из протокола."}
+          quote = meeting["notes"][index]
+          key = [meeting["link"], meeting["date"], " ".join(quote.casefold().split())]
+          existing = next((row for row in assigned if row["key"] == key), None)
+          if existing:
+              await ui.render(slot_id="conversation", blocks=[receipt(existing["item"])])
+              await ui.navigate(page_id="dialog")
+              return {"response": "Задача по этой записи уже создана. Повтора нет."}
+          team = await members()
+          if not team:
+              return {"response": "В компании нет доступных исполнителей. Протокол можно сохранить без задачи."}
+          if action["name"] == "prepare_task":
+              due = suggested_date(quote, date.fromisoformat(meeting["date"]))
+              await ui.render(slot_id="assignment", blocks=[
+                  {"type": "heading", "block_id": "review", "text": "Проверьте поручение"},
+                  {"type": "text", "block_id": "quote", "markdown": quote},
+                  {"type": "text_input", "field": "task_form.title", "label": "Название задачи", "block_id": "title",
+                   "required": True, "default": quote},
+                  {"type": "select", "field": "task_form.person", "label": "Исполнитель", "block_id": "person",
+                   "required": True, "placeholder": "Выберите сотрудника",
+                   "options": [{"value": uid, "label": name} for uid, name in team.items()]},
+                  {"type": "date_input", "field": "task_form.due", "label": "Срок · до 18:00 по Москве",
+                   "block_id": "due", "required": True, "default": due},
+                  {"type": "button", "block_id": "create_task", "label": "Создать одну задачу",
+                   "action": {"name": "create_task", "payload": {**payload, "review": ticket}}},
+              ])
+              await ui.navigate(page_id="task")
+              return {"meeting": {**meeting, "selection": index, "review": ticket},
+                      "task_form": {"title": quote, "due": due}, "response": "Сверьте срок с датой встречи " + meeting["date"]}
+          if (action["name"] != "create_task" or meeting.get("selection") != index
+                  or not meeting.get("review") or payload.get("review") != meeting["review"]):
+              return {"response": "Снова выберите договорённость в протоколе."}
+          form = state["task_form"]
+          title = form.get("title", "").strip()
+          person = form.get("person")
+          if not title or len(title) > 180 or person not in team:
+              return {"response": "Проверьте исполнителя и название задачи до 180 символов."}
+          try:
+              due = date.fromisoformat(form.get("due", ""))
+          except ValueError:
+              return {"response": "Укажите дату выполнения."}
+          if due.isoformat() < meeting["date"]:
+              return {"response": "Срок раньше встречи. Укажите другую дату."}
+          item = await worktracker.create_manual_task(
+              title=title, description=f"Встреча · {meeting['date']}\n{meeting['link']}\n\n{quote}",
+              due_date=due.isoformat() + "T18:00:00+03:00",
+              assignment={"assignee_kind": "users", "user_ids": [person]})
+          item_id = item["work_item_id"]
+          await ui.render(slot_id="conversation", blocks=[receipt(item_id)])
+          await ui.render(slot_id="assignment", blocks=[receipt(item_id)])
+          await ui.navigate(page_id="dialog")
+          return {"assigned": assigned + [{"key": key, "item": item_id}], "task_form": {},
+                  "meeting": {**meeting, "selection": None, "review": None},
+                  "response": f"Задача создана · {title}. Исполнитель · {team[person]}. Срок · {due} до 18:00 по Москве."}
+edges:
+  - from_node: minutes
+    to_node: null
+branches: {}
+interface:
+  start_page_id: dialog
+  pages:
+    - page_id: dialog
+      title: Протокол
+      show_title: false
+      blocks:
+        - type: conversation
+          block_id: conversation
+          settings:
+            greeting: "Поставьте дату встречи и ссылку в первой строке, ниже — до 20 записей. Вопросы со знаком вопроса сохраню отдельно. Составлю протокол Word и предложу выбрать одну запись для задачи."
+            placeholder: "2026-12-14 https://example.org/meeting/42"
+            suggested_prompts:
+              - "Покажи пример протокола"
+    - page_id: task
+      show_in_navigation: false
+      title: Поручение
+      show_title: false
+      blocks:
+        - type: button
+          block_id: back
+          label: ← К протоколу
+          page_id: dialog
+          variant: ghost
+        - type: slot
+          block_id: assignment

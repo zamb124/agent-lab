@@ -41,6 +41,6 @@ class TestResourceNode:
         )
         state = _minimal_state()
         state.content = "keep"
-        out = await node.run(state)
+        out = await node.execute(state)
         assert out is state
         assert out.content == "keep"

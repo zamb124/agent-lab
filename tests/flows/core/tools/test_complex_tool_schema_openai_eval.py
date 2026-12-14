@@ -296,7 +296,7 @@ async def test_code_tool_run_applies_json_defaults_and_executes(app, di) -> None
         description="exec",
         parameters_schema=schema,
     )
-    state = ExecutionState.create(task_id="t1", context_id="c1", user_id="u1", session_id="flow:c1")
+    state = ExecutionState(task_id="t1", context_id="c1", user_id="u1", session_id="flow:c1")
     payload = {"title": "Заголовок", "tags": ["one", "two"], "coord": {"lat": 55.75, "lon": 37.62}}
     raw = await tool.run(payload, state)
     data = json.loads(raw)
@@ -318,7 +318,7 @@ async def test_code_tool_explicit_args_override_defaults(app, di) -> None:
         description="exec2",
         parameters_schema=schema,
     )
-    state = ExecutionState.create(task_id="t2", context_id="c2", user_id="u1", session_id="flow:c2")
+    state = ExecutionState(task_id="t2", context_id="c2", user_id="u1", session_id="flow:c2")
     payload = {
         "title": "T",
         "tags": ["x"],

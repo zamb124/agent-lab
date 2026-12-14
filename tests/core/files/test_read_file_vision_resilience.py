@@ -112,7 +112,7 @@ async def test_read_image_vision_heic_from_corpus(
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     from apps.flows.tools.files.files import read_file
 
-    state = ExecutionState.create(
+    state = ExecutionState(
         task_id="vision_task",
         context_id="vision_ctx",
         user_id="test_user",
@@ -147,7 +147,7 @@ async def test_read_image_vision_shrink_on_error_flag_accepted(
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     from apps.flows.tools.files.files import read_file
 
-    state = ExecutionState.create(
+    state = ExecutionState(
         task_id="vision_task2",
         context_id="vision_ctx2",
         user_id="test_user",

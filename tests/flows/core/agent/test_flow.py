@@ -130,7 +130,7 @@ class TestCodeNode:
     return {"result": "done"}"""
         }, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
         with pytest.raises(RuntimeError, match="requires durable workflow instance"):
-            _ = await node.run(make_state("code_context", unique_id))
+            _ = await node.execute(make_state("code_context", unique_id))
 
     @pytest.mark.asyncio
     async def test_code_node_requires_durable_context_for_async_function(
@@ -145,7 +145,7 @@ class TestCodeNode:
     return {"async_result": "async_done"}"""
         }, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
         with pytest.raises(RuntimeError, match="requires durable workflow instance"):
-            _ = await node.run(make_state("code_context", unique_id))
+            _ = await node.execute(make_state("code_context", unique_id))
 
     @pytest.mark.asyncio
     async def test_code_node_requires_durable_context_before_state_mutation(
@@ -161,7 +161,7 @@ class TestCodeNode:
         }, execution=execution_context_for(di.node_constructor.workflow_runtime), redis_client=di.node_constructor.redis_client)
         state = make_state("code_context", unique_id, stage="init")
         with pytest.raises(RuntimeError, match="requires durable workflow instance"):
-            _ = await node.run(state)
+            _ = await node.execute(state)
         assert state["stage"] == "init"
 
 

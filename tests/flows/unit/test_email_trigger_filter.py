@@ -6,10 +6,9 @@ from apps.flows.src.models import EmailTriggerConfig
 from apps.flows.src.triggers.email_filter import (
     email_message_matches_filter,
     email_trigger_index_key,
-    email_trigger_index_member,
     inbound_mail_to_trigger_payload,
-    parse_email_trigger_index_member,
 )
+from apps.flows.src.triggers.index import parse_trigger_index_member, trigger_index_member
 from core.mail.models import InboundMailMessage, MailboxBinding, MailboxBindingKind
 
 
@@ -74,14 +73,14 @@ def test_email_message_matches_filter_combined() -> None:
     )
 
 
-def test_email_trigger_index_member_roundtrip() -> None:
-    member = email_trigger_index_member(
+def test_trigger_index_member_roundtrip() -> None:
+    member = trigger_index_member(
         company_id="co1",
         flow_id="flow_a",
         trigger_id="inbox_mail",
     )
-    assert parse_email_trigger_index_member(member) == ("co1", "flow_a", "inbox_mail")
-    assert parse_email_trigger_index_member("broken") is None
+    assert parse_trigger_index_member(member) == ("co1", "flow_a", "inbox_mail")
+    assert parse_trigger_index_member("broken") is None
     assert email_trigger_index_key("mailbind_x") == "flows:email_triggers:mailbind_x"
 
 

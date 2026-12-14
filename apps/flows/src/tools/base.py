@@ -30,6 +30,16 @@ from core.logging import get_logger
 from core.types import JsonObject, JsonValue, require_json_object, require_json_value
 
 
+def tool_sdk_method_name(tool_id: str) -> str:
+    """Один идентификатор метода в манифесте и примерах вызова SDK."""
+    name = "".join(ch if ch.isalnum() else "_" for ch in tool_id).strip("_")
+    if not name:
+        return "tool"
+    if name[0].isdigit() or name in {"call", "then"}:
+        return f"tool_{name}"
+    return name
+
+
 def sanitize_tool_name(name: str) -> str:
     """
     Санитизирует имя tool для совместимости с OpenAI API.

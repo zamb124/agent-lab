@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from apps.flows.src.models import ResourceType
+from apps.flows.src.models.node_config import NodeLLMConfig
 from apps.flows.src.models.resource import LLMResourceConfig, LLMResourcePatch
 from apps.flows.src.resources.merge import (
     merge_flow_skill_node_resource_maps,
@@ -11,7 +12,7 @@ from apps.flows.src.resources.merge import (
 )
 from apps.flows.src.resources.merge_llm import (
     merge_llm_resource_config_with_patch,
-    merge_llm_resource_patch_dicts,
+    merge_llm_resource_into_node_config,
 )
 
 
@@ -119,13 +120,28 @@ def test_merge_shared_llm_applies_typed_patch() -> None:
     assert out["extra_request_body"] == {"a": {"x": 1, "y": 2}}
 
 
-def test_merge_llm_resource_patch_dicts_two_partials() -> None:
-    first = {"temperature": 0.1, "extra_request_body": {"k": {"a": 1}}}
-    second = {"extra_request_body": {"k": {"b": 2}}, "model": "other"}
-    out = merge_llm_resource_patch_dicts(first, second)
-    assert out["temperature"] == 0.1
-    assert out["model"] == "other"
-    assert out["extra_request_body"] == {"k": {"a": 1, "b": 2}}
+def test_node_inherits_model_and_merges_request_without_changing_resource() -> None:
+    base = LLMResourceConfig(
+        provider="mock",
+        model="mock-gpt-4",
+        temperature=0.1,
+        extra_request_body={"k": {"a": 1, "b": 2}},
+        extra_request_headers={"X-A": "a", "X-B": "b"},
+    )
+    node = NodeLLMConfig(
+        llm_resource_key="shared",
+        temperature=0.0,
+        extra_request_body={"k": {"b": None, "node_id": "id"}},
+        extra_request_headers={"X-B": "new"},
+    )
+    out = merge_llm_resource_into_node_config(base, node)
+    assert (out.provider, out.model) == (base.provider, base.model)
+    assert out.llm_resource_key is None
+    assert out.temperature == 0.0
+    assert out.extra_request_headers == {"X-A": "a", "X-B": "new"}
+    assert out.extra_request_body == {"k": {"a": 1, "b": None, "node_id": "id"}}
+    assert base.extra_request_body == {"k": {"a": 1, "b": 2}}
+    assert base.extra_request_headers == {"X-A": "a", "X-B": "b"}
 
 
 def test_merge_shared_files_shallow_then_validates() -> None:
@@ -194,3 +210,10 @@ def test_merge_shared_data_table_is_shallow() -> None:
         {"file_id": "file-b"},
     )
     assert out == {"file_id": "file-b"}
+
+
+def test_unrelated_patch_preserves_explicit_null_temperature() -> None:
+    base = LLMResourceConfig(provider="mock", model="mock-gpt-4", temperature=None)
+    merged = merge_llm_resource_config_with_patch(base, {"max_tokens": 25})
+    assert merged.temperature is None
+    assert merged.max_tokens == 25

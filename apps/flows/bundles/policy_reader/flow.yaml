@@ -1,0 +1,111 @@
+flow_id: policy_reader
+name: Найти пункт в регламенте
+description: Ищет фразу в тексте Word или PDF и показывает выдержку рядом с исходным документом.
+tags: [documents, knowledge]
+permission: []
+entry: lookup
+nodes:
+  lookup:
+    node_type: code
+    name: Прочитать актуальную редакцию
+    language: python
+    entrypoint: run
+    code: |
+      import re
+
+      GUIDE = ("Приложите один регламент Word или PDF с текстом. Напишите фразу из документа, например «срок возврата». "
+               "Можно вставить адрес из «Документов» на первой строке и фразу для поиска на второй.")
+      LINK = r"(?:https?://[^/?#\s]+)?/documents/edit/(file_[a-zA-Z0-9_-]+)/?"
+
+
+      def normal(text):
+          return " ".join(text.casefold().replace("ё", "е").split())
+
+
+      def literal(value):
+          return value.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
+
+
+      def search(doc, phrase):
+          matches = []
+          target = normal(phrase)
+          for page in doc["results"]:
+              for line in page["result"].splitlines():
+                  if target in normal(line):
+                      matches.append((page["page"] + 1, line.strip()))
+          return matches
+
+
+      async def run(args, state):
+          text, attached, metadata = (state.get("content") or "").partition("\n[FILE]\n")
+          first, _, rest = text.strip().partition("\n")
+          link = re.fullmatch(LINK, first.strip())
+          prior = state.get("source") or {}
+          file_id = prior.get("file_id")
+          if attached:
+              urls = set(re.findall(r"^url: (.+)$", metadata, re.MULTILINE))
+              inputs = [item for item in state.get("files") or [] if item.get("url") in urls]
+              if link or len(urls) != 1 or len(inputs) != 1:
+                  return {"response": GUIDE}
+              file_id = inputs[0]["file_id"]
+          elif link:
+              file_id = link.group(1)
+              text = rest
+          if not file_id:
+              return {"response": GUIDE}
+          phrase = text.strip().strip("«»").strip()
+          if not 2 <= len(phrase) <= 160 or "\n" in phrase:
+              return {"response": "Напишите одну фразу от 2 до 160 символов. " + GUIDE}
+          try:
+              info = await files.get_metadata(file_id=file_id)
+              if not info["original_name"].lower().endswith((".docx", ".pdf")) or info["file_size"] > 3000000:
+                  return {"response": "Выберите DOCX или PDF с текстом до 3 МБ."}
+              envelope = await files.read(file_ids=[file_id], forced_lane="text", recursive=False)
+              latest = await files.get_metadata(file_id=file_id)
+          except RuntimeError:
+              return {"response": "Не удалось прочитать источник. Проверьте доступ в «Документах» и повторите запрос."}
+          docs = envelope["files"]
+          if len(docs) != 1 or docs[0]["file_id"] != file_id or not docs[0]["success"]:
+              return {"response": "Текст прочитать не удалось. Проверьте источник и права на чтение."}
+          doc = docs[0]
+          if not doc["complete"] or doc["truncated"] or any(page["truncated"] for page in doc["results"]):
+              return {"response": "Документ прочитан только частично. Приложите нужный раздел отдельно."}
+          if not any(page["result"].strip() for page in doc["results"]):
+              return {"response": "Нет текста для поиска. Приложите документ с распознанным текстом."}
+          if info["checksum"] != latest["checksum"]:
+              return {"response": "Документ изменился во время чтения. Повторите запрос по новой редакции."}
+          source = {"file_id": file_id, "checksum": info["checksum"]}
+          matches = search(doc, phrase)
+          blocks = []
+          for i, (page, line) in enumerate(matches[:3]):
+              label = "Страница " + str(page) if info["original_name"].lower().endswith(".pdf") else "Фрагмент " + str(i + 1)
+              if len(line) > 1400:
+                  label += " · длинный абзац, откройте документ"
+                  line = "В этом абзаце есть совпадение."
+              blocks.append({"type": "alert", "block_id": f"match_{i}", "title": label, "message": literal(line)})
+          blocks.append({"type": "file_card", "block_id": "original", "file_id": file_id})
+          await ui.render(slot_id="conversation", blocks=blocks)
+          note = ""
+          if prior and prior != source:
+              note = "Источник изменился. Поиск выполнен заново.\n\n"
+          if not matches:
+              summary = "Точной фразы в тексте нет. Попробуйте одно ключевое слово."
+          else:
+              summary = f"Совпадений · {len(matches)}. Показано · {min(3, len(matches))}."
+          return {"source": source, "files": [latest], "response": note + summary + " Сверьте контекст в оригинале."}
+edges:
+  - from_node: lookup
+    to_node: null
+branches: {}
+interface:
+  start_page_id: dialog
+  pages:
+    - page_id: dialog
+      title: Поиск по документу
+      show_title: false
+      blocks:
+        - type: conversation
+          block_id: conversation
+          settings:
+            greeting: "Приложите регламент DOCX или PDF и введите фразу, например «срок возврата». Покажу до трёх выдержек и открою оригинал по нажатию."
+            placeholder: "Слово или фраза из документа"

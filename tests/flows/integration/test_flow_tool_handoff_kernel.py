@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import pytest
 
-from apps.flows.src.channels.types import PreparedTaskParams
 from apps.flows.src.models import Edge, FlowConfig, FlowToolReference
 from apps.flows.src.models.enums import NodeToolCallType
 from apps.flows.src.runtime.exceptions import FlowInterrupt
@@ -17,21 +16,6 @@ pytestmark = [
     pytest.mark.no_test_doubles,
     pytest.mark.timeout(120, func_only=True),
 ]
-
-
-def _prepared_params(parent_flow_id: str, context_id: str) -> PreparedTaskParams:
-    return PreparedTaskParams(
-        task_id=f"task-{context_id}",
-        context_id=context_id,
-        session_id=f"{parent_flow_id}:{context_id}",
-        content="Нужен профильный агент",
-        branch_id="default",
-        is_resume=False,
-        files_data=[],
-        message=None,
-        metadata=None,
-        user_id=require_context().user.user_id,
-    )
 
 
 @pytest.mark.asyncio
@@ -90,7 +74,6 @@ async def test_handoff_kernel_creates_and_routes_real_child_state_without_test_d
         content="Исходная реплика пользователя",
         variables={"private_parent_value": "must-not-leak"},
     )
-    params = _prepared_params(parent_flow_id, parent_state.context_id)
 
     with pytest.raises(FlowInterrupt) as raised:
         await handoff_to_flow.run(
@@ -115,7 +98,6 @@ async def test_handoff_kernel_creates_and_routes_real_child_state_without_test_d
     )
     child_state = await orchestrator.ensure_child_state(
         parent_state=parent_state,
-        parent_params=params,
         body=validated,
         child_session_id=child_session_id,
         child_context_id=child_context_id,
@@ -131,6 +113,8 @@ async def test_handoff_kernel_creates_and_routes_real_child_state_without_test_d
     assert child_state.handoff_depth == 1
 
     InterruptManager.apply_handoff_interrupt(parent_state, validated, child_session_id)
+    with pytest.raises(ValueError, match="active child workflow link"):
+        await orchestrator.require_handoff_child(parent_state)
     parent_state.child_workflows[child_session_id] = ChildWorkflowLink(
         node_id="coach",
         child_session_id=child_session_id,
@@ -143,25 +127,17 @@ async def test_handoff_kernel_creates_and_routes_real_child_state_without_test_d
         status="running",
         handoff=True,
     )
-    routing = orchestrator.resolve_active_handoff_child(parent_state)
-    assert routing is not None
-    assert routing.child_session_id == child_session_id
-    assert routing.child_flow_id == child_flow_id
-    assert routing.child_branch_id == "default"
-
-    routed_params = _prepared_params(parent_flow_id, parent_state.context_id)
-    routed_params.is_handoff_user_reply = True
-    routed_params.handoff_child_session_id = routing.child_session_id
-    routed_params.handoff_child_flow_id = routing.child_flow_id
-    routed_params.handoff_child_branch_id = routing.child_branch_id
-    target = await orchestrator.resolve_execution_target(
-        parent_flow_id=parent_flow_id,
-        params=routed_params,
-    )
-    assert target.flow_id == child_flow_id
+    target = await orchestrator.require_handoff_child(parent_state)
+    assert target.session_flow_id == child_flow_id
     assert target.session_id == child_session_id
     assert target.context_id == child_context_id
     assert target.branch_id == "default"
+
+    link = parent_state.child_workflows[child_session_id]
+    link.status = "completed"
+    with pytest.raises(ValueError, match="active child workflow link"):
+        await orchestrator.require_handoff_child(parent_state)
+    link.status = "running"
 
     await handback_to_parent.run(
         {

@@ -52,8 +52,6 @@ class ActivityTask(PlatformModel):
     tool_call_id: str | None = DbField(default=None)
     idempotency_key: str | None = DbField(default=None, db_type="TEXT")
 
-
-
     @staticmethod
     def _require_side_effect_policy(value: SideEffectPolicy) -> SideEffectPolicy:
         if type(value) is not SideEffectPolicy:
@@ -103,7 +101,6 @@ class ActivityTask(PlatformModel):
         input_hash: str,
         node_id: str | None = None,
         tool_call_id: str | None = None,
-        idempotency_key: str | None = None,
         side_effect_policy: SideEffectPolicy,
     ) -> ActivityRecord:
         resolved_side_effect_policy = cls._require_side_effect_policy(side_effect_policy)
@@ -117,7 +114,7 @@ class ActivityTask(PlatformModel):
             tool_call_id=tool_call_id,
             activity_type=activity_type,
             input_hash=input_hash,
-            idempotency_key=idempotency_key,
+            idempotency_key=activity_id,
             side_effect_policy=resolved_side_effect_policy,
             created_at=now,
         )
@@ -136,116 +133,55 @@ class ActivityTask(PlatformModel):
                 _ = await ActivityTask.objects.create(instance=task)
                 _ = await ActivityAttempt.objects.create(instance=attempt)
         except IntegrityError:
-            record = await cls.any_activity_record(
+            existing = await cls.objects.filter(
+                activity_id=activity_id,
                 company_id=company_id,
                 session_id=session_id,
                 execution_branch_id=execution_branch_id,
-                activity_id=activity_id,
-                idempotency_key=idempotency_key,
-            )
-            if record is None:
+            ).first()
+            if existing is None:
                 raise
-            if record.input_hash != input_hash:
-                raise ValueError(
-                    "Activity idempotency collision with different input: "
-                    + f"activity_id={activity_id!r}, idempotency_key={idempotency_key!r}"
-                )
-            return record
+            if (
+                existing.input_hash != input_hash
+                or existing.activity_type != activity_type
+                or existing.node_id != node_id
+                or existing.tool_call_id != tool_call_id
+                or existing.side_effect_policy != side_effect_policy
+            ):
+                raise ValueError(f"Activity idempotency collision: {activity_id!r}")
+            latest = await ActivityAttempt.latest_by_attempt_desc(activity_id, for_update=False)
+            if latest is None:
+                raise RuntimeError(f"Activity has no attempts: {activity_id!r}")
+            return cls._activity_record(existing, latest)
         return cls._activity_record(task, attempt, was_created=True)
-
-    @classmethod
-    async def any_activity_record(
-        cls,
-        *,
-        company_id: str,
-        session_id: str,
-        execution_branch_id: str,
-        activity_id: str | None = None,
-        idempotency_key: str | None = None,
-    ) -> ActivityRecord | None:
-        """Запись ветки по activity_id или idempotency_key. Задача через first без порядка: какая взята, не задано. Попытка — последняя по attempt DESC. Нет строки — None. Нет ни одного ключа — ValueError. Нет попытки — RuntimeError."""
-        if activity_id is None and idempotency_key is None:
-            raise ValueError("activity_id or idempotency_key is required")
-        tasks = ActivityTask.objects.filter(
-            company_id=company_id,
-            session_id=session_id,
-            execution_branch_id=execution_branch_id,
-        )
-        if idempotency_key is not None:
-            task = await tasks.filter(idempotency_key=idempotency_key).first()
-        else:
-            task = await tasks.filter(activity_id=activity_id).first()
-        if task is None:
-            return None
-        attempt = await ActivityAttempt.latest_by_attempt_desc(task.activity_id, for_update=False)
-        if attempt is None:
-            raise RuntimeError(f"Activity has no attempts: {task.activity_id!r}")
-        return cls._activity_record(task, attempt)
-
-    @classmethod
-    async def completed_result(
-        cls,
-        *,
-        company_id: str,
-        session_id: str,
-        execution_branch_id: str,
-        activity_id: str | None = None,
-        idempotency_key: str | None = None,
-        input_hash: str,
-    ) -> JsonObject | None:
-        record = await cls.any_activity_record(
-            company_id=company_id,
-            session_id=session_id,
-            execution_branch_id=execution_branch_id,
-            activity_id=activity_id,
-            idempotency_key=idempotency_key,
-        )
-        if record is None:
-            return None
-        if record.input_hash != input_hash:
-            raise ValueError(
-                "Activity replay requested with different input hash: "
-                + f"activity_id={activity_id!r}, idempotency_key={idempotency_key!r}"
-            )
-        if record.status is not ActivityStatus.completed:
-            return None
-        return record.result_json
 
     @classmethod
     async def complete_activity(
         cls,
         *,
-        activity_id: str,
+        activity_attempt_id: str,
         result_json: JsonObject | None = None,
         error: str | None = None,
     ) -> ActivityRecord | None:
-        status = ActivityStatus.failed if error else ActivityStatus.completed
-        now = utcnow()
-        task = await ActivityTask.objects.filter(activity_id=activity_id).first()
-        if task is None:
-            return None
-        latest = await ActivityAttempt.latest_by_attempt_desc(activity_id, for_update=False)
-        if latest is None or latest.status != ActivityStatus.started:
-            return None
+        """Запоздавший результат предыдущей попытки не может закрыть повторный запуск."""
+        if (result_json is None) == (error is None):
+            raise ValueError("Activity completion requires exactly one of result_json or error")
+        status = ActivityStatus.failed if error is not None else ActivityStatus.completed
         updated_rows = await ActivityAttempt.objects.filter(
-            activity_attempt_id=latest.activity_attempt_id,
-            status=ActivityStatus.started,
+            activity_attempt_id=activity_attempt_id, status=ActivityStatus.started,
         ).update(
             returning=False,
             using="flows",
             status=status,
             result_json=result_json,
             error=error,
-            completed_at=now,
+            completed_at=utcnow(),
             lease_until=None,
         )
         if updated_rows != 1:
             return None
-        attempt = await ActivityAttempt.objects.filter(
-            activity_attempt_id=latest.activity_attempt_id
-        ).first()
-        if attempt is None:
-            raise RuntimeError(f"Activity attempt disappeared: {latest.activity_attempt_id!r}")
+        attempt = await ActivityAttempt.objects.filter(activity_attempt_id=activity_attempt_id).get()
+        task = await ActivityTask.objects.filter(activity_id=attempt.activity_id).get()
         return cls._activity_record(task, attempt)
 
     @classmethod

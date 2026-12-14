@@ -62,7 +62,7 @@ def _bind_persisted_user(user_id: str) -> None:
 
 
 def _empty_state(user_id: str) -> ExecutionState:
-    return ExecutionState.create(
+    return ExecutionState(
         task_id="capability_routed_task",
         context_id="ctx",
         user_id=user_id,

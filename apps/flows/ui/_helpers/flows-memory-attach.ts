@@ -14,6 +14,11 @@
 
 import { asObject, isPlainObject } from './flows-resolvers.js';
 
+export function memoryAddress(resource: Record<string, unknown>): string {
+    const id = asObject(resource.config).publication_id;
+    return typeof id === 'string' ? `publication:${id}` : memoryNamespaceOf(resource);
+}
+
 export const AGENT_MEMORY_RESOURCE_TYPE = 'agent_memory';
 
 const CYRILLIC_TRANSLIT: Record<string, string> = {
@@ -87,26 +92,7 @@ export function memoryNamespaceOf(resource: unknown): string {
     return typeof config.namespace === 'string' ? config.namespace : '';
 }
 
-/**
- * Первый agent_memory ресурс ноды (по ключу в ``nodeConfig.resources``) или null.
- * Каталожные shared-refs здесь не различаются — только inline-определения.
- */
-export function nodeMemoryEntry(nodeConfig: unknown): { key: string; resource: Record<string, unknown> } | null {
-    if (!isPlainObject(nodeConfig)) {
-        return null;
-    }
-    const resources = asObject(nodeConfig.resources);
-    for (const [key, ref] of Object.entries(resources)) {
-        if (isMemoryResource(ref)) {
-            return { key, resource: ref };
-        }
-    }
-    return null;
-}
-
-/**
- * Flow-level agent_memory ресурсы ветки (наследуются всеми нодами без своей памяти).
- */
+/** Inline-подключения памяти одного слоя, в порядке объявления. */
 export function flowMemoryEntries(data: unknown): Array<{ key: string; resource: Record<string, unknown> }> {
     if (!isPlainObject(data)) {
         return [];
@@ -182,7 +168,7 @@ function requireBranchNode(data: Record<string, unknown>, nodeId: string): Recor
     return node;
 }
 
-function freeResourceKey(resources: Record<string, unknown>): string {
+export function freeResourceKey(resources: Record<string, unknown>): string {
     if (!Object.prototype.hasOwnProperty.call(resources, 'memory')) {
         return 'memory';
     }
@@ -226,8 +212,8 @@ export function attachMemoryToNode(args: unknown): {
         throw new Error('attachMemoryToNode: nodeName required');
     }
     const node = requireBranchNode(data, nodeId);
-    const existing = nodeMemoryEntry(node);
-    if (existing !== null) {
+    const existing = flowMemoryEntries(node).find(entry => memoryNamespaceOf(entry.resource));
+    if (existing) {
         return {
             data,
             resourceKey: existing.key,
@@ -236,7 +222,7 @@ export function attachMemoryToNode(args: unknown): {
         };
     }
     const resources = asObject(node.resources);
-    const resourceKey = freeResourceKey(resources);
+    const resourceKey = freeResourceKey({ ...asObject(data.resources), ...resources });
     const namespace = uniqueMemoryNamespace(data, memoryNamespaceForNode(nodeName));
     const resourceName = typeof args.resourceName === 'string' && args.resourceName.length > 0
         ? args.resourceName

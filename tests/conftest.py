@@ -904,7 +904,7 @@ def make_test_state():
     Пример:
         def test_something(make_test_state):
             state = make_test_state(content="hello", user={"name": "John"})
-            result = await node.run(state)
+            result = await node.execute(state)
     """
     from apps.flows.src.state import ExecutionState
 
@@ -998,12 +998,10 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
         company_init_tasks,
         flow_tasks,
         llm_tasks,
-        node_tasks,
         scheduled_tasks,
         tool_tasks,
     )
     from apps.flows.src.tasks.task_names import (
-        TASK_EXECUTE_NODE,
         TASK_EXECUTE_SCHEDULED,
         TASK_EXECUTE_TOOL,
         TASK_INIT_COMPANY_RESOURCES,
@@ -1164,7 +1162,6 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
     task_name_handlers = {
         TASK_PROCESS_FLOW: sync_agent_kiq,
         TASK_EXECUTE_TOOL: sync_tool_kiq,
-        TASK_EXECUTE_NODE: node_tasks.execute_node,
         TASK_EXECUTE_SCHEDULED: scheduled_tasks.execute_scheduled_task,
         TASK_INVOKE_LLM: llm_tasks.invoke_llm,
         TASK_INIT_COMPANY_RESOURCES: company_init_tasks.init_company_resources,

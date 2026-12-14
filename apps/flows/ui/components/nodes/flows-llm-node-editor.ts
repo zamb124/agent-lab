@@ -39,6 +39,7 @@ import '@platform/lib/components/schema/platform-schema-editor.js';
 import '@platform/lib/components/llm/llm-context-editor.js';
 import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-button.js';
+import { modelChoice } from '@platform/lib/components/llm/model-choice.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-help-hint.js';
 import '@platform/lib/components/platform-switch.js';
@@ -50,9 +51,12 @@ import {
     flowMemoryEntries,
     memoryNamespaceOf,
     memoryCounts,
-    nodeMemoryEntry,
+    freeResourceKey,
+    memoryAddress,
 } from '../../_helpers/flows-memory-attach.js';
 import '../resources/flows-agent-memory-resource-editor.js';
+import '../resources/flows-memory-catalog.js';
+import type { MemoryCatalog, MemoryPublication, MemoryBankPolicy } from '@platform/lib/events/wire/crm.gen.js';
 import { AGENT_SKILL_ICON, replaceAttachedAgentSkillId } from '../../_helpers/agent-skill-map.js';
 import { getNodeTypeMeta } from '../../_helpers/node-icons.js';
 import {
@@ -226,8 +230,10 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         embedded: { type: Boolean, reflect: true },
         focusMode: { type: Boolean, reflect: true },
         focusSection: { type: String },
-        _memoryExpanded: { type: Boolean, state: true },
-        _memoryDetachConfirm: { type: Boolean, state: true },
+        _memoryPicker: { state: true },
+        _memoryCatalog: { state: true },
+        _memoryExpanded: { state: true },
+        _memoryDetachConfirm: { state: true },
         _memoryPulse: { type: Object, state: true },
     }
     declare nodeId: string;
@@ -416,7 +422,13 @@ export class FlowsLlmNodeEditor extends PlatformElement {
             .memory-empty-body {
                 font-size: var(--text-sm); color: var(--text-secondary);
             }
+            .memory-card + .memory-card, flows-memory-catalog {
+                border-top: 1px solid var(--border);
+                padding-top: var(--space-3);
+            }
+            .memory-list { display: grid; gap: var(--space-3); min-width: 0; }
             .memory-card {
+                min-width: 0;
                 display: flex; flex-direction: column; gap: var(--space-2);
             }
             .memory-card-head {
@@ -438,7 +450,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                 font-size: var(--text-sm); color: var(--text-secondary);
             }
             .memory-card-actions {
-                display: flex; gap: var(--space-2);
+                display: flex; flex-wrap: wrap; gap: var(--space-2);
             }
             .memory-detach-confirm {
                 color: var(--error);
@@ -459,8 +471,10 @@ export class FlowsLlmNodeEditor extends PlatformElement {
     private _branchDataSlice: SelectController<Record<string, unknown> | null>;
     private _pendingFromCanvas: SelectController<{ pendingNodeToolId: string | null; selectedNodeId: string | null }>;
     private _parentContextFingerprint: string;
-    private declare _memoryExpanded: boolean;
-    private declare _memoryDetachConfirm: boolean;
+    private declare _memoryPicker: boolean;
+    private declare _memoryCatalog: MemoryCatalog | null;
+    private declare _memoryExpanded: string;
+    private declare _memoryDetachConfirm: string;
     private declare _memoryPulse: Record<string, number> | 'failed' | null;
     private _memoryPulseLoadedFor: string;
 
@@ -484,8 +498,10 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         this._llmContextParent = this.useOp('flows/llm_context_resolve_parent');
         this._memoryAggregateOp = null;
         this._parentContextFingerprint = '';
-        this._memoryExpanded = false;
-        this._memoryDetachConfirm = false;
+        this._memoryPicker = false;
+        this._memoryCatalog = null;
+        this._memoryExpanded = '';
+        this._memoryDetachConfirm = '';
         this._memoryPulse = null;
         this._memoryPulseLoadedFor = '';
         this._branchResourcesSlice = this.select((s) => {
@@ -687,7 +703,9 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         const key = this._currentLlmResourceKey();
         const stripped = { ...cfg };
         const permission = this._llmConfigForEditor().allow_model_selection;
-        if (typeof permission === 'boolean') stripped.allow_model_selection = permission;
+        if (typeof permission === 'boolean') {
+            stripped.allow_model_selection = permission && modelChoice(stripped) === 'auto';
+        }
         delete stripped.llm_resource_key;
         const merged = key.length > 0 ? { ...stripped, llm_resource_key: key } : stripped;
         const isEmpty = Object.keys(merged).length === 0;
@@ -799,21 +817,18 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         return rest;
     }
 
-    _resolvedLlmConfigForPinnedResource(resourceKey: unknown) {
-        if (typeof resourceKey !== 'string' || resourceKey.length === 0) {
-            return {};
-        }
-        const state = this._editor.state;
-        if (!isPlainObject(state)) {
-            return {};
-        }
+    _modelResource(key: string) {
         const items = Array.isArray(this._resources.items) ? this._resources.items : [];
-        const resolved = resolveResourceForPanel(resourceKey, state, items);
-        if (resolved === null) {
-            return {};
+        const resources: Record<string, unknown> = { ...this._flowBranchResources() };
+        for (const [id, ref] of Object.entries(asObject(this.nodeConfig?.resources))) {
+            if (id in resources && isPlainObject(ref) && ref.resource_id === id && !ref.config) continue;
+            resources[id] = ref;
         }
-        const rcfg = resolved.resource?.config;
-        return isPlainObject(rcfg) ? rcfg : {};
+        const state = { branchData: { resources } };
+        const resolve = (id: string) => resolveResourceForPanel(id, state, items)?.resource;
+        if (key) return resolve(key);
+        const candidates = Object.keys(resources).map(resolve).filter(item => item?.resource_type === 'llm');
+        return candidates.length === 1 ? candidates[0] : undefined;
     }
 
     _filterMode() {
@@ -1246,9 +1261,17 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         void this._branchResourcesSlice.value;
         const resourceKey = this._currentLlmResourceKey();
         const pinned = resourceKey.length > 0;
-        const llmForEditor = pinned
-            ? this._resolvedLlmConfigForPinnedResource(resourceKey)
-            : this._llmConfigForEditor();
+        const local = this._llmConfigForEditor();
+        const mode = modelChoice(local);
+        const resource = mode === 'fixed' ? undefined : this._modelResource(resourceKey);
+        const inherited = asObject(resource?.config);
+        const effective = resource && mode === 'auto' ? inherited : {
+            ...local,
+            provider: local.provider ?? inherited.provider,
+            model: local.model ?? inherited.model,
+        };
+        const llmForEditor = pinned ? effective : local;
+        const choice = modelChoice(effective);
         const capability = this.nodeConfig?.llm_capability;
         const llmCapability = typeof capability === 'string' && capability.length > 0 ? capability : 'llm_chat';
         return html`
@@ -1269,13 +1292,20 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                         .config=${this._llmCapabilityOptions()}
                         @change=${this._onLlmCapabilityChange}
                     ></platform-field>
-                    ${llmCapability === 'llm_chat' ? html`
+                    ${choice !== 'auto' ? html`
+                        <div class="row block-hint" role="status">
+                            <platform-icon name=${choice === 'fixed' ? 'lock' : 'info'} size="14"></platform-icon>
+                            ${choice === 'fixed'
+                                ? html`<strong>${effective.provider} · ${effective.model}</strong> ${this.t('llm_node_editor.model_fixed')}`
+                                : this.t('llm_node_editor.model_incomplete')}
+                        </div>
+                    ` : llmCapability === 'llm_chat' ? html`
                         <platform-field
                             type="boolean"
                             mode="edit"
                             .label=${this.t('llm_node_editor.allow_model_selection')}
                             .hint=${this.t('llm_node_editor.allow_model_selection_hint')}
-                            .value=${this._llmConfigForEditor().allow_model_selection === true}
+                            .value=${local.allow_model_selection === true}
                             @change=${this._onModelSelectionChange}
                         ></platform-field>
                     ` : nothing}
@@ -1378,46 +1408,47 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         this.toast('flows:llm_node_editor.memory_attached_toast', { type: 'success' });
     }
 
-    _onDetachMemory() {
-        const memory = nodeMemoryEntry(this.nodeConfig);
-        if (memory === null) {
+    _selectBank(bank: MemoryPublication | MemoryBankPolicy) {
+        const resources = asObject(this.nodeConfig?.resources);
+        const inherited = asObject(this._memoryBranchData().resources);
+        const key = freeResourceKey({ ...inherited, ...resources });
+        const published = 'publication_id' in bank;
+        const ref = {
+            resource_type: 'agent_memory',
+            name: published ? bank.title : bank.namespace,
+            config: published ? { publication_id: bank.publication_id } : { namespace: bank.namespace, capture_enabled: false },
+        };
+        this._emitPatch({ resources: { ...resources, [key]: ref } });
+    }
+
+    _onDetachMemory(resourceKey: string) {
+        if (this._memoryDetachConfirm !== resourceKey) {
+            this._memoryDetachConfirm = resourceKey;
             return;
         }
-        if (this._memoryDetachConfirm !== true) {
-            this._memoryDetachConfirm = true;
-            return;
-        }
-        this._memoryDetachConfirm = false;
+        this._memoryDetachConfirm = '';
         const result = detachMemoryFromNode({
             data: this._memoryBranchData(),
             nodeId: this.nodeId,
-            resourceKey: memory.key,
+            resourceKey,
         });
         if (result.detached !== true) {
             return;
         }
         const nodes = asObject(result.data.nodes);
         const node = asObject(nodes[this.nodeId]);
-        this._memoryExpanded = false;
+        this._memoryExpanded = '';
         this._memoryPulse = null;
         this._memoryPulseLoadedFor = '';
         this._emitPatch({ resources: asObject(node.resources) });
         this.toast('flows:llm_node_editor.memory_detached_toast', { type: 'info' });
     }
 
-    _onToggleMemoryExpanded() {
-        this._memoryExpanded = this._memoryExpanded !== true;
-    }
-
-    _onMemoryResourceChange(e: CustomEvent) {
-        const memory = nodeMemoryEntry(this.nodeConfig);
-        if (memory === null) {
-            return;
-        }
+    _onMemoryResourceChange(e: CustomEvent, resourceKey: string) {
         const detail = isPlainObject(e.detail) ? e.detail : {};
         const patch = isPlainObject(detail.patch) ? detail.patch : {};
         const resources = asObject(this.nodeConfig?.resources);
-        const current = asObject(resources[memory.key]);
+        const current = asObject(resources[resourceKey]);
         const nextResource: Record<string, unknown> = { ...current };
         for (const [key, value] of Object.entries(patch)) {
             if (key === 'config' && isPlainObject(value)) {
@@ -1426,12 +1457,20 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                 nextResource[key] = value;
             }
         }
-        this._emitPatch({ resources: { ...resources, [memory.key]: nextResource } });
+        const next = { ...resources, [resourceKey]: nextResource };
+        if (asObject(patch.config).capture_enabled === true) {
+            for (const { key, resource } of flowMemoryEntries(this.nodeConfig)) {
+                if (key !== resourceKey && memoryNamespaceOf(resource)) {
+                    next[key] = { ...resource, config: { ...asObject(resource.config), capture_enabled: false } };
+                }
+            }
+        }
+        this._emitPatch({ resources: next });
     }
 
     _scheduleMemoryPulseRefresh() {
-        const memory = nodeMemoryEntry(this.nodeConfig);
-        if (memory === null) {
+        const memory = flowMemoryEntries(this.nodeConfig).find(entry => memoryNamespaceOf(entry.resource));
+        if (!memory) {
             return;
         }
         const namespace = memoryNamespaceOf(memory.resource);
@@ -1500,23 +1539,30 @@ export class FlowsLlmNodeEditor extends PlatformElement {
     }
 
     _renderMemorySection() {
-        const memory = nodeMemoryEntry(this.nodeConfig);
-        const branchData = this._branchDataSlice.value;
-        const inherited = memory === null && isPlainObject(branchData)
-            ? flowMemoryEntries(branchData)[0]
-            : undefined;
+        const attached = flowMemoryEntries(this.nodeConfig);
+        const inherited = flowMemoryEntries(this._branchDataSlice.value)
+            .filter(entry => !Object.hasOwn(asObject(this.nodeConfig?.resources), entry.key));
+        const selected = [...attached, ...inherited].map(entry => memoryAddress(entry.resource));
+        const inheritedCapture = inherited.some(({ resource }) =>
+            memoryNamespaceOf(resource) && asObject(resource.config).capture_enabled !== false);
         return html`
-            <section class="block memory-block" data-memory-state=${memory !== null ? 'attached' : inherited !== undefined ? 'inherited' : 'empty'}>
-                ${this._sectionHeading(
-                    this.t('llm_node_editor.section_memory'),
-                    'llm_node_editor.memory_section_help',
-                )}
-                <div class="block-card content-panel">
-                    ${memory !== null
-                        ? this._renderMemoryAttachedCard(memory)
-                        : inherited !== undefined
-                            ? this._renderMemoryInheritedCard(inherited)
-                            : this._renderMemoryEmptyCard()}
+            <section class="block memory-block" data-memory-state=${attached.length ? 'attached' : inherited.length ? 'inherited' : 'empty'}>
+                ${this._sectionHeading(this.t('llm_node_editor.section_memory'), 'llm_node_editor.memory_section_help')}
+                <div class="block-card content-panel memory-list">
+                    ${inherited.map(entry => this._renderMemoryInheritedCard(entry))}
+                    ${attached.map(entry => this._renderMemoryAttachedCard(entry, inheritedCapture))}
+                    ${!this._memoryPicker && !inheritedCapture && !attached.some(entry => memoryNamespaceOf(entry.resource)) ? this._renderMemoryEmptyCard() : nothing}
+                    <platform-button data-memory-catalog variant=${this._memoryPicker ? 'ghost' : 'primary'} density="compact"
+                        aria-expanded=${String(this._memoryPicker)}
+                        @click=${() => { this._memoryPicker = !this._memoryPicker; }}>
+                        <platform-icon name="book-open" size="15"></platform-icon>
+                        ${this._memoryPicker ? this.t('memory_catalog.close') : this.t('memory_catalog.choose')}
+                    </platform-button>
+                    ${this._memoryPicker || attached.some(entry => memoryNamespaceOf(entry.resource)) ? html`
+                        <flows-memory-catalog ?hidden=${!this._memoryPicker} .selected=${selected}
+                            @catalog-loaded=${(event: CustomEvent<MemoryCatalog>) => { this._memoryCatalog = event.detail; }}
+                            @bank-select=${(event: CustomEvent<MemoryBankPolicy | MemoryPublication>) => this._selectBank(event.detail)}>
+                        </flows-memory-catalog>` : nothing}
                 </div>
             </section>
         `;
@@ -1548,7 +1594,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
     }
 
     _renderMemoryInheritedCard(entry: { key: string; resource: Record<string, unknown> }) {
-        const namespace = memoryNamespaceOf(entry.resource);
+        const namespace = memoryNamespaceOf(entry.resource) || String(entry.resource.name || memoryAddress(entry.resource));
         return html`
             <div class="memory-card memory-card-inherited" data-memory-inherited>
                 <div class="memory-card-head">
@@ -1561,19 +1607,24 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         `;
     }
 
-    _renderMemoryAttachedCard(memory: { key: string; resource: Record<string, unknown> }) {
+    _renderMemoryAttachedCard(memory: { key: string; resource: Record<string, unknown> }, inheritedCapture: boolean) {
         const namespace = memoryNamespaceOf(memory.resource);
-        const expanded = this._memoryExpanded === true;
-        const detachConfirm = this._memoryDetachConfirm === true;
+        const config = asObject(memory.resource.config);
+        const published = typeof config.publication_id === 'string';
+        const expanded = this._memoryExpanded === memory.key;
+        const detachConfirm = this._memoryDetachConfirm === memory.key;
+        const locked = published || this._memoryCatalog?.banks.some(bank => bank.namespace === namespace && bank.read_only);
+        const pulse = namespace && namespace === this._memoryPulseLoadedFor;
         return html`
             <div class="memory-card" data-memory-attached>
                 <div class="memory-card-head">
                     <platform-icon class="memory-brain" name="brain" size="16"></platform-icon>
-                    <span class="memory-card-namespace">${namespace}</span>
+                    <span class="memory-card-namespace">${published ? memory.resource.name || config.publication_id : namespace}</span>
                 </div>
                 <div class="memory-card-status" data-memory-pulse role="status">
-                    ${this._memoryPulseText()}
-                    ${this._memoryPulse === 'failed' ? html`
+                    ${locked ? this.t('memory_catalog.locked') : config.capture_enabled === false ? this.t('memory_catalog.read') : this.t('memory_catalog.write')}
+                    ${pulse ? html` · ${this._memoryPulseText()}` : nothing}
+                    ${pulse && this._memoryPulse === 'failed' ? html`
                         <platform-button variant="secondary" density="compact" @click=${() => this._loadMemoryPulse(namespace)}>
                             ${this.t('flows_sidebar.retry')}
                         </platform-button>` : nothing}
@@ -1583,23 +1634,25 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                         variant="ghost"
                         density="compact"
                         data-memory-open
-                        @click=${() => this._onToggleMemoryExpanded()}
+                        @click=${() => { this._memoryExpanded = expanded ? '' : memory.key; }}
                     >${expanded ? this.t('llm_node_editor.memory_close') : this.t('llm_node_editor.memory_open')}</platform-button>
                     <platform-button
                         variant="ghost"
                         density="compact"
                         data-memory-detach
                         class=${detachConfirm ? 'memory-detach-confirm' : ''}
-                        @click=${() => this._onDetachMemory()}
+                        @click=${() => this._onDetachMemory(memory.key)}
                     >${detachConfirm ? this.t('llm_node_editor.memory_detach_confirm') : this.t('llm_node_editor.memory_detach')}</platform-button>
                 </div>
                 ${expanded ? html`
                     <div class="memory-full-editor" data-memory-full-editor>
                         <flows-agent-memory-resource-editor
                             compact-header
+                            .bankLocked=${locked === true}
+                            .inheritedCapture=${inheritedCapture}
                             .resourceId=${memory.key}
                             .resource=${this._memoryResourceViewModel(memory)}
-                            @change=${(e: CustomEvent) => this._onMemoryResourceChange(e)}
+                            @change=${(e: CustomEvent) => this._onMemoryResourceChange(e, memory.key)}
                         ></flows-agent-memory-resource-editor>
                     </div>
                 ` : nothing}
@@ -1898,7 +1951,6 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                 <div slot="settings" class="stack focus-stage">
                     ${this._renderLlmSection()}
                     ${this._renderContextSection()}
-                    ${this._renderMemorySection()}
                 </div>
             `;
         }

@@ -11,8 +11,10 @@ import uuid
 from pathlib import Path
 
 import pytest
+import yaml
 
 from apps.flows.src.models import FlowConfig
+from apps.flows.src.models.bundle_registry import FlowBundleRegistry
 from apps.flows.src.services.flows_loader import (
     find_bundle_flow_config,
     read_bundle_flow_config,
@@ -176,6 +178,10 @@ def _iter_sandbox_code(config: JsonObject) -> list[tuple[str, str]]:
 
 class TestAllFlowConfigs:
     """Тесты конфигурации всех flows из БД (с инлайнингом)."""
+
+    def test_registry_covers_every_bundle_once(self):
+        registry = FlowBundleRegistry.model_validate(yaml.safe_load((AGENTS_DIR.parent / "registry.yaml").read_text()))
+        assert sorted(entry.id for entry in registry.flows) == sorted(FLOW_IDS)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("flow_id", FLOW_IDS)

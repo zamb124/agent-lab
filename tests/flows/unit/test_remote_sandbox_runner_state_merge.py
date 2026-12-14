@@ -11,7 +11,7 @@ from apps.flows.src.state import ExecutionState, snapshot_frozen_fields
 
 
 def _minimal_state() -> ExecutionState:
-    return ExecutionState.create(
+    return ExecutionState(
         task_id="task_1",
         context_id="ctx_1",
         user_id="user_1",

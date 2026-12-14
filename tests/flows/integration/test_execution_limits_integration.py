@@ -282,3 +282,13 @@ async def test_http_execute_node_timeout_surfaces_error(client, app, unique_id: 
 def test_default_flow_timeout_must_not_exceed_cap_in_valid_settings() -> None:
     s = get_settings()
     assert s.default_flow_timeout_seconds <= s.flow_execution_wall_time_cap_seconds
+
+
+@pytest.mark.parametrize("value", [True, "30", 3.5, 0, -1])
+def test_execution_limits_require_positive_integers(value: object) -> None:
+    flow = {"flow_id": "strict", "name": "strict", "entry": "a", "nodes": {"a": {"node_type": "code"}}}
+    with pytest.raises(ValueError, match="timeout"):
+        FlowConfig.model_validate({**flow, "timeout": value})
+    for field in ("node_timeout_seconds", "max_visits_per_run"):
+        with pytest.raises(ValueError, match=field):
+            NodeConfig.model_validate({"node_id": "a", "node_type": "code", "name": "a", field: value})

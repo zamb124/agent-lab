@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from pydantic import Field, model_validator
+from typing import ClassVar
+
+from pydantic import ConfigDict, Field, model_validator
 
 from core.models import StrictBaseModel
 from core.types import JsonObject, JsonValue
@@ -21,6 +23,8 @@ from .resource import ResourceReference
 
 class BranchPayload(StrictBaseModel):
     """Канонический payload ветки для create/update API."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(str_strip_whitespace=False)
 
     name: str = Field(..., min_length=1)
     description: str = ""

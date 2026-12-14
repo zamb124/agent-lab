@@ -24,17 +24,17 @@ from apps.flows.src.models.flow_dispatch import FlowRun
 from apps.flows.src.services.client_tool_wave_events import build_wave_phase_event
 from apps.flows.src.tasks.dispatch import enqueue_continuation
 from apps.flows.src.tasks.task_names import TASK_CLIENT_TOOLS_DEADLINE_TICK
-from core.a2a import message_to_json_dict
 from core.a2a.client_tools import CLIENT_TOOL_RESULTS_MEDIA_TYPE, ClientToolOutcome
 from core.a2a.codec import value_from_json
 from core.logging import get_logger
+from core.models.context_models import Context
 from core.tasks import platform_task
 from core.types import JsonObject
 
 logger = get_logger(__name__)
 
 
-def _synthetic_cancelled_results_message(wave: ClientToolWave) -> JsonObject:
+def _synthetic_cancelled_results_message(wave: ClientToolWave) -> Message:
     """client_tool_results со cancelled-исходом каждого вызова волны; message_id детерминирован."""
     results: list[JsonObject] = [
         {
@@ -45,14 +45,13 @@ def _synthetic_cancelled_results_message(wave: ClientToolWave) -> JsonObject:
         }
         for spec in wave.call_specs()
     ]
-    message = Message(
+    return Message(
         message_id=f"deadline:{wave.task_id}",
         role=Role.ROLE_USER,
         task_id=wave.task_id,
         context_id=wave.context_id,
         parts=[Part(data=value_from_json({"results": results}), media_type=CLIENT_TOOL_RESULTS_MEDIA_TYPE)],
     )
-    return message_to_json_dict(message)
 
 
 async def _resume_wave_after_deadline(wave: ClientToolWave) -> bool:
@@ -66,17 +65,14 @@ async def _resume_wave_after_deadline(wave: ClientToolWave) -> bool:
     _ = await enqueue_continuation(FlowRun(
         flow_id=wave.flow_id,
         session_id=wave.session_id,
-        user_id=wave.user_id,
         content="",
         branch_id=wave.branch_id,
-        channel="a2a",
         task_id=wave.task_id,
         context_id=wave.context_id,
         metadata={},
         message=_synthetic_cancelled_results_message(wave),
         is_resume=True,
-        files=[],
-        context_data=wave.context_data,
+        context=Context.from_dict(wave.context_data),
         background_kind="flow_task",
     ))
     return True

@@ -1,7 +1,7 @@
 """ui-события агента поверх ExecutionState: slot хранит последний рендер, лента не копится.
 
 Очередь ``_pending_ui_events`` — приватное состояние runtime: она переживает
-``runtime_copy``, не попадает в dump и опустошается только явным ``drain_ui_events``.
+``model_copy(deep=True)``, не попадает в dump и опустошается только явным ``drain_ui_events``.
 """
 
 from __future__ import annotations
@@ -168,10 +168,10 @@ class TestNavigateAndQueue:
         assert drained[0] == navigate and drained[1] == render
         assert isinstance(drained[2], FlowUINavigate) and drained[2].page_id == "main"
 
-    def test_queue_survives_runtime_copy_but_not_serialization(self, unique_id: str) -> None:
+    def test_queue_survives_deep_copy_but_not_serialization(self, unique_id: str) -> None:
         state = _state(unique_id)
         apply_ui_render(state, FlowUIRender(slot_id="top", blocks=[_block({"type": "divider", "block_id": "d"})]))
-        copied = state.runtime_copy()
+        copied = state.model_copy(deep=True)
         assert copied.pending_ui_events() == state.pending_ui_events()
         assert [block.block_id for block in copied.ui_slots["top"]] == ["d"]
         _ = copied.drain_ui_events()

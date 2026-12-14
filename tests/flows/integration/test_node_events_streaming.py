@@ -48,7 +48,7 @@ class TestNodeEventsStreaming:
             },
             node_constructor=di.node_constructor, tool_registry=di.tool_registry, flow_factory=di.flow_factory,
         )
-        state = ExecutionState.create(
+        state = ExecutionState(
             task_id=task_id,
             context_id=context_id,
             user_id="test-user",
@@ -126,7 +126,7 @@ class TestNodeEventsStreaming:
             },
             node_constructor=di.node_constructor, tool_registry=di.tool_registry, flow_factory=di.flow_factory,
         )
-        state = ExecutionState.create(
+        state = ExecutionState(
             task_id=task_id,
             context_id=context_id,
             user_id="test-user",
@@ -214,7 +214,7 @@ class TestNodeEventsStreaming:
             },
             node_constructor=di.node_constructor, tool_registry=di.tool_registry, flow_factory=di.flow_factory,
         )
-        state = ExecutionState.create(
+        state = ExecutionState(
             task_id=task_id,
             context_id=context_id,
             user_id=f"user-{unique_id}",
@@ -289,7 +289,7 @@ class TestNodeEventsStreaming:
             },
             node_constructor=di.node_constructor, tool_registry=di.tool_registry, flow_factory=di.flow_factory,
         )
-        state = ExecutionState.create(
+        state = ExecutionState(
             task_id=task_id,
             context_id=context_id,
             user_id="test-user",

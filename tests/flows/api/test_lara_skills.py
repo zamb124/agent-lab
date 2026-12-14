@@ -23,6 +23,8 @@ from tests.flows.agent_skills_harness import (
     node_tool_ids,
 )
 
+pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch, pytest.mark.real_taskiq]
+
 
 def _load_payload(raw: object) -> JsonObject:
     return require_json_object(raw, "load_agent_skill.result")
@@ -139,9 +141,14 @@ async def test_lara_cross_domain_skill_loads_from_any_root(
                     "flows_read_context",
                     "flows_get_node",
                     "flows_list_nodes",
-                    "ui_render",
                 },
             )
+
+            assert "ui_render" not in _tools_unlocked(editor)
+            cards = _load_payload(
+                await load_agent_skill.run({"agent_skill_id": "conversation-cards"}, state)
+            )
+            _assert_tools_include(cards, {"ui_render"})
 
             docs = _load_payload(
                 await load_agent_skill.run({"agent_skill_id": "docs-knowledge"}, state)

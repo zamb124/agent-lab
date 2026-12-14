@@ -136,14 +136,7 @@ class DataTableResourceConfig(StrictBaseModel):
 MemoryRecallBudgetShape: TypeAlias = Literal["narrow", "standard", "wide"]
 
 
-class AgentMemoryResourceConfig(StrictBaseModel):
-    """Настройки памяти агента: банк NetWorkle и то, как агент вспоминает и запоминает.
-
-    Все параметры recall имеют дефолты, совпадающие с прежним хардкодом runtime, —
-    существующие ресурсы с одним `namespace` валидны без миграции и ведут себя так же.
-    """
-
-    namespace: str = Field(min_length=1, max_length=100, description="Namespace.name банка памяти")
+class MemoryReadSettings(StrictBaseModel):
     recall_budget: MemoryRecallBudgetShape = Field(
         default="standard",
         description="Глубина recall: narrow/standard/wide — ширина выдачи и глубина обхода графа",
@@ -154,6 +147,28 @@ class AgentMemoryResourceConfig(StrictBaseModel):
         le=16384,
         description="Лимит токенов блока памяти в контексте LLM",
     )
+    show_in_chat: bool = Field(
+        default=True,
+        description="Показывать банк памяти иконкой мозга в шапке чата во всех вариантах (включая внешние)",
+    )
+
+
+class PublishedMemoryConfig(MemoryReadSettings):
+    """Публикация адресуется независимо от пространств читающей компании."""
+
+    publication_id: str = Field(min_length=1, max_length=100, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    revision: int | None = Field(default=None, ge=1)
+
+    @property
+    def address(self) -> str:
+        return f"publication:{self.publication_id}"
+
+
+class AgentMemoryResourceConfig(MemoryReadSettings):
+    """Банк компании. Расширение поиска за пределы банка задаётся явно."""
+
+    namespace: str = Field(min_length=1, max_length=100, pattern="^[^:]+$")
+    read_scope: Literal["bank", "bank_and_personal", "company"] | None = None
     freshness_days: int | None = Field(
         default=None,
         ge=1,
@@ -179,10 +194,25 @@ class AgentMemoryResourceConfig(StrictBaseModel):
         default=True,
         description="Дать агенту tool crm_memory_reflect — рассуждение над памятью с цитатами",
     )
-    show_in_chat: bool = Field(
-        default=True,
-        description="Показывать банк памяти иконкой мозга в шапке чата во всех вариантах (включая внешние)",
-    )
+
+    @property
+    def effective_read_scope(self) -> str:
+        if self.read_scope is not None:
+            return self.read_scope
+        return "bank_and_personal" if self.capture_scope == "user" else "bank"
+
+    @property
+    def address(self) -> str:
+        return self.namespace
+
+
+MemoryResourceConfig: TypeAlias = AgentMemoryResourceConfig | PublishedMemoryConfig
+
+
+def parse_memory_config(config: JsonObject) -> MemoryResourceConfig:
+    if "publication_id" in config:
+        return PublishedMemoryConfig.model_validate(config)
+    return AgentMemoryResourceConfig.model_validate(config)
 
 
 ResourceConfigUnion: TypeAlias = (
@@ -190,7 +220,7 @@ ResourceConfigUnion: TypeAlias = (
     | LLMContextPatch
     | RagResourceBindParams
     | DataTableResourceConfig
-    | AgentMemoryResourceConfig
+    | MemoryResourceConfig
     | JsonObject
 )
 
@@ -219,16 +249,6 @@ class ResourceDefinition(CompanyScopedModel):
     )
     created_at: datetime | None = DbField(default=None)
     updated_at: datetime | None = DbField(default=None)
-
-    @field_validator("permission", mode="before")
-    @classmethod
-    def validate_permission(cls, v: str | list[str] | None) -> list[str]:
-        """Конвертирует None в [], string в [string]."""
-        if v is None:
-            return []
-        if isinstance(v, str):
-            return [v]
-        return v
 
     @classmethod
     def resource_row_id_for_active_company(cls, resource_id: str) -> str:
@@ -316,7 +336,7 @@ def parse_typed_resource_config(
     if resource_type == ResourceType.DATA_TABLE:
         return DataTableResourceConfig.model_validate(config)
     if resource_type == ResourceType.AGENT_MEMORY:
-        return AgentMemoryResourceConfig.model_validate(config)
+        return parse_memory_config(config)
     if resource_type == ResourceType.FILES:
         return dict(config)
     if resource_type == ResourceType.HANDOFF_CONTEXT:
@@ -348,15 +368,6 @@ class ResourceReference(BaseModel):
         default_factory=list,
         description="Группы с доступом для inline-ресурса. Пустой список = company-visible",
     )
-
-    @field_validator("permission", mode="before")
-    @classmethod
-    def validate_reference_permission(cls, v: str | list[str] | None) -> list[str]:
-        if v is None:
-            return []
-        if isinstance(v, str):
-            return [v]
-        return v
 
     @model_validator(mode="after")
     def validate_reference_or_inline(self) -> "ResourceReference":
@@ -392,6 +403,9 @@ __all__ = [
     "LLMResourcePatch",
     "DataTableResourceConfig",
     "AgentMemoryResourceConfig",
+    "MemoryResourceConfig",
+    "PublishedMemoryConfig",
+    "parse_memory_config",
     "RagResourceBindParams",
     "ResourceConfigUnion",
     "parse_typed_resource_config",

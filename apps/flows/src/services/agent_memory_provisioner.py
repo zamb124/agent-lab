@@ -11,8 +11,13 @@ from apps.flows.src.models.resource import (
     ResourceReference,
     ResourceReferenceInput,
     ResourceType,
+    parse_memory_config,
 )
-from apps.flows.src.resources.merge import branch_inherits_resources, node_resource_overrides
+from apps.flows.src.resources.merge import (
+    branch_inherits_resources,
+    merge_flow_skill_node_resource_maps,
+)
+from apps.flows.src.runtime.agent_memory_resource import resolve_agent_memory_settings_for_runtime
 from core.clients.crm_client import CrmClient
 from core.errors.boundary import PlatformConflictError
 from core.types import JsonObject, JsonValue, require_json_object
@@ -39,17 +44,23 @@ class AgentMemoryNamespaceProvisioner:
     async def ensure_resource_definition(self, resource: ResourceDefinition) -> None:
         if resource.resource_type != ResourceType.AGENT_MEMORY:
             return
-        await self._ensure_config(resource.config)
+        config = parse_memory_config(resource.config)
+        if isinstance(config, AgentMemoryResourceConfig):
+            await self._ensure_config(config)
 
     async def ensure_resource_maps(self, *maps: Mapping[str, ResourceReferenceInput] | None) -> None:
+        unique: dict[str, AgentMemoryResourceConfig] = {}
         for resource_map in maps:
-            if resource_map is None:
+            if not resource_map:
                 continue
-            for raw in resource_map.values():
-                ref = _reference(raw)
-                config = await self._config_for_reference(ref)
-                if config is not None:
-                    await self._ensure_config(config)
+            configs = await resolve_agent_memory_settings_for_runtime(
+                flow_resources=resource_map, skill_resources=None, node_resources_raw={}
+            )
+            for config in configs or []:
+                if isinstance(config, AgentMemoryResourceConfig):
+                    unique[config.namespace] = config
+        for config in unique.values():
+            await self._ensure_config(config)
 
     async def ensure_flow_shape(
         self,
@@ -59,54 +70,28 @@ class AgentMemoryNamespaceProvisioner:
         nodes: Mapping[str, JsonObject] | None,
     ) -> None:
         base: Mapping[str, ResourceReferenceInput] = resources if resources is not None else {}
-        await self.ensure_resource_maps(base)
-        await self._ensure_nodes(nodes, base)
-        if branches is None:
-            return
-        for branch in branches.values():
-            await self.ensure_resource_maps(branch.resources)
+        # Сначала проверяем комбинации, затем создаём каждое пространство один раз.
+        maps = self._effective_maps(base, nodes)
+        for branch in (branches or {}).values():
             inherited = dict(base) if branch_inherits_resources(branch) else {}
             inherited.update(branch.resources)
-            await self._ensure_nodes(branch.nodes, inherited)
+            maps.extend(self._effective_maps(inherited, branch.nodes))
+        await self.ensure_resource_maps(*maps)
 
-    async def _ensure_nodes(
-        self,
-        nodes: Mapping[str, JsonObject] | None,
+    @staticmethod
+    def _effective_maps(
         inherited: Mapping[str, ResourceReferenceInput],
-    ) -> None:
-        if nodes is None:
-            return
-        for node in nodes.values():
+        nodes: Mapping[str, JsonObject] | None,
+    ) -> list[Mapping[str, ResourceReferenceInput]]:
+        result: list[Mapping[str, ResourceReferenceInput]] = [inherited]
+        for node in (nodes or {}).values():
             raw = node.get("resources")
-            if raw is None:
-                continue
-            resources = _resource_map(require_json_object(raw, "node.resources"))
-            await self.ensure_resource_maps(node_resource_overrides(inherited, resources))
+            if raw:
+                resources = _resource_map(require_json_object(raw, "node.resources"))
+                result.append(merge_flow_skill_node_resource_maps(inherited, None, resources))
+        return result
 
-    async def _config_for_reference(self, ref: ResourceReference) -> JsonObject | None:
-        if ref.is_inline:
-            if ref.resource_type != ResourceType.AGENT_MEMORY:
-                return None
-            if ref.config is None:
-                raise ValueError("agent_memory resource config is required")
-            return ref.config
-        if ref.resource_id is None:
-            raise ValueError("shared resource reference requires resource_id")
-        definition = await ResourceDefinition.get(
-            ResourceDefinition.resource_row_id_for_active_company(ref.resource_id)
-        )
-        if definition is None:
-            raise ValueError(f"Shared resource '{ref.resource_id}' not found")
-        if definition.resource_type != ResourceType.AGENT_MEMORY:
-            return None
-        if ref.config is None:
-            return definition.config
-        merged = dict(definition.config)
-        merged.update(ref.config)
-        return require_json_object(merged, "agent_memory.config")
-
-    async def _ensure_config(self, config: JsonObject) -> None:
-        memory_config = AgentMemoryResourceConfig.model_validate(config)
+    async def _ensure_config(self, memory_config: AgentMemoryResourceConfig) -> None:
         namespace = memory_config.namespace
         response = await self._crm_client.ensure_namespace(
             name=namespace,

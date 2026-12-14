@@ -1,7 +1,7 @@
 """Durable execution ledger для flows."""
 
 from .hashing import hash_state_json
-from .manager import DurableWorkflowRuntime, WorkflowStateEventSpec, create_initial_state
+from .manager import DurableWorkflowRuntime, WorkflowStateEventSpec
 from .models import (
     A2AArtifactUpdatedPayload,
     A2AMessageAppendedPayload,
@@ -122,7 +122,6 @@ __all__ = [
     "WorkflowStateEventSpec",
     "apply_state_delta",
     "build_state_delta",
-    "create_initial_state",
     "hash_state_json",
     "parse_workflow_event_payload",
     "workflow_event_payload_json",

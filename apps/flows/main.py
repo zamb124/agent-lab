@@ -10,7 +10,7 @@ from pathlib import Path
 from core.config.loader import load_merged_config
 from core.config.models import LoggingConfig
 from core.logging.setup import setup_logging
-from core.types import JsonObject, require_json_object
+from core.types import require_json_object
 
 _FLOWS_BOOTSTRAP_MERGED = load_merged_config(service_name="flows", silent=True)
 setup_logging(
@@ -42,7 +42,7 @@ from apps.flows.src.tasks.dispatch import enqueue_continuation  # noqa: E402
 from apps.flows.src.tools.authz_gate import bound_tool_authz_gate  # noqa: E402
 from apps.flows.src.triggers.dev_polling import start_dev_polling, stop_dev_polling  # noqa: E402
 from core.a2a.client_tools import LINNEX_AGENT_WEBVIEW_ORIGINS  # noqa: E402
-from core.api.integrations import set_flow_resume_handler  # noqa: E402
+from core.api.integrations import FlowResumeContext, set_flow_resume_handler  # noqa: E402
 from core.app import create_service_app  # noqa: E402
 from core.app.spa import mount_core_frontend, resolve_ui_static_dir  # noqa: E402
 from core.clients.redis_client import RedisClient  # noqa: E402
@@ -50,6 +50,7 @@ from core.config.testing import is_testing  # noqa: E402
 from core.di import recipe  # noqa: E402
 from core.files.service import FilesService  # noqa: E402
 from core.logging import get_logger  # noqa: E402
+from core.models.context_models import Context  # noqa: E402
 from core.office.ai_settings import ONLYOFFICE_AI_BROWSER_CORS_ORIGINS  # noqa: E402
 from core.websocket import WsCommandError  # noqa: E402
 
@@ -74,36 +75,18 @@ async def boot_flows(
     flow_factory: FlowFactory,
 ) -> AsyncIterator[None]:
     """Логика при старте сервиса flows."""
-    async def _flow_resume_via_taskiq(
-        *,
-        flow_id: str,
-        session_id: str,
-        user_id: str,
-        content: str,
-        branch_id: str,
-        channel: str,
-        task_id: str,
-        context_id: str,
-        metadata: JsonObject,
-        is_resume: bool,
-        files: list[JsonObject],
-        context_data: JsonObject,
-        trace_context: JsonObject | None,
-    ) -> None:
+    async def _flow_resume_via_taskiq(resume: FlowResumeContext, content: str) -> None:
         _ = await enqueue_continuation(FlowRun(
-            flow_id=flow_id,
-            session_id=session_id,
-            user_id=user_id,
+            flow_id=resume.flow_id,
+            session_id=resume.session_id,
             content=content,
-            branch_id=branch_id,
-            channel=channel,
-            task_id=task_id,
-            context_id=context_id,
-            metadata=metadata,
-            is_resume=is_resume,
-            files=files,
-            context_data=context_data,
-            trace_context=trace_context,
+            branch_id=resume.branch_id,
+            channel=resume.channel,
+            task_id=resume.task_id,
+            context_id=resume.context_id,
+            is_resume=True,
+            context=Context.from_dict(resume.context_data),
+            trace_context=resume.trace_context,
             background_kind="flow_resume",
         ))
 

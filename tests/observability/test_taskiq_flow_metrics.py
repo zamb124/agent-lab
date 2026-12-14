@@ -106,7 +106,7 @@ async def test_flow_terminal_via_process_flow_task_in_worker_context(
                         "node_type": "llm_node",
                         "node_id": "main",
                         "prompt": "reply",
-                        "llm": {"model": "mock-gpt-4"},
+                        "llm": {"provider": "mock", "model": "mock-gpt-4"},
                     }
                 },
                 "edges": [{"from_node": "main", "to_node": None}],
@@ -124,11 +124,10 @@ async def test_flow_terminal_via_process_flow_task_in_worker_context(
     dispatch = await FlowDispatch.stage(FlowRun(
         flow_id=flow_id,
         session_id=state.session_id,
-        user_id=state.user_id,
         content=state.content,
         task_id=task_id,
         context_id=state.context_id,
-        context_data=ctx.to_dict(),
+        context=ctx,
         background_kind="flow_task",
     ))
     _ = await process_flow_task(

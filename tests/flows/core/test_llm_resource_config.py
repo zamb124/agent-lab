@@ -4,7 +4,7 @@ import pytest
 
 from apps.flows.src.models import ResourceType
 from apps.flows.src.models.node_config import NodeLLMConfig
-from apps.flows.src.models.resource import ResourceDefinition
+from apps.flows.src.models.resource import ResourceDefinition, ResourceMapInput
 from apps.flows.src.runtime.llm_resource_config import (
     infer_unique_llm_resource_key_from_merged_maps,
     resolve_llm_config_with_resource_key,
@@ -21,7 +21,7 @@ async def _shared_resource(resource_id: str, resource_type: ResourceType, config
 
 @pytest.mark.asyncio
 async def test_resolve_merges_inline_llm_resource() -> None:
-    flow_resources = {
+    flow_resources: ResourceMapInput = {
         "gpt": {
             "resource_type": "llm",
             "config": {
@@ -52,8 +52,8 @@ async def test_resolve_shared_resource_from_catalog(unique_id: str) -> None:
         ResourceType.LLM,
         {"provider": "openai", "model": "gpt-4o-mini", "temperature": 0.5},
     )
-    flow_resources = {"shared": {"resource_id": resource_id}}
-    ov = NodeLLMConfig(llm_resource_key="shared", model="should-not-apply")
+    flow_resources: ResourceMapInput = {"shared": {"resource_id": resource_id}}
+    ov = NodeLLMConfig(llm_resource_key="shared", model="should-not-apply", allow_model_selection=True)
     merged = await resolve_llm_config_with_resource_key(
         llm_config=ov,
         flow_resources=flow_resources,
@@ -61,6 +61,7 @@ async def test_resolve_shared_resource_from_catalog(unique_id: str) -> None:
         node_resources_raw={},
     )
     assert merged is not None
+    assert merged.allow_model_selection is True
     assert merged.model == "should-not-apply"
     assert merged.provider == "openai"
     assert merged.temperature == 0.5
@@ -68,7 +69,7 @@ async def test_resolve_shared_resource_from_catalog(unique_id: str) -> None:
 
 @pytest.mark.asyncio
 async def test_infer_unique_llm_key_single_inline() -> None:
-    flow_resources = {
+    flow_resources: ResourceMapInput = {
         "only": {
             "resource_type": "llm",
             "config": {"provider": "openrouter", "model": "x", "temperature": 0.1},
@@ -80,11 +81,20 @@ async def test_infer_unique_llm_key_single_inline() -> None:
         node_resources_raw={},
     )
     assert key == "only"
+    resolved = await resolve_llm_config_with_resource_key(
+        llm_config=NodeLLMConfig(provider="linnex_llm", model="auto", allow_model_selection=True),
+        flow_resources=flow_resources,
+        skill_resources=None,
+        node_resources_raw={},
+    )
+    assert resolved is not None
+    assert (resolved.provider, resolved.model) == ("openrouter", "x")
+    assert not resolved.allows_chat_model_selection(node_type="llm_node", capability="llm_chat")
 
 
 @pytest.mark.asyncio
 async def test_infer_unique_llm_key_none_when_multiple() -> None:
-    flow_resources = {
+    flow_resources: ResourceMapInput = {
         "a": {"resource_type": "llm", "config": {"provider": "openrouter", "model": "a", "temperature": 0.1}},
         "b": {"resource_type": "llm", "config": {"provider": "openrouter", "model": "b", "temperature": 0.2}},
     }

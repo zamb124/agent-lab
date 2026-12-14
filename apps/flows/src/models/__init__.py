@@ -56,7 +56,6 @@ from .flow_config import (
     FlowToolPickerItem,
     FlowType,
     FlowVariableConfig,
-    Permission,
     SimpleEdgeCondition,
 )
 from .flow_speech_settings import (
@@ -180,7 +179,6 @@ __all__ = [
     "MergeMode",
     "NodeToolCallType",
     "OutputAction",
-    "Permission",
     "ReactConfig",
     "ReactLoopMode",
     "EventFilter",

@@ -47,6 +47,7 @@
               }
             ],
             "page_id": "main",
+            "show_in_navigation": true,
             "show_title": true,
             "title": "Conversation"
           }
@@ -130,6 +131,7 @@
               }
             ],
             "page_id": "main",
+            "show_in_navigation": true,
             "show_title": true,
             "title": "Assistant"
           }
@@ -238,6 +240,7 @@
               }
             ],
             "page_id": "main",
+            "show_in_navigation": true,
             "show_title": true,
             "title": "Request"
           }
@@ -319,6 +322,7 @@
               }
             ],
             "page_id": "main",
+            "show_in_navigation": true,
             "show_title": true,
             "title": "Sign in"
           }
@@ -401,6 +405,7 @@
               }
             ],
             "page_id": "main",
+            "show_in_navigation": true,
             "show_title": true,
             "title": "Contact"
           }
@@ -564,6 +569,7 @@
               }
             ],
             "page_id": "main",
+            "show_in_navigation": true,
             "show_title": true,
             "title": "Form"
           }
@@ -706,6 +712,7 @@
               }
             ],
             "page_id": "main",
+            "show_in_navigation": true,
             "show_title": true,
             "title": "Dashboard"
           }
@@ -814,6 +821,7 @@
               }
             ],
             "page_id": "main",
+            "show_in_navigation": true,
             "show_title": true,
             "title": "Statistics"
           }
@@ -905,6 +913,7 @@
               }
             ],
             "page_id": "main",
+            "show_in_navigation": true,
             "show_title": true,
             "title": "Status"
           }
@@ -1005,6 +1014,7 @@
               }
             ],
             "page_id": "main",
+            "show_in_navigation": true,
             "show_title": true,
             "title": "Tasks"
           }
@@ -1118,6 +1128,7 @@
               }
             ],
             "page_id": "main",
+            "show_in_navigation": true,
             "show_title": true,
             "title": "Product"
           }
@@ -1184,6 +1195,7 @@
               }
             ],
             "page_id": "main",
+            "show_in_navigation": true,
             "show_title": true,
             "title": "Done"
           }
@@ -1292,6 +1304,7 @@
               }
             ],
             "page_id": "main",
+            "show_in_navigation": true,
             "show_title": true,
             "title": "Profile"
           }
@@ -1384,6 +1397,7 @@
               }
             ],
             "page_id": "main",
+            "show_in_navigation": true,
             "show_title": true,
             "title": "Event"
           }
@@ -1470,6 +1484,7 @@
               }
             ],
             "page_id": "main",
+            "show_in_navigation": true,
             "show_title": true,
             "title": "Notifications"
           }
@@ -1488,6 +1503,7 @@
           {
             "blocks": [],
             "page_id": "main",
+            "show_in_navigation": true,
             "show_title": true,
             "title": "Page"
           }

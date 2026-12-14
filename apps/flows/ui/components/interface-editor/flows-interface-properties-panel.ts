@@ -610,6 +610,9 @@ export class FlowsInterfacePropertiesPanel extends PlatformElement {
                 <platform-field mode="edit" type="boolean" .label=${this.t('interface_editor.page_show_title')} .value=${shown}
                     @change=${(event: CustomEvent) => this._pageChange('show_title', event.detail.value)}></platform-field>
                 <div class="hint">${this.t('interface_editor.page_show_title_hint')}</div>
+                <platform-field mode="edit" type="boolean" .label=${this.t('interface_editor.page_navigation')} .value=${page.show_in_navigation !== false}
+                    @change=${(event: CustomEvent) => this._pageChange('show_in_navigation', event.detail.value)}></platform-field>
+                <div class="hint">${this.t('interface_editor.page_navigation_hint')}</div>
             </div>
         `;
     }

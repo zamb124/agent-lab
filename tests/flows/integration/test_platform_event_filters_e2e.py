@@ -20,9 +20,9 @@ from apps.flows.src.services.platform_event_consumer import PlatformEventConsume
 from apps.flows.src.triggers.handlers.platform_event import (
     dispatch_platform_event_triggers,
     platform_event_trigger_index_key,
-    platform_event_trigger_index_member,
     platform_event_trigger_run_id,
 )
+from apps.flows.src.triggers.index import trigger_index_member
 from core.events import (
     PLATFORM_EVENT_CATALOG_KEY,
     PlatformEvent,
@@ -336,7 +336,7 @@ async def test_create_platform_event_trigger_accepts_catalog_filters(
     assert body["status"] == "active"
     assert body["type"] == TriggerType.PLATFORM_EVENT.value
 
-    member = platform_event_trigger_index_member(
+    member = trigger_index_member(
         company_id="system", flow_id=flow_id, trigger_id=trigger_id
     )
     indexed = await di.redis_client.smembers(
@@ -451,7 +451,7 @@ async def test_dispatch_eq_ne_contains_and_and_filters(
     assert fired_mismatch == 1
 
     for trigger_id in (trigger_match, trigger_empty):
-        member = platform_event_trigger_index_member(
+        member = trigger_index_member(
             company_id="system", flow_id=flow_id, trigger_id=trigger_id
         )
         _ = await di.redis_client.srem(
@@ -544,7 +544,7 @@ async def test_dispatch_enum_filter_on_comment_role(
         )
     ) == 0
 
-    member = platform_event_trigger_index_member(
+    member = trigger_index_member(
         company_id="system", flow_id=flow_id, trigger_id=trigger_id
     )
     _ = await di.redis_client.srem(
@@ -620,7 +620,7 @@ async def test_publish_domain_event_then_dispatch_uses_same_payload_contract(
     )
     assert fired == 1
 
-    member = platform_event_trigger_index_member(
+    member = trigger_index_member(
         company_id="system", flow_id=flow_id, trigger_id=trigger_id
     )
     _ = await di.redis_client.srem(
@@ -680,7 +680,7 @@ async def test_update_platform_event_trigger_rejects_bad_filters_with_400(
     first = require_json_object(filters[0], "filter")
     assert first["path"] == "entity_type"
 
-    member = platform_event_trigger_index_member(
+    member = trigger_index_member(
         company_id="system", flow_id=flow_id, trigger_id=trigger_id
     )
     _ = await di.redis_client.srem(
@@ -738,7 +738,7 @@ async def test_update_platform_event_trigger_accepts_valid_filter_change(
     first = require_json_object(filters[0], "filter")
     assert first["value"] == "person"
 
-    member = platform_event_trigger_index_member(
+    member = trigger_index_member(
         company_id="system", flow_id=flow_id, trigger_id=trigger_id
     )
     indexed = await di.redis_client.smembers(
@@ -870,7 +870,7 @@ async def test_create_accepts_boolean_integer_number_filters_and_dispatch(
         )
     ) == 0
 
-    member = platform_event_trigger_index_member(
+    member = trigger_index_member(
         company_id="system", flow_id=flow_id, trigger_id=trigger_id
     )
     _ = await di.redis_client.srem(
@@ -918,7 +918,7 @@ async def test_create_uses_in_process_catalog_when_redis_entry_missing(
     )
     assert created.status_code == 200, created.text
 
-    member = platform_event_trigger_index_member(
+    member = trigger_index_member(
         company_id="system", flow_id=flow_id, trigger_id=trigger_id
     )
     _ = await di.redis_client.srem(
@@ -1028,7 +1028,7 @@ async def test_dispatch_persists_completed_state(
     assert state.triggers[trigger_id].context["entity_id"] == f"person_{unique_id}"
     assert state.response == "PE completed"
 
-    member = platform_event_trigger_index_member(
+    member = trigger_index_member(
         company_id="system", flow_id=flow_id, trigger_id=trigger_id
     )
     _ = await di.redis_client.srem(
@@ -1110,7 +1110,7 @@ async def test_dispatch_idempotent_same_run_id(
     assert state2.session_id == state1.session_id
     assert state2.terminal_task_state == "completed"
 
-    member = platform_event_trigger_index_member(
+    member = trigger_index_member(
         company_id="system", flow_id=flow_id, trigger_id=trigger_id
     )
     _ = await di.redis_client.srem(
@@ -1184,7 +1184,7 @@ async def test_handle_event_fires_triggers(
     assert state.content == f"Org {unique_id}"
     assert state.response == "From handle_event"
 
-    member = platform_event_trigger_index_member(
+    member = trigger_index_member(
         company_id="system", flow_id=flow_id, trigger_id=trigger_id
     )
     _ = await di.redis_client.srem(
@@ -1253,7 +1253,7 @@ async def test_filter_mismatch_no_state(
     state = await di.workflow_runtime.get_state(f"{flow_id}:{run_id}")
     assert state is None
 
-    member = platform_event_trigger_index_member(
+    member = trigger_index_member(
         company_id="system", flow_id=flow_id, trigger_id=trigger_id
     )
     _ = await di.redis_client.srem(

@@ -23,7 +23,7 @@ alwaysApply: false
 
 ## Инварианты
 
-1. Ответ пользователя маршрутизирует только channel layer: `BaseChannel._prepare_task_params` (`is_handoff_user_reply`, `resolve_active_handoff_child`) → `_enqueue_task` → `resolve_execution_target` (`FlowExecutionTarget`) до `FlowDispatch.accept_turn`; worker `process_task` маршрут не меняет.
+1. Канал выбирает маршрут до `FlowDispatch.accept_turn`. Метод `BaseChannel._prepare_task_params` вызывает `require_handoff_child`. Активная связь `ChildWorkflowLink` и проекция дочерней сессии должны совпадать с прерыванием. При несовпадении ход отклоняется. Воркер исполняет уже выбранный маршрут.
 2. Ответ при активном handoff идёт в child session с новым `task_id`.
 3. `_handle_handoff`: depth++ (`assert_handoff_depth_allowed`, `handoff_max_depth`), `InterruptManager.apply_handoff_interrupt`, `ChildWorkflowLink`, событие `handoff_initiated`, `kickoff_child_flow`.
 4. `complete_handback`: tool result в сообщения parent, merge `handback_return_variables` (валидация JSON Schema по `output_schema` entry-ноды child — `_validate_handback_variables`), событие `handback_completed`, resume parent.

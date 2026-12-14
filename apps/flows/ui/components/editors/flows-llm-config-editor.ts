@@ -25,6 +25,7 @@
 
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
+import { LINNEX_LLM_AUTO_MODEL, LINNEX_LLM_PROVIDER } from '@platform/lib/components/llm/model-choice.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-button.js';
@@ -37,8 +38,6 @@ import { formatJsonPretty } from '@platform/lib/utils/json-format.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 
 const REASONING_LEVELS = Object.freeze(['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh']);
-const LINNEX_LLM_PROVIDER = 'linnex_llm';
-const LINNEX_LLM_AUTO_MODEL = 'auto';
 const DEFAULT_LLM_CAPABILITY = 'llm_chat';
 
 export class FlowsLlmConfigEditor extends PlatformElement {
@@ -483,9 +482,7 @@ export class FlowsLlmConfigEditor extends PlatformElement {
         if (provider.length === 0) {
             delete next.provider;
         }
-        if (base.provider === LINNEX_LLM_PROVIDER && next.model === LINNEX_LLM_AUTO_MODEL) {
-            delete next.model;
-        }
+        if (provider !== base.provider) delete next.model;
         this.emit('change', { config: next });
     }
 
@@ -626,8 +623,9 @@ export class FlowsLlmConfigEditor extends PlatformElement {
             : '{}';
         const models = this._modelsList();
         const providers = this._providersList();
+        const autoLabel = this.t('llm_config_editor.auto');
         const providerEnumValues = [
-            { value: '', label: '—' },
+            { value: '', label: autoLabel },
             ...providers.map((providerItem) => {
                 if (isPlainObject(providerItem)) {
                     const value = typeof providerItem.value === 'string' ? providerItem.value : '';
@@ -644,9 +642,9 @@ export class FlowsLlmConfigEditor extends PlatformElement {
         ];
         const providerViewValues = provider.length > 0
             ? [{ value: provider, label: provider }]
-            : [{ value: '', label: '—' }];
+            : [{ value: '', label: autoLabel }];
         const modelEnumValues = [
-            { value: '', label: '—' },
+            { value: linnexLlm ? LINNEX_LLM_AUTO_MODEL : '', label: !provider || linnexLlm ? autoLabel : '—' },
             ...models.map((modelItem) => {
                 if (typeof modelItem === 'string') {
                     return { value: modelItem, label: modelItem };
@@ -663,18 +661,18 @@ export class FlowsLlmConfigEditor extends PlatformElement {
                 else if (typeof modelItem.value === 'string' && modelItem.value.length > 0) optLabel = modelItem.value;
                 else optLabel = asString(modelItem.id);
                 return { value: optValue, label: optLabel };
-            }),
+            }).filter(item => !((linnexLlm || !provider) && item.value === LINNEX_LLM_AUTO_MODEL)),
         ];
         const reasoningEnumValues = REASONING_LEVELS.map((lv) => (lv === ''
             ? { value: '', label: '—' }
             : { value: lv, label: lv }));
-        const modelField = this.readOnly
+        const modelField = this.readOnly || (!provider && !model)
             ? html`<platform-field
                 type="string"
                 mode="view"
                 .label=${this.t('llm_config_editor.model')}
                 .hint=${this._modelHint(provider, model)}
-                .value=${model}
+                .value=${linnexLlm && model === LINNEX_LLM_AUTO_MODEL ? autoLabel : model || autoLabel}
             ></platform-field>`
             : (models.length > 0
                 ? html`<platform-field

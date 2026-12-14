@@ -1,31 +1,27 @@
-"""Flows editor tools — thin wrappers over FlowsClient.
-
-LLM `mode=propose|apply` is a workflow switch, not authorization: apply requires a prior
-propose and a server-validated pending_action_id (LaraActionEngine). Phase 3 will move
-approval to server-owned effects.
-"""
+"""Инструменты редактора FLOWS. Применение требует подтверждённого действия LaraActionEngine."""
 
 from __future__ import annotations
 
 import json
-from typing import ClassVar, Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import Field, model_validator
 
 from apps.flows.src.services.flows_client import FlowsClient
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.decorator import tool
-from core.types import JsonValue
+from core.models import StrictBaseModel
 
 
-class FlowsReadContextArgs(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
+class FlowsListNodesArgs(StrictBaseModel):
     flow_id: str = Field(..., min_length=1, description="ID flow в сервисе flows.")
     branch_id: str | None = Field(
         None,
         description="ID ветки (branch). Для базового графа передай base или оставь пустым.",
     )
+
+
+class FlowsReadContextArgs(FlowsListNodesArgs):
     node_id: str | None = Field(
         None,
         description=(
@@ -35,31 +31,44 @@ class FlowsReadContextArgs(BaseModel):
     )
 
 
-class FlowsGetNodeArgs(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    flow_id: str = Field(..., min_length=1, description="ID flow в сервисе flows.")
+class FlowsGetNodeArgs(FlowsListNodesArgs):
     node_id: str = Field(..., min_length=1, description="ID ноды в выбранной ветке.")
-    branch_id: str | None = Field(
-        None,
-        description="ID ветки (branch). Для базового графа передай base или оставь пустым.",
-    )
 
 
-class FlowsListNodesArgs(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    flow_id: str = Field(..., min_length=1, description="ID flow в сервисе flows.")
-    branch_id: str | None = Field(
-        None,
-        description="ID ветки (branch). Для базового графа передай base или оставь пустым.",
-    )
-
-
-class FlowsPatchNodeArgs(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
+class _FlowsPatchArgs(StrictBaseModel):
     flow_id: str | None = Field(None, description="ID flow (обязателен при mode=propose).")
+    patch_json: str | None = None
+    mode: Literal["propose", "apply"] = Field(
+        "propose",
+        description=(
+            "propose — подготовить действие и ждать подтверждения; "
+            "apply — применить по pending_action_id из prior propose. "
+            "mode is not authorization: server validates pending_action_id."
+        ),
+    )
+    pending_action_id: str | None = Field(
+        None, min_length=1,
+        description="ID действия из propose. Обязателен для mode=apply.",
+    )
+    idempotency_key: str | None = Field(
+        None,
+        description="Идемпотентный ключ выполнения. Если не передан, используется pending_action_id.",
+    )
+
+    @model_validator(mode="after")
+    def _validate_mode(self) -> Self:
+        if self.mode == "apply":
+            if not self.pending_action_id:
+                raise ValueError("pending_action_id is required when mode='apply'")
+            return self
+        if not self.flow_id:
+            raise ValueError("flow_id is required when mode='propose'")
+        if not self.patch_json:
+            raise ValueError("patch_json is required when mode='propose'")
+        return self
+
+
+class FlowsPatchNodeArgs(_FlowsPatchArgs):
     node_id: str | None = Field(None, description="ID ноды (обязателен при mode=propose).")
     patch_json: str | None = Field(
         None,
@@ -69,97 +78,21 @@ class FlowsPatchNodeArgs(BaseModel):
         None,
         description="ID ветки (branch). Для base можно не передавать.",
     )
-    mode: Literal["propose", "apply"] = Field(
-        "propose",
-        description=(
-            "propose — подготовить действие и ждать подтверждения; "
-            "apply — применить по pending_action_id из prior propose. "
-            "mode is not authorization: server validates pending_action_id."
-        ),
-    )
-    pending_action_id: str | None = Field(
-        None,
-        description="ID действия из propose. Обязателен для mode=apply.",
-    )
-    idempotency_key: str | None = Field(
-        None,
-        description="Идемпотентный ключ выполнения. Если не передан, используется pending_action_id.",
-    )
-
-    @field_validator("pending_action_id", mode="before")
-    @classmethod
-    def _strip_pending_patch_node(cls, v: JsonValue) -> JsonValue:
-        if v is None:
-            return None
-        if isinstance(v, str):
-            return v.strip() or None
-        return v
 
     @model_validator(mode="after")
-    def _flows_patch_node_mode(self) -> "FlowsPatchNodeArgs":
-        if self.mode == "apply":
-            if self.pending_action_id is None:
-                raise ValueError("pending_action_id is required when mode='apply'")
-            return self
-        fid = self.flow_id
-        nid = self.node_id
-        pj = self.patch_json
-        if not fid or not str(fid).strip():
-            raise ValueError("flow_id is required when mode='propose'")
-        if not nid or not str(nid).strip():
+    def _require_node_for_proposal(self) -> Self:
+        if self.mode == "propose" and not self.node_id:
             raise ValueError("node_id is required when mode='propose'")
-        if pj is None or not str(pj).strip():
-            raise ValueError("patch_json is required when mode='propose'")
         return self
 
 
-class FlowsPatchFlowArgs(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    flow_id: str | None = Field(None, description="ID flow (обязателен при mode=propose).")
+class FlowsPatchFlowArgs(_FlowsPatchArgs):
     patch_json: str | None = Field(
         None,
         description=(
             "JSON-объект изменений flow при mode=propose. Разрешённые поля: name, description, tags, variables."
         ),
     )
-    mode: Literal["propose", "apply"] = Field(
-        "propose",
-        description=(
-            "propose — подготовить действие и ждать подтверждения; "
-            "apply — применить по pending_action_id из prior propose. "
-            "mode is not authorization: server validates pending_action_id."
-        ),
-    )
-    pending_action_id: str | None = Field(
-        None,
-        description="ID действия из propose. Обязателен для mode=apply.",
-    )
-    idempotency_key: str | None = Field(
-        None,
-        description="Идемпотентный ключ выполнения. Если не передан, используется pending_action_id.",
-    )
-
-    @field_validator("pending_action_id", mode="before")
-    @classmethod
-    def _strip_pending_patch_flow(cls, v: JsonValue) -> JsonValue:
-        if v is None:
-            return None
-        if isinstance(v, str):
-            return v.strip() or None
-        return v
-
-    @model_validator(mode="after")
-    def _flows_patch_flow_mode(self) -> "FlowsPatchFlowArgs":
-        if self.mode == "apply":
-            if self.pending_action_id is None:
-                raise ValueError("pending_action_id is required when mode='apply'")
-            return self
-        if self.flow_id is None or not str(self.flow_id).strip():
-            raise ValueError("flow_id is required when mode='propose'")
-        if self.patch_json is None or not str(self.patch_json).strip():
-            raise ValueError("patch_json is required when mode='propose'")
-        return self
 
 
 @tool(
@@ -233,11 +166,9 @@ async def flows_read_context(
 @tool(
     name="flows_patch_node",
     description=(
-        "Готовит patch ноды flow для применения во внешнем UI (mode=propose), "
-        "или применяет ранее предложенный patch (mode=apply + pending_action_id). "
-        "apply requires a prior propose; mode is not authorization — server validates "
-        "pending_action_id. Returns node_before/node_after and ui_events; "
-        "сам tool не сохраняет flow на propose."
+        "Предлагает изменение шага. В режиме propose показывает карточку, "
+        "возвращает changed_fields и pending_action_id без записи правок. "
+        "Только после подтверждения пользователя можно вызвать apply с тем же pending_action_id."
     ),
     tags=["flows"],
     parameters_model=FlowsPatchNodeArgs,
@@ -280,11 +211,9 @@ async def flows_patch_node(
 @tool(
     name="flows_patch_flow",
     description=(
-        "Готовит patch к самому flow (name/description/tags/variables) для применения "
-        "во внешнем UI (mode=propose), или применяет ранее предложенный patch "
-        "(mode=apply + pending_action_id). apply requires a prior propose; mode is not "
-        "authorization — server validates pending_action_id. "
-        "Returns flow_before/flow_after and ui_events; сам tool не сохраняет flow на propose."
+        "Предлагает изменение агента (name, description, tags, variables). В режиме propose показывает карточку, "
+        "возвращает changed_fields и pending_action_id без записи правок. "
+        "Только после подтверждения пользователя можно вызвать apply с тем же pending_action_id."
     ),
     tags=["flows"],
     parameters_model=FlowsPatchFlowArgs,

@@ -13,7 +13,6 @@ TASK_CLIENT_TOOLS_DEADLINE_TICK = declare_task(
 TASK_EXECUTE_SCHEDULED = declare_task(
     "execute_scheduled_task", queue="flows_worker", scheduled=True
 )
-TASK_EXECUTE_NODE = declare_task("execute_node", queue="flows_worker")
 TASK_EXECUTE_TOOL = declare_task("execute_tool", queue="flows_worker")
 TASK_EXECUTE_EVALUATION_RUN = declare_task("execute_evaluation_run", queue="flows_worker")
 TASK_ENQUEUE_PENDING_EVALUATION_RUNS = declare_task(
@@ -52,7 +51,6 @@ __all__ = [
     "TASK_DISPATCH_EMAIL_TRIGGERS",
     "TASK_ENQUEUE_PENDING_EVALUATION_RUNS",
     "TASK_EXECUTE_EVALUATION_RUN",
-    "TASK_EXECUTE_NODE",
     "TASK_EXECUTE_SCHEDULED",
     "TASK_EXECUTE_TOOL",
     "TASK_FLOWS_REMOTE_TASK_FINISHED",

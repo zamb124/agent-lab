@@ -6,7 +6,7 @@ import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { MemoryRecallRequest, MemoryRecallResponse, EntitySearchQueryRequest } from '@platform/lib/events/wire/crm.gen.js';
-import { memoryCounts } from '../../_helpers/flows-memory-attach.js';
+import { memoryCounts, memoryAddress } from '../../_helpers/flows-memory-attach.js';
 import '@platform/lib/components/platform-empty-state.js';
 import type { ControllerFor, OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -24,6 +24,8 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
     static override properties: PropertyDeclarations = {
         resourceId: { type: String },
         resource: { type: Object },
+        bankLocked: { type: Boolean },
+        inheritedCapture: { type: Boolean },
         compactHeader: { type: Boolean, reflect: true, attribute: 'compact-header' },
         _probeQuery: { type: String, state: true },
         _probeResult: { type: Object, state: true },
@@ -36,6 +38,8 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
     };
     declare resourceId: string;
     declare resource: Record<string, unknown> | null;
+    declare bankLocked: boolean;
+    declare inheritedCapture: boolean;
     declare compactHeader: boolean;
 
     static override styles: CSSResultGroup = [PlatformElement.styles, css`
@@ -91,6 +95,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
 
     private _companyId: SelectController<string | null>;
     private _namespaceEnsure: OpController;
+    private _readOp: ControllerFor<'crm/memory_read'> | null = null;
     private _recallOp: ControllerFor<'crm/recall_memory'>;
     private _namespaces: ResourceController;
     private _namespacesLoaded: boolean;
@@ -192,8 +197,14 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
     /** Recall-отладчик: тот же op crm/recall_memory с конфигом ноды — разработчик
      *  видит ровно то, что агент вспомнит, ДО запуска. Ни у кого из memory-решений
      *  такого нет: проверка памяти — часть редактора агента, а не отдельная система. */
+    private _readScope(config: Record<string, unknown>): 'bank' | 'company' | 'bank_and_personal' {
+        const scope = config.read_scope;
+        if (scope === 'bank' || scope === 'company' || scope === 'bank_and_personal') return scope;
+        return config.capture_scope === 'user' ? 'bank_and_personal' : 'bank';
+    }
+
     private async _runProbe(config: Record<string, unknown>): Promise<void> {
-        const namespace = typeof config.namespace === 'string' ? config.namespace.trim() : '';
+        const namespace = memoryAddress({ config }).trim();
         const query = this._probeQuery.trim();
         if (namespace.length === 0 || query.length === 0) {
             return;
@@ -210,7 +221,13 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         }
         this._probeError = false;
         this._probeResult = null;
-        const response = await this._recallOp.run(request);
+        request.read_scope = this._readScope(config);
+        const response = typeof config.publication_id === 'string'
+            ? await (this._readOp ??= this.useOp('crm/memory_read')).run({
+                publication_id: config.publication_id, query, max_tokens: request.max_tokens,
+                budget: request.budget, revision: typeof config.revision === 'number' ? config.revision : null,
+            })
+            : await this._recallOp.run(request);
         if (namespace !== this._loadedFor || !this.isConnected) return;
         this._probeError = response === null;
         this._probeResult = response;
@@ -247,14 +264,16 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
     override willUpdate(changed: Map<string, unknown>): void {
         super.willUpdate(changed);
         const config = asObject(this.resource?.config);
-        const namespace = typeof config.namespace === 'string' ? config.namespace.trim() : '';
+        const namespace = memoryAddress({ config }).trim();
         if (namespace !== this._loadedFor) {
             this._probeResult = null;
             this._probeError = false;
             this._loadedFor = namespace;
             this._pulse = null;
             this._feedItems = [];
-            void this._loadMemoryState(namespace);
+            if (typeof config.publication_id !== 'string') {
+                void this._loadMemoryState(namespace);
+            }
         }
     }
 
@@ -377,7 +396,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                         : html`<div class="memory-pulse-line">${counts.map((entry) => entry[0]).join(' · ')}</div>`}
                 ${items.map((item) => {
                     const entityId = typeof item.entity_id === 'string' ? item.entity_id : '';
-                    const editing = this._editingId !== null && this._editingId === entityId;
+                    const editing = !this.bankLocked && this._editingId !== null && this._editingId === entityId;
                     const confirming = this._confirmDeleteId === entityId;
                     return html`
                         <div class="memory-item" data-entity-id=${entityId}>
@@ -411,14 +430,14 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                                     </div>
                                 `
                                 : html`
-                                    <div class="memory-item-head" @click=${() => this._startEdit(item)}>
+                                    <div class="memory-item-head" @click=${() => !this.bankLocked && this._startEdit(item)}>
                                         <span class="memory-item-type">${this._memoryTypeLabel(item.entity_type)}</span>
                                         <span class="memory-item-name">${typeof item.name === 'string' ? item.name : ''}</span>
                                         <span class="memory-item-time">${this._formatStamp(item.created_at)}</span>
                                     </div>
                                     <div class="memory-item-content">${typeof item.description === 'string' ? item.description : ''}</div>
                                     <div class="memory-item-actions">
-                                        ${confirming
+                                        ${this.bankLocked ? '' : confirming
                                             ? html`
                                                 <platform-button
                                                     class="memory-icon-button memory-delete-confirm"
@@ -507,7 +526,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         const mission = this._probeResult !== null && typeof this._probeResult.recall_mission === 'string'
             ? this._probeResult.recall_mission
             : '';
-        const running = this._recallOp.busy === true;
+        const running = this._recallOp.busy === true || this._readOp?.busy === true;
         return html`
             <div class="probe">
                 <div class="probe-title">${this.t('agent_memory_resource_editor.probe_title')}</div>
@@ -553,6 +572,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                                         <span class="probe-item-score">${typeof item.score === 'number' ? item.score.toFixed(2) : ''}</span>
                                     </div>
                                     <div class="probe-item-content">${item.content}</div>
+                                    ${item.source_url ? html`<a class="open-memory" href=${item.source_url} target="_blank" rel="noopener noreferrer">${this.t('memory_catalog.source')}</a>` : ''}
                                     <div class="probe-item-channels">
                                         ${Array.isArray(item.match_types)
                                             ? item.match_types.map((mt) => html`<span class="probe-channel">${this._matchTypeLabel(mt)}</span>`)
@@ -568,6 +588,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
 
     override render(): TemplateResult {
         const config = asObject(this.resource?.config);
+        const published = typeof config.publication_id === 'string';
         const namespace = typeof config.namespace === 'string' ? config.namespace : '';
         return html`
             <flows-base-resource-editor
@@ -577,6 +598,18 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                 .compactHeader=${this.compactHeader}
                 @change=${(e: CustomEvent) => this.emit('change', e.detail)}
             >
+                ${published ? html`
+                    <div slot="settings" class="probe-mission">${config.publication_id} · ${this.t('memory_catalog.locked')}</div>
+                    <platform-field slot="settings" type="number" mode="edit"
+                        .label=${this.t('memory_catalog.revision')} .hint=${this.t('memory_catalog.revision_hint')}
+                        .value=${config.revision ?? ''}
+                        @change=${(event: CustomEvent) => {
+                            const value = Number(event.detail.value);
+                            const revision = Number.isSafeInteger(value) && value > 0 ? value : null;
+                            this.emit('change', { resourceId: this.resourceId, patch: { config: { ...config, revision } } });
+                        }}>
+                    </platform-field>
+                ` : html`
                 <platform-field
                     slot="settings"
                     type="string"
@@ -593,6 +626,17 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                         });
                     }}
                 ></platform-field>
+                <platform-field slot="settings" type="enum" mode="edit"
+                    .label=${this.t('memory_catalog.scope')}
+                    .config=${{ values: ['bank', 'bank_and_personal', 'company'].map(value => ({
+                        value, label: this.t(`memory_catalog.scope_${value}`),
+                    })) }}
+                    .value=${this._readScope(config)}
+                    @change=${(event: CustomEvent) => this.emit('change', {
+                        resourceId: this.resourceId, patch: { config: { ...config, read_scope: event.detail.value } },
+                    })}>
+                </platform-field>
+                `}
                 <platform-field
                     slot="settings"
                     type="enum"
@@ -633,6 +677,8 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                         });
                     }}
                 ></platform-field>
+
+                ${published ? '' : html`
                 <platform-field
                     slot="settings"
                     type="number"
@@ -652,6 +698,10 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                         });
                     }}
                 ></platform-field>
+
+                ${this.bankLocked || this.inheritedCapture
+                    ? html`<div slot="settings" class="probe-mission">${this.t(this.bankLocked ? 'memory_catalog.lock_hint' : 'memory_catalog.inherited_capture')}</div>`
+                    : html`
                 <platform-field
                     slot="settings"
                     type="boolean"
@@ -688,20 +738,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                         });
                     }}
                 ></platform-field>
-                <platform-field
-                    slot="settings"
-                    type="boolean"
-                    mode="edit"
-                    .label=${this.t('agent_memory_resource_editor.field_show_in_chat')}
-                    .hint=${this.t('agent_memory_resource_editor.hint_show_in_chat')}
-                    .value=${config.show_in_chat !== false}
-                    @change=${(e: CustomEvent) => {
-                        this.emit('change', {
-                            resourceId: this.resourceId,
-                            patch: { config: { ...config, show_in_chat: e.detail?.value === true } },
-                        });
-                    }}
-                ></platform-field>
+                `}
                 <platform-field
                     slot="settings"
                     type="boolean"
@@ -729,10 +766,25 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                         </a>
                     `
                     : ''}
+                `}
+                <platform-field
+                    slot="settings"
+                    type="boolean"
+                    mode="edit"
+                    .label=${this.t('agent_memory_resource_editor.field_show_in_chat')}
+                    .hint=${this.t('agent_memory_resource_editor.hint_show_in_chat')}
+                    .value=${config.show_in_chat !== false}
+                    @change=${(e: CustomEvent) => {
+                        this.emit('change', {
+                            resourceId: this.resourceId,
+                            patch: { config: { ...config, show_in_chat: e.detail?.value === true } },
+                        });
+                    }}
+                ></platform-field>
             </flows-base-resource-editor>
             ${this._renderMemorySection(namespace)}
             ${this._renderMemoryGraphSection(namespace)}
-            ${this._renderProbeSection(config, namespace)}
+            ${this._renderProbeSection(config, memoryAddress({ config }))}
         `;
     }
 }

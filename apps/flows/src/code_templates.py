@@ -277,12 +277,6 @@ def starter_templates(language: CapabilityLanguage) -> list[CodeTemplate]:
     ]
 
 
-def is_starter_code(code: str) -> bool:
-    """True, если код совпадает с одним из платформенных стартеров (любой язык)."""
-    trimmed = code.strip()
-    return any(template.strip() == trimmed for template in _STARTER_CODE.values())
-
-
 # ──────────────────────────────────────────────────────────────────────────────
 # Библиотека curated-примеров кнопки «Примеры»: каждый исполняется живым тестом
 # на всех 5 языках (tests/flows/test_code_example_templates.py). Формы вызовов —

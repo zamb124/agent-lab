@@ -257,7 +257,7 @@ async def _execute_tool_call_task(
     """Выполняет tool_call task — только инлайн-тулы из tool_repository."""
     tool = await di.tool_registry.materialize({"tool_id": tool_name})
 
-    state = ExecutionState.create(
+    state = ExecutionState(
         task_id=str(uuid.uuid4()),
         context_id=context_id,
         user_id=user_id,

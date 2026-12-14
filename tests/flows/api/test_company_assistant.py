@@ -134,6 +134,7 @@ async def test_assistant_created_in_company_catalog(client: AsyncClient, unique_
         path = f"/flows/api/v1/{created.flow_id}/interface"
         default = await client.get(path)
         assert default.status_code == 200 and "skill_catalog" not in default.json()
+        assert default.json()["capabilities"]["model_selection"] is True
         response = await client.get(path, params={"include_skills": "true"})
         assert response.status_code == 200, response.text
         catalog = FlowInterfaceResponse.model_validate_json(response.content).skill_catalog

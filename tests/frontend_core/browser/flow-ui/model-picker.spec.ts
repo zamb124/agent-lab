@@ -32,7 +32,7 @@ function press(el: HTMLElement, key: string): void {
 describe('flow-ui-model-picker', () => {
     afterEach(() => fixtureCleanup());
 
-    it('collapsed pill показывает модель компании и открывает меню со всеми опциями', async () => {
+    it('Кнопка показывает Авто и открывает меню со всеми опциями', async () => {
         const el = await pickerFixture();
         const trigger = qs<HTMLButtonElement>(shadow(el), '.trigger');
         expect(trigger.textContent).to.contain('Авто');
@@ -40,6 +40,7 @@ describe('flow-ui-model-picker', () => {
         await elementUpdated(el);
         expect(input(el).getAttribute('placeholder')).to.equal('Найти модель…');
         expect(options(el)).to.have.length(4);
+        expect(options(el)[0]?.textContent).to.contain('Агент выбирает модель для каждого шага');
         expect(options(el).map((option) => option.textContent).join('\n')).to.contain('Claude Sonnet 4.5');
     });
 

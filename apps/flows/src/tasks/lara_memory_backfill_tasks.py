@@ -13,7 +13,7 @@ from apps.flows.di import Di
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.services.flows_loader import FlowsLoader
 from apps.flows.src.tasks.task_names import TASK_LARA_MEMORY_BACKFILL
-from core.context import clear_context, set_context
+from core.context import reset_context, set_context
 from core.logging import get_logger
 from core.models.context_models import Context
 from core.models.i18n_models import Language
@@ -47,7 +47,7 @@ async def lara_memory_backfill(
         active_company=Company(company_id=company_id, name=company_id, subdomain=""),
         metadata={},
     )
-    _ = set_context(company_context)
+    token = set_context(company_context)
     try:
         flow = await FlowConfig.current_for_flow(_LARA_FLOW_ID)
         if flow is None:
@@ -84,4 +84,4 @@ async def lara_memory_backfill(
         logger.info("flows.lara_memory_backfill.backfilled", company_id=company_id)
         return {"company_id": company_id, "status": "backfilled"}
     finally:
-        clear_context()
+        reset_context(token)

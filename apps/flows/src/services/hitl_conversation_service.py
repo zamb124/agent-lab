@@ -15,7 +15,7 @@ from a2a.types.a2a_pb2 import ROLE_USER
 
 from apps.flows.src.a2a import A2ATaskProjectionService, ensure_submitted_a2a_task
 from apps.flows.src.durable_execution import ConversationMessageAppendedPayload
-from apps.flows.src.durable_execution.manager import DurableWorkflowRuntime, create_initial_state
+from apps.flows.src.durable_execution.manager import DurableWorkflowRuntime
 from apps.flows.src.models.hitl_conversation import (
     HITL_CONVERSATION_TURN_APPENDED,
     ConversationSnapshot,
@@ -453,7 +453,7 @@ class HitlConversationService:
         if runtime_state is not None:
             state = runtime_state
         else:
-            state = create_initial_state(
+            state = ExecutionState(
                 task_id=parked_task_id,
                 context_id=ref.context_id,
                 user_id="",

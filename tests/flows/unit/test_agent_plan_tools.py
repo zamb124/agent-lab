@@ -16,7 +16,7 @@ from tests.flows._tool_authz_context import bind_flow_tool_authz_context
 
 @pytest.fixture
 def execution_state() -> ExecutionState:
-    return ExecutionState.create(
+    return ExecutionState(
         task_id="task-agent-plan",
         context_id="ctx-agent-plan",
         user_id="user-agent-plan",

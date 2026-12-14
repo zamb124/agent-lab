@@ -137,7 +137,7 @@ async def test_flow_react_completed_emitted_after_llm_node(
                     "node_type": "llm_node",
                     "node_id": "main",
                     "prompt": "test",
-                    "llm": {"model": "mock-gpt-4"},
+                    "llm": {"provider": "mock", "model": "mock-gpt-4"},
                     "tools": [{"tool_id": "calculator", "description": "calc"}],
                 }
             },
@@ -187,7 +187,7 @@ async def test_tool_call_finished_emitted_for_builtin_tool(
                     "node_type": "llm_node",
                     "node_id": "main",
                     "prompt": "test",
-                    "llm": {"model": "mock-gpt-4"},
+                    "llm": {"provider": "mock", "model": "mock-gpt-4"},
                     "tools": [{"tool_id": "calculator", "description": "calc"}],
                 }
             },

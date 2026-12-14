@@ -26,7 +26,7 @@ pytestmark = [pytest.mark.asyncio]
 
 
 def _execution_state(unique_id: str) -> ExecutionState:
-    return ExecutionState.create(
+    return ExecutionState(
         task_id=f"viz-task-{unique_id}",
         context_id=f"viz-ctx-{unique_id}",
         user_id="test_user",

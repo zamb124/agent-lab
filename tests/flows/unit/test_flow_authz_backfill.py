@@ -4,7 +4,18 @@ from __future__ import annotations
 
 import pytest
 
-from apps.flows.authz.tuples import flow_company_viewer_tuple
+from apps.flows.authz.tuples import (
+    flow_branch_flow_link,
+    flow_branch_group_viewer_tuple,
+    flow_branch_permission_tuples,
+    flow_company_viewer_tuple,
+    flow_group_viewer_tuple,
+    flow_permission_tuples,
+    tool_company_link,
+    tool_group_viewer_tuple,
+    tool_permission_tuples,
+    tool_platform_link,
+)
 from apps.flows.src.models import Edge, FlowConfig
 from core.context import reset_context, set_context
 from core.models.context_models import Context
@@ -52,3 +63,21 @@ async def test_flow_kv_is_in_flows_table_not_storage_prefix_scan(
 
     assert loaded is not None
     assert loaded.flow_id == flow_id
+
+def test_permission_tuples_preserve_inherited_and_explicit_branch_access() -> None:
+    company = "company"
+    link = flow_branch_flow_link("flow", "branch", company_id=company)
+    assert flow_permission_tuples("flow", company, []) == [flow_company_viewer_tuple("flow", company)]
+    assert flow_permission_tuples("flow", company, [" team "]) == [
+        flow_group_viewer_tuple("flow", "team", company_id=company)
+    ]
+    assert flow_branch_permission_tuples("flow", "branch", company, []) == [link]
+    assert flow_branch_permission_tuples("flow", "branch", company, [" team "]) == [
+        link,
+        flow_branch_group_viewer_tuple("flow", "branch", "team", company_id=company),
+    ]
+    assert tool_permission_tuples("tool", company, [" team "]) == [
+        tool_company_link("tool", company),
+        tool_platform_link("tool", company_id=company),
+        tool_group_viewer_tuple("tool", "team", company_id=company),
+    ]

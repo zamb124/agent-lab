@@ -1,3 +1,4 @@
+import { modelChoice } from '../../components/llm/model-choice.js';
 import type { LLMSelection } from '../../a2a/contract.gen.js';
 import { isPlainRecord } from '../../events/payload.js';
 
@@ -36,8 +37,10 @@ export async function chatModelOptions(
     for (const provider of providers) {
         const models = await load('models', { provider: provider.value });
         for (const model of models) {
+            const selection = { provider: provider.value, model: model.value };
+            if (modelChoice(selection) === 'auto') continue;
             options.push({
-                selection: { provider: provider.value, model: model.value },
+                selection,
                 label: providers.length > 1 ? `${provider.label} · ${model.label}` : model.label,
             });
         }

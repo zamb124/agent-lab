@@ -3,13 +3,11 @@
 
 from __future__ import annotations
 
-import re
+import ast
 import sys
 from pathlib import Path
 
 from scripts.gates.kit import REPO_ROOT as _ROOT
-
-_TUPLE_DEF = re.compile(r"^def ([a-z_][a-z0-9_]*)\(", re.M)
 
 # Helpers that have no SQL recovery source — OpenFGA store backup is SoT.
 # Also non-tuple validators/helpers that live next to tuples.
@@ -31,14 +29,8 @@ _FGA_ONLY_NO_SQL_SOURCE: frozenset[str] = frozenset(
         "document_file_source_tuple",
         # Worktracker queue members
         "work_queue_member_tuple",
-        # Flows: owner may be "system" for seeds; group/company viewers are FGA grants
+        # Flows owners may be system users and are not persisted in config.
         "flow_owner_tuple",
-        "flow_group_viewer_tuple",
-        "flow_company_viewer_tuple",
-        "flow_branch_group_viewer_tuple",
-        "flow_branch_company_viewer_tuple",
-        "tool_group_viewer_tuple",
-        "tool_company_viewer_tuple",
         # Stock warehouse owner/members are FGA grants (нет owner-колонки в SQL)
         "stock_warehouse_owner_tuple",
         "stock_warehouse_member_tuple",
@@ -70,25 +62,44 @@ def _backfill_text_for(tuples_path: Path) -> str:
     return "\n".join(parts)
 
 
+def _called_names(tree: ast.AST) -> set[str]:
+    calls: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name):
+                calls.add(node.func.id)
+            elif isinstance(node.func, ast.Attribute):
+                calls.add(node.func.attr)
+    return calls
+
+
+def missing_tuple_helpers(source: str, backfill: str) -> list[str]:
+    """Follow local builders from actual calls. Imports and comments do not produce tuples."""
+    builders = {
+        node.name: node
+        for node in ast.parse(source).body
+        if isinstance(node, ast.FunctionDef)
+    }
+    pending = _called_names(ast.parse(backfill)) & builders.keys()
+    covered: set[str] = set()
+    while pending:
+        name = pending.pop()
+        covered.add(name)
+        pending.update((_called_names(builders[name]) & builders.keys()) - covered)
+    return sorted(
+        name for name in builders.keys() - covered - _FGA_ONLY_NO_SQL_SOURCE
+        if not name.startswith("_")
+    )
+
+
 def main() -> int:
     errors: list[str] = []
     for path in _tuple_modules():
         text = path.read_text(encoding="utf-8")
-        helpers = _TUPLE_DEF.findall(text)
-        if not helpers:
-            continue
         backfill = _backfill_text_for(path)
         rel = path.relative_to(_ROOT).as_posix()
-        for helper in helpers:
-            if helper.startswith("_"):
-                continue
-            if helper in _FGA_ONLY_NO_SQL_SOURCE:
-                continue
-            if helper not in backfill:
-                errors.append(
-                    f"{rel}: tuple helper `{helper}` missing from matching backfill "
-                    f"(add write or list in FGA_ONLY_NO_SQL_SOURCE)"
-                )
+        for helper in missing_tuple_helpers(text, backfill):
+            errors.append(f"{rel}: tuple helper `{helper}` missing from matching backfill")
 
     if errors:
         print("check_authz_backfill_completeness FAILED:", file=sys.stderr)

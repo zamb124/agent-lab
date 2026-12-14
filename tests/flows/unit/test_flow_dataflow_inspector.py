@@ -327,7 +327,7 @@ def test_inspector_reflection_target_unavailable_without_upstream_response():
         nodes=_nodes({
             "critic": {
                 "node_type": "reflection",
-                "llm": {"model": "mock-gpt-4", "temperature": 0.0},
+                "llm": {"provider": "mock", "model": "mock-gpt-4", "temperature": 0.0},
                 "critic_policy": reflection_policy().model_dump(mode="json"),
             },
         }),
@@ -352,7 +352,7 @@ def test_inspector_reflection_target_ok_after_llm():
             "llm_1": {"node_type": "llm_node", "prompt": "Say hi"},
             "critic": {
                 "node_type": "reflection",
-                "llm": {"model": "mock-gpt-4", "temperature": 0.0},
+                "llm": {"provider": "mock", "model": "mock-gpt-4", "temperature": 0.0},
                 "critic_policy": reflection_policy().model_dump(mode="json"),
             },
         }),

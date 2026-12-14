@@ -9,7 +9,6 @@ import pytest
 from apps.flows.src.durable_execution import (
     UserInputAppliedPayload,
     WorkflowEventType,
-    create_initial_state,
 )
 from apps.flows.src.durable_execution.models import WorkflowInstance
 from apps.flows.src.state import ExecutionState
@@ -28,7 +27,7 @@ def create_test_state(
 
     task_id = str(uuid.uuid4())
     context_id = session_id.split(":", 1)[1]
-    state = create_initial_state(
+    state = ExecutionState(
         task_id=task_id,
         context_id=context_id,
         user_id=user_id,
@@ -69,7 +68,7 @@ def create_test_state(
 
 
 async def save_test_state(state: ExecutionState, di) -> None:
-    await di.workflow_runtime.save_state(
+    _ = await di.workflow_runtime.record_state_event(
         state.session_id,
         state,
         event_type=WorkflowEventType.user_input_applied,

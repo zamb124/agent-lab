@@ -1,0 +1,154 @@
+flow_id: source_regression
+name: Проверка ответа по регламенту
+description: Сравните две редакции Word на двух формулировках и подготовьте проверочные примеры для Evaluation Lab.
+tags: [evaluation, documents]
+permission: []
+entry: verify
+nodes:
+  verify:
+    node_type: code
+    name: Прочитать точную версию и проверить фразу
+    language: python
+    entrypoint: run
+    code: |
+      import csv
+      import io
+      import json
+      import re
+
+      GUIDE = ("Приложите прежний DOCX. Напишите на трёх строках фразу для поиска, вторую фразу и ожидаемый ответ. "
+               "Затем приложите новый DOCX с сообщением «Сравнить».")
+      REPLAY = "Проверить источник "
+
+
+      def normal(text):
+          return " ".join(text.casefold().replace("ё", "е").split())
+
+
+      async def read(fid, checksum):
+          info = await files.get_metadata(file_id=fid)
+          if not info["original_name"].lower().endswith(".docx") or info["file_size"] > 2000000:
+              raise ValueError("Приложите DOCX с текстом до 2 МБ.")
+          if checksum and info["checksum"] != checksum:
+              raise ValueError("Документ изменился. Подготовьте примеры заново.")
+          data = await files.read(file_ids=[fid], forced_lane="text", recursive=False)
+          latest = await files.get_metadata(file_id=fid)
+          docs = data["files"]
+          if (len(docs) != 1 or not docs[0]["success"] or not docs[0]["complete"] or docs[0]["truncated"]
+                  or any(p["truncated"] for p in docs[0]["results"]) or info["checksum"] != latest["checksum"]):
+              raise ValueError("Не удалось прочитать версию целиком. Проверьте документ.")
+          lines = [line.strip() for p in docs[0]["results"] for line in p["result"].splitlines() if line.strip()]
+          return lines, info["checksum"]
+
+
+      def excerpt(lines, phrase):
+          found = [line for line in lines if normal(phrase) in normal(line)]
+          if len(found) != 1:
+              return ""
+          return found[0]
+
+
+      def show(row, expected):
+          results = []
+          for text in row["answers"]:
+              if not text:
+                  results.append("Нет однозначной выдержки")
+              else:
+                  results.append("Совпало" if expected in text else "Расхождение")
+          return {"type": "alert", "block_id": row["key"], "title": row["label"] + " · " + " / ".join(results),
+                  "tone": "success" if results == ["Совпало", "Совпало"] else "warning",
+                  "message": "\n".join(dict.fromkeys(re.sub(r"[{}\\]", " ", text[:400]) for text in row["answers"] if text))
+                             or "Уточните фразу в документе."}
+
+
+      async def prepare(case):
+          output = io.StringIO()
+          writer = csv.writer(output)
+          writer.writerow(["name", "branch_ids_json", "turns_json"])
+          for row in case["sources"]:
+              for index, phrase in enumerate(case["queries"]):
+                  content = REPLAY + row["fid"] + "\n" + row["checksum"] + "\n" + phrase
+                  turns = [{"input": {"type": "text", "content": content},
+                            "checks": [{"type": "contains", "values": [case["expected"]], "mode": "all"},
+                                       {"type": "state_path", "path": "checked_source", "operator": "eq", "value": row["checksum"]}]}]
+                  writer.writerow([row["label"] + " · " + str(index + 1), '["default"]', json.dumps(turns, ensure_ascii=False)])
+          return await files.create(content=output.getvalue(), original_name="Проверки.csv", content_mode="raw")
+
+
+      async def run(args, state):
+          text, attached, metadata = (state.get("content") or "").partition("\n[FILE]\n")
+          action = state.get("ui_action")
+          case = state.get("check_case")
+          try:
+              if action:
+                  if not case or case["ticket"] != action["payload"]["ticket"] or len(case["sources"]) != 2:
+                      return {"response": "Выберите последнее сравнение."}
+                  for record in case["sources"]:
+                      await read(record["fid"], record["checksum"])
+                  if case.get("file"):
+                      fid = case["file"]
+                      result = {}
+                  else:
+                      doc = await prepare(case)
+                      fid = doc["file_id"]
+                      case["file"] = fid
+                      result = {"files": [doc]}
+                  await ui.render(slot_id="conversation", blocks=[{"type": "file_card", "block_id": "cases", "file_id": fid}])
+                  return {**result, "check_case": case, "response": "Четыре примера для импорта в Evaluation Lab этого агента. Запустите редакции отдельно. Публикации нет."}
+              if not attached and text.startswith(REPLAY):
+                  parts = text[len(REPLAY):].splitlines()
+                  if len(parts) != 3 or not re.fullmatch(r"file_[a-zA-Z0-9_-]+", parts[0]) or not parts[1]:
+                      return {"response": GUIDE}
+                  lines, checksum = await read(parts[0], parts[1])
+                  return {"response": excerpt(lines, parts[2]) or "Нет однозначной выдержки.", "checked_source": checksum}
+              urls = set(re.findall(r"^url: (.+)$", metadata, re.MULTILINE))
+              inputs = [row for row in state.get("files") or [] if row["url"] in urls]
+              if len(inputs) != 1 or len(urls) != 1:
+                  return {"response": GUIDE}
+              fid = inputs[0]["file_id"]
+              if normal(text) == "сравнить":
+                  if not case or len(case["sources"]) != 1:
+                      return {"response": GUIDE}
+                  old = case["sources"][0]
+                  await read(old["fid"], old["checksum"])
+                  if old["fid"] == fid:
+                      return {"response": "Нужен отдельный документ с новой редакцией."}
+                  key, label = "current", "Новая"
+              else:
+                  values = [s.strip() for s in text.strip().splitlines()]
+                  if len(values) != 3 or any(not 2 <= len(v) <= 100 for v in values) or normal(values[0]) == normal(values[1]):
+                      return {"response": GUIDE}
+                  case = {"queries": values[:2], "expected": values[2], "sources": []}
+                  key, label = "baseline", "Прежняя"
+              lines, checksum = await read(fid, "")
+          except RuntimeError:
+              return {"response": "Не удалось открыть источник или записать файл. Проверьте доступ."}
+          except ValueError as exc:
+              return {"response": str(exc)}
+          case["sources"].append({"key": key, "label": label, "fid": fid, "checksum": checksum,
+                                  "answers": [excerpt(lines, phrase) for phrase in case["queries"]]})
+          case["ticket"] = state["task_id"]
+          blocks = [show(row, case["expected"]) for row in case["sources"]]
+          message = "Приложите новую редакцию Word и напишите «Сравнить»."
+          if len(case["sources"]) == 2:
+              message = "В CSV попадут фразы, ожидаемый ответ, идентификаторы и контрольные суммы документов."
+              blocks.append({"type": "button", "block_id": "export", "label": "Подготовить четыре проверки",
+                             "action": {"name": "export_cases", "payload": {"ticket": case["ticket"]}}})
+          await ui.render(slot_id="conversation", blocks=blocks)
+          return {"check_case": case, "response": message}
+edges:
+  - from_node: verify
+    to_node: null
+branches: {}
+interface:
+  start_page_id: dialog
+  pages:
+    - page_id: dialog
+      title: Проверка ответа
+      show_title: false
+      blocks:
+        - type: conversation
+          block_id: conversation
+          settings:
+            greeting: "Приложите старый регламент DOCX. На отдельных строках напишите две поисковые фразы и ожидаемый текст. Затем пришлите новую редакцию со словом «Сравнить»."
+            placeholder: "Срок возврата, покупка и 30 дней — по строке"

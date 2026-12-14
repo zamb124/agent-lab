@@ -76,7 +76,7 @@ export interface FlowUIClientOptions {
     store?: FlowUIStore;
     /** Исполнитель локальных инструментов (окно Linnex Agent); в браузере не задаётся. */
     clientTools?: ClientToolsHandler | null;
-    /** Модель, выбранная пользователем в композере; `null` — модель компании по умолчанию. */
+    /** Выбор для текущего диалога. `null` оставляет решение за агентом. */
     getLlmSelection?: () => LLMSelection | null;
     /** Потолок раундов «прерывание → исполнение → результаты» подряд (защита от циклов). */
     maxClientToolRounds?: number;
@@ -370,7 +370,7 @@ export class FlowUIClient {
         return new SessionCatalog(this.target, this.credentials, () => this._headers(), this.contextId);
     }
 
-    /** Модели чата, доступные компании: провайдеры каталога и модели каждого провайдера. */
+    /** Разрешение активной ветки и текущей сессии. */
     get canSelectChatModel(): boolean {
         if (!this.store.interface) return false;
         const { viewer, capabilities } = this.store.interface;

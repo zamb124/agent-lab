@@ -207,7 +207,7 @@ async def test_reflection_activity_replays_without_second_llm_call(
         node_schedule_sequence=record.node_schedule_sequence,
         superstep_sequence=0,
     )
-    second = await node.run(replay_state)
+    second = await node.execute(replay_state)
 
     assert first.validation == second.validation
     assert first.reflection_history[0].result == second.reflection_history[0].result
@@ -229,7 +229,7 @@ async def test_reflection_requires_durable_workflow_context(
         response="x",
     )
     with pytest.raises(RuntimeError, match="durable"):
-        await node.run(state)
+        await node.execute(state)
 
 
 @pytest.mark.asyncio

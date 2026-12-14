@@ -61,7 +61,7 @@ def _flows_di(app: FastAPI) -> FlowsDi:
 
 async def _persist_runner_state(app: FastAPI, state) -> FlowsDi:
     di = _flows_di(app)
-    _ = await di.workflow_runtime.save_state(
+    _ = await di.workflow_runtime.record_state_event(
         state.session_id,
         state,
         event_type=WorkflowEventType.run_started,

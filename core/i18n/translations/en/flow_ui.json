@@ -161,6 +161,7 @@
   "memory_channel_graph": "graph",
   "memory_panel_empty": "Memory has not been used in this conversation yet — ask a question and entries will light up here",
   "memory_panel_feed": "Memory activity",
+  "memory_public_read_only": "Public bank · read only",
   "memory_panel_subtitle": "memory at work in this conversation",
   "memory_panel_open_networkle": "Open full graph in NetWorkle",
   "memory_detail_preview": "Showing {shown} of {total}",

@@ -31,6 +31,7 @@ export interface FlowUiBlock extends FlowUiRecord {
 
 export interface FlowUiPage extends FlowUiRecord {
     page_id: string;
+    show_in_navigation?: boolean;
     blocks: FlowUiBlock[];
 }
 
@@ -176,6 +177,10 @@ export class FlowUIStore {
             this.pageId = document.start_page_id;
         }
         this.emitChange();
+    }
+
+    get navigationPages(): FlowUiPage[] {
+        return this.document?.pages.filter(page => page.show_in_navigation !== false) ?? [];
     }
 
     page(pageId: string | null): FlowUiPage | null {

@@ -37,7 +37,7 @@ from apps.flows.src.a2a.share_task_redaction import (
 )
 from apps.flows.src.a2a.task_projection_service import A2ATaskProjectionService
 from apps.flows.src.channels.base import BaseChannel, requested_branch_id
-from apps.flows.src.channels.types import ChannelRequestContext, PreparedTaskParams
+from apps.flows.src.channels.types import PreparedTaskParams
 from apps.flows.src.contracts import (
     ChannelRegistryProtocol,
     FlowFactoryProtocol,
@@ -222,10 +222,8 @@ class A2AChannel(BaseChannel):
     async def _authorize_message_or_permissions(
         self,
         params: SendMessageRequest,
-        context: ChannelRequestContext,
         metadata: JsonObject | None,
     ) -> FlowUIShareGrant | None:
-        _ = context
         grant_id = self._share_grant_id()
         if grant_id is None:
             await self.check_permissions(
@@ -402,18 +400,13 @@ class A2AChannel(BaseChannel):
         ref = build_conversation_ref(item)
         if ref is None:
             raise ValueError(f"WorkItem {work_item_id!r} without a session conversation reference")
-        source_message_id = (
-            prepared.message.message_id
-            if prepared.message is not None
-            else f"{work_item_id}:{prepared.task_id}"
-        )
         _ = await self._hitl_conversation_service.append_user_message(
             company_id=company_id,
             work_item_id=work_item_id,
             ref=ref,
-            user_id=prepared.user_id,
+            user_id=self.context.user.user_id,
             text=prepared.content,
-            source_message_id=source_message_id,
+            source_message_id=prepared.message.message_id,
         )
         logger.info("flows.on_message_stream.takeover.user.reply.appended", task_id=prepared.task_id, work_item=work_item_id)
         parked_task_id = ref.a2a_task_id
@@ -597,7 +590,7 @@ class A2AChannel(BaseChannel):
         prepared = await self._prepare_a2a_params(params, metadata, grant, files)
         task_id = prepared.task_id
         await self._register_push_from_send_configuration(params, task_id=task_id)
-        if prepared.is_takeover_user_reply:
+        if prepared.takeover_work_item_id is not None:
             if schedule_task_id is not None:
                 raise ValueError("Scheduled message cannot reply to an operator takeover")
             parked = await self._handle_takeover_user_reply(prepared)
@@ -607,10 +600,10 @@ class A2AChannel(BaseChannel):
         return _limit_history(task_for_share_viewer(snapshot, grant), limit), sequence
 
     async def on_message_send(
-        self, params: SendMessageRequest, context: ChannelRequestContext = None
+        self, params: SendMessageRequest
     ) -> Task:
         metadata = _message_metadata(params)
-        grant = await self._authorize_message_or_permissions(params, context, metadata)
+        grant = await self._authorize_message_or_permissions(params, metadata)
         task, sequence = await self._start_message(params, metadata, grant)
         if sequence is None or params.configuration.return_immediately:
             return task
@@ -619,10 +612,10 @@ class A2AChannel(BaseChannel):
         return _limit_history(await self._projected_task(task.id), _history_limit(params.configuration))
 
     async def on_message_stream(
-        self, params: SendMessageRequest, context: ChannelRequestContext = None
+        self, params: SendMessageRequest
     ) -> AsyncGenerator[Message | Task | TaskStatusUpdateEvent | TaskArtifactUpdateEvent, None]:
         metadata = _message_metadata(params)
-        grant = await self._authorize_message_or_permissions(params, context, metadata)
+        grant = await self._authorize_message_or_permissions(params, metadata)
         task, sequence = await self._start_message(params, metadata, grant)
         yield task
         if sequence is None:
@@ -634,17 +627,15 @@ class A2AChannel(BaseChannel):
                 yield event
 
     async def on_get_task(
-        self, params: GetTaskRequest, context: ChannelRequestContext = None
+        self, params: GetTaskRequest
     ) -> Task | None:
-        _ = context
         limit = _history_limit(params)
         task = await self._load_projected_task(params.id)
         return _limit_history(task, limit) if task is not None else None
 
     async def on_cancel_task(
-        self, params: CancelTaskRequest, context: ChannelRequestContext = None
+        self, params: CancelTaskRequest
     ) -> Task | None:
-        _ = context
         logger.info("flows.a2a.task_cancel", task_id=params.id)
 
         accessible = await self.on_get_task(GetTaskRequest(id=params.id))
@@ -710,10 +701,8 @@ class A2AChannel(BaseChannel):
     async def on_subscribe_to_task(
         self,
         params: SubscribeToTaskRequest,
-        context: ChannelRequestContext = None,
     ) -> AsyncGenerator[Message | Task | TaskStatusUpdateEvent | TaskArtifactUpdateEvent, None]:
         """Первый кадр и курсор читаются вместе, хвост начинается строго после него."""
-        _ = context
         task = await self.on_get_task(GetTaskRequest(id=params.id))
         if task is None:
             raise A2AApplicationError(A2AErrorCode.TASK_NOT_FOUND)
@@ -735,10 +724,9 @@ class A2AChannel(BaseChannel):
                 yield event
 
     async def on_list_tasks(
-        self, params: ListTasksRequest, context: ChannelRequestContext = None
+        self, params: ListTasksRequest
     ) -> ListTasksResponse:
         """ListTasks from the durable lossless query projection."""
-        _ = context
         ctx = require_context()
         user_id = ctx.user.user_id
         if not user_id:
@@ -839,9 +827,8 @@ class A2AChannel(BaseChannel):
         return response
 
     async def on_create_task_push_notification_config(
-        self, params: TaskPushNotificationConfig, context: ChannelRequestContext = None
+        self, params: TaskPushNotificationConfig
     ) -> TaskPushNotificationConfig:
-        _ = context
         if self._share_grant_id() is not None:
             raise FlowUIShareDenied("Shared sessions cannot manage push endpoints")
         config = await set_push_config(params)
@@ -851,9 +838,7 @@ class A2AChannel(BaseChannel):
     async def on_get_task_push_notification_config(
         self,
         params: GetTaskPushNotificationConfigRequest,
-        context: ChannelRequestContext = None,
     ) -> TaskPushNotificationConfig | None:
-        _ = context
         if self._share_grant_id() is not None:
             raise FlowUIShareDenied("Shared sessions cannot manage push endpoints")
         config = await get_push_config(params)
@@ -863,9 +848,7 @@ class A2AChannel(BaseChannel):
     async def on_list_task_push_notification_configs(
         self,
         params: ListTaskPushNotificationConfigsRequest,
-        context: ChannelRequestContext = None,
     ) -> ListTaskPushNotificationConfigsResponse:
-        _ = context
         if self._share_grant_id() is not None:
             raise FlowUIShareDenied("Shared sessions cannot manage push endpoints")
         result = await list_push_configs(params)
@@ -875,9 +858,7 @@ class A2AChannel(BaseChannel):
     async def on_delete_task_push_notification_config(
         self,
         params: DeleteTaskPushNotificationConfigRequest,
-        context: ChannelRequestContext = None,
     ) -> None:
-        _ = context
         if self._share_grant_id() is not None:
             raise FlowUIShareDenied("Shared sessions cannot manage push endpoints")
         await delete_push_config(params)

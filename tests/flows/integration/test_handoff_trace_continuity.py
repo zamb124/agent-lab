@@ -63,7 +63,7 @@ class TestHandoffTraceContinuity:
         ctx = f"ctx-tr-{unique_id}"
         await save_flow(di, {
             "flow_id": child_fid, "name": "Child", "entry": "main",
-            "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"provider": "mock", "model": "mock-gpt-4"}}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
         await save_flow(di, {

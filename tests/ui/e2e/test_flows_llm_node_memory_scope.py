@@ -94,3 +94,23 @@ async def test_llm_node_memory_section_attach_writes_scope_semantics(
     assert scope_info["type"].startswith("agent_memory"), (
         f"аттач создал ресурс не memory-типа: {scope_info['type']!r}"
     )
+
+    # Каталог в той же секции. Новое подключение не меняет локальный адрес записи.
+    await memory_block.locator("[data-memory-catalog]").click()
+    catalog = memory_block.locator("flows-memory-catalog")
+    publication = catalog.locator('[data-address="publication:ru-law"]')
+    await expect(publication).to_be_visible(timeout=15_000)
+    await publication.locator("[data-bank-add]").click()
+    cards = memory_block.locator("[data-memory-attached]")
+    await expect(cards).to_have_count(2)
+    await expect(publication).to_have_attribute("data-selected", "")
+    await memory_block.locator("[data-memory-catalog]").click()
+    await cards.last.locator("[data-memory-open]").click()
+    published_editor = cards.last.locator("flows-agent-memory-resource-editor")
+    await expect(published_editor.locator(".probe-input")).to_be_visible()
+    config = await published_editor.evaluate("(el) => el.resource.config")
+    assert config == {"publication_id": "ru-law"}
+    await cards.last.locator("[data-memory-detach]").click()
+    await cards.last.locator("[data-memory-detach]").click()
+    await expect(cards).to_have_count(1)
+    await expect(cards.first).to_contain_text(scope_info["namespace"])

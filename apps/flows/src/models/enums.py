@@ -91,19 +91,6 @@ class EventType(str, Enum):
     STATUS_UPDATE = "status_update"     # Обновление статуса задачи
 
 
-class ReasoningType(str, Enum):
-    """
-    Типы reasoning данных.
-
-    Используется для структурирования chain-of-thought.
-    """
-
-    THOUGHT = "thought"                 # Размышление агента
-    OBSERVATION = "observation"         # Наблюдение/результат
-    PLAN = "plan"                       # План действий
-    REFLECTION = "reflection"           # Рефлексия/анализ
-
-
 class MergeMode(str, Enum):
     """
     Режимы применения skill к базовой конфигурации агента.

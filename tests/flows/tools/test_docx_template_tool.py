@@ -32,7 +32,7 @@ def test_fill_docx_template_metadata() -> None:
 
 @pytest.mark.asyncio
 async def test_fill_docx_template_no_files() -> None:
-    state = ExecutionState.create(
+    state = ExecutionState(
         task_id="t1",
         context_id="c1",
         user_id="u1",
@@ -50,7 +50,7 @@ async def test_fill_docx_template_no_files() -> None:
 async def test_fill_docx_template_bad_output_name(tmp_path: Path) -> None:
     p = tmp_path / "t.docx"
     _ = p.write_bytes(b"PK\x03\x04")
-    state = ExecutionState.create(
+    state = ExecutionState(
         task_id="t1",
         context_id="c1",
         user_id="u1",

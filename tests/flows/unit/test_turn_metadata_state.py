@@ -18,7 +18,7 @@ def _state() -> ExecutionState:
 def test_turn_fields_survive_ledger_delta_roundtrip() -> None:
     """Reducer восстанавливает выбор хода типизированным и снимает его ходом без ключей."""
     before = _state()
-    turn = before.runtime_copy()
+    turn = before.model_copy(deep=True)
     turn.llm_selection = LLMSelection(provider="custom:corp", model="corp-chat")
     turn.device_name = "ide-1"
     turn.workspace_revision = "unbound"
@@ -31,7 +31,7 @@ def test_turn_fields_survive_ledger_delta_roundtrip() -> None:
     )
 
     assert restored.workspace_revision == "unbound"
-    next_turn = restored.runtime_copy()
+    next_turn = restored.model_copy(deep=True)
     next_turn.workspace_revision = None
     next_turn.llm_selection = None
     next_turn.device_name = None

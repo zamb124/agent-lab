@@ -1,6 +1,6 @@
 """Резолв identity исполнения flow: сотрудник-агент действует от собственного имени.
 
-Единая точка подмены identity перед сериализацией ``context_data`` в worker.
+Единая точка подмены identity перед сериализацией ``FlowRun`` в worker.
 Для flow-сотрудника (``employee.enabled``) собирается ``Context`` сотрудника с его
 SESSION JWT — дальше вся платформа (ServiceClient, tools, capability gateway, billing)
 видит обычного пользователя без единого адаптера. Для обычного flow — контекст
@@ -18,7 +18,6 @@ from core.logging import get_logger
 from core.models.context_models import Context
 from core.models.flow_ui_share import FlowUIShareGrant
 from core.models.identity_models import User
-from core.scopes import ScopeContext
 from core.types import JsonObject
 
 logger = get_logger(__name__)
@@ -31,37 +30,6 @@ class ResolvedExecutionIdentity:
     context: Context
     initiator_user_id: str
     is_employee: bool
-
-
-def build_scope_context(
-    *,
-    company_id: str,
-    executor_user_id: str,
-    initiator_user_id: str | None,
-    session_id: str,
-) -> ScopeContext:
-    """Единая точка сборки ScopeContext исполнения flow (триумвират core/scopes).
-
-    flow_id извлекается из session_id канонического формата ``flow_id:context_id`` —
-    второго источника агент-измерения у исполнения нет.
-    """
-    flow_id = session_id.split(":", 1)[0] if ":" in session_id else None
-    return ScopeContext(
-        company_id=company_id,
-        executor_user_id=executor_user_id,
-        initiator_user_id=initiator_user_id,
-        flow_id=flow_id,
-        session_id=session_id,
-    )
-
-
-def _employee_permission_groups(company_id: str, groups: list[str], roles: list[str]) -> list[str]:
-    merged: list[str] = []
-    for group in [*groups, *roles]:
-        if group and group not in merged:
-            merged.append(group)
-    _ = company_id
-    return merged
 
 
 async def _share_owner_context(
@@ -158,7 +126,7 @@ async def resolve_execution_context(
     metadata: JsonObject = {
         "context_type": "flow_employee",
         "authenticated": True,
-        "grps": _employee_permission_groups(company.company_id, user.groups, roles),
+        "grps": list(dict.fromkeys(group for group in [*user.groups, *roles] if group)),
         "initiator_user_id": initiator_user_id,
     }
     employee_context.metadata = metadata

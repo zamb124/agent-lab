@@ -48,7 +48,7 @@ async def test_recall_chain_resolution_compile_crm_artifact(
     flow_id = f"recall_flow_{unique_id}"
     namespace = f"recall-mem-{unique_id}"
 
-    fact_name = f"Регламент отчётности {unique_id}"
+    fact_name = f"Сверхурочная работа {unique_id}"
     async with company_scope(company_id, unique_id, di=di):
         _ = await crm_di.namespace_template_service.ensure_namespace_from_template(
             namespace, None, "agent_memory"
@@ -78,7 +78,7 @@ async def test_recall_chain_resolution_compile_crm_artifact(
                 }),
                 "memory_aux": ResourceReference.model_validate({
                     "resource_type": "agent_memory",
-                    "config": {"namespace": f"{namespace}-aux", "capture_enabled": False},
+                    "config": {"publication_id": "ru-law"},
                 }),
             },
         )
@@ -114,8 +114,8 @@ async def test_recall_chain_resolution_compile_crm_artifact(
         registry = runner.llm_context_source_registry
         assert registry is not None
         memory_sources = [s for s in registry.sources if s.name.startswith("memory.")]
-        # один логический recall: CRM recall компани-вайд, веер давал бы идентичные наборы
-        assert len(memory_sources) == 1, f"memory source count={len(memory_sources)}, sources={[s.name for s in registry.sources]}"
+        # Раздельный recall локального банка и опубликованной редакции.
+        assert len(memory_sources) == 2, f"memory source count={len(memory_sources)}, sources={[s.name for s in registry.sources]}"
 
         superstep_event = await di.workflow_runtime.record_state_event(
             state.session_id,
@@ -152,10 +152,14 @@ async def test_recall_chain_resolution_compile_crm_artifact(
             part = require_json_object(parts[0], "recall.part")
             recalls.append(require_json_object(part["data"], "recall.data"))
 
-        assert len(recalls) == 1
-        recall = recalls[0]
+        assert len(recalls) == 2
+        reference = next(item for item in recalls if item["namespace"] == "publication:ru-law")
+        assert reference["namespaces"] == ["publication:ru-law"]
+        assert reference["hit_count"]
+        assert state.memory_publication_revisions == {"ru-law": 1}
+        recall = next(item for item in recalls if item["namespace"] == namespace)
         assert recall["namespace"] == namespace
         banks = require_json_array(recall["namespaces"], "recall.namespaces")
-        assert namespace in banks and f"{namespace}-aux" in banks
+        assert banks == [namespace]
         top = require_json_array(recall["top"], "recall.top")
         assert fact_name in [require_json_object(hit, "recall.hit")["name"] for hit in top]

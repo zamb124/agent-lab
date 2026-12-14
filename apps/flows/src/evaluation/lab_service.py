@@ -30,10 +30,8 @@ from apps.flows.src.durable_execution import (
     NodeScheduledPayload,
     NodeWriteRecordedPayload,
     RunStartedPayload,
-    SuperstepStartedPayload,
     WorkflowEventRecord,
     WorkflowEventType,
-    build_state_delta,
     workflow_event_payload_json,
 )
 from apps.flows.src.models.evaluation_lab import (
@@ -56,7 +54,6 @@ from apps.flows.src.models.evaluation_lab import (
     EvaluationCaseRunCaseCreateRequest,
     EvaluationCaseRunState,
     EvaluationCaseRunTrace,
-    EvaluationCaseUpdateRequest,
     EvaluationCheck,
     EvaluationCheckBuiltinMetric,
     EvaluationCheckCode,
@@ -140,11 +137,7 @@ from apps.flows.src.models.evaluation_lab import (
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.models.node_config import NodeConfig
 from apps.flows.src.registry.nodes import NodeRegistry
-from apps.flows.src.runtime.effective_llm_config import (
-    EffectiveLLMConfig,
-    llm_capability_from_node_config,
-    resolve_effective_llm_config_for_node,
-)
+from apps.flows.src.runtime.effective_llm_config import resolve_effective_llm_config_for_node
 from apps.flows.src.runtime.execution_context import SandboxRunnerRegistry
 from apps.flows.src.runtime.nodes import NodeConstructor, create_node
 from apps.flows.src.services.flow_factory import FlowFactory
@@ -154,8 +147,6 @@ from apps.flows.src.tools.json_schema_parameters import validate_json_schema_ins
 from apps.flows.src.tools.registry import ToolRegistry
 from core.a2a import coerce_usage_token_count, get_part_text, part_has_text
 from core.ai.llm_models_service import LLMModelsService
-from core.ai.providers import AICapability
-from core.ai.resolver import resolve_ai_model
 from core.ai.runtime import LLMRuntime
 from core.clients.llm import LLMClient, MockLLM
 from core.context import get_context, require_active_company
@@ -620,7 +611,7 @@ class EvaluationLabService:
         self,
         suite_id: str,
         case_id: str,
-        request: EvaluationCaseUpdateRequest,
+        request: EvaluationCaseCreateRequest,
     ) -> EvaluationCase:
         existing = await self._require_case(suite_id, case_id)
         updated = existing.model_copy(
@@ -674,19 +665,7 @@ class EvaluationLabService:
             if existing is None:
                 cases.append(await self.create_case(suite_id, case_request))
                 continue
-            cases.append(
-                await self.update_case(
-                    suite_id,
-                    existing.case_id,
-                    EvaluationCaseUpdateRequest.model_validate(
-                        {
-                            **case_request.model_dump(),
-                            "suite_id": suite_id,
-                            "case_id": existing.case_id,
-                        }
-                    ),
-                )
-            )
+            cases.append(await self.update_case(suite_id, existing.case_id, case_request))
         return EvaluationCaseImportResult(cases=cases)
 
     async def create_case_from_dialog(
@@ -2769,51 +2748,7 @@ class EvaluationLabService:
                 flow_id=case.flow_id,
                 branch_id=branch_id,
             )
-            state.current_nodes = [node_config.node_id]
-            runtime = self._workflow_runtime
-            superstep_event = await runtime.record_state_event(
-                state.session_id,
-                state,
-                event_type=WorkflowEventType.superstep_started,
-                payload=SuperstepStartedPayload(current_nodes=[node_config.node_id]),
-            )
-            scheduled_event = await runtime.record_state_event(
-                state.session_id,
-                state,
-                event_type=WorkflowEventType.node_scheduled,
-                payload=NodeScheduledPayload(
-                    node_id=node_config.node_id,
-                    node_type=node_config.node_type.value,
-                    current_nodes=[node_config.node_id],
-                ),
-            )
-            state.attach_durable_node_context(
-                execution_branch_id=scheduled_event.execution_branch_id,
-                node_schedule_sequence=scheduled_event.sequence,
-                superstep_sequence=superstep_event.sequence,
-            )
-            before_state = state.runtime_copy()
-            result_state = await node.run(state)
-            _ = await runtime.record_state_event(
-                result_state.session_id,
-                result_state,
-                event_type=WorkflowEventType.node_write_recorded,
-                payload=NodeWriteRecordedPayload(
-                    node_id=node_config.node_id,
-                    node_type=node_config.node_type.value,
-                    state_delta=build_state_delta(before_state, result_state),
-                ),
-            )
-            _ = await runtime.record_state_event(
-                result_state.session_id,
-                result_state,
-                event_type=WorkflowEventType.node_completed,
-                payload=NodeCompletedPayload(
-                    node_id=node_config.node_id,
-                    node_type=node_config.node_type.value,
-                ),
-            )
-            return result_state
+            return await node.run_single(state)
 
         return TargetRuntime(
             callable=run_node,
@@ -3470,31 +3405,15 @@ class EvaluationLabService:
         if not isinstance(expected, (int, float, str)) or isinstance(expected, bool):
             return False
         if isinstance(actual, (int, float)) and isinstance(expected, (int, float)):
-            return self._compare_numbers(float(actual), float(expected), operator)
+            return self._compare_ordered(actual, expected, operator)
         if isinstance(actual, str) and isinstance(expected, str):
-            return self._compare_strings(actual, expected, operator)
+            return self._compare_ordered(actual, expected, operator)
         return False
 
-    def _compare_numbers(
-        self,
-        actual: float,
-        expected: float,
-        operator: EvaluationStateOperator,
-    ) -> bool:
-        if operator == EvaluationStateOperator.GT:
-            return actual > expected
-        if operator == EvaluationStateOperator.GTE:
-            return actual >= expected
-        if operator == EvaluationStateOperator.LT:
-            return actual < expected
-        if operator == EvaluationStateOperator.LTE:
-            return actual <= expected
-        raise EvaluationLabValidationError(f"Unsupported state operator: {operator}")
-
-    def _compare_strings(
-        self,
-        actual: str,
-        expected: str,
+    @staticmethod
+    def _compare_ordered[T: (float, str)](
+        actual: T,
+        expected: T,
         operator: EvaluationStateOperator,
     ) -> bool:
         if operator == EvaluationStateOperator.GT:
@@ -3812,31 +3731,17 @@ class EvaluationLabService:
         *,
         state: ExecutionState | None,
     ) -> LLMClient | MockLLM:
-        if node_config is not None:
-            capability = llm_capability_from_node_config(node_config)
-            company_resolved = resolve_ai_model(capability, include_platform_default=False)
-            if node_config.llm is not None or company_resolved is not None:
-                # Судья и tester оценивают flow на модели своей ноды, а не на выборе
-                # пользователя в чате.
-                effective: EffectiveLLMConfig = await resolve_effective_llm_config_for_node(
-                    node_config,
-                    None,
-                    llm_models_service=self._llm_models_service,
-                )
-                return self._llm_runtime.client_from_call_config(
-                    effective.config,
-                    variables=state.variables if state is not None else None,
-                    fallback_models=effective.config.fallback_models,
-                    cost_origin=effective.cost_origin,
-                    billing_resource_name=effective.billing_resource_name,
-                )
-        resolved = resolve_ai_model(
-            AICapability.LLM_CHAT,
-            include_platform_default=True,
+        # Судья и тестировщик используют тот же порядок без выбора участника диалога.
+        effective = await resolve_effective_llm_config_for_node(
+            node_config, None, llm_models_service=self._llm_models_service,
         )
-        if resolved is None:
-            raise EvaluationLabValidationError("evaluation LLM is not available")
-        return self._llm_runtime.client_from_ai_model(resolved)
+        return self._llm_runtime.client_from_call_config(
+            effective.config,
+            variables=state.variables if state is not None else None,
+            fallback_models=effective.config.fallback_models,
+            cost_origin=effective.cost_origin,
+            billing_resource_name=effective.billing_resource_name,
+        )
 
     async def _judge_pairwise_with_llm(
         self,

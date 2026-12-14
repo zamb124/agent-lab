@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable, Mapping
 
-from apps.flows.src.models import BranchConfig, ResourceType
+from apps.flows.src.models import BranchConfig, FlowConfig, ResourceType
 from apps.flows.src.models.enums import MergeMode
 from apps.flows.src.models.rag_resource_bind import RagResourceBindParams, RagResourceBindPatch
 from apps.flows.src.models.resource import (
@@ -39,6 +39,25 @@ def branch_nodes(
 
 def branch_inherits_resources(branch: BranchConfig | None) -> bool:
     return branch is None or branch.resources_mode == MergeMode.MERGE
+
+
+def _resource_map_to_plain(ref_map: dict[str, ResourceReference] | None) -> ResourceMapInput:
+    """ResourceReference и dict в плоский dict для ResourceResolver."""
+    out: ResourceMapInput = {}
+    for key, value in (ref_map or {}).items():
+        out[key] = require_json_object(
+            value.model_dump(mode="json", exclude_none=True),
+            f"resources.{key}",
+        )
+    return out
+
+
+def branch_resource_maps(
+    config: FlowConfig, branch: BranchConfig | None,
+) -> tuple[ResourceMapInput, ResourceMapInput | None]:
+    base = _resource_map_to_plain(config.resources) if branch_inherits_resources(branch) else {}
+    overrides = _resource_map_to_plain(branch.resources) if branch and branch.resources else None
+    return base, overrides
 
 
 def node_resource_overrides(

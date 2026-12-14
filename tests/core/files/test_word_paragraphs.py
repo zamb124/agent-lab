@@ -50,3 +50,18 @@ def test_word_language(language: Language, tag: str) -> None:
         proofing = styles.find("{*}docDefaults/{*}rPrDefault/{*}rPr/{*}lang")
         assert proofing is not None
         assert proofing.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}val") == tag
+
+
+def test_word_links_preserve_text_addresses_and_code() -> None:
+    first = "https://www.cbr.ru/press/?id=42&lang=ru"
+    other = "https://example.org/path#section"
+    inline = f"[Банк]({first})"
+    literal = "[локальный](file:///tmp/example)"
+    source = f"См. {inline} и [выпуск]({other}).\n\n{literal} `{inline}`\n\n```\n{inline}\n```"
+    result = FileWriter().build_bytes(source, "Новости.docx", content_mode="markdown")
+    doc = Document(BytesIO(result.data))
+    main, note, code = doc.paragraphs
+    assert main.text == "См. Банк и выпуск."
+    assert [(link.text, link.url) for link in main.hyperlinks] == [("Банк", first), ("выпуск", other)]
+    assert note.text == f"{literal} `{inline}`" and not note.hyperlinks
+    assert code.text == inline and not code.hyperlinks

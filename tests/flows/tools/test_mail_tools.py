@@ -85,7 +85,7 @@ def test_mail_tools_metadata() -> None:
 
 
 def _state(unique_id: str, user_id: str) -> ExecutionState:
-    return ExecutionState.create(
+    return ExecutionState(
         task_id=f"mail-tool-{unique_id}",
         context_id=f"ctx-{unique_id}",
         user_id=user_id,

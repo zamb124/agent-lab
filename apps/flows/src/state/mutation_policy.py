@@ -35,6 +35,7 @@ FROZEN_STATE_FIELDS: frozenset[str] = frozenset(
         "prompt_history",
         "ui_action",
         "ui_slots",
+        "memory_publication_revisions",
         "llm_context_memory_cursor",
         "reasoning_history",
         "pending_reasoning",
@@ -74,6 +75,7 @@ USER_CODE_OVERRIDABLE_FROZEN_FIELDS: frozenset[str] = FIELDS_COPY_FROM_USER_RETU
 
 FIELDS_COPY_FROM_RUNTIME_NODE_STATE: frozenset[str] = USER_CODE_OVERRIDABLE_FROZEN_FIELDS | {
     "prompt_history",
+    "memory_publication_revisions",
     "llm_context_memory_cursor",
     "scheduled_tasks",
     # Блоки, отрендеренные агентом через ui_render, пишутся только доверенным

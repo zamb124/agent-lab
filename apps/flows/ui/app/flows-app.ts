@@ -32,7 +32,7 @@ import {
 } from '../events/resources/agent-skills.resource.js';
 import { resourcesBundleResource } from '../events/resources/resources-bundle.resource.js';
 import { namespaceEnsureOp, namespacesResource as crmNamespacesResource } from '../../../crm/ui/events/resources/namespaces.resource.js';
-import { memoryRecallOp } from '../../../crm/ui/events/resources/memory.resource.js';
+import { memoryRecallOp, memoryCatalogOp, memoryPolicyOp, memoryPublishOp, memoryWithdrawOp, memoryReadOp } from '../../../crm/ui/events/resources/memory.resource.js';
 import {
     entitiesResource as crmEntitiesResource,
     entitySearchOp,
@@ -277,6 +277,11 @@ export class FlowsApp extends PlatformApp {
         toolsAllOp,
         namespaceEnsureOp,
         memoryRecallOp,
+        memoryCatalogOp,
+        memoryPolicyOp,
+        memoryPublishOp,
+        memoryWithdrawOp,
+        memoryReadOp,
         crmNamespacesResource,
         crmEntitiesResource,
         entitySearchOp,

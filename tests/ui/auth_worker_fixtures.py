@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from core.authz.company_sync import sync_company_member_roles
 from core.models.identity_models import Company, User
 from core.utils.tokens import get_token_service
@@ -17,9 +19,12 @@ from tests.ui.e2e_worker import (
     ui_e2e_worker_id,
 )
 
+if TYPE_CHECKING:
+    from apps.frontend.di import FrontendDi
+
 
 async def _ensure_company_member(
-    frontend_di,
+    frontend_di: FrontendDi,
     *,
     company_id: str,
     company_name: str,
@@ -37,14 +42,14 @@ async def _ensure_company_member(
             members={user_id: roles},
             subdomain=subdomain,
         )
-        await Company.set(company)
+        _ = await Company.set(company)
     else:
         existing = company_with_test_ai_provider_defaults(existing)
         if user_id not in existing.members:
             existing.members[user_id] = roles
         if existing.subdomain != subdomain:
             existing.subdomain = subdomain
-        await Company.set(existing)
+        _ = await Company.set(existing)
 
     user = User(
         user_id=user_id,
@@ -53,7 +58,7 @@ async def _ensure_company_member(
         companies={company_id: roles},
         active_company_id=company_id,
     )
-    await User.set(user)
+    _ = await User.set(user)
     await sync_company_member_roles(
         frontend_di.authz_service,
         company_id=company_id,
@@ -65,7 +70,7 @@ async def _ensure_company_member(
     return token_service.create_token(user_id, company_id=company_id, roles=roles)
 
 
-async def create_ui_e2e_owner_token(frontend_di) -> str:
+async def create_ui_e2e_owner_token(frontend_di: FrontendDi) -> str:
     worker = ui_e2e_worker_id()
     company_id = ui_e2e_company_id()
     return await _ensure_company_member(
@@ -79,7 +84,7 @@ async def create_ui_e2e_owner_token(frontend_di) -> str:
     )
 
 
-async def create_ui_e2e_member_token(frontend_di) -> str:
+async def create_ui_e2e_member_token(frontend_di: FrontendDi, *, reviewer: bool = False) -> str:
     worker = ui_e2e_worker_id()
     company_id = ui_e2e_company_id()
     return await _ensure_company_member(
@@ -87,13 +92,13 @@ async def create_ui_e2e_member_token(frontend_di) -> str:
         company_id=company_id,
         company_name=f"UI E2E {company_id}",
         subdomain=ui_e2e_subdomain(),
-        user_id=f"ui_member_{worker}",
-        user_name="System User 2",
+        user_id=f"ui_reviewer_{worker}" if reviewer else f"ui_member_{worker}",
+        user_name="Finance Reviewer" if reviewer else "System User 2",
         roles=["member"],
     )
 
 
-async def create_ui_e2e_company2_owner_token(frontend_di) -> str:
+async def create_ui_e2e_company2_owner_token(frontend_di: FrontendDi) -> str:
     worker = ui_e2e_worker_id()
     company_id = ui_e2e_company2_id()
     return await _ensure_company_member(
@@ -107,7 +112,7 @@ async def create_ui_e2e_company2_owner_token(frontend_di) -> str:
     )
 
 
-async def create_ui_e2e_company2_member_token(frontend_di) -> str:
+async def create_ui_e2e_company2_member_token(frontend_di: FrontendDi) -> str:
     worker = ui_e2e_worker_id()
     company_id = ui_e2e_company2_id()
     return await _ensure_company_member(

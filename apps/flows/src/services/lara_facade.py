@@ -324,6 +324,8 @@ class LaraFacade:
             node_before = graph_nodes.get(node_id)
             if node_before is None:
                 raise ValueError(f"Node '{node_id}' not found in branch '{branch_id}'")
+            if node_before != action.preview.get("node_before"):
+                raise ValueError("Node changed after preview. Ask Lara for a new proposal.")
             graph_nodes[node_id] = {**node_before, **patch}
             _ = await self._client.put(
                 "flows",
@@ -414,6 +416,9 @@ class LaraFacade:
                 flow_before.model_dump(mode="json"),
                 "flows.flow.patch.before",
             )
+            reviewed = require_json_object(action.preview.get("flow_before"), "pending_action.preview.flow_before")
+            if any(flow_before_payload.get(key) != reviewed.get(key) for key in patch):
+                raise ValueError("Flow settings changed after preview. Ask Lara for a new proposal.")
             flow_after = FlowConfig.model_validate({**flow_before_payload, **patch})
             _ = await self._client.put(
                 "flows",

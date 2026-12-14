@@ -8,6 +8,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.flows.src.state import ExecutionState
+from apps.flows.src.tools.base import tool_sdk_method_name
 from apps.flows.src.tools.decorator import FunctionTool, tool
 from core.authz.group_sync import sync_user_groups
 from core.context import clear_context, set_context
@@ -102,3 +103,17 @@ async def test_function_tool_inherits_permission_check(di, unique_id) -> None:
         assert allowed == {"value": "hello"}
     finally:
         clear_context()
+
+
+@pytest.mark.parametrize(
+    ("tool_id", "method"),
+    [
+        ("mail.send", "mail_send"),
+        ("call", "tool_call"),
+        ("then", "tool_then"),
+        ("3d", "tool_3d"),
+        ("_lookup_", "lookup"),
+    ],
+)
+def test_sdk_method_name(tool_id: str, method: str) -> None:
+    assert tool_sdk_method_name(tool_id) == method

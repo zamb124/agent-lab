@@ -39,22 +39,22 @@ def _remote_outcome(content: str, *, prefix: str) -> JsonObject:
     }
 
 
-async def _complete_remote_activity(di, activity_id: str, outcome: JsonObject) -> None:
-    """Симулирует webhook-continuation — то же, что `flows_remote_task_finished`."""
-    completed = await di.workflow_runtime.record_activity_completed(
-        activity_id=activity_id,
-        result_json={"result": outcome},
+async def _complete_remote_activity(di, a2a_task_id: str, outcome: JsonObject) -> None:
+    row = await PlatformA2APendingCall.pending_by_id(a2a_task_id)
+    assert row is not None
+    attempt_id = row.continuation_kwargs["activity_attempt_id"]
+    assert isinstance(attempt_id, str)
+    assert await di.workflow_runtime.record_activity_completed(
+        activity_attempt_id=attempt_id,
+        result_json={"result": outcome, "state_delta": {}},
     )
-    assert completed, f"activity {activity_id} not completed"
 
 
-def _wait_activity_id(state: ExecutionState) -> str:
-    """activity_id из remote_wait-маркера припаркованного состояния."""
-    wait = state.remote_wait
-    assert wait is not None
-    activity_id = wait["activity_id"]
-    assert isinstance(activity_id, str)
-    return activity_id
+def _waiting_task_id(state: ExecutionState) -> str:
+    assert state.remote_wait is not None
+    task_id = state.remote_wait["a2a_task_id"]
+    assert isinstance(task_id, str)
+    return task_id
 
 
 def _make_remote_node(di, url: str, node_config_extra: JsonObject | None = None) -> RemoteFlowNode:
@@ -145,11 +145,11 @@ class TestRemoteFlowNode:
 
         await _complete_remote_activity(
             di,
-            exc_info.value.activity_id,
+            exc_info.value.a2a_task_id,
             _remote_outcome("Hello from flow", prefix="Remote says"),
         )
 
-        result = await node.run(state)
+        result = await node.execute(state)
 
         assert result["response"] == "Remote says: Hello from flow"
         assert result["remote_status"] == "completed"
@@ -178,7 +178,7 @@ class TestRemoteFlowNode:
 
         await _complete_remote_activity(
             di,
-            exc_info.value.activity_id,
+            exc_info.value.a2a_task_id,
             {
                 "response": "",
                 "status": "failed",
@@ -188,7 +188,7 @@ class TestRemoteFlowNode:
         )
 
         with pytest.raises(A2AClientError, match="remote exploded"):
-            await node.run(state)
+            await node.execute(state)
 
     @pytest.mark.asyncio
     async def test_remote_flow_node_preserves_state(self, remote_flow_server, di, unique_id):
@@ -206,10 +206,10 @@ class TestRemoteFlowNode:
 
         await _complete_remote_activity(
             di,
-            exc_info.value.activity_id,
+            exc_info.value.a2a_task_id,
             _remote_outcome("Test", prefix="Remote says"),
         )
-        result = await node.run(state)
+        result = await node.execute(state)
 
         assert result["existing_field"] == "preserved"
         assert result["counter"] == 42
@@ -257,7 +257,7 @@ class TestFlowWithRemoteAgent:
 
         await _complete_remote_activity(
             di,
-            _wait_activity_id(parked_state),
+            _waiting_task_id(parked_state),
             _remote_outcome("Hello remote", prefix="Processed"),
         )
 
@@ -310,7 +310,7 @@ async def run(args, state):
 
         await _complete_remote_activity(
             di,
-            _wait_activity_id(parked_state),
+            _waiting_task_id(parked_state),
             _remote_outcome("HELLO", prefix="Processed"),
         )
         result = await run_flow(di=di, flow=flow, state=parked_state)
@@ -362,7 +362,7 @@ async def run(args, state):
 
         await _complete_remote_activity(
             di,
-            _wait_activity_id(parked_state),
+            _waiting_task_id(parked_state),
             _remote_outcome("test", prefix="Processed"),
         )
         result = await run_flow(di=di, flow=flow, state=parked_state)
@@ -489,7 +489,7 @@ async def run(args, state):
 
         await _complete_remote_activity(
             di,
-            _wait_activity_id(parked_state),
+            _waiting_task_id(parked_state),
             _remote_outcome("Query from function node", prefix="Received"),
         )
         result = await run_flow(di=di, flow=flow, state=parked_state)

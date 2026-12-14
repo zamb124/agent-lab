@@ -1,0 +1,110 @@
+flow_id: return_support
+name: Поддержка по возвратам
+description: Внутренняя заявка в Worktracker. Посмотрите статус своей задачи и при необходимости попросите сотрудника проверить возврат.
+tags: [worktracker, support]
+permission: []
+entry: lookup
+nodes:
+  lookup:
+    node_type: code
+    name: Проверить автора заявки и выбрать очередь
+    language: python
+    entrypoint: run
+    code: |
+      import re
+
+      GUIDE = ("Укажите адрес своей задачи в Worktracker. На второй строке укажите сумму возврата в рублях. "
+               "Сумма используется только для выбора очереди. Деньги не списываются.")
+      DENIED = "Заявка не найдена среди ваших обращений. Проверьте ссылку."
+      STATES = {"open": "Открыта", "blocked": "Приостановлена", "in_progress": "В работе",
+                "done": "Завершена", "failed": "Ошибка", "cancelled": "Отменена"}
+
+
+      def reply(message):
+          return {"response": message, "support_route": "stop", "support_case": {}}
+
+
+      async def run(args, state):
+          action = state.get("ui_action")
+          if action:
+              case = state.get("support_case")
+              if not case or case["ticket"] != action["payload"]["ticket"]:
+                  return reply("Эта кнопка устарела. Снова укажите задачу и сумму.")
+              ref, amount = case["id"], case["amount"]
+          else:
+              text = (state.get("content") or "").strip()
+              match = re.fullmatch(r"(?:https?://[^/?#\s]+)?/worktracker/tasks/([a-zA-Z0-9_-]{1,64})/?\n([1-9][0-9]{0,8})", text)
+              if not match:
+                  return reply(GUIDE)
+              ref, amount = match[1], int(match[2])
+          try:
+              task = await worktracker.get(work_item_id=ref)
+          except RuntimeError:
+              return reply(DENIED)
+          creator = task["created_by"]
+          if creator.get("actor_kind") != "user" or creator.get("user_id") != state["user_id"]:
+              return reply(DENIED)
+          status = STATES[task["state"]]
+          senior = amount > 5000
+          slug = "returns_senior" if senior else "returns"
+          recipient = "Старший специалист" if senior else "Первая линия"
+          if action and case["status"] == status:
+              try:
+                  await tools.work_queue_get_by_slug(work_queue_slug=slug)
+              except RuntimeError:
+                  return reply("Очередь недоступна. Попросите администратора проверить настройку " + slug + ".")
+              return {"support_case": {}, "support_route": slug,
+                      "support_title": f"Проверить возврат {ref} · {amount} ₽ · {status}",
+                      "support_question": f"Клиент оспаривает статус «{status}» по заявке {ref}. Указано {amount} ₽. {recipient} проверит обращение."}
+          ticket = state["task_id"]
+          await ui.render(slot_id="conversation", blocks=[
+              {"type": "alert", "block_id": "state", "title": status,
+               "message": f"Указанная сумма · {amount} ₽. Очередь · {recipient}."},
+              {"type": "link", "block_id": "request", "label": "Открыть мою заявку", "url": "/worktracker/tasks/" + ref},
+              {"type": "button", "block_id": "dispute", "label": "Не согласен со статусом",
+               "action": {"name": "dispute", "payload": {"ticket": ticket}}},
+          ])
+          note = "Статус изменился. Проверьте его ещё раз." if action else "Статус вашей заявки в Worktracker."
+          return {"support_route": "stop", "support_case": {"ticket": ticket, "id": ref, "amount": amount, "status": status},
+                  "response": note}
+  regular:
+    node_type: hitl_node
+    name: Первая линия
+    work_queue_slug: returns
+    handoff_task_title: "@state:support_title"
+    handoff_user_message: "@state:support_question"
+    handoff_mode: single_reply
+  senior:
+    node_type: hitl_node
+    name: Старший специалист
+    work_queue_slug: returns_senior
+    handoff_task_title: "@state:support_title"
+    handoff_user_message: "@state:support_question"
+    handoff_mode: single_reply
+edges:
+  - from_node: lookup
+    to_node: regular
+    condition: {type: simple, variable: support_route, operator: "==", value: returns}
+  - from_node: lookup
+    to_node: senior
+    condition: {type: simple, variable: support_route, operator: "==", value: returns_senior}
+  - from_node: lookup
+    to_node: null
+    condition: {type: simple, variable: support_route, operator: "==", value: stop}
+  - from_node: regular
+    to_node: null
+  - from_node: senior
+    to_node: null
+branches: {}
+interface:
+  start_page_id: dialog
+  pages:
+    - page_id: dialog
+      title: Возврат
+      show_title: false
+      blocks:
+        - type: conversation
+          block_id: conversation
+          settings:
+            greeting: "Вставьте адрес своей заявки из Worktracker и сумму возврата в рублях на второй строке. Если статус вызывает вопросы, подключу сотрудника. Возврат денег не выполняется."
+            placeholder: "Ссылка на задачу и сумма на следующей строке"

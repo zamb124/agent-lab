@@ -1,9 +1,4 @@
-"""
-ExecutionState - типизированное состояние выполнения агента.
-
-Замена dict state на строго типизированный класс.
-Zero-Guess: все системные поля явно типизированы, нет магических __полей__.
-"""
+"""Типизированное состояние выполнения агента."""
 
 from __future__ import annotations
 
@@ -12,9 +7,7 @@ from typing import (
     Annotated,
     ClassVar,
     Literal,
-    TypedDict,
     TypeVar,
-    Unpack,
     cast,
     get_args,
     overload,
@@ -23,11 +16,10 @@ from typing import (
 
 from a2a.types import Message
 from pydantic import (
+    AfterValidator,
     ConfigDict,
     Field,
     PrivateAttr,
-    WithJsonSchema,
-    field_serializer,
     field_validator,
     model_validator,
 )
@@ -38,24 +30,19 @@ from apps.flows.src.state.interrupt import InterruptData
 from apps.flows.src.state.mutation_policy import (
     FROZEN_STATE_SNAPSHOT_FIELDS,
     guard_setattr_if_user_code,
+    should_skip_field_on_user_returned_state_copy,
 )
 from apps.flows.src.state.trigger_runtime import TriggerRuntimeSnapshot
 from core.a2a.client_tools import ClientToolResultItem
-from core.a2a.codec import messages_from_json_list, messages_to_json_list
+from core.a2a.codec import A2AMessage
 from core.ai.requirements import LLMSelection
 from core.clients.llm.messages import LLMToolCall
 from core.errors import FrozenStateFieldError
 from core.files.file_ref import FileRef
 from core.models import FlexibleBaseModel, StrictBaseModel
-from core.types import JsonObject, JsonValue, require_json_object, require_json_value
+from core.types import JsonObject, JsonValue
 from core.ui_document.document import FlowUIBlock
 from core.ui_document.protocol import FlowUIAction, FlowUIEvent
-
-# a2a_pb2.Message (protobuf) не имеет JSON Schema; сериализатор ниже отдаёт JSON-объекты.
-JsonMessageList = Annotated[
-    list[Message],
-    WithJsonSchema({"type": "array", "items": {"type": "object"}}),
-]
 
 ExecutionTaskState = Literal[
     "completed",
@@ -69,54 +56,6 @@ ExecutionTaskState = Literal[
 ]
 TERMINAL_TASK_STATES: frozenset[str] = frozenset(get_args(ExecutionTaskState))
 ChildWorkflowStatus = Literal["running", "suspended", "completed", "failed"]
-
-
-class ExecutionStateCreateKwargs(TypedDict, total=False):
-    flow_config_version: str | None
-    terminal_task_state: ExecutionTaskState | None
-    terminal_task_error: str | None
-    current_nodes: list[str]
-    response: str | None
-    result: JsonValue
-    validation: JsonObject | None
-    messages: list[Message]
-    user_groups: list[str]
-    variables: JsonObject
-    triggers: dict[str, TriggerRuntimeSnapshot]
-    files: list[FileRef]
-    interrupt: InterruptData | None
-    interrupt_path: list[InterruptPathItem]
-    hitl_handoff_correlation_id: str | None
-    hitl_streamed_closing_text: str | None
-    # Pydantic-схемы значений документированы в
-    # `apps/flows/src/state/execution_state_records.py`:
-    # node_history — NodeHistoryEntry, tool_results — ToolResult,
-    # reasoning_history/pending_reasoning — ReasoningEntry,
-    # breakpoint_state — BreakpointState, scheduled_tasks — ScheduledTaskRef.
-    node_history: dict[str, JsonObject]
-    tool_results: JsonObject
-    execution_exceptions: list[ExecutionExceptionRecord]
-    nested_states: dict[str, NestedStateData]
-    child_workflows: dict[str, ChildWorkflowLink]
-    handoff_parent_session_id: str | None
-    handoff_depth: int
-    handback_return_variables: JsonObject
-    reasoning_history: list[JsonObject]
-    reflection_history: list[ReflectionRecord]
-    pending_reasoning: JsonObject | None
-    agent_plan: AgentPlan | None
-    loaded_agent_skill_ids: dict[str, list[str]]
-    breakpoints: dict[str, bool]
-    breakpoint_hit: str | None
-    breakpoint_state: JsonObject | None
-    scheduled_tasks: list[JsonObject]
-    join_arrived_preds: dict[str, list[str]]
-    flow_deadline_monotonic: float | None
-    flow_timeout_effective_seconds: int | None
-    prompt_history: list[PromptHistoryItem]
-    ui_action: FlowUIAction | None
-    ui_slots: dict[str, list[FlowUIBlock]]
-    llm_context_memory_cursor: dict[str, int]
 
 
 class InterruptPathItem(FlexibleBaseModel):
@@ -135,14 +74,6 @@ class InterruptPathItem(FlexibleBaseModel):
         default=None,
         description="Durable execution branch id child workflow для resume FlowNode",
     )
-
-
-class NodeCallInfo(FlexibleBaseModel):
-    """Информация о вызове ноды"""
-
-    response: JsonValue = Field(default=None, description="Ответ ноды")
-    validation: JsonObject | None = Field(default=None, description="Данные валидации")
-    timestamp: str | None = Field(default=None, description="Время вызова")
 
 
 class ExecutionExceptionRecord(FlexibleBaseModel):
@@ -185,57 +116,29 @@ class PromptHistoryItem(FlexibleBaseModel):
     timestamp: str = Field(..., description="Время создания ISO")
 
 
-def parse_loaded_agent_skill_ids(value: JsonValue | dict[str, list[str]]) -> dict[str, list[str]]:
-    if value is None or value == {}:
-        return {}
-    if not isinstance(value, dict):
-        raise ValueError(f"loaded_agent_skill_ids: expected dict, got {type(value)}")
-    loaded: dict[str, list[str]] = {}
-    for node_id, skill_ids in value.items():
-        if node_id == "":
-            raise ValueError("loaded_agent_skill_ids keys must be non-empty node_id")
-        if not isinstance(skill_ids, list):
-            raise ValueError(
-                f"loaded_agent_skill_ids[{node_id!r}]: expected list, got {type(skill_ids)}"
-            )
-        ordered: list[str] = []
-        for skill_id in skill_ids:
-            if not isinstance(skill_id, str) or skill_id == "":
-                raise ValueError(
-                    f"loaded_agent_skill_ids[{node_id!r}] must contain non-empty agent_skill_id"
-                )
-            if skill_id in ordered:
-                raise ValueError(
-                    f"duplicate agent_skill_id {skill_id!r} for node {node_id!r}"
-                )
-            ordered.append(skill_id)
-        loaded[node_id] = ordered
-    return loaded
+def _unique_skill_ids(value: list[str]) -> list[str]:
+    if len(set(value)) != len(value):
+        raise ValueError("duplicate agent_skill_id")
+    return value
+
+
+StateKey = Annotated[str, Field(min_length=1)]
+LoadedSkillIds = dict[StateKey, Annotated[list[StateKey], Field(strict=True), AfterValidator(_unique_skill_ids)]]
 
 
 class NestedStateData(FlexibleBaseModel):
     """Данные вложенного состояния для субагентов."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
-        extra="allow",
-        validate_assignment=False,
-        use_enum_values=True,
-        str_strip_whitespace=True,
+        validate_assignment=True,
         arbitrary_types_allowed=True,
     )
 
-    messages: JsonMessageList = Field(default_factory=list, description="История сообщений субагента")
-    loaded_agent_skill_ids: dict[str, list[str]] = Field(
+    messages: list[A2AMessage] = Field(default_factory=list, description="История сообщений субагента")
+    loaded_agent_skill_ids: LoadedSkillIds = Field(
         default_factory=dict,
         description="agent_skill_id, загруженные нодами этого вложенного state, в порядке load",
     )
-
-    @field_validator("loaded_agent_skill_ids", mode="before")
-    @classmethod
-    def validate_loaded_agent_skill_ids(
-        cls, value: JsonValue | dict[str, list[str]]
-    ) -> dict[str, list[str]]:
-        return parse_loaded_agent_skill_ids(value)
 
     interrupt_path: list[InterruptPathItem] = Field(
         default_factory=list,
@@ -245,43 +148,6 @@ class NestedStateData(FlexibleBaseModel):
         default_factory=dict,
         description="Вложенные состояния суб-субагентов"
     )
-
-    @field_validator("messages", mode="before")
-    @classmethod
-    def validate_messages(cls, v: JsonValue | list[Message]) -> list[Message]:
-        """Конвертирует словари в protobuf Message."""
-        if v is None or v == []:
-            return []
-        if not isinstance(v, list):
-            raise ValueError(f"messages: expected list, got {type(v)}")
-        return messages_from_json_list(v)
-
-    @field_serializer("messages", when_used="always")
-    def serialize_messages(self, v: list[Message]) -> list[JsonObject]:
-        return messages_to_json_list(v)
-
-    @field_validator("interrupt_path", mode="before")
-    @classmethod
-    def validate_interrupt_path(
-        cls, v: JsonValue | list[InterruptPathItem]
-    ) -> list[InterruptPathItem]:
-        """Конвертирует словари в объекты InterruptPathItem."""
-        if v is None or v == []:
-            return []
-        if not isinstance(v, list):
-            raise ValueError(f"interrupt_path: expected list, got {type(v)}")
-        result: list[InterruptPathItem] = []
-        for i, item in enumerate(v):
-            if isinstance(item, InterruptPathItem):
-                result.append(item)
-            elif isinstance(item, dict):
-                result.append(InterruptPathItem.model_validate(item))
-            else:
-                raise ValueError(
-                    f"Unexpected item type #{i} in interrupt_path: {type(item)}. "
-                    + 'Expected InterruptPathItem or dict.'
-                )
-        return result
 
 
 ExecutionStateValue = (
@@ -310,41 +176,11 @@ ExecutionStateValue = (
 _GetDefault = TypeVar("_GetDefault", bound=ExecutionStateValue)
 
 
-def _trigger_field_dict[V](raw: dict[str, V]) -> dict[str, object]:
-    copied: dict[str, object] = {}
-    for key, value in raw.items():
-        copied[key] = value
-    return copied
-
-
 class ExecutionState(FlexibleBaseModel):
-    """
-    Типизированное состояние выполнения агента.
-
-    Замена dict state с магическими __полями__.
-    Все системные поля явно типизированы и доступны через свойства.
-
-    Zero-Guess принципы:
-    - FlexibleBaseModel (extra='allow') - для runtime данных
-    - Явные типы для системных полей
-    - Нет магии, все через свойства
-
-    Примеры:
-        >>> state = ExecutionState.create(
-        ...     task_id="task-123",
-        ...     context_id="ctx-456",
-        ...     user_id="user-789",
-        ...     content="Hello"
-        ... )
-        >>> state.task_id  # Типизированный доступ
-        'task-123'
-    """
+    """Состояние выполнения агента, общее для планировщика, нод и журнала workflow."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
-        extra="allow",
-        validate_assignment=False,
-        use_enum_values=True,
-        str_strip_whitespace=True,
+        validate_assignment=True,
         arbitrary_types_allowed=True,
     )
 
@@ -439,20 +275,30 @@ class ExecutionState(FlexibleBaseModel):
         self._pending_ui_events.clear()
         return drained
 
-    def runtime_copy(self) -> ExecutionState:
-        copied = ExecutionState.model_validate(self.model_dump(exclude_none=False))
-        copied.attach_durable_node_context(
-            execution_branch_id=self.durable_execution_branch_id,
-            node_schedule_sequence=self.durable_node_schedule_sequence,
-            superstep_sequence=self.durable_superstep_sequence,
-        )
-        copied.attach_durable_edge_context(
-            execution_branch_id=self.durable_edge_execution_branch_id,
-            edge_evaluation_sequence=self.durable_edge_evaluation_sequence,
-        )
-        copied.set_structured_output_result(self.structured_output_result)
-        copied.queue_ui_events(list(self._pending_ui_events))
-        return copied
+    def fork(self, *, child_session: bool = False) -> ExecutionState:
+        """Рабочая ветка публикует только собственные события. Новая сессия получает свой курсор."""
+        branch = self.model_copy(deep=True)
+        branch._pending_ui_events.clear()
+        if child_session:
+            branch._durable_execution_branch_id = None
+            branch._durable_node_schedule_sequence = None
+            branch._durable_superstep_sequence = None
+            branch._durable_edge_execution_branch_id = None
+            branch._durable_edge_evaluation_sequence = None
+            branch._structured_output_result = None
+        return branch
+
+    def merge_from(self, source: ExecutionState, *, full_trust: bool) -> None:
+        """Перенести поля и ожидающие UI-события, сохранив локальный контекст исполнения."""
+        if source is self:
+            return
+        for key in type(self).model_fields:
+            if full_trust or not should_skip_field_on_user_returned_state_copy(key):
+                self[key] = source[key]
+        for key, value in source.json_extra().items():
+            if full_trust or not should_skip_field_on_user_returned_state_copy(key):
+                self[key] = value
+        self.queue_ui_events(source.drain_ui_events())
 
     def attach_durable_node_context(
         self,
@@ -531,87 +377,15 @@ class ExecutionState(FlexibleBaseModel):
         default=None,
         description="Данные валидации ноды (условия рёбер вида validation.valid == true)",
     )
-    messages: JsonMessageList = Field(default_factory=list, description="История сообщений")
+    messages: list[A2AMessage] = Field(default_factory=list, description="История сообщений")
     user_groups: list[str] = Field(default_factory=list, description="Группы пользователя")
-
-    @field_validator("messages", mode="before")
-    @classmethod
-    def validate_messages(cls, v: JsonValue | list[Message]) -> list[Message]:
-        """Конвертирует словари в protobuf Message."""
-        if v is None or v == []:
-            return []
-        if not isinstance(v, list):
-            raise ValueError(f"messages: expected list, got {type(v)}")
-        return messages_from_json_list(v)
-
-    @field_serializer("messages", when_used="always")
-    def serialize_messages(self, v: list[Message]) -> list[JsonObject]:
-        return messages_to_json_list(v)
-
-    @field_validator("execution_exceptions", mode="before")
-    @classmethod
-    def validate_execution_exceptions(
-        cls, v: JsonValue | list[ExecutionExceptionRecord]
-    ) -> list[ExecutionExceptionRecord]:
-        if v is None or v == []:
-            return []
-        if not isinstance(v, list):
-            raise ValueError(f"execution_exceptions: expected list, got {type(v)}")
-        result: list[ExecutionExceptionRecord] = []
-        for idx, item in enumerate(v):
-            if isinstance(item, ExecutionExceptionRecord):
-                result.append(item)
-            elif isinstance(item, dict):
-                result.append(ExecutionExceptionRecord.model_validate(item))
-            else:
-                raise ValueError(
-                    f"execution_exceptions[{idx}]: expected ExecutionExceptionRecord or dict, "
-                    + f"got {type(item)}"
-                )
-        return result
-
-    @field_validator("triggers", mode="before")
-    @classmethod
-    def validate_triggers(
-        cls, v: JsonValue | dict[str, TriggerRuntimeSnapshot]
-    ) -> dict[str, TriggerRuntimeSnapshot]:
-        if v is None or v == {}:
-            return {}
-        if not isinstance(v, dict):
-            msg = f"triggers must be a dict, got {type(v).__name__}"
-            raise TypeError(msg)
-        out: dict[str, TriggerRuntimeSnapshot] = {}
-        for key, item in v.items():
-            if key == "":
-                msg = "triggers keys must be non-empty strings"
-                raise TypeError(msg)
-            if isinstance(item, TriggerRuntimeSnapshot):
-                out[key] = item
-            elif isinstance(item, dict):
-                raw_item = item
-                payload = raw_item.get("payload")
-                if not isinstance(payload, dict):
-                    msg = f"triggers['{key}'] must include 'payload' as a dict"
-                    raise ValueError(msg)
-                ctx = raw_item.get("context", {})
-                if not isinstance(ctx, dict):
-                    msg = f"triggers['{key}'].context must be a dict"
-                    raise TypeError(msg)
-                out[key] = TriggerRuntimeSnapshot(
-                    payload=_trigger_field_dict(payload),
-                    context=_trigger_field_dict(ctx),
-                )
-            else:
-                msg = f"triggers['{key}'] must be TriggerRuntimeSnapshot or dict, got {type(item).__name__}"
-                raise TypeError(msg)
-        return out
 
     # ========================================================================
     # Переменные и данные
     # ========================================================================
 
     variables: JsonObject = Field(default_factory=dict, description="Резолвнутые переменные")
-    triggers: dict[str, TriggerRuntimeSnapshot] = Field(
+    triggers: dict[StateKey, TriggerRuntimeSnapshot] = Field(
         default_factory=dict,
         description="Снимок по trigger_id: { payload, context } — не смешивать с variables",
     )
@@ -649,84 +423,10 @@ class ExecutionState(FlexibleBaseModel):
         ),
     )
 
-    @field_validator("interrupt", mode="before")
-    @classmethod
-    def validate_interrupt(cls, v: JsonValue | InterruptData) -> InterruptData | None:
-        """Конвертирует dict в InterruptData (для inline кода)."""
-        if v is None:
-            return None
-        if isinstance(v, InterruptData):
-            return v
-        if isinstance(v, dict):
-            return InterruptData.model_validate(v)
-        raise ValueError(
-            f"Unexpected interrupt type: {type(v)}. "
-            + 'Expected InterruptData or dict.'
-        )
-
     @override
     def __setattr__(self, name: str, value: ExecutionStateValue) -> None:
-        """
-        Перехватывает прямое присваивание атрибутов.
-        Нормализует dict -> типизированные модели при присваивании.
-        """
-        if name.startswith("__pydantic"):
-            super().__setattr__(name, value)
-            return
         guard_setattr_if_user_code(name)
-        assigned = value
-        if name == "files":
-            # Code nodes return JSON. Normalize before computing the ledger hash,
-            # so omitted optional fields survive a snapshot round trip unchanged.
-            if not isinstance(assigned, list):
-                raise TypeError("ExecutionState.files must be a list")
-            value = [FileRef.model_validate(item) for item in assigned]
-        if name == "interrupt" and assigned is not None and type(assigned) is not InterruptData:
-            value = InterruptData.model_validate(require_json_object(assigned, "interrupt"))
-        if name == "llm_selection" and assigned is not None and type(assigned) is not LLMSelection:
-            value = LLMSelection.model_validate(require_json_object(assigned, "llm_selection"))
-        if name == "child_workflows" and assigned is not None:
-            if isinstance(assigned, dict) and all(
-                isinstance(item, ChildWorkflowLink) for item in assigned.values()
-            ):
-                value = assigned
-            else:
-                value = type(self).validate_child_workflows(
-                    require_json_object(assigned, "child_workflows")
-                )
-        if name == "prompt_history" and assigned is not None:
-            if isinstance(assigned, list) and all(
-                isinstance(item, PromptHistoryItem) for item in assigned
-            ):
-                value = assigned
-            else:
-                value = ExecutionState.normalize_prompt_history(
-                    require_json_value(assigned, "prompt_history")
-                )
         super().__setattr__(name, value)
-
-    @field_validator("interrupt_path", mode="before")
-    @classmethod
-    def validate_interrupt_path(
-        cls, v: JsonValue | list[InterruptPathItem]
-    ) -> list[InterruptPathItem]:
-        """Конвертирует словари в объекты InterruptPathItem."""
-        if v is None or v == []:
-            return []
-        if not isinstance(v, list):
-            raise ValueError(f"interrupt_path: expected list, got {type(v)}")
-        result: list[InterruptPathItem] = []
-        for i, item in enumerate(v):
-            if isinstance(item, InterruptPathItem):
-                result.append(item)
-            elif isinstance(item, dict):
-                result.append(InterruptPathItem.model_validate(item))
-            else:
-                raise ValueError(
-                    f"Unexpected item type #{i} in interrupt_path: {type(item)}. "
-                    + 'Expected InterruptPathItem or dict.'
-                )
-        return result
 
     # ========================================================================
     # История выполнения
@@ -751,7 +451,7 @@ class ExecutionState(FlexibleBaseModel):
         default_factory=dict,
         description="Состояния вложенных субагентов"
     )
-    child_workflows: dict[str, ChildWorkflowLink] = Field(
+    child_workflows: dict[StateKey, ChildWorkflowLink] = Field(
         default_factory=dict,
         description=(
             "Durable child workflow links по node_id; хранит session_id child flow "
@@ -776,30 +476,6 @@ class ExecutionState(FlexibleBaseModel):
         default_factory=dict,
         description="Переменные, явно возвращаемые родителю через handback_to_parent",
     )
-    @field_validator("child_workflows", mode="before")
-    @classmethod
-    def validate_child_workflows(
-        cls, v: JsonValue | dict[str, ChildWorkflowLink]
-    ) -> dict[str, ChildWorkflowLink]:
-        if v is None or v == {}:
-            return {}
-        if not isinstance(v, dict):
-            raise ValueError(f"child_workflows: expected dict, got {type(v)}")
-        result: dict[str, ChildWorkflowLink] = {}
-        for key, item in v.items():
-            if key == "":
-                raise ValueError("child_workflows keys must be non-empty strings")
-            if isinstance(item, ChildWorkflowLink):
-                result[key] = item
-            elif isinstance(item, dict):
-                result[key] = ChildWorkflowLink.model_validate(item)
-            else:
-                raise ValueError(
-                    f"child_workflows[{key!r}]: expected ChildWorkflowLink or dict, "
-                    + f"got {type(item)}"
-                )
-        return result
-
     # ========================================================================
     # Reasoning (рассуждение tool)
     # ========================================================================
@@ -820,30 +496,10 @@ class ExecutionState(FlexibleBaseModel):
         default=None,
         description="Активный AgentPlan (flat checklist); перетирается agent_plan_write",
     )
-    loaded_agent_skill_ids: dict[str, list[str]] = Field(
+    loaded_agent_skill_ids: LoadedSkillIds = Field(
         default_factory=dict,
         description="agent_skill_id, загруженные каждой llm_node этой сессии, в порядке load",
     )
-
-    @field_validator("agent_plan", mode="before")
-    @classmethod
-    def _validate_agent_plan(cls, value: JsonValue | AgentPlan) -> AgentPlan | None:
-        if value is None:
-            return None
-        if isinstance(value, AgentPlan):
-            return value
-        if isinstance(value, dict):
-            return AgentPlan.model_validate(value)
-        raise ValueError(
-            f"agent_plan: expected AgentPlan | dict | None, got {type(value)}"
-        )
-
-    @field_validator("loaded_agent_skill_ids", mode="before")
-    @classmethod
-    def validate_loaded_agent_skill_ids(
-        cls, value: JsonValue | dict[str, list[str]]
-    ) -> dict[str, list[str]]:
-        return parse_loaded_agent_skill_ids(value)
 
     # ========================================================================
     # Точки перелома (отладка)
@@ -938,41 +594,11 @@ class ExecutionState(FlexibleBaseModel):
         default_factory=dict,
         description="Блоки, отрендеренные агентом, по целям рендера (slot_id)",
     )
+    memory_publication_revisions: dict[str, int] = Field(default_factory=dict)
     llm_context_memory_cursor: dict[str, int] = Field(
         default_factory=dict,
         description="Закрытый offset сообщений для episodic memory context layer",
     )
-
-    @staticmethod
-    def normalize_prompt_history(v: JsonValue | list[PromptHistoryItem]) -> list[PromptHistoryItem]:
-        """Единая нормализация: dict/list dict -> List[PromptHistoryItem]."""
-        if v is None or v == []:
-            return []
-        if not isinstance(v, list):
-            raise ValueError(f"prompt_history: expected list, got {type(v)}")
-        result: list[PromptHistoryItem] = []
-        for item in v:
-            if isinstance(item, PromptHistoryItem):
-                result.append(item)
-            elif isinstance(item, dict):
-                result.append(PromptHistoryItem.model_validate(item))
-            else:
-                raise ValueError(
-                    f"Expected PromptHistoryItem or dict, got {type(item)}"
-                )
-        return result
-
-    @field_validator("prompt_history", mode="before")
-    @classmethod
-    def validate_prompt_history(cls, v: JsonValue | list[PromptHistoryItem]) -> list[PromptHistoryItem]:
-        return cls.normalize_prompt_history(v)
-
-    @field_serializer("prompt_history", when_used="always")
-    def serialize_prompt_history(self, v: list[PromptHistoryItem]) -> list[JsonObject]:
-        return [
-            require_json_object(item.model_dump(mode="json"), "prompt_history[]")
-            for item in v
-        ]
 
     @property
     def current_system_prompt(self) -> str | None:
@@ -980,42 +606,6 @@ class ExecutionState(FlexibleBaseModel):
         if not self.prompt_history:
             return None
         return self.prompt_history[-1].prompt
-
-    @classmethod
-    def create(
-        cls,
-        task_id: str,
-        context_id: str,
-        user_id: str,
-        session_id: str,
-        content: str | None = None,
-        branch_id: str = "default",
-        **kwargs: Unpack[ExecutionStateCreateKwargs],
-    ) -> ExecutionState:
-        """
-        Создаёт новое состояние выполнения.
-
-        Аргументы:
-            task_id: ID задачи
-            context_id: ID контекста
-            user_id: ID пользователя
-            session_id: ID сессии в формате flow_id:context_id
-            content: Входное сообщение
-            branch_id: ID skill
-            **kwargs: Дополнительные поля
-
-        Возвращает:
-            ExecutionState
-        """
-        return cls(
-            task_id=task_id,
-            context_id=context_id,
-            user_id=user_id,
-            session_id=session_id,
-            content=content,
-            branch_id=branch_id,
-            **kwargs
-        )
 
     def __contains__(self, key: str) -> bool:
         """Поддержка оператора 'in' для доступа к полям как к dict."""
@@ -1041,7 +631,7 @@ class ExecutionState(FlexibleBaseModel):
     def get(self, key: Literal["messages"], default: list[Message]) -> list[Message]: ...
 
     @overload
-    def get(self, key: Literal["files"], default: list[JsonObject]) -> list[JsonObject]: ...
+    def get(self, key: Literal["files"], default: list[FileRef]) -> list[FileRef]: ...
 
     @overload
     def get(self, key: Literal["tool_results"], default: JsonObject) -> JsonObject: ...
@@ -1095,7 +685,6 @@ __all__ = [
     "TERMINAL_TASK_STATES",
     "InterruptData",
     "InterruptPathItem",
-    "NodeCallInfo",
     "NestedStateData",
     "ChildWorkflowLink",
     "ChildWorkflowStatus",

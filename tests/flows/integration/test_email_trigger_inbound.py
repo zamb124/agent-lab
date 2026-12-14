@@ -14,12 +14,12 @@ from httpx2 import ASGITransport, AsyncClient
 from apps.flows.src.models import FlowConfig
 from apps.flows.src.triggers.email_filter import (
     email_trigger_index_key,
-    email_trigger_index_member,
 )
 from apps.flows.src.triggers.handlers.email import (
     dispatch_email_triggers_for_messages,
     email_trigger_run_id,
 )
+from apps.flows.src.triggers.index import trigger_index_member
 from core.config import get_settings
 from core.config.models import MailConfig
 from core.mail.models import (
@@ -162,7 +162,7 @@ async def test_create_email_trigger_indexes_redis(
     body = require_json_object(created.json(), "create email trigger")
     assert body["status"] == "active"
 
-    member = email_trigger_index_member(
+    member = trigger_index_member(
         company_id=company.company_id, flow_id=flow_id, trigger_id=trigger_id
     )
     indexed = await di.redis_client.smembers(
@@ -261,7 +261,7 @@ async def test_dispatch_match_fires_completed_and_dedups(
     )
     assert fired_again == 0
 
-    member = email_trigger_index_member(
+    member = trigger_index_member(
         company_id=company.company_id, flow_id=flow_id, trigger_id=trigger_id
     )
     _ = await di.redis_client.srem(
@@ -346,7 +346,7 @@ async def test_dispatch_filter_mismatch_no_state(
     state = await di.workflow_runtime.get_state(f"{flow_id}:{run_id}")
     assert state is None
 
-    member = email_trigger_index_member(
+    member = trigger_index_member(
         company_id=company.company_id, flow_id=flow_id, trigger_id=trigger_id
     )
     _ = await di.redis_client.srem(
@@ -450,7 +450,7 @@ async def test_sync_binding_new_mail_dispatches(
     assert state.content == "New after sync"
     assert state.response == "Synced mail ok"
 
-    member = email_trigger_index_member(
+    member = trigger_index_member(
         company_id=company.company_id, flow_id=flow_id, trigger_id=trigger_id
     )
     _ = await di.redis_client.srem(

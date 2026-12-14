@@ -35,7 +35,7 @@ def _llm_node(flow_id: str, tools: list[dict[str, Any]]) -> dict[str, Any]:
                 "node_type": "llm_node",
                 "node_id": "n",
                 "prompt": "p",
-                "llm": {"model": "mock-gpt-4"},
+                "llm": {"provider": "mock", "model": "mock-gpt-4"},
                 "tools": tools,
             }
         },
@@ -54,7 +54,7 @@ def _router_parent_two_children(unique_id: str) -> dict[str, Any]:
                 "node_type": "llm_node",
                 "node_id": "router",
                 "prompt": "router",
-                "llm": {"model": "mock-gpt-4"},
+                "llm": {"provider": "mock", "model": "mock-gpt-4"},
                 "tools": [{"tool_id": "handoff_to_flow", "description": "Handoff"}],
             }
         },

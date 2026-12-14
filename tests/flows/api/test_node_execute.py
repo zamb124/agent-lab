@@ -20,11 +20,13 @@ import json
 
 import pytest
 
+from apps.flows.src.durable_execution import NodeWriteRecordedPayload, WorkflowEventType
+
 
 def assert_execute_response(data, expected_success: bool, expected_error: str | None = None):
     """Строгие проверки для execute response."""
     assert "success" in data
-    assert data["success"] == expected_success
+    assert data["success"] == expected_success, data.get("error")
 
     assert "input_state" in data
     assert isinstance(data["input_state"], dict)
@@ -66,7 +68,8 @@ class TestCodeNode:
     """Тесты CodeNode (node_type: 'function')."""
 
     @pytest.mark.asyncio
-    async def test_function_simple_execution(self, client, app):
+    @pytest.mark.no_test_doubles
+    async def test_function_simple_execution(self, client, di):
         """Базовый inline code."""
         code = """
 async def run(args, state):
@@ -86,6 +89,17 @@ async def run(args, state):
         assert_execute_response(data, expected_success=True)
         assert data["output_state"]["result"] == "executed"
         assert data["output_state"]["doubled"] == 42
+        assert data["input_state"] == state
+        session_id = data["output_state"]["session_id"]
+        history = await di.workflow_runtime.get_state_history(session_id)
+        write, = [event for event in history.items if isinstance(event.payload, NodeWriteRecordedPayload)]
+        commit, = [event for event in history.items if event.event_type == WorkflowEventType.superstep_committed]
+        assert write.payload.state_delta.fields_set["doubled"] == 42
+        assert write.state_delta.is_empty()
+        assert write.sequence < commit.sequence
+        assert commit.state_delta.fields_set["doubled"] == 42
+        saved = await di.workflow_runtime.load_state_at_sequence(session_id, commit.sequence)
+        assert saved["doubled"] == 42
 
         # Проверка diff: в /code/execute поле result заранее нормализуется как None
         diff_by_path = {d["path"]: d for d in data["diff"]}
@@ -1396,7 +1410,7 @@ class TestLlmNode:
                     "node_type": "llm_node",
                     "prompt": "You are a helpful assistant.",
                     "tools": [],
-                    "llm": {"model": "gpt-4o", "temperature": 0.2},
+                    "llm": {"provider": "mock", "model": "mock-gpt-4", "temperature": 0.2},
                     "pos_x": -177.26,
                     "pos_y": -190.04,
                 },
@@ -1424,7 +1438,7 @@ class TestLlmNode:
                 "node_config": {
                     "prompt": "You are a helpful assistant.",
                     "tools": [],
-                    "llm": {"model": "gpt-4o", "temperature": 0.2}
+                    "llm": {"provider": "mock", "model": "mock-gpt-4", "temperature": 0.2}
                 },
                 "state": state
             }
@@ -1461,7 +1475,7 @@ class TestLlmNode:
                             },
                         }
                     ],
-                    "llm": {"model": "gpt-4o"}
+                    "llm": {"provider": "mock", "model": "mock-gpt-4"}
                 },
                 "state": state
             }
@@ -1488,7 +1502,7 @@ class TestLlmNode:
                 "node_config": {
                     "prompt": "You are an assistant.",
                     "tools": [],
-                    "llm": {"model": "gpt-4o", "temperature": 0.5}
+                    "llm": {"provider": "mock", "model": "mock-gpt-4", "temperature": 0.5}
                 },
                 "state": state
             }
@@ -1514,7 +1528,7 @@ class TestLlmNode:
                 "node_config": {
                     "prompt": "You are an assistant.",
                     "tools": [],
-                    "llm": {"model": "gpt-4o"},
+                    "llm": {"provider": "mock", "model": "mock-gpt-4"},
                     "input_mapping": {
                         "content": "@state:user_query"
                     }
@@ -1544,7 +1558,7 @@ class TestLlmNode:
                 "node_config": {
                     "prompt": "Say hello to the user.",
                     "tools": [],
-                    "llm": {"model": "gpt-4o"},
+                    "llm": {"provider": "mock", "model": "mock-gpt-4"},
                     "input_mapping": {
                         "content": "@state:user.name"
                     }
@@ -1573,7 +1587,7 @@ class TestLlmNode:
                 "node_config": {
                     "prompt": "You are an assistant.",
                     "tools": [],
-                    "llm": {"model": "gpt-4o"},
+                    "llm": {"provider": "mock", "model": "mock-gpt-4"},
                     "input_mapping": {
                         "content": "Fixed constant content"
                     }
@@ -1605,7 +1619,7 @@ class TestLlmNode:
                 "node_config": {
                     "prompt": "You work for {company}.",
                     "tools": [],
-                    "llm": {"model": "gpt-4o"},
+                    "llm": {"provider": "mock", "model": "mock-gpt-4"},
                     "input_mapping": {
                         "content": "test query"
                     }
@@ -1635,7 +1649,7 @@ class TestLlmNode:
                 "node_config": {
                     "prompt": "You are an assistant.",
                     "tools": [],
-                    "llm": {"model": "gpt-4o"}
+                    "llm": {"provider": "mock", "model": "mock-gpt-4"}
                 },
                 "state": state
             }
@@ -1664,7 +1678,7 @@ class TestLlmNode:
                 "node_config": {
                     "prompt": "You are an assistant.",
                     "tools": [],
-                    "llm": {"model": "gpt-4o"}
+                    "llm": {"provider": "mock", "model": "mock-gpt-4"}
                 },
                 "state": state
             }
@@ -1701,7 +1715,7 @@ class TestLlmNode:
                             },
                         }
                     ],
-                    "llm": {"model": "gpt-4o"}
+                    "llm": {"provider": "mock", "model": "mock-gpt-4"}
                 },
                 "state": state
             }
@@ -1804,7 +1818,7 @@ async def run(args, state):
                 "node_config": {
                     "prompt": "Respond to the processed query.",
                     "tools": [],
-                    "llm": {"model": "gpt-4o"},
+                    "llm": {"provider": "mock", "model": "mock-gpt-4"},
                     "input_mapping": {
                         "content": "@state:processed_query"
                     }

@@ -11,7 +11,7 @@ import {
     flowMemoryEntries,
     memoryNamespaceForNode,
     memorySlug,
-    nodeMemoryEntry,
+    memoryAddress,
     uniqueMemoryNamespace,
 } from '../../../../apps/flows/ui/_helpers/flows-memory-attach.js';
 import { defaultResourceConfigForType } from '../../../../apps/flows/ui/_helpers/flows-resource-defaults.js';
@@ -137,15 +137,20 @@ describe('detachMemoryFromNode', () => {
 });
 
 describe('memory scanners', () => {
-    it('nodeMemoryEntry находит inline память ноды', () => {
-        const attached = attachMemoryToNode({ data: branchData(), nodeId: 'n1', nodeName: 'A' });
+    it('публичный справочник и созданная рабочая память сохраняются рядом', () => {
+        const data = branchData();
+        const published = { resource_type: 'agent_memory', config: { publication_id: 'a-memory' } };
+        const n1 = { ...data.nodes.n1, resources: { memory: published } };
+        const attached = attachMemoryToNode({
+            data: { ...data, nodes: { ...data.nodes, n1 } }, nodeId: 'n1', nodeName: 'A',
+        });
         const nodes = attached.data.nodes;
         if (!isPlainRecord(nodes)) throw new Error('Missing graph nodes');
-        const entry = nodeMemoryEntry(nodes.n1);
-        expect(entry).to.not.be.null;
-        expect(entry!.key).toBe('memory');
-        expect(nodeMemoryEntry(nodes.n2)).toBeNull();
-        expect(nodeMemoryEntry(null)).toBeNull();
+        const entries = flowMemoryEntries(nodes.n1);
+        expect(entries.map(entry => entry.key)).toEqual(['memory', 'memory-2']);
+        expect(entries.map(entry => memoryAddress(entry.resource))).toEqual(['publication:a-memory', 'a-memory']);
+        expect(flowMemoryEntries(nodes.n2)).toEqual([]);
+        expect(flowMemoryEntries(null)).toEqual([]);
     });
 
     it('flowMemoryEntries и collectMemoryNamespaces видят flow-level память', () => {

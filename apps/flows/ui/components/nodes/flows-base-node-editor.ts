@@ -104,7 +104,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
         embedded: { type: Boolean, reflect: true },
         /** Agent Focus Studio: full-bleed секции без floating chrome */
         focusMode: { type: Boolean, reflect: true },
-        /** Секция studio: prompt | model | skills_tools | advanced */
+        /** Секция studio: prompt | model | memory | skills_tools | advanced */
         focusSection: { type: String },
         _stateDraft: { state: true },
         _mappingTab: { state: true },

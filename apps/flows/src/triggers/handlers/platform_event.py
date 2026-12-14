@@ -29,6 +29,7 @@ from apps.flows.src.triggers.handlers.base import (
     TriggerRegistrationError,
     TriggerValidationError,
 )
+from apps.flows.src.triggers.index import parse_trigger_index_member, trigger_index_member
 from apps.flows.src.triggers.owner_identity import flow_owner_user
 from core.authz.ids import is_openfga_user_subject_id
 from core.authz.service import AuthzService
@@ -70,22 +71,6 @@ async def validate_platform_event_trigger_config(
 
 def platform_event_trigger_index_key(event_type: str) -> str:
     return f"flows:event_triggers:{event_type}"
-
-
-def platform_event_trigger_index_member(
-    *, company_id: str, flow_id: str, trigger_id: str
-) -> str:
-    return f"{company_id}|{flow_id}|{trigger_id}"
-
-
-def parse_platform_event_trigger_index_member(member: str) -> tuple[str, str, str] | None:
-    parts = member.split("|", 2)
-    if len(parts) != 3:
-        return None
-    company_id, flow_id, trigger_id = parts
-    if not company_id or not flow_id or not trigger_id:
-        return None
-    return company_id, flow_id, trigger_id
 
 
 def _resolve_payload_path(payload: JsonValue, path: str) -> JsonValue:
@@ -187,7 +172,7 @@ class PlatformEventTriggerHandler(BaseTriggerHandler):
             )
         company_id = ctx.active_company.company_id
 
-        member = platform_event_trigger_index_member(
+        member = trigger_index_member(
             company_id=company_id,
             flow_id=flow_id,
             trigger_id=trigger.trigger_id,
@@ -229,7 +214,7 @@ class PlatformEventTriggerHandler(BaseTriggerHandler):
             logger.warning("flows.platform.event.trigger.unregister.without", flow_id=flow_id, trigger=trigger.trigger_id)
             return
 
-        member = platform_event_trigger_index_member(
+        member = trigger_index_member(
             company_id=company_id,
             flow_id=flow_id,
             trigger_id=trigger.trigger_id,
@@ -312,7 +297,7 @@ async def dispatch_platform_event_triggers(
     previous_context = get_context()
     try:
         for member in members:
-            parsed = parse_platform_event_trigger_index_member(member)
+            parsed = parse_trigger_index_member(member)
             if parsed is None:
                 logger.warning("flows.platform.event.trigger.index.invalid", member=member)
                 continue
@@ -411,6 +396,5 @@ __all__ = [
     "dispatch_platform_event_triggers",
     "platform_event_matches_filters",
     "platform_event_trigger_index_key",
-    "platform_event_trigger_index_member",
     "platform_event_trigger_run_id",
 ]

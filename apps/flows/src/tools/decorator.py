@@ -18,6 +18,7 @@ from apps.flows.src.models.enums import ReactToolRole
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.base import (
     BaseTool,
+    Permission,
     ToolArguments,
     ToolFunctionResult,
     ToolParametersSchema,
@@ -27,10 +28,7 @@ from apps.flows.src.tools.json_schema_parameters import pydantic_model_to_parame
 from core.types import JsonObject, require_json_object, require_json_value
 
 if TYPE_CHECKING:
-    from apps.flows.src.state import ExecutionState
     from apps.flows.src.tools.builtin_dependencies import BuiltinToolClient
-
-Permission = str | list[str] | None
 
 
 def _parameter_names_with_defaults(func: FunctionType) -> set[str]:

@@ -472,15 +472,35 @@ def _scan_durable_history_ui_contracts() -> list[Violation]:
     return violations
 
 
+def state_roundtrip_violations(path: Path, tree: ast.Module) -> Iterable[Violation]:
+    """Восстановление из snapshot допустимо, клонирование через собственный dump — нет."""
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            continue
+        if not isinstance(node.func.value, ast.Name) or node.func.value.id != "ExecutionState":
+            continue
+        if node.func.attr not in {"model_validate", "model_validate_json"}:
+            continue
+        source = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "obj"), None)
+        if (
+            isinstance(source, ast.Call) and isinstance(source.func, ast.Attribute)
+            and source.func.attr in {"model_dump", "model_dump_json"}
+        ):
+            yield Violation(path, node.lineno, "Копируйте ExecutionState через model_copy(deep=True) или fork().")
+
+
 def _scan_flow_dispatch() -> Iterable[Violation]:
     worker = REPO_ROOT / "apps/flows/src/tasks/flow_tasks.py"
     producer = REPO_ROOT / "apps/flows/src/tasks/dispatch.py"
     for path in _iter_files(("apps/flows",), (".py",)):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        yield from state_roundtrip_violations(path, tree)
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and path != producer:
                 func = node.func
                 name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
+                if path == worker and name == "PreparedTaskParams":
+                    yield Violation(path, node.lineno, "Воркер передаёт FlowRun из claim() напрямую в канал.")
                 if name in {"enqueue", "enqueue_dynamic"}:
                     spec = node.args[0] if node.args else next(
                         (kw.value for kw in node.keywords if kw.arg == "task"), None,

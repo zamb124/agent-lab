@@ -3,7 +3,7 @@ Strict CodeNode contract tests.
 
 Every execution goes through the durable workflow harness. These tests must not
 construct side-effect nodes without a runtime di and must not call
-``node.run(state)`` directly.
+``node.execute(state)`` directly.
 """
 
 from __future__ import annotations

@@ -711,6 +711,7 @@ function _applySearchUiEvent(stream: PublicSearchStream, event: StagedSearchEven
         // но НЕ меняем phase — LLM-ответ уже мог стартовать по preview.
         stream.rank_stage = 'refined';
         stream.results = _normalizeResults(payload.results);
+        stream.results_offset = stream.results.length;
         if (Object.prototype.hasOwnProperty.call(payload, 'serp_cache_key')) {
             const cacheKey = payload.serp_cache_key;
             if (cacheKey === null) {
@@ -798,6 +799,7 @@ function _applySearchUiEvent(stream: PublicSearchStream, event: StagedSearchEven
         stream.answer = _requireNonEmptyString(payload.answer, 'completed.answer');
         stream.markdown_sources = _requireNonEmptyString(payload.markdown_sources, 'completed.markdown_sources');
         stream.results = _normalizeResults(payload.results);
+        stream.results_offset = stream.results.length;
         stream.providers = _normalizeProviders(payload.providers);
         stream.suggestions = _normalizeSuggestions(payload.suggestions, 'suggestions');
         stream.followups = _normalizeSuggestions(payload.followups, 'followups');
@@ -1257,6 +1259,28 @@ async function _runPublicSearchSourceDescribe({ payload, ctx, event }: { payload
     return _normalizeSourceDescribeStream(sourceStream);
 }
 
+// A2A публикует только первую страницу, в том числе в последнем кадре.
+// Страницы из /serp/more принадлежат конкретному запуску и порядку выдачи.
+function _mergeSearchFrame(current: unknown, frame: ReturnType<typeof _normalizeStreamPayload>) {
+    const previous = _requireObject(current, 'stream state');
+    if (previous.run_id !== frame.run_id || previous.serp_cache_key !== frame.serp_cache_key
+        || previous.rank_stage !== frame.rank_stage || frame.serp_cache_key === '') {
+        return frame;
+    }
+    const offset = _requireNumber(previous.results_offset, 'stream.results_offset');
+    if (offset <= frame.results.length) {
+        return frame;
+    }
+    const results = _requireArray(previous.results, 'stream.results');
+    return {
+        ...frame,
+        results: [...frame.results, ...results.slice(frame.results.length)],
+        results_offset: offset,
+        total_count: _requireNumber(previous.total_count, 'stream.total_count'),
+        has_more: _requireBoolean(previous.has_more, 'stream.has_more'),
+    };
+}
+
 export const publicSearchRunOp = createAsyncOp({
     name: 'frontend/public_search_run',
     silent: true,
@@ -1279,6 +1303,10 @@ export const publicSearchRunOp = createAsyncOp({
         if (event.type === events.SERP_APPEND) {
             const payload = _requireObject(event.payload, 'serp_append payload');
             const stream = _requireObject(state.stream, 'stream state');
+            if (payload.run_id !== stream.run_id || payload.serp_cache_key !== stream.serp_cache_key
+                || payload.offset !== stream.results_offset || stream.has_more !== true) {
+                return state;
+            }
             const appended = _normalizeResults(payload.results);
             const hasMore = _requireBoolean(payload.has_more, 'serp_append.has_more');
             const totalCount = _requireNumber(payload.total_count, 'serp_append.total_count');
@@ -1310,7 +1338,7 @@ export const publicSearchRunOp = createAsyncOp({
             if (stream.run_id !== state.active_run_id) {
                 return state;
             }
-            return { ...state, stream };
+            return { ...state, stream: _mergeSearchFrame(state.stream, stream) };
         }
         if (event.type === events.SUCCEEDED) {
             const payload = _requireObject(event.payload, 'succeeded payload');
@@ -1322,7 +1350,7 @@ export const publicSearchRunOp = createAsyncOp({
                     error: null,
                 };
             }
-            return { ...state, active_run_id: '', stream, error_kind: '', error_detail: '' };
+            return { ...state, active_run_id: '', stream: _mergeSearchFrame(state.stream, stream), error_kind: '', error_detail: '' };
         }
         if (event.type === events.FAILED) {
             const failed = _normalizeFailedRunPayload(event);
@@ -1374,6 +1402,7 @@ export const publicSearchSerpMoreOp = createAsyncOp({
         }
         const body = _requireObject(payload, 'serp_more payload');
         const mode = _requirePublicSearchSessionMode(body.mode, 'serp_more.mode');
+        const runId = _requireNonEmptyString(body.run_id, 'serp_more.run_id');
         const serpCacheKey = _requireNonEmptyString(body.serp_cache_key, 'serp_more.serp_cache_key');
         const offset = _requireNumber(body.offset, 'serp_more.offset');
         const limit = _requireNumber(body.limit, 'serp_more.limit');
@@ -1389,20 +1418,20 @@ export const publicSearchSerpMoreOp = createAsyncOp({
                 limit,
             },
         }), 'serp_more response');
-        ctx.dispatch(
-            'frontend/public_search_run/serp_append',
-            {
-                results: response.results,
-                has_more: response.has_more,
-                total_count: response.total_count,
-            },
-            { causation_id: event.id, source: 'http' },
-        );
-        return {
+        const page = {
             results: _normalizeResults(response.results),
             has_more: _requireBoolean(response.has_more, 'serp_more.has_more'),
             total_count: _requireNumber(response.total_count, 'serp_more.total_count'),
         };
+        if (page.has_more && page.results.length === 0) {
+            throw new Error('serp_more: empty page cannot advance offset');
+        }
+        ctx.dispatch(
+            'frontend/public_search_run/serp_append',
+            { ...page, run_id: runId, serp_cache_key: serpCacheKey, offset },
+            { causation_id: event.id, source: 'http' },
+        );
+        return page;
     },
 });
 

@@ -60,7 +60,7 @@ alwaysApply: false
 - Фоновая side-effect задача (CRM daily/period summary, note markdown format) получает scope `{parent}:{kind}` (`side_effect_test_scope`, `core/test_scope.py`) и не снимает FIFO породившего теста. `[без гейта]`
 - UI E2E под xdist — scope `test_e2e_<worker>` от `ui_e2e_test_scope()` (`tests/ui/e2e_worker.py`); E2E без заголовка `X-Test-Scope` (`-n0`) — статический `test_e2e_static` через `test_scope_default` (ENV `TEST_SCOPE_DEFAULT`). `[без гейта]`
 - `sync_tools` исполняет `enqueue` in-process: задача получает DI своего процесса по аннотации `di` (`ServiceProcesses.di`, `tests/fixtures/service_processes.py`), как `task_di` воркера; Redis Pub/Sub реальный. `@pytest.mark.real_taskiq` отключает `sync_tools`: задача идёт через воркер стека, ответы — только `mock_llm_redis`. `[без гейта]`
-- Исполняемый `llm_node` задаёт `llm.provider="mock"` и `llm.model="mock-gpt-4"` явно: скрытый fallback на модель по умолчанию runtime отвергает (`_validate_explicit_primary`, `apps/flows/src/runtime/effective_llm_config.py`). `[без гейта]`
+- В сценарии с тестовым провайдером `llm_node` задаёт `llm.provider="mock"` и `llm.model="mock-gpt-4"` явно. Для закрепления модели нужны оба поля (`_resolve_pin`, `apps/flows/src/runtime/effective_llm_config.py`). `[без гейта]`
 - `MockLLM` повторяет контракт `LLMClient.stream` (`core/clients/llm/client.py`): чанки, `tool_calls`, `usage`; расхождение с провайдером чинится в `MockLLM`, а не в тесте. `[без гейта]`
 
 ### Параллельный прогон

@@ -244,7 +244,6 @@ class HitlWorkItemService:
         session_id = self._require_str(binding, "session_id")
         flow_id = self._require_str(binding, "flow_id")
         branch_id = self._require_str(binding, "branch_id")
-        end_user_id = self._require_str(binding, "end_user_id")
         context_data_raw = binding.get("context_data_snapshot")
         if not isinstance(context_data_raw, dict):
             raise ValueError("binding.context_data_snapshot is missing, resume is impossible")
@@ -302,7 +301,6 @@ class HitlWorkItemService:
             resume_task = await enqueue_continuation(FlowRun(
                 flow_id=flow_id,
                 session_id=session_id,
-                user_id=end_user_id,
                 content=content,
                 branch_id=branch_id,
                 channel=channel,
@@ -310,9 +308,7 @@ class HitlWorkItemService:
                 context_id=context_id,
                 metadata={},
                 is_resume=True,
-                files=[],
-                context_data=context_data,
-                trace_context=None,
+                context=resume_context,
                 background_kind="work_item_handoff",
             ))
             resume_result = await asyncio.wait_for(

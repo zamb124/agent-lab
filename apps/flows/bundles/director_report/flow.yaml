@@ -336,6 +336,7 @@ interface:
             suggested_prompts:
               - "Как подготовить таблицу?"
     - page_id: mail
+      show_in_navigation: false
       title: Письмо
       show_title: false
       blocks:

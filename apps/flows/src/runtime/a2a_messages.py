@@ -65,7 +65,7 @@ def build_user_message(
 def build_assistant_message(
     content: str,
     source_node_id: str,
-    tool_calls: Sequence[LLMToolCall | JsonObject] | None = None,
+    tool_calls: Sequence[LLMToolCall] | None = None,
     context_id: str | None = None,
     task_id: str | None = None,
     *,
@@ -74,7 +74,7 @@ def build_assistant_message(
     meta: JsonObject = {"node_id": source_node_id}
     if tool_calls:
         meta["tool_calls"] = [
-            LLMToolCall.model_validate(tool_call).model_dump(mode="json", exclude_none=True)
+            tool_call.model_dump(mode="json", exclude_none=True)
             for tool_call in tool_calls
         ]
     if interrupted:

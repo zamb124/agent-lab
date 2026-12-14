@@ -125,7 +125,6 @@ PROVIDER_WHITELIST_PATHS = (
     "core/rag/providers/pgvector_provider.py",
     "core/text_transforms/",
     "apps/flows/bundles/",
-    "apps/flows/src/runtime/llm_byok.py",
     "apps/flows/src/runtime/nodes.py",
     "apps/flows/src/runtime/runners/llm_runner.py",
     "apps/flows/src/resources/wrappers/llm_resource.py",

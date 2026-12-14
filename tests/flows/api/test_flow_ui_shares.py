@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 import pytest
 from httpx2 import ASGITransport, AsyncClient
 
+from core.types import require_json_object
 from core.utils.tokens import TokenType, get_token_service
 from tests.flows._flow_ui_session import a2a_send, text_message
 from tests.flows.a2a_conformance.helpers.flows import create_echo_flow, delete_flow
@@ -35,7 +36,7 @@ async def _start_session(client: AsyncClient, *, flow_id: str, context_id: str, 
         flow_id=flow_id,
         message=text_message(context_id=context_id, text=text),
     )
-    assert task["status"]["state"] == "TASK_STATE_COMPLETED", task
+    assert require_json_object(task["status"], "task.status")["state"] == "TASK_STATE_COMPLETED", task
 
 
 async def _create_share(
@@ -251,7 +252,7 @@ async def test_flow_ui_share_token_interface_follows_permission(
             "can_share": False,
             "auth_mode": "share",
         }
-        assert body["capabilities"] == {"cancel": False, "files": False, "voice": False}
+        assert body["capabilities"] == {"cancel": False, "files": False, "voice": False, "model_selection": False}
         assert body["document"]["start_page_id"]
         assert body["flow_id"] == flow_id
 
@@ -269,8 +270,21 @@ async def test_flow_ui_share_token_interface_follows_permission(
         assert editor_body["viewer"]["can_edit_flow"] is False
         assert editor_body["viewer"]["can_share"] is False
         assert editor_body["viewer"]["auth_mode"] == "share"
+        assert editor_body["capabilities"]["model_selection"] is False
         assert editor_body["capabilities"]["cancel"] is True
         assert editor_body["capabilities"]["files"] is False
+        denied = await client.post(
+            f"/flows/api/v1/{flow_id}",
+            headers={**_SHARE_VIEW_HEADERS, "Authorization": f"Bearer {editor_token}"},
+            json={
+                "jsonrpc": "2.0", "id": "selection", "method": "SendMessage",
+                "params": {
+                    "message": text_message(context_id=context_id, text="Hello"),
+                    "metadata": {"llm_selection": {"provider": "mock", "model": "mock-gpt-4"}},
+                },
+            },
+        )
+        assert denied.json()["error"]["message"] == "Model selection is not permitted for this session"
 
         other_branch = await client.get(
             f"/flows/api/v1/{flow_id}/interface",

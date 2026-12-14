@@ -102,7 +102,7 @@ class TestIsFinalEvent:
     @pytest.mark.asyncio
     async def test_ping_event_is_working_non_final(self):
         """Heartbeat идет как statusUpdate WORKING и не закрывает stream."""
-        state = ExecutionState.create(
+        state = ExecutionState(
             task_id="task-ping",
             context_id="ctx-ping",
             user_id="test-user",
@@ -188,7 +188,7 @@ class TestInMemoryEmitterArtifacts:
 
     @pytest.mark.asyncio
     async def test_text_chunks_share_artifact_id_until_last_chunk(self):
-        state = ExecutionState.create(
+        state = ExecutionState(
             task_id="task-stable-artifact",
             context_id="context-stable-artifact",
             user_id="test-user",
@@ -300,7 +300,7 @@ class TestStreamingWithToolCalls:
         task_id = f"test-tool-call-flow-{suffix}"
         context_id = f"test-context-{suffix}"
 
-        state = ExecutionState.create(
+        state = ExecutionState(
             task_id=task_id,
             context_id=context_id,
             user_id="test-user",

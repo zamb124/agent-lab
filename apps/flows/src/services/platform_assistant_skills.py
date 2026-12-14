@@ -53,6 +53,7 @@ PLATFORM_ASSISTANT_SEED_SKILL_IDS: tuple[str, ...] = (
     "image-workspace",
     "regional-sources",
     "business-services",
+    "conversation-cards",
     "crm-notes",
     "crm-entities",
     "crm-graph",

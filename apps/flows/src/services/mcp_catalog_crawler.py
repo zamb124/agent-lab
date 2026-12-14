@@ -545,14 +545,3 @@ async def crawl_mcp_registry() -> MCPCatalogCrawlStats:
         verified=verified,
         verify_failed=verify_failed,
     )
-
-
-async def upsert_catalog_entry_for_tests(
-    entry: MCPCatalogEntry,
-) -> MCPCatalogEntry:
-    """Тестовый helper: upsert catalog entry без registry crawl."""
-    stored = entry.model_copy(
-        update={"catalog_snapshot_hash": entry.recompute_snapshot_hash()}
-    )
-    _ = await MCPCatalogEntry.set(stored)
-    return stored

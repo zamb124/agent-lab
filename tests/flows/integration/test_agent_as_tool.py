@@ -149,10 +149,10 @@ class TestFlowWithSubagentInterrupt:
                                     "parameters_schema": QUESTION_PARAMETERS_SCHEMA,
                                 }
                             ],
-                            "llm": {"model": "mock-gpt-4"},
+                            "llm": {"provider": "mock", "model": "mock-gpt-4"},
                         }
                     ],
-                    "llm": {"model": "mock-gpt-4"},
+                    "llm": {"provider": "mock", "model": "mock-gpt-4"},
                 }
             },
             "edges": [{"from_node": "main", "to_node": None}],
@@ -274,10 +274,10 @@ class TestSubagentMessagesIntegrity:
                                     "parameters_schema": QUESTION_PARAMETERS_SCHEMA,
                                 }
                             ],
-                            "llm": {"model": "mock-gpt-4"},
+                            "llm": {"provider": "mock", "model": "mock-gpt-4"},
                         }
                     ],
-                    "llm": {"model": "mock-gpt-4"},
+                    "llm": {"provider": "mock", "model": "mock-gpt-4"},
                 }
             },
             "edges": [{"from_node": "main", "to_node": None}],
@@ -379,7 +379,7 @@ class TestToolRegistryInline:
             "description": "Помощник",
             "prompt": "Ты помощник. Отвечай на вопросы.",
             "parameters_schema": QUERY_PARAMETERS_SCHEMA,
-            "llm": {"model": "mock-gpt-4"},
+            "llm": {"provider": "mock", "model": "mock-gpt-4"},
         }
         tool = await di.tool_registry.materialize(tool_config)
         assert tool is not None
@@ -448,10 +448,10 @@ class TestFilesPassingToSubnode:
                                     "parameters_schema": EMPTY_PARAMETERS_SCHEMA,
                                 }
                             ],
-                            "llm": {"model": "mock-gpt-4"},
+                            "llm": {"provider": "mock", "model": "mock-gpt-4"},
                         }
                     ],
-                    "llm": {"model": "mock-gpt-4"},
+                    "llm": {"provider": "mock", "model": "mock-gpt-4"},
                 }
             },
             "edges": [{"from_node": "main", "to_node": None}],

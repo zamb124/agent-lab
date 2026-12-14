@@ -147,6 +147,21 @@ describe('cards, text, dialogue and error text', () => {
         ]);
     });
 
+    it('renders the closing HITL reply once under its operator and retains distinct agent text', () => {
+        const operator = textArtifact('operator_reply', 'Reviewed', {
+            artifactId: 'op', metadata: { author: { name: 'Ana' } },
+        });
+        const turn = conversationTurn(task({
+            artifacts: [operator],
+            status: { state: 'TASK_STATE_COMPLETED', message: { role: 'ROLE_AGENT', parts: [{ text: 'Reviewed' }] } },
+        }), {}, 'en');
+        expect(turn.text).toBe('');
+        expect(turn.dialogue).toEqual([{ id: 'op', role: 'operator', text: 'Reviewed', author: { name: 'Ana' } }]);
+        const distinct = conversationTurn(task({ artifacts: [operator, textArtifact('response', 'Next step')] }), {}, 'en');
+        expect(distinct.text).toBe('Next step');
+        expect(distinct.dialogue).toHaveLength(1);
+    });
+
     it('returns an error text only for failed tasks, detailed when configured and present', () => {
         const failed = task({
             status: { state: 'TASK_STATE_FAILED', message: { role: 'ROLE_AGENT', parts: [{ text: 'Budget exceeded' }] } },

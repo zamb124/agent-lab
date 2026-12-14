@@ -32,6 +32,20 @@ function artifactFrame(artifactId: string, parts: unknown[], { taskId = 'task-1'
     };
 }
 
+it('keeps action pages reachable without exposing empty forms in the tabs', () => {
+    const store = new FlowUIStore();
+    store.setDocument({ start_page_id: 'home', pages: [
+        { page_id: 'home', blocks: [] },
+        { page_id: 'review', show_in_navigation: false, blocks: [] },
+        { page_id: 'history', show_in_navigation: true, blocks: [] },
+    ] });
+    expect(store.navigationPages.map(page => page.page_id)).toEqual(['home', 'history']);
+    store.navigate('review');
+    expect(store.pageId).toBe('review');
+    store.navigate('home');
+    expect(store.pageId).toBe('home');
+});
+
 function storeWithDocument() {
     const store = new FlowUIStore();
     store.setDocument(structuredClone(artifacts.document));

@@ -9,11 +9,12 @@ export const conversationStyles = css`
     :host { display: flex; flex-direction: column; min-height: 0; height: 100%; }
     :host([editing]) { height: auto; min-height: 280px; }
     .task-feed {
-        flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scroll-behavior: smooth;
-        display: flex; flex-direction: column; gap: 22px;
+        flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain;
+        display: flex; flex-direction: column;
         padding: 20px max(16px, calc((100% - var(--flow-ui-feed-width, 760px)) / 2)) 12px;
         scrollbar-gutter: stable;
     }
+    .turns { display: flex; flex: 1 0 auto; flex-direction: column; gap: 22px; }
     :host([editing]) .task-feed {
         flex: 1 1 auto; min-height: 160px; overflow: visible; scrollbar-gutter: auto;
     }
@@ -234,7 +235,6 @@ export const conversationStyles = css`
     .icon-btn.stop .fu-glyph { filter: var(--flow-ui-glyph-on-accent-filter); }
     .icon-btn[aria-pressed='true'] { background: var(--flow-ui-accent-muted); color: var(--flow-ui-accent); }
     @media (prefers-reduced-motion: reduce) {
-        .task-feed { scroll-behavior: auto; }
         .streaming::after, .typing i { animation: none; }
         .composer, .icon-btn, .msg-action, .bubble-observability-actions { transition: none; }
     }

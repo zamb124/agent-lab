@@ -13,8 +13,12 @@ from typing import ClassVar, Protocol
 
 import markdown
 from docx import Document
-from docx.oxml.ns import qn
+from docx.enum.dml import MSO_THEME_COLOR_INDEX
+from docx.opc.constants import RELATIONSHIP_TYPE
+from docx.oxml import parse_xml
+from docx.oxml.ns import nsdecls, qn
 from docx.shared import Inches
+from docx.text.paragraph import Paragraph as WordParagraph
 from openpyxl.drawing.image import Image as XLImage
 from openpyxl.workbook import Workbook
 from PIL import Image as PILImage
@@ -40,6 +44,44 @@ from core.files.writer.image_fetch import fetch_url_bytes
 from core.files.writer.md_parse import flatten_markdown_segments, parse_gfm_table, word_paragraphs
 from core.files.writer.models import ContentKind, ContentMode, FileWriteResult, WriteOptions
 from core.files.writer.pdf_unicode_font import register_pdf_unicode_font
+
+_WORD_INLINE = re.compile(
+    r"`[^`\n]*`|(?<![!\\])\[([^\[\]\n]+)\]\((https?://[\w.-]+(?::\d+)?(?:[/?#][^\s()<>\\]*)?)\)"
+)
+
+
+class _WordElement(Protocol):
+    def addnext(self, sibling: _WordElement, /) -> None: ...
+    def append(self, child: _WordElement, /) -> None: ...
+    def set(self, key: str, value: str, /) -> None: ...
+
+
+def _wrap_word_link(run: _WordElement, link: _WordElement, relationship: str) -> None:
+    link.set(qn("r:id"), relationship)
+    run.addnext(link)
+    link.append(run)
+
+
+def _write_word_text(paragraph: WordParagraph, text: str, style: str) -> None:
+    """Preserve literal code and make named web links editable Word hyperlinks."""
+    if style == "No Spacing" or "](" not in text:
+        _ = paragraph.add_run(text)
+        return
+    start = 0
+    for match in _WORD_INLINE.finditer(text):
+        if match[1] is None:
+            continue
+        if match.start() > start:
+            _ = paragraph.add_run(text[start:match.start()])
+        relationship = paragraph.part.relate_to(match[2], RELATIONSHIP_TYPE.HYPERLINK, is_external=True)
+        link = parse_xml(f"<w:hyperlink {nsdecls('w', 'r')}/>")
+        run = paragraph.add_run(match[1])
+        run.font.color.theme_color = MSO_THEME_COLOR_INDEX.HYPERLINK
+        run.underline = True
+        _wrap_word_link(run.element, link, relationship)
+        start = match.end()
+    if start < len(text):
+        _ = paragraph.add_run(text[start:])
 
 
 class _ProofingLanguage(Protocol):
@@ -329,7 +371,7 @@ class FileWriter:
         for seg in flatten_markdown_segments(md_text):
             if seg["kind"] == "text":
                 for line, style in word_paragraphs(seg["raw"]):
-                    _ = doc.add_paragraph(line, style=style)
+                    _write_word_text(doc.add_paragraph(style=style), line, style)
             elif seg["kind"] == "table":
                 grid = parse_gfm_table(seg["raw"])
                 ncols = max(len(r) for r in grid)

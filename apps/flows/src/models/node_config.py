@@ -31,6 +31,7 @@ from apps.flows.src.models.execution_limits import (
 from apps.flows.src.models.urn import extract_resource_id
 from apps.flows.src.reflection import CriticPolicy
 from core.ai.llm_config import LLMCallConfig, validate_fallback_model_configs
+from core.ai.providers import LINNEX_LLM_AUTO_MODEL, LINNEX_LLM_PROVIDER
 from core.context.context import get_context
 from core.datasources.models import DatasourceOperation
 from core.files.file_ref import FileRef
@@ -52,22 +53,6 @@ from .external_api import HTTPMethod, ResponseSchema, ResponseType
 from .flow_tool_reference import FlowToolReference
 from .resource import ResourceReference
 from .tool_reference import ToolReference
-
-
-def _parse_config_int(value: JsonValue, field_name: str) -> int:
-    if isinstance(value, bool):
-        raise ValueError(f"{field_name}: expected integer, got bool")
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str):
-        stripped = value.strip()
-        if not stripped:
-            raise ValueError(f"{field_name}: expected integer, got an empty string")
-        try:
-            return int(stripped, 10)
-        except ValueError as exc:
-            raise ValueError(f"{field_name}: expected integer, got {value!r}") from exc
-    raise ValueError(f"{field_name}: expected integer, got {type(value).__name__}")
 
 
 def _blank_optional_str(value: JsonValue) -> JsonValue:
@@ -202,7 +187,7 @@ class NodeLLMConfig(LLMCallConfig):
     allow_model_selection: bool | None = Field(
         default=None, strict=True, description="Разрешить выбор модели диалога для этого шага",
     )
-    model: str | None = Field(default=None, description="Модель (если None - из global LLMConfig)")
+    model: str | None = Field(default=None, description="Закреплённая модель шага или автоматический выбор")
     fallback_models: list[LLMCallConfig] | None = Field(
         default=None,
         description=(
@@ -215,6 +200,19 @@ class NodeLLMConfig(LLMCallConfig):
         default=None,
         description="Ключ LLM-ресурса в flow/skill/node resources; база конфига, поля override не-None перекрывают",
     )
+
+    @property
+    def automatic_model(self) -> bool:
+        """Частично заполненная пара не даёт права подменять модель."""
+        return self.provider in (None, LINNEX_LLM_PROVIDER) and self.model in (None, LINNEX_LLM_AUTO_MODEL)
+
+    def allows_chat_model_selection(self, *, node_type: object, capability: object) -> bool:
+        return (
+            self.automatic_model
+            and self.allow_model_selection is True
+            and node_type == NodeType.LLM_NODE
+            and capability in (None, "llm_chat")
+        )
 
     @field_validator("fallback_models")
     @classmethod
@@ -669,49 +667,43 @@ class NodeConfig(CompanyScopedModel):
         ),
     )
     node_timeout_seconds: int | None = Field(
-        default=None,
+        default=None, strict=True, ge=1,
         description=(
             "Wall-clock лимит ноды (сек), верх — node_execution_wall_time_cap_seconds; "
             "None = только лимит flow"
         ),
     )
     max_visits_per_run: int | None = Field(
-        default=None,
+        default=None, strict=True, ge=1,
         description=(
             "Максимум заходов в эту ноду за один Flow.run; None — для code действует дефолт платформы, "
             "для прочих типов отдельного лимита нет (только итерации графа)"
         ),
     )
 
-    @field_validator("node_timeout_seconds", mode="before")
+    @field_validator("node_timeout_seconds")
     @classmethod
-    def validate_node_timeout_seconds(cls, v: JsonValue) -> int | None:
+    def validate_node_timeout_seconds(cls, v: int | None) -> int | None:
         if v is None:
             return None
-        iv = _parse_config_int(v, "node_timeout_seconds")
-        if iv < 1:
-            raise ValueError(f"node_timeout_seconds: expected >= 1, got {iv}")
         cap = get_node_execution_wall_time_cap_seconds()
-        if iv > cap:
+        if v > cap:
             raise ValueError(
-                f"node_timeout_seconds: maximum {cap}s (node_execution_wall_time_cap_seconds), got {iv}"
+                f"node_timeout_seconds: maximum {cap}s (node_execution_wall_time_cap_seconds), got {v}"
             )
-        return iv
+        return v
 
-    @field_validator("max_visits_per_run", mode="before")
+    @field_validator("max_visits_per_run")
     @classmethod
-    def validate_max_visits_per_run(cls, v: JsonValue) -> int | None:
+    def validate_max_visits_per_run(cls, v: int | None) -> int | None:
         if v is None:
             return None
-        iv = _parse_config_int(v, "max_visits_per_run")
-        if iv < 1:
-            raise ValueError(f"max_visits_per_run: expected >= 1, got {iv}")
         cap = get_graph_max_iterations()
-        if iv > cap:
+        if v > cap:
             raise ValueError(
-                f"max_visits_per_run: maximum {cap} (graph_max_iterations), got {iv}"
+                f"max_visits_per_run: maximum {cap} (graph_max_iterations), got {v}"
             )
-        return iv
+        return v
 
     @field_validator("guest_env")
     @classmethod
@@ -858,6 +850,7 @@ class GraphNodeConfig(StrictBaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         use_enum_values=False,
+        str_strip_whitespace=False,
     )
 
     node_type: NodeType = Field(..., description="Тип runtime-ноды")
@@ -981,8 +974,8 @@ class GraphNodeConfig(StrictBaseModel):
     message_field: str | None = Field(default=None)
     exception_as_response: bool = Field(default=False)
     exception_allow_types: list[ExceptionAbsorbAllowName] = Field(default_factory=list)
-    node_timeout_seconds: int | None = Field(default=None)
-    max_visits_per_run: int | None = Field(default=None)
+    node_timeout_seconds: int | None = Field(default=None, strict=True, ge=1)
+    max_visits_per_run: int | None = Field(default=None, strict=True, ge=1)
 
     dataflow_nested: JsonObject | None = Field(default=None, alias="__dataflow_nested")
 
@@ -1121,18 +1114,3 @@ class NodeIdPayload(StrictBaseModel):
 class NodeDeletedResponse(StrictBaseModel):
     status: Literal["deleted"]
     node_id: str
-
-
-
-def allows_chat_model_selection(node: NodeConfig | JsonObject) -> bool:
-    """Одна политика для графа активной ветки и исполняемой ноды."""
-    if isinstance(node, NodeConfig):
-        kind = node.node_type
-        capability = node.llm_capability
-        enabled = node.llm.allow_model_selection if node.llm else None
-    else:
-        kind = node.get("node_type")
-        capability = node.get("llm_capability")
-        llm = node.get("llm")
-        enabled = llm.get("allow_model_selection") if isinstance(llm, dict) else None
-    return kind == NodeType.LLM_NODE and capability in (None, "llm_chat") and enabled is True

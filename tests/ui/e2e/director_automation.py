@@ -73,7 +73,7 @@ async def prepare_review(
     try:
         original, edited = await _report_edit(page, url)
         client = _lara_client(di)
-        state = ExecutionState.create(
+        state = ExecutionState(
             task_id=f"edit-{flow_id}", context_id=context_id,
             user_id=context.user.user_id, session_id=f"lara:{context_id}",
         )
@@ -138,7 +138,7 @@ async def _edit_report(
 ) -> None:
     original, edited = await _report_edit(page, url)
     client = _lara_client(di)
-    state = ExecutionState.create(
+    state = ExecutionState(
         task_id=f"edit-{flow_id}", context_id=f"review-{flow_id}",
         user_id=user_id, session_id=f"lara:review-{flow_id}",
     )

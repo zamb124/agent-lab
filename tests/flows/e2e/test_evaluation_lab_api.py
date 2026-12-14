@@ -1278,9 +1278,9 @@ class TestEvaluationLabAPI:
         assert service._compare_state_values("a", "a", EvaluationStateOperator.LTE)
         assert not service._compare_state_values(1, "1", EvaluationStateOperator.GT)
         with pytest.raises(EvaluationLabValidationError):
-            service._compare_numbers(1.0, 1.0, EvaluationStateOperator.EQ)
+            service._compare_ordered(1.0, 1.0, EvaluationStateOperator.EQ)
         with pytest.raises(EvaluationLabValidationError):
-            service._compare_strings("a", "a", EvaluationStateOperator.EQ)
+            service._compare_ordered("a", "a", EvaluationStateOperator.EQ)
 
         assert service._normalize_scores(True) == {"result": True}
         assert service._normalize_scores(7) == {"result": 7.0}

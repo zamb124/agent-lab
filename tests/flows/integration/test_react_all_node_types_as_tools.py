@@ -1000,7 +1000,7 @@ class TestNodeAsToolWrapperBasics:
                 config["handoff_user_message"] = "Test"
             elif node_type == NodeType.REFLECTION:
                 config["critic_policy"] = reflection_policy().model_dump(mode="json")
-                config["llm"] = {"model": "mock-gpt-4"}
+                config["llm"] = {"provider": "mock", "model": "mock-gpt-4"}
             wrapper = NodeAsToolWrapper(config)
             assert wrapper.name == f"test_{node_type.value}"
 

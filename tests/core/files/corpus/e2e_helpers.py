@@ -79,7 +79,7 @@ def capability_files_read_request(
 
 
 def execution_state_for_files(*, files: list[FileRef], user_id: str) -> ExecutionState:
-    return ExecutionState.create(
+    return ExecutionState(
         task_id="files_read_e2e_task",
         context_id="ctx",
         user_id=user_id,

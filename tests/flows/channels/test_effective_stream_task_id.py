@@ -12,7 +12,7 @@ from apps.flows.src.state.interrupt import (
 
 
 def _state_with_interrupt(task_id_in_system: str) -> ExecutionState:
-    base = ExecutionState.create(
+    base = ExecutionState(
         task_id="client-proposed",
         context_id="ctx1",
         user_id="user_1",
@@ -31,7 +31,7 @@ def test_effective_returns_params_task_id_when_no_state() -> None:
 
 
 def test_effective_returns_params_task_id_when_no_interrupt() -> None:
-    s = ExecutionState.create(
+    s = ExecutionState(
         task_id="t1",
         context_id="ctx1",
         user_id="user_1",
@@ -53,7 +53,7 @@ def test_effective_ignores_empty_system_task_id() -> None:
 
 
 def test_missing_id_cannot_reuse_a_previous_task() -> None:
-    s = ExecutionState.create(
+    s = ExecutionState(
         task_id="saved-task",
         context_id="ctx1",
         user_id="user_1",

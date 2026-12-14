@@ -29,6 +29,13 @@ from apps.crm.models.api import (
     StartNoteAnalyzeRequest,
     StartPeriodSummaryRequest,
 )
+from apps.crm.models.memory_contracts import (
+    MemoryBankPolicy,
+    MemoryBankRef,
+    MemoryPublicationRef,
+    MemoryPublishRequest,
+    PublicationRecallRequest,
+)
 from apps.crm.realtime.operations import (
     CrmAccessRequestIdPayload,
     CrmAccessRequestListPayload,
@@ -115,8 +122,14 @@ from apps.crm.realtime.operations import (
     op_grants_item,
     op_grants_list,
     op_grants_remove,
+    op_memory_catalog,
+    op_memory_policy,
+    op_memory_policy_get,
+    op_memory_publish,
+    op_memory_read,
     op_memory_recall,
     op_memory_retain,
+    op_memory_withdraw,
     op_namespace_integrations_authorize,
     op_namespace_integrations_auto_note_ai,
     op_namespace_integrations_auto_sync,
@@ -294,6 +307,24 @@ CRM_OPERATIONS: dict[str, RegisteredOperation[CrmDi]] = {
     ),
     "crm/notes/markdown_format_requested": Operation(
         payload_model=CrmNoteIdPayload, fn=op_notes_markdown_format
+    ),
+    "crm/memory/catalog_requested": Operation(
+        payload_model=EmptyPayload, fn=op_memory_catalog
+    ),
+    "crm/memory/policy_get_requested": Operation(
+        payload_model=MemoryBankRef, fn=op_memory_policy_get
+    ),
+    "crm/memory/policy_requested": Operation(
+        payload_model=MemoryBankPolicy, fn=op_memory_policy
+    ),
+    "crm/memory/publish_requested": Operation(
+        payload_model=MemoryPublishRequest, fn=op_memory_publish
+    ),
+    "crm/memory/withdraw_requested": Operation(
+        payload_model=MemoryPublicationRef, fn=op_memory_withdraw
+    ),
+    "crm/memory/read_requested": Operation(
+        payload_model=PublicationRecallRequest, fn=op_memory_read
     ),
     "crm/memory/retain_requested": Operation(
         payload_model=MemoryRetainRequest, fn=op_memory_retain

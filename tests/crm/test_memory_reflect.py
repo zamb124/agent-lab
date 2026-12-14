@@ -15,13 +15,10 @@ import json
 import pytest
 
 from apps.crm.models.api import NamespacesReflectRequest
-from apps.crm.models.crm_entity import CRMEntity
-from apps.crm.services.entity_service import EntityService
 from core.clients.a2a_client import A2AClient
 from core.config import get_settings
 from core.models.identity_models.contracts import (
     AgentMemoryDisposition,
-    NamespaceCRMSettings,
 )
 from core.models.identity_models.namespace import Namespace
 from core.types import JsonObject
@@ -105,6 +102,7 @@ async def test_memory_reflect_validates_citations_and_layers(
                 {"entity_id": mental.entity_id, "quote": "ценит краткость во всех артефактах"},
                 {"entity_id": observation.entity_id, "quote": "предпочитает короткие регламенты"},
                 {"entity_id": fact.entity_id, "quote": "попросил короткий регламент"},
+                {"entity_id": fact.entity_id, "quote": "этого в реальном документе нет"},
                 {"entity_id": f"hallucinated-{unique_id}", "quote": "выдуманная сущность"},
             ],
         )

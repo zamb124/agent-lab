@@ -206,13 +206,17 @@ nodes:
 
 
 
+      def receipt(item_id):
+          return {"type": "link", "block_id": "task_link", "label": "Открыть задачу",
+                  "url": "/worktracker/tasks/" + item_id}
+
+
       def review_blocks(ledger, payments):
           revision = ledger["revision"]
           bills = ledger["bills"]
           blocks = [heading("review_title", "Проверка платежей")]
           if ledger.get("sent"):
-              return [heading("done", "Передано на проверку"), {"type": "text", "block_id": "sent",
-                      "markdown": "Задача в Worktracker · " + ledger["sent"]}]
+              return [heading("done", "Передано на проверку"), receipt(ledger["sent"])]
           disputed = [row for row in payments if row[1] != "Сопоставлено"]
           eligible = [row for row in disputed if row[1] != "Повтор номера платежа"]
           if eligible:
@@ -235,7 +239,9 @@ nodes:
 
       async def handoff(current, action, selection):
           if current.get("sent"):
-              return {"response": "Задача уже создана в Worktracker · " + current["sent"]}
+              await ui.render(slot_id="conversation", blocks=[receipt(current["sent"])])
+              await ui.navigate(page_id="ledger")
+              return {"response": "Задача уже создана в Worktracker. Повторно не отправляю."}
           _, payments = reconcile(current["bills"], current["bank"], current["matches"])
           disputed = [row for row in payments if row[1] != "Сопоставлено"]
           if not disputed:
@@ -270,9 +276,10 @@ nodes:
               assignment={"assignee_kind": "queue", "work_queue_id": key},
               variables={"reconciliation_revision": {"value": current["revision"]}})
           done = {**current, "sent": task["work_item_id"]}
+          await ui.render(slot_id="conversation", blocks=[receipt(done["sent"])])
           await ui.render(slot_id="review", blocks=review_blocks(done, payments))
           await ui.navigate(page_id="ledger")
-          return {"response": f"Передано в очередь «{queues[key]['name']}» · задача {done['sent']}. Проводки не изменены.",
+          return {"response": f"Передано в очередь «{queues[key]['name']}». Спорных строк · {len(disputed)}. Проводки не изменены.",
                   "ledger": done, "selection": {}}
 
 
@@ -441,6 +448,7 @@ interface:
             suggested_prompts:
               - Покажи пример таблиц
     - page_id: details
+      show_in_navigation: false
       title: Проверка
       show_title: false
       blocks:

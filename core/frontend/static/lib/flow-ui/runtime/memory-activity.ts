@@ -1,9 +1,3 @@
-/**
- * Живая память сессии: банки из interface.memory_banks и поток memory-событий
- * (recall/retain артефакты всех задач) — самодостаточные данные для мозга чата
- * в любом варианте: internal, drawer, embed. Ничего кроме A2A-стрима не нужно.
- */
-
 import { isPlainRecord } from '../../events/payload.js';
 import { firstDataFromParts } from '../../a2a/parts.js';
 import type { FlowUiTask } from './conversation.js';
@@ -17,28 +11,21 @@ export interface MemoryActivityEvent {
     id: string;
     kind: 'recall' | 'retain';
     namespace: string;
-    /** Recall — один логический на сессию, компани-вайд: все банки разделяют событие. */
     namespaces: string[];
     hitCount: number;
     writtenCount: number;
-    entities: Array<{ name: string; entityType: string }>;
+    entities: Array<{ name: string; entityType: string; id?: string; sourceUrl?: string }>;
     channels: string[];
 }
 
 /** Банки памяти из interface-ответа: показываются мозгом в шапке каждого чата. */
 export function memoryBanksOfInterface(iface: unknown): MemoryBankInfo[] {
-    if (!isPlainRecord(iface)) return [];
-    const raw = iface.memory_banks;
-    if (!Array.isArray(raw)) return [];
-    const banks: MemoryBankInfo[] = [];
-    for (const entry of raw) {
-        if (!isPlainRecord(entry)) continue;
-        const namespace = typeof entry.namespace === 'string' ? entry.namespace : '';
-        if (namespace === '') continue;
-        const name = typeof entry.name === 'string' && entry.name.trim() !== '' ? entry.name : namespace;
-        banks.push({ namespace, name });
-    }
-    return banks;
+    if (!isPlainRecord(iface) || !Array.isArray(iface.memory_banks)) return [];
+    return iface.memory_banks.flatMap(entry => {
+        if (!isPlainRecord(entry) || typeof entry.namespace !== 'string' || !entry.namespace) return [];
+        const name = typeof entry.name === 'string' && entry.name.trim() ? entry.name : entry.namespace;
+        return [{ namespace: entry.namespace, name }];
+    });
 }
 
 /** Все memory-события сессии в порядке задач — пульс мозга и живая лента панели. */
@@ -54,22 +41,18 @@ export function memoryActivityOfTasks(tasks: readonly FlowUiTask[]): MemoryActiv
             if (!isRecall && !isRetain) continue;
             const payload = firstDataFromParts(artifact.parts);
             if (!isPlainRecord(payload)) continue;
-            const entities: Array<{ name: string; entityType: string }> = [];
-            if (Array.isArray(payload.top)) {
-                for (const item of payload.top) {
-                    if (!isPlainRecord(item) || typeof item.name !== 'string' || item.name === '') continue;
-                    entities.push({
-                        name: item.name,
-                        entityType: typeof item.entity_type === 'string' ? item.entity_type : '',
-                    });
-                }
+            const entities: MemoryActivityEvent['entities'] = [];
+            for (const item of Array.isArray(payload.top) ? payload.top : []) {
+                if (!isPlainRecord(item) || typeof item.name !== 'string' || !item.name) continue;
+                const hit: MemoryActivityEvent['entities'][number] = {
+                    name: item.name, entityType: typeof item.entity_type === 'string' ? item.entity_type : '',
+                };
+                if (typeof item.entity_id === 'string' && item.entity_id) hit.id = item.entity_id;
+                if (typeof item.source_url === 'string' && /^https?:\/\//i.test(item.source_url)) hit.sourceUrl = item.source_url;
+                entities.push(hit);
             }
-            const namespaces: string[] = [];
-            if (Array.isArray(payload.namespaces)) {
-                for (const entry of payload.namespaces) {
-                    if (typeof entry === 'string' && entry !== '') namespaces.push(entry);
-                }
-            }
+            const namespaces = Array.isArray(payload.namespaces)
+                ? payload.namespaces.filter((entry): entry is string => typeof entry === 'string' && !!entry) : [];
             events.push({
                 id: typeof artifact.artifactId === 'string' ? artifact.artifactId : name,
                 kind: isRecall ? 'recall' : 'retain',

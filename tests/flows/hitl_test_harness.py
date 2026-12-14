@@ -146,7 +146,7 @@ async def attach_hitl_to_session(
             )
         }
     )
-    await di.workflow_runtime.save_state(session_id, parked, snapshot=True)
+    _ = await di.workflow_runtime.record_state_event(session_id, parked, snapshot=True)
     return ParkedHitlSession(
         flow_id=parked.session_flow_id,
         context_id=parked.context_id,
@@ -186,7 +186,7 @@ async def park_hitl_session(
         branch_id="default",
         content="wait",
     )
-    await di.workflow_runtime.save_state(session_id, state, snapshot=True)
+    _ = await di.workflow_runtime.record_state_event(session_id, state, snapshot=True)
     return await attach_hitl_to_session(
         di,
         unique_id,

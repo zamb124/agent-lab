@@ -11,8 +11,8 @@ from apps.flows.di import FlowsDi
 from apps.flows.src.durable_execution import (
     UserInputAppliedPayload,
     WorkflowEventType,
-    create_initial_state,
 )
+from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import (
     HandoffMode,
     InterruptData,
@@ -46,7 +46,7 @@ async def _park_single_reply_session(
     context_id = f"ctx-{unique_id}"
     task_id = f"task-{unique_id}"
     session_id = f"{flow_id}:{context_id}"
-    state = create_initial_state(
+    state = ExecutionState(
         task_id=task_id,
         context_id=context_id,
         user_id="user_hitl",
@@ -60,7 +60,7 @@ async def _park_single_reply_session(
             )
         }
     )
-    await di.workflow_runtime.save_state(
+    _ = await di.workflow_runtime.record_state_event(
         session_id,
         parked,
         event_type=WorkflowEventType.user_input_applied,

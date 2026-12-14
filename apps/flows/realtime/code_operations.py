@@ -29,14 +29,8 @@ from apps.flows.src.code_templates import (
     starter_templates,
 )
 from apps.flows.src.durable_execution import (
-    NodeCompletedPayload,
-    NodeScheduledPayload,
-    NodeWriteRecordedPayload,
     RunStartedPayload,
-    SuperstepStartedPayload,
     WorkflowEventType,
-    build_state_delta,
-    create_initial_state,
 )
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models.code_api import (
@@ -66,6 +60,7 @@ from apps.flows.src.runtime.flow_interface_context import flow_interface_scope
 from apps.flows.src.runtime.nodes import create_node
 from apps.flows.src.runtime.state_diff import compute_state_diff
 from apps.flows.src.state import ExecutionState, collect_flow_node_files
+from apps.flows.src.tools.base import tool_sdk_method_name
 from apps.flows.src.tools.decorator import FunctionTool
 from core.capabilities import (
     CapabilityDocumentation,
@@ -78,7 +73,6 @@ from core.context import get_context
 from core.docs.models import CodeTemplate
 from core.errors import CodeExecutionRuntimeError, ImanBaseError
 from core.errors.boundary import PlatformNotFoundError
-from core.files.file_ref import FileRef
 from core.imports import imported_attr
 from core.logging import get_logger
 from core.models.identity_models import User
@@ -86,7 +80,6 @@ from core.types import (
     JsonObject,
     JsonValue,
     parse_json_object,
-    require_json_array,
     require_json_object,
 )
 from core.ui_document.document import FlowUIDocument
@@ -141,20 +134,6 @@ async def _capability_markdown(
     return docs.markdown
 
 
-_RESERVED_SDK_METHODS = frozenset({"call", "then"})
-
-
-def _sdk_method_name(raw: str) -> str:
-    name = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in raw).strip("_")
-    if not name:
-        name = "tool"
-    if name[0].isdigit():
-        name = f"tool_{name}"
-    if name in _RESERVED_SDK_METHODS:
-        name = f"tool_{name}"
-    return name
-
-
 def _exported_method_name(raw: str) -> str:
     parts: list[str] = []
     current: list[str] = []
@@ -198,7 +177,7 @@ def _json_string(value: str) -> str:
 def _tool_call_code(
     language: CapabilityLanguage, tool_id: str, parameters_schema: JsonObject | None
 ) -> str:
-    method = _sdk_method_name(tool_id)
+    method = tool_sdk_method_name(tool_id)
     exported = _exported_method_name(method)
     arg_names = _tool_arg_entries(parameters_schema)
     if language == "python":
@@ -504,7 +483,7 @@ async def op_flows_code_editor_state(
     context_id = str(uuid.uuid4())
     session_id = f"{payload.flow_id}:{context_id}"
 
-    state = create_initial_state(
+    state = ExecutionState(
         task_id=task_id,
         context_id=context_id,
         user_id=scope.user_id,
@@ -844,7 +823,7 @@ def _require_validation_kind(request: ValidateRequest) -> CodeExecutionKind:
 
 
 async def _merge_execute_state_with_flow(
-    input_state: JsonObject,
+    state: ExecutionState,
     *,
     flow_id: str,
     branch_id: str,
@@ -874,35 +853,17 @@ async def _merge_execute_state_with_flow(
         for node_id, node_config in cfg_nodes_raw.items()
     }
     from_graph = collect_flow_node_files(cfg_nodes)
-    raw_files = input_state.get("files")
-    req_files: list[FileRef] = []
-    if raw_files is not None:
-        req_files = [
-            FileRef.model_validate(require_json_object(item, f"execute.state.files[{index}]"))
-            for index, item in enumerate(require_json_array(raw_files, "execute.state.files"))
-        ]
-    seen: set[tuple[str | None, str | None, str]] = set()
-    for file_item in from_graph:
-        seen.add((file_item.file_id, file_item.url, file_item.original_name))
-    extra: list[FileRef] = []
-    for file_item in req_files:
-        file_key = (file_item.file_id, file_item.url, file_item.original_name)
-        if file_key not in seen:
-            extra.append(file_item)
-    input_state["files"] = [file_item.to_json_object() for file_item in [*from_graph, *extra]]
-    request_variables_raw = input_state.get("variables")
-    request_variables = (
-        require_json_object(request_variables_raw, "execute.state.variables")
-        if request_variables_raw is not None
-        else {}
-    )
-    input_state["variables"] = {
-        **runtime_flow.variables,
-        **request_variables,
-    }
+    seen = {(item.file_id, item.url, item.original_name) for item in from_graph}
+    for item in state.files:
+        key = (item.file_id, item.url, item.original_name)
+        if key not in seen:
+            from_graph.append(item)
+            seen.add(key)
+    state.files = from_graph
+    state.variables = {**runtime_flow.variables, **state.variables}
     cfg_ver = runtime_flow.config.get("version")
     if cfg_ver:
-        input_state["flow_config_version"] = str(cfg_ver)
+        state.flow_config_version = str(cfg_ver)
     return runtime_flow.interface
 
 
@@ -995,14 +956,11 @@ async def op_flows_code_execute(
     request = payload
     if request.flow_id is not None and request.flow_id.strip():
         _ = await require_view_flow(di, request.flow_id)
-    input_state_raw = require_json_object(copy.deepcopy(request.state), "execute.state")
+    input_state_raw = request.state
     start_time = time.time()
 
     try:
-        input_state_normalized = require_json_object(
-            copy.deepcopy(input_state_raw),
-            "execute.state",
-        )
+        input_state_normalized = copy.deepcopy(input_state_raw)
         _ = input_state_normalized.setdefault("task_id", str(uuid.uuid4()))
         context_id = input_state_normalized.setdefault("context_id", str(uuid.uuid4()))
         if not isinstance(context_id, str) or not context_id.strip():
@@ -1018,77 +976,21 @@ async def op_flows_code_execute(
         if "session_id" not in input_state_normalized:
             input_state_normalized["session_id"] = f"{flow_id}:{context_id}"
 
-        state_defaults: JsonObject = {
-            "current_nodes": [],
-            "branch_id": "default",
-            "messages": [],
-            "user_groups": [],
-            "variables": {},
-            "files": [],
-            "interrupt_path": [],
-            "node_history": {},
-            "tool_results": {},
-            "execution_exceptions": [],
-            "nested_states": {},
-            "child_workflows": {},
-            "reasoning_history": [],
-            "breakpoints": {},
-            "scheduled_tasks": [],
-            "prompt_history": [],
-            "llm_context_memory_cursor": {},
-            "agent_plan": None,
-            "content": None,
-            "response": None,
-            "pending_reasoning": None,
-            "breakpoint_hit": None,
-            "breakpoint_state": None,
-            "interrupt": None,
-            "flow_config_version": None,
-            "result": None,
-            "validation": None,
-            "join_arrived_preds": {},
-        }
-        for key, value in state_defaults.items():
-            _ = input_state_normalized.setdefault(key, value)
-
-        # Materialize Flow UI / system defaults so compute_state_diff compares
-        # the same shape ExecutionState.model_validate produces inside _execute_node.
-        input_state_normalized = require_json_object(
-            ExecutionState.model_validate(input_state_normalized).model_dump(
-                mode="json",
-                exclude_none=False,
-            ),
-            "execute.state",
-        )
-
-        resolved_flow_id = flow_id
-        raw_branch_id = input_state_normalized.get("branch_id")
-        if raw_branch_id is not None and not isinstance(raw_branch_id, str):
-            raise ValueError("execute.state.branch_id must be a string")
-        resolved_branch_id = request.branch_id or raw_branch_id or "default"
-        # Нода вне сохранённого flow исполняется с интерфейсом чата по умолчанию —
-        # тем же, что получает новый FlowConfig.
+        if request.branch_id is not None:
+            input_state_normalized["branch_id"] = request.branch_id
+        state = ExecutionState.model_validate(input_state_normalized)
         interface = default_chat_document()
-        if resolved_flow_id and resolved_flow_id not in ("", "test-flow"):
+        if flow_id != "test-flow":
             interface = await _merge_execute_state_with_flow(
-                input_state_normalized,
-                flow_id=resolved_flow_id,
-                branch_id=resolved_branch_id,
-                di=di,
+                state, flow_id=flow_id, branch_id=state.branch_id, di=di,
             )
 
         node_config = await _build_node_config(request)
-        output_state = await _execute_node(
-            node_config,
-            input_state_normalized,
-            di,
-            flow_id=resolved_flow_id,
-            interface=interface,
-            user_id=user.user_id,
-        )
+        before = require_json_object(state.model_dump(mode="json"), "execute.state")
+        output_state = await _execute_node(node_config, state, di, flow_id=flow_id, interface=interface)
 
         duration_ms = int((time.time() - start_time) * 1000)
-        diff = compute_state_diff(input_state_normalized, output_state)
+        diff = compute_state_diff(before, output_state)
 
         return ExecuteResponse(
             success=True,
@@ -1284,23 +1186,11 @@ async def _build_node_config(request: ExecuteRequest) -> JsonObject:
 
 async def _execute_node(
     node_config: JsonObject,
-    input_state: JsonObject,
+    state: ExecutionState,
     di: Di,
     flow_id: str,
     interface: FlowUIDocument,
-    user_id: str,
 ) -> JsonObject:
-    """Выполняет ноду используя унифицированную фабрику."""
-    state_data = require_json_object(copy.deepcopy(input_state), "execute.state")
-    _ = state_data.setdefault("task_id", str(uuid.uuid4()))
-    _ = state_data.setdefault("context_id", str(uuid.uuid4()))
-    _ = state_data.setdefault("user_id", user_id)
-    if "session_id" not in state_data:
-        context_id = state_data.get("context_id", str(uuid.uuid4()))
-        if not isinstance(context_id, str) or not context_id.strip():
-            raise ValueError("execute.state.context_id must be a non-empty string")
-        state_data["session_id"] = f"{flow_id}:{context_id}"
-
     if node_config.get("node_type") == "llm_node" and "tools" in node_config:
         tools = node_config.get("tools")
         if isinstance(tools, list) and tools:
@@ -1313,17 +1203,13 @@ async def _execute_node(
         "test_node",
         node_config,
         node_constructor=di.node_constructor,
-        tool_registry=(di).tool_registry,
+        tool_registry=di.tool_registry,
         flow_factory=di.flow_factory,
     )
-    state = ExecutionState.model_validate(state_data)
-    node_type = node_config.get("node_type")
-    if not isinstance(node_type, str) or not node_type:
-        raise ValueError("execute.node_config.node_type must be a non-empty string")
     state.current_nodes = ["test_node"]
 
     runtime = di.workflow_runtime
-    base_event = await runtime.record_state_event(
+    _ = await runtime.record_state_event(
         state.session_id,
         state,
         event_type=WorkflowEventType.run_started,
@@ -1334,27 +1220,6 @@ async def _execute_node(
             flow_config_version=state.flow_config_version,
         ),
     )
-    superstep_event = await runtime.record_state_event(
-        state.session_id,
-        state,
-        event_type=WorkflowEventType.superstep_started,
-        payload=SuperstepStartedPayload(current_nodes=["test_node"]),
-    )
-    scheduled_event = await runtime.record_state_event(
-        state.session_id,
-        state,
-        event_type=WorkflowEventType.node_scheduled,
-        payload=NodeScheduledPayload(
-            node_id="test_node",
-            node_type=node_type,
-            current_nodes=["test_node"],
-        ),
-    )
-    state.attach_durable_node_context(
-        execution_branch_id=scheduled_event.execution_branch_id or base_event.execution_branch_id,
-        node_schedule_sequence=scheduled_event.sequence,
-        superstep_sequence=superstep_event.sequence,
-    )
     context = get_context()
     if context is None or context.active_company is None:
         raise ValueError("Node execute requires active_company for durable A2A projection")
@@ -1364,7 +1229,7 @@ async def _execute_node(
     )
     with flow_interface_scope(interface):
         try:
-            result_state = await node.run(state)
+            result_state = await node.run_single(state)
         except RemoteTaskParked as parked:
             # Preview одиночной ноды не имеет resume-цикла: вызов реально ушёл,
             # результат придёт webhook'ом — честно показываем submit.
@@ -1380,22 +1245,6 @@ async def _execute_node(
                 f"Remote A2A task {parked.a2a_task_id} submitted; "
                 "result arrives via push webhook"
             )
-    _ = await runtime.record_state_event(
-        result_state.session_id,
-        result_state,
-        event_type=WorkflowEventType.node_write_recorded,
-        payload=NodeWriteRecordedPayload(
-            node_id="test_node",
-            node_type=node_type,
-            state_delta=build_state_delta(state, result_state),
-        ),
-    )
-    _ = await runtime.record_state_event(
-        result_state.session_id,
-        result_state,
-        event_type=WorkflowEventType.node_completed,
-        payload=NodeCompletedPayload(node_id="test_node", node_type=node_type),
-    )
     return require_json_object(
         result_state.model_dump(mode="json", exclude_none=False),
         "execute.output_state",

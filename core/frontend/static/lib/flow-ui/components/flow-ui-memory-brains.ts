@@ -1,29 +1,16 @@
-/**
- * Мозг памяти в шапке чата: кластер банков памяти — при нескольких банки сливаются
- * в стопку и разворачиваются по наведению/клику. Активный мозг пульсирует, когда
- * агент обращается к памяти. Клик открывает живую панель: граф памяти сессии —
- * записи, которые агент реально использовал в разговоре, светятся — и лента событий.
- *
- * Компонент самодостаточен: всё строится из interface.memory_banks и A2A-стрима,
- * поэтому работает во всех вариантах чата — internal, drawer, embed.
- */
-
+/** Панель подключённых банков строится из интерфейса агента и событий A2A. */
 import { css, html, nothing, svg, LitElement, type TemplateResult } from 'lit';
 import { flowUIText } from '../utils/text.js';
 import type { MemoryActivityEvent, MemoryBankInfo } from '../runtime/memory-activity.js';
 
-const BRAIN_SVG = html`<svg viewBox="0 0 24 24" fill="none" aria-hidden="true" class="brain-svg">
+const BRAIN_PATHS = svg`
     <path d="M9.5 3.5c-2 0-3.6 1.5-3.6 3.5 0 .5.1 1 .3 1.5-1.3.7-2.2 2-2.2 3.6 0 1.3.6 2.4 1.6 3.1.1 2 1.7 3.5 3.7 3.5.8 0 1.5-.2 2.1-.7V4.2c-.5-.5-1.2-.7-1.9-.7z" fill="#ede9fe"/>
     <path d="M14.5 3.5c2 0 3.6 1.5 3.6 3.5 0 .5-.1 1-.3 1.5 1.3.7 2.2 2 2.2 3.6 0 1.3-.6 2.4-1.6 3.1-.1 2-1.7 3.5-3.7 3.5-.8 0-1.5-.2-2.1-.7V4.2c.5-.5 1.2-.7 1.9-.7z" fill="#c4b5fd"/>
     <path d="M8 8.2c.8-.6 1.9-.4 2.3.5M7.4 12.4c.9-.5 2-.1 2.4.8M16 8.2c-.8-.6-1.9-.4-2.3.5M16.6 12.4c-.9-.5-2-.1-2.4.8" stroke="#7c3aed" stroke-width="1.1" stroke-linecap="round" fill="none"/>
-</svg>`;
+`;
 
-/** Мозг для вставки ВНУТРЬ svg — lit svg-шаблон, иначе узлы создаются в HTML-namespace. */
-const BRAIN_SVG_INNER = svg`<svg viewBox="0 0 24 24" fill="none" aria-hidden="true" class="brain-svg" width="24" height="24">
-    <path d="M9.5 3.5c-2 0-3.6 1.5-3.6 3.5 0 .5.1 1 .3 1.5-1.3.7-2.2 2-2.2 3.6 0 1.3.6 2.4 1.6 3.1.1 2 1.7 3.5 3.7 3.5.8 0 1.5-.2 2.1-.7V4.2c-.5-.5-1.2-.7-1.9-.7z" fill="#ede9fe"/>
-    <path d="M14.5 3.5c2 0 3.6 1.5 3.6 3.5 0 .5-.1 1-.3 1.5 1.3.7 2.2 2 2.2 3.6 0 1.3-.6 2.4-1.6 3.1-.1 2-1.7 3.5-3.7 3.5-.8 0-1.5-.2-2.1-.7V4.2c.5-.5 1.2-.7 1.9-.7z" fill="#c4b5fd"/>
-    <path d="M8 8.2c.8-.6 1.9-.4 2.3.5M7.4 12.4c.9-.5 2-.1 2.4.8M16 8.2c-.8-.6-1.9-.4-2.3.5M16.6 12.4c-.9-.5-2-.1-2.4.8" stroke="#7c3aed" stroke-width="1.1" stroke-linecap="round" fill="none"/>
-</svg>`;
+const BRAIN_SVG = html`<svg viewBox="0 0 24 24" fill="none" aria-hidden="true" class="brain-svg">${BRAIN_PATHS}</svg>`;
+const BRAIN_SVG_INNER = svg`<svg viewBox="0 0 24 24" fill="none" width="24" height="24" aria-hidden="true">${BRAIN_PATHS}</svg>`;
 
 /** Цвета пузырей по типу сущности — память читается с первого взгляда. */
 function entityColor(entityType: string): string {
@@ -182,6 +169,7 @@ export class FlowUiMemoryBrains extends LitElement {
         .feed-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex: none; box-shadow: 0 0 8px currentColor; }
         .feed-body { flex: 1; min-width: 0; font-size: 12px; line-height: 1.45; }
         .feed-names { color: rgba(196,181,253,.9); font-size: 11px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .feed-names a { color: inherit; }
         .networkle-link {
             display: inline-flex; align-items: center; gap: 5px;
             margin: 10px 4px 0; font-size: 11.5px; color: #c4b5fd; text-decoration: none;
@@ -191,19 +179,10 @@ export class FlowUiMemoryBrains extends LitElement {
 
     /** Свежая активность (последние секунды стрима) — мозг пульсирует. */
     private _activeNamespaces(): Set<string> {
-        // Пульс — только пока задача бежит: мозг честно показывает «память работает
-        // прямо сейчас», а не светится вечно после завершения хода.
-        const active = new Set<string>();
-        if (!this.active) return active;
-        const tail = this.events.slice(-3);
-        for (const event of tail) active.add(event.namespace);
-        return active;
+        return new Set(this.active ? this.events.slice(-3).map(event => event.namespace) : []);
     }
 
     private _bankEvents(namespace: string): MemoryActivityEvent[] {
-        // Recall — один логический на сессию: компани-вайд поиск CRM общий для всех
-        // банков, поэтому recall-событие живёт в панели каждого банка из namespaces.
-        // Retain — per-bank: capture пишет в конкретный банк.
         return this.events.filter((event) =>
             event.kind === 'recall' ? event.namespaces.includes(namespace) : event.namespace === namespace
         );
@@ -214,7 +193,7 @@ export class FlowUiMemoryBrains extends LitElement {
         const byKey = new Map<string, Bubble>();
         for (const event of this._bankEvents(namespace)) {
             for (const entity of event.entities) {
-                const key = entity.name;
+                const key = entity.id ?? entity.name;
                 const existing = byKey.get(key);
                 if (existing) {
                     existing.uses += 1;
@@ -313,12 +292,13 @@ export class FlowUiMemoryBrains extends LitElement {
                 const label = isRecall
                     ? flowUIText(this.locale, 'memory_recall_hits').replace('{count}', String(event.hitCount))
                     : flowUIText(this.locale, 'memory_retain_written');
-                const names = event.entities.map((entity) => entity.name).join(' · ');
+                const names = event.entities.map((entity, index) => html`${index ? ' · ' : ''}${entity.sourceUrl
+                    ? html`<a href=${entity.sourceUrl} target="_blank" rel="noopener noreferrer">${entity.name}</a>` : entity.name}`);
                 return html`<div class="feed-item">
                     <span class="feed-dot" style="background:${color};color:${color}"></span>
                     <div class="feed-body">
                         <div>${label}</div>
-                        ${names !== '' ? html`<div class="feed-names">${names}</div>` : nothing}
+                        ${names.length ? html`<div class="feed-names">${names}</div>` : nothing}
                     </div>
                 </div>`;
             })}
@@ -326,8 +306,9 @@ export class FlowUiMemoryBrains extends LitElement {
     }
 
     private _renderPanel(): TemplateResult | typeof nothing {
-        if (!this._open) return nothing;
+        if (!this._open || !this.banks.length) return nothing;
         const bank = this.banks[Math.min(this._selected, this.banks.length - 1)]!;
+        const published = bank.namespace.startsWith('publication:');
         return html`
             <div class="memory-layer" popover="manual">
                 <div class="panel-backdrop" @click=${this._close}></div>
@@ -336,13 +317,13 @@ export class FlowUiMemoryBrains extends LitElement {
                         ${BRAIN_SVG}
                         <div class="panel-title">
                             ${bank.name}
-                            <div class="panel-sub">${flowUIText(this.locale, 'memory_panel_subtitle')}</div>
+                            <div class="panel-sub">${flowUIText(this.locale, published ? 'memory_public_read_only' : 'memory_panel_subtitle')}</div>
                         </div>
                         <button class="close-btn" @click=${this._close} aria-label="close">✕</button>
                     </div>
                     <div class="graph-zone">${this._renderGraph(bank)}</div>
                     ${this._renderFeed(bank)}
-                    ${this.networkleHref !== null ? html`<a class="networkle-link" href=${this.networkleHref(bank.namespace)} target="_blank" rel="noopener">
+                    ${!published && this.networkleHref !== null ? html`<a class="networkle-link" href=${this.networkleHref(bank.namespace)} target="_blank" rel="noopener">
                         ${flowUIText(this.locale, 'memory_panel_open_networkle')} →
                     </a>` : nothing}
                 </div>

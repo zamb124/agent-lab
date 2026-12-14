@@ -10,10 +10,10 @@ from apps.flows.src.models import EventFilter, PlatformEventTriggerConfig
 from apps.flows.src.triggers.handlers.platform_event import (
     platform_event_matches_filters,
     platform_event_trigger_index_key,
-    platform_event_trigger_index_member,
     platform_event_trigger_run_id,
     validate_platform_event_trigger_config,
 )
+from apps.flows.src.triggers.index import parse_trigger_index_member, trigger_index_member
 from core.events import register_platform_event
 from core.worktracker import events as _worktracker_events
 
@@ -159,16 +159,12 @@ def test_run_id_deterministic_for_idempotency() -> None:
 
 
 def test_index_key_and_member_roundtrip() -> None:
-    from apps.flows.src.triggers.handlers.platform_event import (
-        parse_platform_event_trigger_index_member,
-    )
-
     assert (
         platform_event_trigger_index_key("crm/entity/created")
         == "flows:event_triggers:crm/entity/created"
     )
-    member = platform_event_trigger_index_member(
+    member = trigger_index_member(
         company_id="c1", flow_id="f1", trigger_id="t1"
     )
-    assert parse_platform_event_trigger_index_member(member) == ("c1", "f1", "t1")
-    assert parse_platform_event_trigger_index_member("broken") is None
+    assert parse_trigger_index_member(member) == ("c1", "f1", "t1")
+    assert parse_trigger_index_member("broken") is None

@@ -238,7 +238,7 @@ class TestCancellationStateRestoration:
         )
         result_v1 = await run_flow(di=di, flow=flow, state=state_v1)
         assert result_v1.response == "counter=1"
-        await di.workflow_runtime.save_state(state_v1.session_id, result_v1)
+        _ = await di.workflow_runtime.record_state_event(state_v1.session_id, result_v1)
         saved_before_cancel = await di.workflow_runtime.get_state(state_v1.session_id)
         assert saved_before_cancel is not None
         assert saved_before_cancel.response == "counter=1"

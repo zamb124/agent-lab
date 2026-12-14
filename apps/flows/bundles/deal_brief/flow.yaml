@@ -1,0 +1,105 @@
+flow_id: deal_brief
+name: Подготовка к переговорам
+description: Справка Word по карточке сделки в NetWorkle. Уточните дату встречи и обновите факты перед разговором.
+tags: [crm, documents]
+permission: []
+entry: brief
+nodes:
+  brief:
+    node_type: code
+    name: Сверить карточку сделки и подготовить вопросы
+    language: python
+    entrypoint: run
+    code: |
+      import re
+      from datetime import datetime
+
+      GUIDE = ("Вставьте ссылку на карточку сделки в NetWorkle. "
+               "На следующей строке укажите дату и время по Москве, например 18.12.2026 14:30.")
+      LINK = r"(?:https?://[^/?#\s]+)?/crm/entities/([a-zA-Z0-9_-]+)/?"
+      QUESTIONS = [
+          "Что изменилось после последней договорённости?",
+          "Какие условия ещё мешают принять решение?",
+          "Кто отвечает за следующий шаг и к какой дате?",
+      ]
+
+
+      def plain(value):
+          return re.sub(r"[{}\\<>!\[\]#*`_]", " ", " ".join(value.split()))
+
+
+      async def run(args, state):
+          action = state.get("ui_action")
+          previous = state.get("brief")
+          if action:
+              if not previous or previous["ticket"] != action["payload"]["ticket"]:
+                  return {"response": "Выберите актуальную справку. В диалоге изменились встреча или сделка."}
+              eid = previous["eid"]
+              when = previous["when"]
+          else:
+              link, _, when = (state.get("content") or "").strip().partition("\n")
+              found = re.fullmatch(LINK, link.strip())
+              if not found:
+                  return {"response": GUIDE}
+              eid = found.group(1)
+              moment = re.fullmatch(r"(\d{2})\.(\d{2})\.(\d{4}) (\d{2}):(\d{2})", when.strip())
+              if not moment:
+                  return {"response": GUIDE}
+              day, month, year, hour, minute = [int(value) for value in moment.groups()]
+              try:
+                  when = datetime(year, month, day, hour, minute).strftime("%d.%m.%Y %H:%M")
+              except ValueError:
+                  return {"response": GUIDE}
+          try:
+              response = await crm.get_entity(entity_id=eid)
+          except RuntimeError:
+              return {"response": "Карточка недоступна. Проверьте доступ в NetWorkle и ссылку на сделку."}
+          card = response["entity"]
+          if card.get("entity_id") != eid or card.get("entity_type") != "deal":
+              return {"response": "Нужна карточка сделки. Откройте раздел сделок в NetWorkle."}
+          details = card.get("description")
+          if not details or not details.strip() or len(details) > 5000:
+              return {"response": "Нужно доступное описание сделки до 5 000 символов. Проверьте карточку в NetWorkle."}
+          name = plain(card["name"])
+          facts = [plain(row) for row in details.splitlines() if row.strip()]
+          snapshot = {"eid": eid, "name": name, "facts": facts, "when": when}
+          same = previous and all(previous[key] == value for key, value in snapshot.items())
+          blocks = [{"type": "heading", "block_id": "meeting", "text": f"{name} · {when} МСК"},
+                    {"type": "link", "block_id": "deal", "url": "/crm/entities/" + eid, "label": "Открыть сделку"}]
+          result = {}
+          if same:
+              fid = previous["fid"]
+              note = "Время и карточка без изменений. Справка уже готова."
+          else:
+              lines = ["# " + name, when + " МСК", "## Из карточки сделки", *facts,
+                       "## Вопросы для разговора", *["- " + q for q in QUESTIONS], "Источник · /crm/entities/" + eid]
+              doc = await files.create(content="\n\n".join(lines), original_name=f"Переговоры-{when[:10]}.docx",
+                                       content_mode="markdown", docx_language="ru")
+              fid = doc["file_id"]
+              note = "Справка готова. Вопросы для разговора приведены отдельно от записи в CRM."
+              result["files"] = [doc]
+          ticket = state["task_id"]
+          blocks.extend([
+              {"type": "alert", "block_id": "facts", "title": "Из описания сделки", "message": "\n".join(facts)[:500]},
+              {"type": "file_card", "block_id": "brief_file", "file_id": fid},
+              {"type": "button", "block_id": "refresh", "label": "Обновить из NetWorkle",
+               "action": {"name": "refresh_brief", "payload": {"ticket": ticket}}},
+          ])
+          await ui.render(slot_id="conversation", blocks=blocks)
+          return {**result, "brief": {**snapshot, "ticket": ticket, "fid": fid}, "response": note}
+edges:
+  - from_node: brief
+    to_node: null
+branches: {}
+interface:
+  start_page_id: dialog
+  pages:
+    - page_id: dialog
+      title: Переговоры
+      show_title: false
+      blocks:
+        - type: conversation
+          block_id: conversation
+          settings:
+            greeting: "Вставьте ссылку на сделку в NetWorkle и укажите время встречи по Москве на второй строке. Перенос встречи в календаре не выполняется."
+            placeholder: "Ссылка на сделку и время, например 18.12.2026 14:30"

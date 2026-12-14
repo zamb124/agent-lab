@@ -55,7 +55,7 @@ export function resolveLlmCatalogSelection(dialogKey: string, options: FlowUiMod
     return known ? stored : null;
 }
 
-/** `null` — автоматический выбор (запись об агенте снимается). */
+/** `null` — автоматический выбор, удаляет предпочтение только текущего диалога. */
 export function persistLlmSelection(dialogKey: string, selection: LLMSelection | null): void {
     if (dialogKey.trim() === '') return;
     const map = _readSelectionMap();

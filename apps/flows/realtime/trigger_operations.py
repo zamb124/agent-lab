@@ -36,8 +36,8 @@ from apps.flows.src.triggers.registry import (
     TriggerReregisterUnsupportedError,
 )
 from apps.flows.src.triggers.trigger_type_contract import (
-    default_post_flow_output_enabled,
     effective_output_actions_for_trigger,
+    trigger_supports_post_flow_output,
 )
 from apps.flows.src.triggers.verify_draft import verify_trigger_draft as run_verify
 from core.errors.boundary import PlatformNotFoundError
@@ -226,7 +226,7 @@ async def op_flows_triggers_create(
 
     post_enabled = payload.post_flow_output_enabled
     if post_enabled is None:
-        post_enabled = default_post_flow_output_enabled(payload.type)
+        post_enabled = trigger_supports_post_flow_output(payload.type)
     if post_enabled and len(payload.output_actions) == 0:
         out_actions = default_output_actions_for_trigger(payload.trigger_id, payload.type)
     else:
@@ -287,14 +287,8 @@ async def op_flows_triggers_update(
     if payload.branch_id is not None:
         trigger.branch_id = payload.branch_id
 
-    current = flow_config.triggers[payload.trigger_id]
-    flow_config.triggers[payload.trigger_id] = TriggerConfig.model_validate(
-        current.model_dump()
-    )
-    if flow_config.triggers[payload.trigger_id].type == TriggerType.PLATFORM_EVENT:
-        await _validate_platform_event_config(
-            flow_config.triggers[payload.trigger_id].config
-        )
+    if trigger.type == TriggerType.PLATFORM_EVENT:
+        await _validate_platform_event_config(trigger.config)
 
     flow_config = await di.trigger_registry.sync_triggers(
         flow_id=payload.flow_id,

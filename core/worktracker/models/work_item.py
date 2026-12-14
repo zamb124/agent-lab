@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index, execute_raw
+from pydantic import field_validator
 
 from core.files.file_ref import FileRef
 from core.identity.flow_employee import flow_employee_user_id
@@ -88,6 +89,14 @@ class WorkItem(PlatformModel):
     variables: VariableMap = DbField(default_factory=dict, db_type="JSONB")
     attachments: list[FileRef] = DbField(default_factory=list, db_type="JSONB")
     interaction_policy: WorkItemInteractionPolicy | None = None
+
+    @field_validator("created_at", "updated_at", "due_date", mode="after")
+    @classmethod
+    def _bind_utc(cls, value: datetime | None) -> datetime | None:
+        """Postgres timestamps without a zone represent UTC, including deadlines read back from storage."""
+        if value is None or value.tzinfo is not None:
+            return value
+        return value.replace(tzinfo=UTC)
 
     class Meta:
         is_table: bool = True

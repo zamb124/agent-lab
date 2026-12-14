@@ -8,12 +8,12 @@ from typing import Any
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.models import Edge, FlowConfig, ResourceDefinition, ResourceType
+from apps.flows.src.models.resource import AgentMemoryResourceConfig
 from apps.flows.src.resources.rag_resource import RAGResource
 from apps.flows.src.runtime.a2a_messages import build_assistant_message, build_user_message
 from apps.flows.src.runtime.agent_memory_resource import resolve_agent_memory_settings_for_runtime
 from apps.flows.src.state import ExecutionState
 from core.clients.rag_client import RagClient
-from tests.fixtures.auth import service_client_asgi_auth_context
 from core.clients.service_client import ServiceClient
 from core.context import get_context
 from core.rag.models import VectorDocument
@@ -276,7 +276,7 @@ async def wait_for_compacted_memory(
         skill_resources=None,
         node_resources_raw={},
     )
-    capture = next((bank for bank in (banks or []) if bank.capture_enabled), None)
+    capture = next((bank for bank in (banks or []) if isinstance(bank, AgentMemoryResourceConfig) and bank.capture_enabled), None)
     if capture is None:
         raise AssertionError(
             f"flow '{flow_id}' has no capture-enabled agent_memory bank: "

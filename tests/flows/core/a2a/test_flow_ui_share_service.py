@@ -205,7 +205,7 @@ async def test_share_requires_owner_and_tracks_durable_scope_drift(
 
     state = await load_flow_ui_state(session_id, di)
     drifted = state.model_copy(update={"branch_id": "other-branch"})
-    await di.workflow_runtime.save_state(session_id, drifted)
+    _ = await di.workflow_runtime.record_state_event(session_id, drifted)
     with pytest.raises(PermissionError, match="durable identity"):
         _ = await service.authorize(
             grant_id=created.grant.grant_id,

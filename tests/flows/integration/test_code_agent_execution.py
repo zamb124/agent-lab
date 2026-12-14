@@ -137,9 +137,12 @@ async def test_code_agent_node_submit_parks_and_replay_returns_echo(
     assert row.status == "pending"
 
     # Фаза 2: continuation — симулируем webhook (механика общая с remote_flow).
+    attempt_id = row.continuation_kwargs["activity_attempt_id"]
+    assert isinstance(attempt_id, str)
     completed = await di.workflow_runtime.record_activity_completed(
-        activity_id=parked.activity_id,
+        activity_attempt_id=attempt_id,
         result_json={
+            "state_delta": {},
             "result": {
                 "response": "echo-through-flow",
                 "status": "completed",
@@ -151,5 +154,5 @@ async def test_code_agent_node_submit_parks_and_replay_returns_echo(
     assert completed, "activity not completed"
 
     # Фаза 3: replay — результат из persisted activity без повторного submit.
-    result = await node.run(state)
+    result = await node.execute(state)
     assert result["response"] == "echo-through-flow"

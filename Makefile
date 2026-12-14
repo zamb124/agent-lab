@@ -615,6 +615,12 @@ desktop-live-verify:
 	uv run python -m scripts.testing.stack status
 	uv run pytest tests/flows/integration/test_desktop_agent_live.py -q --junitxml=reports/desktop/live.xml
 
+# Зависит от доступности трёх внешних лент и страницы тарифа, отдельный результат приёмки.
+.PHONY: desktop-sources-verify
+desktop-sources-verify:
+	uv run python -m scripts.testing.stack status
+	uv run pytest tests/ui/e2e/test_flows_market_digest.py tests/ui/e2e/test_flows_price_watch.py::test_price_watch_public -n1 -q --junitxml=reports/desktop/sources.xml
+
 .PHONY: desktop-ui-verify
 desktop-ui-verify:
 	npm run typecheck:ui
@@ -642,6 +648,6 @@ desktop-verify: desktop-ui-verify
 		-q --junitxml=reports/desktop/backend.xml
 	uv run pytest tests/ui/e2e/test_embed_autoload_browser.py tests/ui/e2e/test_embed_memory_brain.py \
 		tests/ui/e2e/test_landing_demo_chat_drawer.py -q --junitxml=reports/desktop/embed.xml
-	uv run pytest tests/ui/e2e/test_flows_director_workspace.py tests/ui/e2e/test_flows_invoice_reconciliation.py tests/flows/core/state/test_file_replay.py tests/files/test_concurrent_replace.py tests/office/test_onlyoffice_sessions.py -q -n1 --dist=loadfile --junitxml=reports/desktop/flows.xml
+	uv run pytest tests/ui/e2e/test_flows_director_workspace.py tests/ui/e2e/test_flows_invoice_reconciliation.py tests/ui/e2e/test_flows_briefing_deck.py tests/ui/e2e/test_flows_meeting_actions.py tests/ui/e2e/test_flows_tender_response.py tests/ui/e2e/test_flows_policy_reader.py tests/ui/e2e/test_flows_purchase_review.py tests/ui/e2e/test_flows_price_watch.py::test_price_watch tests/ui/e2e/test_flows_deal_brief.py tests/ui/e2e/test_flows_reconciliation_benchmark.py tests/ui/e2e/test_flows_return_support.py tests/core/files/test_word_paragraphs.py tests/flows/core/state/test_file_replay.py tests/files/test_concurrent_replace.py tests/office/test_onlyoffice_sessions.py -q -n1 --dist=loadfile --junitxml=reports/desktop/flows.xml
 	uv run pytest tests/ui/desktop/ -q --junitxml=reports/desktop/results.xml -o junit_suite_name=desktop-$$(git rev-parse HEAD)
 	uv run python -m scripts.gates.desktop.coverage_matrix --junit reports/desktop/results.xml --sha $$(git rev-parse HEAD)

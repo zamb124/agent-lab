@@ -20,7 +20,7 @@ import {
 import './flows-property-panel.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 
-const FOCUS_SECTIONS = Object.freeze(['prompt', 'model', 'skills_tools', 'advanced']);
+const FOCUS_SECTIONS = Object.freeze(['prompt', 'model', 'memory', 'skills_tools', 'advanced']);
 
 export class FlowsAgentFocusStudio extends PlatformElement {
     static i18nNamespace = 'flows';
@@ -324,6 +324,7 @@ export class FlowsAgentFocusStudio extends PlatformElement {
                     .items=${[
                         { value: 'prompt', label: this.t('agent_focus.section_prompt') },
                         { value: 'model', label: this.t('agent_focus.section_model') },
+                        { value: 'memory', label: this.t('agent_focus.section_memory') },
                         { value: 'skills_tools', label: this.t('agent_focus.section_skills_tools') },
                         { value: 'advanced', label: this.t('agent_focus.section_advanced') },
                     ]}

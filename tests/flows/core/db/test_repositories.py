@@ -197,7 +197,7 @@ class TestDurableWorkflowRuntime:
         )
         state.messages.append(message)
 
-        await runtime.save_state(
+        _ = await runtime.record_state_event(
             state.session_id,
             state,
             event_type=WorkflowEventType.state_projection_committed,

@@ -38,6 +38,7 @@ from apps.flows.src.durable_execution import (
     build_state_delta,
     hash_state_json,
 )
+from apps.flows.src.durable_execution.hashing import projection_json
 from apps.flows.src.mapping import MappingResolver
 from apps.flows.src.models.execution_limits import get_graph_max_iterations
 from apps.flows.src.models.flow_config import (
@@ -46,7 +47,6 @@ from apps.flows.src.models.flow_config import (
     EdgeCondition,
     SimpleEdgeCondition,
 )
-from apps.flows.src.runtime.agent_skill_runtime import union_loaded_agent_skill_ids
 from apps.flows.src.runtime.exceptions import (
     BreakpointInterrupt,
     EdgeConditionError,
@@ -64,6 +64,7 @@ from apps.flows.src.runtime.state_diff import (
     execution_state_to_diff_json,
     infer_primary_field,
 )
+from apps.flows.src.runtime.state_merge import merge_parallel_branch
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.cancellation import FlowCancelled, check_cancellation
 from apps.flows.src.state.execution_state import ExecutionStateValue
@@ -73,9 +74,6 @@ from apps.flows.src.state.interrupt import (
     OperatorTaskInterrupt,
 )
 from apps.flows.src.state.interrupt_manager import InterruptManager
-from apps.flows.src.state.mutation_policy import (
-    should_skip_field_on_runtime_node_state_merge,
-)
 from apps.flows.src.streaming import Emitter
 from apps.flows.src.streaming.emitter import EmitterFactory
 from core.errors import (
@@ -154,45 +152,6 @@ class Flow:
 
         self._join_required: dict[str, frozenset[str]] = self._build_join_required_predecessors()
 
-    async def _checkpoint_state(
-        self,
-        state: ExecutionState,
-        *,
-        event_type: WorkflowEventType = WorkflowEventType.state_projection_committed,
-        payload: WorkflowEventPayload | None = None,
-    ) -> WorkflowAppendResult:
-        return await self.execution.checkpoint_state(
-            self.flow_id,
-            state,
-            event_type=event_type,
-            payload=payload,
-        )
-
-    async def _checkpoint_state_events(
-        self,
-        events: Sequence[WorkflowStateEventSpec],
-    ) -> list[WorkflowAppendResult]:
-        if not events:
-            return []
-        return await self.execution.checkpoint_state_events(self.flow_id, events)
-
-    @staticmethod
-    def _clone_state(state: ExecutionState) -> ExecutionState:
-        """Снимок ExecutionState для параллельного выполнения нод в superstep."""
-        return state.model_copy(deep=True)
-
-    @staticmethod
-    def _event_sequence(event: WorkflowAppendResult | None) -> int | None:
-        if event is None:
-            return None
-        return event.sequence
-
-    @staticmethod
-    def _event_execution_branch_id(event: WorkflowAppendResult | None) -> str | None:
-        if event is None:
-            return None
-        return event.execution_branch_id
-
     @staticmethod
     def _interrupt_event(
         *,
@@ -234,44 +193,19 @@ class Flow:
             ),
         )
 
-    async def _require_workflow_instance(self, state: ExecutionState) -> None:
+    async def _require_execution_branch(self, state: ExecutionState) -> str:
         if state.session_flow_id != self.flow_id:
             raise RuntimeError(
                 f"Flow {self.flow_id!r} requires session_id with the same flow id, "
                 + f"got {state.session_id!r}"
             )
-        position = await self.execution.active_position(state.session_id)
+        position = await self.execution.workflow_runtime.get_active_execution_position(state.session_id)
         if position is None:
             raise RuntimeError(
                 f"Flow {self.flow_id!r} requires durable workflow instance "
                 + f"before run: {state.session_id!r}"
             )
-
-    @staticmethod
-    def _attach_durable_node_context(
-        state: ExecutionState,
-        *,
-        execution_branch_id: str | None,
-        node_schedule_sequence: int | None,
-        superstep_sequence: int | None,
-    ) -> None:
-        state.attach_durable_node_context(
-            execution_branch_id=execution_branch_id,
-            node_schedule_sequence=node_schedule_sequence,
-            superstep_sequence=superstep_sequence,
-        )
-
-    @staticmethod
-    def _attach_durable_edge_context(
-        state: ExecutionState,
-        *,
-        execution_branch_id: str | None,
-        edge_evaluation_sequence: int | None,
-    ) -> None:
-        state.attach_durable_edge_context(
-            execution_branch_id=execution_branch_id,
-            edge_evaluation_sequence=edge_evaluation_sequence,
-        )
+        return position.execution_branch_id
 
     async def _emit_edge_condition_error_artifact(
         self, emitter: Emitter, ece: EdgeConditionError
@@ -334,7 +268,7 @@ class Flow:
         Возвращает:
             Финальный ExecutionState
         """
-        await self._require_workflow_instance(state)
+        execution_branch_id = await self._require_execution_branch(state)
 
         if state.interrupt is not None:
             ir = state.interrupt
@@ -362,11 +296,28 @@ class Flow:
         state.node_history = {}
 
         with flow_interface_scope(self.interface):
-            return await self._execute_loop(state)
+            return await self._execute_loop(state, execution_branch_id)
 
-    async def _execute_loop(self, state: ExecutionState) -> ExecutionState:
-        """Цикл выполнения."""
-        current_nodes = list(state.current_nodes) if state.current_nodes else [self.entry]
+    async def _execute_loop(self, state: ExecutionState, execution_branch_id: str) -> ExecutionState:
+        """Все события запуска принадлежат ветке, с которой он начат."""
+        session_id = state.session_id
+
+        async def checkpoint_events(events: Sequence[WorkflowStateEventSpec]) -> list[WorkflowAppendResult]:
+            return await self.execution.workflow_runtime.record_state_events(
+                session_id, events, execution_branch_id=execution_branch_id,
+            )
+
+        async def checkpoint(
+            snapshot: ExecutionState,
+            *,
+            event_type: WorkflowEventType = WorkflowEventType.state_projection_committed,
+            payload: WorkflowEventPayload | None = None,
+        ) -> None:
+            _ = await checkpoint_events([
+                WorkflowStateEventSpec(state=snapshot, event_type=event_type, payload=payload),
+            ])
+
+        current_nodes = list(state.current_nodes)
         iterations = 0
         max_graph_iterations = get_graph_max_iterations()
 
@@ -401,7 +352,7 @@ class Flow:
 
                     # Проверка breakpoint
                     if await self._check_breakpoint(state, node_id, node_type, emitter):
-                        _ = await self._checkpoint_state(
+                        await checkpoint(
                             state,
                             event_type=WorkflowEventType.breakpoint_hit,
                             payload=BreakpointHitPayload(
@@ -415,7 +366,7 @@ class Flow:
                     node_type = self._node_type_from_config(self.nodes[node_id])
                     logger.debug("flows.runtime.node_executing", flow_id=self.flow_id, node_id=node_id, node_type=node_type)
 
-                superstep_base_state = self._clone_state(state)
+                superstep_base_state = state.model_copy(deep=True)
                 schedule_specs = [
                     WorkflowStateEventSpec(
                         state=superstep_base_state,
@@ -436,26 +387,8 @@ class Flow:
                             ),
                         )
                     )
-                scheduled_events = await self._checkpoint_state_events(schedule_specs)
-                superstep_event = scheduled_events[0]
-                recover_sequence = self._event_sequence(superstep_event)
-                superstep_sequence = recover_sequence
-                execution_branch_id = self._event_execution_branch_id(superstep_event)
-                node_schedule_contexts: dict[str, tuple[str | None, int | None]] = {}
-                for node_id, scheduled_event in zip(
-                    current_nodes,
-                    scheduled_events[1:],
-                    strict=True,
-                ):
-                    scheduled_sequence = self._event_sequence(scheduled_event)
-                    scheduled_branch_id = self._event_execution_branch_id(scheduled_event)
-                    if scheduled_branch_id is not None:
-                        execution_branch_id = scheduled_branch_id
-                    node_schedule_contexts[node_id] = (
-                        scheduled_branch_id or execution_branch_id,
-                        scheduled_sequence,
-                    )
-                    recover_sequence = scheduled_sequence or recover_sequence
+                started, *scheduled = await checkpoint_events(schedule_specs)
+                recover_sequence = scheduled[-1].sequence
 
                 # Выполнение всех нод текущего уровня
                 async def _run(node_id: str, run_state: ExecutionState) -> ExecutionState:
@@ -502,24 +435,16 @@ class Flow:
                         return result_state
 
                 try:
-                    run_states: dict[str, ExecutionState] = {}
-                    for nid in current_nodes:
-                        run_states[nid] = self._clone_state(superstep_base_state)
-                        branch_id, schedule_sequence = node_schedule_contexts.get(
-                            nid,
-                            (execution_branch_id, None),
-                        )
-                        self._attach_durable_node_context(
-                            run_states[nid],
-                            execution_branch_id=branch_id,
-                            node_schedule_sequence=schedule_sequence,
-                            superstep_sequence=superstep_sequence,
-                        )
-
                     async def _run_captured(
                         node_id: str,
-                        run_state: ExecutionState,
+                        schedule: WorkflowAppendResult,
                     ) -> tuple[str, ExecutionState | None, Exception | None, ExecutionState]:
+                        run_state = superstep_base_state.fork()
+                        run_state.attach_durable_node_context(
+                            execution_branch_id=execution_branch_id,
+                            node_schedule_sequence=schedule.sequence,
+                            superstep_sequence=started.sequence,
+                        )
                         try:
                             return node_id, await _run(node_id, run_state), None, run_state
                         except FlowCancelled:
@@ -528,8 +453,8 @@ class Flow:
                             return node_id, None, exc, run_state
 
                     tasks = [
-                        _run_captured(node_id, run_states[node_id])
-                        for node_id in current_nodes
+                        _run_captured(node_id, schedule)
+                        for node_id, schedule in zip(current_nodes, scheduled, strict=True)
                     ]
                     outcomes = await asyncio.gather(*tasks)
                     successful_results = [
@@ -565,18 +490,9 @@ class Flow:
                                 ),
                             )
                         )
-                    completion_events = await self._checkpoint_state_events(
-                        completion_specs
-                    )
-                    for completion_event in completion_events:
-                        completion_branch_id = self._event_execution_branch_id(
-                            completion_event
-                        )
-                        if completion_branch_id is not None:
-                            execution_branch_id = completion_branch_id
-                        recover_sequence = (
-                            self._event_sequence(completion_event) or recover_sequence
-                        )
+                    if completion_specs:
+                        completed = await checkpoint_events(completion_specs)
+                        recover_sequence = completed[-1].sequence
 
                     result_states = [result for _, result in successful_results]
 
@@ -610,7 +526,7 @@ class Flow:
                             interrupt=interrupt,
                             preserved_node_writes=successful_node_writes,
                         )
-                        _ = await self._checkpoint_state(
+                        await checkpoint(
                             state,
                             event_type=event_type,
                             payload=event_payload,
@@ -642,7 +558,7 @@ class Flow:
                             "base_url": parked.base_url,
                         }
                         state.current_nodes = current_nodes
-                        _ = await self._checkpoint_state(state)
+                        await checkpoint(state)
                         await emitter.flush_ui(self.interface)
                         return state
 
@@ -653,14 +569,14 @@ class Flow:
                             for node_id, _, exc, _run_state in outcomes
                             if exc is not None
                         ]
-                        _ = await self._checkpoint_state(
+                        await checkpoint(
                             superstep_base_state,
                             event_type=WorkflowEventType.node_failed,
                             payload=NodeFailedPayload(
                                 failed_nodes=failed_nodes,
                                 current_nodes=current_nodes,
                                 error=str(errors[0]),
-                                recover_sequence=recover_sequence or 0,
+                                recover_sequence=recover_sequence,
                                 preserved_node_writes=successful_node_writes,
                             ),
                         )
@@ -675,13 +591,13 @@ class Flow:
                     if result_states:
                         state = self._merge_results(superstep_base_state, result_states)
                     else:
-                        state = self._clone_state(superstep_base_state)
+                        state = superstep_base_state.model_copy(deep=True)
                     emitter.state = state
                     await emitter.flush_ui(self.interface)
                 except FlowInterrupt as e:
                     node_id = current_nodes[0]
                     logger.info("flows.runtime.interrupt", flow_id=self.flow_id, node_id=node_id, question=e.question)
-                    state = self._clone_state(superstep_base_state)
+                    state = superstep_base_state.model_copy(deep=True)
                     InterruptManager.apply_interrupt(
                         state,
                         e.body,
@@ -694,7 +610,7 @@ class Flow:
                         current_nodes=current_nodes,
                         interrupt=e,
                     )
-                    _ = await self._checkpoint_state(
+                    await checkpoint(
                         state,
                         event_type=event_type,
                         payload=event_payload,
@@ -710,7 +626,7 @@ class Flow:
                 if state.interrupt:
                     logger.info("flows.runtime.interrupted", flow_id=self.flow_id)
                     state.current_nodes = current_nodes
-                    _ = await self._checkpoint_state(
+                    await checkpoint(
                         state,
                         event_type=WorkflowEventType.interrupt_raised,
                         payload=InterruptRaisedPayload(current_nodes=current_nodes),
@@ -718,8 +634,7 @@ class Flow:
                     return state
 
                 try:
-                    self._attach_durable_edge_context(
-                        state,
+                    state.attach_durable_edge_context(
                         execution_branch_id=execution_branch_id,
                         edge_evaluation_sequence=recover_sequence,
                     )
@@ -730,7 +645,7 @@ class Flow:
                     if not next_nodes:
                         logger.debug("flows.runtime.completed", flow_id=self.flow_id)
                         state.current_nodes = []
-                        _ = await self._checkpoint_state_events(
+                        _ = await checkpoint_events(
                             [
                                 WorkflowStateEventSpec(
                                     state=state,
@@ -780,7 +695,7 @@ class Flow:
                             ),
                         )
                     )
-                    _ = await self._checkpoint_state_events(transition_specs)
+                    _ = await checkpoint_events(transition_specs)
                 except EdgeConditionError as ece:
                     await self._emit_edge_condition_error_artifact(emitter, ece)
                     raise ece.original from ece
@@ -792,59 +707,9 @@ class Flow:
         original_state: ExecutionState,
         results: list[ExecutionState]
     ) -> ExecutionState:
-        """Мержит результаты нод. messages - extend, остальное - кто последний."""
         merged = original_state.model_copy(deep=True)
-        original_msg_count = len(original_state.messages)
-        original_exc_count = len(original_state.execution_exceptions)
-
         for result in results:
-            merged.queue_ui_events(result.drain_ui_events())
-            # messages — добавляем новые
-            appended_messages = result.messages[original_msg_count:]
-            merged.messages.extend(appended_messages)
-
-            if result.execution_exceptions:
-                appended_exceptions = result.execution_exceptions[original_exc_count:]
-                merged.execution_exceptions.extend(appended_exceptions)
-
-            # nested_states — мержим напрямую (без сериализации)
-            if result.nested_states:
-                merged.nested_states.update(result.nested_states)
-
-            # Остальные поля — из атрибутов result, чтобы сохранять типы (например List[PromptHistoryItem])
-            for field in ExecutionState.model_fields:
-                if field in (
-                    "messages",
-                    "nested_states",
-                    "join_arrived_preds",
-                    "execution_exceptions",
-                ):
-                    continue
-                if should_skip_field_on_runtime_node_state_merge(field):
-                    continue
-                value = result[field]
-                original_value = original_state[field]
-                if value == original_value:
-                    continue
-                if field == "variables":
-                    merged.variables = {**merged.variables, **result.variables}
-                    continue
-                if field == "loaded_agent_skill_ids":
-                    merged.loaded_agent_skill_ids = union_loaded_agent_skill_ids(
-                        merged.loaded_agent_skill_ids,
-                        result.loaded_agent_skill_ids,
-                    )
-                    continue
-                merged[field] = value
-
-            extra = result.json_extra()
-            original_extra = original_state.json_extra()
-            for key, value in extra.items():
-                if should_skip_field_on_runtime_node_state_merge(key):
-                    continue
-                if key not in original_extra or original_extra[key] != value:
-                    merged[key] = value
-
+            merge_parallel_branch(original_state, result, merged, from_tool=False)
         self._merge_join_arrived_preds(merged, results)
         return merged
 
@@ -1128,31 +993,29 @@ class Flow:
                 "language": language,
                 "entrypoint": entrypoint,
                 "code": code,
-                "state_hash": self._state_hash_for_activity(state),
+                "state_hash": hash_state_json(projection_json(state)),
             },
             "edge.code_condition.activity_input",
         )
-        activity_id = await self._durable_edge_activity_id(
+        activity_id = self._durable_edge_activity_id(
             state=state,
             edge_index=edge_index,
             from_node=from_node,
             to_node=to_node,
             input_payload=input_payload,
         )
-        return await self.execution.activities.execute_code_condition(
+        return await self.execution.execute_code_condition(
             activity_id=activity_id,
-            session_id=state.session_id,
             from_node=from_node,
             input_payload=input_payload,
             code=code,
             language=language,
             entrypoint=entrypoint,
             state=state,
-            sandbox_runners=self.execution.sandbox_runners,
         )
 
-    async def _durable_edge_activity_id(
-        self,
+    @staticmethod
+    def _durable_edge_activity_id(
         *,
         state: ExecutionState,
         edge_index: int | None,
@@ -1169,23 +1032,10 @@ class Flow:
         if edge_index is None or from_node is None or to_node is None:
             raise RuntimeError("Code edge condition requires explicit edge scope")
 
-        sequence_part = f"evaluation:{evaluation_sequence}"
-        edge_part = edge_index
-        from_part = from_node
-        to_part = to_node
         return (
-            f"{state.session_id}:{execution_branch_id}:edge:{edge_part}:"
-            + f"{from_part}:{to_part}:code_condition:{sequence_part}:input:{input_hash}"
+            f"{state.session_id}:{execution_branch_id}:edge:{edge_index}:"
+            + f"{from_node}:{to_node}:code_condition:evaluation:{evaluation_sequence}:input:{input_hash}"
         )
-
-    @staticmethod
-    def _state_hash_for_activity(state: ExecutionState) -> str:
-        payload = require_json_object(
-            state.model_dump(mode="json", exclude_none=False),
-            "activity.state",
-        )
-        _ = payload.pop("flow_config", None)
-        return hash_state_json(payload)
 
     @classmethod
     async def from_config(

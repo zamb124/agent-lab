@@ -10,13 +10,18 @@ from typing import Literal, Protocol
 from a2a.types import Message
 from pydantic import Field
 
-from apps.flows.src.models.resource import AgentMemoryResourceConfig
+from apps.flows.src.models.resource import (
+    AgentMemoryResourceConfig,
+    MemoryResourceConfig,
+    PublishedMemoryConfig,
+)
 from apps.flows.src.state import ExecutionState
 from core.clients.crm_client import CrmClient
 from core.clients.llm.messages import messages_to_openai
 from core.llm_context import LLMContextProfile
 from core.llm_context.models import LLMContextBlock
 from core.llm_context.sources import LLMContextSourceRequest
+from core.llm_context.token_counter import SimpleTokenCounter
 from core.models import StrictBaseModel
 from core.namespace.service import personal_namespace_name
 from core.scopes.models import ScopeDimension
@@ -45,9 +50,6 @@ class MemoryRecallHook(Protocol):
         top: list[JsonObject],
         duration_ms: int,
     ) -> None: ...
-
-
-_MEMORY_BLOCK_CHARS = 4000
 
 
 def _content_to_text(content: JsonValue) -> str:
@@ -81,12 +83,18 @@ class CRMContextMemorySource:
         include_sources: bool = True,
         on_recall: MemoryRecallHook | None = None,
         subject_user_id: str | None = None,
+        read_scope: str = "bank",
+        publication: PublishedMemoryConfig | None = None,
+        state: ExecutionState | None = None,
     ) -> None:
         clean = namespace.strip()
         if clean == "":
             raise ValueError("memory namespace is required")
         self._crm_client: CrmClient = crm_client
         self._namespace: str = clean
+        self._publication: PublishedMemoryConfig | None = publication
+        self._state: ExecutionState | None = state
+        self._read_scope: str = read_scope
         self._session_id: str = session_id
         # Триумвират скоупов (scopes.mdc): subject — человек-собеседник, чей personal
         # namespace добавляется в веер recall; session_id открывает session-факты этой
@@ -111,6 +119,8 @@ class CRMContextMemorySource:
         slug = "".join(
             ch if ch.isalnum() or ch in ("_", "-", ".") else "-" for ch in self._namespace
         )
+        if slug != self._namespace:
+            slug += "." + hashlib.sha256(self._namespace.encode()).hexdigest()[:12]
         return f"memory.{slug}"
 
     async def collect(self, request: LLMContextSourceRequest) -> list[LLMContextBlock]:
@@ -122,20 +132,44 @@ class CRMContextMemorySource:
         # initiator/session под HMAC end-to-end — CRM derive'ит scope-контекст сам.
         # Wire их не несёт по построению — подделка скоупов невыразима (scopes.mdc).
         recall_request: JsonObject = {
-            "namespace": self._namespace,
-            "query": clean_query,
+            "query": clean_query[:16000],
             "budget": self._recall_budget,
             "max_tokens": self._max_tokens,
-            "include_source": self._include_sources,
         }
-        if self._freshness_days is not None:
-            now = datetime.now(timezone.utc)
-            recall_request["occurred_start"] = (
-                now - timedelta(days=self._freshness_days)
-            ).isoformat()
-            recall_request["occurred_end"] = now.isoformat()
         started = datetime.now(timezone.utc)
-        response = await self._crm_client.recall_memory(recall_request)
+        publication = self._publication
+        if publication is not None:
+            if self._state is None:
+                raise ValueError("Publication requires session state")
+            pins = self._state.memory_publication_revisions
+            pinned = pins.get(publication.publication_id)
+            if pinned and publication.revision and pinned != publication.revision:
+                raise ValueError("Conflicting publication revision in this session")
+            recall_request["publication_id"] = publication.publication_id
+            recall_request["revision"] = pinned or publication.revision
+            response = await self._crm_client.read_memory_publication(recall_request)
+            revision = response.get("revision")
+            if type(revision) is not int or revision < 1:
+                raise ValueError("Invalid publication revision")
+            expected = pinned or publication.revision
+            if expected is not None and revision != expected:
+                raise ValueError("Unexpected publication revision")
+            self._state.memory_publication_revisions = {
+                **self._state.memory_publication_revisions, publication.publication_id: revision,
+            }
+        else:
+            recall_request.update({
+                "namespace": self._namespace,
+                "include_source": self._include_sources,
+                "read_scope": self._read_scope,
+            })
+            if self._freshness_days is not None:
+                now = datetime.now(timezone.utc)
+                recall_request["occurred_start"] = (
+                    now - timedelta(days=self._freshness_days)
+                ).isoformat()
+                recall_request["occurred_end"] = now.isoformat()
+            response = await self._crm_client.recall_memory(recall_request)
         mission = response.get("recall_mission")
         items = require_json_array(response.get("items"), "crm.recall_memory.items")
         on_recall = self._on_recall
@@ -154,6 +188,8 @@ class CRMContextMemorySource:
                     top.append(
                         {
                             "name": str(raw.get("name") or ""),
+                            "entity_id": raw.get("entity_id"),
+                            "source_url": raw.get("source_url"),
                             "entity_type": str(raw.get("entity_type") or ""),
                             "score": raw.get("score")
                             if isinstance(raw.get("score"), (int, float))
@@ -169,9 +205,14 @@ class CRMContextMemorySource:
                 top=top,
                 duration_ms=duration_ms,
             )
+        if not items:
+            return []
+        counter = SimpleTokenCounter()
         lines: list[str] = []
         if isinstance(mission, str) and mission.strip() != "":
-            lines.append("Memory mission: " + mission.strip())
+            if counter.count_text(mission) < self._max_tokens // 4:
+                lines.append("Memory mission: " + mission.strip())
+        initial = len(lines)
         for raw in items:
             item = require_json_object(raw, "crm.recall_memory.item")
             memory_type = str(item.get("entity_type") or "")
@@ -179,14 +220,17 @@ class CRMContextMemorySource:
             if content == "":
                 continue
             header = f"[{memory_type}] {str(item.get('name') or '')}".rstrip()
-            lines.append(header + "\n" + content)
-        if len(lines) == 0:
+            parts = [header, content]
+            for field in ("entity_id", "source_excerpt", "source_url"):
+                value = item.get(field)
+                if isinstance(value, str) and value:
+                    parts.append(f"{field}: {value}")
+            entry = "\n".join(parts)
+            if counter.count_text("\n\n".join([*lines, entry])) <= self._max_tokens:
+                lines.append(entry)
+        if len(lines) == initial:
             return []
         body = "\n\n".join(lines)
-        if len(body) > _MEMORY_BLOCK_CHARS:
-            body = body[:_MEMORY_BLOCK_CHARS]
-        if body.strip() == "":
-            return []
         return [
             LLMContextBlock(
                 kind="memory",
@@ -195,7 +239,10 @@ class CRMContextMemorySource:
                 stable_key=f"agent-memory:{self._namespace}",
                 priority=10,
                 score=1.0,
-                provenance={"namespace": self._namespace},
+                provenance={
+                    "namespace": self._namespace,
+                    **({"revision": response["revision"]} if publication is not None else {}),
+                },
             )
         ]
 
@@ -203,7 +250,7 @@ class CRMContextMemorySource:
 def resolve_memory_context_source_for_runtime(
     *,
     crm_client: CrmClient,
-    settings: AgentMemoryResourceConfig | None,
+    settings: MemoryResourceConfig | None,
     state: ExecutionState | None,
     on_recall: MemoryRecallHook | None = None,
 ) -> CRMContextMemorySource | None:
@@ -212,12 +259,15 @@ def resolve_memory_context_source_for_runtime(
         return None
     return CRMContextMemorySource(
         crm_client=crm_client,
-        namespace=settings.namespace,
+        namespace=settings.address,
+        publication=settings if isinstance(settings, PublishedMemoryConfig) else None,
+        state=state,
+        read_scope=settings.effective_read_scope if isinstance(settings, AgentMemoryResourceConfig) else "bank",
         session_id=state.session_id,
         recall_budget=settings.recall_budget,
         max_tokens=settings.max_tokens,
-        freshness_days=settings.freshness_days,
-        include_sources=settings.include_sources,
+        freshness_days=settings.freshness_days if isinstance(settings, AgentMemoryResourceConfig) else None,
+        include_sources=settings.include_sources if isinstance(settings, AgentMemoryResourceConfig) else True,
         on_recall=on_recall,
         subject_user_id=state.initiator_user_id,
     )

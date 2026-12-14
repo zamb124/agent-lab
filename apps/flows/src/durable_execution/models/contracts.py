@@ -11,6 +11,7 @@ from typing import ClassVar, Literal, TypeAlias
 from pydantic import ConfigDict, Field
 
 from apps.flows.src.durable_execution.hashing import projection_json
+from apps.flows.src.state.comparison import map_delta, same_state_value
 from apps.flows.src.state.execution_state import (
     ChildWorkflowStatus,
     ExecutionState,
@@ -136,7 +137,6 @@ class ExecutionStateDelta(DurableStrictBaseModel):
         )
 
 
-
 _MAP_FIELDS = {
     "variables",
     "tool_results",
@@ -146,41 +146,10 @@ _MAP_FIELDS = {
 _SPECIAL_FIELDS = {"messages", *_MAP_FIELDS}
 
 
-def _same_json(left: JsonValue, right: JsonValue) -> bool:
-    """Сравнение для дельты сохраняет различия хеша между true, 1, 1.0 и знаками нуля."""
-    if left is right:
-        return True
-    if type(left) is not type(right):
-        return False
-    if isinstance(left, dict) and isinstance(right, dict):
-        return left.keys() == right.keys() and all(_same_json(v, right[k]) for k, v in left.items())
-    if isinstance(left, list) and isinstance(right, list):
-        return len(left) == len(right) and all(_same_json(x, y) for x, y in zip(left, right, strict=True))
-    if isinstance(left, float) and isinstance(right, float):
-        return left.hex() == right.hex()
-    return left == right
-
-
 def _json_map(value: JsonValue, field_name: str) -> JsonObject:
     if value is None:
         return {}
     return require_json_object(value, field_name)
-
-
-def _build_map_delta(
-    before: JsonObject,
-    after: JsonObject,
-) -> tuple[JsonObject, list[str]]:
-    set_values: JsonObject = {}
-    delete_keys: list[str] = []
-
-    for key, after_value in after.items():
-        if key not in before or not _same_json(before[key], after_value):
-            set_values[key] = after_value
-    for key in before:
-        if key not in after:
-            delete_keys.append(key)
-    return set_values, sorted(delete_keys)
 
 
 def build_state_delta(
@@ -188,8 +157,14 @@ def build_state_delta(
     after: ExecutionState,
 ) -> ExecutionStateDelta:
     """Возвращает компактную семантическую delta от before к after."""
-    after_json = projection_json(after)
-    if before is None:
+    return build_projection_delta(projection_json(before) if before is not None else None, projection_json(after))
+
+
+def build_projection_delta(
+    before_json: JsonObject | None, after_json: JsonObject,
+) -> ExecutionStateDelta:
+    """Сравнить те же снимки, которые попадают в журнал и участвуют в вычислении хеша."""
+    if before_json is None:
         fields_set = {
             key: value
             for key, value in after_json.items()
@@ -211,28 +186,27 @@ def build_state_delta(
             fields_set=fields_set,
         )
 
-    before_json = projection_json(before)
     before_messages = before_json.get("messages") or []
     after_messages = after_json.get("messages") or []
     if not isinstance(before_messages, list) or not isinstance(after_messages, list):
         raise ValueError("ExecutionState.messages must be a list")
 
-    extends_history = _same_json(after_messages[:len(before_messages)], before_messages)
+    extends_history = same_state_value(after_messages[:len(before_messages)], before_messages)
     messages_append = after_messages[len(before_messages):] if extends_history else []
 
-    variables_set, variables_delete = _build_map_delta(
+    variables_set, variables_delete = map_delta(
         _json_map(before_json.get("variables"), "before.variables"),
         _json_map(after_json.get("variables"), "after.variables"),
     )
-    tool_results_set, tool_results_delete = _build_map_delta(
+    tool_results_set, tool_results_delete = map_delta(
         _json_map(before_json.get("tool_results"), "before.tool_results"),
         _json_map(after_json.get("tool_results"), "after.tool_results"),
     )
-    nested_states_set, nested_states_delete = _build_map_delta(
+    nested_states_set, nested_states_delete = map_delta(
         _json_map(before_json.get("nested_states"), "before.nested_states"),
         _json_map(after_json.get("nested_states"), "after.nested_states"),
     )
-    child_workflows_set, child_workflows_delete = _build_map_delta(
+    child_workflows_set, child_workflows_delete = map_delta(
         _json_map(before_json.get("child_workflows"), "before.child_workflows"),
         _json_map(after_json.get("child_workflows"), "after.child_workflows"),
     )
@@ -249,7 +223,7 @@ def build_state_delta(
         if not after_has_key:
             fields_unset.append(key)
             continue
-        if key not in before_json or not _same_json(before_value, after_value):
+        if key not in before_json or not same_state_value(before_value, after_value):
             if after_value is None and key in ExecutionState.model_fields:
                 fields_unset.append(key)
             else:
@@ -771,12 +745,6 @@ class WorkflowEventRecord(DurableStrictBaseModel):
     prev_state_hash: str | None
     next_state_hash: str
     created_at: str
-
-
-
-
-
-
 
 
 class ActivityRecord(DurableStrictBaseModel):

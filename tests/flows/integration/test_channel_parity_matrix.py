@@ -185,7 +185,7 @@ async def test_resume_after_interrupt_parity(
                         "node_type": "llm_node",
                         "prompt": "Use ask_user when you need a name.",
                         "tools": ["ask_user"],
-                        "llm": {"model": "mock-gpt-4"},
+                        "llm": {"provider": "mock", "model": "mock-gpt-4"},
                     }
                 },
                 "edges": [{"from_node": "main", "to_node": None}],
@@ -297,7 +297,7 @@ async def test_client_tool_roundtrip_e2e(
                     "node_type": "llm_node",
                     "prompt": "Use flows_editor_get_selection to read the editor selection.",
                     "tools": ["flows_editor_get_selection"],
-                    "llm": {"model": "mock-gpt-4"},
+                    "llm": {"provider": "mock", "model": "mock-gpt-4"},
                 }
             },
             "edges": [{"from_node": "main", "to_node": None}],
@@ -393,7 +393,7 @@ async def test_client_tool_surface_refusal(
                     "node_type": "llm_node",
                     "prompt": "Use flows_editor_get_selection to read the editor selection.",
                     "tools": ["flows_editor_get_selection"],
-                    "llm": {"model": "mock-gpt-4"},
+                    "llm": {"provider": "mock", "model": "mock-gpt-4"},
                 }
             },
             "edges": [{"from_node": "main", "to_node": None}],

@@ -76,6 +76,8 @@ export const platformFlowUIStyles = css`
         }
         :host([data-chrome="minimal"]) .top-actions,
         :host([data-chrome="none"]) .top-actions { pointer-events: auto; }
+        :host([data-chrome="minimal"][display="page"]) .shell:has(> .topbar),
+        :host([data-chrome="minimal"][display="panel"]) .shell:has(> .topbar),
         :host([data-chrome="minimal"]) .shell:has(flow-ui-files-panel) {
             grid-template-rows: auto minmax(0, 1fr);
             & > .topbar { position: relative; inset: auto; padding: var(--flow-ui-space-2) var(--flow-ui-space-3); }

@@ -19,7 +19,12 @@ from apps.flows.tools.flows.flows_editor_tools import (
 from core.ui_document.document import FlowUIActionPreview, FlowUIActionResult, FlowUIButton
 from tests.flows._flow_ui import conversation_block, conversation_blocks
 
-pytestmark = [pytest.mark.timeout(90, func_only=True)]
+pytestmark = [
+    pytest.mark.timeout(90, func_only=True),
+    pytest.mark.no_test_doubles,
+    pytest.mark.no_service_client_patch,
+    pytest.mark.real_taskiq,
+]
 
 
 @pytest_asyncio.fixture
@@ -53,7 +58,7 @@ def _bound(tool, di: FlowsDi):
 
 
 def _tool_state(*, unique_id: str, system_user_id: str) -> ExecutionState:
-    return ExecutionState.create(
+    return ExecutionState(
         task_id=f"lara-flows-tool-{unique_id}",
         context_id=f"ctx-{unique_id}",
         user_id=system_user_id,
@@ -201,6 +206,8 @@ async def test_flows_patch_node_confirm_first_apply_persists_flow(
     proposed = json.loads(propose_raw)
     pending_action_id = proposed["pending_action_id"]
     assert proposed["success"] is True
+    assert proposed["changed_fields"] == ["prompt"]
+    assert "node_before" not in proposed and "node_after" not in proposed
     preview = conversation_block(state, f"flows-node-preview-{pending_action_id}")
     assert isinstance(preview, FlowUIActionPreview)
     assert preview.parameters["changes"]["prompt"] == updated_prompt
@@ -245,7 +252,8 @@ async def test_flows_patch_flow_propose_does_not_persist(
     )
     data = json.loads(raw)
     assert data["success"] is True
-    assert data["flow_after"]["name"] == proposed_name
+    assert data["changed_fields"] == ["name"]
+    assert "action" not in data and "blocks" not in data
     assert isinstance(data.get("pending_action_id"), str) and data["pending_action_id"]
     preview = conversation_block(state, f"flows-flow-preview-{data['pending_action_id']}")
     assert isinstance(preview, FlowUIActionPreview)

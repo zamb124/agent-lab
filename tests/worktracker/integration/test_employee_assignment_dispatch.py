@@ -50,7 +50,7 @@ async def _provision_employee(flow_id: str, curator_id: str, di) -> str:
     )
     await FlowConfig.create_version(flow_config)
     await ensure_flow_employee(
-        di,
+        di.authz_service,
         flow_id=flow_id,
         company_id="system",
         name=f"AI Worker {flow_id}",
@@ -62,7 +62,7 @@ async def _provision_employee(flow_id: str, curator_id: str, di) -> str:
 
 async def _cleanup_employee(flow_id: str, di) -> None:
 
-    await deactivate_flow_employee(di, flow_id=flow_id, company_id="system")
+    await deactivate_flow_employee(di.authz_service, flow_id=flow_id, company_id="system")
     await User.delete_by_id(flow_employee_user_id(flow_id))
 
 

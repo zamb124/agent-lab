@@ -15,20 +15,12 @@ import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { marketingPageHostStyles } from '@platform/lib/styles/shared/marketing-section.styles.js';
 import { bindInputVisibleInVisualViewport } from '@platform/lib/utils/ensure-input-visible-in-visual-viewport.js';
 import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/platform-empty-state.js';
 import '../components/landing/landing-header.js';
 import '../components/landing/landing-footer.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
-import type { ControllerFor, OpController } from '@platform/lib/base/use-resource.js';
+import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import type { RouterState } from '@platform/lib/events/reducers/router.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
-
-const SEARCH_CHROME_HIDE_DELTA_PX = 50;
-const SEARCH_CHROME_SHOW_DELTA_PX = 14;
-const SEARCH_CHROME_TOP_VISIBLE_PX = 24;
-const MOBILE_SERP_MQ = '(max-width: 640px)';
-const ANSWER_COLLAPSE_THRESHOLD_PX = 340;
-
 
 interface PublicSearchResult {
     title: string;
@@ -74,6 +66,7 @@ interface PublicSearchResearchSource {
 }
 
 interface PublicSearchStream {
+    run_id: string;
     query: string;
     mode: PublicSearchMode;
     phase: string;
@@ -230,6 +223,7 @@ function searchResearchSource(value: unknown, index: number): PublicSearchResear
 function readPublicSearchStream(value: unknown): PublicSearchStream {
     const stream = searchRecord(value, 'stream');
     return {
+        run_id: searchString(stream.run_id, 'stream.run_id'),
         query: searchString(stream.query, 'stream.query'),
         mode: searchMode(stream.mode, 'stream.mode'),
         phase: searchString(stream.phase, 'stream.phase'),
@@ -262,22 +256,21 @@ export class PublicSearchPage extends PlatformPage {
         _mode: { state: true },
         _selectedFiles: { state: true },
         _preparingFiles: { state: true },
-        _searchChromeHidden: { state: true },
+        _serpLoadBlocked: { state: true },
         _entryAnimation: { state: true },
         _answerExpanded: { state: true },
         _answerOverflow: { state: true },
         _activeCitation: { state: true },
-    }
+    };
     declare _query: string;
     declare _mode: string;
     declare _selectedFiles: File[];
     declare _preparingFiles: boolean;
-    declare _searchChromeHidden: boolean;
+    declare _serpLoadBlocked: boolean;
     declare _entryAnimation: string;
     declare _answerExpanded: boolean;
     declare _answerOverflow: boolean;
     declare _activeCitation: number;
-;
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
@@ -285,655 +278,461 @@ export class PublicSearchPage extends PlatformPage {
         publicSearchStyles,
         css`
             :host {
-                display: block;
-                min-height: var(--app-vh, 100vh);
-                color: var(--text-primary);
+                --search-columns: minmax(0, 1fr) minmax(22rem, 34%);
+                --search-gutter: clamp(var(--space-4), 4vw, var(--space-12));
+                --search-gap: clamp(var(--space-6), 4vw, var(--space-16));
+                --search-width: min(76rem, calc(100% - 2 * var(--search-gutter)));
+            }
+
+            /* На прокрутке остаётся только строка запроса. */
+            landing-header { position: relative; }
+            .page { min-height: calc(100svh - var(--marketing-header-height)); }
+            .search-head {
+                padding-block: var(--space-4);
                 background: var(--marketing-page-bg);
             }
-
-            .marketing-page-container {
-                min-height: var(--app-vh, 100vh);
-                display: flex;
-                flex-direction: column;
-            }
-
-            .search-page-main {
-                flex: 1;
-            }
-
-            .page {
-                min-height: var(--app-vh, 100vh);
-                display: flex;
-                flex-direction: column;
-                position: relative;
-            }
-
-            .topbar {
-                height: 60px;
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                padding: 0 clamp(18px, 4vw, 56px);
-                box-sizing: border-box;
-                background: var(--glass-solid-subtle);
-                backdrop-filter: blur(22px);
-                border-bottom: 1px solid var(--glass-border-subtle);
+            .search-head.is-active {
                 position: sticky;
                 top: 0;
-                z-index: 20;
+                z-index: 2;
+                border-bottom: 1px solid var(--border-default);
             }
-
-            .brand,
-            .back-link,
-            .locale-option,
-            .theme-toggle {
-                display: inline-flex;
-                align-items: center;
-                gap: 10px;
-                border: 0;
-                background: transparent;
-                color: var(--text-primary);
-                font: inherit;
-                cursor: pointer;
-                padding: 0;
+            .search-head:not(.is-active) {
+                padding-top: 16svh;
+                background: radial-gradient(ellipse at center, var(--accent-subtle), transparent 65%);
             }
-
-            .top-actions {
-                display: inline-flex;
-                align-items: center;
-                gap: 10px;
-                min-width: 0;
+            .search-title {
+                margin: 0 0 var(--space-8);
+                font-size: var(--text-display-md);
+                font-weight: 500;
+                letter-spacing: var(--tracking-tight);
+                text-align: center;
             }
-
-            .brand-mark {
-                width: 34px;
-                height: 34px;
-                border-radius: 50%;
+            .search-shell, .results-wrap {
                 display: grid;
-                place-items: center;
-                background: var(--accent);
-                color: var(--text-on-accent);
-                font-weight: 700;
-                letter-spacing: 0;
+                grid-template-columns: var(--search-columns);
+                column-gap: var(--search-gap);
+                width: var(--search-width);
+                margin-inline: auto;
             }
-
-            .brand-name {
-                font-family: var(--font-sans); letter-spacing: var(--tracking-tight);
-                font-size: 24px;
-                line-height: 1;
-                letter-spacing: 0;
-            }
-
-            .back-link {
-                min-height: 40px;
-                padding: 0 14px;
-                border-radius: 999px;
-                color: var(--text-secondary);
-                background: var(--glass-tint-medium);
-                transition: background 180ms ease, color 180ms ease, transform 180ms ease;
-            }
-
-            .back-link:hover {
-                background: var(--glass-tint-strong);
-                color: var(--text-primary);
-                transform: translateY(-1px);
-            }
-
-            .locale-switch {
-                min-height: 36px;
-                display: inline-flex;
-                align-items: center;
-                gap: 2px;
-                padding: 3px;
-                border-radius: 999px;
-                background: var(--glass-tint-medium);
-                border: 1px solid var(--glass-border-subtle);
-            }
-
-            .locale-option {
-                min-width: 34px;
-                min-height: 28px;
-                justify-content: center;
-                border-radius: 999px;
-                color: var(--text-secondary);
-                font-size: 13px;
-                line-height: 1;
-                transition: background 180ms ease, color 180ms ease;
-            }
-
-            .locale-option[aria-pressed='true'] {
-                color: var(--text-primary);
-                background: color-mix(in srgb, var(--accent) 36%, transparent);
-            }
-
-            .theme-toggle {
-                width: 38px;
-                height: 38px;
-                justify-content: center;
-                border-radius: 50%;
-                color: var(--text-secondary);
-                background: var(--glass-tint-medium);
-                transition: background 180ms ease, color 180ms ease, transform 180ms ease;
-            }
-
-            .theme-toggle:hover,
-            .locale-option:hover {
-                color: var(--text-primary);
-                background: var(--glass-tint-strong);
-                transform: translateY(-1px);
-            }
-
-            .search-head {
-                padding: clamp(34px, 7vw, 86px) clamp(18px, 4vw, 56px) 22px;
-                display: grid;
+            .search-shell { align-items: center; }
+            .search-shell:focus-within { outline: none; }
+            .search-head:not(.is-active) .search-shell {
+                max-width: 46rem;
                 grid-template-columns: minmax(0, 1fr);
                 justify-items: center;
-                gap: 18px;
+                row-gap: var(--space-4);
             }
-
-            .search-head.is-active {
-                position: static;
-                z-index: 16;
-                padding: 12px clamp(18px, 4vw, 56px) 8px;
-                background: var(--marketing-page-bg);
-                border-bottom: 0;
-                backdrop-filter: none;
-                pointer-events: none;
-                gap: 0;
-                display: block;
+            .page[data-entry='landing'] .search-line {
+                animation: platformMotionFadeIn var(--motion-duration-enter) var(--motion-ease-standard);
             }
-
-            .page.is-search-active .results-wrap {
-                padding-top: 12px;
-            }
-
-            .search-title {
-                margin: 0;
-                font-family: var(--font-sans); letter-spacing: var(--tracking-tight);
-                font-weight: 500;
-                font-size: 92px;
-                line-height: 0.96;
-                letter-spacing: 0;
-                text-align: center;
-                color: var(--text-primary);
-            }
-
-            .search-head.is-active .search-title {
-                position: absolute;
-                width: 1px;
-                height: 1px;
-                padding: 0;
-                margin: -1px;
-                overflow: hidden;
-                clip: rect(0 0 0 0);
-                white-space: nowrap;
-                border: 0;
-            }
-
-            .search-shell {
-                width: min(920px, calc(100vw - 32px));
-                border-radius: 30px;
-                background: var(--glass-bg-strong);
-                border: 1px solid var(--glass-border-medium);
-                box-shadow: var(--glass-shadow-ultra);
-                backdrop-filter: blur(28px);
-                padding: 10px;
-                box-sizing: border-box;
-                opacity: 1;
-                transform: translateY(0) scale(1);
-                transition:
-                    opacity 360ms ease,
-                    transform 440ms cubic-bezier(0.16, 1, 0.3, 1),
-                    filter 420ms ease,
-                    box-shadow 360ms ease;
-                will-change: opacity, transform, filter;
-            }
-
-            .search-head:not(.is-active) .search-shell {
-                animation: searchEnter 340ms ease both;
-            }
-
-            .search-head.is-active .search-shell {
-                width: min(980px, calc(100vw - 32px));
-                border-radius: 24px;
-                padding: 8px;
-                box-shadow: var(--glass-shadow-strong);
-                pointer-events: auto;
-            }
-
-            .page[data-entry='landing'] .topbar {
-                animation: topbarEnter 430ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-            }
-
-            .page[data-entry='landing'] .search-head.is-active .search-shell {
-                animation: searchLandingHandoff 680ms cubic-bezier(0.18, 0.86, 0.24, 1) both;
-            }
-
-            .page[data-entry='landing'] .results-wrap {
-                animation: resultsLandingEnter 720ms cubic-bezier(0.18, 0.86, 0.24, 1) 120ms both;
-            }
-
-            .search-head.is-active.is-chrome-hidden .search-shell,
-            .page[data-entry='landing'] .search-head.is-active.is-chrome-hidden .search-shell {
-                opacity: 0;
-                transform: translateY(-14px) scale(0.992);
-                filter: blur(4px);
-                pointer-events: none;
-                animation: none;
-            }
-
             .search-line {
-                min-height: 58px;
                 display: grid;
-                grid-template-columns: 44px minmax(0, 1fr) 44px;
+                grid-template-columns: var(--control-height) minmax(0, 1fr) auto var(--control-height);
                 align-items: center;
-                gap: 4px;
+                box-sizing: border-box;
+                width: 100%;
+                padding: var(--space-1);
+                border: 1px solid var(--glass-border-medium);
+                border-radius: var(--radius-xl);
+                background: var(--bg-surface);
+                transition: var(--motion-transition-interactive);
             }
-
-            .search-head.is-active .search-line {
-                min-height: 46px;
-                grid-template-columns: 38px minmax(0, 1fr) 40px;
+            .search-line:focus-within {
+                border-color: var(--accent);
+                box-shadow: 0 0 0 var(--space-1) color-mix(in srgb, var(--accent) 12%, transparent);
             }
-
-            .search-icon {
-                display: grid;
-                place-items: center;
-                color: var(--text-secondary);
-            }
-
-            input[type='search'] {
+            .search-icon { display: grid; place-items: center; color: var(--text-tertiary); }
+            .search-line input[type='search'] {
                 color: var(--text-primary);
+                width: 100%;
+                height: var(--control-height);
+                font-size: var(--text-lg);
             }
-
-            .search-head.is-active input[type='search'] {
-                height: 42px;
-                font-size: 18px;
+            input::placeholder { color: var(--text-tertiary); }
+            button {
+                font: inherit;
+                color: inherit;
+                padding: 0;
+                background: transparent;
+                border: none;
+                cursor: pointer;
+                transition: var(--motion-transition-interactive);
             }
-
-            input[type='search']::placeholder {
-                color: var(--text-disabled);
+            button:disabled { cursor: default; opacity: 0.55; }
+            :is(button, a, summary):focus-visible {
+                outline: 2px solid var(--accent);
+                outline-offset: 2px;
             }
-
-            .send-button,
-            .icon-tool {
-                width: 44px;
-                height: 44px;
-                border: 0;
-                border-radius: 50%;
+            :is(button, a, summary) { scroll-margin-top: 10rem; }
+            .send-button, .icon-tool, .file-remove {
                 display: grid;
                 place-items: center;
+                width: var(--control-height);
+                height: var(--control-height);
+                border-radius: var(--radius-lg);
+            }
+            .send-button, .answer-error-action {
+                background: var(--accent);
                 color: var(--text-on-accent);
-                background: var(--marketing-product-accent);
-                cursor: pointer;
-                transition: transform 180ms ease, background 180ms ease, opacity 180ms ease;
             }
-
-            .send-button:hover,
-            .icon-tool:hover {
-                background: color-mix(in srgb, var(--marketing-product-accent) 88%, white);
-                transform: translateY(-1px);
-            }
-
-            .search-head.is-active .send-button {
-                width: 40px;
-                height: 40px;
-            }
-
-            .send-button:disabled {
-                cursor: default;
-                opacity: 0.42;
-                transform: none;
-            }
-
-            .tool-row {
+            .send-button:hover, .answer-error-action:hover { background: var(--accent-hover); }
+            .search-shell .tool-row, .search-shell .mode-group, .mode-chip {
                 display: flex;
                 align-items: center;
-                justify-content: space-between;
-                gap: 10px;
-                padding: 4px 2px 0;
-            }
-
-            .search-head.is-active .tool-row {
-                justify-content: flex-start;
-                padding: 7px 0 0 1px;
-            }
-
-            .mode-group,
-            .side-tools {
-                display: flex;
-                align-items: center;
-                gap: 8px;
+                gap: var(--space-1);
                 min-width: 0;
             }
-
-            .mode-chip {
-                height: 36px;
-                border: 0;
-                border-radius: 999px;
-                display: inline-flex;
-                align-items: center;
-                gap: 8px;
-                padding: 0 13px;
+            .search-shell .tool-row { padding: 0; width: 100%; }
+            .search-shell .mode-group {
+                flex: 1;
+                padding: var(--space-1);
+                border-radius: var(--radius-lg);
+                background: var(--glass-tint-medium);
+            }
+            .search-shell .mode-chip {
+                flex: auto;
+                justify-content: center;
+                min-height: var(--control-height);
+                border-radius: var(--radius-md);
+                font-size: var(--text-sm);
+                font-weight: 500;
+                padding: var(--space-1);
                 color: var(--text-secondary);
-                background: var(--glass-bg-medium);
-                font: 500 14px/1 var(--font-sans);
-                cursor: pointer;
-                transition: background 180ms ease, color 180ms ease, transform 180ms ease;
-                white-space: nowrap;
+                line-height: var(--leading-tight);
             }
-
-            .search-head.is-active .mode-chip {
-                height: 31px;
-                gap: 6px;
-                padding: 0 11px;
-                font-size: 13px;
+            .mode-chip:hover, .icon-tool:hover, .file-remove:hover { background: var(--glass-tint-strong); }
+            .search-shell .mode-chip[aria-pressed='true'] {
+                background: var(--accent-subtle);
+                color: var(--accent);
             }
-
-            .mode-chip:hover {
-                background: var(--glass-border-strong);
-                color: var(--text-primary);
-                transform: translateY(-1px);
-            }
-
-            .mode-chip[aria-pressed='true'] {
-                color: var(--text-on-accent);
-                background: color-mix(in srgb, var(--marketing-product-accent) 36%, transparent);
-                box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--marketing-product-accent) 36%, transparent);
-            }
-
-            .icon-tool {
-                width: 36px;
-                height: 36px;
-                color: var(--text-secondary);
-                background: var(--glass-bg-medium);
-            }
-
-            .icon-tool:hover {
-                background: var(--glass-border-strong);
-                color: var(--text-primary);
-                transform: translateY(-1px);
-            }
-
-            .search-head.is-active .icon-tool {
-                width: 31px;
-                height: 31px;
-            }
-
-            .icon-tool[disabled] {
-                cursor: default;
-                opacity: 0.46;
-                transform: none;
-            }
-
-
+            .icon-tool, .file-remove { color: var(--text-secondary); }
+            .search-shell .mode-chip span { overflow-wrap: normal; }
+            .search-shell .side-tools { margin-right: var(--space-1); }
             .file-list {
                 display: flex;
                 flex-wrap: wrap;
-                gap: 8px;
-                padding: 10px 2px 0;
+                gap: var(--space-2);
+                max-height: 20svh;
+                overflow: auto;
+                grid-column: 1 / -1;
+                margin-top: var(--space-2);
             }
-
-            .search-head.is-active .file-list {
-                padding-top: 8px;
-                padding-left: 1px;
-            }
-
-            .file-chip {
+            .file-chip, .file-label {
+                display: flex;
                 min-width: 0;
-                max-width: 100%;
-                height: 34px;
-                display: inline-flex;
                 align-items: center;
-                gap: 8px;
-                padding: 0 7px 0 10px;
-                border-radius: 999px;
-                color: var(--text-primary);
-                background: var(--glass-tint-strong);
-                border: 1px solid var(--glass-border-subtle);
-                box-sizing: border-box;
+                gap: var(--space-2);
+                font-size: var(--text-sm);
             }
-
-            .file-label {
+            .file-chip {
+                padding-left: var(--space-3);
+                border-radius: var(--radius-md);
+                background: var(--bg-surface);
+            }
+            .file-name { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .file-size { color: var(--text-tertiary); flex: none; }
+            .results-wrap {
+                align-items: start;
+                margin-block: var(--space-8) var(--space-16);
+                overflow-wrap: anywhere;
+            }
+            .primary-column, .side-column {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr);
+                gap: var(--space-6);
                 min-width: 0;
-                display: inline-flex;
-                align-items: baseline;
-                gap: 6px;
             }
-
-            .file-name {
-                min-width: 0;
-                max-width: 230px;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                font: 500 13px/1 var(--font-sans);
+            .side-column {
+                position: sticky;
+                top: 7rem;
             }
-
-            .file-size {
-                flex-shrink: 0;
-                color: var(--text-tertiary);
-                font-size: 12px;
-                line-height: 1;
+            @media (min-width: 961px) {
+                .side-column:has(.is-expanded) {
+                    max-height: calc(100svh - 8rem);
+                    overflow-y: auto;
+                }
             }
-
-            .file-remove {
-                width: 24px;
-                height: 24px;
-                border: 0;
-                border-radius: 50%;
+            .side-column:has(.research-timeline),
+            .page:has(.file-list) .side-column { position: static; }
+            .panel-label, .source-site-row, .source-ai-label, .source-head, .panel-refining {
+                display: flex;
+                align-items: center;
+                gap: var(--space-2);
+                margin: 0;
+            }
+            .panel-label {
+                font-size: var(--text-lg);
+                font-weight: 600;
+                letter-spacing: var(--tracking-tight);
+                line-height: var(--leading-tight);
+                margin-bottom: var(--space-4);
+            }
+            .panel-label platform-icon, .source-ai-label { color: var(--accent); }
+            .answer-panel, .source-ai-panel {
+                padding: var(--space-6);
+                border-radius: var(--radius-xl);
+                border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border-subtle));
+                background:
+                    radial-gradient(ellipse at top left, color-mix(in srgb, var(--accent) 14%, transparent), transparent 68%),
+                    radial-gradient(ellipse at top right, color-mix(in srgb, var(--accent-secondary) 7%, transparent), transparent 48%),
+                    var(--bg-surface);
+            }
+            .answer-panel[data-state='error'] {
+                background: var(--bg-surface);
+                border-color: color-mix(in srgb, var(--error) 36%, transparent);
+            }
+            .answer-mark {
+                flex: none;
                 display: grid;
                 place-items: center;
-                color: var(--text-secondary);
-                background: transparent;
-                cursor: pointer;
-                transition: color 160ms ease, background 160ms ease;
+                width: var(--space-8);
+                height: var(--space-8);
+                border-radius: var(--radius-md);
+                background: var(--accent-gradient);
             }
-
-            .file-remove:hover {
-                color: var(--text-primary);
-                background: var(--glass-tint-strong);
-            }
-
-            .results-wrap {
-                width: min(1280px, calc(100vw - 32px));
-                margin: 0 auto;
-                padding: 16px 0 72px;
-                display: grid;
-                grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
-                gap: 14px;
-                align-items: start;
-            }
-
-            .primary-column {
-                display: grid;
-                gap: 14px;
-                align-items: start;
-            }
-
-            .answer-panel,
-            .sources-panel,
-            .suggest-panel,
-            .provider-panel {
-                border: 1px solid var(--glass-border-medium);
-                background: var(--glass-bg-subtle);
-                backdrop-filter: blur(20px);
-                border-radius: 20px;
-                box-sizing: border-box;
+            .answer-mark platform-icon { color: var(--bg-primary); }
+            .answer-collapse:not(.is-expanded) {
+                max-height: 19rem;
                 overflow: hidden;
             }
-
-            .sources-panel {
-                border: 0;
-                background: transparent;
-                backdrop-filter: none;
-                border-radius: 0;
-                overflow: visible;
-            }
-
-            .answer-panel {
-                position: relative;
-                padding: 18px;
-                min-height: 96px;
-                background:
-                    linear-gradient(135deg, color-mix(in srgb, var(--marketing-product-accent) 8%, transparent), transparent 46%),
-                    var(--glass-bg-subtle);
-            }
-
-            .answer-collapse {
-                position: relative;
-            }
-
-            .answer-collapse.is-streaming {
-                height: 300px;
-                overflow-x: hidden;
-                overflow-y: auto;
-                overscroll-behavior: contain;
-                scrollbar-gutter: stable;
-            }
-
-            .answer-collapse.is-streaming .answer-placeholder {
-                min-height: 100%;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                text-align: center;
-            }
-
             .answer-collapse.is-collapsed {
-                max-height: 300px;
-                overflow: hidden;
+                mask-image: linear-gradient(to bottom, currentColor 80%, transparent);
             }
-
-            .answer-collapse.is-collapsed::after {
-                content: '';
-                position: absolute;
-                left: 0;
-                right: 0;
-                bottom: 0;
-                height: 72px;
-                pointer-events: none;
-                background: linear-gradient(
-                    to bottom,
-                    transparent,
-                    var(--glass-bg-subtle)
-                );
-            }
-
-            .answer-toggle {
-                margin-top: 10px;
-                min-height: 32px;
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-                border: 0;
-                border-radius: 999px;
-                padding: 0 13px;
-                color: var(--text-primary);
-                background: var(--glass-bg-medium);
-                font: 600 13px/1 var(--font-sans);
-                cursor: pointer;
-                transition: background 180ms ease, transform 180ms ease;
-            }
-
-            .answer-toggle:hover {
-                background: var(--glass-border-strong);
-                transform: translateY(-1px);
-            }
-
-            .answer-toggle-inline {
-                margin: 0 0 0 auto;
-                min-height: 24px;
-                padding: 0 9px;
-                font-size: 11px;
-                flex-shrink: 0;
-            }
-
-            .answer-citation {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                min-width: 18px;
-                height: 18px;
-                margin: 0 1px;
-                padding: 0 5px;
-                border-radius: 6px;
-                vertical-align: text-top;
-                color: var(--accent);
-                background: color-mix(in srgb, var(--accent) 18%, transparent);
-                box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
-                font-size: 11px;
-                font-weight: 700;
-                line-height: 1;
-                text-decoration: none;
-                transition: background 160ms ease, color 160ms ease, transform 160ms ease;
-            }
-
-            .answer-citation:hover {
-                color: var(--text-primary);
-                background: color-mix(in srgb, var(--accent) 42%, transparent);
-                transform: translateY(-1px);
-            }
-
-            .answer-panel[data-state='error'] {
-                border-color: color-mix(in srgb, var(--error) 20%, transparent);
-                background:
-                    linear-gradient(135deg, color-mix(in srgb, var(--error) 10%, transparent), var(--glass-solid-medium) 48%),
-                    var(--glass-solid-medium);
-            }
-
-            .panel-label {
+            .answer-toggle, .load-more {
                 display: flex;
                 align-items: center;
-                gap: 8px;
-                min-height: 24px;
-                margin: 0 0 10px;
-                color: var(--text-tertiary);
-                font-size: 12px;
-                font-weight: 600;
-                line-height: 1;
-                letter-spacing: 0.04em;
-                text-transform: uppercase;
-            }
-
-            .sources-panel .panel-label {
-                margin-bottom: 8px;
+                justify-content: center;
+                gap: var(--space-2);
+                font-size: var(--text-ui);
                 font-weight: 500;
-                letter-spacing: 0.02em;
+                color: var(--accent);
+                min-height: var(--control-height);
             }
-
-            .panel-count {
-                min-height: 20px;
-                display: inline-flex;
-                align-items: center;
-                border-radius: 999px;
-                padding: 0 7px;
-                color: var(--text-secondary);
-                background: var(--glass-tint-strong);
-                font-size: 12px;
-                line-height: 1;
-                text-transform: none;
+            .answer-toggle { margin: var(--space-2) auto calc(-1 * var(--space-3)); }
+            .answer-toggle:hover, .load-more:hover { color: var(--accent-hover); }
+            .answer-citation {
+                display: inline-grid;
+                place-items: center;
+                min-width: var(--space-5);
+                min-height: var(--space-5);
+                border-radius: var(--radius-sm);
+                background: color-mix(in srgb, var(--accent) 16%, transparent);
+                margin-inline: 1px;
+                font-size: var(--text-xs);
+                vertical-align: text-top;
             }
-
-            .panel-refining {
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-                color: var(--text-tertiary);
-                font-size: 11px;
-                font-weight: 500;
-                letter-spacing: 0.02em;
-                text-transform: none;
-                opacity: 0.85;
-            }
-
-            .answer-text {
-                margin: 0;
+            .answer-text, .source-ai-markdown {
+                font-size: var(--text-base);
+                line-height: 1.65;
                 overflow-wrap: anywhere;
-                color: var(--text-primary);
-                font-size: 16px;
-                line-height: 1.56;
             }
-
+            .answer-text pre, .source-ai-markdown pre { white-space: pre-wrap; }
+            .answer-error-action {
+                min-height: var(--control-height);
+                border-radius: var(--radius-md);
+                padding-inline: var(--space-4);
+                width: fit-content;
+            }
+            .answer-placeholder { font-size: var(--text-base); color: var(--text-secondary); }
+            .stream-dot {
+                display: inline-block;
+                width: var(--space-2);
+                height: var(--space-2);
+                border-radius: var(--radius-full);
+                background: var(--accent);
+                animation: platformSkeletonPulse var(--motion-duration-loading) infinite;
+            }
+            .sources-panel .panel-label {
+                flex-wrap: wrap;
+                margin: 0;
+                padding-bottom: var(--space-4);
+                border-bottom: 1px solid var(--border-default);
+            }
+            .panel-count, .panel-refining, .provider-panel {
+                color: var(--text-tertiary);
+                font-weight: 400;
+                font-size: var(--text-sm);
+                letter-spacing: var(--tracking-normal);
+                font-variant-numeric: tabular-nums;
+            }
+            .panel-count { margin-left: auto; }
+            .source-card {
+                transition: var(--motion-transition-interactive);
+                padding-block: var(--space-5);
+                border-bottom: 1px solid var(--border-default);
+            }
+            .source-card:is(:focus-within, .is-cited) {
+                background: color-mix(in srgb, var(--accent) 8%, transparent);
+            }
+            .source-site-row {
+                font-size: var(--text-sm);
+                line-height: var(--leading-normal);
+                min-height: var(--space-6);
+                margin-bottom: var(--space-2);
+            }
+            .site-icon {
+                position: relative;
+                display: grid;
+                place-items: center;
+                width: var(--space-6);
+                height: var(--space-6);
+                border-radius: var(--radius-sm);
+                flex: none;
+                color: var(--text-tertiary);
+                background: var(--bg-elevated);
+            }
+            .source-favicon {
+                position: absolute;
+                width: var(--space-4);
+                height: var(--space-4);
+                border-radius: var(--space-1);
+                background: var(--bg-elevated);
+            }
+            .source-site-name, .source-display-url {
+                white-space: nowrap;
+                text-overflow: ellipsis;
+                overflow: hidden;
+            }
+            .source-site-name { font-weight: 500; max-width: 48%; }
+            .source-display-url, .source-rank { color: var(--text-tertiary); }
+            .source-rank { font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+            .source-display-url::before { content: '·'; margin-right: var(--space-2); }
+            .source-ai-button {
+                flex: none;
+                display: flex;
+                align-items: center;
+                gap: var(--space-1);
+                min-height: var(--control-height);
+                margin: calc(-1 * var(--space-2)) 0 calc(-1 * var(--space-2)) auto;
+                padding-inline: var(--space-2);
+                color: var(--accent);
+                border-radius: var(--radius-md);
+                font-weight: 500;
+            }
+            .source-ai-button:hover { background: var(--accent-subtle); }
+            .source-ai-label { font-size: var(--text-ui); margin-bottom: var(--space-2); }
+            .source-ai-panel { margin-top: var(--space-4); padding: var(--space-4); }
+            .source-title {
+                color: var(--accent);
+                font-size: var(--text-xl);
+                letter-spacing: var(--tracking-tight);
+                line-height: 1.35;
+                font-weight: 500;
+                text-decoration: none;
+                text-underline-offset: var(--space-1);
+            }
+            .source-title:hover { text-decoration: underline; }
+            .source-snippet {
+                display: -webkit-box;
+                -webkit-line-clamp: 3;
+                -webkit-box-orient: vertical;
+                overflow: hidden;
+                margin: var(--space-2) 0 0;
+                font-size: var(--text-base);
+                line-height: var(--leading-normal);
+                color: var(--text-secondary);
+            }
+            .source-snippet mark {
+                font-weight: 600;
+                color: var(--text-primary);
+                background: transparent;
+            }
+            .source-body:has(.source-thumb) {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) 6rem;
+                min-height: 5rem;
+                gap: var(--space-4);
+            }
+            .source-thumb[hidden], .source-favicon[hidden] { display: none; }
+            .source-thumb {
+                width: 100%;
+                height: 5rem;
+                border-radius: var(--radius-md);
+                object-fit: cover;
+            }
+            .source-scroll-sentinel {
+                min-height: var(--space-16);
+                display: grid;
+                place-items: center;
+                font-size: var(--text-ui);
+                color: var(--text-secondary);
+                overflow-anchor: none;
+            }
+            .load-more { width: 100%; }
+            .skeleton {
+                display: grid;
+                gap: var(--space-3);
+                padding-block: var(--space-6);
+            }
+            .skeleton span { height: var(--space-4); }
+            .skeleton span:first-child { width: 28%; }
+            .skeleton span:nth-child(2) { width: 74%; height: var(--space-6); }
+            .skeleton span:last-child { width: 84%; }
+            .suggest-panel .panel-label { margin-bottom: var(--space-2); }
+            .suggest-chip {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                text-align: start;
+                gap: var(--space-3);
+                width: 100%;
+                min-height: var(--platform-bottom-nav-tap-target);
+                padding-block: var(--space-3);
+                border-bottom: 1px solid var(--border-default);
+                color: var(--text-secondary);
+                font-size: var(--text-base);
+                line-height: var(--leading-normal);
+            }
+            .suggest-chip platform-icon { flex: none; color: var(--text-tertiary); }
+            .suggest-chip:hover, .suggest-chip:hover platform-icon { color: var(--accent); }
+            .provider-panel summary { cursor: pointer; line-height: var(--control-height); }
+            .provider-chip, .provider-list {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: var(--space-2);
+            }
+            .provider-state {
+                width: var(--space-2);
+                height: var(--space-2);
+                border-radius: 50%;
+                background: var(--error);
+            }
+            .provider-chip[data-ok='true'] .provider-state { background: var(--success); }
+            .search-hint {
+                margin: var(--space-2) auto;
+                width: var(--search-width);
+                font-size: var(--text-ui);
+                line-height: var(--leading-normal);
+                text-align: center;
+                color: var(--text-tertiary);
+            }
+            @media (max-width: 960px) {
+                :host { --search-columns: minmax(0, 1fr); }
+                .search-shell { row-gap: var(--space-2); }
+                .search-shell .tool-row { justify-self: center; max-width: 28rem; }
+                .results-wrap { row-gap: var(--space-5); margin-top: var(--space-5); }
+                .side-column { display: contents; }
+                .side-column > .answer-panel { order: -1; }
+                .search-head.is-active { padding-block: var(--space-2); }
+                .answer-collapse:not(.is-expanded) { max-height: 12rem; }
+                .answer-panel { padding: var(--space-4); }
+            }
+            @media (max-width: 640px) {
+                .source-title { font-size: var(--text-lg); }
+                .source-body:has(.source-thumb) { min-height: 4rem; grid-template-columns: minmax(0, 1fr) 4rem; gap: var(--space-2); }
+                .source-thumb { height: 4rem; }
+                .source-site-name { max-width: 40%; }
+                .source-ai-button { padding-inline: var(--space-1); }
+                .source-display-url { flex: 1; }
+                .panel-refining { font-size: var(--text-xs); }
+                .search-line { grid-template-columns: var(--space-8) minmax(0, 1fr) auto var(--control-height); }
+                .search-line input[type='search'] { font-size: 1rem; }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .page[data-entry='landing'] .search-line, .stream-dot { animation: none; }
+            }
             .answer-text > :first-child,
             .source-ai-markdown > :first-child {
                 margin-top: 0;
@@ -1039,10 +838,6 @@ export class PublicSearchPage extends PlatformPage {
                 font-size: 0.88em;
             }
 
-            .answer-text[data-error='true'] {
-                color: var(--error);
-            }
-
             .answer-error {
                 display: grid;
                 gap: 12px;
@@ -1090,25 +885,6 @@ export class PublicSearchPage extends PlatformPage {
                 line-height: 1.48;
             }
 
-            .answer-error-action {
-                width: fit-content;
-                min-height: 34px;
-                border: 0;
-                border-radius: 999px;
-                padding: 0 14px;
-                color: var(--text-primary);
-                background: color-mix(in srgb, var(--accent) 28%, transparent);
-                box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
-                font: 600 13px/1 var(--font-sans);
-                cursor: pointer;
-                transition: transform 180ms ease, background 180ms ease;
-            }
-
-            .answer-error-action:hover {
-                transform: translateY(-1px);
-                background: color-mix(in srgb, var(--accent) 38%, transparent);
-            }
-
             .answer-error-details {
                 margin: 2px 0 0 46px;
                 color: var(--text-secondary);
@@ -1127,966 +903,6 @@ export class PublicSearchPage extends PlatformPage {
                 overflow-wrap: anywhere;
                 color: var(--text-secondary);
                 font: 12px/1.45 var(--font-mono);
-            }
-
-            .answer-placeholder {
-                min-height: 54px;
-                display: grid;
-                align-items: center;
-                color: var(--text-disabled);
-                font-size: 16px;
-                line-height: 1.5;
-            }
-
-            .stream-dot {
-                width: 9px;
-                height: 9px;
-                border-radius: 50%;
-                background: var(--accent);
-                box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 42%, transparent);
-                animation: streamPulse 1.1s ease infinite;
-            }
-
-            .source-list {
-                display: grid;
-                gap: 2px;
-                margin-top: 6px;
-            }
-
-            .source-list:has(> .skeleton) {
-                gap: 10px;
-                margin-top: 10px;
-            }
-
-            .source-card {
-                display: grid;
-                gap: 7px;
-                padding: 13px 12px;
-                border-radius: 14px;
-                color: inherit;
-                text-decoration: none;
-                background: transparent;
-                border: 1px solid transparent;
-                transition: background 160ms ease, border-color 160ms ease;
-            }
-
-            .source-card.is-cited {
-                background: color-mix(in srgb, var(--marketing-product-accent) 14%, transparent);
-                border-color: color-mix(in srgb, var(--marketing-product-accent) 42%, transparent);
-            }
-
-            .source-card-inner {
-                display: grid;
-                grid-template-columns: minmax(0, 1fr) auto;
-                gap: 12px;
-                align-items: start;
-            }
-
-            .source-content {
-                min-width: 0;
-                display: grid;
-                gap: 6px;
-            }
-
-            .source-site-row {
-                display: flex;
-                align-items: center;
-                gap: 8px;
-                min-width: 0;
-                color: var(--text-secondary);
-                font-size: 12px;
-                line-height: 1.2;
-            }
-
-            .source-favicon {
-                width: 16px;
-                height: 16px;
-                border-radius: 4px;
-                flex-shrink: 0;
-                object-fit: cover;
-                background: var(--glass-tint-strong);
-            }
-
-            .source-site-name {
-                flex-shrink: 0;
-                max-width: 42%;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                color: var(--text-primary);
-            }
-
-            .source-site-sep {
-                flex-shrink: 0;
-                opacity: 0.55;
-            }
-
-            .source-display-url {
-                min-width: 0;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                color: color-mix(in srgb, var(--accent) 92%, transparent);
-            }
-
-            .source-thumb {
-                width: 72px;
-                height: 72px;
-                border-radius: 12px;
-                object-fit: cover;
-                background: var(--glass-tint-medium);
-                border: 1px solid var(--glass-border-subtle);
-            }
-
-            .source-results-meta {
-                margin: 2px 0 0;
-                color: var(--text-secondary);
-                font-size: 12px;
-                line-height: 1.3;
-            }
-
-            .source-scroll-sentinel {
-                width: 100%;
-                height: 1px;
-            }
-
-            .source-card:hover {
-                background: var(--glass-bg-medium);
-                border-color: var(--glass-border-medium);
-            }
-
-            .source-header {
-                display: flex;
-                align-items: flex-start;
-                justify-content: space-between;
-                gap: 12px;
-            }
-
-            .source-main {
-                min-width: 0;
-                display: grid;
-                gap: 6px;
-            }
-
-            .source-ai-button {
-                flex-shrink: 0;
-                min-height: 30px;
-                border: 0;
-                border-radius: var(--radius-full);
-                display: inline-flex;
-                align-items: center;
-                gap: 7px;
-                padding: 0 10px;
-                color: var(--text-primary);
-                background: color-mix(in srgb, var(--accent) 20%, transparent);
-                box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
-                font: 600 13px/1 var(--font-sans);
-                cursor: pointer;
-                transition: transform 180ms ease, background 180ms ease, opacity 180ms ease;
-            }
-
-            .source-ai-button:hover {
-                background: color-mix(in srgb, var(--accent) 30%, transparent);
-                transform: translateY(-1px);
-            }
-
-            .source-ai-button:disabled {
-                cursor: default;
-                opacity: 0.54;
-                transform: none;
-            }
-
-            .source-ai-panel {
-                margin-top: 2px;
-                padding: 12px;
-                border-radius: 14px;
-                border: 1px solid color-mix(in srgb, var(--marketing-product-accent) 14%, transparent);
-                background: transparent;
-                color: var(--text-primary);
-                animation: resultIn 220ms ease both;
-            }
-
-            .source-ai-label {
-                display: inline-flex;
-                align-items: center;
-                gap: 7px;
-                margin: 0 0 9px;
-                color: var(--text-secondary);
-                font-size: 12px;
-                line-height: 1;
-                text-transform: uppercase;
-            }
-
-            .source-ai-markdown {
-                overflow-wrap: anywhere;
-                font-size: 14px;
-                line-height: 1.52;
-            }
-
-            .source-title {
-                margin: 0;
-                color: var(--text-primary);
-                font-size: 18px;
-                line-height: 1.28;
-                overflow-wrap: anywhere;
-                display: -webkit-box;
-                -webkit-line-clamp: 2;
-                -webkit-box-orient: vertical;
-                overflow: hidden;
-            }
-
-            a.source-title {
-                text-decoration: none;
-            }
-
-            a.source-title:hover {
-                color: var(--accent);
-                text-decoration: underline;
-            }
-
-            .source-url {
-                margin: 0;
-                color: var(--accent);
-                font-size: 12px;
-                line-height: 1.3;
-                overflow-wrap: anywhere;
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
-            }
-
-            .source-url a {
-                color: inherit;
-                text-decoration: none;
-            }
-
-            .source-url a:hover {
-                text-decoration: underline;
-            }
-
-            .source-snippet,
-            .source-insight {
-                margin: 0;
-                color: var(--text-secondary);
-                font-size: 13px;
-                line-height: 1.42;
-                display: -webkit-box;
-                -webkit-line-clamp: 3;
-                -webkit-box-orient: vertical;
-                overflow: hidden;
-            }
-
-            .source-insight {
-                padding-top: 6px;
-                border-top: 1px solid var(--glass-border-subtle);
-                color: var(--text-secondary);
-                -webkit-line-clamp: 1;
-            }
-
-            .source-meta {
-                display: flex;
-                align-items: center;
-                gap: 8px;
-                flex-wrap: wrap;
-            }
-
-            .provider-badge,
-            .rank-badge {
-                min-height: 24px;
-                display: inline-flex;
-                align-items: center;
-                border-radius: 999px;
-                padding: 0 9px;
-                background: var(--glass-tint-strong);
-                color: var(--text-secondary);
-                font-size: 12px;
-                line-height: 1;
-            }
-
-            .side-column {
-                display: grid;
-                gap: 10px;
-                position: sticky;
-                top: calc(var(--marketing-header-height) + 16px);
-            }
-
-            .provider-panel,
-            .suggest-panel {
-                padding: 14px;
-            }
-
-            .sources-panel {
-                padding: 2px 0 0;
-            }
-
-            .provider-list,
-            .suggest-list {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 8px;
-            }
-
-            .provider-chip,
-            .suggest-chip {
-                min-height: 32px;
-                border: 0;
-                border-radius: 999px;
-                display: inline-flex;
-                align-items: center;
-                gap: 7px;
-                padding: 0 11px;
-                color: var(--text-secondary);
-                background: var(--glass-tint-medium);
-                font: 500 13px/1 var(--font-sans);
-            }
-
-            .provider-count {
-                color: var(--text-tertiary);
-            }
-
-            .suggest-chip {
-                cursor: pointer;
-                transition: background 180ms ease, color 180ms ease, transform 180ms ease;
-                text-align: left;
-                line-height: 1.16;
-            }
-
-            .suggest-chip:hover {
-                color: var(--text-primary);
-                background: color-mix(in srgb, var(--accent) 26%, transparent);
-                transform: translateY(-1px);
-            }
-
-            .suggest-chip:disabled {
-                cursor: default;
-                opacity: 0.54;
-                transform: none;
-            }
-
-            .provider-state {
-                width: 7px;
-                height: 7px;
-                border-radius: 50%;
-                background: var(--warning);
-            }
-
-            .provider-chip[data-ok='true'] .provider-state {
-                background: var(--success);
-            }
-
-            .empty-shell {
-                width: min(780px, calc(100vw - 32px));
-                margin: 0 auto;
-                padding: 26px 0 70px;
-            }
-
-            .skeleton {
-                height: 86px;
-                border-radius: var(--radius-xl);
-                background: linear-gradient(
-                    90deg,
-                    var(--glass-border-subtle),
-                    var(--glass-border-medium),
-                    var(--glass-border-subtle)
-                );
-                background-size: 220% 100%;
-                animation: skeleton 1.2s ease infinite;
-            }
-
-            @keyframes searchEnter {
-                from { opacity: 0; transform: translateY(18px) scale(0.985); }
-                to { opacity: 1; transform: translateY(0) scale(1); }
-            }
-
-            @keyframes searchLandingHandoff {
-                0% {
-                    opacity: 0;
-                    transform: translateY(42vh) scale(1.045);
-                    filter: blur(10px);
-                    box-shadow: 0 38px 120px color-mix(in srgb, var(--bg-primary) 54%, transparent);
-                }
-                58% {
-                    opacity: 1;
-                    transform: translateY(-8px) scale(1.005);
-                    filter: blur(0);
-                }
-                100% {
-                    opacity: 1;
-                    transform: translateY(0) scale(1);
-                    filter: blur(0);
-                }
-            }
-
-            @keyframes resultsLandingEnter {
-                from {
-                    opacity: 0;
-                    transform: translateY(34px);
-                    filter: blur(8px);
-                }
-                to {
-                    opacity: 1;
-                    transform: translateY(0);
-                    filter: blur(0);
-                }
-            }
-
-            @keyframes topbarEnter {
-                from {
-                    opacity: 0;
-                    transform: translateY(-14px);
-                }
-                to {
-                    opacity: 1;
-                    transform: translateY(0);
-                }
-            }
-
-            @keyframes resultIn {
-                from { opacity: 0; transform: translateY(12px); }
-                to { opacity: 1; transform: translateY(0); }
-            }
-
-            .page[data-entry='direct'] .results-wrap {
-                animation: resultsFadeIn 240ms ease both;
-            }
-
-            @keyframes resultsFadeIn {
-                from { opacity: 0; transform: translateY(8px); }
-                to { opacity: 1; transform: translateY(0); }
-            }
-
-            @media (prefers-reduced-motion: reduce) {
-                .search-shell,
-                .search-head:not(.is-active) .search-shell,
-                .page[data-entry='landing'] .topbar,
-                .page[data-entry='landing'] .search-head.is-active .search-shell,
-                .page[data-entry='landing'] .results-wrap,
-                .page[data-entry='direct'] .results-wrap,
-                .source-card,
-                .answer-toggle,
-                .answer-citation {
-                    animation: none !important;
-                    transition: none !important;
-                }
-            }
-
-            @keyframes streamPulse {
-                0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 42%, transparent); }
-                100% { box-shadow: 0 0 0 13px color-mix(in srgb, var(--accent) 0%, transparent); }
-            }
-
-            @keyframes skeleton {
-                0% { background-position: 120% 0; }
-                100% { background-position: -120% 0; }
-            }
-
-            :host-context([data-theme="light"]) .search-shell {
-                background: var(--bg-surface);
-                border-color: color-mix(in srgb, var(--text-primary) 12%, transparent);
-                box-shadow: 0 24px 70px color-mix(in srgb, var(--accent) 14%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .search-head.is-active .search-shell {
-                box-shadow: 0 18px 54px color-mix(in srgb, var(--accent) 14%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .search-icon,
-            :host-context([data-theme="light"]) .icon-tool {
-                color: color-mix(in srgb, var(--text-primary) 56%, transparent);
-            }
-
-            :host-context([data-theme="light"]) input[type='search'] {
-                color: var(--text-primary);
-            }
-
-            :host-context([data-theme="light"]) input[type='search']::placeholder {
-                color: color-mix(in srgb, var(--text-primary) 46%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .mode-chip,
-            :host-context([data-theme="light"]) .provider-chip,
-            :host-context([data-theme="light"]) .suggest-chip,
-            :host-context([data-theme="light"]) .rank-badge,
-            :host-context([data-theme="light"]) .provider-badge,
-            :host-context([data-theme="light"]) .panel-count,
-            :host-context([data-theme="light"]) .file-chip {
-                color: color-mix(in srgb, var(--text-primary) 72%, transparent);
-                background: color-mix(in srgb, var(--text-primary) 6%, transparent);
-                border-color: color-mix(in srgb, var(--text-primary) 8%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .mode-chip:hover,
-            :host-context([data-theme="light"]) .suggest-chip:hover {
-                color: var(--text-primary);
-                background: color-mix(in srgb, var(--accent) 14%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .mode-chip[aria-pressed='true'] {
-                color: var(--text-primary);
-                background: color-mix(in srgb, var(--accent) 86%, transparent);
-                box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .answer-panel,
-            :host-context([data-theme="light"]) .suggest-panel,
-            :host-context([data-theme="light"]) .provider-panel {
-                background: var(--bg-surface);
-                border-color: color-mix(in srgb, var(--text-primary) 10%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .sources-panel {
-                background: transparent;
-                border: 0;
-                box-shadow: none;
-                backdrop-filter: none;
-            }
-
-            :host-context([data-theme="light"]) .source-list > .skeleton {
-                background: linear-gradient(
-                    90deg,
-                    color-mix(in srgb, var(--text-primary) 5%, transparent),
-                    color-mix(in srgb, var(--text-primary) 10%, transparent),
-                    color-mix(in srgb, var(--text-primary) 5%, transparent)
-                );
-                background-size: 220% 100%;
-            }
-
-            :host-context([data-theme="light"]) .answer-panel[data-state='error'] {
-                border-color: color-mix(in srgb, var(--error) 18%, transparent);
-                background:
-                    linear-gradient(135deg, color-mix(in srgb, var(--error) 8%, transparent), var(--text-secondary) 48%),
-                    var(--text-secondary);
-            }
-
-            :host-context([data-theme="light"]) .answer-error-icon {
-                color: var(--error);
-                background: color-mix(in srgb, var(--error) 10%, transparent);
-                box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--error) 16%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .answer-error-title {
-                color: color-mix(in srgb, var(--text-primary) 94%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .answer-error-text {
-                color: color-mix(in srgb, var(--text-primary) 66%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .answer-error-action {
-                color: var(--text-primary);
-                background: color-mix(in srgb, var(--accent) 86%, transparent);
-                box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .answer-error-action:hover {
-                background: color-mix(in srgb, var(--accent-active) 92%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .answer-error-details,
-            :host-context([data-theme="light"]) .answer-error-code {
-                color: color-mix(in srgb, var(--text-primary) 54%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .source-card {
-                background: transparent;
-                border-color: transparent;
-            }
-
-            :host-context([data-theme="light"]) .source-card:hover {
-                background: color-mix(in srgb, var(--text-primary) 4%, transparent);
-                border-color: color-mix(in srgb, var(--text-primary) 8%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .source-card.is-cited {
-                background: color-mix(in srgb, var(--accent) 10%, transparent);
-                border-color: color-mix(in srgb, var(--accent) 32%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .answer-citation {
-                color: var(--accent-active);
-                background: color-mix(in srgb, var(--accent) 14%, transparent);
-                box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .answer-citation:hover {
-                color: var(--text-primary);
-                background: color-mix(in srgb, var(--accent) 86%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .answer-toggle {
-                color: color-mix(in srgb, var(--text-primary) 90%, transparent);
-                background: color-mix(in srgb, var(--text-primary) 6%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .answer-collapse.is-collapsed::after {
-                background: linear-gradient(to bottom, transparent, var(--bg-surface));
-            }
-
-            :host-context([data-theme="light"]) .panel-label,
-            :host-context([data-theme="light"]) .answer-placeholder,
-            :host-context([data-theme="light"]) .provider-count {
-                color: color-mix(in srgb, var(--text-primary) 54%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .sources-panel .panel-label {
-                color: color-mix(in srgb, var(--text-primary) 44%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .answer-text,
-            :host-context([data-theme="light"]) .source-title,
-            :host-context([data-theme="light"]) .source-ai-markdown {
-                color: color-mix(in srgb, var(--text-primary) 92%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .source-snippet,
-            :host-context([data-theme="light"]) .source-insight {
-                color: color-mix(in srgb, var(--text-primary) 70%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .source-url,
-            :host-context([data-theme="light"]) .answer-text a,
-            :host-context([data-theme="light"]) .source-ai-markdown a,
-            :host-context([data-theme="light"]) a.source-title {
-                color: var(--accent-hover);
-            }
-
-            :host-context([data-theme="light"]) .source-ai-button {
-                color: var(--accent-active);
-                background: color-mix(in srgb, var(--accent) 16%, transparent);
-                box-shadow:
-                    inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent),
-                    0 8px 20px color-mix(in srgb, var(--accent) 10%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .source-ai-button:hover {
-                color: var(--text-primary);
-                background: color-mix(in srgb, var(--accent) 86%, transparent);
-                box-shadow:
-                    inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent),
-                    0 10px 24px color-mix(in srgb, var(--accent) 18%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .source-ai-button:disabled {
-                color: color-mix(in srgb, var(--accent-active) 78%, transparent);
-                background: color-mix(in srgb, var(--accent) 14%, transparent);
-                box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
-                opacity: 0.86;
-            }
-
-            :host-context([data-theme="light"]) .source-ai-panel {
-                color: color-mix(in srgb, var(--text-primary) 84%, transparent);
-                background: color-mix(in srgb, var(--marketing-product-accent) 8%, transparent);
-                border-color: color-mix(in srgb, var(--marketing-product-accent) 22%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .source-site-row {
-                color: color-mix(in srgb, var(--text-primary) 62%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .source-site-name {
-                color: color-mix(in srgb, var(--text-primary) 88%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .source-display-url {
-                color: var(--accent-hover);
-            }
-
-            :host-context([data-theme="light"]) .source-results-meta {
-                color: color-mix(in srgb, var(--text-primary) 54%, transparent);
-            }
-
-            :host-context([data-theme="light"]) .source-favicon,
-            :host-context([data-theme="light"]) .source-thumb {
-                background: color-mix(in srgb, var(--text-primary) 6%, transparent);
-                border-color: color-mix(in srgb, var(--text-primary) 10%, transparent);
-            }
-
-            @media (min-width: 768px) {
-                .page[data-entry='landing'] .search-head.is-active .search-shell {
-                    animation: none;
-                    transform: none;
-                    filter: none;
-                }
-
-                .page[data-entry='landing'] .results-wrap {
-                    animation: none;
-                    transform: none;
-                    filter: none;
-                }
-            }
-
-            @media (max-width: 980px) {
-                .search-title {
-                    font-size: 72px;
-                }
-
-                .results-wrap {
-                    grid-template-columns: 1fr;
-                }
-
-                .side-column {
-                    position: static;
-                    order: -1;
-                }
-            }
-
-            @media (max-width: 767px) {
-                .page.is-search-active {
-                    min-height: 0;
-                }
-
-                .search-page-main:has(.page.is-search-active) {
-                    flex: 0 1 auto;
-                }
-
-                .marketing-page-container:has(.page.is-search-active) {
-                    min-height: 0;
-                }
-
-                .search-head.is-active {
-                    padding: 0;
-                    margin: 0;
-                    width: 100%;
-                    background: var(--marketing-header-bg);
-                }
-
-                .search-head.is-active .search-shell {
-                    animation: none;
-                    transform: none;
-                    transition: none;
-                    filter: none;
-                    will-change: auto;
-                    background: transparent;
-                    box-shadow: none;
-                    border: 0;
-                    border-bottom: 1px solid var(--glass-border-medium);
-                }
-
-                .page[data-entry='landing'] .search-head.is-active .search-shell {
-                    animation: none;
-                }
-
-                .page[data-entry='landing'] .results-wrap {
-                    animation: none;
-                }
-
-                .results-wrap {
-                    padding-top: 0;
-                }
-            }
-
-            @media (max-width: 640px) {
-                .search-head {
-                    padding: 0;
-                }
-
-                .search-head:not(.is-active) {
-                    padding: 20px 0 12px;
-                }
-
-                .search-title {
-                    font-size: 40px;
-                    padding: 0 12px;
-                    box-sizing: border-box;
-                }
-
-                .search-shell {
-                    width: 100%;
-                    max-width: none;
-                    border-radius: 0;
-                    padding: 8px 12px;
-                    box-shadow: none;
-                    border: 0;
-                    border-bottom: 1px solid var(--glass-border-medium);
-                    background: var(--marketing-header-bg);
-                }
-
-                .search-head.is-active {
-                    position: static;
-                    top: auto;
-                    z-index: 16;
-                    padding: 0;
-                    margin: 0;
-                    gap: 0;
-                }
-
-                .search-head.is-active .search-shell {
-                    width: 100%;
-                    border-radius: 0;
-                    padding: 8px 12px;
-                    box-shadow: none;
-                    border: 0;
-                    border-bottom: 1px solid var(--glass-border-medium);
-                    background: transparent;
-                }
-
-                .search-head.is-active.is-chrome-hidden .search-shell {
-                    opacity: 1;
-                    transform: none;
-                    filter: none;
-                    pointer-events: auto;
-                }
-
-                .search-line {
-                    grid-template-columns: 38px minmax(0, 1fr) 42px;
-                }
-
-                input[type='search'] {
-                    height: 48px;
-                    font-size: 17px;
-                }
-
-
-
-                .results-wrap {
-                    width: 100%;
-                    max-width: none;
-                    margin: 0;
-                    padding: 0 0 32px;
-                    gap: 0;
-                }
-
-                .primary-column,
-                .side-column {
-                    gap: 0;
-                }
-
-                .answer-panel,
-                .sources-panel,
-                .suggest-panel,
-                .provider-panel {
-                    border-radius: 0;
-                    border-left: 0;
-                    border-right: 0;
-                    border-top: 0;
-                    border-bottom: 1px solid var(--glass-border-medium);
-                    box-shadow: none;
-                    backdrop-filter: none;
-                    background: var(--marketing-page-bg);
-                }
-
-                .answer-panel {
-                    padding: 16px 12px;
-                    min-height: 0;
-                }
-
-                .answer-panel[data-state='error'] {
-                    background: var(--marketing-page-bg);
-                    border-color: color-mix(in srgb, var(--error) 22%, transparent);
-                }
-
-                .sources-panel,
-                .provider-panel,
-                .suggest-panel {
-                    padding: 12px;
-                }
-
-                .source-ai-panel {
-                    border-radius: 0;
-                    border: 0;
-                    border-top: 1px solid color-mix(in srgb, var(--marketing-product-accent) 14%, transparent);
-                    padding: 12px 0 0;
-                    background: transparent;
-                }
-
-                .panel-label {
-                    margin-bottom: 8px;
-                }
-
-                .answer-collapse.is-streaming {
-                    height: 220px;
-                }
-
-                .answer-collapse.is-collapsed {
-                    max-height: 220px;
-                }
-
-                .answer-text {
-                    font-size: 16px;
-                    line-height: 1.5;
-                }
-
-                .source-list {
-                    gap: 0;
-                    margin-top: 0;
-                }
-
-                .source-list:has(> .skeleton) {
-                    gap: 10px;
-                    margin-top: 8px;
-                }
-
-                .source-list > .skeleton {
-                    border-radius: var(--radius-lg);
-                }
-
-                .source-card {
-                    border-radius: 0;
-                    border: 0;
-                    border-bottom: 1px solid var(--glass-border-medium);
-                    background: transparent;
-                    padding: 14px 0;
-                    box-shadow: none;
-                }
-
-                .source-card:last-child {
-                    border-bottom: 0;
-                }
-
-                .source-card:hover {
-                    transform: none;
-                    background: var(--glass-tint-subtle);
-                }
-
-                .empty-shell {
-                    width: 100%;
-                    max-width: none;
-                    padding: 24px 12px 48px;
-                }
-
-                :host-context(html[data-keyboard-visual='1']) .search-head.is-active .tool-row {
-                    flex-wrap: nowrap;
-                    overflow-x: auto;
-                    -webkit-overflow-scrolling: touch;
-                }
-
-                :host-context(html[data-keyboard-visual='1']) .mode-chip {
-                    height: 30px;
-                    padding: 0 10px;
-                    font-size: 12px;
-                }
-
-                :host-context(html[data-theme="light"]) .search-shell,
-                :host-context(html[data-theme="light"]) .search-head.is-active .search-shell {
-                    border-bottom-color: color-mix(in srgb, var(--text-primary) 10%, transparent);
-                    box-shadow: none;
-                }
-
-                :host-context(html[data-theme="light"]) .answer-panel,
-                :host-context(html[data-theme="light"]) .sources-panel,
-                :host-context(html[data-theme="light"]) .suggest-panel,
-                :host-context(html[data-theme="light"]) .provider-panel {
-                    border-bottom-color: color-mix(in srgb, var(--text-primary) 10%, transparent);
-                }
-
-                :host-context(html[data-theme="light"]) .answer-panel[data-state='error'] {
-                    background: var(--marketing-page-bg);
-                    border-color: color-mix(in srgb, var(--error) 22%, transparent);
-                }
-
-                :host-context(html[data-theme="light"]) .source-card {
-                    border-bottom-color: color-mix(in srgb, var(--text-primary) 8%, transparent);
-                    background: transparent;
-                }
-
-                :host-context(html[data-theme="light"]) .source-ai-panel {
-                    border-top-color: color-mix(in srgb, var(--marketing-product-accent) 18%, transparent);
-                    background: transparent;
-                }
-
-                :host-context(html[data-theme="light"]) .source-card:hover {
-                    background: color-mix(in srgb, var(--text-primary) 3%, transparent);
-                }
             }
 
             .research-brief {
@@ -2182,48 +998,30 @@ export class PublicSearchPage extends PlatformPage {
         this._mode = 'quick';
         this._selectedFiles = [];
         this._preparingFiles = false;
-        this._searchChromeHidden = false;
         this._entryAnimation = 'direct';
         this._answerExpanded = false;
         this._answerOverflow = false;
         this._activeCitation = 0;
         this._lastRouteSig = '';
         this._runSeq = 0;
-        this._lastScrollY = 0;
-        this._scrollAnchorY = 0;
-        this._scrollDirection = 'still';
-        this._scrollFrame = 0;
         this._serpObserver = null;
         this._serpObservedSentinel = null;
         this._serpLoadBlocked = false;
         this._lastSerpCacheKey = '';
-        this._serpRects = new Map();
-        /** @type {string | undefined} */
-        this._serpDataSignature = undefined;
-        /** @type {string | undefined} */
-        this._measuredAnswer = undefined;
-        this._handleWindowScroll = this._handleWindowScroll.bind(this);
-        /** @type {(() => void) | null} */
         this._releaseSearchInputViewport = null;
     }
     private _search: ControllerFor<'frontend/public_search_run'>;
-    private _serpMore: OpController;
-    private _serpClick: OpController;
-    private _sourceDescribe: OpController;
+    private _serpMore: ControllerFor<'frontend/public_search_serp_more'>;
+    private _serpClick: ControllerFor<'frontend/public_search_serp_click'>;
+    private _sourceDescribe: ControllerFor<'frontend/public_search_source_describe'>;
     private _route: SelectController<RouterState>;
     private _lastRouteSig: string;
     private _runSeq: number;
-    private _lastScrollY: number;
-    private _scrollAnchorY: number;
-    private _scrollDirection: string;
-    private _scrollFrame: number;
     private _serpObserver: IntersectionObserver | null;
     private _serpObservedSentinel: HTMLElement | null;
-    private _serpLoadBlocked: boolean;
     private _lastSerpCacheKey: string;
-    private _serpRects: Map<string, { top: number; left: number }>;
-    private _serpDataSignature: string | undefined;
-    private _measuredAnswer: string | undefined;
+    private _answerObserver: ResizeObserver | null = null;
+    private _observedAnswer: HTMLElement | null = null;
     private _releaseSearchInputViewport: (() => void) | null;
 
 
@@ -2247,18 +1045,8 @@ export class PublicSearchPage extends PlatformPage {
         this._releaseSearchInputViewport = bindInputVisibleInVisualViewport(input);
     }
 
-    _isMobileSerpViewport() {
-        if (typeof window === 'undefined') {
-            return false;
-        }
-        return window.matchMedia(MOBILE_SERP_MQ).matches;
-    }
-
     override connectedCallback(): void {
         super.connectedCallback();
-        this._lastScrollY = window.scrollY;
-        this._scrollAnchorY = this._lastScrollY;
-        this.useDomEvent(window, 'scroll', this._handleWindowScroll, { passive: true });
         const pendingFiles = takePendingPublicSearchFiles();
         if (pendingFiles.length > 0) {
             this._selectedFiles = pendingFiles;
@@ -2272,10 +1060,8 @@ export class PublicSearchPage extends PlatformPage {
             this._releaseSearchInputViewport();
             this._releaseSearchInputViewport = null;
         }
-        if (this._scrollFrame !== 0) {
-            window.cancelAnimationFrame(this._scrollFrame);
-            this._scrollFrame = 0;
-        }
+        this._answerObserver?.disconnect();
+        this._observedAnswer = null;
         if (this._serpObserver !== null) {
             this._serpObserver.disconnect();
             this._serpObserver = null;
@@ -2291,151 +1077,27 @@ export class PublicSearchPage extends PlatformPage {
             this._lastSerpCacheKey = stream.serp_cache_key;
             this._serpLoadBlocked = false;
         }
-        this._ensureSerpSentinelObserver();
-        // Layout-чтения (FLIP-rects, scrollHeight) — только при смене данных:
-        // иначе каждый стрим-токен гоняет forced reflow, и sticky topbar
-        // с backdrop-filter перерисовывается десятки раз в секунду.
-        const resultsSig = `${stream.rank_stage}|${stream.results.map((item) => item.url).join('|')}|${stream.result_insights.map((item) => item.url).join('|')}`;
-        if (resultsSig !== this._serpDataSignature) {
-            this._serpDataSignature = resultsSig;
-            this._animateSerpReorder();
-        }
-        if (stream.answer !== this._measuredAnswer) {
-            this._measuredAnswer = stream.answer;
-            this._measureAnswerOverflow();
-            this._scrollStreamingAnswerToEnd(stream);
-        }
-    }
-
-    /**
-     * FLIP-переупорядочивание SERP: когда refined-этап меняет порядок карточек
-     * (keyed repeat переносит те же DOM-узлы), плавно анимируем их из прошлой
-     * позиции в новую. Позиции хранятся относительно .source-list: рост
-     * answer-панели над списком и скролл сдвигают контейнер и карточки
-     * одинаково и в дельту не входят — иначе каждый батч стрима гонял бы
-     * весь список на накопленный сдвиг.
-     */
-    _animateSerpReorder() {
-        const list = this.renderRoot.querySelector('.source-list');
-        if (!(list instanceof HTMLElement)) {
-            this._serpRects = new Map();
-            return;
-        }
-        const listRect = list.getBoundingClientRect();
-        const cards = this.renderRoot.querySelectorAll('.source-card[data-url]');
-        const nextRects = new Map<string, { top: number; left: number }>();
-        for (const el of cards) {
-            const url = el.getAttribute('data-url');
-            if (url === null) {
-                continue;
+        this._ensureSerpSentinelObserver(stream);
+        const answer = this.renderRoot.querySelector('.answer-collapse .answer-text');
+        if (answer !== this._observedAnswer) {
+            this._answerObserver?.disconnect();
+            this._observedAnswer = null;
+            if (answer instanceof HTMLElement) {
+                this._observedAnswer = answer;
+                if (!this._answerObserver) {
+                    this._answerObserver = new ResizeObserver(() => this._measureAnswerOverflow());
+                }
+                this._answerObserver.observe(answer);
+                if (answer.parentElement) this._answerObserver.observe(answer.parentElement);
             }
-            const rect = el.getBoundingClientRect();
-            nextRects.set(url, { top: rect.top - listRect.top, left: rect.left - listRect.left });
-        }
-        const prevRects = this._serpRects;
-        this._serpRects = nextRects;
-        for (const el of cards) {
-            const url = el.getAttribute('data-url');
-            if (url === null) {
-                continue;
-            }
-            const prevRect = prevRects.get(url);
-            const nextRect = nextRects.get(url);
-            if (prevRect === undefined || nextRect === undefined) {
-                continue;
-            }
-            const dx = prevRect.left - nextRect.left;
-            const dy = prevRect.top - nextRect.top;
-            if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
-                continue;
-            }
-            el.animate(
-                [
-                    { transform: `translate(${dx}px, ${dy}px)` },
-                    { transform: 'translate(0, 0)' },
-                ],
-                { duration: 340, easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)' },
-            );
-        }
-    }
-
-    _scrollStreamingAnswerToEnd(stream: PublicSearchStream) {
-        if (stream.completed) {
-            return;
-        }
-        const el = this.renderRoot.querySelector('.answer-collapse.is-streaming');
-        if (el instanceof HTMLElement) {
-            el.scrollTop = el.scrollHeight;
         }
     }
 
     _measureAnswerOverflow() {
-        const el = this.renderRoot.querySelector('[data-role="answer-text"]');
-        if (!(el instanceof HTMLElement)) {
-            if (this._answerOverflow) {
-                this._answerOverflow = false;
-            }
-            return;
+        const box = this._observedAnswer?.parentElement;
+        if (box && !this._answerExpanded) {
+            this._answerOverflow = box.scrollHeight > box.clientHeight;
         }
-        if (this._answerOverflow) {
-            return;
-        }
-        const overflow = el.scrollHeight > ANSWER_COLLAPSE_THRESHOLD_PX;
-        if (overflow) {
-            this._answerOverflow = true;
-        }
-    }
-
-    _handleWindowScroll() {
-        if (this._scrollFrame !== 0) {
-            return;
-        }
-        this._scrollFrame = window.requestAnimationFrame(() => {
-            this._scrollFrame = 0;
-            this._syncSearchChromeForScroll();
-        });
-    }
-
-    _syncSearchChromeForScroll() {
-        const stream = this._searchStream();
-        const scrollY = Math.max(0, window.scrollY);
-        if (this._isMobileSerpViewport()) {
-            this._lastScrollY = scrollY;
-            this._scrollAnchorY = scrollY;
-            this._scrollDirection = 'still';
-            if (this._searchChromeHidden) {
-                this._searchChromeHidden = false;
-            }
-            return;
-        }
-        if (!this._isStreamActive(stream) || scrollY <= SEARCH_CHROME_TOP_VISIBLE_PX) {
-            this._lastScrollY = scrollY;
-            this._scrollAnchorY = scrollY;
-            this._scrollDirection = 'still';
-            if (this._searchChromeHidden) {
-                this._searchChromeHidden = false;
-            }
-            return;
-        }
-
-        const delta = scrollY - this._lastScrollY;
-        if (delta === 0) {
-            return;
-        }
-        const direction = delta > 0 ? 'down' : 'up';
-        if (direction !== this._scrollDirection) {
-            this._scrollDirection = direction;
-            this._scrollAnchorY = this._lastScrollY;
-        }
-
-        const travel = Math.abs(scrollY - this._scrollAnchorY);
-        if (direction === 'down' && travel >= SEARCH_CHROME_HIDE_DELTA_PX && !this._searchChromeHidden) {
-            this._searchChromeHidden = true;
-        }
-        if (direction === 'up' && travel >= SEARCH_CHROME_SHOW_DELTA_PX && this._searchChromeHidden) {
-            this._searchChromeHidden = false;
-        }
-        this._lastScrollY = scrollY;
     }
 
     _syncFromRoute() {
@@ -2456,13 +1118,8 @@ export class PublicSearchPage extends PlatformPage {
         this._lastRouteSig = sig;
         this._query = query;
         this._mode = mode;
-        this._searchChromeHidden = false;
-        this._lastScrollY = Math.max(0, window.scrollY);
-        this._scrollAnchorY = this._lastScrollY;
-        this._scrollDirection = 'still';
         if (query !== '') {
             this._entryAnimation = takePublicSearchLandingTransition(query, mode) ? 'landing' : 'direct';
-            this._serpLoadBlocked = false;
             void this._runSearch(query, mode);
         } else {
             this._entryAnimation = 'direct';
@@ -2512,10 +1169,7 @@ export class PublicSearchPage extends PlatformPage {
         this._answerExpanded = false;
         this._answerOverflow = false;
         this._activeCitation = 0;
-        this._searchChromeHidden = false;
-        this._lastScrollY = Math.max(0, window.scrollY);
-        this._scrollAnchorY = this._lastScrollY;
-        this._scrollDirection = 'still';
+        this._serpLoadBlocked = false;
         this._runSeq += 1;
         const runId = `public_search_${Date.now().toString(36)}_${this._runSeq.toString(36)}`;
         this._preparingFiles = true;
@@ -2537,10 +1191,6 @@ export class PublicSearchPage extends PlatformPage {
             return error.message;
         }
         return String(error);
-    }
-
-    _displayUrl(result: PublicSearchResult) {
-        return result.display_url !== '' ? result.display_url : result.url;
     }
 
     _markdownTemplate(text: string) {
@@ -2643,6 +1293,7 @@ export class PublicSearchPage extends PlatformPage {
             placeholder: this.t('search_page.placeholder'),
             files: this._selectedFiles,
             preparing: this._preparingFiles,
+            inlineFiles: true,
             t: (key) => this.t(key),
             onInput: (value) => { this._query = value; },
             onMode: (mode) => { this._mode = mode; },
@@ -2780,20 +1431,15 @@ export class PublicSearchPage extends PlatformPage {
         }
         const hasAnswer = stream.answer.trim() !== '';
         const streaming = !stream.completed;
-        const collapsible = !streaming && this._answerOverflow && !this._answerExpanded;
+        const collapsed = this._answerOverflow && !this._answerExpanded;
         return html`
             <section class="answer-panel">
-                <p class="panel-label">
-                    ${stream.completed ? html`<platform-icon name="sparkle" size="14"></platform-icon>` : html`<span class="stream-dot"></span>`}
+                <h2 class="panel-label">
+                    <span class="answer-mark"><platform-icon name="sparkle" size="20"></platform-icon></span>
                     <span>${this.t('search_page.ai_overview_label')}</span>
-                    ${!streaming && this._answerOverflow ? html`
-                        <button class="answer-toggle answer-toggle-inline" type="button" @click=${this._toggleAnswerExpand}>
-                            <span>${this._answerExpanded ? this.t('search_page.answer_show_less') : this.t('search_page.answer_show_full')}</span>
-                            <platform-icon name=${this._answerExpanded ? 'chevron-up' : 'chevron-down'} size="14"></platform-icon>
-                        </button>
-                    ` : nothing}
-                </p>
-                <div class="answer-collapse ${streaming ? 'is-streaming' : ''} ${collapsible ? 'is-collapsed' : ''}">
+                    ${streaming ? html`<span class="stream-dot"></span>` : nothing}
+                </h2>
+                <div id="search-overview" class="answer-collapse ${this._answerExpanded ? 'is-expanded' : collapsed ? 'is-collapsed' : ''}">
                     ${hasAnswer
                         ? html`
                             <div
@@ -2806,6 +1452,12 @@ export class PublicSearchPage extends PlatformPage {
                         `
                         : html`<div class="answer-placeholder">${this.t('search_page.answer_pending')}</div>`}
                 </div>
+                ${this._answerOverflow ? html`
+                    <button class="answer-toggle" type="button" aria-controls="search-overview" aria-expanded=${String(this._answerExpanded)} @click=${this._toggleAnswerExpand}>
+                        ${this._answerExpanded ? this.t('search_page.answer_show_less') : this.t('search_page.answer_show_full')}
+                        <platform-icon name=${this._answerExpanded ? 'chevron-up' : 'chevron-down'} size="14"></platform-icon>
+                    </button>
+                ` : nothing}
             </section>
         `;
     }
@@ -2863,18 +1515,20 @@ export class PublicSearchPage extends PlatformPage {
         `;
     }
 
-    _onFaviconError(event: Event) {
-        const target = event.currentTarget;
-        if (target instanceof HTMLImageElement) {
-            target.remove();
+    _onImageError(event: Event) {
+        if (event.currentTarget instanceof HTMLImageElement) {
+            event.currentTarget.hidden = true;
         }
     }
 
-    _ensureSerpSentinelObserver() {
-        const stream = this._searchStream();
+    _canLoadMore(stream: PublicSearchStream) {
+        return stream.has_more && stream.serp_cache_key !== ''
+            && (stream.rank_stage === 'refined' || stream.completed);
+    }
+
+    _ensureSerpSentinelObserver(stream: PublicSearchStream) {
         const sentinel = this.renderRoot.querySelector('.source-scroll-sentinel');
-        const shouldObserve = stream.has_more
-            && stream.serp_cache_key !== ''
+        const shouldObserve = this._canLoadMore(stream)
             && !this._serpLoadBlocked
             && !this._serpMore.busy;
 
@@ -2888,8 +1542,8 @@ export class PublicSearchPage extends PlatformPage {
 
         if (this._serpObserver === null) {
             this._serpObserver = new IntersectionObserver((entries) => {
-                if (entries.some((entry) => entry.isIntersecting)) {
-                    this._loadMoreSerp();
+                if (entries.some((entry) => entry.isIntersecting && entry.target === this._serpObservedSentinel)) {
+                    void this._loadMoreSerp();
                 }
             }, { root: null, rootMargin: '240px 0px', threshold: 0 });
         }
@@ -2907,32 +1561,23 @@ export class PublicSearchPage extends PlatformPage {
 
     async _loadMoreSerp() {
         const stream = this._searchStream();
-        if (
-            !stream.has_more
-            || this._serpMore.busy
-            || stream.serp_cache_key === ''
-            || this._serpLoadBlocked
-        ) {
+        if (!this._canLoadMore(stream) || this._serpMore.busy) {
             return;
         }
+        this._serpLoadBlocked = false;
         if (stream.page_limit <= 0) {
             throw new Error('search-page: page_limit must be positive');
         }
-        const pageLimit = stream.page_limit;
-        const mode = stream.mode;
-        if (!this._isMode(mode)) {
-            throw new Error(`Invalid search mode: ${String(mode)}`);
-        }
         const result = await this._serpMore.run({
+            run_id: stream.run_id,
             serp_cache_key: stream.serp_cache_key,
             offset: stream.results.length,
-            limit: pageLimit,
-            mode,
+            limit: stream.page_limit,
+            mode: stream.mode,
         });
-        if (result === null) {
+        const current = this._searchStream();
+        if (result === null && current.run_id === stream.run_id && current.serp_cache_key === stream.serp_cache_key) {
             this._serpLoadBlocked = true;
-            this.toast('search_page.load_more_error', { type: 'error' });
-            this._ensureSerpSentinelObserver();
         }
     }
 
@@ -2952,128 +1597,105 @@ export class PublicSearchPage extends PlatformPage {
         });
     }
 
+    // ts_headline выделяет совпадения парными **. Остальной текст сниппета
+    // выводим как текст, без блочного Markdown и удалённых изображений.
+    _renderSnippet(snippet: string) {
+        return snippet.split(/\*\*([^*]+)\*\*/g).map((part, index) =>
+            index % 2 === 1 ? html`<mark>${part}</mark>` : part,
+        );
+    }
+
     _renderSource(stream: PublicSearchStream, result: PublicSearchResult, index: number) {
         const insight = this._insightForUrl(stream, result.url);
         const activeUrl = this._sourceDescribe.state.active_url;
         const describing = this._sourceDescribe.busy && activeUrl === result.url;
-        const siteLabel = result.site_name !== '' ? result.site_name : result.display_url;
-        const displayUrl = this._displayUrl(result);
-        const rankNum = result.rank > 0 ? result.rank : index + 1;
-        const cited = this._activeCitation === rankNum;
+        const site = result.site_name !== '' ? result.site_name : result.display_url;
+        const rank = result.rank > 0 ? result.rank : index + 1;
+        const preview = result.preview_image_url;
+        const showPreview = preview !== '' && preview !== result.favicon_url && !/(?:favicon|[\/_-]logo[.\/_-]|\.ico(?:[?#]|$))/i.test(preview);
+        const describe = this.t('search_page.describe_source', { title: result.title });
         return html`
-            <article
-                class="source-card ${cited ? 'is-cited' : ''}"
-                data-rank=${rankNum}
-                data-url=${result.url}
-            >
-                <div class="source-card-inner">
-                    <div class="source-content">
-                        <div class="source-site-row">
-                            ${result.favicon_url !== '' ? html`
-                                <img
-                                    class="source-favicon"
-                                    src=${result.favicon_url}
-                                    alt=""
-                                    loading="lazy"
-                                    referrerpolicy="no-referrer"
-                                    @error=${this._onFaviconError}
-                                >
-                            ` : html``}
-                            <span class="source-site-name">${siteLabel}</span>
-                            <span class="source-site-sep">·</span>
-                            <span class="source-display-url">${displayUrl}</span>
-                        </div>
-                        <div class="source-header">
-                            <div class="source-main">
-                                <a
-                                    class="source-title"
-                                    href=${result.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    @click=${() => this._reportSourceClick(stream, result, index)}
-                                >${result.title}</a>
-                            </div>
-                            <button
-                                class="source-ai-button"
-                                type="button"
-                                ?disabled=${this._sourceDescribe.busy}
-                                title="AI"
-                                aria-label="AI"
-                                @click=${() => this._describeSource(stream, result)}
-                            >
-                                ${describing ? html`<span class="stream-dot"></span>` : html`<platform-icon name="sparkle" size="14"></platform-icon>`}
-                                <span>AI</span>
-                            </button>
-                        </div>
-                        <p class="source-snippet">${unsafeHTML(markdownToHtml(result.snippet))}</p>
-                        ${insight !== null ? html`<p class="source-insight">${insight.relevance_hint}</p>` : html``}
-                        ${this._renderSourceAiDescription(result)}
-                    </div>
-                    ${result.preview_image_url !== '' ? html`
-                        <img
-                            class="source-thumb"
-                            src=${result.preview_image_url}
-                            alt=""
-                            loading="lazy"
-                            referrerpolicy="no-referrer"
-                        >
-                    ` : html``}
+            <article class=${this._activeCitation === rank ? 'source-card is-cited' : 'source-card'} data-rank=${rank} data-url=${result.url}>
+                <div class="source-site-row">
+                    <span class="site-icon">
+                        <platform-icon name="globe" size="15"></platform-icon>
+                        ${result.favicon_url ? html`
+                            <img class="source-favicon" src=${result.favicon_url} alt="" loading="lazy"
+                                referrerpolicy="no-referrer" @error=${this._onImageError}>
+                        ` : nothing}
+                    </span>
+                    <span class="source-site-name" title=${site}>${site}</span>
+                    ${result.display_url && result.display_url !== site ? html`
+                        <span class="source-display-url" title=${result.display_url}>${result.display_url}</span>
+                    ` : nothing}
+                    <span class="source-rank" title=${insight === null ? nothing : insight.relevance_hint}>[${rank}]</span>
+                    <button type="button" class="source-ai-button" title=${describe} aria-label=${describe}
+                        ?disabled=${this._sourceDescribe.busy} @click=${() => this._describeSource(stream, result)}>
+                        ${describing ? html`<span class="stream-dot"></span>` : html`<platform-icon name="sparkle" size="15"></platform-icon>`}
+                        ${this.t('search_page.summary')}
+                    </button>
                 </div>
+                <div class="source-body">
+                    <div>
+                        <a class="source-title" href=${result.url} target="_blank" rel="noopener noreferrer"
+                            @click=${() => this._reportSourceClick(stream, result, index)}>${result.title}</a>
+                        ${result.snippet.trim() ? html`<p class="source-snippet">${this._renderSnippet(result.snippet)}</p>` : nothing}
+                    </div>
+                    ${showPreview ? html`
+                        <img class="source-thumb" src=${preview} alt="" loading="lazy"
+                            referrerpolicy="no-referrer" @error=${this._onImageError}>
+                    ` : nothing}
+                </div>
+                ${this._renderSourceAiDescription(result)}
             </article>
         `;
     }
 
+    _renderSkeletons() {
+        return Array.from({ length: 3 }, () => html`
+            <div class="skeleton" aria-hidden="true">
+                <span class="motion-skeleton"></span>
+                <span class="motion-skeleton"></span>
+                <span class="motion-skeleton"></span>
+                <span class="motion-skeleton"></span>
+            </div>
+        `);
+    }
+
+    _renderPagination(stream: PublicSearchStream) {
+        if (!this._canLoadMore(stream)) return nothing;
+        return html`
+            <div class="source-scroll-sentinel" aria-live="polite">
+                ${this._serpLoadBlocked ? html`<span>${this.t('search_page.load_more_error')}</span>` : nothing}
+                <button type="button" class="load-more" ?disabled=${this._serpMore.busy} @click=${this._loadMoreSerp}>
+                    ${this._serpMore.busy ? this.t('search_page.loading_more') : this.t('search_page.load_more')}
+                </button>
+            </div>
+        `;
+    }
+
     _renderSources(stream: PublicSearchStream) {
-        if (stream.results.length === 0 && this._search.busy) {
-            return html`
-                <section class="sources-panel">
-                    <p class="panel-label"><span class="stream-dot"></span><span>${this.t('search_page.sources_label')}</span></p>
-                    <div class="source-list">
-                        <div class="skeleton"></div>
-                        <div class="skeleton"></div>
-                        <div class="skeleton"></div>
-                    </div>
-                </section>
-            `;
-        }
-        if (stream.results.length === 0) {
-            return html``;
-        }
+        const count = stream.results.length;
+        if (!count && !this._search.busy && !stream.completed) return nothing;
         return html`
             <section class="sources-panel">
-                <p class="panel-label">
-                    <platform-icon name="link" size="14"></platform-icon>
-                    <span>${this.t('search_page.sources_label')}</span>
-                    <span class="panel-count">${stream.results.length}</span>
+                <h2 class="panel-label">
+                    <platform-icon name="globe" size="18"></platform-icon>
+                    ${this.t('search_page.sources_label')}
                     ${stream.rank_stage === 'preview' && !stream.completed ? html`
-                        <span class="panel-refining">
-                            <span class="stream-dot"></span>
-                            <span>${this.t('search_page.refining_order')}</span>
-                        </span>
-                    ` : html``}
-                </p>
-                ${stream.total_count > 0 ? html`
-                    <p class="source-results-meta">
-                        ${this.t('search_page.results_shown_of_total', {
-                            shown: String(stream.results.length),
-                            total: String(stream.total_count),
-                        })}
-                    </p>
-                ` : html``}
+                        <span class="panel-refining"><span class="stream-dot"></span>${this.t('search_page.refining_order')}</span>
+                    ` : nothing}
+                    ${stream.total_count > 0 ? html`
+                        <span class="panel-count">${this.t('search_page.results_shown_of_total', {
+                            shown: String(count), total: String(stream.total_count),
+                        })}</span>
+                    ` : nothing}
+                </h2>
                 <div class="source-list">
-                    ${repeat(
-                        stream.results,
-                        (result: PublicSearchResult) => result.url,
-                        (result, index) => this._renderSource(stream, result, index),
-                    )}
-                    ${stream.has_more && stream.serp_cache_key !== '' ? html`
-                        <div class="source-scroll-sentinel" aria-hidden="true"></div>
-                    ` : html``}
-                    ${this._serpMore.busy ? html`
-                        <div class="skeleton"></div>
-                        <div class="skeleton"></div>
-                    ` : html``}
+                    ${count === 0 ? (this._search.busy ? this._renderSkeletons() : html`<p>${this.t('search_page.no_results')}</p>`) : nothing}
+                    ${repeat(stream.results, (result) => result.url, (result, index) => this._renderSource(stream, result, index))}
                 </div>
+                ${this._renderPagination(stream)}
             </section>
         `;
     }
@@ -3091,8 +1713,8 @@ export class PublicSearchPage extends PlatformPage {
             return html``;
         }
         return html`
-            <section class="provider-panel">
-                <p class="panel-label"><platform-icon name="server" size="14"></platform-icon><span>${this.t('search_page.providers_label')}</span></p>
+            <details class="provider-panel">
+                <summary>${this.t('search_page.providers_label')}</summary>
                 <div class="provider-list">
                     ${providers.map((provider) => html`
                         <span class="provider-chip" data-ok=${provider.ok ? 'true' : 'false'}>
@@ -3102,7 +1724,7 @@ export class PublicSearchPage extends PlatformPage {
                         </span>
                     `)}
                 </div>
-            </section>
+            </details>
         `;
     }
 
@@ -3134,7 +1756,8 @@ export class PublicSearchPage extends PlatformPage {
                 <div class="suggest-list">
                     ${suggestions.map((text) => html`
                         <button class="suggest-chip" type="button" ?disabled=${this._preparingFiles} @click=${() => this._suggest(text)}>
-                            ${text}
+                            <span>${text}</span>
+                            <platform-icon name="chevron-right" size="16"></platform-icon>
                         </button>
                     `)}
                 </div>
@@ -3329,8 +1952,7 @@ export class PublicSearchPage extends PlatformPage {
                 </p>
                 <div class="source-list">
                     ${sources.length === 0 && this._search.busy ? html`
-                        <div class="skeleton"></div>
-                        <div class="skeleton"></div>
+                        ${this._renderSkeletons()}
                     ` : nothing}
                     ${repeat(
                         sources,
@@ -3342,7 +1964,7 @@ export class PublicSearchPage extends PlatformPage {
                                         <span class="source-rank">${source.index}</span>
                                         <a class="source-title" href=${source.url} target="_blank" rel="noopener">${source.title}</a>
                                     </div>
-                                    <p class="source-snippet">${unsafeHTML(markdownToHtml(source.snippet !== '' ? source.snippet : source.url))}</p>
+                                    <p class="source-snippet">${source.snippet !== '' ? this._renderSnippet(source.snippet) : source.url}</p>
                                 </div>
                             </article>
                         `,
@@ -3370,7 +1992,7 @@ export class PublicSearchPage extends PlatformPage {
     _renderBody(stream: PublicSearchStream) {
         const active = this._isStreamActive(stream);
         if (!active) {
-            return html`<platform-empty-state class="empty-shell" icon="search" title=${this.t('search_page.empty_hint')}></platform-empty-state>`;
+            return html`<p class="search-hint">${this.t('search_page.empty_hint')}</p>`;
         }
         if (stream.mode === 'research') {
             return this._renderResearch(stream);
@@ -3378,12 +2000,13 @@ export class PublicSearchPage extends PlatformPage {
         return html`
             <main class="results-wrap">
                 <div class="primary-column">
-                    ${this._renderAnswer(stream)}
+                    ${stream.mode === 'deep' ? this._renderAnswer(stream) : nothing}
                     ${this._renderSources(stream)}
                 </div>
                 <aside class="side-column">
-                    ${this._renderProviders(stream)}
+                    ${stream.mode === 'quick' ? this._renderAnswer(stream) : nothing}
                     ${this._renderSuggestions(stream)}
+                    ${this._renderProviders(stream)}
                 </aside>
             </main>
         `;
@@ -3392,21 +2015,15 @@ export class PublicSearchPage extends PlatformPage {
     override render(): TemplateResult {
         const stream = this._searchStream();
         const active = this._isStreamActive(stream);
-        const searchHeadClass = active
-            ? `search-head is-active${this._searchChromeHidden ? ' is-chrome-hidden' : ''}`
-            : 'search-head';
-        const pageClass = active ? 'page is-search-active' : 'page';
         return html`
             <landing-header></landing-header>
             <div class="marketing-page-container">
-                <div class="search-page-main">
-                    <div class=${pageClass} data-entry=${this._entryAnimation}>
-                        <section class=${searchHeadClass}>
-                            ${active ? nothing : html`<h1 class="search-title">${this.t('search_page.title')}</h1>`}
-                            ${this._renderComposer()}
-                        </section>
-                        ${this._renderBody(stream)}
-                    </div>
+                <div class="page" data-entry=${this._entryAnimation}>
+                    <section class=${active ? 'search-head is-active' : 'search-head'}>
+                        ${active ? nothing : html`<h1 class="search-title">${this.t('search_page.title')}</h1>`}
+                        ${this._renderComposer()}
+                    </section>
+                    ${this._renderBody(stream)}
                 </div>
                 <landing-footer></landing-footer>
             </div>

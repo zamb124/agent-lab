@@ -189,9 +189,14 @@ describe('flow-ui conversation surface', () => {
         feed.style.maxHeight = '180px';
         feed.style.overflow = 'auto';
         await waitUntil(() => feed.scrollTop > 0, 'expected initial scroll to latest turn');
+        feed.style.maxHeight = '124px';
+        await waitUntil(() => feed.scrollHeight - feed.clientHeight - feed.scrollTop < 2, 'last action clipped after resize');
         element.store.revealTaskId = 'turn-0';
         element.store.emitChange();
         await waitUntil(() => element.store.revealTaskId === null && feed.scrollTop < 40, 'first turn not revealed');
+        feed.style.maxHeight = '180px';
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        expect(feed.scrollTop).to.be.lessThan(40);
         element.store.revealTaskId = 'turn-2';
         element.store.resetContext('new');
         expect(element.store.revealTaskId).to.equal(null);

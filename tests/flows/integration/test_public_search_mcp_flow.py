@@ -819,7 +819,7 @@ async def test_web_search_builtin_returns_runet_results(
         unique_id,
         marker,
     )
-    state = ExecutionState.create(
+    state = ExecutionState(
         task_id=f"web-search-{unique_id}",
         context_id=f"ctx-{unique_id}",
         user_id="test-user",

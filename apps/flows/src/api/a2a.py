@@ -39,8 +39,7 @@ from apps.flows.src.durable_execution.models import WorkflowProjectionMismatchEr
 from apps.flows.src.flow_ui.errors import FlowUIShareDenied
 from apps.flows.src.models import FlowConfig
 from apps.flows.src.models.bundle_registry import FlowBundleRegistry
-from apps.flows.src.models.node_config import allows_chat_model_selection
-from apps.flows.src.resources.merge import branch_nodes
+from apps.flows.src.runtime.llm_resource_config import branch_allows_chat_model_selection
 from apps.flows.src.services.embed_target_resolver import EmbedTarget, resolve_embed_target
 from apps.flows.src.services.flow_memory_banks import scan_flow_memory_banks
 from apps.flows.src.services.flow_skill_catalog import flow_skill_catalog
@@ -74,7 +73,6 @@ from core.identity.embed_guest_turns import (
 )
 from core.logging import get_logger
 from core.middleware.auth.company_resolver import build_service_base_url
-from core.models.identity_models import User
 from core.types import (
     JsonObject,
     JsonValue,
@@ -149,33 +147,11 @@ def _require_json_rpc_id(raw_id: JsonValue) -> JsonRpcId:
     return rpc_id
 
 
-def _string_list(raw: JsonValue | None) -> list[str]:
-    if not isinstance(raw, list):
-        return []
-    return [item for item in raw if isinstance(item, str)]
-
-
 def _request_state_mapping(request: Request) -> Mapping[str, object]:
     raw_state = request.scope.get("state")
     if isinstance(raw_state, Mapping):
         return cast(Mapping[str, object], raw_state)
     return {}
-
-
-def _get_user_groups(request: Request) -> list[str]:
-    """Извлекает группы пользователя из request.state.user."""
-    raw_user = _request_state_mapping(request).get("user")
-    if raw_user is None:
-        return []
-
-    if isinstance(raw_user, User):
-        return raw_user.groups
-
-    user = require_json_object(raw_user, "request.state.user")
-    groups = user.get("grps")
-    if groups is None:
-        groups = user.get("groups")
-    return _string_list(groups)
 
 
 router = APIRouter(tags=["public", "a2a"])
@@ -634,37 +610,7 @@ async def _materialize_public_bundle(di: Di, flow_id: str) -> FlowConfig | None:
     return await FlowConfig.current_for_flow(flow_id)
 
 
-def _get_base_url(request: Request) -> str:
-    return build_service_base_url(request, include_default_port=True)
-
-
 @router.get("/{flow_id}/.well-known/agent-card.json")
-async def get_agent_card_well_known(
-    flow_id: str,
-    request: Request,
-    di: Di,
-    v: str | None = None,
-) -> JsonObject:
-    """
-    Agent Card по well-known URL.
-
-    Параметры query:
-        v: версия агента (опционально)
-    """
-    await _require_view_flow(di, flow_id)
-    config = await _get_flow_config(flow_id, version=v, di=di)
-    if not config:
-        raise WsCommandError("not_found", f"Flow '{flow_id}' not found", error_code="not_found")
-
-    context = get_context()
-    channel = di.flow_ingress_service.channel(flow_id, context=context, flow_config=config)
-    base_url = _get_base_url(request)
-    try:
-        return await channel.get_agent_card(base_url)
-    except ValueError as e:
-        raise_not_found(e)
-
-
 @router.get("/{flow_id}")
 async def get_agent_card(
     flow_id: str,
@@ -685,7 +631,7 @@ async def get_agent_card(
 
     context = get_context()
     channel = di.flow_ingress_service.channel(flow_id, context=context, flow_config=config)
-    base_url = _get_base_url(request)
+    base_url = build_service_base_url(request, include_default_port=True)
     try:
         return await channel.get_agent_card(base_url)
     except ValueError as e:
@@ -801,37 +747,33 @@ async def _json_rpc_handler_internal(
         if share_error is not None:
             return {"jsonrpc": "2.0", "id": rpc_id, "error": share_error}
 
-    metadata = params_dict.get("metadata")
-    if (
-        isinstance(metadata, dict)
-        and metadata.get("llm_selection") is not None
-        and not _can_select_chat_model(token_data, embed_target)
-    ):
+    metadata_raw = params_dict.get("metadata")
+    if metadata_raw is None:
+        metadata: JsonObject = {}
+    elif isinstance(metadata_raw, dict):
+        metadata = require_json_object(metadata_raw, "params.metadata")
+    else:
+        return {
+            "jsonrpc": "2.0",
+            "id": rpc_id,
+            "error": {"code": -32602, "message": "Invalid params: metadata must be object"},
+        }
+    if metadata.get("llm_selection") is not None and not _can_select_chat_model(token_data, embed_target):
         return {
             "jsonrpc": "2.0",
             "id": rpc_id,
             "error": {"code": -32000, "message": "Model selection is not permitted for this session"},
         }
-
     if embed_target is not None and method in _EMBED_MESSAGE_METHODS:
-        metadata_dict = params_dict.get("metadata")
-        if metadata_dict is None:
-            params_dict["metadata"] = {"branch": embed_target.branch_id}
-        elif isinstance(metadata_dict, dict):
-            request_branch = _metadata_effective_branch(metadata_dict)
-            if request_branch is None:
-                metadata_dict["branch"] = embed_target.branch_id
-            elif request_branch != embed_target.branch_id:
-                return {
-                    "jsonrpc": "2.0",
-                    "id": rpc_id,
-                    "error": {"code": -32000, "message": "Embed config branch mismatch"},
-                }
-        else:
+        request_branch = _metadata_effective_branch(metadata)
+        if request_branch is None:
+            metadata["branch"] = embed_target.branch_id
+            params_dict["metadata"] = metadata
+        elif request_branch != embed_target.branch_id:
             return {
                 "jsonrpc": "2.0",
                 "id": rpc_id,
-                "error": {"code": -32602, "message": "Invalid params: metadata must be object"},
+                "error": {"code": -32000, "message": "Embed config branch mismatch"},
             }
 
     if _is_embed_session_token(token_data) and isinstance(token_data, TokenData):
@@ -846,17 +788,6 @@ async def _json_rpc_handler_internal(
             return {"jsonrpc": "2.0", "id": rpc_id, "error": lim_err}
 
     # Версия: приоритет query param > metadata.version
-    metadata_raw = params_dict.get("metadata")
-    if metadata_raw is None:
-        metadata: JsonObject = {}
-    elif isinstance(metadata_raw, dict):
-        metadata = require_json_object(metadata_raw, "params.metadata")
-    else:
-        return {
-            "jsonrpc": "2.0",
-            "id": rpc_id,
-            "error": {"code": -32602, "message": "Invalid params: metadata must be object"},
-        }
     version_raw = metadata.get("version")
     if version_raw is not None and not isinstance(version_raw, str):
         return {
@@ -884,30 +815,6 @@ async def _json_rpc_handler_internal(
 
     handler = di.flow_ingress_service.channel(flow_id, context=context, flow_config=config)
 
-    # Группы пользователя для проверки прав доступа
-    # 1. Из metadata (для тестов и внутренних вызовов)
-    # 2. Из request.state.user (из JWT через middleware)
-    user_groups_raw = metadata.get("__user_groups__")
-    if user_groups_raw is None:
-        user_groups = _get_user_groups(request)
-    elif isinstance(user_groups_raw, list) and all(
-        isinstance(item, str) for item in user_groups_raw
-    ):
-        user_groups = user_groups_raw
-    else:
-        return {
-            "jsonrpc": "2.0",
-            "id": rpc_id,
-            "error": {
-                "code": -32602,
-                "message": "Invalid params: metadata.__user_groups__ must be string array",
-            },
-        }
-    channel_context: JsonObject = {"user_groups": user_groups}
-
-    # metadata + __user_groups__ только в params методов с MessageSendParams
-    # (protobuf GetTask/CancelTask/ListTasks metadata не имеют — ParseDict fail-closed).
-    metadata["__user_groups__"] = user_groups
     if method in (SEND_MESSAGE, SEND_STREAMING_MESSAGE):
         params_dict["metadata"] = metadata
 
@@ -917,11 +824,11 @@ async def _json_rpc_handler_internal(
             if not params.HasField("message"):
                 raise ValueError("Invalid params: message is required")
             if method == SEND_MESSAGE:
-                task = await handler.on_message_send(params, context=channel_context)
+                task = await handler.on_message_send(params)
                 result = SendMessageResponse(task=task)
                 return {"jsonrpc": "2.0", "id": rpc_id, "result": rpc_result_to_json_dict(result)}
             return StreamingResponse(
-                _stream_frames(handler.on_message_stream(params, context=channel_context), rpc_id, method),
+                _stream_frames(handler.on_message_stream(params), rpc_id, method),
                 media_type="text/event-stream",
                 headers=_SSE_HEADERS,
             )
@@ -939,7 +846,7 @@ async def _json_rpc_handler_internal(
 
         if method == LIST_TASKS:
             params = _parse_proto_params(params_dict, ListTasksRequest)
-            result = await handler.on_list_tasks(params, context=channel_context)
+            result = await handler.on_list_tasks(params)
             return {"jsonrpc": "2.0", "id": rpc_id, "result": rpc_result_to_json_dict(result)}
 
         if method == CANCEL_TASK:
@@ -1139,10 +1046,8 @@ async def _flow_interface_internal(
         capabilities=FlowInterfaceCapabilities(
             cancel=settings.allow_cancel and share_permission != "viewer",
             files=settings.show_files_panel and not is_share_session,
-            model_selection=_can_select_chat_model(token_data, embed_target) and any(
-                allows_chat_model_selection(node)
-                for node in branch_nodes(config.nodes, config.execution_branch(branch_id)).values()
-            ),
+            model_selection=_can_select_chat_model(token_data, embed_target)
+            and await branch_allows_chat_model_selection(config, branch_id),
             voice=(
                 settings.allow_voice
                 and share_permission != "viewer"

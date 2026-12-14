@@ -414,6 +414,13 @@ export function conversationTurn(task: FlowUiTask, settings: FlowUiSettings, loc
         const message = statusMessage(status);
         text = textFromParts(message?.parts);
     }
+    const dialogue = taskDialogue(task);
+    const closing = dialogue.at(-1);
+    // A completed handoff can carry the operator's closing reply both as a
+    // task result and as a dialogue event. Only the latter retains authorship.
+    if (state === 'TASK_STATE_COMPLETED' && closing?.role === 'operator' && closing.text.trim() === text.trim()) {
+        text = '';
+    }
     return {
         taskId: typeof task.id === 'string' ? task.id : '',
         state,
@@ -427,7 +434,7 @@ export function conversationTurn(task: FlowUiTask, settings: FlowUiSettings, loc
         reasoning: settings.show_reasoning === true ? taskText(task, REASONING_ARTIFACT_NAME) : '',
         text,
         author: responseArtifact ? authorOf(responseArtifact) : null,
-        dialogue: taskDialogue(task),
+        dialogue,
         interrupt: interruptWithoutEcho(interrupt, text),
         error,
     };

@@ -37,7 +37,7 @@ class TestHandoffViaSandbox:
 
         await _save_flow(di, {
             "flow_id": child_fid, "name": "Child", "entry": "main",
-            "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handback_to_parent", "description": "HB"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"provider": "mock", "model": "mock-gpt-4"}, "tools": [{"tool_id": "handback_to_parent", "description": "HB"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
 
@@ -48,7 +48,7 @@ class TestHandoffViaSandbox:
                     "node_type": "llm_node",
                     "node_id": "p",
                     "prompt": "Handoff via flow tool.",
-                    "llm": {"model": "mock-gpt-4"},
+                    "llm": {"provider": "mock", "model": "mock-gpt-4"},
                     "tools": [{
                         "tool_id": "child_handoff",
                         "description": "Handoff child",
@@ -109,7 +109,7 @@ class TestHandoffViaSandboxCode:
 
         await _save_flow(di, {
             "flow_id": child_fid, "name": "Child", "entry": "main",
-            "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"model": "mock-gpt-4"}, "tools": [{"tool_id": "handback_to_parent", "description": "HB"}]}},
+            "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"provider": "mock", "model": "mock-gpt-4"}, "tools": [{"tool_id": "handback_to_parent", "description": "HB"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
 
@@ -126,7 +126,7 @@ class TestHandoffViaSandboxCode:
                     "node_type": "llm_node",
                     "node_id": "p",
                     "prompt": "Вызови handoff.",
-                    "llm": {"model": "mock-gpt-4"},
+                    "llm": {"provider": "mock", "model": "mock-gpt-4"},
                     "tools": [{
                         "tool_id": "do_handoff",
                         "description": "Handoff via sandbox",

@@ -1,4 +1,4 @@
-/** Per-agent персистентность выбора модели: независимость агентов, каталог-eviction, проверка записей. */
+/** Выбор модели диалога, проверка каталога и сохранённых записей. */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -19,7 +19,7 @@ const OPTIONS = [
     { selection: CLAUDE, label: 'Claude' },
 ];
 
-describe('llm-selection per-agent', () => {
+describe('llm-selection per conversation', () => {
     let storage: ReturnType<typeof installFakeStorage>;
 
     beforeEach(() => {
@@ -38,6 +38,19 @@ describe('llm-selection per-agent', () => {
             chatProfileKey('a', 'co', 'other', 'lara'), chatProfileKey('a', 'co', '', 'lara'),
         ]) expect(resolveLlmCatalogSelection(key, OPTIONS)).to.equal(null);
         expect(chatProfileKey('a', 'co', '', 'lara')).to.equal('');
+    });
+
+    it('не переносит выбор из другого диалога, ветки или старого профиля агента', () => {
+        const profile = chatProfileKey('a', 'co', 'me', 'lara');
+        const current = chatProfileKey('a', 'co', 'me', 'lara', 'default', 'c1');
+        persistLlmSelection(profile, GPT);
+        expect(resolveLlmCatalogSelection(current, OPTIONS)).to.equal(null);
+        persistLlmSelection(current, CLAUDE);
+        for (const key of [
+            chatProfileKey('a', 'co', 'me', 'lara', 'default', 'c2'),
+            chatProfileKey('a', 'co', 'me', 'lara', 'sales', 'c1'),
+        ]) expect(resolveLlmCatalogSelection(key, OPTIONS)).to.equal(null);
+        expect(resolveLlmCatalogSelection(current, OPTIONS)).to.deep.equal(CLAUDE);
     });
 
     it('выбор независим между агентами: смена одного не трогает другого', () => {

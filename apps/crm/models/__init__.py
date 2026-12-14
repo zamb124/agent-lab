@@ -18,6 +18,8 @@ from apps.crm.models.catalog_revision import EntityTypeCatalogRevision
 from apps.crm.models.company_mapping import CompanyMapping
 from apps.crm.models.crm_entity import CRMEntity
 from apps.crm.models.entity_type import EntityType
+from apps.crm.models.memory_policy import MemoryPolicy
+from apps.crm.models.memory_release import MemoryRelease
 from apps.crm.models.namespace_template import NamespaceTemplate
 from apps.crm.models.namespace_template_type import NamespaceTemplateType
 from apps.crm.models.relationship import Relationship
@@ -27,6 +29,8 @@ from apps.crm.models.task import CRMTask
 
 __all__ = [
     "AccessRequest",
+    "MemoryPolicy",
+    "MemoryRelease",
     "CRMEntity",
     "CRMSuggest",
     "CRMTask",

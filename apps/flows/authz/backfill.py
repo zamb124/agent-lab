@@ -6,21 +6,15 @@ import asyncio
 import sys
 
 from apps.flows.authz.tuples import (
-    flow_branch_company_viewer_tuple,
-    flow_branch_flow_link,
-    flow_branch_group_viewer_tuple,
+    flow_branch_permission_tuples,
     flow_company_link,
-    flow_company_viewer_tuple,
-    flow_group_viewer_tuple,
+    flow_permission_tuples,
     flow_platform_link,
     flow_ui_share_flow_link,
     flow_ui_share_owner_tuple,
     flow_ui_share_public_editor_tuple,
     flow_ui_share_public_viewer_tuple,
-    tool_company_link,
-    tool_company_viewer_tuple,
-    tool_group_viewer_tuple,
-    tool_platform_link,
+    tool_permission_tuples,
 )
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.models.tool_reference import ToolReference
@@ -85,60 +79,6 @@ async def _delete_tuple_chunks(authz: AuthzService, tuples: list[AuthzTuple]) ->
             logger.info("flows.authz.backfill.tuples.deleted", deleted=done, total=total)
 
 
-def _flow_permission_writes(
-    flow_id: str, company_id: str, permission: list[str]
-) -> list[AuthzTuple]:
-    groups = [item.strip() for item in permission if item.strip()]
-    if not groups:
-        return [flow_company_viewer_tuple(flow_id, company_id)]
-    return [
-        flow_group_viewer_tuple(flow_id, group_name, company_id=company_id)
-        for group_name in groups
-    ]
-
-
-def _branch_permission_writes(
-    flow_id: str,
-    branch_id: str,
-    company_id: str,
-    permission: list[str],
-) -> list[AuthzTuple]:
-    writes: list[AuthzTuple] = [
-        flow_branch_flow_link(flow_id, branch_id, company_id=company_id)
-    ]
-    if not permission:
-        return writes
-    groups = [item.strip() for item in permission if item.strip()]
-    if not groups:
-        writes.append(flow_branch_company_viewer_tuple(flow_id, branch_id, company_id))
-    else:
-        writes.extend(
-            flow_branch_group_viewer_tuple(
-                flow_id, branch_id, group_name, company_id=company_id
-            )
-            for group_name in groups
-        )
-    return writes
-
-
-def _tool_permission_writes(
-    tool_id: str, company_id: str, permission: list[str]
-) -> list[AuthzTuple]:
-    writes: list[AuthzTuple] = [
-        tool_company_link(tool_id, company_id),
-        tool_platform_link(tool_id, company_id=company_id),
-    ]
-    groups = [item.strip() for item in permission if item.strip()]
-    if not groups:
-        writes.append(tool_company_viewer_tuple(tool_id, company_id))
-    else:
-        writes.extend(
-            tool_group_viewer_tuple(tool_id, group_name, company_id=company_id)
-            for group_name in groups
-        )
-    return writes
-
-
 async def backfill_flows_authz(*, limit: int | None = None) -> tuple[int, int, int]:
     settings = get_settings()
     if not settings.openfga.enabled:
@@ -191,7 +131,7 @@ async def backfill_flows_authz(*, limit: int | None = None) -> tuple[int, int, i
                     flow_desired = [
                         flow_company_link(flow_id, company_id),
                         flow_platform_link(flow_id, company_id=company_id),
-                        *_flow_permission_writes(flow_id, company_id, config.permission),
+                        *flow_permission_tuples(flow_id, company_id, config.permission),
                     ]
                     flow_existing = await authz.list_tuples(
                         AuthzObject.flow(flow_id, company_id=company_id)
@@ -207,7 +147,7 @@ async def backfill_flows_authz(*, limit: int | None = None) -> tuple[int, int, i
                         ],
                     )
                     for branch_id, branch in config.branches.items():
-                        branch_desired = _branch_permission_writes(
+                        branch_desired = flow_branch_permission_tuples(
                             flow_id, branch_id, company_id, branch.permission
                         )
                         branch_existing = await authz.list_tuples(
@@ -249,7 +189,7 @@ async def backfill_flows_authz(*, limit: int | None = None) -> tuple[int, int, i
                         raise ValueError("tool row requires company_id and tool_id")
                     permission = tool.permission
                     tool_desired_all.extend(
-                        _tool_permission_writes(tool_id, company_id, permission)
+                        tool_permission_tuples(tool_id, company_id, permission)
                     )
                     tools_written += 1
                     if tools_written % 20000 == 0:

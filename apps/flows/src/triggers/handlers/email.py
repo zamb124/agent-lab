@@ -20,9 +20,7 @@ from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.triggers.email_filter import (
     email_message_matches_filter,
     email_trigger_index_key,
-    email_trigger_index_member,
     inbound_mail_to_trigger_payload,
-    parse_email_trigger_index_member,
 )
 from apps.flows.src.triggers.executor import TriggerExecutor
 from apps.flows.src.triggers.handlers.base import (
@@ -30,6 +28,7 @@ from apps.flows.src.triggers.handlers.base import (
     TriggerRegistrationError,
     TriggerValidationError,
 )
+from apps.flows.src.triggers.index import parse_trigger_index_member, trigger_index_member
 from core.clients.redis_client import RedisClient
 from core.context import clear_context, get_context, set_context
 from core.logging import get_logger
@@ -132,7 +131,7 @@ class EmailTriggerHandler(BaseTriggerHandler):
                 message=f"mail connection status is {connection.status.value}",
             )
 
-        member = email_trigger_index_member(
+        member = trigger_index_member(
             company_id=company_id,
             flow_id=flow_id,
             trigger_id=trigger.trigger_id,
@@ -174,7 +173,7 @@ class EmailTriggerHandler(BaseTriggerHandler):
             logger.warning("flows.email.trigger.unregister.without.company", flow_id=flow_id, trigger=trigger.trigger_id)
             return
 
-        member = email_trigger_index_member(
+        member = trigger_index_member(
             company_id=company_id,
             flow_id=flow_id,
             trigger_id=trigger.trigger_id,
@@ -286,7 +285,7 @@ async def dispatch_email_triggers_for_messages(
     _ = set_context(context)
     try:
         for member in members:
-            parsed = parse_email_trigger_index_member(member)
+            parsed = parse_trigger_index_member(member)
             if parsed is None:
                 logger.warning("flows.email.trigger.index.invalid.member", member=member)
                 continue

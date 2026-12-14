@@ -11,10 +11,10 @@ from apps.flows.src.contracts import (
     RuntimeFlowProtocol,
     ToolRegistryProtocol,
 )
-from apps.flows.src.models import BranchConfig, FlowConfig, ResourceMapInput, ResourceReference
+from apps.flows.src.models import BranchConfig, FlowConfig, ResourceMapInput
 from apps.flows.src.models.enums import MergeMode
 from apps.flows.src.models.flow_config import Edge
-from apps.flows.src.resources.merge import branch_inherits_resources, branch_nodes
+from apps.flows.src.resources.merge import branch_nodes, branch_resource_maps
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import NodeConstructor
 from apps.flows.src.services.flow_access_service import FlowAccessService
@@ -43,17 +43,6 @@ class FlowFactory:
         self.compiler: GraphCompiler = graph_compiler
         self.node_constructor: NodeConstructor = node_constructor
         self.flow_access_service: FlowAccessService = flow_access_service
-
-    @staticmethod
-    def _resource_map_to_plain(ref_map: dict[str, ResourceReference] | None) -> ResourceMapInput:
-        """ResourceReference и dict в плоский dict для ResourceResolver."""
-        out: ResourceMapInput = {}
-        for key, value in (ref_map or {}).items():
-            out[key] = require_json_object(
-                value.model_dump(mode="json", exclude_none=True),
-                f"resources.{key}",
-            )
-        return out
 
     async def get_flow_config_snapshot(
         self, flow_id: str, config_version: str | None = None
@@ -114,10 +103,7 @@ class FlowFactory:
                 )
             return {}, None
 
-        branch = config.execution_branch(branch_id)
-        base = self._resource_map_to_plain(config.resources) if branch_inherits_resources(branch) else {}
-        overrides = self._resource_map_to_plain(branch.resources) if branch and branch.resources else None
-        return base, overrides
+        return branch_resource_maps(config, config.execution_branch(branch_id))
 
     async def get_effective_nodes_map(
         self,

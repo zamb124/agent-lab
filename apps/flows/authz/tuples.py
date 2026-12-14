@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from core.authz.ids import group_member_company_id
 from core.authz.models import AuthzObject, AuthzSubject, AuthzTuple
 from core.authz.types import AuthzRelation
@@ -162,3 +164,57 @@ def assert_viewer_or_editor(relation: AuthzRelation) -> AuthzRelation:
     if relation not in _VIEWER_EDITOR:
         raise ValueError(f"expected viewer|editor, got {relation}")
     return relation
+
+
+def flow_permission_tuples(
+    flow_id: str, company_id: str, permission: Sequence[str]
+) -> list[AuthzTuple]:
+    groups = [item.strip() for item in permission if item.strip()]
+    if not groups:
+        return [flow_company_viewer_tuple(flow_id, company_id)]
+    return [
+        flow_group_viewer_tuple(flow_id, group_name, company_id=company_id)
+        for group_name in groups
+    ]
+
+
+def flow_branch_permission_tuples(
+    flow_id: str,
+    branch_id: str,
+    company_id: str,
+    permission: Sequence[str],
+) -> list[AuthzTuple]:
+    writes: list[AuthzTuple] = [
+        flow_branch_flow_link(flow_id, branch_id, company_id=company_id)
+    ]
+    if not permission:
+        return writes
+    groups = [item.strip() for item in permission if item.strip()]
+    if not groups:
+        writes.append(flow_branch_company_viewer_tuple(flow_id, branch_id, company_id))
+    else:
+        writes.extend(
+            flow_branch_group_viewer_tuple(
+                flow_id, branch_id, group_name, company_id=company_id
+            )
+            for group_name in groups
+        )
+    return writes
+
+
+def tool_permission_tuples(
+    tool_id: str, company_id: str, permission: Sequence[str]
+) -> list[AuthzTuple]:
+    writes: list[AuthzTuple] = [
+        tool_company_link(tool_id, company_id),
+        tool_platform_link(tool_id, company_id=company_id),
+    ]
+    groups = [item.strip() for item in permission if item.strip()]
+    if not groups:
+        writes.append(tool_company_viewer_tuple(tool_id, company_id))
+    else:
+        writes.extend(
+            tool_group_viewer_tuple(tool_id, group_name, company_id=company_id)
+            for group_name in groups
+        )
+    return writes

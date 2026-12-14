@@ -137,9 +137,14 @@ export class FlowUIConversation extends LitElement {
     declare _files: File[];
     declare _copiedTaskId: string;
     declare _dropActive: boolean;
-    private _unsubscribe: (() => void) | null;
-    private _stickToBottom: boolean;
-    private _dragDepth: number;
+    private _unsubscribe: (() => void) | null = null;
+    private _stickToBottom = true;
+    private _observedFeed: HTMLElement | null = null;
+    private readonly _feedSize = new ResizeObserver(() => {
+        const feed = this._observedFeed;
+        if (feed && this._stickToBottom) feed.scrollTop = feed.scrollHeight;
+    });
+    private _dragDepth = 0;
     private _drafts?: ConversationDrafts | undefined;
     private _draftContext: string | null = null;
 
@@ -170,19 +175,19 @@ export class FlowUIConversation extends LitElement {
         this._files = [];
         this._copiedTaskId = '';
         this._dropActive = false;
-        this._unsubscribe = null;
-        this._stickToBottom = true;
-        this._dragDepth = 0;
     }
 
     override connectedCallback() {
         super.connectedCallback();
         this._subscribe();
+        if (this.hasUpdated) this.requestUpdate();
     }
 
     override disconnectedCallback() {
         super.disconnectedCallback();
-        if (this._unsubscribe) this._unsubscribe();
+        this._feedSize.disconnect();
+        this._observedFeed = null;
+        this._unsubscribe?.();
         this._unsubscribe = null;
         this._dragDepth = 0;
         this._dropActive = false;
@@ -217,6 +222,13 @@ export class FlowUIConversation extends LitElement {
             this.renderRoot.querySelector('textarea')?.style.removeProperty('height');
         }
         const feed = this.renderRoot.querySelector<HTMLElement>('.task-feed');
+        if (this.isConnected && feed !== this._observedFeed) {
+            this._feedSize.disconnect();
+            this._observedFeed = feed;
+            for (const element of [feed, feed?.querySelector('.turns')]) {
+                if (element) this._feedSize.observe(element);
+            }
+        }
         const store = this.host?.store;
         if (feed && store?.revealTaskId) {
             const turn = feed.querySelector<HTMLElement>(`article[data-task-id="${CSS.escape(store.revealTaskId)}"]`);
@@ -233,8 +245,8 @@ export class FlowUIConversation extends LitElement {
     }
 
     private _subscribe() {
-        if (this._unsubscribe) this._unsubscribe();
-        this._unsubscribe = this.host ? this.host.store.subscribe(() => this.requestUpdate()) : null;
+        this._unsubscribe?.();
+        this._unsubscribe = this.host?.store.subscribe(() => this.requestUpdate()) ?? null;
     }
 
     private _onFeedScroll(event: Event) {
@@ -462,7 +474,11 @@ export class FlowUIConversation extends LitElement {
     private _dialogue(turn: ConversationTurn) {
         return turn.dialogue.map((item: ConversationTurnDialogueItem) => item.role === 'user'
             ? html`<div class="bubble user">${item.text}</div>`
-            : html`<div class="bubble operator"><div class="author">${item.author && typeof item.author.name === 'string' ? item.author.name : flowUIText(this._locale, 'operator_label')}</div>${unsafeHTML(markdownToHtml(item.text))}</div>`);
+            : html`<div class="bubble operator">
+                <div class="author">${flowUIText(this._locale, 'operator_label')}${typeof item.author?.name === 'string' && item.author.name.trim()
+                    ? ` · ${item.author.name.trim()}` : nothing}</div>
+                ${unsafeHTML(markdownToHtml(item.text))}
+            </div>`);
     }
 
     private _turn(turn: ConversationTurn) {
@@ -477,9 +493,9 @@ export class FlowUIConversation extends LitElement {
                 : turn.user ? html`${turn.user.text !== '' ? html`<div class="bubble user">${turn.user.text}</div>` : ''}` : ''}
             ${turn.user ? this._userFiles(turn.user.files, 'user') : ''}
             ${turn.activity.length > 0 ? activityChips(turn.activity, this._locale) : ''}
-            ${cards}
             ${turn.reasoning !== '' ? html`<details class="reasoning"><summary>${flowUIText(this._locale, 'reasoning')}</summary><pre>${turn.reasoning}</pre></details>` : ''}
             ${loggedAssistant ? nothing : this._assistant(turn)}
+            ${cards}
             ${this._dialogue(turn)}
             ${this._interrupt(turn)}
             ${turn.error !== '' ? html`<div class="bubble error" role="alert">${turn.error}</div>` : ''}
@@ -620,8 +636,10 @@ export class FlowUIConversation extends LitElement {
         const empty = turns.length === 0 && this.host.store.pending === null;
         this.toggleAttribute('data-empty', empty);
         return html`<div class="task-feed" role="log" aria-label=${flowUIText(this._locale, 'conversation_feed')} @scroll=${(event: Event) => this._onFeedScroll(event)}>
-            ${empty ? this._greeting() : turns.map((turn) => this._turn(turn))}
-            ${this._pending()}
+            <div class="turns">
+                ${empty ? this._greeting() : turns.map((turn) => this._turn(turn))}
+                ${this._pending()}
+            </div>
         </div>
         ${this._composer()}`;
     }

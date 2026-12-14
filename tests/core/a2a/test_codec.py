@@ -25,7 +25,6 @@ from core.a2a.codec import (
     get_part_text,
     message_from_json_dict,
     message_to_json_dict,
-    messages_from_json_list,
     rpc_result_to_json_dict,
     stream_response_from_event,
     stream_response_from_json_dict,
@@ -55,7 +54,7 @@ def test_message_from_protojson_roundtrip() -> None:
 @pytest.mark.parametrize("role", ["user", "assistant", "system", "AGENT"])
 def test_message_requires_protojson_role(role: str) -> None:
     with pytest.raises(ParseError):
-        messages_from_json_list([{"role": role, "parts": [{"text": "reply"}]}])
+        message_from_json_dict({"role": role, "parts": [{"text": "reply"}]})
 
 
 def test_message_and_task_reject_unknown_discriminators() -> None:

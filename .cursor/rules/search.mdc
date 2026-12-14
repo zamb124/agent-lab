@@ -41,6 +41,7 @@ alwaysApply: false
 ## Интеграции
 
 - Наблюдаемость crawl — события `crawl.*` (`core/logging/attributes.py`, `apps/search/crawl/logging_events.py`), дашборд `crawl-indexing`; SERP — `search.serp.served`/`search.serp.click` (`core/search/logging_events.py`), дашборд `search-quality`.
+- Публичная выдача (`apps/frontend/ui/pages/search-page.ts`): догрузка после уточнения порядка или завершения поиска. Индикатор вне списка не меняет расстояния между результатами. В `apps/frontend/ui/events/resources/public-search.resource.ts` страница принимается один раз по запуску, ключу кеша и смещению. Кадры ответа обновляют первую страницу, сохраняя догруженные результаты той же выдачи.
 - Клик SERP: `frontend/public_search_serp_click` → `POST /frontend/api/public/search/serp/click` → `POST /search/api/v1/search/serp/click` (`SerpClickEvent`).
 - Quality loop: `conf/search_eval/runet_golden.json` + `scripts/tools/eval_search_quality.py` (NDCG@10, MRR@10, Recall@50) до и после изменения ранжирования.
 

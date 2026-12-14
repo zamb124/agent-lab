@@ -198,18 +198,6 @@ class AgentSkill(CompanyScopedModel):
         return skill
 
     @classmethod
-    async def _persist(cls, skill: Self) -> bool:
-        agent_skill_row_id = skill.agent_skill_row_id
-        if agent_skill_row_id == "":
-            raise ValueError("AgentSkill agent_skill_row_id is required")
-        existing = await cls.objects.filter(agent_skill_row_id=agent_skill_row_id).get_or_none()
-        if existing is None:
-            _ = await cls.objects.create(instance=skill)
-            return True
-        _ = await skill.save()
-        return True
-
-    @classmethod
     async def _validate_depends_on_exist(cls, depends_on: list[str]) -> None:
         for dep_id in depends_on:
             dep = await cls.get(cls.skill_row_id_for_active_company(dep_id))
@@ -241,9 +229,7 @@ class AgentSkill(CompanyScopedModel):
             raise ValueError(f"AgentSkill already exists: {payload.agent_skill_id}")
         await cls._validate_tool_refs(payload.tool_refs)
         await cls._validate_depends_on_exist(payload.depends_on)
-        saved_ok = await cls._persist(payload)
-        if not saved_ok:
-            raise RuntimeError(f"Failed to persist AgentSkill: {payload.agent_skill_id}")
+        _ = await cls.objects.create(instance=payload)
         logger.info("flows.agent_skill", agent_skill_id=payload.agent_skill_id)
         return payload
 
@@ -252,21 +238,19 @@ class AgentSkill(CompanyScopedModel):
         existing = await cls.require_by_agent_skill_id(payload.agent_skill_id)
         await cls._validate_tool_refs(payload.tool_refs)
         await cls._validate_depends_on_exist(payload.depends_on)
-        skill = existing.model_copy(
-            update={
-                "name": payload.name,
-                "description": payload.description,
-                "body_markdown": payload.body_markdown,
-                "tool_refs": payload.tool_refs,
-                "depends_on": payload.depends_on,
-                "references": payload.references,
-                "assets": payload.assets,
-            }
+        skill = cls(
+            agent_skill_id=existing.agent_skill_id,
+            company_id=existing.company_id,
+            agent_skill_row_id=existing.agent_skill_row_id,
+            name=payload.name,
+            description=payload.description,
+            body_markdown=payload.body_markdown,
+            tool_refs=payload.tool_refs,
+            depends_on=payload.depends_on,
+            references=payload.references,
+            assets=payload.assets,
         )
-        skill = cls.model_validate(skill.model_dump(mode="python"))
-        saved_ok = await cls._persist(skill)
-        if not saved_ok:
-            raise RuntimeError(f"Failed to persist AgentSkill: {skill.agent_skill_id}")
+        _ = await skill.save()
         logger.info("flows.agent_skill", agent_skill_id=skill.agent_skill_id)
         return skill
 
@@ -304,19 +288,11 @@ class AgentSkill(CompanyScopedModel):
         persist: bool = True,
     ) -> AgentSkill:
         parsed = parse_skill_md(markdown, agent_skill_id=agent_skill_id)
+        if persist:
+            return await AgentSkill.create(parsed)
         await cls._validate_tool_refs(parsed.tool_refs)
         await cls._validate_depends_on_exist(parsed.depends_on)
-        if not persist:
-            return parsed
-        existing = await cls.get(cls.skill_row_id_for_active_company(parsed.agent_skill_id))
-        if existing is not None:
-            raise ValueError(f"AgentSkill already exists: {parsed.agent_skill_id}")
-        stored = cls.model_validate(parsed.model_dump(mode="python"))
-        saved_ok = await cls._persist(stored)
-        if not saved_ok:
-            raise RuntimeError(f"Failed to persist AgentSkill: {stored.agent_skill_id}")
-        logger.info("flows.agent_skill", agent_skill_id=stored.agent_skill_id)
-        return stored
+        return parsed
 
 
 def parse_skill_md(markdown: str, *, agent_skill_id: str | None = None) -> AgentSkill:

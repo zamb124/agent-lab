@@ -28,7 +28,6 @@ PROTOCOL_HANDLERS: frozenset[str] = frozenset(
     {
         # A2A 1.0: agent card, JSON-RPC (+embed), interface, WS
         "apps/flows/src/api/a2a.py::get_agent_card",
-        "apps/flows/src/api/a2a.py::get_agent_card_well_known",
         "apps/flows/src/api/a2a.py::get_embed_interface",
         "apps/flows/src/api/a2a.py::get_flow_interface",
         "apps/flows/src/api/a2a.py::json_rpc_embed_handler",

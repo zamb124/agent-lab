@@ -65,3 +65,12 @@ def test_build_canvas_result_preview_llm_node() -> None:
     after = {"response": "Hello from LLM"}
     preview = build_canvas_result_preview("llm_node", after, [], "response")
     assert preview == "Hello from LLM"
+
+
+def test_preview_compares_user_fields_by_json_type_in_stable_order() -> None:
+    changes = compute_state_diff(
+        {"variables": {"files": 1, "values": [0.0, 1]}, "count": 1, "files": []},
+        {"variables": {"values": [-0.0, 1], "files": True}, "count": 1.0, "files": ["hidden"]},
+    )
+    assert [item.path for item in changes] == ["count", "variables.files", "variables.values"]
+    assert all(item.change_type == "changed" for item in changes)

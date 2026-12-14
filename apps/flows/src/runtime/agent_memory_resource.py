@@ -7,9 +7,11 @@ from collections.abc import Mapping
 from apps.flows.src.models import ResourceType
 from apps.flows.src.models.resource import (
     AgentMemoryResourceConfig,
+    MemoryResourceConfig,
     ResourceDefinition,
     ResourceReference,
     ResourceReferenceInput,
+    parse_memory_config,
 )
 from apps.flows.src.resources.merge import (
     merge_flow_skill_node_resource_maps,
@@ -22,7 +24,7 @@ async def resolve_agent_memory_settings_for_runtime(
     flow_resources: Mapping[str, ResourceReferenceInput],
     skill_resources: Mapping[str, ResourceReferenceInput] | None,
     node_resources_raw: Mapping[str, ResourceReferenceInput],
-) -> list[AgentMemoryResourceConfig] | None:
+) -> list[MemoryResourceConfig] | None:
     """Настройки всех agent_memory ресурсов склеенной карты — по одному на namespace.
 
     Ноль ресурсов — None. Несколько банков — законно: recall веером во все,
@@ -31,24 +33,30 @@ async def resolve_agent_memory_settings_for_runtime(
     merged = merge_flow_skill_node_resource_maps(
         flow_resources, skill_resources, node_resources_raw
     )
-    configs: list[AgentMemoryResourceConfig] = []
-    seen: set[str] = set()
+    configs: list[MemoryResourceConfig] = []
+    seen: dict[str, MemoryResourceConfig] = {}
     for key, ref_raw in merged.items():
         ref = ResourceReference.model_validate(ref_raw) if isinstance(ref_raw, dict) else ref_raw
-        config = await _agent_memory_config(key, ref)
+        config = await resolve_memory_reference(key, ref)
         if config is None:
             continue
-        if config.namespace.strip() == "":
+        if config.address.strip() == "":
             raise ValueError(f"agent_memory resource '{key}' requires non-empty namespace")
-        if config.namespace in seen:
+        if config.address in seen:
+            if seen[config.address] != config:
+                raise ValueError(f"Conflicting agent_memory settings for {config.address}")
             continue
-        seen.add(config.namespace)
+        seen[config.address] = config
         configs.append(config)
     if len(configs) == 0:
         return None
     # Мультибанк — норма: recall идёт веером во все банки, а вот автоматический
     # retain обязан иметь ровно один адресат — иначе граница записи неопределённа.
-    capture_banks = [c.namespace for c in configs if c.capture_enabled]
+    capture_banks = [
+        c.namespace
+        for c in configs
+        if isinstance(c, AgentMemoryResourceConfig) and c.capture_enabled
+    ]
     if len(capture_banks) > 1:
         raise ValueError(
             "multiple capture-enabled agent_memory banks: " + ", ".join(sorted(capture_banks))
@@ -56,13 +64,13 @@ async def resolve_agent_memory_settings_for_runtime(
     return configs
 
 
-async def _agent_memory_config(key: str, ref: ResourceReference) -> AgentMemoryResourceConfig | None:
+async def resolve_memory_reference(key: str, ref: ResourceReference) -> MemoryResourceConfig | None:
     if ref.is_inline:
         if ref.resource_type != ResourceType.AGENT_MEMORY:
             return None
         if ref.config is None:
             raise ValueError(f"agent_memory resource '{key}' without config")
-        return AgentMemoryResourceConfig.model_validate(dict(ref.config))
+        return parse_memory_config(dict(ref.config))
     resource_id = ref.resource_id
     if resource_id is None:
         raise ValueError(f"Resource '{key}': shared reference without resource_id")
@@ -78,7 +86,7 @@ async def _agent_memory_config(key: str, ref: ResourceReference) -> AgentMemoryR
             definition.config,
             ref.config,
         )
-    return AgentMemoryResourceConfig.model_validate(merged_config)
+    return parse_memory_config(merged_config)
 
 
-__all__ = ["resolve_agent_memory_settings_for_runtime"]
+__all__ = ["resolve_memory_reference", "resolve_agent_memory_settings_for_runtime"]

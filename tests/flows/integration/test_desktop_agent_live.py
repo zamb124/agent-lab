@@ -19,6 +19,7 @@ from apps.flows.di import FlowsDi
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
+from apps.flows.src.runtime.effective_llm_config import resolve_effective_llm_config_for_node
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import LlmNode
 from apps.flows.src.services.flows_loader import FlowsLoader, load_tools_to_db
@@ -110,8 +111,6 @@ async def test_agent_everyday_tasks_live(
     async with company_scope(company_id, unique_id, di):
         state = make_skill_state(flow_id="everyday", unique_id=unique_id, content=request_text)
         state.llm_selection = live_model if source == "chat" else None
-        # A valid answer in chat mode must come from the explicit selection.
-        node_model = model if state.llm_selection is None else "linnex-test-no-such-model"
         config = NodeConfig(
             node_id="writer",
             node_type=NodeType.LLM_NODE,
@@ -119,8 +118,16 @@ async def test_agent_everyday_tasks_live(
             description="",
             prompt="Отвечай по-русски. Даты в формате ДД.ММ.ГГГГ, суммы цифрами. Не придумывай данные.",
             tools=[],
-            llm=NodeLLMConfig(provider=provider, model=node_model, allow_model_selection=source == "chat"),
+            llm=(
+                NodeLLMConfig(allow_model_selection=True) if source == "chat"
+                else NodeLLMConfig(provider=provider, model=model)
+            ),
         )
+        route = await resolve_effective_llm_config_for_node(
+            config, state.llm_selection, llm_models_service=di.llm_models_service,
+        )
+        assert route.source == ("user_selection" if source == "chat" else "flow_explicit_primary")
+        assert (route.config.provider, route.config.model) == (provider, model)
         await ensure_workflow_started(
             di=di, state=state, flow_id=state.session_flow_id, branch_id=state.branch_id,
         )
@@ -140,6 +147,7 @@ async def test_agent_everyday_tasks_live(
 
 
 @pytest.mark.parametrize("provider", _PROVIDERS)
+@pytest.mark.timeout(260)
 @pytest.mark.parametrize("source", ["chat"])
 async def test_lara_edits_report_live(
     di: FlowsDi, crm_di: CrmDi, unique_id: str, live_model: LLMSelection,
@@ -193,10 +201,15 @@ async def test_lara_edits_report_live(
         )
         decision = tool_json(result.tool_results["flows_patch_node"])
         assert decision["mode"] == "propose" and decision["flow_id"] == target
+        assert decision["changed_fields"] == ["name"]
         pending = decision["pending_action_id"]
         assert isinstance(pending, str)
         before = await FlowConfig.current_for_flow(target)
         assert before is not None and before.version == original.version
+        competing = await di.lara_facade.preview_node_patch(
+            flow_id=target, branch_id="base", node_id="weekly_sales", patch={"name": "Прошлая неделя"},
+            state=state, idempotency_key=None,
+        )
         receipt = await di.lara_facade.apply_pending_action_from_http(
             pending_action_id=pending, context_id=state.context_id, idempotency_key=None,
         )
@@ -204,5 +217,17 @@ async def test_lara_edits_report_live(
         updated = await FlowConfig.current_for_flow(target)
         assert updated is not None and updated.version != original.version
         assert updated.nodes and original.nodes
-        assert updated.nodes["weekly_sales"]["name"] == "Продажи за неделю"
-        assert updated.nodes["weekly_sales"]["code"] == original.nodes["weekly_sales"]["code"]
+        assert updated.nodes == {
+            **original.nodes,
+            "weekly_sales": {**original.nodes["weekly_sales"], "name": "Продажи за неделю"},
+        }
+        repeated = await di.lara_facade.apply_pending_action_from_http(
+            pending_action_id=pending, context_id=state.context_id, idempotency_key=None,
+        )
+        assert repeated.action_id == receipt.action_id and repeated.status == "applied"
+        with pytest.raises(ValueError, match="Шаг изменился"):
+            _ = await di.lara_facade.apply_pending_action_from_http(
+                pending_action_id=competing.pending_action_id, context_id=state.context_id, idempotency_key=None,
+            )
+        final = await FlowConfig.current_for_flow(target)
+        assert final is not None and final.version == updated.version and final.nodes == updated.nodes

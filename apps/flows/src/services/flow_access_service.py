@@ -6,22 +6,16 @@ from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from apps.flows.authz.tuples import (
-    flow_branch_company_viewer_tuple,
-    flow_branch_flow_link,
-    flow_branch_group_viewer_tuple,
+    flow_branch_permission_tuples,
     flow_company_link,
-    flow_company_viewer_tuple,
-    flow_group_viewer_tuple,
     flow_owner_tuple,
+    flow_permission_tuples,
     flow_platform_link,
     flow_ui_share_flow_link,
     flow_ui_share_owner_tuple,
     flow_ui_share_public_editor_tuple,
     flow_ui_share_public_viewer_tuple,
-    tool_company_link,
-    tool_company_viewer_tuple,
-    tool_group_viewer_tuple,
-    tool_platform_link,
+    tool_permission_tuples,
 )
 from apps.flows.src.models.flow_config import FlowConfig
 from core.authz.ids import parse_namespace_key
@@ -189,42 +183,6 @@ class FlowAccessService:
             if ok
         ]
 
-    def _permission_viewer_writes(
-        self,
-        *,
-        flow_id: str,
-        company_id: str,
-        permission: Sequence[str],
-    ) -> list[AuthzTuple]:
-        groups = [item.strip() for item in permission if item.strip()]
-        if not groups:
-            return [flow_company_viewer_tuple(flow_id, company_id)]
-        return [
-            flow_group_viewer_tuple(flow_id, group_name, company_id=company_id)
-            for group_name in groups
-        ]
-
-    def _branch_permission_viewer_writes(
-        self,
-        *,
-        flow_id: str,
-        branch_id: str,
-        company_id: str,
-        permission: Sequence[str],
-        inherit_flow: bool,
-    ) -> list[AuthzTuple]:
-        if inherit_flow:
-            return []
-        groups = [item.strip() for item in permission if item.strip()]
-        if not groups:
-            return [flow_branch_company_viewer_tuple(flow_id, branch_id, company_id)]
-        return [
-            flow_branch_group_viewer_tuple(
-                flow_id, branch_id, group_name, company_id=company_id
-            )
-            for group_name in groups
-        ]
-
     async def sync_flow_saved(
         self,
         config: FlowConfig,
@@ -246,7 +204,7 @@ class FlowAccessService:
             flow_company_link(flow_id, company_id),
             flow_platform_link(flow_id, company_id=company_id),
             *owners,
-            *self._permission_viewer_writes(
+            *flow_permission_tuples(
                 flow_id=flow_id,
                 company_id=company_id,
                 permission=config.permission,
@@ -265,18 +223,8 @@ class FlowAccessService:
                 flow_id, branch_id, company_id=company_id
             )
             branch_existing = await self._authz.list_tuples(branch_obj)
-            inherit = not branch.permission
-            branch_desired: list[AuthzTuple] = [
-                flow_branch_flow_link(flow_id, branch_id, company_id=company_id)
-            ]
-            branch_desired.extend(
-                self._branch_permission_viewer_writes(
-                    flow_id=flow_id,
-                    branch_id=branch_id,
-                    company_id=company_id,
-                    permission=branch.permission,
-                    inherit_flow=inherit,
-                )
+            branch_desired = flow_branch_permission_tuples(
+                flow_id, branch_id, company_id, branch.permission,
             )
             branch_desired_set = frozenset(branch_desired)
             branch_existing_set = frozenset(branch_existing)
@@ -319,19 +267,7 @@ class FlowAccessService:
         existing = await self._authz.list_tuples(
             AuthzObject.tool(tool_id, company_id=company_id)
         )
-        groups = [item.strip() for item in permission if item.strip()]
-        desired: list[AuthzTuple] = [
-            tool_company_link(tool_id, company_id),
-            tool_platform_link(tool_id, company_id=company_id),
-        ]
-        if not groups:
-            desired.append(tool_company_viewer_tuple(tool_id, company_id))
-        else:
-            desired.extend(
-                tool_group_viewer_tuple(tool_id, group_name, company_id=company_id)
-                for group_name in groups
-            )
-        desired_set = frozenset(desired)
+        desired_set = frozenset(tool_permission_tuples(tool_id, company_id, permission))
         existing_set = frozenset(existing)
         writes = list(desired_set - existing_set)
         deletes = list(existing_set - desired_set)

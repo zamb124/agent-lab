@@ -1,16 +1,19 @@
 """Граница A2A → PostgreSQL → TaskIQ. Конкурирующие транзакции на тестовой БД."""
 
 import asyncio
+import json
 from datetime import timedelta
 
 import pytest
 from a2a.types import Message, Part, Role, TaskState, TaskStatusUpdateEvent
+from pydantic import ValidationError
 
 from apps.flows.src.models.a2a_projection import A2ATaskProjection
 from apps.flows.src.models.flow_dispatch import FlowDispatch, FlowRun
 from apps.flows.src.streaming.base import canceled_status
-from core.a2a import message_to_json_dict
 from core.context import require_context
+from core.files.file_ref import FileRef
+from core.secrets.crypto import encrypt_secret
 from core.utils.time import utcnow
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.no_test_doubles]
@@ -24,8 +27,8 @@ def _turn(unique_id: str):
     assert context.active_company is not None
     run = FlowRun(
         session_id=f"flow:{unique_id}", flow_id="flow", task_id=f"task-{unique_id}",
-        context_id=unique_id, user_id=context.user.user_id, content="start",
-        message=message_to_json_dict(message), context_data=context.to_dict(), background_kind="flow_task",
+        context_id=unique_id, content="start",
+        message=message, context=context, background_kind="flow_task",
     )
     return context.active_company.company_id, run, message
 
@@ -34,9 +37,7 @@ async def test_concurrent_turn_has_one_delivery_and_one_consumer(unique_id: str)
     company_id, run, message = _turn(unique_id)
 
     async def send():
-        return await FlowDispatch.accept_turn(
-            run.model_copy(update={"message": message_to_json_dict(message)}), company_id=company_id,
-        )
+        return await FlowDispatch.accept_turn(run)
 
     accepted = await asyncio.gather(send(), send())
     for task, cursor, _ in accepted:
@@ -63,8 +64,8 @@ async def test_concurrent_turn_has_one_delivery_and_one_consumer(unique_id: str)
 
 
 async def test_relay_recovers_committed_turn_without_initial_publish(unique_id: str) -> None:
-    company_id, run, _ = _turn(unique_id)
-    _, _, dispatch = await FlowDispatch.accept_turn(run, company_id=company_id)
+    _, run, _ = _turn(unique_id)
+    _, _, dispatch = await FlowDispatch.accept_turn(run)
     assert dispatch is not None
     now = utcnow()
     _ = await FlowDispatch.objects.filter(dispatch_id=dispatch.dispatch_id).update(
@@ -80,7 +81,7 @@ async def test_relay_recovers_committed_turn_without_initial_publish(unique_id: 
 
 async def test_cancel_fences_queued_turn_and_internal_continuation(unique_id: str) -> None:
     company_id, run, _ = _turn(unique_id)
-    _, _, turn = await FlowDispatch.accept_turn(run, company_id=company_id)
+    _, _, turn = await FlowDispatch.accept_turn(run)
     assert turn is not None
     continuation = await FlowDispatch.stage(run.model_copy(update={"message": None, "is_resume": True}))
     await A2ATaskProjection.append_event(
@@ -95,3 +96,35 @@ async def test_cancel_fences_queued_turn_and_internal_continuation(unique_id: st
     assert not await FlowDispatch.objects.filter(dispatch_id=continuation.dispatch_id).exists()
     receipt = await FlowDispatch.objects.filter(dispatch_id=turn.dispatch_id).get()
     assert receipt.command_encrypted is None
+
+
+async def test_claim_validates_full_command_before_consuming_it(unique_id: str) -> None:
+    _, run, original = _turn(unique_id)
+    run.context = run.context.model_copy(deep=True)
+    run.context.state = {"runtime": True}
+    run.context.flow_config = {"excluded": True}
+    run.context.auth_token = "test-only-transport"
+    run.files = [FileRef(file_id=unique_id, original_name="a.txt", content_type="text/plain", file_size=4)]
+    with pytest.raises(ValueError, match="accept_turn"):
+        await FlowDispatch.stage(run)
+    assert not await FlowDispatch.objects.filter(task_id=run.task_id).exists()
+    _, _, row = await FlowDispatch.accept_turn(run)
+    assert row is not None
+    assert row.command_encrypted and run.context.auth_token not in row.command_encrypted
+    broken = json.loads(run.model_dump_json())
+    broken["files"] = [{}]
+    _ = await FlowDispatch.objects.filter(dispatch_id=row.dispatch_id).update(
+        returning=False, using="flows", command_encrypted=encrypt_secret(json.dumps(broken)),
+    )
+    with pytest.raises(ValidationError, match="files"):
+        await FlowDispatch.claim(session_id=run.session_id, dispatch_id=row.dispatch_id)
+    pending = await FlowDispatch.get(row.dispatch_id)
+    assert pending is not None and pending.command_encrypted and pending.deliver_at
+    _ = await FlowDispatch.objects.filter(dispatch_id=row.dispatch_id).update(
+        returning=False, using="flows", command_encrypted=row.command_encrypted,
+    )
+    received = await FlowDispatch.claim(session_id=run.session_id, dispatch_id=row.dispatch_id)
+    assert received is not None and received.message == original
+    assert received.files == run.files and received.files[0].file_id == unique_id
+    assert received.context.auth_token == run.context.auth_token
+    assert received.context.state is None and received.context.flow_config is None

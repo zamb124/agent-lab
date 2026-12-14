@@ -5,7 +5,8 @@ from __future__ import annotations
 from uuid import uuid4
 
 from apps.flows.src.contracts import FlowFactoryProtocol, ToolRegistryProtocol
-from apps.flows.src.durable_execution.manager import DurableWorkflowRuntime, create_initial_state
+from apps.flows.src.durable_execution.manager import DurableWorkflowRuntime
+from apps.flows.src.state import ExecutionState
 from core.context import require_context
 from core.datasources.models import (
     DatasourceConnection,
@@ -54,7 +55,7 @@ class DatasourceFlowExecutor:
         ctx = require_context()
         context_id = f"ds-{uuid4().hex}"
         session_id = f"{flow_id}:{context_id}"
-        state = create_initial_state(
+        state = ExecutionState(
             task_id=context_id,
             context_id=context_id,
             user_id=ctx.user.user_id,
@@ -68,7 +69,7 @@ class DatasourceFlowExecutor:
         state["datasource_as_test"] = as_test
         if sql is not None:
             state["sql"] = sql
-        _ = await self._workflow_runtime.save_state(session_id, state)
+        _ = await self._workflow_runtime.record_state_event(session_id, state)
         flow = await self._flow_factory.get_flow(
             flow_id,
             branch_id,

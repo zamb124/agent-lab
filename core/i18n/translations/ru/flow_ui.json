@@ -161,6 +161,7 @@
   "memory_channel_graph": "связи",
   "memory_panel_empty": "Память пока не использовалась в этом разговоре — задайте вопрос, и записи зажгутся здесь",
   "memory_panel_feed": "Активность памяти",
+  "memory_public_read_only": "Публичный банк · только чтение",
   "memory_panel_subtitle": "память, которая работает в этом разговоре",
   "memory_panel_open_networkle": "Открыть полный граф в NetWorkle",
   "memory_detail_preview": "Показано {shown} из {total}",

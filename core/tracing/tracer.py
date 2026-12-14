@@ -357,12 +357,16 @@ class PlatformTracer:
         branch_id: str | None = None,
         channel: str | None = None,
         is_resume: bool = False,
+        *,
+        trace_id: str | None = None,
+        parent_span_id: str | None = None,
     ) -> TraceContext:
-        """Создает новый TraceContext."""
-        trace_id, span_id = self._generate_ids()
+        """Новый span в заданной трассе либо в новой трассе запроса."""
+        generated_id, span_id = self._generate_ids()
         return TraceContext(
-            trace_id=trace_id,
+            trace_id=generated_id if trace_id is None else trace_id,
             span_id=span_id,
+            parent_span_id=parent_span_id,
             user_id=user_id,
             user_name=user_name,
             user_groups=user_groups or [],
@@ -392,42 +396,6 @@ class PlatformTracer:
             span_id=span_id,
             parent_span_id=merged_parent_span_id,
             **updates,
-        )
-
-    def continue_trace_context(
-        self,
-        trace_id: str,
-        *,
-        parent_span_id: str | None = None,
-        user_id: str | None = None,
-        user_name: str | None = None,
-        user_groups: list[str] | None = None,
-        session_auth: str | None = None,
-        session_agent: str | None = None,
-        task_id: str | None = None,
-        context_id: str | None = None,
-        flow_id: str | None = None,
-        branch_id: str | None = None,
-        channel: str | None = None,
-        is_resume: bool = False,
-    ) -> TraceContext:
-        """Продолжение существующего trace_id (HTTP reply в handoff child)."""
-        _, span_id = self._generate_ids()
-        return TraceContext(
-            trace_id=trace_id,
-            span_id=span_id,
-            parent_span_id=parent_span_id,
-            user_id=user_id,
-            user_name=user_name,
-            user_groups=user_groups or [],
-            session_auth=session_auth,
-            session_agent=session_agent,
-            task_id=task_id,
-            context_id=context_id,
-            flow_id=flow_id,
-            branch_id=branch_id,
-            channel=channel,
-            is_resume=is_resume,
         )
 
     def _base_attributes(self, trace_ctx: TraceContext | None) -> dict[str, OtelAttributeValue]:

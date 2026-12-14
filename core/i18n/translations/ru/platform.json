@@ -299,6 +299,7 @@
         "address_unknown": "Сохранённый адрес не найден",
         "address_unverifiable": "Не удалось проверить адрес — уточните его",
         "agent_memory_analysis_active": "Разбор заметки {note_id} уже выполняется.",
+        "agent_memory_read_only": "Банк памяти {namespace} доступен только для чтения.",
         "agent_memory_namespace_conflict": "Пространство {namespace} уже существует и не является банком памяти агента.",
         "agent_memory_namespace_not_found": "Пространство памяти {namespace} не найдено.",
         "ai_empty_result": "AI вернул пустой результат",

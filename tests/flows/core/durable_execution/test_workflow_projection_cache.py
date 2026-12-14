@@ -6,8 +6,9 @@ import json
 
 import pytest
 
-from apps.flows.src.durable_execution import WorkflowEventType, create_initial_state
+from apps.flows.src.durable_execution import WorkflowEventType
 from apps.flows.src.durable_execution.manager import _WORKFLOW_PROJECTION_CACHE_TTL_SECONDS
+from apps.flows.src.state import ExecutionState
 from core.context import require_context
 
 
@@ -20,14 +21,14 @@ async def test_projection_cache_follows_durable_head(di, unique_id: str, damage:
     company = require_context().active_company
     assert company is not None
     key = f"flows:workflow_projection:{company.company_id}:{session_id}"
-    state = create_initial_state(
+    state = ExecutionState(
         task_id=f"task-{unique_id}",
         context_id=unique_id,
         session_id=session_id,
         user_id=require_context().user.user_id,
         content="first",
     )
-    await runtime.save_state(
+    _ = await runtime.record_state_event(
         session_id, state, event_type=WorkflowEventType.state_projection_committed, snapshot=True,
     )
     previous = await redis.get(key)
@@ -35,7 +36,7 @@ async def test_projection_cache_follows_durable_head(di, unique_id: str, damage:
     assert 0 < await redis.ttl(key) <= _WORKFLOW_PROJECTION_CACHE_TTL_SECONDS
 
     state.content = "second"
-    await runtime.save_state(
+    _ = await runtime.record_state_event(
         session_id, state, event_type=WorkflowEventType.state_projection_committed, snapshot=True,
     )
     current = await redis.get(key)
@@ -79,7 +80,7 @@ async def test_cancellation_fences_late_worker_and_allows_next_turn(di, unique_i
 
     runtime = di.workflow_runtime
     session_id = f"cancel:{unique_id}"
-    state = create_initial_state(
+    state = ExecutionState(
         task_id=f"old-{unique_id}", context_id=unique_id,
         session_id=session_id, user_id=require_context().user.user_id, content="first",
     )
@@ -88,12 +89,12 @@ async def test_cancellation_fences_late_worker_and_allows_next_turn(di, unique_i
         body=UserMessageInterrupt(question="Continue?"),
         system=InterruptSystemContext(task_id=state.task_id, context_id=unique_id),
     )
-    await runtime.save_state(session_id, state, event_type=event_type, snapshot=True)
-    late = state.runtime_copy()
+    _ = await runtime.record_state_event(session_id, state, event_type=event_type, snapshot=True)
+    late = state.model_copy(deep=True)
     await runtime.save_terminal_state(session_id, state, "canceled")
     canceled = await runtime.get_active_execution_position(session_id)
     with pytest.raises(FlowCancelled):
-        await runtime.save_state(session_id, late, event_type=event_type)
+        _ = await runtime.record_state_event(session_id, late, event_type=event_type)
     with pytest.raises(FlowCancelled):
         await runtime.record_state_events(
             session_id, [WorkflowStateEventSpec(state=late, event_type=event_type)] * 2,
@@ -107,7 +108,7 @@ async def test_cancellation_fences_late_worker_and_allows_next_turn(di, unique_i
     assert restored.terminal_task_state == "canceled"
     restored.task_id = f"new-{unique_id}"
     restored.terminal_task_state = None
-    await runtime.save_state(session_id, restored, event_type=event_type)
+    _ = await runtime.record_state_event(session_id, restored, event_type=event_type)
     loaded = await runtime.get_state(session_id)
     assert loaded is not None
     assert loaded.task_id == restored.task_id
@@ -121,13 +122,13 @@ async def test_replay_preserves_search_scores_and_json_types(di, unique_id: str)
     company = require_context().active_company
     assert company is not None
     key = f"flows:workflow_projection:{company.company_id}:{session_id}"
-    state = create_initial_state(
+    state = ExecutionState(
         task_id=f"task-{unique_id}", context_id=unique_id, session_id=session_id,
         user_id=require_context().user.user_id, content="search",
     )
     event = WorkflowEventType.state_projection_committed
     state.variables["results"] = [{"score": 1 / 65, "selected": 1}]
-    await runtime.save_state(session_id, state, event_type=event, snapshot=True)
+    _ = await runtime.record_state_event(session_id, state, event_type=event, snapshot=True)
     await di.redis_client.delete(key)
     restored = await runtime.get_state(session_id)
     assert restored is not None
@@ -135,8 +136,32 @@ async def test_replay_preserves_search_scores_and_json_types(di, unique_id: str)
 
     restored.variables["results"] = [{"score": 1 / 65, "selected": True}]
     restored.variables["next_score"] = 1 / 70
-    await runtime.save_state(session_id, restored, event_type=event, snapshot=False)
+    _ = await runtime.record_state_event(session_id, restored, event_type=event, snapshot=False)
     await di.redis_client.delete(key)
     replayed = await runtime.get_state(session_id)
     assert replayed is not None
     assert json.dumps(replayed.variables, sort_keys=True) == json.dumps(restored.variables, sort_keys=True)
+
+
+@pytest.mark.asyncio
+async def test_mixed_session_batch_rejected_before_any_append(di, unique_id: str) -> None:
+    from apps.flows.src.durable_execution.manager import WorkflowStateEventSpec
+
+    runtime = di.workflow_runtime
+    session_id = f"projection:{unique_id}"
+    state = ExecutionState(
+        task_id=f"task-{unique_id}",
+        context_id=unique_id,
+        session_id=session_id,
+        user_id=require_context().user.user_id,
+        content="first",
+    )
+    foreign = state.model_copy(update={"session_id": f"other:{unique_id}"})
+    events = [
+        WorkflowStateEventSpec(state=item, event_type=WorkflowEventType.state_projection_committed)
+        for item in (state, foreign)
+    ]
+    with pytest.raises(ValueError, match="session does not match projection"):
+        await runtime.record_state_events(session_id, events)
+    assert await runtime.get_active_execution_position(session_id) is None
+    assert await runtime.get_active_execution_position(foreign.session_id) is None

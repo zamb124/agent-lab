@@ -980,6 +980,7 @@ class MemoryRecallRequest(BaseModel):
 
     namespace: str = Field(..., min_length=1)
     query: str = Field(..., min_length=1)
+    read_scope: Literal["bank", "company", "bank_and_personal"] = "company"
     budget: MemoryRecallBudget = Field(default="standard")
     max_tokens: int = Field(default=2048, ge=128)
     occurred_start: datetime | None = None
@@ -1016,6 +1017,7 @@ class MemoryRecallItem(BaseModel):
     evidence_entity_ids: list[str] = Field(default_factory=list)
     source_note_id: str | None = None
     source_excerpt: str | None = None
+    source_url: str | None = None
 
 
 class MemoryRecallResponse(BaseModel):
@@ -1024,6 +1026,7 @@ class MemoryRecallResponse(BaseModel):
     namespace: str
     namespaces: list[str]
     recall_mission: str | None = None
+    revision: int | None = None
     items: list[MemoryRecallItem] = Field(default_factory=list)
 
 
@@ -1041,6 +1044,7 @@ class NamespacesReflectRequest(BaseModel):
 
     namespace: str = Field(..., min_length=1)
     query: str = Field(..., min_length=1)
+    read_scope: Literal["bank", "company", "bank_and_personal"] = "company"
     budget: NamespacesReflectBudget = Field(default="standard")
     max_tokens: int = Field(default=4096, ge=256)
     # Измерения исполнения — server-side из platform context, wire их не выражает

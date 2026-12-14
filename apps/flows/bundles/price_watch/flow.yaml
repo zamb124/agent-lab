@@ -1,0 +1,169 @@
+flow_id: price_watch
+name: Изменения тарифов
+description: Найдите цену на открытой странице или в прайс-листе Word. Подтвердите значение и сравните со следующей редакцией.
+permission: []
+tags: [research, documents]
+entry: compare
+nodes:
+  compare:
+    node_type: code
+    name: Сверить цену и условия оплаты
+    language: python
+    entrypoint: run
+    code: |
+      import re
+      from datetime import datetime, timedelta, timezone
+      from decimal import Decimal
+      from bs4 import BeautifulSoup
+
+      GUIDE = ("Пришлите https-ссылку и название тарифа на следующей строке. "
+               "Для своего прайс-листа приложите один DOCX и напишите поставщика и тариф на отдельных строках. "
+               "Имя файла при сравнении не учитывается.")
+      PRICE = (r"(?<![\d.,])([1-9]\d{0,8}|[1-9]\d{0,2}(?: \d{3}){1,2})([.,]\d{1,2})?\s*"
+               r"(₽|€|\$|руб\.?|RUB|USD|EUR)\s*(?:/|в |за |per )\s*"
+               r"(месяц|мес|год|mo(?:nth)?|yr|year)\b(,? (?:billed annually|при оплате за год))?")
+
+
+      def money(row):
+          suffix = " · оплата за год" if row["annual"] else ""
+          return f"{row['value']} {row['currency']} / {row['period']}" + suffix
+
+
+      def extract(raw, plan):
+          text = " ".join(raw.split())
+          matches = []
+          for found in re.finditer(r"(?<!\w)" + re.escape(plan) + r"(?!\w)", text, re.I):
+              fragment = text[found.end():found.end() + 150]
+              price = re.search(PRICE, fragment, re.I)
+              if not price or price.start() > 90 or re.search(r"\d|₽|€|\$", fragment[:price.start()]):
+                  continue
+              number, fraction, currency, period, annual = price.groups()
+              value = Decimal(number.replace(" ", "") + (fraction or "").replace(",", "."))
+              unit = {"₽": "RUB", "руб": "RUB", "€": "EUR", "$": "USD"}.get(currency.lower().rstrip("."), currency.upper())
+              term = "год" if period.casefold() in ("год", "yr", "year") else "месяц"
+              snippet = re.sub(r"[{}\\]", " ", plan + fragment[:price.end()])
+              matches.append({"value": f"{value:.2f}", "currency": unit, "period": term,
+                              "annual": bool(annual), "fragment": snippet})
+          if len(matches) != 1:
+              raise ValueError("Не удалось выделить одну цену. Уточните название или проверьте страницу. База сравнения сохранена.")
+          return matches[0]
+
+
+      async def word(state, metadata):
+          urls = set(re.findall(r"^url: (.+)$", metadata, re.MULTILINE))
+          inputs = [row for row in state["files"] if row["url"] in urls]
+          if len(inputs) != 1 or len(urls) != 1:
+              raise ValueError(GUIDE)
+          fid = inputs[0]["file_id"]
+          info = await files.get_metadata(file_id=fid)
+          if not info["original_name"].lower().endswith(".docx") or info["file_size"] > 2000000:
+              raise ValueError("Приложите один документ DOCX до 2 МБ.")
+          files_read = await files.read(file_ids=[fid], forced_lane="text", recursive=False)
+          latest = await files.get_metadata(file_id=fid)
+          docs = files_read["files"]
+          if (len(docs) != 1 or not docs[0]["success"] or docs[0]["truncated"] or not docs[0]["complete"]
+                  or any(p["truncated"] for p in docs[0]["results"]) or info["checksum"] != latest["checksum"]):
+              raise ValueError("Прайс-лист изменился или прочитан не полностью. Пришлите актуальную версию.")
+          return " ".join(p["result"] for p in docs[0]["results"]), fid
+
+
+      def source_card(row):
+          if row["fid"]:
+              return {"type": "file_card", "block_id": "original", "file_id": row["fid"]}
+          return {"type": "link", "block_id": "original", "label": "Проверить на сайте", "url": row["source"]}
+
+
+      def button(name, label, ticket):
+          return {"type": "button", "block_id": name, "label": label,
+                  "action": {"name": name, "payload": {"ticket": ticket}}}
+
+
+      async def run(args, state):
+          action = state.get("ui_action")
+          prior = state.get("price_base")
+          draft = state.get("quote")
+          if action and action["name"] == "accept":
+              if not draft or draft["ticket"] != action["payload"]["ticket"]:
+                  return {"response": "Этот снимок устарел. Откройте последнюю цену."}
+              blocks = [] if draft["fid"] else [button("check", "Проверить цену", draft["ticket"])]
+              await ui.render(slot_id="conversation", blocks=[source_card(draft)] + blocks)
+              note = " Для следующей проверки укажите того же поставщика и тариф." if draft["fid"] else ""
+              return {"price_base": draft, "quote": {}, "response": "Цена подтверждена · " + money(draft) + "." + note}
+          message, attached, metadata = (state.get("content") or "").partition("\n[FILE]\n")
+          if action:
+              if (not prior or prior["fid"] or action["name"] != "check"
+                      or action["payload"]["ticket"] != prior["ticket"]):
+                  return {"response": "Выберите текущий тариф для сравнения."}
+              url, plan = prior["source"], prior["plan"]
+              attached = ""
+          elif attached:
+              source, _, plan = message.strip().partition("\n")
+              if not re.fullmatch(r"[\w .-]{2,65}", source):
+                  return {"response": GUIDE}
+          else:
+              url, _, source, _, plan = message.strip().partition("\n")
+              if not re.fullmatch(r"[\w .-]{2,65}", source):
+                  return {"response": GUIDE}.partition("\n")
+              plan = plan.strip()
+          if not re.fullmatch(r"[\w -]{2,50}", plan):
+              return {"response": GUIDE}
+          try:
+              if attached:
+                  text, fid = await word(state, metadata)
+              else:
+                  if not re.fullmatch(r"https://[A-Za-z0-9.-]+(?:/[A-Za-z0-9_./%-]*)?", url):
+                      raise ValueError(GUIDE)
+                  reply = await http.get(url=url, timeout_seconds=12)
+                  if reply["status_code"] != 200 or not 0 < len(reply["body_text"]) <= 2000000:
+                      raise ValueError("Страница не открылась или больше 2 МБ. Попробуйте позже.")
+                  root = BeautifulSoup(reply["body_text"], "html.parser")
+                  for tag in root(["script", "style", "svg", "noscript"]):
+                      tag.decompose()
+                  source, text, fid = url, " ".join(root.stripped_strings), ""
+              found = extract(text, plan)
+          except ValueError as exc:
+              return {"response": str(exc)}
+          except RuntimeError:
+              return {"response": "Источник недоступен. База сравнения сохранена. Повторите проверку позже."}
+          stamp = datetime.now(timezone(timedelta(hours=3))).strftime("%d.%m.%Y %H:%M:%S МСК")
+          ticket = state["task_id"]
+          row = {**found, "plan": plan, "source": source, "fid": fid, "stamp": stamp, "ticket": ticket}
+          same = prior and prior["source"] == source and prior["plan"].casefold() == plan.casefold()
+          if same and money(prior) == money(row):
+              blocks = [] if fid else [button("check", "Проверить снова", prior["ticket"])]
+              await ui.render(slot_id="conversation", blocks=[source_card(row)] + blocks)
+              return {"response": f"Цена не изменилась · {money(row)}. Проверено {stamp}.", "quote": {}}
+          blocks = [{"type": "heading", "block_id": "plan", "text": source + " · " + plan if fid else plan}]
+          if same:
+              blocks.append({"type": "metric", "block_id": "before", "label": "Было",
+                             "value": money(prior), "hint": prior["stamp"]})
+          blocks.extend([
+              {"type": "metric", "block_id": "after", "label": "Стало" if same else "Цена",
+               "value": money(row), "hint": stamp},
+              {"type": "alert", "block_id": "fragment", "title": "Фрагмент источника", "message": row["fragment"]},
+              source_card(row),
+              button("accept", "Сравнивать с этой ценой", ticket),
+          ])
+          await ui.render(slot_id="conversation", blocks=blocks)
+          note = "Условия изменились." if same else "Проверьте цену и период оплаты."
+          if prior and not same:
+              note += " После подтверждения этот тариф заменит предыдущий."
+          return {"quote": row, "response": note}
+edges:
+  - from_node: compare
+    to_node: null
+branches: {}
+interface:
+  start_page_id: dialog
+  pages:
+    - page_id: dialog
+      title: Тарифы
+      show_title: false
+      blocks:
+        - type: conversation
+          block_id: conversation
+          settings:
+            greeting: "Пришлите адрес страницы и название тарифа на двух строках. Или приложите прайс-лист DOCX и укажите поставщика и тариф на двух строках. Сначала покажу цену для проверки."
+            placeholder: "Ссылка и тариф или поставщик и тариф из Word"
+            suggested_prompts:
+              - "https://n8n.io/pricing/\nStarter"

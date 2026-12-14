@@ -7,17 +7,14 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
 
 from apps.flows.config import get_settings
 from apps.flows.src.a2a import A2ATaskProjectionService
-from apps.flows.src.channels.types import FlowExecutionTarget, PreparedTaskParams
 from apps.flows.src.durable_execution import (
     DurableWorkflowRuntime,
     FlowHandbackCompletedPayload,
     FlowHandoffInitiatedPayload,
     WorkflowEventType,
-    create_initial_state,
 )
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.flow_config import FlowConfig
@@ -31,13 +28,10 @@ from apps.flows.src.services.handoff_context_service import (
 )
 from apps.flows.src.services.handoff_tracing import (
     HANDBACK_OP_COMPLETED,
-    continue_handoff_trace_context,
-    fork_handoff_trace_context,
     handoff_span_attributes,
-    trace_context_to_kiq_payload,
 )
 from apps.flows.src.state import ExecutionState
-from apps.flows.src.state.interrupt import HandoffInterrupt, InterruptKind
+from apps.flows.src.state.interrupt import HandoffInterrupt
 from apps.flows.src.state.interrupt_manager import InterruptManager
 from apps.flows.src.streaming.emitter import Emitter
 from apps.flows.src.tasks.dispatch import enqueue_continuation
@@ -47,16 +41,10 @@ from core.logging import get_logger
 from core.models.context_models import Context
 from core.tracing.context import TraceContext
 from core.tracing.operation_span import traced_operation
+from core.tracing.tracer import get_tracer
 from core.types import JsonObject
 
 logger = get_logger(__name__)
-
-
-@dataclass(frozen=True)
-class HandoffRouting:
-    child_session_id: str
-    child_flow_id: str
-    child_branch_id: str
 
 
 class HandoffOrchestratorService:
@@ -113,67 +101,32 @@ class HandoffOrchestratorService:
             )
         return child_depth
 
-    async def resolve_execution_target(
-        self,
-        *,
-        parent_flow_id: str,
-        params: PreparedTaskParams,
-    ) -> FlowExecutionTarget:
-        if not params.is_handoff_user_reply:
-            return FlowExecutionTarget(
-                flow_id=parent_flow_id,
-                session_id=params.session_id,
-                context_id=params.context_id,
-                branch_id=params.branch_id,
-                is_resume=params.is_resume,
-            )
-        if params.handoff_child_flow_id is None or params.handoff_child_session_id is None:
-            raise ValueError("handoff user reply requires child routing fields")
-        child_state = await self._workflow_runtime.get_state(params.handoff_child_session_id)
-        if child_state is None:
-            raise ValueError(
-                f"child state not initialized: {params.handoff_child_session_id}"
-            )
-        child_branch_id = params.handoff_child_branch_id or child_state.branch_id
-        return FlowExecutionTarget(
-            flow_id=params.handoff_child_flow_id,
-            session_id=params.handoff_child_session_id,
-            context_id=child_state.context_id,
-            branch_id=child_branch_id,
-            is_resume=bool(child_state.interrupt or child_state.breakpoint_hit),
-        )
-
-    def resolve_active_handoff_child(self, state: ExecutionState) -> HandoffRouting | None:
-        if state.interrupt is None:
-            return None
-        if state.interrupt.body.kind != InterruptKind.HANDOFF:
-            return None
-        body = state.interrupt.body
-        for link in state.child_workflows.values():
-            if not link.handoff:
-                continue
-            if link.status not in ("running", "suspended"):
-                continue
-            return HandoffRouting(
-                child_session_id=link.child_session_id,
-                child_flow_id=link.child_flow_id,
-                child_branch_id=link.child_flow_branch_id,
-            )
-        for item in state.interrupt_path:
-            if item.child_session_id and item.child_flow_id:
-                branch_id = item.child_flow_branch_id or body.target_branch_id
-                return HandoffRouting(
-                    child_session_id=item.child_session_id,
-                    child_flow_id=item.child_flow_id,
-                    child_branch_id=branch_id,
-                )
-        return None
+    async def require_handoff_child(self, parent: ExecutionState) -> ExecutionState:
+        """Маршрут ответа определяет активная связь с дочерней сессией."""
+        if parent.interrupt is None or not isinstance(parent.interrupt.body, HandoffInterrupt):
+            raise ValueError("Handoff reply requires an active handoff interrupt")
+        body = parent.interrupt.body
+        context_id, session_id = self.build_child_session_ids(parent.context_id, body.target_flow_id)
+        link = parent.child_workflows.get(session_id)
+        if (
+            link is None or not link.handoff or link.status not in ("running", "suspended")
+            or link.parent_session_id != parent.session_id or link.child_session_id != session_id
+            or link.child_flow_id != body.target_flow_id or link.child_flow_branch_id != body.target_branch_id
+        ):
+            raise ValueError("Handoff reply requires an active child workflow link")
+        child = await self._workflow_runtime.get_state(session_id)
+        if (
+            child is None or child.handoff_parent_session_id != parent.session_id
+            or child.session_id != session_id or child.context_id != context_id
+            or child.branch_id != link.child_flow_branch_id
+        ):
+            raise ValueError("Handoff child state does not match the active workflow link")
+        return child
 
     async def ensure_child_state(
         self,
         *,
         parent_state: ExecutionState,
-        parent_params: PreparedTaskParams,
         body: HandoffInterrupt,
         child_session_id: str,
         child_context_id: str,
@@ -188,7 +141,7 @@ class HandoffOrchestratorService:
         if not initial_content:
             initial_content = body.reason or body.question
 
-        child_state = create_initial_state(
+        child_state = ExecutionState(
             task_id=child_task_id,
             context_id=child_context_id,
             user_id=parent_state.user_id,
@@ -199,7 +152,7 @@ class HandoffOrchestratorService:
         )
         child_state.user_groups = list(parent_state.user_groups)
         child_state.variables = dict(body.variables)
-        child_state.handoff_parent_session_id = parent_params.session_id
+        child_state.handoff_parent_session_id = parent_state.session_id
         child_state.handoff_depth = child_depth
         if parent_state.handoff_trace_id is not None:
             child_state.handoff_trace_id = parent_state.handoff_trace_id
@@ -210,7 +163,7 @@ class HandoffOrchestratorService:
             body=body,
         )
 
-        _ = await self._workflow_runtime.save_state(
+        _ = await self._workflow_runtime.record_state_event(
             child_session_id,
             child_state,
             event_type=WorkflowEventType.state_projection_committed,
@@ -230,7 +183,7 @@ class HandoffOrchestratorService:
         trace_id: str | None = None,
         span_id: str | None = None,
     ) -> None:
-        _ = await self._workflow_runtime.save_state(
+        _ = await self._workflow_runtime.record_state_event(
             parent_session_id,
             parent_state,
             event_type=WorkflowEventType.handoff_initiated,
@@ -249,19 +202,17 @@ class HandoffOrchestratorService:
     async def kickoff_child_flow(
         self,
         *,
-        parent_params: PreparedTaskParams,
         parent_state: ExecutionState,
         body: HandoffInterrupt,
         child_session_id: str,
         child_context_id: str,
         child_depth: int,
         channel_name: str,
-        context_data: JsonObject,
+        context: Context,
         trace_context: TraceContext | None = None,
     ) -> None:
         child_state = await self.ensure_child_state(
             parent_state=parent_state,
-            parent_params=parent_params,
             body=body,
             child_session_id=child_session_id,
             child_context_id=child_context_id,
@@ -272,7 +223,7 @@ class HandoffOrchestratorService:
 
         child_trace_payload: JsonObject | None = None
         if trace_context is not None:
-            child_trace = fork_handoff_trace_context(
+            child_trace = get_tracer().fork_trace_context(
                 trace_context,
                 session_agent=child_session_id,
                 flow_id=body.target_flow_id,
@@ -282,27 +233,24 @@ class HandoffOrchestratorService:
                 channel=channel_name,
                 is_resume=False,
             )
-            child_trace_payload = trace_context_to_kiq_payload(child_trace)
+            child_trace_payload = child_trace.to_dict()
 
         _ = await enqueue_continuation(FlowRun(
             flow_id=body.target_flow_id,
             session_id=child_session_id,
-            user_id=parent_state.user_id,
             content=child_state.content,
             branch_id=body.target_branch_id,
             channel=channel_name,
             task_id=child_state.task_id,
             context_id=child_context_id,
             metadata={},
-            is_resume=False,
-            files=[],
-            context_data=context_data,
+            context=context,
             trace_context=child_trace_payload,
             background_kind="flow_handoff_child",
         ))
         logger.info(
             "handoff.child.kicked",
-            parent_session_id=parent_params.session_id,
+            parent_session_id=parent_state.session_id,
             child_session_id=child_session_id,
             target_flow_id=body.target_flow_id,
             trace_id=parent_state.handoff_trace_id,
@@ -322,7 +270,7 @@ class HandoffOrchestratorService:
         *,
         child_state: ExecutionState,
         channel_name: str,
-        context_data: JsonObject,
+        context: Context,
         trace_context: TraceContext | None = None,
     ) -> None:
         parent_session_id = child_state.handoff_parent_session_id
@@ -346,7 +294,7 @@ class HandoffOrchestratorService:
             await self._complete_handback_impl(
                 child_state=child_state,
                 channel_name=channel_name,
-                context_data=context_data,
+                context=context,
                 trace_context=trace_context,
                 parent_session_id=parent_session_id,
             )
@@ -362,14 +310,13 @@ class HandoffOrchestratorService:
         *,
         child_state: ExecutionState,
         channel_name: str,
-        context_data: JsonObject,
+        context: Context,
         trace_context: TraceContext | None,
         parent_session_id: str,
     ) -> None:
-        execution_context = Context.from_dict(context_data)
-        if execution_context.active_company is None:
+        if context.active_company is None:
             raise ValueError("handback requires active_company for durable A2A projection")
-        company_id = execution_context.active_company.company_id
+        company_id = context.active_company.company_id
         parent_state = await self._workflow_runtime.get_state(parent_session_id)
         if parent_state is None:
             raise ValueError(f"parent state not found for handback: {parent_session_id}")
@@ -439,7 +386,7 @@ class HandoffOrchestratorService:
             detail=handback_response,
         )
 
-        _ = await self._workflow_runtime.save_state(
+        _ = await self._workflow_runtime.record_state_event(
             parent_session_id,
             parent_state,
             event_type=WorkflowEventType.handback_completed,
@@ -463,7 +410,7 @@ class HandoffOrchestratorService:
 
         parent_trace_payload: JsonObject | None = None
         if trace_context is not None:
-            parent_trace = fork_handoff_trace_context(
+            parent_trace = get_tracer().fork_trace_context(
                 trace_context,
                 session_agent=parent_session_id,
                 flow_id=parent_flow_id,
@@ -473,10 +420,10 @@ class HandoffOrchestratorService:
                 channel=channel_name,
                 is_resume=True,
             )
-            parent_trace_payload = trace_context_to_kiq_payload(parent_trace)
+            parent_trace_payload = parent_trace.to_dict()
         elif handoff_trace_id is not None:
-            parent_trace = continue_handoff_trace_context(
-                handoff_trace_id,
+            parent_trace = get_tracer().create_trace_context(
+                trace_id=handoff_trace_id,
                 user_id=parent_state.user_id,
                 session_agent=parent_session_id,
                 flow_id=parent_flow_id,
@@ -486,21 +433,18 @@ class HandoffOrchestratorService:
                 channel=channel_name,
                 is_resume=True,
             )
-            parent_trace_payload = trace_context_to_kiq_payload(parent_trace)
+            parent_trace_payload = parent_trace.to_dict()
 
         _ = await enqueue_continuation(FlowRun(
             flow_id=parent_flow_id,
             session_id=parent_session_id,
-            user_id=parent_state.user_id,
             content=handback_response,
             branch_id=parent_state.branch_id,
             channel=channel_name,
             task_id=parent_state.task_id,
             context_id=parent_state.context_id,
             metadata={},
-            is_resume=False,
-            files=[],
-            context_data=context_data,
+            context=context,
             trace_context=parent_trace_payload,
             background_kind="flow_handback_parent",
         ))

@@ -22,7 +22,6 @@ from core.types import (
     JsonObject,
     JsonValue,
     parse_json_object,
-    require_json_array,
     require_json_object,
 )
 
@@ -220,46 +219,9 @@ class FlowsClient:
             state=state,
             idempotency_key=idempotency_key,
         )
-        action_payload = require_json_object(
-            action.model_dump(mode="json"),
-            "flows.node.preview.action",
-        )
-        preview_data = action.preview
-        node_before = preview_data.get("node_before")
-        node_after = preview_data.get("node_after")
-        step_name = require_json_object(node_before, "node_before").get("name")
+        node_before = require_json_object(action.preview.get("node_before"), "node_before")
+        step_name = node_before.get("name")
         step_title = step_name if isinstance(step_name, str) and step_name else node_id
-        apply_button = require_json_object(
-            {
-                "action_id": "flows.node.patch.apply",
-                "action_kind": "apply",
-                "label": "Применить изменение",
-                "pending_action_id": action.pending_action_id,
-                "arguments": {
-                    "pending_action_id": action.pending_action_id,
-                    "flow_id": flow_id,
-                    "branch_id": resolved_branch_id,
-                    "node_id": node_id,
-                },
-                "context": {
-                    "flow_id": flow_id,
-                    "branch_id": resolved_branch_id,
-                    "node_id": node_id,
-                    "patch_kind": "node",
-                },
-            },
-            "flows.node.preview.apply_button",
-        )
-        preview_blocks = require_json_array(
-            [
-                {
-                    "type": "text",
-                    "text": f"Черновик готов. Подтвердите применение для ноды {node_id}.",
-                },
-                {"type": "actions", "buttons": [apply_button]},
-            ],
-            "flows.node.preview.blocks",
-        )
         _ = show_action_preview(
             state,
             card_id=f"flows-node-preview-{action.pending_action_id}",
@@ -301,10 +263,7 @@ class FlowsClient:
             "node_id": node_id,
             "pending_action_id": action.pending_action_id,
             "approval_id": approval.approval_id,
-            "action": action_payload,
-            "node_before": node_before,
-            "node_after": node_after,
-            "blocks": preview_blocks,
+            "changed_fields": sorted(patch),
         }
 
     async def apply_node_patch(
@@ -378,37 +337,6 @@ class FlowsClient:
             state=state,
             idempotency_key=idempotency_key,
         )
-        action_payload = require_json_object(
-            action.model_dump(mode="json"),
-            "flows.flow.preview.action",
-        )
-        preview_data = action.preview
-        flow_before = preview_data.get("flow_before")
-        flow_after = preview_data.get("flow_after")
-        apply_button = require_json_object(
-            {
-                "action_id": "flows.flow.patch.apply",
-                "action_kind": "apply",
-                "label": "Применить изменение",
-                "pending_action_id": action.pending_action_id,
-                "arguments": {
-                    "pending_action_id": action.pending_action_id,
-                    "flow_id": flow_id,
-                },
-                "context": {"flow_id": flow_id, "patch_kind": "flow"},
-            },
-            "flows.flow.preview.apply_button",
-        )
-        preview_blocks = require_json_array(
-            [
-                {
-                    "type": "text",
-                    "text": f"Черновик готов. Подтвердите применение для flow {flow_id}.",
-                },
-                {"type": "actions", "buttons": [apply_button]},
-            ],
-            "flows.flow.preview.blocks",
-        )
         _ = show_action_preview(
             state,
             card_id=f"flows-flow-preview-{action.pending_action_id}",
@@ -424,10 +352,7 @@ class FlowsClient:
             "mode": "propose",
             "flow_id": flow_id,
             "pending_action_id": action.pending_action_id,
-            "action": action_payload,
-            "flow_before": flow_before,
-            "flow_after": flow_after,
-            "blocks": preview_blocks,
+            "changed_fields": sorted(patch),
         }
 
     async def apply_flow_patch(

@@ -436,7 +436,7 @@ async def test_hitl_operator_chat_shares_session_log_and_appends(app, di, unique
         message_id=f"input:{state.task_id}",
     )
     state.messages.append(user_msg)
-    await di.workflow_runtime.save_state(state.session_id, state)
+    _ = await di.workflow_runtime.record_state_event(state.session_id, state)
 
     command = _hitl_command(unique_id)
     _cid, work_item_id = await di.node_constructor.hitl_work_item_service.register_handoff(
@@ -504,7 +504,7 @@ async def test_hitl_operator_chat_materializes_state_content_without_messages(
     state = _hitl_state(unique_id)
     user_text = "Нужен перехват диалога по спорному возврату"
     state.content = user_text
-    await di.workflow_runtime.save_state(state.session_id, state)
+    _ = await di.workflow_runtime.record_state_event(state.session_id, state)
 
     command = _hitl_command(unique_id)
     _cid, work_item_id = await di.node_constructor.hitl_work_item_service.register_handoff(
@@ -542,7 +542,7 @@ async def test_hitl_operator_chat_rejects_unauthorized_and_non_takeover_send(
         company_id="system", name="HITLChat2", slug=slug
     )
     state = _hitl_state(unique_id)
-    await di.workflow_runtime.save_state(state.session_id, state)
+    _ = await di.workflow_runtime.record_state_event(state.session_id, state)
     command = _hitl_command(unique_id)
     _cid, work_item_id = await di.node_constructor.hitl_work_item_service.register_handoff(
         state,

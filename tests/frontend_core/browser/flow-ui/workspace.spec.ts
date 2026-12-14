@@ -189,6 +189,62 @@ describe('общая навигация по личным диалогам', () 
         dialog.close();
     });
 
+    it('запрашивает каталог только для разрешённого чата и разделяет выбор между диалогами', async () => {
+        const original = window.fetch;
+        let catalogs = 0;
+        let enabled = false;
+        let autoOnly = true;
+        let authMode = 'platform';
+        window.fetch = async (input, init) => {
+            const url = new URL(input instanceof Request ? input.url : input, location.origin);
+            if (url.pathname.endsWith('/providers/values')) {
+                catalogs++;
+                return Response.json({ items: autoOnly ? ['linnex_llm'] : ['linnex_llm', 'corp'] });
+            }
+            if (url.pathname.endsWith('/models/values')) {
+                return Response.json({ items: url.searchParams.get('provider') === 'linnex_llm' ? ['auto'] : ['beta'] });
+            }
+            const response = await original(input, init);
+            if (!url.pathname.endsWith('/interface')) return response;
+            const body = await response.json();
+            return Response.json({ ...body,
+                capabilities: { ...body.capabilities, model_selection: enabled },
+                viewer: { ...body.viewer, auth_mode: authMode },
+            });
+        };
+        const mount = async () => {
+            const host = await fixture<PlatformFlowUI>(html`<platform-flow-ui locale="ru" profile="spa" model-picker
+                base-url="/flows" flow-id="a" branch-id="test" company-id="co" user-id="me"></platform-flow-ui>`);
+            await waitUntil(() => host._status === 'ready', 'chat not ready');
+            return host;
+        };
+        const selection = { provider: 'corp', model: 'beta' };
+        const locked = await mount();
+        locked.selectLlm(selection);
+        expect(locked.llmSelection).to.equal(null);
+        enabled = true;
+        for (authMode of ['embed', 'share']) expect((await mount()).modelOptions).to.be.empty;
+        expect(catalogs).to.equal(0);
+        authMode = 'platform';
+        const automatic = await mount();
+        expect(automatic.modelOptions).to.be.empty;
+        const conversation = () => blockElement(automatic, 'conversation')?.querySelector('flow-ui-conversation')?.shadowRoot;
+        await waitUntil(() => !!conversation()?.querySelector('textarea'), 'composer not ready');
+        expect(conversation()?.querySelector('flow-ui-model-picker')).to.equal(null);
+
+        autoOnly = false;
+        const host = await mount();
+        expect(catalogs).to.equal(2);
+        expect(host.modelOptions.map(option => option.selection)).to.deep.equal([selection]);
+        const first = host.contextId;
+        host.selectLlm(selection);
+        await host.startNewContext();
+        expect(host.llmSelection).to.equal(null);
+        await host.startNewContext(first);
+        expect(host.llmSelection).to.deep.equal(selection);
+        host.selectLlm(null);
+    });
+
     it('запрашивает навыки по требованию и скрывает их за пределами личной сессии', async () => {
         const original = window.fetch;
         const urls: string[] = [];

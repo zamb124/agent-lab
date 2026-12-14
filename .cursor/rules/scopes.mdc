@@ -19,7 +19,7 @@ alwaysApply: false
 | `agent` | видно когда работает этот flow, любому собеседнику | контейнер агента (банк памяти в company_workspace); flow = агент всегда, независимо от employee-режима |
 | `session` | видно только в рамках одной сессии | штамп `session_id` внутри контейнера агента, фильтрация при чтении |
 
-1. `ScopeContext` — единственный источник скоуп-измерений исполнения: `executor_user_id` (кто исполняет), `initiator_user_id` (человек-собеседник), `flow_id`, `session_id`. Сборка — единая точка `build_scope_context` в `apps/flows/src/services/execution_identity.py`.
+1. `ScopeContext` — единственный источник скоуп-измерений исполнения: `executor_user_id` (кто исполняет), `initiator_user_id` (человек-собеседник), `flow_id`, `session_id`. Сборка из контекста исполнения — `scope_context_from_context` в `core/scopes/derivation.py`.
 2. Штамповка при записи — `build_artifact_scope` + `scope_stamp_attributes`; ключи одни для всех доменов: `scope`, `subject_user_id`, `session_id`, `flow_id`. Инварианты измерений: user-scope без субъекта и session-scope без сессии не существуют (`ValueError` при сборке). `[без гейта]`
 3. Фильтрация при чтении — только pure-функция `scope_visible(artifact, context)`; свои правила видимости в доменах запрещены.
 4. Модель материализации: контейнер несёт agent/user affinity (банк памяти агента, personal namespace юзера), штампы — фильтрацию внутри контейнера (session). Артефакты, записанные до введения триумвирата, — agent-scope по placement: это правило канона, не runtime-фолбек.

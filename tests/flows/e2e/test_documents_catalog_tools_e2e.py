@@ -74,7 +74,7 @@ def _docx_bytes(*paragraphs: str) -> bytes:
 
 
 def _tool_state(*, unique_id: str, system_user_id: str) -> ExecutionState:
-    return ExecutionState.create(
+    return ExecutionState(
         task_id=f"docs-catalog-e2e-{unique_id}",
         context_id=f"ctx-docs-catalog-{unique_id}",
         user_id=system_user_id,
@@ -597,7 +597,7 @@ async def test_llm_node_runner_documents_catalog_tools(
     state.content = "browse catalogs"
 
     di = require_di(app, FlowsDi)
-    _ = await di.workflow_runtime.save_state(
+    _ = await di.workflow_runtime.record_state_event(
         state.session_id,
         state,
         event_type=WorkflowEventType.run_started,

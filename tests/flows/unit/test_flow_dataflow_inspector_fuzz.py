@@ -25,7 +25,7 @@ def _minimal_node(node_type: str) -> dict[str, object]:
     if node_type == "reflection":
         return {
             "node_type": node_type,
-            "llm": {"model": "mock-gpt-4", "temperature": 0.0},
+            "llm": {"provider": "mock", "model": "mock-gpt-4", "temperature": 0.0},
             "critic_policy": {
                 "policy_id": "fuzz-policy",
                 "gate": "final_answer",

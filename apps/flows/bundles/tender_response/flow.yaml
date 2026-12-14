@@ -1,0 +1,273 @@
+flow_id: tender_response
+name: Ответ на тендер
+description: Сверяет требования с каталогом ответов по номеру, выделяет пробелы и формирует проект ответа для проверки.
+tags: [sales, documents]
+permission: []
+entry: compare
+nodes:
+  compare:
+    node_type: code
+    name: Сопоставить требования и основания
+    language: python
+    entrypoint: run
+    code: |
+      import base64
+      import csv
+      import io
+      import re
+      from openpyxl import Workbook
+      from openpyxl.styles import Alignment, Font, PatternFill
+
+      REQUEST = ("номер", "требование")
+      EVIDENCE = ("номер", "ответ", "источник")
+      GUIDE = ("Приложите два CSV в UTF-8 или вставьте таблицы через пустую строку. "
+               "Первая строка каждой таблицы — названия столбцов. До 100 требований.\n\n"
+               "номер;требование\n01;Срок внедрения\n02;Поддержка\n\n"
+               "номер;ответ;источник\n01;Две недели;https://example.org/plan/1")
+
+
+      def clean(value):
+          text = value.strip()
+          if not text or len(text) > 360 or any(c in text for c in "\r\n[]{}<>") or not text.isprintable():
+              raise ValueError("Нужен обычный текст длиной от 1 до 360 символов в одной строке.")
+          return text
+
+
+      def proof(answer, link):
+          if not re.fullmatch(r"https://[a-zA-Z0-9.-]+/[a-zA-Z0-9_./#-]+", link.strip()):
+              raise ValueError("Укажите прямую ссылку HTTPS на основание без параметров запроса.")
+          return [clean(answer), clean(link)]
+
+
+      def parse(sources):
+          tables = {}
+          for source in sources:
+              reader = csv.reader(io.StringIO(source), delimiter=";", strict=True)
+              headers = tuple(cell.strip().casefold() for cell in next(reader, []))
+              if headers not in (REQUEST, EVIDENCE) or headers in tables:
+                  raise ValueError(GUIDE)
+              data = {}
+              for i, row in enumerate(reader, 2):
+                  if not row:
+                      continue
+                  if len(row) != len(headers):
+                      raise ValueError(f"Строка {i}. Проверьте столбцы таблицы «{headers[1]}».")
+                  key = row[0].strip()
+                  if not re.fullmatch(r"[А-Яа-яЁёA-Za-z0-9][А-Яа-яЁёA-Za-z0-9._-]{0,29}", key) or key in data:
+                      raise ValueError(f"Строка {i}. Нужен уникальный номер без пробелов.")
+                  data[key] = clean(row[1]) if headers == REQUEST else proof(row[1], row[2])
+                  if len(data) > 100:
+                      raise ValueError("Разделите список на части до 100 строк.")
+              tables[headers] = data
+          requests, catalog = tables[REQUEST], tables[EVIDENCE]
+          if not requests:
+              raise ValueError("Добавьте хотя бы одно требование.")
+          return [[key, label, *catalog.get(key, ["", ""]), "Каталог" if key in catalog else "Нужен ответ"]
+                  for key, label in requests.items()]
+
+
+      async def load_sources(state):
+          content, attached, metadata = (state.get("content") or "").partition("\n[FILE]\n")
+          if not attached:
+              return re.split(r"\n[ \t\r]*\n+", content.strip())
+          urls = set(re.findall(r"^url: (.+)$", metadata, re.MULTILINE))
+          sources = []
+          for item in state.get("files") or []:
+              if item.get("url") not in urls:
+                  continue
+              if item["file_size"] > 262144 or not item["original_name"].lower().endswith(".csv"):
+                  raise ValueError("Нужны два CSV до 256 КБ каждый.")
+              stored = await files.get_bytes(file_id=item["file_id"])
+              sources.append(base64.b64decode(stored["content_base64"]).decode("utf-8-sig"))
+          return sources
+
+
+      def button(name, label, edition):
+          return {"type": "button", "block_id": name, "label": label,
+                  "action": {"name": name, "payload": {"edition": edition}}}
+
+
+      def actions(rows, edition, assigned):
+          result = [button("edit_answer", "Уточнить ответ", edition)]
+          if any(not row[2] and row[0] not in assigned for row in rows):
+              send = button("choose_expert", "Спросить эксперта…", edition)
+              send["variant"] = "secondary"
+              result.append(send)
+          return result
+
+
+      async def delegate(current, assigned, action, form, ticket):
+          gaps = {row[0]: row[1] for row in current["rows"] if not row[2] and row[0] not in assigned}
+          if not gaps:
+              await ui.navigate(page_id="dialog")
+              return {"response": "Все пункты без ответа уже переданы экспертам."}
+          roster = await tools.team_list_members()
+          people = {member["user_id"]: (member.get("name") or member["user_id"]) + " · " + (member.get("email") or member["user_id"])
+                    for member in roster["items"] if not member.get("is_flow_employee")}
+          if not people:
+              await ui.navigate(page_id="dialog")
+              return {"response": "В команде нет доступных экспертов."}
+          if action["name"] == "choose_expert":
+              submit = button("assign_expert", "Создать задачу эксперту", current["edition"])
+              submit["action"]["payload"]["review"] = ticket
+              await ui.render(slot_id="review", blocks=[
+                  {"type": "heading", "block_id": "delegate", "text": "Кто уточнит требование?"},
+                  {"type": "text", "block_id": "scope", "markdown":
+                      "В Worktracker попадёт только выбранное требование. Ответы и файлы останутся в диалоге."},
+                  {"type": "select", "field": "edit.gap", "block_id": "gap", "label": "Пункт без ответа",
+                   "required": True, "placeholder": "Выберите требование",
+                   "options": [{"value": key, "label": key + " · " + text} for key, text in gaps.items()]},
+                  {"type": "select", "field": "edit.expert", "block_id": "expert", "label": "Эксперт",
+                   "required": True, "placeholder": "Выберите сотрудника",
+                   "options": [{"value": key, "label": name} for key, name in people.items()]},
+                  submit,
+              ])
+              await ui.navigate(page_id="details")
+              return {"edit": {}, "review": ticket, "response": "Выберите требование и эксперта."}
+          key, person = form.get("gap"), form.get("expert")
+          if not ticket or action["payload"].get("review") != ticket or key not in gaps or person not in people:
+              await ui.navigate(page_id="dialog")
+              return {"response": "Проверьте доступные пункты и список сотрудников ещё раз."}
+          task = await worktracker.create_manual_task(
+              title="Тендер · уточнить пункт " + key,
+              description=gaps[key] + "\n\nПодготовьте ответ и укажите ссылку на основание.",
+              assignment={"assignee_kind": "users", "user_ids": [person]})
+          item = task["work_item_id"]
+          updated = {**assigned, key: item}
+          await ui.render(slot_id="conversation", blocks=[
+              {"type": "link", "block_id": "task", "url": "/worktracker/tasks/" + item, "label": "Открыть задачу"},
+              *actions(current["rows"], current["edition"], updated),
+          ])
+          await ui.navigate(page_id="dialog")
+          return {"assigned": updated, "review": "", "edit": {},
+                  "response": f"Пункт {key} передан эксперту · {people[person]}. После проверки внесите ответ в матрицу."}
+
+
+      async def publish(rows, edition, version, assigned):
+          book = Workbook()
+          sheet = book.active
+          sheet.title = "Требования"
+          sheet.freeze_panes = "B2"
+          sheet.append(["Номер", "Требование", "Ответ", "Источник", "Статус"])
+          for col, width in zip("ABCDE", (14, 52, 48, 42, 20)):
+              sheet.column_dimensions[col].width = width
+          for cell in sheet[1]:
+              cell.font = Font(bold=True, color="FFFFFF")
+              cell.fill = PatternFill("solid", fgColor="254465")
+          lines = [f"# Ответ на тендер · проект {version}", "Содержание источников требует проверки."]
+          for index, row in enumerate(rows, 2):
+              key, title, answer, link, status = row
+              sheet.append(row)
+              for cell in sheet[index]:
+                  cell.data_type = "s"
+                  cell.alignment = Alignment(wrap_text=True, vertical="top")
+              lines.extend(["", "## " + key + " · " + title])
+              if answer:
+                  sheet.cell(index, 4).hyperlink = link
+                  sheet.cell(index, 4).style = "Hyperlink"
+                  lines.extend([answer, "", status + " · " + link])
+              else:
+                  sheet.cell(index, 5).fill = PatternFill("solid", fgColor="FFE7AF")
+                  lines.append("Нужен ответ")
+          sheet.auto_filter.ref = sheet.dimensions
+          buf = io.BytesIO()
+          book.save(buf)
+          matrix = await files.create(content=base64.b64encode(buf.getvalue()).decode("ascii"),
+                                      original_name=f"Требования-{version}.xlsx", content_mode="base64")
+          draft = await files.create(content="\n".join(lines), original_name=f"Ответ-{version}.docx",
+                                     content_mode="markdown", docx_language="ru")
+          await ui.render(slot_id="conversation", blocks=[
+              {"type": "file_card", "block_id": "matrix", "file_id": matrix["file_id"]},
+              {"type": "file_card", "block_id": "draft", "file_id": draft["file_id"]},
+              *actions(rows, edition, assigned),
+          ])
+          await ui.navigate(page_id="dialog")
+          gaps = [row[0] for row in rows if not row[2]]
+          text = f"**Проект {version}** · Требований · {len(rows)}. Без ответа · {len(gaps)}."
+          if gaps:
+              text += "\n\nУточните пункты " + ", ".join(gaps[:7]) + ("…" if len(gaps) > 7 else ".")
+          return {"tender": {"edition": edition, "rows": rows, "version": version}, "edit": {},
+                  "files": [matrix, draft], "response": text + "\n\nСверены номера. Проверьте источники перед отправкой."}
+
+
+      async def run(args, state):
+          action = state.get("ui_action")
+          current = state.get("tender")
+          assigned = state.get("assigned") or {}
+          if not action:
+              if current:
+                  await ui.render(slot_id="conversation", blocks=actions(current["rows"], current["edition"], assigned))
+                  return {"response": "Матрица сохранена. Для другого тендера начните новый диалог."}
+              try:
+                  sources = await load_sources(state)
+                  if len(sources) != 2:
+                      return {"response": GUIDE}
+                  rows = parse(sources)
+              except (UnicodeDecodeError, csv.Error):
+                  return {"response": "Проверьте кавычки и кодировку UTF-8 обоих CSV."}
+              except ValueError as exc:
+                  return {"response": str(exc)}
+              return await publish(rows, state["task_id"], 1, assigned)
+          if not current or action["payload"].get("edition") != current["edition"]:
+              await ui.navigate(page_id="dialog")
+              return {"response": "Откройте последнюю версию матрицы. Эта карточка устарела."}
+          rows = current["rows"]
+          form = state.get("edit") or {}
+          if action["name"] in ("choose_expert", "assign_expert"):
+              ticket = state["task_id"] if action["name"] == "choose_expert" else state.get("review")
+              return await delegate(current, assigned, action, form, ticket)
+          if action["name"] == "edit_answer":
+              options = [{"value": row[0], "label": row[0] + " · " + row[1][:80] + " · " + row[4]}
+                         for row in sorted(rows, key=lambda row: bool(row[2]))]
+              await ui.render(slot_id="review", blocks=[
+                  {"type": "heading", "block_id": "modify", "text": "Уточните один пункт"},
+                  {"type": "text", "block_id": "scope", "markdown":
+                      "Выберите пункт и укажите новый ответ целиком. Правки в отдельных файлах останутся в предыдущей версии."},
+                  {"type": "select", "field": "edit.key", "block_id": "key", "label": "Требование",
+                   "required": True, "options": options, "placeholder": "Сначала пункты без ответа"},
+                  {"type": "text_input", "field": "edit.answer", "block_id": "answer", "label": "Новый ответ", "required": True},
+                  {"type": "text_input", "field": "edit.link", "block_id": "link", "label": "Ссылка на основание", "required": True},
+                  button("save_answer", "Обновить Excel и Word", current["edition"]),
+              ])
+              await ui.navigate(page_id="details")
+              return {"edit": {}, "review": "", "response": "Выберите пункт. Остальные ответы сохранятся."}
+          if action["name"] != "save_answer" or form.get("key") not in [row[0] for row in rows]:
+              return {"response": "Выберите требование из списка."}
+          try:
+              pair = proof(form.get("answer") or "", form.get("link") or "")
+          except ValueError as exc:
+              await ui.render(slot_id="conversation", blocks=[button("edit_answer", "Исправить", current["edition"])])
+              await ui.navigate(page_id="dialog")
+              return {"response": str(exc)}
+          revised = [[row[0], row[1], *pair, "Вручную"] if row[0] == form["key"] else row for row in rows]
+          return await publish(revised, state["task_id"], current["version"] + 1, assigned)
+edges:
+  - from_node: compare
+    to_node: null
+branches: {}
+interface:
+  start_page_id: dialog
+  pages:
+    - page_id: dialog
+      title: Матрица
+      show_title: false
+      blocks:
+        - type: conversation
+          block_id: conversation
+          settings:
+            greeting: "Приложите два CSV. В первом нужны номер и требование, во втором — номер, ответ и источник. Сверю номера и подготовлю Excel и Word."
+            placeholder: "Приложите таблицы или попросите пример"
+            suggested_prompts:
+              - "Показать пример таблиц"
+    - page_id: details
+      show_in_navigation: false
+      title: Уточнение
+      show_title: false
+      blocks:
+        - type: button
+          block_id: back
+          label: ← К матрице
+          page_id: dialog
+          variant: ghost
+        - type: slot
+          block_id: review

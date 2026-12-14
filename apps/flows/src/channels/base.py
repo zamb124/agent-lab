@@ -34,7 +34,7 @@ from apps.flows.src.channels.request_context_variables import (
     flow_user_identity_overrides,
     flow_variables_from_request_context,
 )
-from apps.flows.src.channels.types import ChannelRequestContext, FlowTaskResult, PreparedTaskParams
+from apps.flows.src.channels.types import FlowTaskResult, PreparedTaskParams
 from apps.flows.src.contracts import (
     ChannelRegistryProtocol,
     FlowFactoryProtocol,
@@ -45,13 +45,15 @@ from apps.flows.src.durable_execution import (
     RunStartedPayload,
     UserInputAppliedPayload,
     VariablesResolvedPayload,
-    WorkflowEventPayload,
     WorkflowEventType,
-    create_initial_state,
 )
 from apps.flows.src.durable_execution.models import WorkflowConcurrencyError
 from apps.flows.src.files.state_file_refs import upsert_state_file
-from apps.flows.src.flow_ui.action import apply_flow_ui_action, validate_flow_ui_action
+from apps.flows.src.flow_ui.action import (
+    apply_flow_ui_action,
+    ui_action_from_message,
+    validate_flow_ui_action,
+)
 from apps.flows.src.mapping import MappingResolver
 from apps.flows.src.models.client_tool_wave import ClientToolWave, ClientToolWaveCloseReason
 from apps.flows.src.models.enums import ChannelType
@@ -69,10 +71,8 @@ from apps.flows.src.services.handoff_orchestrator_service import HandoffOrchestr
 from apps.flows.src.services.handoff_tracing import (
     HANDOFF_OP_INITIATED,
     HANDOFF_OP_ROUTE_REPLY,
-    continue_handoff_trace_context,
     handoff_span_attributes,
     resolve_active_trace_context,
-    trace_context_to_kiq_payload,
 )
 from apps.flows.src.state import (
     ChildWorkflowLink,
@@ -105,7 +105,7 @@ from core.a2a import (
     A2AApplicationError,
     A2AErrorCode,
     ClientToolResultItem,
-    message_to_json_dict,
+    client_tool_results_from_message,
 )
 from core.ai.requirements import LLMSelection
 from core.auth.errors import PermissionDeniedA2AError
@@ -322,30 +322,12 @@ class BaseChannel(ABC):
         """Генерирует session_id из flow_id и context_id."""
         return f"{self.flow_id}:{context_id}"
 
-    def _get_user_groups_from_context(self, context: ChannelRequestContext) -> list[str]:
-        """
-        Извлекает группы пользователя из контекста.
-
-        Аргументы:
-            context: контекст запроса (dict с user_groups или Context)
-
-        Возвращает:
-            Список групп пользователя
-        """
-        raw_groups: JsonValue | None = None
-        if context is None:
-            if self.context is not None:
-                raw_groups = self.context.metadata.get("grps") or self.context.metadata.get(
-                    "user_groups"
-                )
-        elif isinstance(context, Context):
-            raw_groups = context.metadata.get("grps") or context.metadata.get("user_groups")
-        else:
-            raw_groups = context.get("user_groups") or context.get("grps")
-
+    @staticmethod
+    def _get_user_groups_from_context(context: Context) -> list[str]:
+        raw_groups = context.metadata.get("grps")
         if raw_groups is None:
             return []
-        raw_group_list = require_json_array(raw_groups, "context.user_groups")
+        raw_group_list = require_json_array(raw_groups, "context.grps")
         groups: list[str] = []
         for group in raw_group_list:
             if not isinstance(group, str):
@@ -422,24 +404,6 @@ class BaseChannel(ABC):
                 PermissionDeniedA2AError.denied_for_flow(self.flow_id, required)
             ) from exc
 
-    async def _save_state(
-        self,
-        session_id: str,
-        state: ExecutionState,
-        *,
-        event_type: WorkflowEventType = WorkflowEventType.state_projection_committed,
-        payload: WorkflowEventPayload | None = None,
-        snapshot: bool = False,
-    ) -> None:
-        """Коммитит промежуточную projection delta в durable workflow ledger."""
-        _ = await self._workflow_runtime.save_state(
-            session_id,
-            state,
-            event_type=event_type,
-            payload=payload,
-            snapshot=snapshot,
-        )
-
     async def _save_terminal_state(
         self,
         session_id: str,
@@ -480,11 +444,6 @@ class BaseChannel(ABC):
             return None
         return work_item.work_item_id
 
-    def _task_initiator_id(self) -> str:
-        if self.context is None or not self.context.user.user_id:
-            raise ValueError("A2A task requires an initiator")
-        return self.context.user.user_id
-
     async def _prepare_task_params(
         self,
         *,
@@ -507,12 +466,9 @@ class BaseChannel(ABC):
 
         state = await self._workflow_runtime.get_state(session_id)
 
-        is_takeover_user_reply = False
         takeover_work_item_id: str | None = None
-        is_handoff_user_reply = False
-        handoff_child_session_id: str | None = None
-        handoff_child_flow_id: str | None = None
-        handoff_child_branch_id: str | None = None
+        handoff_parent: ExecutionState | None = None
+        flow_id = self.flow_id
 
         requested_branch = requested_branch_id(metadata)
         # Невалидный выбор модели или устройства отклоняется ответом на запрос
@@ -556,7 +512,6 @@ class BaseChannel(ABC):
                         state.interrupt.correlation_id
                     )
                     if op_task is not None:
-                        is_takeover_user_reply = True
                         takeover_work_item_id = op_task
                 elif (
                     isinstance(state.interrupt.body, OperatorTaskInterrupt)
@@ -567,19 +522,15 @@ class BaseChannel(ABC):
                         "Operator reply is expected: the user cannot resume HITL single_reply"
                     )
                 elif isinstance(state.interrupt.body, HandoffInterrupt):
-                    routing = self._handoff_orchestrator_service.resolve_active_handoff_child(
-                        state
-                    )
-                    if routing is not None:
-                        is_handoff_user_reply = True
-                        handoff_child_session_id = routing.child_session_id
-                        handoff_child_flow_id = routing.child_flow_id
-                        handoff_child_branch_id = routing.child_branch_id
-                        is_resume = False
-                        # Parent interrupt.system.task_id / client taskId keep the
-                        # parent stream open, but A2A projection is scoped to the
-                        # child session — each handoff Submit needs a new task_id.
-                        task_id = str(uuid.uuid4())
+                    handoff_parent = state
+                    state = await self._handoff_orchestrator_service.require_handoff_child(handoff_parent)
+                    flow_id = state.session_flow_id
+                    session_id = state.session_id
+                    context_id = state.context_id
+                    branch_id = state.branch_id
+                    is_resume = bool(state.interrupt or state.breakpoint_hit)
+                    # Проекция родительского Task остаётся открытой до handback.
+                    task_id = str(uuid.uuid4())
 
         # Объединяем metadata из Context канала с переданным metadata
         final_metadata: JsonObject = metadata or {}
@@ -591,7 +542,7 @@ class BaseChannel(ABC):
             # текстом хода становится Markdown-проекция полей.
             pinned_version = state.flow_config_version if state is not None else None
             flow_config = await self._flow_factory.get_flow_config_snapshot(
-                self.flow_id, pinned_version
+                flow_id, pinned_version
             )
             if flow_config is None:
                 raise ValueError(f"Flow not found: {self.flow_id}")
@@ -625,59 +576,40 @@ class BaseChannel(ABC):
                 )
 
         return PreparedTaskParams(
+            flow_id=flow_id,
             task_id=task_id,
             context_id=context_id,
             session_id=session_id,
             content=content,
             branch_id=branch_id,
             is_resume=is_resume,
-            files_data=files_data or [],
+            files=files_data or [],
             message=message,
             metadata=final_metadata,
-            user_id=self._task_initiator_id(),
-            ui_action=ui_action,
             share_grant=share_grant,
-            client_tool_results=client_tool_results,
-            is_takeover_user_reply=is_takeover_user_reply,
             takeover_work_item_id=takeover_work_item_id,
-            is_handoff_user_reply=is_handoff_user_reply,
-            handoff_child_session_id=handoff_child_session_id,
-            handoff_child_flow_id=handoff_child_flow_id,
-            handoff_child_branch_id=handoff_child_branch_id,
+            state=state,
+            handoff_parent=handoff_parent,
         )
 
     async def _enqueue_task(
         self, params: PreparedTaskParams, *, schedule_task_id: str | None = None,
     ) -> tuple[Task, int | None]:
         """Принять ход и вернуть снимок с курсором из той же транзакции."""
-        if params.message is None:
-            raise ValueError("A2A ingress requires a message")
         if self.context is None:
             raise ValueError("Context is not set. Context must be created in middleware.")
 
-        target = await self._handoff_orchestrator_service.resolve_execution_target(
-            parent_flow_id=self.flow_id,
-            params=params,
-        )
-
         # Единая точка подмены identity: flow-сотрудник исполняется от собственного имени.
         # Инициатор (собеседник/человек) сохраняется для аудита, эскалаций и prompt-переменных.
-        target_flow_config = await FlowConfig.current_for_flow(target.flow_id)
+        target_flow_config = await FlowConfig.current_for_flow(params.flow_id)
         if target_flow_config is None:
-            raise ValueError(f"A2A: flow {target.flow_id} not found")
+            raise ValueError(f"A2A: flow {params.flow_id} not found")
         execution_identity = await resolve_execution_context(
             flow_config=target_flow_config,
             initiator_context=self.context,
             share_grant=params.share_grant,
         )
-        context_data = execution_identity.context.to_dict()
-        effective_user_id = execution_identity.context.user.user_id
         initiator_user_id = execution_identity.initiator_user_id
-
-        active_company = execution_identity.context.active_company
-        if active_company is None:
-            raise ValueError("A2A requires active_company for durable A2A projection")
-        target_state = await self._workflow_runtime.get_state(target.session_id)
 
         # Создаем trace context для propagation в worker
         trace_context_data: JsonObject | None = None
@@ -685,82 +617,63 @@ class BaseChannel(ABC):
         route_reply_span_attrs = None
         if is_tracing_enabled():
             tracer = get_tracer()
-            parent_state = (
-                await self._workflow_runtime.get_state(params.session_id) if params.is_handoff_user_reply else None
+            parent_state = params.handoff_parent
+            handoff_trace_id = parent_state.handoff_trace_id if parent_state is not None else None
+            trace_ctx = tracer.create_trace_context(
+                trace_id=handoff_trace_id,
+                user_id=self.context.user.user_id,
+                user_name=self.context.user.name,
+                user_groups=self._get_user_groups_from_context(self.context),
+                session_auth=self.context.session_id,
+                session_agent=params.session_id,
+                task_id=params.task_id,
+                context_id=params.context_id,
+                flow_id=params.flow_id,
+                branch_id=params.branch_id,
+                channel=self.name,
+                is_resume=params.is_resume,
             )
-            handoff_trace_id: str | None = None
-            if params.is_handoff_user_reply and parent_state is not None:
-                handoff_trace_id = parent_state.handoff_trace_id
-            if params.is_handoff_user_reply and handoff_trace_id is not None:
-                trace_ctx = continue_handoff_trace_context(
-                    handoff_trace_id,
-                    user_id=self.context.user.user_id,
-                    user_name=self.context.user.name,
-                    user_groups=self._get_user_groups_from_context(self.context),
-                    session_auth=self.context.session_id,
-                    session_agent=target.session_id,
-                    task_id=params.task_id,
-                    context_id=target.context_id,
-                    flow_id=target.flow_id,
-                    branch_id=target.branch_id,
-                    channel=self.name,
-                    is_resume=target.is_resume,
-                )
+            if parent_state is not None and handoff_trace_id is not None:
                 route_reply_span_ctx = trace_ctx
                 route_reply_span_attrs = handoff_span_attributes(
                     phase="route_reply",
-                    parent_session_id=params.session_id,
-                    child_session_id=target.session_id,
-                    target_flow_id=target.flow_id,
-                    depth=parent_state.handoff_depth if parent_state is not None else None,
+                    parent_session_id=parent_state.session_id,
+                    child_session_id=params.session_id,
+                    target_flow_id=params.flow_id,
+                    depth=parent_state.handoff_depth,
                     trace_id=handoff_trace_id,
                 )
-            else:
-                trace_ctx = tracer.create_trace_context(
-                    user_id=self.context.user.user_id,
-                    user_name=self.context.user.name,
-                    user_groups=self._get_user_groups_from_context(self.context),
-                    session_auth=self.context.session_id,
-                    session_agent=target.session_id,
-                    task_id=params.task_id,
-                    context_id=target.context_id,
-                    flow_id=target.flow_id,
-                    branch_id=target.branch_id,
-                    channel=self.name,
-                    is_resume=target.is_resume,
-                )
-            trace_context_data = trace_context_to_kiq_payload(trace_ctx)
+            trace_context_data = trace_ctx.to_dict()
 
         logger.debug(
             "flow.create_task.kick",
             task_id=params.task_id,
-            flow_id=target.flow_id,
-            session_id=target.session_id,
+            flow_id=params.flow_id,
+            session_id=params.session_id,
         )
 
         run = FlowRun(
-            flow_id=target.flow_id,
-            session_id=target.session_id,
+            flow_id=params.flow_id,
+            session_id=params.session_id,
             schedule_task_id=schedule_task_id,
-            user_id=effective_user_id,
             initiator_user_id=initiator_user_id,
             content=params.content,
-            branch_id=target.branch_id,
+            branch_id=params.branch_id,
             channel=self.name,
             task_id=params.task_id,
-            context_id=target.context_id,
+            context_id=params.context_id,
             metadata=params.metadata,
-            message=message_to_json_dict(params.message),
-            is_resume=target.is_resume,
-            files=[file_ref.to_json_object() for file_ref in params.files_data],
-            context_data=context_data,
+            message=params.message,
+            is_resume=params.is_resume,
+            files=params.files,
+            context=execution_identity.context,
             trace_context=trace_context_data,
             background_kind="flow_task",
         )
         task, sequence, dispatch = await FlowDispatch.accept_turn(
-            run, company_id=active_company.company_id,
-            execution_branch_id=target_state.durable_execution_branch_id if target_state is not None else None,
-            flow_config_version=target_state.flow_config_version if target_state is not None else None,
+            run,
+            execution_branch_id=params.state.durable_execution_branch_id if params.state is not None else None,
+            flow_config_version=params.state.flow_config_version if params.state is not None else None,
         )
         if dispatch is None:
             return task, sequence
@@ -775,7 +688,7 @@ class BaseChannel(ABC):
             await deliver_turn(dispatch)
         try:
             await record_flow_task_enqueued(
-                self._redis_client, task_id=params.task_id, flow_id=target.flow_id,
+                self._redis_client, task_id=params.task_id, flow_id=params.flow_id,
             )
         except Exception:
             logger.exception("flows.enqueue_timing_failed", task_id=params.task_id)
@@ -783,7 +696,7 @@ class BaseChannel(ABC):
 
     async def _run_trigger_output_actions_if_applicable(
         self,
-        params: PreparedTaskParams,
+        params: FlowRun,
         state: ExecutionState,
         flow_config: FlowConfig | None,
     ) -> None:
@@ -830,7 +743,7 @@ class BaseChannel(ABC):
             original_payload=original_payload,
         )
 
-    async def process_task(self, params: PreparedTaskParams) -> FlowTaskResult:
+    async def process_task(self, params: FlowRun) -> FlowTaskResult:
         """
         Обрабатывает запрос через агента.
 
@@ -844,10 +757,7 @@ class BaseChannel(ABC):
             raise ValueError("BaseChannel.process_task requires Context")
         ctx = self.context
 
-
-        # Context должен быть установлен в middleware и передан через context_data
         # Обновляем только специфичные для задачи поля
-        ctx.session_id = params.session_id
         ctx.channel = self.name
         ctx.flow_id = self.flow_id
         if params.metadata:
@@ -901,7 +811,7 @@ class BaseChannel(ABC):
         state_is_new = state is None
 
         if state_is_new:
-            state = create_initial_state(
+            state = ExecutionState(
                 task_id=params.task_id,
                 context_id=params.context_id,
                 user_id=user_id,
@@ -982,10 +892,11 @@ class BaseChannel(ABC):
             # Значения input-блоков становятся полями state до durable commit хода:
             # ledger хранит ввод пользователя целиком, а не только текст.
             ui_action_files: list[FileRef] = []
-            if params.ui_action is not None:
-                ui_action_files = apply_flow_ui_action(state, params.ui_action, runtime_flow.interface)
+            ui_action = ui_action_from_message(params.message) if params.message is not None else None
+            if ui_action is not None:
+                ui_action_files = apply_flow_ui_action(state, ui_action, runtime_flow.interface)
 
-            await self._save_state(
+            _ = await self._workflow_runtime.record_state_event(
                 params.session_id,
                 state,
                 event_type=WorkflowEventType.user_input_applied,
@@ -1042,8 +953,8 @@ class BaseChannel(ABC):
                 }
                 state.files = collect_flow_node_files(cfg_nodes)
 
-            if params.files_data:
-                for file_ref in params.files_data:
+            if params.files:
+                for file_ref in params.files:
                     upsert_state_file(state, file_ref)
 
             # Файлы file_upload — после node-pinned файлов, чтобы новая сессия не стирала вложения хода.
@@ -1068,7 +979,7 @@ class BaseChannel(ABC):
             if state_is_new:
                 company_secret_keys = await self._variables_service.secret_variable_keys()
                 secret_keys = sorted(set(company_secret_keys) & set(state.variables.keys()))
-                await self._save_state(
+                _ = await self._workflow_runtime.record_state_event(
                     params.session_id,
                     state,
                     event_type=WorkflowEventType.variables_resolved,
@@ -1114,11 +1025,12 @@ class BaseChannel(ABC):
 
             if params.is_resume and state.interrupt:
                 state.content = params.content
-                if params.client_tool_results is not None and isinstance(
+                results = client_tool_results_from_message(params.message) if params.message is not None else None
+                if results is not None and isinstance(
                     state.interrupt.body, ClientToolsInterrupt
                 ):
                     # Transient input хода: раннер закроет батч результатами/отменами и очистит поле.
-                    state.client_tool_results = list(params.client_tool_results)
+                    state.client_tool_results = results.results
 
             if flow_config.timeout is not None:
                 _flow_t = int(flow_config.timeout)
@@ -1131,7 +1043,7 @@ class BaseChannel(ABC):
                 session_id=params.session_id,
                 messages_count=len(state.messages),
             )
-            await self._save_state(
+            _ = await self._workflow_runtime.record_state_event(
                 params.session_id,
                 state,
                 event_type=WorkflowEventType.run_started,
@@ -1167,7 +1079,7 @@ class BaseChannel(ABC):
                     node_id=state.remote_wait.get("node_id"),
                     a2a_task_id=state.remote_wait.get("a2a_task_id"),
                 )
-                await self._save_state(params.session_id, state, snapshot=True)
+                _ = await self._workflow_runtime.record_state_event(params.session_id, state, snapshot=True)
                 return FlowTaskResult(response="", task_state=None)
 
             final_response = state.response or ""
@@ -1210,7 +1122,6 @@ class BaseChannel(ABC):
                         ir.body,
                         emitter,
                         state,
-                        params,
                     )
                 # Парк parent в леджере обязан предшествовать kickoff child:
                 # иначе мгновенный child-каскад успевает handback'нуть в ещё
@@ -1234,21 +1145,20 @@ class BaseChannel(ABC):
                         kickoff_trace,
                     ) = handoff_kickoff
                     await self._handoff_orchestrator_service.kickoff_child_flow(
-                        parent_params=params,
                         parent_state=state,
                         body=kickoff_body,
                         child_session_id=kickoff_session_id,
                         child_context_id=kickoff_context_id,
                         child_depth=kickoff_depth,
                         channel_name=self.name,
-                        context_data=self.context.to_dict(),
+                        context=self.context,
                         trace_context=kickoff_trace,
                     )
             elif state.terminal_task_state == "handback":
                 await self._handoff_orchestrator_service.complete_handback(
                     child_state=state,
                     channel_name=self.name,
-                    context_data=self.context.to_dict(),
+                    context=self.context,
                     trace_context=resolve_active_trace_context(),
                 )
                 await self._save_terminal_state(params.session_id, state, "completed")
@@ -1381,7 +1291,6 @@ class BaseChannel(ABC):
         body: HandoffInterrupt,
         emitter: Emitter,
         parent_state: ExecutionState,
-        params: PreparedTaskParams,
     ) -> tuple[HandoffInterrupt, str, str, int, TraceContext | None]:
         """
         Синхронизирует handoff-interrupt и готовит kickoff child flow.
@@ -1396,7 +1305,7 @@ class BaseChannel(ABC):
         parent_state.handoff_depth = child_depth
 
         child_context_id, child_session_id = orchestrator.build_child_session_ids(
-            params.context_id,
+            parent_state.context_id,
             validated_body.target_flow_id,
         )
 
@@ -1417,7 +1326,7 @@ class BaseChannel(ABC):
             child_flow_id=validated_body.target_flow_id,
             child_flow_branch_id=validated_body.target_branch_id,
             child_execution_branch_id="initial",
-            parent_session_id=params.session_id,
+            parent_session_id=parent_state.session_id,
             parent_execution_branch_id="initial",
             parent_node_schedule_sequence=1,
             status="running",
@@ -1426,7 +1335,7 @@ class BaseChannel(ABC):
 
         span_attrs = handoff_span_attributes(
             phase="initiated",
-            parent_session_id=params.session_id,
+            parent_session_id=parent_state.session_id,
             child_session_id=child_session_id,
             target_flow_id=validated_body.target_flow_id,
             depth=child_depth,
@@ -1448,7 +1357,7 @@ class BaseChannel(ABC):
             )
 
             await orchestrator.record_handoff_initiated(
-                parent_session_id=params.session_id,
+                parent_session_id=parent_state.session_id,
                 parent_state=parent_state,
                 body=validated_body,
                 child_session_id=child_session_id,

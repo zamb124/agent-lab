@@ -1576,6 +1576,86 @@ export interface ListResponse_IntegrationManifestItem_ {
 }
 
 /**
+ * Публичный фрагмент. Нет CRM ID, произвольных атрибутов, файлов и истории.
+ */
+export interface MemoryArticle {
+    "title": string;
+    "text": string;
+    "source_url": string;
+    "related"?: number[] | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * MemoryBankPolicy
+ */
+export interface MemoryBankPolicy {
+    "namespace": string;
+    "read_only": boolean;
+    [key: string]: unknown;
+}
+
+/**
+ * MemoryBankRef
+ */
+export interface MemoryBankRef {
+    "namespace": string;
+    [key: string]: unknown;
+}
+
+/**
+ * MemoryCatalog
+ */
+export interface MemoryCatalog {
+    "banks": MemoryBankPolicy[];
+    "publications": MemoryPublication[];
+    "can_manage": boolean;
+    "can_publish": boolean;
+    [key: string]: unknown;
+}
+
+/**
+ * MemoryManifest
+ */
+export interface MemoryManifest {
+    "articles": MemoryArticle[];
+    [key: string]: unknown;
+}
+
+/**
+ * MemoryPublication
+ */
+export interface MemoryPublication {
+    "publication_id": string;
+    "revision": number;
+    "publisher_id": string;
+    "title": string;
+    "description": string;
+    [key: string]: unknown;
+}
+
+/**
+ * MemoryPublicationRef
+ */
+export interface MemoryPublicationRef {
+    "publication_id": string;
+    "revision": number;
+    [key: string]: unknown;
+}
+
+/**
+ * MemoryPublishRequest
+ */
+export interface MemoryPublishRequest {
+    "publication_id": string;
+    "revision": number;
+    "title": string;
+    "description": string;
+    "manifest": MemoryManifest;
+    [key: string]: unknown;
+}
+
+/**
  * Один результат recall: факт/наблюдение/модель с доказательствами и источником.
  */
 export interface MemoryRecallItem {
@@ -1592,6 +1672,7 @@ export interface MemoryRecallItem {
     "evidence_entity_ids"?: string[] | undefined;
     "source_note_id"?: string | null | undefined;
     "source_excerpt"?: string | null | undefined;
+    "source_url"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -1605,6 +1686,7 @@ export interface MemoryRecallItem {
 export interface MemoryRecallRequest {
     "namespace": string;
     "query": string;
+    "read_scope"?: "bank" | "company" | "bank_and_personal" | undefined;
     "budget"?: "narrow" | "standard" | "wide" | undefined;
     "max_tokens"?: number | undefined;
     "occurred_start"?: string | null | undefined;
@@ -1620,6 +1702,7 @@ export interface MemoryRecallResponse {
     "namespace": string;
     "namespaces": string[];
     "recall_mission"?: string | null | undefined;
+    "revision"?: number | null | undefined;
     "items"?: MemoryRecallItem[] | undefined;
     [key: string]: unknown;
 }
@@ -1878,6 +1961,7 @@ export interface NamespacesReflectCitation {
 export interface NamespacesReflectRequest {
     "namespace": string;
     "query": string;
+    "read_scope"?: "bank" | "company" | "bank_and_personal" | undefined;
     "budget"?: "narrow" | "standard" | "wide" | undefined;
     "max_tokens"?: number | undefined;
     [key: string]: unknown;
@@ -2045,6 +2129,18 @@ export interface PeriodSummaryRequest {
 export type PlatformCommandEventPayload = {
     [key: string]: unknown;
 };
+
+/**
+ * PublicationRecallRequest
+ */
+export interface PublicationRecallRequest {
+    "publication_id": string;
+    "revision"?: number | null | undefined;
+    "query": string;
+    "max_tokens"?: number | undefined;
+    "budget"?: string | undefined;
+    [key: string]: unknown;
+}
 
 /**
  * QueueAssignment
@@ -2638,8 +2734,14 @@ export interface CrmCommandMap {
     "crm/grants/item_requested": { payload: CrmGrantIdPayload; result: AccessGrantResponse },
     "crm/grants/list_requested": { payload: CrmGrantsListPayload; result: OffsetPage_AccessGrantResponse_ },
     "crm/grants/remove_requested": { payload: CrmGrantIdPayload; result: unknown },
+    "crm/memory/catalog_requested": { payload: EmptyPayload; result: MemoryCatalog },
+    "crm/memory/policy_get_requested": { payload: MemoryBankRef; result: MemoryBankPolicy },
+    "crm/memory/policy_requested": { payload: MemoryBankPolicy; result: MemoryBankPolicy },
+    "crm/memory/publish_requested": { payload: MemoryPublishRequest; result: MemoryPublication },
+    "crm/memory/read_requested": { payload: PublicationRecallRequest; result: MemoryRecallResponse },
     "crm/memory/recall_requested": { payload: MemoryRecallRequest; result: MemoryRecallResponse },
     "crm/memory/retain_requested": { payload: MemoryRetainRequest; result: MemoryRetainResponse },
+    "crm/memory/withdraw_requested": { payload: MemoryPublicationRef; result: MemoryPublicationRef },
     "crm/namespace_integrations/authorize_requested": { payload: CrmIntegrationAuthorizePayload; result: IntegrationAuthorizeResponse },
     "crm/namespace_integrations/auto_note_ai_requested": { payload: CrmIntegrationAutoNoteAiPayload; result: IntegrationManifestItem },
     "crm/namespace_integrations/auto_sync_requested": { payload: CrmIntegrationAutoSyncPayload; result: IntegrationManifestItem },
@@ -2823,12 +2925,30 @@ export interface CrmEventMap {
     "crm/grants/remove_failed": PlatformCommandEventPayload,
     "crm/grants/remove_requested": PlatformCommandEventPayload,
     "crm/grants/remove_succeeded": PlatformCommandEventPayload,
+    "crm/memory/catalog_failed": PlatformCommandEventPayload,
+    "crm/memory/catalog_requested": PlatformCommandEventPayload,
+    "crm/memory/catalog_succeeded": PlatformCommandEventPayload,
+    "crm/memory/policy_failed": PlatformCommandEventPayload,
+    "crm/memory/policy_get_failed": PlatformCommandEventPayload,
+    "crm/memory/policy_get_requested": PlatformCommandEventPayload,
+    "crm/memory/policy_get_succeeded": PlatformCommandEventPayload,
+    "crm/memory/policy_requested": PlatformCommandEventPayload,
+    "crm/memory/policy_succeeded": PlatformCommandEventPayload,
+    "crm/memory/publish_failed": PlatformCommandEventPayload,
+    "crm/memory/publish_requested": PlatformCommandEventPayload,
+    "crm/memory/publish_succeeded": PlatformCommandEventPayload,
+    "crm/memory/read_failed": PlatformCommandEventPayload,
+    "crm/memory/read_requested": PlatformCommandEventPayload,
+    "crm/memory/read_succeeded": PlatformCommandEventPayload,
     "crm/memory/recall_failed": PlatformCommandEventPayload,
     "crm/memory/recall_requested": PlatformCommandEventPayload,
     "crm/memory/recall_succeeded": PlatformCommandEventPayload,
     "crm/memory/retain_failed": PlatformCommandEventPayload,
     "crm/memory/retain_requested": PlatformCommandEventPayload,
     "crm/memory/retain_succeeded": PlatformCommandEventPayload,
+    "crm/memory/withdraw_failed": PlatformCommandEventPayload,
+    "crm/memory/withdraw_requested": PlatformCommandEventPayload,
+    "crm/memory/withdraw_succeeded": PlatformCommandEventPayload,
     "crm/namespace_integrations/authorize_failed": PlatformCommandEventPayload,
     "crm/namespace_integrations/authorize_requested": PlatformCommandEventPayload,
     "crm/namespace_integrations/authorize_succeeded": PlatformCommandEventPayload,

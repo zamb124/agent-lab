@@ -89,4 +89,4 @@ async def test_side_effect_node_run_requires_existing_workflow_instance() -> Non
     )
 
     with pytest.raises(RuntimeError, match="requires durable workflow instance"):
-        _ = await node.run(_state())
+        _ = await node.execute(_state())

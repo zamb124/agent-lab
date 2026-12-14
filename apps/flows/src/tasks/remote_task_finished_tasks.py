@@ -2,7 +2,7 @@
 
 Webhook ``/internal/a2a/push`` consume'ит pending-ряд и ставит эту задачу.
 Она добирает финальный результат через каноничный ``GetTask``, записывает
-``record_activity_completed`` по ``activity_id`` припаркованной durable
+``record_activity_completed`` по ``activity_attempt_id`` припаркованной durable
 activity и сохраняет команду продолжения через FlowDispatch. Движок повторяет
 ноду с persisted result.
 
@@ -106,7 +106,7 @@ async def flows_remote_task_finished(
     task_id: str,
     context_id: str,
     node_id: str,
-    activity_id: str,
+    activity_attempt_id: str,
     user_id: str,
     context_data: JsonObject,
     remote_headers_encrypted: str | None,
@@ -142,38 +142,34 @@ async def flows_remote_task_finished(
 
     async with atomic(using="flows"):
         completed = await di.workflow_runtime.record_activity_completed(
-            activity_id=activity_id,
-            result_json={"result": outcome},
+            activity_attempt_id=activity_attempt_id,
+            result_json={"result": outcome, "state_delta": {}},
         )
         if not completed:
             logger.info(
                 "flows.remote_task_finished.duplicate",
                 a2a_task_id=a2a_task_id,
-                activity_id=activity_id,
+                activity_attempt_id=activity_attempt_id,
             )
             return {"resumed": False, "reason": "activity_already_completed"}
 
         dispatch = await FlowDispatch.stage(FlowRun(
             flow_id=flow_id,
             session_id=session_id,
-            user_id=user_id,
             content="",
             branch_id=branch_id,
-            channel="a2a",
             task_id=task_id,
             context_id=context_id,
             metadata={},
             is_resume=True,
-            files=[],
-            context_data=context_data,
-            trace_context=None,
+            context=context,
             background_kind="a2a_remote_resume",
         ))
     await deliver_turn(dispatch)
     logger.info(
         "flows.remote_task_finished.resumed",
         a2a_task_id=a2a_task_id,
-        activity_id=activity_id,
+        activity_attempt_id=activity_attempt_id,
         session_id=session_id,
         node_id=node_id,
         status=outcome.get("status"),

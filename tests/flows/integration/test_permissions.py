@@ -44,7 +44,6 @@ class TestPermissionsCutover:
                 "SendMessage",
                 {
                     "message": _msg("Hello"),
-                    "metadata": {"__user_groups__": []},
                 },
             ),
             headers={"X-Internal-Service-Key": "test-internal-service-key"},
@@ -52,3 +51,17 @@ class TestPermissionsCutover:
         data = response.json()
         assert response.status_code == 403
         assert data["code"] == "authz_denied"
+
+
+@pytest.mark.parametrize("value", [None, "managers"])
+def test_permission_requires_explicit_group_list(value: object) -> None:
+    from apps.flows.src.models import BranchConfig, FlowConfig
+    from apps.flows.src.models.resource import ResourceReference
+
+    for model, data in (
+        (BranchConfig, {"name": "Sales"}),
+        (FlowConfig, {"flow_id": "strict", "name": "Sales"}),
+        (ResourceReference, {"resource_id": "source"}),
+    ):
+        with pytest.raises(ValueError, match="permission"):
+            model.model_validate({**data, "permission": value})

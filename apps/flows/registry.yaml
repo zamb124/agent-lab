@@ -9,6 +9,46 @@ version: "2.0"
 # landing_public_demo: true - на старте HTTP flows в development bundle перезаписывается в БД с диска
 #   (правки prompts/flow.json без ручного reload; список = только помеченные здесь)
 flows:
+  - id: source_regression
+    public: false
+    description: "Сравните две редакции Word на двух формулировках и подготовьте проверочные примеры для Evaluation Lab."
+
+  - id: deal_brief
+    public: false
+    description: "Справка Word по карточке сделки в NetWorkle. Уточните дату встречи и обновите факты перед разговором."
+
+  - id: market_digest
+    public: false
+    description: "Сверяйте заголовки Банка России, РБК и «Ведомостей» и сохраняйте новые публикации в Word."
+
+  - id: price_watch
+    public: false
+    description: "Найдите цену на открытой странице или в прайс-листе Word. Подтвердите значение и сравните со следующей редакцией."
+
+  - id: purchase_review
+    public: false
+    description: "Два независимых решения в Worktracker и итоговый протокол Word. Без подписания и заказа."
+
+  - id: reconciliation_benchmark
+    public: false
+    description: "Сравните два способа суммирования платежей. Проверьте совпадение всех сумм и скачайте протокол для инженера."
+
+  - id: return_support
+    public: false
+    description: "Внутренняя заявка в Worktracker. Посмотрите статус своей задачи и при необходимости попросите сотрудника проверить возврат."
+
+  - id: policy_reader
+    public: false
+    description: "Найдите фразу в регламенте Word или PDF и сверьте её с оригиналом."
+
+  - id: tender_response
+    public: false
+    description: "Сопоставьте требования тендера с ответами и подготовьте Excel и Word для проверки."
+
+  - id: meeting_actions
+    public: false
+    description: "Сохраните протокол в Word и передайте выбранные поручения в Worktracker."
+
   - id: briefing_deck
     public: false
     description: "Соберите три слайда с итогом, редактируемой диаграммой и источниками."

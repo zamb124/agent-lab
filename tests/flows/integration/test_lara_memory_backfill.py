@@ -18,7 +18,10 @@ from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.services.flows_loader import FlowsLoader
 from apps.flows.src.tasks.lara_memory_backfill_tasks import lara_memory_backfill
 from core.context import clear_context, set_context
-from core.identity.company_membership import set_company_member_roles
+from core.identity.company_membership import (
+    ensure_system_actor_membership,
+    set_company_member_roles,
+)
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
 
@@ -59,6 +62,7 @@ async def _setup_lara_without_memory(
 
     set_context(_company_context(company_id, owner_id, f"seed_{unique_id}"))
     try:
+        await ensure_system_actor_membership(authz=di.authz_service, company_id=company_id)
         _ = await crm_di.company_init_service.initialize_company(company_id)
         # tools в БД до бандлов — каноничный порядок init_company_resources
         from apps.flows.src.services.flows_loader import load_tools_to_db

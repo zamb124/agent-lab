@@ -32,14 +32,16 @@ async def test_fork_trace_context_preserves_trace_id() -> None:
 @pytest.mark.asyncio
 async def test_continue_trace_context_keeps_trace_id() -> None:
     tracer = get_tracer()
-    continued = tracer.continue_trace_context(
-        "abc123trace",
+    continued = tracer.create_trace_context(
+        trace_id="abc123trace",
+        parent_span_id="parent",
         user_id="u1",
         session_agent="child:ctx",
         flow_id="child_flow",
     )
     assert continued.trace_id == "abc123trace"
     assert continued.span_id
+    assert continued.parent_span_id == "parent"
     assert continued.flow_id == "child_flow"
 
 

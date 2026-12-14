@@ -6,7 +6,7 @@ from apps.flows.src.state.execution_state import ExecutionState
 
 
 def test_initiator_user_id_defaults_none():
-    state = ExecutionState.create(
+    state = ExecutionState(
         task_id="t1",
         context_id="c1",
         user_id="actor1",

@@ -240,6 +240,18 @@ class CrmClient:
         )
         return require_json_object(raw, "crm.reflect_namespace")
 
+    async def read_memory_publication(self, request: JsonObject) -> JsonObject:
+        raw = await self._http.post("crm", f"{_API}/memory/read", json=request)
+        return require_json_object(raw, "crm.memory.read")
+
+    async def memory_bank_read_only(self, namespace: str) -> bool:
+        raw = await self._http.post("crm", f"{_API}/memory/policy/get", json={"namespace": namespace})
+        policy = require_json_object(raw, "crm.memory.policy")
+        value = policy.get("read_only")
+        if not isinstance(value, bool):
+            raise ValueError("Invalid memory policy")
+        return value
+
     async def recall_memory(self, args: CrmMemoryRecallArgs | JsonObject) -> JsonObject:
         """POST /memory/recall. namespace обязателен; клиент ничего не подставляет."""
         body = (

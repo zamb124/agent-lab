@@ -35,7 +35,7 @@ alwaysApply: false
 5. A2A из UI платформы — сначала upload, затем только `Part.url`; готовый `FileRef` не загружается повторно; `Part.raw` — только внешние клиенты → `a2a.mdc`.
 6. Серверная запись байтов (входящая почта, сгенерированные артефакты, внешний `Part.raw`, пустые шаблоны Office) — `FilesService.create`; cross-pod — `FilesClient` (`core/clients/files_client.py`).
 
-- `FileWriter.write` и `build_bytes` используют общие `WriteOptions`. Явные параметры вызова имеют приоритет над параметрами экземпляра. Для генерации DOCX из Markdown поле `docx_language` задаёт язык метаданных и проверки орфографии.
+- `FileWriter.write` и `build_bytes` используют общие `WriteOptions`. Явные параметры вызова имеют приоритет над параметрами экземпляра. Для генерации DOCX из Markdown поле `docx_language` задаёт язык метаданных и проверки орфографии. В абзацах DOCX ссылки Markdown вида `[текст](https://…)` и `[текст](http://…)` сохраняются как редактируемые гиперссылки Word. В коде остаётся буквальный текст.
 
 ### Documents bind
 

@@ -364,6 +364,14 @@ async def stream_once(
                                 sse_payload_text,
                                 "llm.stream.chunk",
                             )
+                            error = chunk.get("error")
+                            if error is not None:
+                                # Providers can reject a tool call after sending HTTP 200.
+                                # Do not forward the request or raw model output in the error.
+                                code = error.get("code") if isinstance(error, dict) else None
+                                if isinstance(code, str) and code.isidentifier() and len(code) <= 64:
+                                    raise ValueError(f"llm.stream.provider_error.{code}")
+                                raise ValueError("llm.stream.provider_error")
 
                             # Парсим usage из последнего chunk (stream_options: include_usage)
                             usage = chunk.get("usage")

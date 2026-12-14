@@ -798,6 +798,7 @@ class FlowUIPage(StrictBaseModel):
     page_id: FlowUIPageId
     title: FlowUIText = ""
     show_title: bool = True
+    show_in_navigation: bool = True
     blocks: list[FlowUIBlock] = Field(default_factory=list)
 
     @model_validator(mode="after")

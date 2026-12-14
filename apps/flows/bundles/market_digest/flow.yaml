@@ -1,0 +1,140 @@
+flow_id: market_digest
+name: Деловые новости за сутки
+description: Сверяйте заголовки Банка России, РБК и «Ведомостей» и сохраняйте новые публикации в Word.
+tags: [research, documents]
+permission: []
+entry: digest
+nodes:
+  digest:
+    node_type: code
+    name: Прочитать три ленты и собрать новые заголовки
+    language: python
+    entrypoint: run
+    code: |
+      import re
+      from datetime import datetime, timedelta, timezone
+      from dateutil.parser import parse
+      from defusedxml import ElementTree
+
+      SOURCES = [
+          ("Банк России", "https://www.cbr.ru/rss/RssPress", "www.cbr.ru"),
+          ("Ведомости", "https://www.vedomosti.ru/rss/rubric/economics", "www.vedomosti.ru"),
+          ("РБК", "https://rssexport.rbc.ru/rbcnews/news/30/full.rss", "www.rbc.ru"),
+      ]
+      MSK = timezone(timedelta(hours=3))
+      ALL = "Все заголовки"
+
+
+      def clean(title):
+          return " ".join(re.findall(r"\w+", title.casefold().replace("ё", "е")))
+
+
+      def safe(title):
+          return re.sub(r"[\\{}<>\[\]*`_#]", " ", title)
+
+
+      async def read(source, url, host, start, end, topic):
+          response = await http.get(url=url, timeout_seconds=8)
+          raw = response["body_text"]
+          if response["status_code"] != 200 or not raw or len(raw) > 1500000:
+              raise ValueError("Лента недоступна")
+          items = ElementTree.fromstring(raw.encode("utf-8"), forbid_dtd=True).findall("./channel/item")
+          if not items:
+              raise ValueError("Нет записей")
+          rows = []
+          for item in items:
+              title = " ".join(item.findtext("title", "").split())
+              link = item.findtext("link", "").strip().split("#")[0]
+              if not re.fullmatch("https://" + re.escape(host) + r"/[a-zA-Z0-9./?_%=&:+~-]+", link):
+                  raise ValueError("Проверьте адрес публикации")
+              stamp = parse(item.findtext("pubDate", ""))
+              if not title or stamp.tzinfo is None:
+                  raise ValueError("Недостаточно данных о публикации")
+              if start <= stamp <= end and topic in clean(title):
+                  rows.append({"source": source, "title": title, "link": link,
+                               "published": stamp.astimezone(MSK).isoformat()})
+          return rows
+
+
+      async def run(args, state):
+          action = state.get("ui_action")
+          query = state["digest_query"] if action else (state.get("content") or "").strip()
+          if action and action["payload"].get("query") != query:
+              return {"response": "Тема изменилась. Обновите последнюю подборку."}
+          if not re.fullmatch(r"[\wА-Яа-яЁё .-]{2,60}", query) or not clean(query):
+              return {"response": "Введите тему до 60 символов или выберите «Все заголовки»."}
+          topic = "" if clean(query) == clean(ALL) else clean(query)
+          now = datetime.now(MSK).replace(microsecond=0)
+          start = now - timedelta(days=1)
+          seen = [i for i in state.get("digest_seen") or [] if i["published"] >= start.isoformat()]
+          prior_links = {i["link"] for i in seen}
+          prior_titles = {i["key"] for i in seen}
+          failed = []
+          rows = []
+          for source, url, host in SOURCES:
+              try:
+                  rows.extend(await read(source, url, host, start, now, topic))
+              except (RuntimeError, ValueError, ElementTree.ParseError, OverflowError):
+                  failed.append(source)
+          groups = {}
+          for row in sorted(rows, key=lambda r: r["published"], reverse=True):
+              key = clean(row["title"])
+              if row["link"] in prior_links or key in prior_titles:
+                  continue
+              groups.setdefault(key, []).append(row)
+              prior_links.add(row["link"])
+              seen.append({"key": key, "link": row["link"], "published": row["published"]})
+          window = f"{start:%d.%m %H:%M} — {now:%d.%m %H:%M} МСК"
+          message = f"Проверено источников · {3 - len(failed)} из 3. {window}."
+          blocks = []
+          if failed:
+              blocks.append({"type": "alert", "block_id": "unavailable", "tone": "warning",
+                             "title": "Неполная подборка", "message": "Не удалось прочитать · " + ", ".join(failed)})
+          result = {"digest_seen": seen, "digest_query": query}
+          if groups:
+              message += f" Новых заголовков · {len(groups)}."
+              lines = ["# Деловые новости", window, "Тема · " + safe(query), message,
+                       "Указано время публикации. В ленту попадают доступные на момент проверки записи."]
+              if failed:
+                  lines.append("Нет данных · " + ", ".join(failed))
+              for i, entries in enumerate(groups.values()):
+                  title = safe(entries[0]["title"])
+                  lines.append("## " + title)
+                  for row in entries:
+                      source = row["source"] + " · " + row["published"][:16].replace("T", " ")
+                      lines.append(f"[{source}]({row['link']})")
+                  if i < 3:
+                      blocks.append({"type": "link", "block_id": f"news_{i}", "url": entries[0]["link"],
+                                     "label": entries[0]["source"] + " · " + entries[0]["published"][11:16] + " · " + title})
+              doc = await files.create(content="\n\n".join(lines), original_name=f"Новости-{now:%Y%m%d-%H%M%S}.docx",
+                                       content_mode="markdown", docx_language="ru")
+              result["files"] = [doc]
+              blocks.append({"type": "file_card", "block_id": "digest", "file_id": doc["file_id"]})
+          elif not failed:
+              message += " Новых заголовков по теме нет. Выпуск не создан."
+          else:
+              message += " Полноту выпуска подтвердить нельзя."
+          blocks.append({"type": "button", "block_id": "refresh", "label": "Обновить подборку",
+                         "action": {"name": "refresh_news", "payload": {"query": query}}})
+          await ui.render(slot_id="conversation", blocks=blocks)
+          return {**result, "response": message}
+edges:
+  - from_node: digest
+    to_node: null
+branches: {}
+interface:
+  start_page_id: dialog
+  pages:
+    - page_id: dialog
+      title: Деловые новости
+      show_title: false
+      blocks:
+        - type: conversation
+          block_id: conversation
+          settings:
+            greeting: "Проверю заголовки за 24 часа по Москве в доступных лентах Банка России, «Ведомостей» и РБК. Напишите часть заголовка. Уже показанные в диалоге новости пропущу."
+            placeholder: "Компания или тема"
+            suggested_prompts:
+              - Все заголовки
+              - Банк России
+              - Нефть

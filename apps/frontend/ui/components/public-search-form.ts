@@ -70,6 +70,7 @@ interface SearchForm {
     placeholder: string;
     files: File[];
     preparing?: boolean;
+    inlineFiles?: boolean;
     t: (key: string) => string;
     onInput: (query: string) => void;
     onMode: (mode: PublicSearchMode) => void;
@@ -92,6 +93,25 @@ export function renderPublicSearchForm(props: SearchForm) {
             event.target.value = '';
         }
     }
+    const fileTool = html`
+        <div class="side-tools" aria-label=${t('landing.search_page.tools_group')}>
+            ${renderFileInput({
+                dataRole: 'public-search-files', inputRef, disabled: preparing,
+                multiple: true,
+                onChange: pickFiles,
+            })}
+            <button
+                class="icon-tool"
+                type="button"
+                title=${t('landing.search_page.files_tool')}
+                aria-label=${t('landing.search_page.files_tool')}
+                ?disabled=${preparing}
+                @click=${() => inputRef.value?.click()}
+            >
+                <platform-icon name="paperclip" size="17"></platform-icon>
+            </button>
+        </div>
+    `;
     return html`
         <form class="search-shell" @submit=${props.onSubmit}>
             <div class="search-line">
@@ -106,6 +126,7 @@ export function renderPublicSearchForm(props: SearchForm) {
                     aria-label=${t('landing.search_page.input_aria')}
                     @input=${(event: Event) => { if (event.target instanceof HTMLInputElement) props.onInput(event.target.value); }}
                 />
+                ${props.inlineFiles ? fileTool : nothing}
                 <button class="send-button" type="submit" ?disabled=${preparing} aria-label=${t('landing.search_page.submit')}>
                     <platform-icon name="send" size="18"></platform-icon>
                 </button>
@@ -124,23 +145,7 @@ export function renderPublicSearchForm(props: SearchForm) {
                         </button>
                     `)}
                 </div>
-                <div class="side-tools" aria-label=${t('landing.search_page.tools_group')}>
-                    ${renderFileInput({
-                        dataRole: 'public-search-files', inputRef, disabled: preparing,
-                        multiple: true,
-                        onChange: pickFiles,
-                    })}
-                    <button
-                        class="icon-tool"
-                        type="button"
-                        title=${t('landing.search_page.files_tool')}
-                        aria-label=${t('landing.search_page.files_tool')}
-                        ?disabled=${preparing}
-                        @click=${() => inputRef.value?.click()}
-                    >
-                        <platform-icon name="paperclip" size="17"></platform-icon>
-                    </button>
-                </div>
+                ${props.inlineFiles ? nothing : fileTool}
             </div>
             ${props.files.length === 0 ? nothing : html`
                 <div class="file-list" role="list" aria-label=${t('landing.search_page.selected_files')}>

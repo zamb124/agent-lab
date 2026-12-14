@@ -5,8 +5,9 @@ from uuid import uuid4
 import pytest
 
 from apps.flows.di import FlowsDi
-from apps.flows.src.durable_execution import WorkflowEventType, create_initial_state
+from apps.flows.src.durable_execution import WorkflowEventType
 from apps.flows.src.durable_execution.hashing import projection_json
+from apps.flows.src.state import ExecutionState
 from core.files.file_ref import stored_file_ref
 from tests.fixtures.s3 import require_s3_configured
 
@@ -24,7 +25,7 @@ async def test_file_projection_survives_cache_eviction(di: FlowsDi) -> None:
         content_type="text/csv", is_public=False,
     )
     try:
-        state = create_initial_state(
+        state = ExecutionState(
             task_id=uuid4().hex, context_id=context_id, user_id="test-user", session_id=session_id,
         )
         ref = stored_file_ref(file, route_segment="flows")
@@ -33,7 +34,7 @@ async def test_file_projection_survives_cache_eviction(di: FlowsDi) -> None:
             "content_type": ref.content_type, "file_size": ref.file_size,
         }]
         runtime = di.workflow_runtime
-        _ = await runtime.save_state(
+        _ = await runtime.record_state_event(
             session_id, state, event_type=WorkflowEventType.state_projection_committed, snapshot=True,
         )
         assert await runtime.delete_state(session_id)

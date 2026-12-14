@@ -1,6 +1,7 @@
 """S10. Три редактируемых слайда из одной таблицы. Переиздание меняет только диаграмму."""
 
 import asyncio
+import re
 from io import BytesIO
 from pathlib import Path
 from xml.etree import ElementTree
@@ -64,6 +65,12 @@ async def verify_deck(page: Page, flows: AppUI, flow_id: str, tmp_path: Path) ->
         await flows_chat_send_message(page, DATA)
         create = page.locator('[data-action="create_deck"]')
         await expect(create).to_be_visible(timeout=20_000)
+        plan = page.locator(".assistant-response").filter(has_text="Доли на круговой диаграмме")
+        await expect(plan).to_be_visible()
+        plan_box = await plan.bounding_box()
+        button_box = await create.bounding_box()
+        assert plan_box and button_box and button_box["y"] >= plan_box["y"] + plan_box["height"]
+        _ = await page.screenshot(path=tmp_path / "slides-plan.png")
         await expect(cards).to_have_count(0)
         await create.click()
         await expect(cards).to_have_count(1, timeout=35_000)
@@ -81,10 +88,16 @@ async def verify_deck(page: Page, flows: AppUI, flow_id: str, tmp_path: Path) ->
                 part = f"ppt/slides/slide{pos}.xml"
                 assert before.read(part) == after.read(part)
         await cards.last.click()
+        await page.bring_to_front()
         viewer = page.locator(".workspace-document")
         frame = viewer.frame_locator('iframe[name="frameEditor"]')
-        await expect(frame.locator("#id_viewer")).to_be_visible(timeout=30_000)
-        await expect(frame.locator(".loadmask:visible, .asc-loadmask:visible")).to_have_count(0)
+        await expect(frame.locator("#id_viewer")).to_be_visible(timeout=90_000)
+        await expect(frame.locator(".loadmask:visible, .asc-loadmask:visible")).to_have_count(0, timeout=30_000)
+        await expect(viewer.locator(".editor-loading-overlay")).to_have_count(0, timeout=30_000)
+        _ = await page.screenshot(path=tmp_path / "slides-cover.png")
+        await frame.locator("#id_thumbnails").click(position={"x": 70, "y": 56})
+        await page.keyboard.press("PageDown")
+        await expect(frame.locator("body")).to_contain_text(re.compile(r"2\s+(?:из|of)\s+3"), timeout=15_000)
     finally:
         _ = await page.screenshot(path=tmp_path / "slides-web.png")
 

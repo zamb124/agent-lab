@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import ClassVar, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models.branch_contracts import BranchPayload
@@ -63,6 +63,9 @@ class FlowCreateRequest(BaseModel):
 
 
 class FlowResponse(StrictBaseModel):
+    # Graph JSON contains executable source. A GET must preserve its whitespace.
+    model_config: ClassVar[ConfigDict] = ConfigDict(str_strip_whitespace=False)
+
     flow_id: str
     version: str = ""
     name: str

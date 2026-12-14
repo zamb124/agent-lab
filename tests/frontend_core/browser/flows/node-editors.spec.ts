@@ -329,6 +329,50 @@ describe('node editors — top-level NodeConfig contract', () => {
         expect(detailsLeftover.length).to.equal(0);
     });
 
+    it('сохраняет право выбора на шаге, не меняя общий ресурс и специализированные шаги', async () => {
+        const llm = { llm_resource_key: 'shared', temperature: 0.4 };
+        const node = { node_id: 'a', node_type: 'llm_node', name: 'A', prompt: 'hi', llm };
+        const el = await fixture<TestEl>(html`
+            <flows-llm-node-editor node-id="a" flow-id="demo" branch-id="base"
+                .nodeConfig=${node} .flowNodeType=${'llm_node'} .flowVariables=${{}} .graphNodes=${[]}>
+            </flows-llm-node-editor>`);
+        const toggle = () => qsa(shadow(el), 'platform-field').find(
+            field => field.label === el.t('llm_node_editor.allow_model_selection'),
+        );
+        await elementUpdated(el);
+        const field = toggle();
+        if (!field) throw new Error('Missing chat model permission');
+        expect(field.value).to.equal(false);
+        const changed = oneEvent(el, 'change');
+        field.dispatchEvent(new CustomEvent('change', { detail: { value: true } }));
+        expect((await changed).detail.patch.llm).to.deep.equal({ ...llm, allow_model_selection: true });
+        const fixed = { provider: 'openai', model: 'gpt-4o' };
+        const shared = { resource_type: 'llm', config: fixed };
+        for (const config of [
+            { llm: { ...fixed, allow_model_selection: true } },
+            { llm, resources: { shared } },
+            { llm: { llm_resource_key: 'shared', model: 'other' }, resources: { shared } },
+            { llm: { provider: 'linnex_llm', model: 'auto' }, resources: { shared } },
+        ]) {
+            el.nodeConfig = { ...node, ...config };
+            await elementUpdated(el);
+            expect(toggle()).to.equal(undefined);
+            const hint = qs(shadow(el), '.block-hint[role="status"]').textContent;
+            expect(hint).to.contain(el.t('llm_node_editor.model_fixed'));
+            expect(hint).to.contain('openai · ' + ('model' in config.llm && config.llm.model === 'other' ? 'other' : 'gpt-4o'));
+        }
+        el.nodeConfig = { ...node, llm: { provider: 'openai' } };
+        await elementUpdated(el);
+        expect(toggle()).to.equal(undefined);
+        expect(qs(shadow(el), '.block-hint[role="status"]').textContent).to.contain(el.t('llm_node_editor.model_incomplete'));
+        el.nodeConfig = { ...node, llm: { provider: 'linnex_llm', model: 'auto', allow_model_selection: true } };
+        await elementUpdated(el);
+        expect(toggle()?.value).to.equal(true);
+        el.nodeConfig = { ...node, llm_capability: 'llm_vision', llm: { ...llm, allow_model_selection: true } };
+        await elementUpdated(el);
+        expect(toggle()).to.equal(undefined);
+    });
+
     it('flows-llm-node-editor structured_output скрывает react секцию', async () => {
         const node = { node_id: 'a', node_type: 'llm_node', name: 'A', structured_output: true };
         const el = await fixture<TestEl>(html`

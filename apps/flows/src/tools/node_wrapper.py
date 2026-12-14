@@ -4,7 +4,7 @@ NodeAsToolWrapper - обёртка ноды для использования к
 Логика:
 1. Отдает JSON Schema аргументов для LLM из NodeConfig
 2. Для llm_node создает изолированный nested_state
-3. Вызывает node.execute(state)
+3. Вызывает node.run_single(state)
 4. При FlowInterrupt сохраняет nested_state для resume
 
 Нода сама берет нужные данные через input_mapping.
@@ -14,14 +14,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar, override
 
-from apps.flows.src.durable_execution import (
-    NodeCompletedPayload,
-    NodeScheduledPayload,
-    NodeWriteRecordedPayload,
-    SuperstepStartedPayload,
-    WorkflowEventType,
-    build_state_delta,
-)
 from apps.flows.src.models import NodeConfig
 from apps.flows.src.models.enums import NodeToolCallType, NodeType
 from apps.flows.src.runtime.exceptions import FlowInterrupt
@@ -144,59 +136,6 @@ class NodeAsToolWrapper(BaseTool):
             raise ValueError(f"Node type mismatch for '{self.name}'")
         self._bound_node = node.as_tool() if isinstance(node, A2ANode) else node
 
-    async def _execute_node_with_durable_context(
-        self,
-        node: BaseNode,
-        node_id: str,
-        node_type: NodeType,
-        state: ExecutionState,
-    ) -> ExecutionState:
-        execution = node.execution
-        state.current_nodes = [node_id]
-        superstep_event = await execution.record_state(
-            state.session_id,
-            state,
-            event_type=WorkflowEventType.superstep_started,
-            payload=SuperstepStartedPayload(current_nodes=[node_id]),
-        )
-        scheduled_event = await execution.record_state(
-            state.session_id,
-            state,
-            event_type=WorkflowEventType.node_scheduled,
-            payload=NodeScheduledPayload(
-                node_id=node_id,
-                node_type=node_type.value,
-                current_nodes=[node_id],
-            ),
-        )
-        state.attach_durable_node_context(
-            execution_branch_id=scheduled_event.execution_branch_id,
-            node_schedule_sequence=scheduled_event.sequence,
-            superstep_sequence=superstep_event.sequence,
-        )
-
-        before_state = ExecutionState.model_validate(
-            state.model_dump(mode="python", exclude_none=False)
-        )
-        result_state = await node.execute(state)
-        _ = await execution.record_state(
-            result_state.session_id,
-            result_state,
-            event_type=WorkflowEventType.node_write_recorded,
-            payload=NodeWriteRecordedPayload(
-                node_id=node_id,
-                node_type=node_type.value,
-                state_delta=build_state_delta(before_state, result_state),
-            ),
-        )
-        _ = await execution.record_state(
-            result_state.session_id,
-            result_state,
-            event_type=WorkflowEventType.node_completed,
-            payload=NodeCompletedPayload(node_id=node_id, node_type=node_type.value),
-        )
-        return result_state
-
     @override
     async def _run_impl(self, args: ToolArguments, state: ExecutionState) -> ToolResult:
         """
@@ -234,25 +173,19 @@ class NodeAsToolWrapper(BaseTool):
 
         # Для llm_node создаем изолированный state
         if node_type == NodeType.LLM_NODE:
-            return await self._run_llm_node(node, node_id, node_type, args, state)
+            return await self._run_llm_node(node, node_id, args, state)
 
         # Для остальных нод - простой вызов
         for key, value in args.items():
             state[key] = value
 
-        result = await self._execute_node_with_durable_context(
-            node,
-            node_id,
-            node_type,
-            state,
-        )
+        result = await node.run_single(state)
         return self._extract_response(result)
 
     async def _run_llm_node(
         self,
         node: BaseNode,
         node_id: str,
-        node_type: NodeType,
         args: ToolArguments,
         parent_state: ExecutionState,
     ) -> ToolResult:
@@ -277,12 +210,7 @@ class NodeAsToolWrapper(BaseTool):
             nested_state = self._create_nested_state(parent_state, args)
 
         try:
-            result = await self._execute_node_with_durable_context(
-                node,
-                node_id,
-                node_type,
-                nested_state,
-            )
+            result = await node.run_single(nested_state)
 
             # Успешное завершение - копируем результат в родительский state
             self._copy_result_to_parent(nested_state, parent_state)

@@ -15,7 +15,6 @@ from apps.flows.src.durable_execution import (
     SuperstepStartedPayload,
     UserInputAppliedPayload,
     WorkflowEventType,
-    create_initial_state,
 )
 from apps.flows.src.durable_execution.manager import DurableWorkflowRuntime
 from apps.flows.src.state import ExecutionState
@@ -63,7 +62,7 @@ class TestDurableWorkflowProjection:
         workflow_runtime: DurableWorkflowRuntime,
     ):
         session_id = f"test_save_get_state:{uuid.uuid4().hex}"
-        state = create_initial_state(
+        state = ExecutionState(
             task_id=f"task-{uuid.uuid4().hex}",
             context_id=session_id.split(":", 1)[1],
             user_id="test-user",
@@ -72,7 +71,7 @@ class TestDurableWorkflowProjection:
         state.messages = [_msg("Hello", ROLE_USER)]
         state.variables = {"key": "value"}
 
-        _ = await workflow_runtime.save_state(
+        _ = await workflow_runtime.record_state_event(
             session_id,
             state,
             event_type=WorkflowEventType.user_input_applied,
@@ -96,7 +95,7 @@ class TestDurableWorkflowProjection:
         workflow_runtime: DurableWorkflowRuntime,
     ):
         session_id = f"history_flow:{uuid.uuid4().hex}"
-        state = create_initial_state(
+        state = ExecutionState(
             task_id=f"task-{uuid.uuid4().hex}",
             context_id=session_id.split(":", 1)[1],
             user_id="test-user",
@@ -105,7 +104,7 @@ class TestDurableWorkflowProjection:
         )
         state.variables = {"step": 1}
 
-        _ = await workflow_runtime.save_state(
+        _ = await workflow_runtime.record_state_event(
             session_id,
             state,
             event_type=WorkflowEventType.user_input_applied,
@@ -114,7 +113,7 @@ class TestDurableWorkflowProjection:
         )
         state.content = "second"
         state.variables["step"] = 2
-        _ = await workflow_runtime.save_state(
+        _ = await workflow_runtime.record_state_event(
             session_id,
             state,
             event_type=WorkflowEventType.superstep_committed,
@@ -140,7 +139,7 @@ class TestDurableWorkflowProjection:
         workflow_runtime: DurableWorkflowRuntime,
     ):
         session_id = f"time_travel_flow:{uuid.uuid4().hex}"
-        state = create_initial_state(
+        state = ExecutionState(
             task_id=f"task-{uuid.uuid4().hex}",
             context_id=session_id.split(":", 1)[1],
             user_id="test-user",
@@ -149,7 +148,7 @@ class TestDurableWorkflowProjection:
         )
         state.variables = {"step": 1}
 
-        _ = await workflow_runtime.save_state(
+        _ = await workflow_runtime.record_state_event(
             session_id,
             state,
             event_type=WorkflowEventType.user_input_applied,
@@ -158,7 +157,7 @@ class TestDurableWorkflowProjection:
         )
         state.content = "second"
         state.variables = {"step": 2}
-        _ = await workflow_runtime.save_state(
+        _ = await workflow_runtime.record_state_event(
             session_id,
             state,
             event_type=WorkflowEventType.superstep_committed,
@@ -183,9 +182,7 @@ class TestDurableWorkflowProjection:
         assert rewound is not None
         assert rewound.content == "first"
 
-        patched = ExecutionState.model_validate(
-            rewound.model_dump(mode="json", exclude_none=False)
-        )
+        patched = rewound.model_copy(deep=True)
         patched.content = "patched"
         patch = await workflow_runtime.patch_state_at_sequence(
             session_id,
@@ -207,7 +204,7 @@ class TestDurableWorkflowProjection:
         workflow_runtime: DurableWorkflowRuntime,
     ):
         session_id = f"retry_flow:{uuid.uuid4().hex}"
-        state = create_initial_state(
+        state = ExecutionState(
             task_id=f"task-{uuid.uuid4().hex}",
             context_id=session_id.split(":", 1)[1],
             user_id="test-user",
@@ -216,14 +213,14 @@ class TestDurableWorkflowProjection:
         )
         state.current_nodes = ["n1"]
 
-        _ = await workflow_runtime.save_state(
+        _ = await workflow_runtime.record_state_event(
             session_id,
             state,
             event_type=WorkflowEventType.superstep_started,
             payload=SuperstepStartedPayload(current_nodes=["n1"]),
             snapshot=True,
         )
-        _ = await workflow_runtime.save_state(
+        _ = await workflow_runtime.record_state_event(
             session_id,
             state,
             event_type=WorkflowEventType.node_failed,
@@ -251,7 +248,7 @@ class TestDurableWorkflowProjection:
         workflow_runtime: DurableWorkflowRuntime,
     ):
         session_id = f"rehydrate_flow:{uuid.uuid4().hex}"
-        state = create_initial_state(
+        state = ExecutionState(
             task_id=f"task-{uuid.uuid4().hex}",
             context_id=session_id.split(":", 1)[1],
             user_id="test-user",
@@ -259,7 +256,7 @@ class TestDurableWorkflowProjection:
             content="cached",
         )
 
-        _ = await workflow_runtime.save_state(
+        _ = await workflow_runtime.record_state_event(
             session_id,
             state,
             event_type=WorkflowEventType.state_projection_committed,
@@ -277,7 +274,7 @@ class TestDurableWorkflowProjection:
         workflow_runtime: DurableWorkflowRuntime,
     ):
         session_id = f"terminal_flow:{uuid.uuid4().hex}"
-        state = create_initial_state(
+        state = ExecutionState(
             task_id=f"task-{uuid.uuid4().hex}",
             context_id=session_id.split(":", 1)[1],
             user_id="test-user",
@@ -285,7 +282,7 @@ class TestDurableWorkflowProjection:
         )
         state.response = "done"
 
-        _ = await workflow_runtime.save_state(
+        _ = await workflow_runtime.record_state_event(
             session_id,
             state,
             event_type=WorkflowEventType.run_started,

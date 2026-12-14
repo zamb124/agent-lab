@@ -52,7 +52,7 @@ def _handoff_parent_child_configs(unique_id: str) -> tuple[dict[str, Any], dict[
                 "node_type": "llm_node",
                 "node_id": "parent_agent",
                 "prompt": "parent",
-                "llm": {"model": "mock-gpt-4"},
+                "llm": {"provider": "mock", "model": "mock-gpt-4"},
                 "tools": [{"tool_id": "handoff_to_flow", "description": "Handoff"}],
             }
         },
@@ -67,7 +67,7 @@ def _handoff_parent_child_configs(unique_id: str) -> tuple[dict[str, Any], dict[
                 "node_type": "llm_node",
                 "node_id": "child_agent",
                 "prompt": "child",
-                "llm": {"model": "mock-gpt-4"},
+                "llm": {"provider": "mock", "model": "mock-gpt-4"},
                 "tools": [
                     {"tool_id": "handback_to_parent", "description": "Handback"},
                     {"tool_id": "ask_user", "description": "Ask user"},
@@ -346,7 +346,7 @@ class TestHandoffA2A:
                             "node_type": "llm_node",
                             "node_id": "n",
                             "prompt": "p",
-                            "llm": {"model": "mock-gpt-4"},
+                            "llm": {"provider": "mock", "model": "mock-gpt-4"},
                             "tools": tools,
                         }
                     },
@@ -479,7 +479,7 @@ class TestHandoffA2A:
                         "node_type": "llm_node",
                         "node_id": "p",
                         "prompt": "p",
-                        "llm": {"model": "mock-gpt-4"},
+                        "llm": {"provider": "mock", "model": "mock-gpt-4"},
                         "tools": [{"tool_id": "handoff_to_flow", "description": "Handoff"}],
                     }
                 },

@@ -25,6 +25,7 @@ from apps.flows.tools.misc.math_tools import calculator
 from core.a2a import get_part_text, part_has_text
 from core.clients.llm import LLMClient, MockLLM
 from core.config import get_settings
+from tests.flows.durable_runtime_harness import ensure_workflow_started, workflow_state
 
 
 def _llm_runner(
@@ -47,11 +48,6 @@ def _llm_runner(
         redis_client=di.node_constructor.redis_client,
         tool_registry=di.tool_registry,
     image_gen=get_settings().image_gen)
-
-
-async def _run_reminder_agent(runner: LlmNodeRunner, state: ExecutionState) -> None:
-    async for _ in runner.run({"content": "test"}, state, InMemoryEmitter(state)):
-        pass
 
 
 class CustomReasonTool(BaseTool):
@@ -385,214 +381,39 @@ class TestExitToolInjection:
         assert runner._get_exit_tool_name() == "complete"
 
 
-class TestReminderWithToolNames:
-    """Тесты формирования reminder с правильными именами tools."""
-
-    @pytest.fixture
-    def explicit_strict_config(self) -> NodeConfig:
-        return NodeConfig(
-            node_id="strict_agent",
-            node_type=NodeType.LLM_NODE,
-            name="Strict Agent",
-            prompt="You are a helpful assistant.",
-            llm=NodeLLMConfig(provider="mock", model="mock-gpt-4", temperature=0.0),
-            react=ReactConfig(
-                loop_mode=ReactLoopMode.EXPLICIT,
-                exit_tool="finish",
-                strict=True,
-            ),
-        )
-
-    @pytest.mark.asyncio
-    async def test_reminder_uses_exit_tool_name(
-        self, explicit_strict_config, mock_llm_with_queue,
-        unique_id,
-        di,
-    ):
-        """Reminder содержит имя exit tool."""
-        runner = _llm_runner(
-            node_config=explicit_strict_config,
-            tools=[finish, calculator],
-            llm=None,
-            prompt="You are a helpful assistant.",
-        di=di)
-
-        mock_llm_with_queue([
-            {"type": "text", "content": "Просто текст без tool call"},
-            {"type": "tool_call", "tool": "finish", "args": {"answer": "Done"}},
-        ])
-
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-            messages=[]
-        )
-        await _run_reminder_agent(runner, state)
-
-        messages = state.messages
-        [
-            m for m in messages
-            if hasattr(m, "role") and str(m.role) == "ROLE_AGENT"
-        ]
-
-        reminder_found = False
-        for msg in messages:
-            if hasattr(msg, "parts"):
-                for part in msg.parts:
-                    if part_has_text(part):
-                        text = get_part_text(part)
-                        if "finish" in text and "завершения" in text:
-                            reminder_found = True
-                            assert "finish" in text
-
-        assert reminder_found or state.get("response") == "Done"
-
-    @pytest.mark.asyncio
-    async def test_reminder_includes_reason_tool_when_present(
-        self, explicit_strict_config, mock_llm_with_queue,
-        unique_id,
-        di,
-    ):
-        """Reminder включает имя reason tool если он есть."""
-        runner = _llm_runner(
-            node_config=explicit_strict_config,
-            tools=[reason, finish, calculator],
-            llm=None,
-            prompt="You are a helpful assistant.",
-        di=di)
-
-        mock_llm_with_queue([
-            {"type": "text", "content": "Текст без tools"},
-            {"type": "tool_call", "tool": "finish", "args": {"answer": "Done"}},
-        ])
-
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-            messages=[]
-        )
-        await _run_reminder_agent(runner, state)
-
-        messages = state.messages
-        reminder_with_reason = False
-        for msg in messages:
-            if hasattr(msg, "parts"):
-                for part in msg.parts:
-                    if part_has_text(part):
-                        text = get_part_text(part)
-                        if "reason" in text and "рассуждения" in text:
-                            reminder_with_reason = True
-
-        assert reminder_with_reason or state.get("response") == "Done"
-
-    @pytest.mark.asyncio
-    async def test_reminder_uses_custom_exit_tool_name(
-        self, mock_llm_with_queue,
-        unique_id,
-        di,
-    ):
-        """Reminder использует кастомное имя exit tool."""
-        custom_exit = CustomExitTool()
-        config = NodeConfig(
-            node_id="custom_flow",
-            node_type=NodeType.LLM_NODE,
-            name="Custom Agent",
-            prompt="You are a helpful assistant.",
-            llm=NodeLLMConfig(provider="mock", model="mock-gpt-4", temperature=0.0),
-            react=ReactConfig(
-                loop_mode=ReactLoopMode.EXPLICIT,
-                exit_tool="complete",
-                strict=True,
-            ),
-        )
-
-        runner = _llm_runner(
-            node_config=config,
-            tools=[custom_exit, calculator],
-            llm=None,
-            prompt="You are a helpful assistant.",
-        di=di)
-
-        mock_llm_with_queue([
-            {"type": "text", "content": "Текст без tool call"},
-            {"type": "tool_call", "tool": "complete", "args": {"answer": "Done"}},
-        ])
-
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-            messages=[]
-        )
-        await _run_reminder_agent(runner, state)
-
-        messages = state.messages
-        found_complete_in_reminder = False
-        for msg in messages:
-            if hasattr(msg, "parts"):
-                for part in msg.parts:
-                    if part_has_text(part):
-                        text = get_part_text(part)
-                        if "complete" in text and "завершения" in text:
-                            found_complete_in_reminder = True
-
-        assert found_complete_in_reminder or state.get("response") == "Done"
-
-    @pytest.mark.asyncio
-    async def test_reminder_uses_custom_reason_tool_name(
-        self, mock_llm_with_queue,
-        unique_id,
-        di,
-    ):
-        """Reminder использует кастомное имя reason tool."""
-        custom_reason = CustomReasonTool()
-        config = NodeConfig(
-            node_id="custom_reason_agent",
-            node_type=NodeType.LLM_NODE,
-            name="Custom Reason Agent",
-            prompt="You are a helpful assistant.",
-            llm=NodeLLMConfig(provider="mock", model="mock-gpt-4", temperature=0.0),
-            react=ReactConfig(
-                loop_mode=ReactLoopMode.EXPLICIT,
-                exit_tool="finish",
-                strict=True,
-            ),
-        )
-
-        runner = _llm_runner(
-            node_config=config,
-            tools=[custom_reason, finish, calculator],
-            llm=None,
-            prompt="You are a helpful assistant.",
-        di=di)
-
-        mock_llm_with_queue([
-            {"type": "text", "content": "Текст без tool call"},
-            {"type": "tool_call", "tool": "finish", "args": {"answer": "Done"}},
-        ])
-
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-            messages=[]
-        )
-        await _run_reminder_agent(runner, state)
-
-        messages = state.messages
-        found_my_think_in_reminder = False
-        for msg in messages:
-            if hasattr(msg, "parts"):
-                for part in msg.parts:
-                    if part_has_text(part):
-                        text = get_part_text(part)
-                        if "my_think" in text and "рассуждения" in text:
-                            found_my_think_in_reminder = True
-
-        assert found_my_think_in_reminder or state.get("response") == "Done"
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("exit_tool", "reason_tool"),
+    [(finish, None), (finish, reason), (CustomExitTool(), None), (finish, CustomReasonTool())],
+    ids=["finish", "reason", "custom-exit", "custom-reason"],
+)
+async def test_reminder_names_active_tools(
+    exit_tool: BaseTool, reason_tool: BaseTool | None, mock_llm_with_queue, unique_id: str, di: FlowsDi,
+) -> None:
+    config = NodeConfig(
+        node_id="strict_agent", node_type=NodeType.LLM_NODE, name="Strict Agent",
+        prompt="Use tools.",
+        llm=NodeLLMConfig(provider="mock", model="mock-gpt-4", temperature=0.0),
+        react=ReactConfig(loop_mode=ReactLoopMode.EXPLICIT, exit_tool=exit_tool.name, strict=True),
+    )
+    tools = [exit_tool, calculator]
+    if reason_tool is not None:
+        tools.append(reason_tool)
+    runner = _llm_runner(node_config=config, tools=tools, llm=None, prompt="Use tools.", di=di)
+    mock_llm_with_queue([
+        {"type": "text", "content": "Текст без вызова инструмента"},
+        {"type": "tool_call", "tool": exit_tool.name, "args": {"answer": "Done"}},
+    ])
+    state = workflow_state(flow_id="test-agent", unique_id=unique_id, user_id="test-user")
+    await ensure_workflow_started(di=di, state=state, flow_id=state.session_flow_id, branch_id=state.branch_id)
+    async for _ in runner.run({"content": "test"}, state, InMemoryEmitter(state)):
+        pass
+    reminders = [
+        get_part_text(part) for message in state.messages for part in message.parts
+        if part_has_text(part) and "для завершения" in get_part_text(part)
+    ]
+    assert len(reminders) == 1
+    assert f"'{exit_tool.name}'" in reminders[0]
+    if reason_tool is not None:
+        assert f"{reason_tool.name}(thought=" in reminders[0]
+    assert state.response == "Done"

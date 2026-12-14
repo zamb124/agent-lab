@@ -25,7 +25,7 @@ import uuid
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Mapping
 from copy import copy
-from typing import ClassVar, Literal, Self, TypeAlias, overload, override
+from typing import ClassVar, Literal, Self, TypeAlias, override
 
 from a2a.types import Artifact, Message, Part
 from a2a.types.a2a_pb2 import ROLE_AGENT, ROLE_USER
@@ -41,16 +41,24 @@ from apps.flows.src.contracts import (
 from apps.flows.src.durable_execution import (
     ChildWorkflowLifecyclePayload,
     DurableWorkflowRuntime,
-    ExecutionStateDelta,
     HandoffResumedPayload,
+    NodeCompletedPayload,
+    NodeScheduledPayload,
+    NodeWriteRecordedPayload,
     RunStartedPayload,
     SideEffectPolicy,
     SuperstepCommittedPayload,
+    SuperstepStartedPayload,
     WorkflowEventType,
     WorkflowExecutionPosition,
-    apply_state_delta,
+    WorkflowStateEventSpec,
     build_state_delta,
     hash_state_json,
+)
+from apps.flows.src.durable_execution.hashing import projection_json
+from apps.flows.src.durable_execution.state_delta import (
+    capture_activity_result,
+    replay_activity_result,
 )
 from apps.flows.src.flow_ui.effects import apply_capability_platform_effects
 from apps.flows.src.mapping import MappingResolver
@@ -69,7 +77,7 @@ from apps.flows.src.models.exception_absorb_allow import ExceptionAbsorbAllowNam
 from apps.flows.src.models.external_api import ExternalAPIConfig, HTTPMethod
 from apps.flows.src.models.hitl_schemas import HitlInterruptSnapshot, build_hitl_handoff_command
 from apps.flows.src.models.node_config import LLMCapability
-from apps.flows.src.models.resource import ResourceType
+from apps.flows.src.models.resource import AgentMemoryResourceConfig, ResourceType
 from apps.flows.src.reflection import (
     CriticPolicy,
     ReflectionCritiqueResult,
@@ -99,10 +107,7 @@ from apps.flows.src.runtime.llm_context_memory import (
 )
 from apps.flows.src.runtime.llm_context_rag import resolve_rag_context_source_registry_for_runtime
 from apps.flows.src.runtime.llm_context_resource import resolve_llm_context_policy_for_runtime
-from apps.flows.src.runtime.llm_resource_config import (
-    infer_unique_llm_resource_key_from_merged_maps,
-    resolve_llm_config_with_resource_key,
-)
+from apps.flows.src.runtime.llm_resource_config import resolve_llm_config_with_resource_key
 from apps.flows.src.runtime.runners import LlmNodeRunner
 from apps.flows.src.runtime.tool_call_context import active_tool_call_context
 from apps.flows.src.services.code_agent_source_service import CodeAgentSourceService
@@ -132,7 +137,6 @@ from apps.flows.src.state.interrupt import HandoffMode, OperatorTaskInterrupt
 from apps.flows.src.state.interrupt_manager import InterruptManager
 from apps.flows.src.state.mutation_policy import (
     forbid_frozen_update_key,
-    should_skip_field_on_user_returned_state_copy,
 )
 from apps.flows.src.streaming.emitter import EmitterFactory
 from apps.flows.src.tasks.task_names import TASK_FLOWS_REMOTE_TASK_FINISHED
@@ -402,57 +406,13 @@ def _config_resource_refs(
     return out
 
 
-class NodeRunMethod:
-    """Callable-обёртка для node.run(); TaskIQ kick на границе task/API через enqueue."""
-
-    def __init__(self, node: BaseNode):
-        self._node: BaseNode = node
-
-    async def __call__(self, state: ExecutionState) -> ExecutionState:
-        """Прямой вызов в текущем процессе."""
-        return await self._node.execute(state)
-
-    async def kiq(self, state: ExecutionState) -> ExecutionState:
-        """Диспетчеризация TaskIQ живёт на границе task/API, не внутри runtime-нод."""
-        _ = state
-        raise RuntimeError(
-            "node.run TaskIQ kick is not part of runtime; use execute_node task at the boundary"
-        )
-
-
-class NodeRunDescriptor:
-    """Descriptor для node.run"""
-
-    @overload
-    def __get__(
-        self,
-        obj: None,
-        objtype: type[BaseNode] | None = None,
-    ) -> NodeRunDescriptor: ...
-
-    @overload
-    def __get__(
-        self,
-        obj: BaseNode,
-        objtype: type[BaseNode] | None = None,
-    ) -> NodeRunMethod: ...
-
-    def __get__(
-        self,
-        obj: BaseNode | None,
-        objtype: type[BaseNode] | None = None,
-    ) -> NodeRunDescriptor | NodeRunMethod:
-        if obj is None:
-            return self
-        return NodeRunMethod(obj)
-
-
 class BaseNode(ABC):
     """
     Базовый класс для нод. Node = функция ExecutionState -> ExecutionState.
 
     Template Method паттерн:
-    - run(state) — единая точка входа; TaskIQ kick только через enqueue на границе
+    - execute(state) — выполнение в запланированной волне
+    - run_single(state) — отдельная волна для одной ноды
     - _resolve_inputs() - единообразный резолвинг input_mapping
     - get_filtered_messages() - фильтрация messages
     - _run_impl() - конкретная логика каждой ноды
@@ -531,7 +491,7 @@ class BaseNode(ABC):
     async def _require_durable_context(self, state: ExecutionState) -> None:
         if not self._requires_durable_context():
             return
-        position = await self.execution.active_position(state.session_id)
+        position = await self.execution.workflow_runtime.get_active_execution_position(state.session_id)
         if position is None:
             raise RuntimeError(
                 f"Node '{self.node_id}' requires durable workflow instance "
@@ -539,6 +499,8 @@ class BaseNode(ABC):
             )
         if state.durable_execution_branch_id is None:
             raise RuntimeError(f"Node '{self.node_id}' requires durable execution_branch_id")
+        if state.durable_execution_branch_id != position.execution_branch_id:
+            raise RuntimeError(f"Node '{self.node_id}' scheduled outside active branch")
         if state.durable_node_schedule_sequence is None:
             raise RuntimeError(f"Node '{self.node_id}' requires NodeScheduled.sequence")
 
@@ -549,60 +511,28 @@ class BaseNode(ABC):
         activity_type: str,
         input_payload: JsonObject,
         side_effect_policy: SideEffectPolicy,
-        invoke: Callable[[], Awaitable[NodeRunResult]],
+        invoke: Callable[[str], Awaitable[NodeRunResult]],
         activity_id: str | None = None,
-        idempotency_key: str | None = None,
     ) -> NodeRunResult:
-        execution_position = await self.execution.active_position(state.session_id)
-        if execution_position is None:
-            raise RuntimeError(
-                f"Workflow instance is required before scheduling activity for node '{self.node_id}'"
-            )
-        position_branch = execution_position.execution_branch_id
-        state_branch = state.durable_execution_branch_id
-        if state_branch is None:
-            raise RuntimeError("Durable activity requires execution_branch_id on ExecutionState")
-        if state_branch != position_branch:
-            raise RuntimeError(
-                "Durable activity branch mismatch: "
-                + f"state={state_branch!r}, active={position_branch!r}"
-            )
         resolved_activity_id = (
             activity_id
             if activity_id is not None
             else self._durable_activity_id(state, activity_type, input_payload)
         )
-        resolved_idempotency_key = (
-            idempotency_key if idempotency_key is not None else resolved_activity_id
-        )
-        completed = await self.execution.activities.schedule(
+        completed = await self.execution.workflow_runtime.record_activity_scheduled(
             session_id=state.session_id,
             activity_id=resolved_activity_id,
             activity_type=activity_type,
             input_payload=input_payload,
             node_id=self.node_id,
-            idempotency_key=resolved_idempotency_key,
+            execution_branch_id=state.durable_execution_branch_id,
             side_effect_policy=side_effect_policy,
         )
         if completed is not None:
-            delta_raw = completed.get("state_delta")
-            if isinstance(delta_raw, dict):
-                replayed_state = apply_state_delta(
-                    state,
-                    ExecutionStateDelta.model_validate(delta_raw),
-                )
-                self._copy_state_back(replayed_state, state, full_trust=True)
-            return require_json_value(
-                completed.get("result"),
-                f"activity.{activity_type}.result",
-            )
+            return replay_activity_result(state, completed)
 
-        started = await self.execution.activities.start(resolved_activity_id)
-        if not started:
-            raise RuntimeError(f"Failed to mark activity as started: {resolved_activity_id!r}")
-        before_state = ExecutionState.model_validate(
-            state.model_dump(mode="python", exclude_none=False)
-        )
+        attempt_id = await self.execution.workflow_runtime.record_activity_started(activity_id=resolved_activity_id)
+        before_state = state.model_copy(deep=True)
         try:
             with active_tool_call_context(
                 tool_name=activity_type,
@@ -610,7 +540,7 @@ class BaseNode(ABC):
                 node_id=self.node_id,
                 state=state,
             ):
-                result = await invoke()
+                result = require_json_value(await invoke(attempt_id), f"activity.{activity_type}.result")
         except RemoteTaskParked:
             # Парк — activity остаётся `started` до webhook-continuation.
             raise
@@ -619,8 +549,8 @@ class BaseNode(ABC):
             # resume переисполнит ноду с новой activity identity. Прецедент — RemoteTaskParked.
             raise
         except Exception as exc:
-            completed_failed = await self.execution.activities.complete(
-                activity_id=resolved_activity_id,
+            completed_failed = await self.execution.workflow_runtime.record_activity_completed(
+                activity_attempt_id=attempt_id,
                 error=str(exc),
             )
             if not completed_failed:
@@ -629,20 +559,9 @@ class BaseNode(ABC):
                 ) from exc
             raise
 
-        state_delta = build_state_delta(before_state, state)
-        result_json = require_json_object(
-            {
-                "result": (
-                    require_json_value(result, f"activity.{activity_type}.result")
-                    if result is not None
-                    else None
-                ),
-                "state_delta": state_delta.model_dump(mode="json", exclude_none=False),
-            },
-            f"activity.{activity_type}.result_json",
-        )
-        completed_ok = await self.execution.activities.complete(
-            activity_id=resolved_activity_id,
+        result_json = capture_activity_result(before_state, state, result)
+        completed_ok = await self.execution.workflow_runtime.record_activity_completed(
+            activity_attempt_id=attempt_id,
             result_json=result_json,
         )
         if not completed_ok:
@@ -671,15 +590,6 @@ class BaseNode(ABC):
             + f"{activity_type}:{schedule_part}:input:{input_hash}"
         )
 
-    @staticmethod
-    def _state_hash_for_activity(state: ExecutionState) -> str:
-        payload = require_json_object(
-            state.model_dump(mode="json", exclude_none=False),
-            "activity.state",
-        )
-        _ = payload.pop("flow_config", None)
-        return hash_state_json(payload)
-
     def _resolve_inputs(self, state: ExecutionState) -> NodeInputs:
         """
         Единообразный резолвинг input_mapping для всех типов нод.
@@ -703,7 +613,7 @@ class BaseNode(ABC):
         - "own" — только сообщения с metadata.node_id == node_id этой ноды
         - List[str] — только сообщения, у которых metadata.node_id входит в список
         """
-        all_messages = state.messages or []
+        all_messages = state.messages
 
         if self.messages_filter == "all":
             return list(all_messages)
@@ -735,8 +645,54 @@ class BaseNode(ABC):
         node_id = metadata.get("node_id")
         return node_id if isinstance(node_id, str) else None
 
-    # Descriptor для унифицированного вызова: node.run(state)
-    run: ClassVar[NodeRunDescriptor] = NodeRunDescriptor()
+    async def run_single(self, state: ExecutionState) -> ExecutionState:
+        """Одна волна для редактора, оценки и ноды-инструмента."""
+        if self.node_type is None:
+            raise ValueError(f"Node {self.node_id!r} has no node_type")
+        node_type = self.node_type.value
+        runtime = self.execution.workflow_runtime
+        state.current_nodes = [self.node_id]
+        started, scheduled = await runtime.record_state_events(state.session_id, [
+            WorkflowStateEventSpec(
+                state=state,
+                event_type=WorkflowEventType.superstep_started,
+                payload=SuperstepStartedPayload(current_nodes=state.current_nodes),
+            ),
+            WorkflowStateEventSpec(
+                state=state,
+                event_type=WorkflowEventType.node_scheduled,
+                payload=NodeScheduledPayload(
+                    node_id=self.node_id, node_type=node_type, current_nodes=state.current_nodes,
+                ),
+            ),
+        ])
+        state.attach_durable_node_context(
+            execution_branch_id=scheduled.execution_branch_id,
+            node_schedule_sequence=scheduled.sequence,
+            superstep_sequence=started.sequence,
+        )
+        before = state.model_copy(deep=True)
+        result = await self.execute(state)
+        _ = await runtime.record_state_events(state.session_id, [
+            WorkflowStateEventSpec(
+                state=before,
+                event_type=WorkflowEventType.node_write_recorded,
+                payload=NodeWriteRecordedPayload(
+                    node_id=self.node_id, node_type=node_type, state_delta=build_state_delta(before, result),
+                ),
+            ),
+            WorkflowStateEventSpec(
+                state=before,
+                event_type=WorkflowEventType.node_completed,
+                payload=NodeCompletedPayload(node_id=self.node_id, node_type=node_type),
+            ),
+            WorkflowStateEventSpec(
+                state=result,
+                event_type=WorkflowEventType.superstep_committed,
+                payload=SuperstepCommittedPayload(completed_nodes=[self.node_id], next_nodes=[]),
+            ),
+        ], execution_branch_id=scheduled.execution_branch_id)
+        return result
 
     async def execute(self, state: ExecutionState) -> ExecutionState:
         """
@@ -820,7 +776,7 @@ class BaseNode(ABC):
 
         if result is not None:
             if isinstance(result, ExecutionState):
-                self._copy_state_back(result, state, full_trust=False)
+                state.merge_from(result, full_trust=False)
             else:
                 self._apply_output_mapping(state, result)
 
@@ -938,52 +894,18 @@ class BaseNode(ABC):
         """
         pass
 
-    def _copy_state_back(
-        self,
-        source: ExecutionState,
-        target: ExecutionState,
-        *,
-        full_trust: bool = True,
-    ) -> None:
-        """Копирует изменения из source в target. full_trust=False — не переносить системные поля."""
-        source_fields = source.__dict__
-        for field_name in ExecutionState.model_fields:
-            if not full_trust and should_skip_field_on_user_returned_state_copy(field_name):
-                continue
-            if field_name in source_fields:
-                target[field_name] = source_fields[field_name]
-
-        # Очередь ui-событий — PrivateAttr, не model field: без переноса карточки
-        # инструментов не дошли бы до flush в конце superstep.
-        target.queue_ui_events(source.drain_ui_events())
-
-        extra_src = require_json_object(
-            source.__pydantic_extra__ or {},
-            "source.extra",
-        )
-        if extra_src:
-            if target.__pydantic_extra__ is None:
-                target.__pydantic_extra__ = {}
-            if full_trust:
-                target.__pydantic_extra__.update(extra_src)
-            else:
-                for ek, ev in extra_src.items():
-                    if should_skip_field_on_user_returned_state_copy(ek):
-                        continue
-                    target[ek] = ev
-
     def _prepare_state(self, state: ExecutionState, inputs: NodeInputs) -> ExecutionState:
         """
         Создает state для вложенного выполнения.
         Применяет inputs и фильтрует messages.
         Сбрасывает current_nodes чтобы вложенный flow начал со своего entry.
         """
-        nested_state = state.runtime_copy()
+        nested_state = state.fork(child_session=True)
 
         for key, value in inputs.items():
             nested_state[key] = value
 
-        nested_state.messages = self.get_filtered_messages(state)
+        nested_state.messages = self.get_filtered_messages(nested_state)
 
         # Сбрасываем current_nodes — вложенный flow начнёт со своего entry
         nested_state.current_nodes = []
@@ -1090,7 +1012,7 @@ class LlmNode(BaseNode):
         """
         Копия state для раннера LLM: общий список messages с родителем (полный лог), без подмены фильтром.
         """
-        runner_state = state.runtime_copy()
+        runner_state = state.fork()
         for key, value in inputs.items():
             runner_state[key] = value
         # input_mapping is the explicit contract for values consumed by this
@@ -1149,7 +1071,7 @@ class LlmNode(BaseNode):
         """
         Выполняет ReAct цикл.
 
-        _copy_state_back мержит все изменения из рабочей копии state в исходный state.
+        merge_from переносит все изменения из рабочей копии state в исходный state.
         При structured_output возвращает dict с полями из JSON ответа.
         """
         runner_state = self._prepare_llm_runner_state(state, inputs)
@@ -1170,7 +1092,7 @@ class LlmNode(BaseNode):
             async for _ in runner.run(input_data, runner_state):
                 pass
         finally:
-            self._copy_state_back(runner_state, state)
+            state.merge_from(runner_state, full_trust=True)
 
         # При structured output возвращаем dict для записи в state через output_mapping
         structured_result = runner_state.structured_output_result
@@ -1340,7 +1262,10 @@ class LlmNode(BaseNode):
             skill_resources=skill_resources,
             node_resources_raw=merged_node,
         )
-        return any(bank.reflect_enabled for bank in (banks or []))
+        return any(
+            isinstance(bank, AgentMemoryResourceConfig) and bank.reflect_enabled
+            for bank in banks or ()
+        )
 
     async def _ensure_memory_reflect_tool(
         self,
@@ -1377,30 +1302,13 @@ class LlmNode(BaseNode):
             state.branch_id,
             state.flow_config_version,
         )
-        node_resources_raw = _config_resource_refs(self.config)
-        if explicit:
-            merged_ov = await resolve_llm_config_with_resource_key(
-                llm_config=llm_config,
-                flow_resources=flow_resources or {},
-                skill_resources=skill_resources,
-                node_resources_raw=node_resources_raw,
-            )
-            return base.model_copy(update={"llm": merged_ov})
-        inferred = await infer_unique_llm_resource_key_from_merged_maps(
-            flow_resources=flow_resources or {},
+        resolved = await resolve_llm_config_with_resource_key(
+            llm_config=llm_config,
+            flow_resources=flow_resources,
             skill_resources=skill_resources,
-            node_resources_raw=node_resources_raw,
+            node_resources_raw=_config_resource_refs(self.config),
         )
-        if inferred is None:
-            return base
-        ov_with_key = llm_config.model_copy(update={"llm_resource_key": inferred})
-        merged_ov = await resolve_llm_config_with_resource_key(
-            llm_config=ov_with_key,
-            flow_resources=flow_resources or {},
-            skill_resources=skill_resources,
-            node_resources_raw=node_resources_raw,
-        )
-        return base.model_copy(update={"llm": merged_ov})
+        return base.model_copy(update={"llm": resolved})
 
     async def _resolve_effective_llm_context_policy(
         self,
@@ -1475,12 +1383,12 @@ class LlmNode(BaseNode):
             skill_resources=skill_resources,
             node_resources_raw=node_resources_raw,
         )
-        # Автоматический retain — в единственный capture-банк. Recall — один логический
-        # на сессию: CRM recall по дизайну компани-вайд (читает все company_workspace),
-        # поэтому веер по банкам возвращал бы идентичные наборы с двойной стоимостью
-        # rerank. Банки склеенной карты перечислены в артефакте — все мозги шапки
-        # разделяют общие recall-события.
-        capture_bank = next((b for b in (memory_banks or []) if b.capture_enabled), None)
+        capture_bank = next((
+            bank for bank in memory_banks or []
+            if isinstance(bank, AgentMemoryResourceConfig) and bank.capture_enabled
+        ), None)
+        if capture_bank is not None and await self.crm_client.memory_bank_read_only(capture_bank.namespace):
+            capture_bank = None
         # Триумвират скоупов: capture_scope банка определяет маршрут retain — банк агента,
         # personal namespace собеседника или банк со штампом сессии. Existence personal
         # пространства — единственный I/O резолва, дальше write-path чистый.
@@ -1502,8 +1410,6 @@ class LlmNode(BaseNode):
 
         sources: list[LLMContextSource] = []
 
-        all_namespaces = [bank.namespace for bank in (memory_banks or [])]
-
         async def _emit_memory_recall(
             *,
             namespace: str,
@@ -1518,7 +1424,7 @@ class LlmNode(BaseNode):
             emitter = await self.emitter_factory.create(state)
             await emitter.emit_memory_recall(
                 namespace=namespace,
-                namespaces=all_namespaces,
+                namespaces=[namespace],
                 query_preview=query_preview,
                 hit_count=hit_count,
                 channels=channels,
@@ -1526,14 +1432,7 @@ class LlmNode(BaseNode):
                 duration_ms=duration_ms,
             )
 
-        # Один логический recall: конфиг источника — capture-банк, иначе первый
-        # банк склеенной карты. Остальные банки — retain-маршрутизация и мозги шапки.
-        recall_bank = (
-            capture_bank
-            if capture_bank is not None
-            else (memory_banks[0] if memory_banks else None)
-        )
-        if recall_bank is not None:
+        for recall_bank in memory_banks or []:
             memory_source = resolve_memory_context_source_for_runtime(
                 crm_client=self.crm_client,
                 settings=recall_bank,
@@ -1739,12 +1638,12 @@ class CodeNode(BaseNode):
                 "entrypoint": self.entrypoint,
                 "code": code,
                 "args": args,
-                "state_hash": self._state_hash_for_activity(state),
+                "state_hash": hash_state_json(projection_json(state)),
             },
             "code_node.activity_input",
         )
 
-        async def invoke() -> NodeRunResult:
+        async def invoke(_attempt_id: str) -> NodeRunResult:
             return await runner.execute_tool(
                 code,
                 args,
@@ -1852,7 +1751,7 @@ class MapNode(BaseNode):
                 "code": code,
                 "args": args,
                 "item_index": item_index,
-                "state_hash": self._state_hash_for_activity(state),
+                "state_hash": hash_state_json(projection_json(state)),
             },
             "map_node.item_activity_input",
         )
@@ -1876,9 +1775,9 @@ class MapNode(BaseNode):
             args=args,
             item_index=item_index,
         )
-        item_state = state.runtime_copy()
+        item_state = state.fork()
 
-        async def invoke() -> NodeRunResult:
+        async def invoke(_attempt_id: str) -> NodeRunResult:
             try:
                 result = await runner.execute_tool(
                     code,
@@ -1913,7 +1812,6 @@ class MapNode(BaseNode):
             side_effect_policy=self.side_effect_policy,
             invoke=invoke,
             activity_id=activity_id,
-            idempotency_key=activity_id,
         )
         return require_json_object(envelope, "map_node.item_result")
 
@@ -2186,7 +2084,7 @@ class FlowNode(BaseNode):
         self,
         child_session_id: str,
     ) -> WorkflowExecutionPosition:
-        position = await self.execution.active_position(child_session_id)
+        position = await self.execution.workflow_runtime.get_active_execution_position(child_session_id)
         if position is None:
             raise RuntimeError(
                 "Child workflow durable position not found: " + f"{child_session_id!r}"
@@ -2205,7 +2103,7 @@ class FlowNode(BaseNode):
         offset = 0
         limit = 200
         while True:
-            history = await self.execution.state_history(
+            history = await self.execution.workflow_runtime.get_state_history(
                 child_state.session_id,
                 limit=limit,
                 offset=offset,
@@ -2230,7 +2128,7 @@ class FlowNode(BaseNode):
     ) -> None:
         preserved_links = dict(parent_state.child_workflows)
         preserved_links[self.node_id] = link
-        self._copy_state_back(child_state, parent_state, full_trust=False)
+        parent_state.merge_from(child_state, full_trust=False)
         parent_state.child_workflows = preserved_links
 
     async def _create_child_workflow_state(
@@ -2258,7 +2156,7 @@ class FlowNode(BaseNode):
                 parent_node_schedule_sequence=parent_node_schedule_sequence,
             )
             child_session_id = f"{flow_id}:{child_context_id}"
-        existing_child = await self.execution.get_state(child_session_id)
+        existing_child = await self.execution.workflow_runtime.get_state(child_session_id)
         if existing_child is not None:
             child_position = await self._require_child_execution_position(
                 child_session_id,
@@ -2279,18 +2177,13 @@ class FlowNode(BaseNode):
             )
             return existing_child, link, False
 
-        child_state = ExecutionState.model_validate(
-            parent_state.model_dump(mode="python", exclude_none=False)
-        )
-        for key, value in inputs.items():
-            child_state[key] = value
+        child_state = self._prepare_state(parent_state, inputs)
         child_state.session_id = child_session_id
         child_state.context_id = child_context_id
         # Child workflow has its own A2A projection scope (session/context/flow).
         child_state.task_id = str(uuid.uuid4())
         child_state.branch_id = self.branch_id
         child_state.flow_config_version = self._child_config_version(nested_flow)
-        child_state.current_nodes = []
         child_state.node_history = {}
         child_state.join_arrived_preds = {}
         child_state.child_workflows = {}
@@ -2299,7 +2192,6 @@ class FlowNode(BaseNode):
         child_state.response = None
         child_state.result = None
         child_state.validation = None
-        child_state.messages = self.get_filtered_messages(parent_state)
         child_state.loaded_agent_skill_ids = {}
 
         if self.is_handoff:
@@ -2308,7 +2200,7 @@ class FlowNode(BaseNode):
             if parent_state.handoff_trace_id is not None:
                 child_state.handoff_trace_id = parent_state.handoff_trace_id
 
-        run_started = await self.execution.record_state(
+        run_started = await self.execution.workflow_runtime.record_state_event(
             child_session_id,
             child_state,
             event_type=WorkflowEventType.run_started,
@@ -2344,7 +2236,7 @@ class FlowNode(BaseNode):
         parent_state: ExecutionState,
         link: ChildWorkflowLink,
     ) -> tuple[ExecutionState, ChildWorkflowLink, bool]:
-        child_state = await self.execution.get_state(link.child_session_id)
+        child_state = await self.execution.workflow_runtime.get_state(link.child_session_id)
         if child_state is None:
             raise RuntimeError(
                 "Child workflow link points to missing durable session: "
@@ -2467,7 +2359,7 @@ class FlowNode(BaseNode):
             status=link.status,
             error=error,
         )
-        _ = await self.execution.record_lifecycle(
+        _ = await self.execution.workflow_runtime.record_lifecycle_event(
             parent_session_id,
             event_type=event_type,
             payload=payload,
@@ -2483,7 +2375,7 @@ class FlowNode(BaseNode):
         offset = 0
         limit = 200
         while True:
-            history = await self.execution.state_history(
+            history = await self.execution.workflow_runtime.get_state_history(
                 parent_session_id,
                 limit=limit,
                 offset=offset,
@@ -2533,6 +2425,7 @@ class A2ANode(BaseNode, ABC):
         state: ExecutionState,
         *,
         activity_id: str,
+        activity_attempt_id: str,
         url: str,
         content: str,
         branch_id: str,
@@ -2578,7 +2471,7 @@ class A2ANode(BaseNode, ABC):
                 "task_id": state.task_id,
                 "context_id": state.context_id,
                 "node_id": self.node_id,
-                "activity_id": activity_id,
+                "activity_attempt_id": activity_attempt_id,
                 "user_id": context.user.user_id,
                 "context_data": context.to_dict(),
             },
@@ -2655,9 +2548,9 @@ class RemoteFlowNode(A2ANode):
 
         activity_id = self._a2a_activity_id(state, "remote_flow", input_payload)
 
-        async def invoke() -> NodeRunResult:
+        async def invoke(attempt_id: str) -> NodeRunResult:
             return await self._invoke_a2a(
-                state, activity_id=activity_id, url=url, content=content,
+                state, activity_id=activity_id, activity_attempt_id=attempt_id, url=url, content=content,
                 branch_id=self.branch_id, metadata=metadata, headers=req_headers, external=True,
             )
 
@@ -2668,7 +2561,6 @@ class RemoteFlowNode(A2ANode):
             side_effect_policy=SideEffectPolicy.non_idempotent,
             invoke=invoke,
             activity_id=activity_id,
-            idempotency_key=activity_id,
         )
         remote = require_json_object(remote_result, "remote_flow.result")
         status = remote.get("status")
@@ -2916,7 +2808,7 @@ class CodeAgentNode(A2ANode):
 
         activity_id = self._a2a_activity_id(state, "code_agent", input_payload)
 
-        async def invoke() -> NodeRunResult:
+        async def invoke(attempt_id: str) -> NodeRunResult:
             context = get_request_context()
             (
                 company_id,
@@ -2993,7 +2885,7 @@ class CodeAgentNode(A2ANode):
                 )
             )
             return await self._invoke_a2a(
-                state, activity_id=activity_id, url=lease.a2a_url, content=content,
+                state, activity_id=activity_id, activity_attempt_id=attempt_id, url=lease.a2a_url, content=content,
                 branch_id=state.branch_id, metadata=metadata, external=False,
             )
 
@@ -3004,7 +2896,6 @@ class CodeAgentNode(A2ANode):
             side_effect_policy=SideEffectPolicy.non_idempotent,
             invoke=invoke,
             activity_id=activity_id,
-            idempotency_key=activity_id,
         )
         remote = require_json_object(remote_result, "code_agent.result")
         status = remote.get("status")
@@ -3201,12 +3092,12 @@ class ExternalAPINode(BaseNode):
                 "api": api_cfg.model_dump(mode="json"),
                 "inputs": inputs,
                 "variables": variables,
-                "state_hash": self._state_hash_for_activity(state),
+                "state_hash": hash_state_json(projection_json(state)),
             },
             "external_api.activity_input",
         )
 
-        async def invoke() -> NodeRunResult:
+        async def invoke(_attempt_id: str) -> NodeRunResult:
             client = ExternalAPIClient()
             result = require_json_object(
                 await client.call(api_cfg, inputs, variables, state),
@@ -3339,12 +3230,12 @@ class MCPNode(BaseNode):
                 "inputs": inputs,
                 "headers_hash": headers_hash,
                 "variables_hash": variables_hash,
-                "state_hash": self._state_hash_for_activity(state),
+                "state_hash": hash_state_json(projection_json(state)),
             },
             "mcp.activity_input",
         )
 
-        async def invoke() -> NodeRunResult:
+        async def invoke(_attempt_id: str) -> NodeRunResult:
             client = MCPClient(request_server, variables)
             _ = await client.require_tool_contract(
                 tool_name,
@@ -3428,12 +3319,12 @@ class DatasourceNode(BaseNode):
                 "sql": sql,
                 "inputs": inputs,
                 "variables_hash": hash_state_json(variables),
-                "state_hash": self._state_hash_for_activity(state),
+                "state_hash": hash_state_json(projection_json(state)),
             },
             "datasource.activity_input",
         )
 
-        async def invoke() -> NodeRunResult:
+        async def invoke(_attempt_id: str) -> NodeRunResult:
             if operation is DatasourceOperation.INTROSPECT:
                 protocol_result = await service.introspect(datasource_id, executors=executors)
             elif operation is DatasourceOperation.QUERY:
@@ -3562,12 +3453,12 @@ class ChannelNode(BaseNode):
                 "params": params,
                 "config": config,
                 "variables": variables,
-                "state_hash": self._state_hash_for_activity(state),
+                "state_hash": hash_state_json(projection_json(state)),
             },
             "channel.activity_input",
         )
 
-        async def invoke() -> NodeRunResult:
+        async def invoke(_attempt_id: str) -> NodeRunResult:
             async with traced_operation(
                 "flows.channel.execute_action",
                 event_type="channel.action",
@@ -3670,7 +3561,7 @@ class HitlNode(BaseNode):
             state.response = answer
             # Closing reply уже в Redis (operator_reply); completed не должен дублировать текст в UI.
             state.hitl_streamed_closing_text = answer
-            _ = await self.execution.record_lifecycle(
+            _ = await self.execution.workflow_runtime.record_lifecycle_event(
                 state.session_id,
                 event_type=WorkflowEventType.handoff_resumed,
                 payload=HandoffResumedPayload(
@@ -3748,12 +3639,12 @@ class HitlNode(BaseNode):
                 "task_title": task_title,
                 "assignee_queue_slug": slug_effective,
                 "handoff_mode": mode.value,
-                "state_hash": self._state_hash_for_activity(state),
+                "state_hash": hash_state_json(projection_json(state)),
             },
             "hitl_handoff.activity_input",
         )
 
-        async def invoke() -> NodeRunResult:
+        async def invoke(_attempt_id: str) -> NodeRunResult:
             cid, work_item_id = await svc.register_handoff(
                 state,
                 question=question,
@@ -3783,7 +3674,6 @@ class HitlNode(BaseNode):
                 input_payload=input_payload,
                 side_effect_policy=SideEffectPolicy.idempotent,
                 activity_id=handoff_command.idempotency_key,
-                idempotency_key=handoff_command.idempotency_key,
                 invoke=invoke,
             ),
             "hitl_handoff.result",
@@ -3950,21 +3840,19 @@ class ReflectionNode(BaseNode):
             "reflection.activity_input",
         )
         activity_id = self._durable_activity_id(state, "reflection", input_payload)
-        completed = await self.execution.activities.schedule(
+        completed = await self.execution.workflow_runtime.record_activity_scheduled(
             session_id=state.session_id,
             activity_id=activity_id,
             activity_type="reflection",
+            execution_branch_id=state.durable_execution_branch_id,
             input_payload=input_payload,
             node_id=self.node_id,
-            idempotency_key=activity_id,
             side_effect_policy=SideEffectPolicy.idempotent,
         )
         if completed is not None:
             return self._reflection_result_from_completed(completed)
 
-        started = await self.execution.activities.start(activity_id)
-        if not started:
-            raise RuntimeError(f"Failed to mark reflection activity as started: {activity_id!r}")
+        attempt_id = await self.execution.workflow_runtime.record_activity_started(activity_id=activity_id)
 
         try:
             async with traced_operation(
@@ -3988,8 +3876,8 @@ class ReflectionNode(BaseNode):
                     critique=critique,
                 )
         except Exception as exc:
-            completed_failed = await self.execution.activities.complete(
-                activity_id=activity_id,
+            completed_failed = await self.execution.workflow_runtime.record_activity_completed(
+                activity_attempt_id=attempt_id,
                 error=str(exc),
             )
             if not completed_failed:
@@ -3998,8 +3886,8 @@ class ReflectionNode(BaseNode):
                 ) from exc
             raise
 
-        completed_ok = await self.execution.activities.complete(
-            activity_id=activity_id,
+        completed_ok = await self.execution.workflow_runtime.record_activity_completed(
+            activity_attempt_id=attempt_id,
             result_json={
                 "result": result.model_dump(mode="json"),
             },

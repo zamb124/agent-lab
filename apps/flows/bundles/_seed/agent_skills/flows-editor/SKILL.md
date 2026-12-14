@@ -1,7 +1,8 @@
 ---
 name: flows-editor
 description: Point-fetch Flows graph by ids and apply confirm-first node/flow patches plus chat embed blocks. Use when editing a flow graph from Lara.
-allowed-tools: flows_get_node flows_list_nodes flows_read_context flows_patch_node flows_patch_flow ui_render flows_editor_get_selection flows_editor_focus_node flows_editor_highlight_dataflow
+depends_on: conversation-cards
+allowed-tools: flows_get_node flows_list_nodes flows_read_context flows_patch_node flows_patch_flow flows_editor_get_selection flows_editor_focus_node flows_editor_highlight_dataflow
 ---
 
 # Flows editor
@@ -18,12 +19,14 @@ There is **no** standing `*_payload_json` / full FlowConfig dump. Bodies come fr
 
 ## Procedure
 
+Include every argument in strict tool calls. For a node proposal send all seven keys: `flow_id`, `branch_id`, `node_id`, `mode="propose"`, `patch_json` (a JSON string), `pending_action_id=null`, `idempotency_key=null`. For a flow proposal omit only `branch_id` and `node_id`. Never send an invented action ID.
+
 1. Prefer `flows_get_node(flow_id, branch_id, node_id)` for a single node body (prompt/code/tools).
 2. Prefer `flows_list_nodes(flow_id, branch_id)` for a branch index without prompt/code bodies.
 3. Use `flows_read_context` for a light overview (flow summary + `nodes_index`, optional one `node`).
 4. Node changes — `flows_patch_node`: `mode=propose` then after explicit user confirm `mode=apply` with the same `pending_action_id`.
 5. Flow-level changes (e.g. rename) — `flows_patch_flow` with the same confirm-first lifecycle.
-6. Structured UI — `ui_render` (slot_id `conversation`) when helpful.
+6. Load `conversation-cards` for a requested table, chart or form. Patch tools already produce their own confirmation cards.
 
 ## Rules
 

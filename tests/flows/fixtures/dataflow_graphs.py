@@ -163,7 +163,7 @@ MINIMAL_NODE_CONFIGS: dict[str, dict[str, object]] = {
     NodeType.HITL_NODE.value: {"node_type": "hitl_node", "work_queue_slug": "ops"},
     NodeType.REFLECTION.value: {
         "node_type": "reflection",
-        "llm": {"model": "mock-gpt-4", "temperature": 0.0},
+        "llm": {"provider": "mock", "model": "mock-gpt-4", "temperature": 0.0},
         "critic_policy": {
             "policy_id": "final-answer-safety",
             "gate": "final_answer",

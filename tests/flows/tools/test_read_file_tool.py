@@ -151,7 +151,7 @@ async def test_read_file_nested_refs_upsert_into_state(
 @pytest.mark.asyncio
 @pytest.mark.timeout(60)
 async def test_read_file_requires_persisted_file_id() -> None:
-    state = ExecutionState.create(
+    state = ExecutionState(
         task_id="t1",
         context_id="c1",
         user_id="u1",

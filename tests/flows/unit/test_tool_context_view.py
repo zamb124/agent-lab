@@ -12,7 +12,7 @@ pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch, 
 
 
 def test_ui_action_only_exposes_the_current_turn() -> None:
-    state = ExecutionState.create(task_id="task", context_id="ctx", session_id="flow:ctx", user_id="user")
+    state = ExecutionState(task_id="task", context_id="ctx", session_id="flow:ctx", user_id="user")
     state.ui_action = FlowUIAction(name="allocate", source="submit", payload={"revision": "first"})
     assert build_tool_context_view(state)["ui_action"] == {
         "name": "allocate", "source": "submit", "payload": {"revision": "first"},

@@ -83,7 +83,7 @@ def _mixed_flow_config() -> JsonObject:
                     },
                     {"tool_id": "local_read"},
                 ],
-                "llm": {"model": "mock-gpt-4"},
+                "llm": {"provider": "mock", "model": "mock-gpt-4"},
             }
         },
         "edges": [{"from_node": "main", "to_node": None}],

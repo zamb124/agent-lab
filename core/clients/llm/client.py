@@ -6,11 +6,13 @@ import asyncio
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import suppress
+from functools import partial
 from typing import (
     TypeVar,
     overload,
 )
 
+import httpx2
 from a2a.helpers.proto_helpers import get_message_text
 from a2a.types import (
     Message,
@@ -24,7 +26,7 @@ from pydantic import BaseModel
 from core.a2a.codec import mapping_from_struct, part_has_text, struct_from_mapping
 from core.ai.free_pool import PLATFORM_FREE_MODEL_SOURCE
 from core.ai.llm_config import LLMCallConfig, ReasoningEffort
-from core.ai.provider_error import AI_PROVIDER_IO_ERRORS
+from core.ai.provider_error import AI_PROVIDER_IO_ERRORS, RATE_LIMIT_HTTP_STATUS
 from core.billing.service import BillingService
 from core.clients.llm.billing import (
     LLMCallMeter,
@@ -36,6 +38,7 @@ from core.clients.llm.billing import (
 from core.clients.llm.candidate_cooldown import (
     CandidateCooldownStore,
     cooldown_ttl_from_error,
+    retry_after_ttl_seconds,
 )
 from core.clients.llm.candidates import (
     candidate_key as _candidate_key,
@@ -53,6 +56,7 @@ from core.clients.llm.context_layer import (
     merge_provider_cache_hints,
     prepare_messages_for_context_layer,
 )
+from core.clients.llm.errors import LLMStreamUserCancelledError
 from core.clients.llm.messages import (
     MessageInput,
     StreamEvent,
@@ -574,7 +578,8 @@ class LLMClient:
                 extra_headers,
             )
             yielded_any = False
-            agen = attempt._stream_once(
+            open_stream = partial(
+                attempt._stream_once,
                 normalized_messages,
                 tools=tools,
                 response_format=response_format,
@@ -604,13 +609,27 @@ class LLMClient:
                 extra_headers=merged_extra_headers,
                 stream_cancel_poll=stream_cancel_poll,
             )
+            agen = open_stream()
             try:
                 while True:
                     if not yielded_any:
-                        event = await asyncio.wait_for(
-                            agen.__anext__(),
-                            timeout=self.first_token_timeout,
-                        )
+                        try:
+                            event = await asyncio.wait_for(anext(agen), timeout=self.first_token_timeout)
+                        except httpx2.HTTPStatusError as exc:
+                            if len(candidates) != 1 or candidate.source != "explicit" or exc.response.status_code != RATE_LIMIT_HTTP_STATUS:
+                                raise
+                            delay = retry_after_ttl_seconds(exc.response)
+                            if delay is None or delay > min(60, self.timeout - self.first_token_timeout):
+                                raise
+                            await agen.aclose()
+                            logger.info("llm.wait_for_quota", provider=candidate.provider, model=candidate.model, seconds=delay)
+                            for _ in range(delay):
+                                await asyncio.sleep(1)
+                                if stream_cancel_poll is not None and await stream_cancel_poll():
+                                    raise LLMStreamUserCancelledError() from exc
+                            # Restart only a refused HTTP request, never an emitted stream or a tool.
+                            agen = open_stream()
+                            event = await asyncio.wait_for(anext(agen), timeout=self.first_token_timeout)
                         yielded_any = True
                         if candidate_index > 0:
                             logger.info(

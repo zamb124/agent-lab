@@ -26,7 +26,7 @@ def test_create_file_tool_metadata() -> None:
 
 @pytest.mark.asyncio
 async def test_create_file_rejects_name_without_extension_before_upload() -> None:
-    state = ExecutionState.create(
+    state = ExecutionState(
         task_id="t1",
         context_id="c1",
         user_id="u1",

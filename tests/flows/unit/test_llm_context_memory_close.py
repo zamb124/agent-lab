@@ -103,7 +103,6 @@ def test_close_decision_requires_namespace() -> None:
 
 def test_cursor_advances_only_forward() -> None:
     state = make_skill_state(flow_id="flow_x", unique_id="u4")
-    state.messages = list(_messages())
     apply_runtime_memory_write_result(
         state,
         RuntimeMemoryWriteResult(note_id="n1", cursor_key=memory_cursor_key("agent"), next_cursor=2),

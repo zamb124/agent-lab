@@ -30,7 +30,7 @@ _AUTO_DETECT = (
 
 
 def _state_with(file_ref) -> ExecutionState:
-    return ExecutionState.create(
+    return ExecutionState(
         task_id="lanes_task",
         context_id="lanes_ctx",
         user_id="test_user",

@@ -80,7 +80,7 @@ async def flow_with_permission(di, unique_id) -> AsyncIterator[str]:
         flow_id=flow_id,
         name="Permission Test Agent",
         entry="main",
-        permission="managers",
+        permission=["managers"],
         nodes={
             "main": {
                 "node_type": "code",
@@ -137,7 +137,7 @@ async def flow_with_skill_permission(di, unique_id) -> AsyncIterator[str]:
             "vip": BranchConfig(
                 name="VIP Skill",
                 entry="vip_main",
-                permission="vip",
+                permission=["vip"],
             ),
         },
     )

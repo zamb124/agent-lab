@@ -34,8 +34,9 @@ import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/glass-button.js';
 import '@platform/lib/components/platform-icon.js';
 
+import { LINNEX_LLM_PROVIDER } from './model-choice.js';
+
 const _CUSTOM_REF_PREFIX = 'custom:';
-const _LINNEX_LLM_PROVIDER = 'linnex_llm';
 
 interface ProviderModelOption {
     value?: unknown;
@@ -213,7 +214,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
     }
 
     _isLinnexLlmProvider(value: unknown): boolean {
-        return value === _LINNEX_LLM_PROVIDER;
+        return value === LINNEX_LLM_PROVIDER;
     }
 
     _isEmbeddingCapability(): boolean {

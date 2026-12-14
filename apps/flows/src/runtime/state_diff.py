@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 from apps.flows.src.state import ExecutionState
+from apps.flows.src.state.comparison import same_state_value
 from core.types import JsonObject, JsonValue, require_json_object
 
 STATE_DIFF_SKIP_KEYS: frozenset[str] = frozenset({
@@ -40,6 +41,7 @@ STATE_DIFF_SKIP_KEYS: frozenset[str] = frozenset({
     "flow_timeout_effective_seconds",
     "terminal_task_state",
     "terminal_task_error",
+    "memory_publication_revisions",
     "llm_context_memory_cursor",
     "handoff_depth",
     "handoff_trace_id",
@@ -76,11 +78,9 @@ def compute_state_diff(
 ) -> list[DiffItem]:
     """Вычисляет diff между двумя state JSON-объектами."""
     diff_items: list[DiffItem] = []
-    all_keys = set(before.keys()) | set(after.keys())
-
-    for key in all_keys:
+    for key in sorted(before.keys() | after.keys()):
         current_path = f"{path}.{key}" if path else key
-        if key in STATE_DIFF_SKIP_KEYS:
+        if not path and key in STATE_DIFF_SKIP_KEYS:
             continue
 
         value_before = before.get(key)
@@ -98,13 +98,9 @@ def compute_state_diff(
             )
         elif isinstance(value_before, dict) and isinstance(value_after, dict):
             diff_items.extend(
-                compute_state_diff(
-                    require_json_object(value_before, f"diff.before.{current_path}"),
-                    require_json_object(value_after, f"diff.after.{current_path}"),
-                    current_path,
-                )
+                compute_state_diff(value_before, value_after, current_path)
             )
-        elif value_before != value_after:
+        elif not same_state_value(value_before, value_after):
             diff_items.append(
                 DiffItem(
                     path=current_path, value_before=value_before, value_after=value_after, change_type="changed"

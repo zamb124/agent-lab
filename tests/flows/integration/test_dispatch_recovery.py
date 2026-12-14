@@ -7,6 +7,7 @@ from httpx2 import AsyncClient
 
 from apps.flows.src.models.flow_dispatch import FlowDispatch, FlowRun
 from apps.flows.src.tasks.dispatch import deliver
+from core.a2a import message_from_json_dict
 from core.a2a.methods import SEND_MESSAGE
 from core.context import require_context
 from tests.fixtures.taskiq_timeouts import TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS
@@ -26,10 +27,10 @@ async def test_two_broker_deliveries_execute_one_turn(client, unique_id: str, ta
         message = a2a_text_message("delivery", task_id=f"t-{unique_id}", context_id=unique_id)
         run = FlowRun(
             session_id=f"{flow_id}:{unique_id}", flow_id=flow_id, task_id=message["taskId"],
-            context_id=unique_id, user_id=ctx.user.user_id, content="delivery",
-            message=message, context_data=ctx.to_dict(), background_kind="flow_task",
+            context_id=unique_id, content="delivery",
+            message=message_from_json_dict(message), context=ctx, background_kind="flow_task",
         )
-        _, _, dispatch = await FlowDispatch.accept_turn(run, company_id=ctx.active_company.company_id)
+        _, _, dispatch = await FlowDispatch.accept_turn(run)
         assert dispatch is not None
         jobs = await asyncio.gather(deliver(dispatch), deliver(dispatch))
         results = await asyncio.gather(*(

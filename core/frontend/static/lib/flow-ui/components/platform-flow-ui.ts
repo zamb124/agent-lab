@@ -386,6 +386,7 @@ export class PlatformFlowUI extends LitElement {
         if (!this.modelPicker || !this.client?.canSelectChatModel) return;
         this.llmSelection = selection;
         persistLlmSelection(this._modelKey, selection);
+        this.store.emitChange();
     }
 
     _onStoreChange() {
@@ -603,8 +604,7 @@ export class PlatformFlowUI extends LitElement {
 
     _chromeMode() {
         if (this.editing || this.initialDocument !== null || this.profile === 'editor_test' || this.profile === 'operator_handoff') return 'none';
-        const document = this.store.document;
-        if (document !== null && document.pages.length > 1) return 'full';
+        if (this.store.navigationPages.length > 1) return 'full';
         if (this.display === 'drawer') return 'minimal';
         if (this.profile === 'spa' || this.display === 'panel') {
             const viewer = flowRecord(this.interface?.viewer);
@@ -684,6 +684,7 @@ export class PlatformFlowUI extends LitElement {
         }
         const chromeMode = this._chromeMode();
         const fitDocument = this._fitsDocument();
+        const tabs = this.store.navigationPages;
         this.setAttribute('data-chrome', chromeMode);
         this.setAttribute('data-fit', fitDocument ? 'document' : 'viewport');
         const topActions = this._topActions(chromeMode, locale);
@@ -699,8 +700,8 @@ export class PlatformFlowUI extends LitElement {
                     <span class="mark" aria-hidden="true"><img src=${this._identityImageUrl()} alt=""></span>
                     <span class="brand-label">${this._brandTitle(page)}</span>
                 </div>` : nothing}
-                ${chromeMode === 'full' && this.store.document.pages.length > 1 ? html`<nav aria-label=${flowUIText(locale, 'pages_nav')}>
-                    ${this.store.document.pages.map((item: FlowUiPage) => html`<button type="button" class="page" aria-current=${item.page_id === page.page_id ? 'page' : nothing} @click=${() => this.navigate(item.page_id)}>${resolvedText(item.title, this.store.state) || item.page_id}</button>`)}
+                ${chromeMode === 'full' && tabs.length > 1 ? html`<nav aria-label=${flowUIText(locale, 'pages_nav')}>
+                    ${tabs.map((item: FlowUiPage) => html`<button type="button" class="page" aria-current=${item.page_id === page.page_id ? 'page' : nothing} @click=${() => this.navigate(item.page_id)}>${resolvedText(item.title, this.store.state) || item.page_id}</button>`)}
                 </nav>` : nothing}
                 ${topActions}
             </header>` : nothing}

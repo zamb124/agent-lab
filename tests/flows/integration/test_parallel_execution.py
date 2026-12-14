@@ -79,9 +79,8 @@ class TestParallelNodeExecution:
             session_id=session_id,
             task_id=f"task-{session_id}",
             context_id=session_id.split(":", 1)[1],
-            user_id="test-user",
             content="Start parallel test",
-            context_data=mock_context.to_dict(),
+            context=mock_context,
             background_kind="background",
         ))
         result = await task.wait_result(timeout=TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS)
@@ -165,9 +164,8 @@ class TestParallelNodesMerge:
             session_id=session_id,
             task_id=f"task-{session_id}",
             context_id=session_id.split(":", 1)[1],
-            user_id="test-user",
             content="Test merge",
-            context_data=mock_context.to_dict(),
+            context=mock_context,
             background_kind="background",
         ))
         result = await task.wait_result(timeout=TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS)

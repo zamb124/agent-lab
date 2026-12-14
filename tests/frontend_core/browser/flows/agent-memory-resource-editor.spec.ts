@@ -14,12 +14,14 @@ import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
+import flowsRu from '../../../../core/i18n/translations/ru/flows.json' with { type: 'json' };
 import flowsEn from '../../../../core/i18n/translations/en/flows.json' with { type: 'json' };
 import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
 import '@platform/lib/components/fields/platform-field.js';
 import '../../../../apps/flows/ui/components/resources/flows-agent-memory-resource-editor.js';
 import { namespaceEnsureOp, namespacesResource } from '../../../../apps/crm/ui/events/resources/namespaces.resource.js';
-import { memoryRecallOp } from '../../../../apps/crm/ui/events/resources/memory.resource.js';
+import '../../../../apps/flows/ui/components/resources/flows-memory-catalog.js';
+import { memoryRecallOp, memoryCatalogOp, memoryPolicyOp, memoryReadOp, memoryPublishOp, memoryWithdrawOp } from '../../../../apps/crm/ui/events/resources/memory.resource.js';
 import {
     entitiesResource,
     entitySearchOp,
@@ -91,12 +93,94 @@ describe('flows agent-memory resource — привязка памяти имен
     });
     beforeEach(() => {
         resetPlatformState();
-        bootstrapTestBus({ factories: [namespaceEnsureOp, namespacesResource, memoryRecallOp, entitiesResource, entitySearchOp, entityAggregateOp, entityUpdateOp, influenceGraphOp, entityTypesResource, relationshipTypesResource] });
+        bootstrapTestBus({ factories: [namespaceEnsureOp, namespacesResource, memoryCatalogOp, memoryPolicyOp, memoryPublishOp, memoryWithdrawOp, memoryReadOp, memoryRecallOp, entitiesResource, entitySearchOp, entityAggregateOp, entityUpdateOp, influenceGraphOp, entityTypesResource, relationshipTypesResource] });
         seedCopy();
         document.body.style.margin = '0';
         document.body.style.color = 'var(--text-primary)';
         document.body.style.background = 'var(--bg-primary)';
     });
+    it('selects a read-only publication without exposing publisher actions to readers', async function () {
+        await ensureTokensLoaded();
+        const bus = getPlatformBus();
+        bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, {
+            locale: 'ru', bundle: { flows: flowsRu },
+        }, { source: 'system' });
+        bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, {
+            locale: 'ru', default_namespace: 'flows',
+        }, { source: 'system' });
+        const publication = {
+            title: 'Трудовое право РФ', description: 'Сверхурочная работа и средний заработок. Ссылки на официальные публикации.',
+            publication_id: 'ru-law', revision: 1, publisher_id: 'system',
+        };
+        bus.subscribeType(memoryCatalogOp.events.REQUESTED, event => {
+            queueMicrotask(() => bus.dispatch(memoryCatalogOp.events.SUCCEEDED, { result: {
+                publications: [publication], banks: [{ namespace: 'team-handbook', read_only: true }],
+                can_publish: false, can_manage: false,
+            } }, { causation_id: event.id, source: 'http' }));
+        });
+        const choices: unknown[] = [];
+        const stage = await fixture<TestEl>(html`
+            <div style="padding:20px;width:355px;">
+                <flows-memory-catalog .selected=${['team-handbook']}
+                    @bank-select=${(event: CustomEvent) => choices.push(event.detail)}>
+                </flows-memory-catalog>
+            </div>`);
+        const catalog = stage.querySelector('flows-memory-catalog');
+        if (!catalog?.shadowRoot) throw new Error('catalog required');
+        const root = catalog.shadowRoot;
+        await waitUntil(() => root.querySelectorAll('article').length === 2, 'catalog loaded');
+        expect(root.querySelectorAll('[data-selected]').length).to.equal(1);
+        expect(deepText(root)).not.to.contain('Создать публичный банк');
+        expect(deepText(root)).to.contain('Только чтение');
+        const add = deepQuery(root, '[data-address="publication:ru-law"] [data-bank-add]');
+        if (!add) throw new Error('add button required');
+        add.click();
+        expect(choices).to.deep.equal([publication]);
+        const box = stage.getBoundingClientRect();
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/flows-memory-public-catalog.png', x: 0, y: 0, width: box.width, height: box.height,
+        });
+        const search = deepQuery(root, 'input');
+        if (!(search instanceof HTMLInputElement)) throw new Error('search input required');
+        search.value = 'право';
+        search.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+        await waitUntil(() => root.querySelectorAll('article').length === 1, 'category filtered');
+        expect(root.querySelector('[data-address="publication:ru-law"]')).to.exist;
+    });
+
+    it('lets the publisher review an edition without publishing on edit', async () => {
+        await ensureTokensLoaded();
+        const bus = getPlatformBus();
+        const publication = {
+            title: 'Staff guide', description: 'Guidelines', publication_id: 'staff',
+            revision: 2, publisher_id: 'system',
+        };
+        let published = 0;
+        bus.subscribeType(memoryPublishOp.events.REQUESTED, () => { published += 1; });
+        bus.subscribeType(memoryCatalogOp.events.REQUESTED, event => {
+            queueMicrotask(() => bus.dispatch(memoryCatalogOp.events.SUCCEEDED, { result: {
+                publications: [publication], banks: [], can_publish: true, can_manage: true,
+            } }, { causation_id: event.id, source: 'http' }));
+        });
+        const stage = await fixture<TestEl>(html`<flows-memory-catalog></flows-memory-catalog>`);
+        const root = stage.shadowRoot!;
+        const button = (label: string) => Array.from(root.querySelectorAll<HTMLElement>('platform-button'))
+            .find(element => element.textContent?.trim() === label);
+        await waitUntil(() => !!button('New edition'), 'publisher controls');
+        button('New edition')!.click();
+        await waitUntil(() => root.querySelectorAll('article platform-field').length === 3, 'edition form');
+        expect(root.textContent).to.contain('staff · 3');
+        const fields = Array.from(root.querySelectorAll('article platform-field'));
+        ['Terms', 'First article', 'https://example.org/terms'].forEach((value, index) =>
+            fields[index]!.dispatchEvent(new CustomEvent('change', { detail: { value } })));
+        await waitUntil(() => !button('Review edition')?.hasAttribute('disabled'), 'review enabled');
+        button('Review edition')!.click();
+        await waitUntil(() => !!button('Publish for everyone'), 'review before publishing');
+        expect(root.textContent).to.contain('First article');
+        expect(root.textContent).to.contain('https://example.org/terms');
+        expect(published).to.equal(0);
+    });
+
     afterEach(() => {
         fixtureCleanup();
     });

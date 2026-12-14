@@ -141,7 +141,7 @@ async def _run_single_node_flow(
 
 async def _persist_runner_state(app: FastAPI, state: ExecutionState) -> FlowsDi:
     di = _flows_di(app)
-    _ = await di.workflow_runtime.save_state(
+    _ = await di.workflow_runtime.record_state_event(
         state.session_id,
         state,
         event_type=WorkflowEventType.run_started,
@@ -342,7 +342,7 @@ async def run(args, state):
             name="Parallel frozen test",
             description="",
             prompt="Call tools.",
-            llm=NodeLLMConfig(provider="mock"),
+            llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
         )
 
         state = make_state(unique_id, user_groups=["ug1"])
@@ -411,7 +411,7 @@ async def run(args, state):
             name="Parallel evil test",
             description="",
             prompt="Tools.",
-            llm=NodeLLMConfig(provider="mock"),
+            llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
         )
 
         state = make_state(unique_id)

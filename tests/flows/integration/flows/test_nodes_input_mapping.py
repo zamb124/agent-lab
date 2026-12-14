@@ -18,6 +18,7 @@ from apps.flows.src.runtime.nodes import (
     RemoteFlowNode,
 )
 from apps.flows.src.state import ExecutionState
+from core.clients.llm import LLMToolCall
 from core.config import get_settings
 from core.types import JsonObject
 from core.variables import VariableResolver
@@ -1068,7 +1069,7 @@ class TestMessagesFilter:
 
         u = build_user_message("hi", "n1", "ctx", "tid", message_id="m-1")
         assert u.metadata["node_id"] == "n1"
-        a = build_assistant_message("a", "n1", [{"name": "t", "id": "1"}], "ctx", "tid")
+        a = build_assistant_message("a", "n1", [LLMToolCall(name="t", id="1")], "ctx", "tid")
         assert a.metadata["node_id"] == "n1"
         # metadata сообщения A2A — protobuf Struct: доступ по ключу и `in`,
         # без dict-метода get.

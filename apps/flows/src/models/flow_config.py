@@ -54,28 +54,6 @@ _VERSION_BOOKKEEPING_FIELDS: set[str] = {
     "updated_at",
 }
 
-# Тип для permission: строка или список строк
-Permission = str | list[str] | None
-
-
-def _parse_flow_config_int(value: JsonValue, field_name: str) -> int:
-    if isinstance(value, bool):
-        raise ValueError(f"{field_name}: expected integer, got bool")
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str):
-        stripped = value.strip()
-        if not stripped:
-            raise ValueError(f"{field_name}: expected integer, got an empty string")
-        try:
-            return int(stripped, 10)
-        except ValueError as exc:
-            raise ValueError(
-                f"{field_name}: expected integer, got {value!r}"
-            ) from exc
-    raise ValueError(f"{field_name}: expected integer, got {type(value).__name__}")
-
-
 class FlowType(str, Enum):
     """Тип flow"""
     LOCAL = "local"
@@ -195,7 +173,7 @@ class BranchConfig(StrictBaseModel):
     Если branches не указаны в FlowConfig, автоматически создаётся default-ветка.
     """
 
-    model_config: ClassVar[ConfigDict] = ConfigDict(use_enum_values=False)
+    model_config: ClassVar[ConfigDict] = ConfigDict(use_enum_values=False, str_strip_whitespace=False)
 
     name: str = Field(..., description="Название ветки")
     description: str = Field(default="", description="Описание ветки")
@@ -206,16 +184,6 @@ class BranchConfig(StrictBaseModel):
             "Группы с доступом к ветке. Пустой список = наследование viewer от flow"
         ),
     )
-
-    @field_validator("permission", mode="before")
-    @classmethod
-    def validate_permission(cls, v: str | list[str] | None) -> list[str]:
-        """Конвертирует None в [], string в [string]."""
-        if v is None:
-            return []
-        if isinstance(v, str):
-            return [v]
-        return v
 
     # Точка входа (всегда replace если указана)
     entry: str | None = Field(default=None, description="Точка входа")
@@ -434,28 +402,15 @@ class FlowConfig(CompanyScopedModel):
         description="Группы с доступом. Пустой список = company-visible (member компании)",
     )
 
-    @field_validator("permission", mode="before")
+    @field_validator("timeout")
     @classmethod
-    def validate_permission(cls, v: str | list[str] | None) -> list[str]:
-        """Конвертирует None в [], string в [string]."""
-        if v is None:
-            return []
-        if isinstance(v, str):
-            return [v]
-        return v
-
-    @field_validator("timeout", mode="before")
-    @classmethod
-    def validate_flow_timeout_seconds(cls, v: JsonValue) -> int | None:
+    def validate_flow_timeout_seconds(cls, v: int | None) -> int | None:
         if v is None:
             return None
-        iv = _parse_flow_config_int(v, "timeout")
-        if iv < 1:
-            raise ValueError(f"timeout: expected >= 1, got {iv}")
         cap = get_flow_execution_wall_time_cap_seconds()
-        if iv > cap:
-            raise ValueError(f"timeout: maximum {cap}s (flow_execution_wall_time_cap_seconds), got {iv}")
-        return iv
+        if v > cap:
+            raise ValueError(f"timeout: maximum {cap}s (flow_execution_wall_time_cap_seconds), got {v}")
+        return v
 
     # Опциональные/технические поля
     version: str = Field(default="", description="Версия flow (timestamp)")
@@ -492,7 +447,7 @@ class FlowConfig(CompanyScopedModel):
     )
     store: JsonObject = Field(default_factory=dict, description="Начальные данные")
     timeout: int | None = Field(
-        default=None,
+        default=None, strict=True, ge=1,
         description="Wall-clock лимит одного run flow (сек), верх снимается с flow_execution_wall_time_cap_seconds; None = default_flow_timeout_seconds",
     )
     max_retries: int = Field(default=0, description="Максимум повторов")

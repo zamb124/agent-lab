@@ -11,6 +11,7 @@ import pytest
 import apps.idle.tasks.calendar_sync_tasks as calendar_sync_tasks
 from apps.flows.src.models import FlowConfig
 from apps.flows.src.models.flow_dispatch import FlowDispatch, FlowRun
+from apps.flows.src.state import ExecutionState
 from apps.flows.src.tasks.flow_tasks import process_flow_task
 from apps.flows.src.tasks.tool_tasks import execute_tool
 from core.context import set_context
@@ -216,9 +217,8 @@ class TestProcessAgentTask:
             session_id=session_id,
             task_id=f"task-{session_id}",
             context_id=session_id.split(":", 1)[1],
-            user_id="test-user-1",
             content="Test message",
-            context_data=mock_context.to_dict(),
+            context=mock_context,
             background_kind="flow_task",
         ))
         result = await process_flow_task(
@@ -243,9 +243,8 @@ class TestProcessAgentTask:
             session_id=session_id,
             task_id=f"task-{session_id}",
             context_id=session_id.split(":", 1)[1],
-            user_id="test-user-1",
             content="Hello",
-            context_data=mock_context.to_dict(),
+            context=mock_context,
             background_kind="flow_task",
         ))
         result = await process_flow_task(
@@ -270,9 +269,8 @@ class TestProcessAgentTask:
                 session_id=session_id,
                 task_id=f"task-{session_id}",
                 context_id=session_id.split(":", 1)[1],
-                user_id="test-user",
                 content="Test",
-                context_data=mock_context.to_dict(),
+                context=mock_context,
                 background_kind="flow_task",
             ))
             await process_flow_task(
@@ -316,9 +314,8 @@ class TestProcessAgentTask:
                     session_id=session_id,
                     task_id=f"task-{session_id}",
                     context_id=session_id.split(":", 1)[1],
-                    user_id="test-user-1",
                     content="Test",
-                    context_data=mock_context.to_dict(),
+                    context=mock_context,
                     background_kind="flow_task",
                 ))
                 await process_flow_task(
@@ -363,26 +360,22 @@ class TestProcessAgentTaskResume:
         await FlowConfig.create_version(flow_config)
 
         session_id = f"interrupt_test_flow:interrupt-session-{unique_id}"
-        workflow_runtime = di.workflow_runtime
-        await workflow_runtime.save_state(
-            session_id,
-            {
-                "task_id": f"task-{session_id}",
-                "context_id": f"interrupt-session-{unique_id}",
-                "user_id": "test-user",
-                "session_id": session_id,
-                "current_node": "main",
-                "interrupt": InterruptData(
-                    body=UserMessageInterrupt(question="What is your name?"),
-                    system=InterruptSystemContext(
-                        task_id=f"task-{session_id}",
-                        context_id=f"interrupt-session-{unique_id}",
-                    ),
-                ).model_dump(mode="json"),
-                "branch_id": "default",
-                "content": "Hello",
-            },
+        task_id = f"task-{session_id}"
+        context_id = f"interrupt-session-{unique_id}"
+        state = ExecutionState(
+            task_id=task_id,
+            context_id=context_id,
+            user_id="test-user",
+            session_id=session_id,
+            current_nodes=["main"],
+            interrupt=InterruptData(
+                body=UserMessageInterrupt(question="What is your name?"),
+                system=InterruptSystemContext(task_id=task_id, context_id=context_id),
+            ),
+            branch_id="default",
+            content="Hello",
         )
+        _ = await di.workflow_runtime.record_state_event(session_id, state)
         return session_id
 
     @pytest.mark.asyncio
@@ -398,18 +391,19 @@ class TestProcessAgentTaskResume:
             session_id=session_id,
             task_id=f"task-{session_id}",
             context_id=session_id.split(":", 1)[1],
-            user_id="test-user",
             content="My name is Test",
             is_resume=True,
-            context_data=mock_context.to_dict(),
+            context=mock_context,
             background_kind="flow_task",
         ))
         result = await process_flow_task(
             session_id=dispatch.session_id, dispatch_id=dispatch.dispatch_id, di=di,
         )
 
-        assert result is not None
-        assert "task_state" in result
+        assert result["task_state"] == "completed"
+        persisted = await di.workflow_runtime.get_state(session_id)
+        assert persisted is not None
+        assert persisted.response == "Resumed"
 
     @pytest.mark.asyncio
     async def test_process_flow_task_resume_raises_on_unknown_flow(
@@ -425,10 +419,9 @@ class TestProcessAgentTaskResume:
                 session_id=session_id,
                 task_id=f"task-{session_id}",
                 context_id=session_id.split(":", 1)[1],
-                user_id="test-user",
                 content="Test answer",
                 is_resume=True,
-                context_data=mock_context.to_dict(),
+                context=mock_context,
                 background_kind="flow_task",
             ))
             await process_flow_task(
@@ -487,9 +480,8 @@ class TestProcessFlowTaskSequentialLlmNodes:
             session_id=session_id,
             task_id=f"task-{session_id}",
             context_id=session_id.split(":", 1)[1],
-            user_id="test-user-1",
             content="hello",
-            context_data=mock_context.to_dict(),
+            context=mock_context,
             background_kind="flow_task",
         ))
         result = await process_flow_task(
@@ -562,8 +554,6 @@ async def run(args, state):
     @pytest.mark.asyncio
     async def test_execute_tool_calculator(self, app, calculator_config, di):
         """execute_tool выполняет calculator tool."""
-        from apps.flows.src.state import ExecutionState
-
         state = ExecutionState(
             task_id="test",
             context_id="test",
@@ -583,8 +573,6 @@ async def run(args, state):
     @pytest.mark.asyncio
     async def test_execute_tool_returns_result_structure(self, app, calculator_config, di):
         """execute_tool возвращает структуру с tool_id и result."""
-        from apps.flows.src.state import ExecutionState
-
         state = ExecutionState(
             task_id="test",
             context_id="test",
@@ -606,8 +594,6 @@ async def run(args, state):
     @pytest.mark.asyncio
     async def test_execute_tool_with_state(self, app, calculator_config, di):
         """execute_tool получает state."""
-        from apps.flows.src.state import ExecutionState
-
         state = ExecutionState(
             task_id="test",
             context_id="test",
@@ -627,8 +613,6 @@ async def run(args, state):
     @pytest.mark.asyncio
     async def test_execute_tool_raises_on_unknown_tool(self, app, di):
         """execute_tool выбрасывает ошибку для tool без code."""
-        from apps.flows.src.state import ExecutionState
-
         state = ExecutionState(
             task_id="test",
             context_id="test",
@@ -646,8 +630,6 @@ async def run(args, state):
     @pytest.mark.asyncio
     async def test_execute_tool_handles_interrupt(self, app, di):
         """execute_tool обрабатывает FlowInterrupt."""
-        from apps.flows.src.state import ExecutionState
-
         state = ExecutionState(
             task_id="test",
             context_id="test",
@@ -679,8 +661,6 @@ async def run(args, state):
     @pytest.mark.asyncio
     async def test_execute_tool_complex_expression(self, app, calculator_config, di):
         """execute_tool с комплексным выражением."""
-        from apps.flows.src.state import ExecutionState
-
         state = ExecutionState(
             task_id="test",
             context_id="test",

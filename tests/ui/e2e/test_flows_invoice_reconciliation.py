@@ -322,11 +322,15 @@ async def verify_handoff(
         assert item["title"] == "Сверка · проверить платежи без зачёта (5)"
         assert require_json_object(item["assignment"], "assignment")["work_queue_id"] == queue_id
         assert item["attachments"] == []
+        receipt = page.locator(f'a[href="/worktracker/tasks/{item["work_item_id"]}"]')
+        await expect(receipt).to_be_in_viewport(ratio=0.95)
         description = item["description"]
         assert isinstance(description, str)
         assert [line.split(" · ")[1] for line in description.splitlines()] == ["P-4", "P-5", "P-5", "P-7", "P-8"]
         await forward.click()
         await expect(page.get_by_text("Задача уже создана", exact=False).first).to_be_visible(timeout=25_000)
+        await expect(receipt).to_have_count(2)
+        await expect(receipt.last).to_be_in_viewport(ratio=0.95)
         assert await inbox() == rows
     finally:
         _ = await page.screenshot(path=tmp_path / "handoff.png")

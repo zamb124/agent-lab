@@ -29,7 +29,7 @@ _TEXT_AND_IMAGE_PDF = Path(__file__).parent / "fixtures" / "pdf_text_and_image.p
 
 
 def _state_with(file_ref: FileRef) -> ExecutionState:
-    return ExecutionState.create(
+    return ExecutionState(
         task_id="pdf_hybrid_task",
         context_id="pdf_hybrid_ctx",
         user_id="test_user",
