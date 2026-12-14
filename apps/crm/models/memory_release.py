@@ -1,12 +1,15 @@
 """Опубликованные редакции. В каталоге нет ссылок на строки исходных пространств."""
 
+import hashlib
+import json
 from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
-from oxyde import Index, execute_raw
+from oxyde import Index, atomic, execute_raw
 
 from apps.crm.models.memory_contracts import MemoryPublication, MemoryPublishRequest
+from core.errors.boundary import PlatformConflictError
 from core.models.platform_model import PlatformModel
 from core.types import JsonObject, require_json_object
 from core.utils.time import utcnow
@@ -43,6 +46,11 @@ class MemoryRelease(PlatformModel):
             description=self.description,
         )
 
+    def fingerprint(self) -> str:
+        payload = self.publication().model_dump(exclude={"publisher_id"})
+        payload["manifest"] = self.manifest
+        canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode()).hexdigest()
 
     @classmethod
     def from_request(cls, publisher: str, request: MemoryPublishRequest) -> Self:
@@ -79,11 +87,47 @@ class MemoryRelease(PlatformModel):
         return [MemoryPublication.model_validate(row) for row in rows]
 
     @classmethod
-    async def create(cls, row: Self) -> Self:
-        return await cls.objects.create(instance=row)
+    async def _lock_current(cls, publication_id: str) -> Self | None:
+        _ = await execute_raw(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0)) IS NULL AS locked",
+            [f"memory-release:{publication_id}"],
+            using="crm",
+        )
+        return await cls.first_by_revision_desc(publication_id)
 
     @classmethod
-    async def revoke(cls, publication_id: str, revision: int) -> int:
-        return await cls.objects.filter(
-            publication_id=publication_id, revision__lte=revision, withdrawn=False
-        ).update(withdrawn=True)
+    async def publish(
+        cls,
+        publisher: str,
+        request: MemoryPublishRequest,
+        *,
+        reconcile: bool = False,
+        previous_sha256: str | None = None,
+    ) -> tuple[Self, bool]:
+        """Ручная публикация требует следующий номер. Джоба сверяет также содержимое."""
+        candidate = cls.from_request(publisher, request)
+        async with atomic(using="crm"):
+            current = await cls._lock_current(request.publication_id)
+            if current is not None and current.publisher_id != publisher:
+                raise PlatformConflictError("Memory publication owner changed")
+            if reconcile and current is not None:
+                if current.withdrawn or current.fingerprint() == candidate.fingerprint():
+                    return current, False
+                if current.fingerprint() != previous_sha256:
+                    raise PlatformConflictError("Unexpected memory publication content")
+            if current is None:
+                if not reconcile and request.revision != 1:
+                    raise PlatformConflictError("First memory revision must be 1")
+            elif request.revision != current.revision + 1:
+                raise PlatformConflictError("Refresh the catalog before publishing")
+            return await cls.objects.create(instance=candidate), True
+
+    @classmethod
+    async def revoke(cls, publisher: str, publication_id: str, revision: int) -> None:
+        async with atomic(using="crm"):
+            current = await cls._lock_current(publication_id)
+            if current is None or current.publisher_id != publisher or current.revision != revision:
+                raise PlatformConflictError("Refresh the catalog before withdrawal")
+            _ = await cls.objects.filter(
+                publication_id=publication_id, revision__lte=revision, withdrawn=False
+            ).update(withdrawn=True)

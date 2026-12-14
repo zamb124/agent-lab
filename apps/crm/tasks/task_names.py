@@ -37,6 +37,9 @@ CRM_GENERATE_NAMESPACE_SUGGESTS = declare_task(
     retry=True,
     max_retries=3,
 )
+CRM_REFRESH_MEMORY_BANKS = declare_task(
+    "crm_refresh_memory_banks", queue="crm", scheduled=True, retry=True, max_retries=2
+)
 CRM_REEMBED_STALE_DOCUMENTS = declare_task(
     "crm_reembed_stale_documents_tick",
     queue="crm",
@@ -60,6 +63,7 @@ __all__ = [
     "CRM_REBUILD_PERIOD_SUMMARY",
     "CRM_RECONCILE_DAILY_SUMMARY",
     "CRM_REEMBED_STALE_DOCUMENTS",
+    "CRM_REFRESH_MEMORY_BANKS",
     "CRM_REPAIR_NOTE_ANALYSIS_DRAFT",
     "CRM_RUN_KNOWLEDGE_IMPORT",
     "CRM_RUN_NAMESPACE_INTEGRATION_JOB",

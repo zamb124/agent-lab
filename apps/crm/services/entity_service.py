@@ -2641,21 +2641,12 @@ class EntityService:
 
     async def publish_memory(self, request: MemoryPublishRequest) -> MemoryPublication:
         publisher = await self._require_memory_publisher()
-        current = await MemoryRelease.first_by_revision_desc(request.publication_id)
-        if request.revision != (1 if current is None else current.revision + 1):
-            raise PlatformConflictError("Refresh the catalog before publishing")
-        release = MemoryRelease.from_request(publisher, request)
-        try:
-            return (await MemoryRelease.create(release)).publication()
-        except UniqueViolationError as exc:
-            raise PlatformConflictError("Revision already published") from exc
+        release, _ = await MemoryRelease.publish(publisher, request)
+        return release.publication()
 
     async def withdraw_memory(self, request: MemoryPublicationRef) -> MemoryPublicationRef:
-        _ = await self._require_memory_publisher()
-        current = await MemoryRelease.first_by_revision_desc(request.publication_id)
-        if current is None or current.revision != request.revision:
-            raise PlatformConflictError("Refresh the catalog before withdrawal")
-        _ = await MemoryRelease.revoke(request.publication_id, request.revision)
+        publisher = await self._require_memory_publisher()
+        await MemoryRelease.revoke(publisher, request.publication_id, request.revision)
         return request
 
     async def read_memory_publication(self, request: PublicationRecallRequest) -> MemoryRecallResponse:

@@ -1,12 +1,18 @@
 """Конфигурация scheduler сервиса."""
 
 
+from pydantic import Field
+
 from core.config import BaseSettings
 from core.config.service_settings import ServiceSettingsCache
 
 
 class SchedulerSettings(BaseSettings):
     """Настройки scheduler сервиса."""
+
+    memory_bank_refresh_cron: str = Field(
+        default="17 2 * * *", description="Сверка выпусков системных банков памяти, UTC"
+    )
 
 
 _settings_cache = ServiceSettingsCache("scheduler", SchedulerSettings)

@@ -16,6 +16,7 @@ from apps.crm.services.graph_service import GraphService
 from apps.crm.services.integration_auto_sync_service import IntegrationAutoSyncService
 from apps.crm.services.knowledge_import_text_store import KnowledgeImportTextStore
 from apps.crm.services.lara_namespace_service import LaraNamespaceService
+from apps.crm.services.memory_bank_service import MemoryBankService
 from apps.crm.services.namespace_template_service import NamespaceTemplateService
 from apps.crm.services.note_processing_service import NoteProcessingService
 from apps.crm.services.suggest_service import SuggestService
@@ -105,6 +106,7 @@ class CrmDi(PlatformDi, recipes=CRM_RECIPES):
     entity_service: EntityService
     graph_service: GraphService
     knowledge_import_text_store: KnowledgeImportTextStore
+    memory_bank_service: MemoryBankService
     integration_auto_sync_service: IntegrationAutoSyncService
     integration_registry: IntegrationRegistry
     lara_namespace_service: LaraNamespaceService

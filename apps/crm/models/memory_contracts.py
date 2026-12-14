@@ -1,5 +1,6 @@
 """Контракт каталога, политики и неизменяемых выпусков знаний."""
 
+from datetime import date
 from typing import Self
 from urllib.parse import urlsplit
 
@@ -21,12 +22,31 @@ class MemoryPublicationRef(StrictBaseModel):
     revision: int = Field(ge=1)
 
 
+class MemoryPeriod(StrictBaseModel):
+    """Период действия одной редакции. Правая граница исключена."""
+
+    key: str = Field(min_length=1, max_length=150)
+    valid_from: date
+    valid_until: date | None = None
+
+    def includes(self, day: date) -> bool:
+        return self.valid_from <= day and (self.valid_until is None or day < self.valid_until)
+
+    @model_validator(mode="after")
+    def validate_range(self) -> Self:
+        if self.valid_until is not None and self.valid_until <= self.valid_from:
+            raise ValueError("Empty validity interval")
+        return self
+
+
 class MemoryArticle(StrictBaseModel):
     """Публичный фрагмент. Нет CRM ID, произвольных атрибутов, файлов и истории."""
 
     title: str = Field(min_length=1, max_length=200)
     text: str = Field(min_length=1, max_length=6000)
     source_url: str = Field(min_length=1, max_length=2048)
+    period: MemoryPeriod | None = None
+    source_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     related: list[int] = Field(default_factory=list, max_length=32)
 
     @field_validator("source_url")
@@ -49,12 +69,22 @@ class MemoryManifest(StrictBaseModel):
 
     @model_validator(mode="after")
     def validate_links(self) -> Self:
+        periods: dict[str, list[MemoryPeriod]] = {}
         for index, article in enumerate(self.articles, 1):
+            if article.period is not None:
+                periods.setdefault(article.period.key, []).append(article.period)
+            if len(set(article.related)) != len(article.related):
+                raise ValueError("Duplicate article reference")
             if any(
                 target == index or not 1 <= target <= len(self.articles)
                 for target in article.related
             ):
                 raise ValueError("Unknown or circular article reference")
+        for versions in periods.values():
+            versions.sort(key=lambda period: period.valid_from)
+            for earlier, later in zip(versions, versions[1:], strict=False):
+                if earlier.includes(later.valid_from):
+                    raise ValueError(f"Overlapping validity intervals for {later.key}")
         return self
 
 
@@ -80,6 +110,7 @@ class MemoryCatalog(StrictBaseModel):
 class PublicationRecallRequest(StrictBaseModel):
     publication_id: str = Field(min_length=1, max_length=100)
     revision: int | None = Field(default=None, ge=1)
+    as_of: date | None = None
     query: str = Field(min_length=1, max_length=16000)
     max_tokens: int = Field(default=2048, ge=128, le=16384)
     budget: str = Field(default="standard", pattern="^(narrow|standard|wide)$")

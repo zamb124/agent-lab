@@ -51,6 +51,7 @@ _QUEUE_TASK_MODULES: dict[str, tuple[str, ...]] = {
         "apps.crm.tasks.analysis_tasks",
         "apps.crm.tasks.draft_repair_tasks",
         "apps.crm.tasks.knowledge_import_tasks",
+        "apps.crm.tasks.memory_bank_tasks",
         "apps.crm.tasks.namespace_integration_tasks",
         "apps.crm.tasks.note_markdown_tasks",
         "apps.crm.tasks.reembed_tasks",

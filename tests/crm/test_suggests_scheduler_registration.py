@@ -12,6 +12,7 @@ from apps.crm.tasks.task_names import (
     CRM_GENERATE_NAMESPACE_SUGGESTS,
     CRM_RECONCILE_DAILY_SUMMARY,
     CRM_REEMBED_STALE_DOCUMENTS,
+    CRM_REFRESH_MEMORY_BANKS,
     SCHEDULED_NAMESPACE_INTEGRATION_UNIFIED_SYNC,
 )
 from apps.worker_manifest import all_queues, wire_all, wire_worker
@@ -25,6 +26,9 @@ _ = wire_worker("crm_summary")
 
 from apps.crm.tasks.daily_summary_tasks import (  # noqa: E402
     reconcile_daily_summary_task,
+)
+from apps.crm.tasks.memory_bank_tasks import (  # noqa: E402
+    crm_refresh_memory_banks,
 )
 from apps.crm.tasks.reembed_tasks import (  # noqa: E402
     crm_reembed_stale_documents_tick,
@@ -50,6 +54,7 @@ def test_crm_scheduler_tasks_are_registered_for_scheduler() -> None:
     expected_queues = {
         SCHEDULED_NAMESPACE_INTEGRATION_UNIFIED_SYNC.name: "crm",
         CRM_REEMBED_STALE_DOCUMENTS.name: "crm",
+        CRM_REFRESH_MEMORY_BANKS.name: "crm",
         CRM_GENERATE_NAMESPACE_SUGGESTS.name: "crm",
         CRM_RECONCILE_DAILY_SUMMARY.name: "crm_summary",
     }
@@ -60,6 +65,8 @@ def test_crm_scheduler_tasks_are_registered_for_scheduler() -> None:
 
 
 def test_crm_scheduled_tasks_accept_scheduler_payload() -> None:
+    bank_signature = _task_signature(crm_refresh_memory_banks)
+    assert {"schedule_task_id", "company_id"} <= set(bank_signature.parameters)
     suggest_sig = _task_signature(crm_generate_namespace_suggests_tick)
     reconcile_sig = _task_signature(reconcile_daily_summary_task)
     reembed_sig = _task_signature(crm_reembed_stale_documents_tick)

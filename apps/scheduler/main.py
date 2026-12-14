@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from apps.crm.tasks.task_names import (
     CRM_RECONCILE_DAILY_SUMMARY,
     CRM_REEMBED_STALE_DOCUMENTS,
+    CRM_REFRESH_MEMORY_BANKS,
 )
 from apps.flows.src.tasks.task_names import (
     TASK_CLIENT_TOOLS_DEADLINE_TICK,
@@ -510,6 +511,7 @@ async def _ensure_rag_ttl_cleanup_schedule(
 
 async def _ensure_crm_cron_schedule(
     *,
+    run_on_create: bool = False,
     scheduler_service: SchedulerService,
     config_enabled: bool,
     task_name: str,
@@ -564,6 +566,10 @@ async def _ensure_crm_cron_schedule(
         schedule_task_id=created.schedule_task_id,
         schedule_id=created.schedule_id,
     )
+    if run_on_create:
+        _ = await scheduler_service.run_now(
+            company_id=SYSTEM_SCHEDULER_COMPANY_ID, schedule_task_id=created.schedule_task_id
+        )
 
 
 async def ensure_platform_schedules(
@@ -790,6 +796,14 @@ async def ensure_platform_schedules(
         task_name=RAG_CLEANUP_ORPHAN_COMPANY_CHUNKS_TICK.name,
         cron=cfg.orphan_cleanup_cron,
         log_label="RAG orphan company chunks cleanup",
+    )
+    await _ensure_crm_cron_schedule(
+        scheduler_service=scheduler_service,
+        config_enabled=not is_testing(),
+        task_name=CRM_REFRESH_MEMORY_BANKS.name,
+        cron=settings.memory_bank_refresh_cron,
+        log_label="CRM memory banks",
+        run_on_create=True,
     )
     await _ensure_crm_cron_schedule(
         scheduler_service=scheduler_service,

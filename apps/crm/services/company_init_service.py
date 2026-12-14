@@ -24,13 +24,11 @@ from apps.crm.constants_graph import (
 from apps.crm.models.company_mapping import CompanyMapping
 from apps.crm.models.crm_entity import CRMEntity, entity_namespace, index_crm_entity
 from apps.crm.models.entity_type import EntityType
-from apps.crm.models.memory_release import MemoryRelease
 from apps.crm.models.namespace_template import NamespaceTemplate
 from apps.crm.models.namespace_template_type import NamespaceTemplateType
 from apps.crm.models.relationship import Relationship
 from apps.crm.models.relationship_type import RelationshipType
 from apps.crm.services.crm_entity_access_service import CrmEntityAccessService
-from apps.crm.system_memory import MEMORY_RELEASE_SEEDS
 from apps.crm.system_templates import (
     COMMON_NAMESPACE_ANCHOR_TYPES,
     NAMESPACE_TEMPLATE_SEEDS,
@@ -41,7 +39,7 @@ from apps.crm.system_templates import (
 from core.config.models import DatabaseConfig
 from core.db.advisory_lock import session_advisory_lock
 from core.logging import get_logger
-from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
+from core.models.identity_models import Company, User
 from core.namespace import NamespaceService, ensure_personal_namespace_for_user
 from core.rag import BaseRAGProvider
 from core.types import require_json_object
@@ -115,10 +113,6 @@ class CompanyInitService:
     ) -> dict[str, int | bool]:
         logger.info("crm.company_init.started", company_id=company_id)
 
-        if company_id == SYSTEM_COMPANY_ID:
-            for seed in MEMORY_RELEASE_SEEDS:
-                if await MemoryRelease.first_by_revision_desc(seed.publication_id) is None:
-                    _ = await MemoryRelease.create(MemoryRelease.from_request(company_id, seed))
         entity_types_created = await self._init_entity_types(company_id, reseed=reseed)
         relationship_types_created = await self._init_relationship_types(company_id, reseed=reseed)
         templates_created = await self._init_namespace_templates(company_id, reseed=reseed)
