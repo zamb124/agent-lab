@@ -1,20 +1,16 @@
 /// <reference types="node" />
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
-const readSource = (rel: string) => {
-    const jsPath = join(root, rel);
-    const tsPath = jsPath.replace(/\.js$/, '.ts');
-    return readFileSync(existsSync(jsPath) ? jsPath : tsPath, 'utf8');
-};
+const readSource = (rel: string) => readFileSync(join(root, rel), 'utf8');
 
 describe('Landing public demo Flow UI host', () => {
-    it('home demo agents mounts flow-ui-drawer with embed_public contract', () => {
-        const source = readSource('apps/frontend/ui/components/landing/landing-home-demo-agents.js');
+    it('shared landing demo mounts flow-ui-drawer with embed_public contract', () => {
+        const source = readSource('apps/frontend/ui/components/landing/landing-demo.ts');
         expect(source).toContain("import '@platform/lib/flow-ui/shell/drawer.js'");
         expect(source).toContain('<flow-ui-drawer');
         expect(source).toContain("profile: 'embed_public'");
@@ -29,18 +25,18 @@ describe('Landing public demo Flow UI host', () => {
         expect(source).not.toContain('flows-base-url');
     });
 
-    it('digital workers page mounts the same drawer host', () => {
-        const source = readSource('apps/frontend/ui/pages/landing-digital-workers-page.js');
-        expect(source).toContain('<flow-ui-drawer');
-        expect(source).toContain("profile: 'embed_public'");
-        expect(source).toContain("companyId: 'system'");
-        expect(source).toContain('voiceBaseUrl');
-        expect(source).toContain('getRequestHeaders');
+    it.each([
+        'apps/frontend/ui/components/landing/landing-home-demo-agents.ts',
+        'apps/frontend/ui/pages/landing-digital-workers-page.ts',
+    ])('%s renders the shared public demo host', (path) => {
+        const source = readSource(path);
+        expect(source).toContain('new LandingDemo(this)');
+        expect(source).toContain('this.demo.render()');
         expect(source).not.toContain('getAuthToken');
     });
 
     it('drawer forwards credentials, voice host props and isolated toggleEventName', () => {
-        const source = readSource('core/frontend/static/lib/flow-ui/shell/drawer.js');
+        const source = readSource('core/frontend/static/lib/flow-ui/shell/drawer.ts');
         expect(source).toContain('credentials=${this._credentials(c)}');
         expect(source).toContain('company-id=${companyId}');
         expect(source).toContain('voice-base-url=${voiceBaseUrl}');
