@@ -45,6 +45,7 @@ class PravoCode(StrictBaseModel):
     document_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
     edition: date
     body_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    first_article: int = Field(default=1, ge=1)
     last_article: int = Field(ge=1)
 
     def parse(self, raw: bytes, url: str) -> CodeEdition:
@@ -68,15 +69,16 @@ class PravoCode(StrictBaseModel):
         numbers: set[str] = set()
         anchors: set[str] = set()
         signed = False
-        identified = False
+        headings = iter(self.name.casefold().split(". "))
+        heading_part = next(headings)
         for paragraph in soup.find_all("p"):
             for exponent in paragraph.select("span.W9"):
                 _ = exponent.insert_before(".")
             text = " ".join(paragraph.get_text().split())
             if not text:
                 continue
-            if not articles and text.casefold() == self.name.casefold():
-                identified = True
+            if not articles and text.casefold() == heading_part:
+                heading_part = next(headings, "")
             if text.startswith("Президент Российской Федерации "):
                 signed = True
                 break
@@ -103,11 +105,12 @@ class PravoCode(StrictBaseModel):
                     if target:
                         current.references.add(target.group(1).replace(":", ".").rstrip("~"))
         if (
-            not identified
+            heading_part
             or not signed
             or not articles
-            or articles[0].number != "1"
-            or any(str(i) not in numbers for i in range(1, self.last_article + 1))
+            or self.first_article > self.last_article
+            or articles[0].number != str(self.first_article)
+            or any(str(i) not in numbers for i in range(self.first_article, self.last_article + 1))
             or any(not row.paragraphs or (not row.title and not row.repealed) for row in articles)
         ):
             raise PravoClientError("Incomplete IPS article sequence")

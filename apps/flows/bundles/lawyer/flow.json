@@ -1,18 +1,23 @@
 {
   "flow_id": "lawyer",
-  "name": "Юридический аналитик (РФ)",
-  "description": "ИИ-аналитик по праву РФ: структурированный разбор, ориентиры по реестрам и НПА. Не замена очной консультации; требуется сверка с актуальными источниками.",
-  "version": "1.4.0",
+  "name": "Нейроюрист Linnex",
+  "description": "Объяснит условия договора, предложит правки и поможет ответить на претензию. Даёт ссылки на нормы российского права.",
+  "version": "1.5.0",
   "resources": {
     "legislation": {
       "resource_type": "agent_memory",
       "name": "Законодательство России",
-      "config": { "publication_id": "ru-legislation" }
+      "config": { "publication_id": "ru-legislation", "recall_budget": "narrow", "max_tokens": 600 }
+    },
+    "civil_law": {
+      "resource_type": "agent_memory",
+      "name": "Гражданский кодекс Российской Федерации. Часть вторая",
+      "config": { "publication_id": "ru-civil-2", "recall_budget": "narrow", "max_tokens": 750 }
     },
     "labor_law": {
       "resource_type": "agent_memory",
       "name": "Трудовое право РФ",
-      "config": { "publication_id": "ru-law" }
+      "config": { "publication_id": "ru-law", "recall_budget": "narrow", "max_tokens": 750 }
     }
   },
   "tags": [
@@ -30,17 +35,16 @@
       "prompt": "prompts/main.md",
       "llm": {
         "model": "auto",
-        "temperature": 0.18,
+        "temperature": 0.1,
+        "reasoning_effort": "none",
+        "max_tokens": 1800,
         "provider": "linnex_llm"
       },
       "tools": [
-        "ask_user",
         "read_file",
         "create_file",
         "calculator",
         "rag_create_namespace",
-        "rag_add_text",
-        "rag_search",
         "pravo_catalog_search",
         "pravo_document_rag_search"
       ],
@@ -73,9 +77,12 @@
             "visible_when": null,
             "type": "conversation",
             "settings": {
-              "greeting": "Структурированный разбор по праву РФ и ориентиры, где свериться с НПА и реестрами. ИИ не заменяет юриста — перед решениями проверьте актуальные источники.",
-              "suggested_prompts": [],
-              "placeholder": "",
+              "greeting": "Пришлите спорный пункт договора или задайте вопрос по праву РФ. Разберём риски и проверим основания. Перед важным решением сверьте ответ с юристом.",
+              "suggested_prompts": [
+                "Что проверить в договоре аренды офиса по п. 3 ст. 614 ГК РФ?",
+                "Как оплачивается сверхурочная работа по ст. 152 ТК РФ?"
+              ],
+              "placeholder": "Задайте вопрос или вставьте текст договора",
               "show_reasoning": false,
               "tool_calls": "compact",
               "show_activity": true,

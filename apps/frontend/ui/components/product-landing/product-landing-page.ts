@@ -158,7 +158,7 @@ export class ProductLandingPage extends PlatformPage {
         `;
     }
 
-    _renderHero(action = this._t('cta_try')) {
+    _renderHero(action = this._t('cta_try'), onClick: () => void = this._handleProductCtaClick, busy = false) {
         return html`
             <section class="marketing-hero" data-cosmic-chapter data-cosmic-hue="196" data-cosmic-label=${this._t('hero_badge')}>
                 <span class="marketing-hero-badge">${this._t('hero_badge')}</span>
@@ -166,7 +166,7 @@ export class ProductLandingPage extends PlatformPage {
                 ${this._renderHeroVisual()}
                 <p class="marketing-hero-description">${this._t('hero_description')}</p>
                 <div class="marketing-hero-cta">
-                    <platform-button variant="primary" @click=${this._handleProductCtaClick}>
+                    <platform-button variant="primary" ?disabled=${busy} @click=${onClick}>
                         ${action}
                     </platform-button>
                 </div>

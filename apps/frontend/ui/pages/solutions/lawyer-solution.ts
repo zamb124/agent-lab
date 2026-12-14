@@ -1,9 +1,12 @@
 import { css, html, type CSSResultGroup } from 'lit';
 import { marketingIndustryStyles } from '@platform/lib/styles/shared/marketing-section.styles.js';
 import { LAND_IMAGE_BASE } from '../../_helpers/land-product-images.js';
+import { LandingDemo } from '../../components/landing/landing-demo.js';
 import { ProductLandingPage } from '../../components/product-landing/product-landing-page.js';
 
 class LawyerSolution extends ProductLandingPage {
+    private readonly demo = new LandingDemo(this);
+
     static override productKey = 'lawyer';
     static override reading = true;
     static override styles: CSSResultGroup = [
@@ -139,11 +142,16 @@ class LawyerSolution extends ProductLandingPage {
         `;
     }
 
+    override render() {
+        return html`${super.render()}${this.demo.render()}`;
+    }
+
     protected override _renderSections() {
         const prefix = this._localeSel.value === 'en' ? '/en' : '';
         const action = this._t('cta_button');
         return [
-            this._renderHero(action), this._renderGallery(), this._renderSteps(), this._renderFaq(),
+            this._renderHero(this._t('cta_try'), () => void this.demo.openFlow('lawyer'), this.demo.catalog.busy),
+            this._renderGallery(), this._renderSteps(), this._renderFaq(),
             this._renderCta(action, { href: `${prefix}/products/agents`, title: this._t('back') }),
         ];
     }

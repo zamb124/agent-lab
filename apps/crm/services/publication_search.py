@@ -28,6 +28,24 @@ def _terms(text: str) -> frozenset[str]:
     )
 
 
+_CODE_NAME = re.compile(r"\b[А-ЯЁ]{1,4}К\s+РФ\b", re.I)
+_QUERY_NOISE = frozenset(
+    "какие какой какая какую нужно может можно если есть ответ скажи этого более "
+    "дайте ссылку закон закону статья статьи текст договор договора договоре договору "
+    "такой меня наши когда дела кратко будет скажите вопрос".split()
+)
+
+
+@lru_cache(maxsize=4096)
+def _subject_terms(text: str) -> frozenset[str]:
+    """Короткие основы для сопоставления падежных форм в заголовках и тексте."""
+    words = re.findall(r"[^\W_\d]{4,}", text.casefold().replace("ё", "е"))
+    return frozenset(
+        word[:4] if len(word) == 5 and word[-1] in "аеёиоуыюя" else word[:5]
+        for word in words if word not in _QUERY_NOISE
+    )
+
+
 def _query_date(request: PublicationRecallRequest) -> date | None:
     day = request.as_of
     if day is None:
@@ -130,13 +148,36 @@ def search_release(row: MemoryRelease, request: PublicationRecallRequest) -> Mem
             re.I,
         )
     }
+    if manifest.edition:
+        requested = {name.upper() for name in _CODE_NAME.findall(request.query)}
+        if requested:
+            eligible = {
+                i for i in eligible
+                if requested.intersection(_CODE_NAME.findall(articles[i - 1].title.upper()))
+            }
     exact = {i for i in eligible if articles[i - 1].locator in locators}
+    subject = _subject_terms(_DATE.sub(" ", request.query)) if manifest.edition else frozenset()
     scores: dict[int, int] = {}
     complete: dict[int, int] = {}
     for index, article in enumerate(articles, 1):
         if index not in eligible:
             continue
         if exact and index not in exact:
+            continue
+        if manifest.edition and article.locator:
+            if locators and not exact:
+                continue
+            title = article.title.partition(" · ")[2]
+            keywords = _subject_terms(title)
+            title_matches = subject & keywords
+            body_matches = subject & _subject_terms(article.text)
+            if not exact and not title_matches and len(body_matches) < 2:
+                continue
+            weight = 4 * len(title_matches) + len(body_matches)
+            if len(keywords) >= 2 and keywords.issubset(subject):
+                weight += 8
+            if exact or weight:
+                scores[index] = weight + (50 if exact else 0)
             continue
         title_hits = query & _terms(article.title)
         body_hits = query & _terms(article.text)
@@ -152,7 +193,7 @@ def search_release(row: MemoryRelease, request: PublicationRecallRequest) -> Mem
             scores[index] = score
             if article.locator in locators or title_hits | body_hits | source_hits == query:
                 complete[index] = score
-    if complete:
+    if complete and not manifest.edition:
         scores = complete
     limit = {"narrow": 4, "standard": 8, "wide": 16}[request.budget]
     ranked = sorted(scores, key=lambda index: -scores[index])[:limit]

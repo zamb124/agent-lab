@@ -6,6 +6,8 @@ import { ensureTokensLoaded, qs, shadow } from '../helpers/dom.js';
 import { bootstrapTestBus, resetPlatformState } from '../helpers/reset.js';
 import { publicSiteBundleOp } from '../../../../apps/frontend/ui/events/resources/public-site.resource.js';
 import { cookieConsentSlice } from '../../../../apps/frontend/ui/events/resources/cookie-consent.resource.js';
+import { landingAgentsLoadOp, landingDemoSessionOp } from '../../../../apps/frontend/ui/events/resources/landing-demo.resource.js';
+import { demoCards } from '../../../../apps/frontend/ui/components/landing/landing-demo.js';
 import { leadSubmitOp } from '../../../../apps/frontend/ui/events/resources/leads.resource.js';
 import { FrontendLeadFormModal } from '../../../../apps/frontend/ui/modals/lead-form-modal.js';
 import '../../../../apps/frontend/ui/pages/solutions/shop-solutions.js';
@@ -32,6 +34,15 @@ describe('Отраслевые решения', function () {
         history.replaceState({}, '', initialPath);
         if (initialLocale === null) localStorage.removeItem(PLATFORM_LOCALE_STORAGE_KEY);
         else localStorage.setItem(PLATFORM_LOCALE_STORAGE_KEY, initialLocale);
+    });
+
+    it('Показывает автоматическую локаль в обоих каталогах, фиксированную только в своём', () => {
+        const items = ['auto', 'ru', 'en'].map(interface_locale => ({
+            flow_id: 'chat', branch_id: 'main', embed_id: interface_locale, interface_locale,
+        }));
+        for (const locale of ['ru', 'en']) {
+            expect(demoCards({ items }, locale).map(item => item.embed_id)).to.deep.equal(['auto', locale]);
+        }
     });
 
     for (const locale of ['ru', 'en']) {
@@ -88,7 +99,7 @@ describe('Отраслевые решения', function () {
             it(`${slug} — контент, адаптивность и заявка на ${owner} (${locale})`, async () => {
                 localStorage.setItem(PLATFORM_LOCALE_STORAGE_KEY, locale);
                 history.replaceState({}, '', `${prefix}/solutions/${slug}`);
-                const bus = bootstrapTestBus({ factories: [publicSiteBundleOp, cookieConsentSlice, leadSubmitOp] });
+                const bus = bootstrapTestBus({ factories: [publicSiteBundleOp, cookieConsentSlice, leadSubmitOp, landingAgentsLoadOp, landingDemoSessionOp] });
                 await waitUntil(() => Boolean(bus.getState().i18n.translations[locale]?.frontend_products));
                 await ensureTokensLoaded();
                 await setViewport({ width: 1440, height: 1024 });
@@ -170,8 +181,13 @@ describe('Отраслевые решения', function () {
                 });
                 const buttons = root.querySelectorAll<HTMLElement>('.marketing-hero-cta platform-button, .marketing-cta platform-button');
                 expect(buttons).to.have.length(2);
-                for (const button of buttons) button.click();
-                expect(modalEvents).to.have.length(2);
+                if (owner === 'agents') {
+                    expect(buttons.item(0).textContent).to.include(locale === 'ru' ? 'Задать вопрос' : 'Ask a question');
+                    buttons.item(1).click();
+                } else {
+                    for (const button of buttons) button.click();
+                }
+                expect(modalEvents).to.have.length(owner === 'agents' ? 1 : 2);
                 for (const payload of modalEvents) {
                     expect(payload).to.include({ kind: FrontendLeadFormModal.modalKind });
                     expect(payload).to.have.nested.property('props.initialProduct', owner);

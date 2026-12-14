@@ -1,0 +1,27 @@
+{
+  "release": {
+    "publication_id": "ru-civil-2",
+    "revision": 1,
+    "title": "Гражданский кодекс Российской Федерации. Часть вторая",
+    "description": "Договоры и другие обязательства, статьи 454–1109 ГК РФ. Сверяйте редакцию на дату события.",
+    "manifest": {
+      "articles": [
+        {
+          "title": "Гражданский кодекс Российской Федерации. Часть вторая",
+          "text": "ГК РФ, часть вторая от 26.01.1996 № 14-ФЗ. Раздел IV «Отдельные виды обязательств».",
+          "source_url": "http://ips.pravo.gov.ru/api/ips/legislation/document?baseid=None&hash=c5515b06c932bdfbd67b34f5b856bb8317deaabded3eacae2ebadfd4c6703785"
+        }
+      ]
+    }
+  },
+  "code": {
+    "name": "Гражданский кодекс Российской Федерации. Часть вторая",
+    "abbreviation": "ГК РФ",
+    "identity": "Кодекс Российской Федерации от 26.01.1996 № 14-ФЗ",
+    "document_hash": "c5515b06c932bdfbd67b34f5b856bb8317deaabded3eacae2ebadfd4c6703785",
+    "edition": "2026-06-10",
+    "body_sha256": "7b8cc0c55f6e10feea33ef423b54c91e3fd966059a83b07f1be64047b2993cb7",
+    "first_article": 454,
+    "last_article": 1109
+  }
+}

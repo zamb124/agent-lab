@@ -247,3 +247,24 @@ async def test_install_reviewed_edition(crm_di: CrmDi, unique_id: str) -> None:
         await MemoryRelease.first_by_revision_desc(key)
     )
     assert withdrawn.withdrawn and not created
+
+
+def test_civil_code_questions_keep_the_article_and_source() -> None:
+    plan = MemoryBankPlan.load(_BANK.with_name("ru-civil-2.json"))
+    edition = plan.snapshot()
+    request, _ = plan.materialize(edition, None)
+    row = MemoryRelease.from_request(SYSTEM_COMPANY_ID, request)
+    for query in (
+        "Снимаем офис за 300 000 ₽. Сравни повышение аренды на 5% и 20%. Что об изменении арендной платы в ГК РФ?",
+        "Вместо соглашения сторон арендодатель вправе повысить плату, предупредив за 30 дней. Что меняется?",
+        "О чём п. 3 ст. 614 ГК РФ?",
+    ):
+        search = PublicationRecallRequest(publication_id=row.publication_id, query=query, max_tokens=750)
+        hit = search_release(row, search).items[0]
+        assert hit.name.startswith("Статья 614 ГК РФ")
+        assert "по соглашению сторон" in hit.content
+        assert hit.source_url == f"{edition.url}#p690"
+    search.query = "Статья 152 ТК РФ"
+    assert search_release(row, search).items == []
+    search.query = "ст. 614 ГК РФ на 01.01.2020"
+    assert search_release(row, search).items == []

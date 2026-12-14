@@ -173,8 +173,11 @@ def test_solutions_have_localized_meta_without_creating_products() -> None:
             )
             path = localized_marketing_path(page.path, locale)
             assert f'<link rel="canonical" href="{_seo_base()}/{path}">' in html
-            title = ("Нейроюрист" if locale == "ru" else "Legal Assistant") if slug == "lawyer" else "Shop"
-            assert f"<title>{title} " in html
+            expected = {
+                "restaurant": "Ресторан в цифре" if locale == "ru" else "A digital restaurant",
+                "lawyer": "Нейроюрист" if locale == "ru" else "Legal Assistant",
+            }
+            assert f"<title>{expected.get(slug, 'Shop')} " in html
             assert "SoftwareApplication" not in html
             assert "BreadcrumbList" in html
 

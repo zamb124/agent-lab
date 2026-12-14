@@ -190,14 +190,33 @@ class MemoryDocument(PlatformModel):
     ) -> list[DocumentHit]:
         rows = await execute_raw(
             """WITH terms AS (SELECT plainto_tsquery('russian',$3) AS q),
-            hits AS MATERIALIZED (
-                SELECT d.*, q, ts_rank_cd(to_tsvector('russian', title || ' ' || summary),q)*5 +
-                ts_rank_cd(to_tsvector('russian', title || ' ' || summary ||
-                CASE WHEN trusted THEN ' ' || body ELSE '' END),q) AS score
-                FROM memory_documents d CROSS JOIN terms
+            -- Длинный вопрос часто содержит суммы и обстоятельства из диалога.
+            -- Для проверенных актов ищем также по совпадениям в названии.
+            names AS MATERIALIZED (
+                SELECT document_id, ARRAY(
+                    SELECT unnest(tsvector_to_array(to_tsvector('russian', title || ' ' || summary)))
+                    INTERSECT SELECT unnest(tsvector_to_array(to_tsvector('russian',left($3, 1500))))
+                ) AS matched
+                FROM memory_documents
+                WHERE publication_id=$1 AND revision <= $2 AND (until_revision IS NULL OR until_revision > $2)
+                AND trusted AND active AND inspected_at > now() - interval '7 days'
+            ), candidates AS (
+                SELECT document_id, q, 0 AS bonus FROM memory_documents CROSS JOIN terms
                 WHERE publication_id=$1 AND revision <= $2 AND (until_revision IS NULL OR until_revision > $2)
                 AND active AND inspected_at > now() - interval '7 days' AND to_tsvector('russian',title || ' ' || summary ||
                     CASE WHEN trusted THEN ' ' || body ELSE '' END) @@ q
+                UNION ALL
+                SELECT document_id, plainto_tsquery('russian', array_to_string(matched, ' ')), cardinality(matched)
+                FROM names WHERE cardinality(matched) >= 2
+            ),
+            hits AS MATERIALIZED (
+                SELECT d.*, q, ts_rank_cd(to_tsvector('russian', title || ' ' || summary),q)*5 +
+                ts_rank_cd(to_tsvector('russian', title || ' ' || summary ||
+                CASE WHEN trusted THEN ' ' || body ELSE '' END),q) + bonus AS score
+                FROM memory_documents d JOIN (
+                    SELECT DISTINCT ON (document_id) document_id, q, bonus FROM candidates
+                    ORDER BY document_id, bonus
+                ) ranked USING (document_id)
                 ORDER BY score DESC, issued DESC, document_id LIMIT $4
             ) SELECT document_id,title,summary,source_url,state,inspected_at,score,
                 CASE WHEN trusted THEN edition END AS edition,

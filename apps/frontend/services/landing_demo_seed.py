@@ -19,8 +19,8 @@ LANDING_DEMO_SPECS: tuple[LandingDemoSpec, ...] = (
     LandingDemoSpec(
         embed_id="landing_demo_lawyer",
         flow_id="lawyer",
-        name="Юридический аналитик (РФ)",
-        assistant_title="Юридический аналитик (РФ)",
+        name="Нейроюрист Linnex",
+        assistant_title="Нейроюрист Linnex",
         sort=10,
         image="lawyer.jpg",
     ),

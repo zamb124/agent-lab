@@ -126,6 +126,11 @@ async def prepare_messages_for_context_layer(
         **{
             LOG_LLM_CONTEXT_COMPILE_MS: compile_ms,
             LOG_LLM_CONTEXT_SELECTED_BLOCKS: len(compiled.selected_blocks),
+            "memory_publications": [
+                {"namespace": block.provenance["namespace"], "revision": block.provenance["revision"]}
+                for block in compiled.selected_blocks
+                if block.kind == "memory" and "revision" in block.provenance and "namespace" in block.provenance
+            ],
             LOG_LLM_CONTEXT_DROPPED_BLOCKS: len(compiled.dropped_blocks),
         },
     )
