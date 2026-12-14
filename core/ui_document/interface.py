@@ -28,6 +28,7 @@ class FlowInterfaceCapabilities(StrictBaseModel):
     cancel: bool
     files: bool
     voice: bool
+    model_selection: bool = False
 
 
 class FlowInterfaceIdentity(StrictBaseModel):

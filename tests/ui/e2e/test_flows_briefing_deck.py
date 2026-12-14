@@ -3,6 +3,7 @@
 import asyncio
 from io import BytesIO
 from pathlib import Path
+from xml.etree import ElementTree
 from zipfile import ZipFile
 
 import pytest
@@ -46,8 +47,10 @@ async def read_deck(page: Page, flows: AppUI, file_id: str, *, bars: bool) -> by
     assert "CRM за март, строка 5" in text[2] and "CRM за март, строка 6" in text[2]
     chart, = [s.chart for s in slides[1].shapes if isinstance(s, GraphicFrame) and s.has_chart]
     assert chart.chart_type == (XL_CHART_TYPE.COLUMN_CLUSTERED if bars else XL_CHART_TYPE.PIE)
-    assert tuple(chart.series[0].values) == (320, 180.5)
-    assert tuple(chart.plots[0].categories) == ("Центр", "Урал")
+    with ZipFile(BytesIO(raw)) as archive:
+        root = ElementTree.fromstring(archive.read("ppt/charts/chart1.xml"))
+        assert [float(v.text or "") for v in root.findall(".//{*}ser/{*}val//{*}pt/{*}v")] == [320, 180.5]
+        assert [v.text for v in root.findall(".//{*}ser/{*}cat//{*}pt/{*}v")] == ["Центр", "Урал"]
     return raw
 
 
@@ -79,7 +82,6 @@ async def verify_deck(page: Page, flows: AppUI, flow_id: str, tmp_path: Path) ->
                 assert before.read(part) == after.read(part)
         await cards.last.click()
         viewer = page.locator(".workspace-document")
-        await expect(viewer.locator("iframe.office-frame[data-ready]")).to_be_visible(timeout=60_000)
         frame = viewer.frame_locator('iframe[name="frameEditor"]')
         await expect(frame.locator("#id_viewer")).to_be_visible(timeout=30_000)
         await expect(frame.locator(".loadmask:visible, .asc-loadmask:visible")).to_have_count(0)

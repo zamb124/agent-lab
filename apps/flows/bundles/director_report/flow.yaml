@@ -312,7 +312,8 @@ nodes:
               *cards,
               action_button("compose_report", "Отправить по почте…", state["task_id"], "secondary"),
           ])
-          edition = {"ticket": state["task_id"], "subject": f"Продажи за {dates}", "text": note,
+          body = "\n".join(lines[1:6] + ["", "Расчёт — в Excel, пояснения — в записке Word."])
+          edition = {"ticket": state["task_id"], "subject": f"Продажи за {dates}", "text": body,
                      "documents": [file["file_id"] for file in created[1:]]}
           await ui.render(slot_id="outbox", blocks=[action_button("compose_report", "Подготовить письмо", state["task_id"])])
           return {"response": note, "files": refs + created, "daily_sales": points, "edition": edition, "mail_form": {}}

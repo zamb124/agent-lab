@@ -199,6 +199,9 @@ class ReactConfig(StrictBaseModel):
 class NodeLLMConfig(LLMCallConfig):
     """LLM настройки конкретной ноды."""
 
+    allow_model_selection: bool | None = Field(
+        default=None, strict=True, description="Разрешить выбор модели диалога для этого шага",
+    )
     model: str | None = Field(default=None, description="Модель (если None - из global LLMConfig)")
     fallback_models: list[LLMCallConfig] | None = Field(
         default=None,
@@ -1119,3 +1122,17 @@ class NodeDeletedResponse(StrictBaseModel):
     status: Literal["deleted"]
     node_id: str
 
+
+
+def allows_chat_model_selection(node: NodeConfig | JsonObject) -> bool:
+    """Одна политика для графа активной ветки и исполняемой ноды."""
+    if isinstance(node, NodeConfig):
+        kind = node.node_type
+        capability = node.llm_capability
+        enabled = node.llm.allow_model_selection if node.llm else None
+    else:
+        kind = node.get("node_type")
+        capability = node.get("llm_capability")
+        llm = node.get("llm")
+        enabled = llm.get("allow_model_selection") if isinstance(llm, dict) else None
+    return kind == NodeType.LLM_NODE and capability in (None, "llm_chat") and enabled is True

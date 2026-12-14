@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
+from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig, allows_chat_model_selection
 from core.ai.company_settings import (
     CUSTOM_PROVIDER_REF_PREFIX,
     LINNEX_LLM_AUTO_MODEL,
@@ -289,7 +289,7 @@ async def resolve_effective_llm_config_for_node(
 ) -> EffectiveLLMConfig:
     """Разрешает единственный LLM config, который flows runtime может исполнять.
 
-    Chat и соседние LLM-capability: модель, выбранная пользователем в чате, побеждает
+    Только для разрешивших выбор разговорных нод модель диалога побеждает
     company override и ноду; пара обязана быть в каталоге компании для capability
     ноды. Без выбора company override побеждает, поля ноды его не перекрывают;
     без company override provider и model ноды обязательны.
@@ -303,7 +303,7 @@ async def resolve_effective_llm_config_for_node(
     if capability in _IMAGE_CAPABILITIES:
         return _resolve_image_effective(node_config, base, capability)
 
-    if llm_selection is not None:
+    if llm_selection is not None and node_config is not None and allows_chat_model_selection(node_config):
         return await _resolve_user_selection(base, capability, llm_selection, llm_models_service)
 
     resolved_company = resolve_ai_model(capability, include_platform_default=False)

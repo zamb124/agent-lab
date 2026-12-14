@@ -21,6 +21,7 @@
       "name": "Lara",
       "prompt": "prompts/base.md",
       "llm": {
+        "allow_model_selection": true,
         "model": "auto",
         "temperature": 0.2,
         "provider": "linnex_llm"

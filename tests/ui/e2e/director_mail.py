@@ -96,6 +96,11 @@ async def verify_director_mail(
         assert headers["Subject"] == subject
         assert headers["To"] == recipient
         assert sender in headers["From"]
+        body = message.get_body(preferencelist=("plain",))
+        assert body is not None
+        text = body.get_payload(decode=True)
+        assert isinstance(text, bytes)
+        assert "Выручка" in text.decode("utf-8") and "96 000" in text.decode("utf-8").replace("\u00a0", " ")
         attachments = list(message.iter_attachments())
         assert len(attachments) == 2
         received = {Path(part.get_filename() or "").suffix: part.get_payload(decode=True) for part in attachments}

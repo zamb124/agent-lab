@@ -39,6 +39,8 @@ from apps.flows.src.durable_execution.models import WorkflowProjectionMismatchEr
 from apps.flows.src.flow_ui.errors import FlowUIShareDenied
 from apps.flows.src.models import FlowConfig
 from apps.flows.src.models.bundle_registry import FlowBundleRegistry
+from apps.flows.src.models.node_config import allows_chat_model_selection
+from apps.flows.src.resources.merge import branch_nodes
 from apps.flows.src.services.embed_target_resolver import EmbedTarget, resolve_embed_target
 from apps.flows.src.services.flow_memory_banks import scan_flow_memory_banks
 from apps.flows.src.services.flow_skill_catalog import flow_skill_catalog
@@ -243,6 +245,10 @@ def _is_embed_session_token(token_data: TokenData | None) -> bool:
 
 def _is_flow_ui_share_token(token_data: TokenData | None) -> bool:
     return token_data is not None and token_data.token_type == TokenType.FLOW_UI_SHARE
+
+
+def _can_select_chat_model(token_data: TokenData | None, embed_target: EmbedTarget | None) -> bool:
+    return embed_target is None and not _is_embed_session_token(token_data) and not _is_flow_ui_share_token(token_data)
 
 
 def _validate_flow_ui_share_claims(
@@ -795,6 +801,18 @@ async def _json_rpc_handler_internal(
         if share_error is not None:
             return {"jsonrpc": "2.0", "id": rpc_id, "error": share_error}
 
+    metadata = params_dict.get("metadata")
+    if (
+        isinstance(metadata, dict)
+        and metadata.get("llm_selection") is not None
+        and not _can_select_chat_model(token_data, embed_target)
+    ):
+        return {
+            "jsonrpc": "2.0",
+            "id": rpc_id,
+            "error": {"code": -32000, "message": "Model selection is not permitted for this session"},
+        }
+
     if embed_target is not None and method in _EMBED_MESSAGE_METHODS:
         metadata_dict = params_dict.get("metadata")
         if metadata_dict is None:
@@ -1121,6 +1139,10 @@ async def _flow_interface_internal(
         capabilities=FlowInterfaceCapabilities(
             cancel=settings.allow_cancel and share_permission != "viewer",
             files=settings.show_files_panel and not is_share_session,
+            model_selection=_can_select_chat_model(token_data, embed_target) and any(
+                allows_chat_model_selection(node)
+                for node in branch_nodes(config.nodes, config.execution_branch(branch_id)).values()
+            ),
             voice=(
                 settings.allow_voice
                 and share_permission != "viewer"
