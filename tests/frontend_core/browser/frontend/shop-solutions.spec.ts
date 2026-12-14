@@ -89,7 +89,36 @@ describe('Отраслевые страницы Shop', function () {
                 const root = shadow(page);
                 expect(qs<HTMLLinkElement>(document, 'link[rel="canonical"]').href).to.equal(location.href);
                 expect(root.querySelectorAll('.marketing-step-item')).to.have.length(4);
-                expect(root.querySelectorAll('.marketing-concepts details:not([open])')).to.have.length(slug === 'restaurant' ? 1 : 0);
+                if (slug === 'restaurant') {
+                    const scenes = ['model-map', 'kanban-admin', 'menu-import', 'floor-plan', 'kitchen-kds', 'waiter-floor', 'analytics-dashboard'];
+                    const shop = ['cafe-grid', 'cafe-product', 'admin-menu', 'admin-builder', 'admin-orders'];
+                    const originals = [
+                        ...scenes.map(name => `restaurant-${name}${locale === 'en' ? '-en' : ''}.png`),
+                        ...shop.map(name => `shop-${name}.png`),
+                    ];
+                    const images = root.querySelectorAll<HTMLImageElement>('img[src$=".png"]');
+                    expect(images).to.have.length(originals.length);
+                    for (const name of originals) {
+                        const image = qs<HTMLImageElement>(root, `img[src$="/${name}"]`);
+                        expect(image.closest('details')).to.equal(null);
+                        expect(image.closest('a')?.href).to.equal(image.src);
+                        expect(image.alt).not.to.equal('');
+                        image.loading = 'eager';
+                        image.src = image.src.replace('/static/frontend/assets/', '/apps/frontend/ui/assets/');
+                        await image.decode();
+                        expect(image.naturalWidth).to.equal(2400);
+                        expect(image.naturalHeight).to.equal(1500);
+                        expect(image.getBoundingClientRect().width).to.be.greaterThan(0);
+                    }
+                    expect(root.querySelectorAll('.marketing-cycle > li')).to.have.length(7);
+                    expect(root.querySelectorAll('.marketing-comparison tbody tr')).to.have.length(10);
+                    expect(root.querySelectorAll('.marketing-economics tbody tr')).to.have.length(5);
+                    expect(root.textContent).to.include('47');
+                    expect(root.textContent).to.include('25%');
+                    expect(root.textContent).to.include(locale === 'ru' ? '300 000 ₽' : '₽300,000');
+                    expect(root.textContent).to.include(locale === 'ru' ? '75 000 ₽' : '₽75,000');
+                    expect(root.textContent).to.include(locale === 'ru' ? 'Макет' : 'Mockup');
+                }
                 expect(root.textContent).not.to.match(/(?:restaurant|coffee-shop|flowers|shop)\.[a-z_]+/);
                 const shots = root.querySelectorAll<HTMLImageElement>('.marketing-gallery-grid img');
                 expect(shots).to.have.length(2);
@@ -99,6 +128,7 @@ describe('Отраслевые страницы Shop', function () {
                     expect(shot.closest('a')?.href).to.equal(shot.src);
                     expect(shot.alt).not.to.equal('');
                     // Web Test Runner serves source assets directly from the repository.
+                    shot.loading = 'eager';
                     shot.src = shot.src.replace('/static/frontend/assets/', '/apps/frontend/ui/assets/');
                     await shot.decode();
                     expect(shot.naturalWidth).to.equal(2400);

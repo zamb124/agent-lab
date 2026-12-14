@@ -967,15 +967,13 @@ export const marketingIndustryStyles = css`
         color: var(--marketing-product-accent);
     }
 
-    .marketing-industries,
-    .marketing-concepts {
+    .marketing-industries {
         max-width: var(--marketing-content-max-width);
         margin: 0 auto;
         padding: var(--marketing-section-padding-y) var(--marketing-section-padding-x);
     }
 
-    .marketing-industries h2,
-    .marketing-concepts summary {
+    .marketing-industries h2 {
         font-size: var(--text-section-title);
         font-weight: var(--font-semibold);
         color: var(--text-primary);
@@ -1007,16 +1005,232 @@ export const marketingIndustryStyles = css`
         margin-bottom: var(--space-2);
     }
 
-    .marketing-concepts summary {
-        cursor: pointer;
+`;
+
+export const marketingStoryStyles = css`
+    .marketing-story-cover,
+    .marketing-story-map,
+    .marketing-story-grid figure {
+        margin: 0;
+        min-width: 0;
     }
 
-    .marketing-concepts p,
-    .marketing-concepts figcaption {
-        font-size: var(--text-base);
-        line-height: var(--leading-relaxed);
+    .marketing-story-shot {
+        display: block;
+        border-radius: var(--marketing-shot-radius);
+        border: 1px solid var(--marketing-shot-border);
+        cursor: zoom-in;
+    }
+
+    .marketing-story-shot img {
+        display: block;
+        border-radius: inherit;
+        width: 100%;
+        height: auto;
+    }
+
+    .marketing-story figcaption,
+    .marketing-story-cover figcaption {
+        margin-top: var(--space-3);
+        font-size: var(--text-sm);
         color: var(--text-secondary);
-        margin: 0 0 var(--space-5);
+        line-height: var(--leading-relaxed);
+    }
+
+    .marketing-story-cover figcaption {
+        margin-bottom: var(--space-5);
+    }
+
+    .marketing-story {
+        line-height: var(--leading-relaxed);
+        color: var(--text-primary);
+        overflow-wrap: anywhere;
+    }
+
+    .marketing-story h2 {
+        line-height: var(--leading-tight);
+    }
+
+    .marketing-story p {
+        max-width: 68ch;
+        margin: var(--space-4) 0;
+        color: var(--text-secondary);
+    }
+
+    .marketing-figures,
+    .marketing-story-grid,
+    .marketing-cycle {
+        display: grid;
+        gap: var(--space-6);
+        padding: 0;
+        margin: var(--space-8) 0 0;
+    }
+
+    .marketing-figures dt {
+        color: var(--marketing-product-accent);
+        font-size: var(--text-3xl);
+        font-weight: var(--font-semibold);
+        line-height: var(--leading-tight);
+    }
+
+    .marketing-figures dd {
+        margin: var(--space-2) 0 0;
+    }
+
+    .marketing-story-map {
+        margin-top: var(--space-6);
+    }
+
+    .marketing-cycle > li {
+        display: grid;
+        align-items: center;
+        gap: var(--space-4);
+        padding-top: var(--space-8);
+        border-top: 1px solid var(--glass-border-medium);
+    }
+
+    .marketing-cycle h3 {
+        font-size: var(--text-xl);
+        line-height: var(--leading-tight);
+        margin: 0;
+    }
+
+    .marketing-cycle h3 span {
+        color: var(--marketing-product-accent);
+        margin-inline-end: var(--space-2);
+    }
+
+    .marketing-cycle p:last-child,
+    .marketing-story td:last-child {
+        color: var(--text-primary);
+    }
+
+    .marketing-story-grid ul {
+        padding-inline-start: var(--space-5);
+        list-style: disc;
+        color: var(--text-secondary);
+    }
+
+    .marketing-story-grid li {
+        margin-block: var(--space-3);
+    }
+
+    .marketing-story-grid li::marker {
+        color: var(--marketing-product-accent);
+    }
+
+    .marketing-story table {
+        width: 100%;
+        table-layout: fixed;
+        border-collapse: collapse;
+        text-align: start;
+        font-size: var(--text-base);
+    }
+
+    .marketing-story :is(th, td) {
+        text-align: start;
+        vertical-align: top;
+        padding: var(--space-4);
+        border-bottom: 1px solid var(--glass-border-medium);
+    }
+
+    .marketing-story td {
+        color: var(--text-secondary);
+    }
+
+    .marketing-story tr > :last-child {
+        background: var(--marketing-product-accent-subtle);
+    }
+
+    .marketing-story thead th:last-child {
+        color: var(--marketing-product-accent);
+    }
+
+    .marketing-story td span {
+        display: none;
+    }
+
+    @media (min-width: 768px) {
+        .marketing-figures {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+
+        .marketing-story-grid,
+        .marketing-cycle {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .marketing-story-grid figure:last-child {
+            grid-column: 1 / -1;
+        }
+
+        .marketing-cycle > li:has(.marketing-story-shot) {
+            grid-column: 1 / -1;
+            grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+            gap: var(--space-8);
+        }
+
+        .marketing-cycle > li:nth-child(even):has(.marketing-story-shot) {
+            grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+        }
+
+        .marketing-cycle > li:nth-child(even) .marketing-story-shot {
+            grid-area: 1 / 1;
+        }
+    }
+
+    @media (min-width: 1024px) {
+        .marketing-hero {
+            display: grid;
+            grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+            grid-template-areas: "badge cover" "title cover" "description cover" "action cover";
+            column-gap: var(--space-8);
+            justify-items: start;
+            text-align: start;
+        }
+
+        .marketing-story-cover {
+            grid-area: cover;
+            align-self: center;
+        }
+
+        .marketing-hero-badge { grid-area: badge; }
+        .marketing-hero-title {
+            grid-area: title;
+            font-size: calc(var(--text-display-md) * 0.8);
+        }
+        .marketing-hero-description { grid-area: description; }
+        .marketing-hero-cta { grid-area: action; }
+    }
+
+    @media (max-width: 767px) {
+        .marketing-story thead {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+        }
+
+        .marketing-story :is(table, tbody, tr, th, td) {
+            display: block;
+        }
+
+        .marketing-story tbody th {
+            margin-top: var(--space-5);
+            font-size: var(--text-lg);
+        }
+
+        .marketing-story td span {
+            display: block;
+            font-size: var(--text-sm);
+            font-weight: var(--font-semibold);
+            color: var(--marketing-product-accent);
+        }
+
+        .marketing-story {
+            padding-block: var(--space-8);
+        }
     }
 `;
 

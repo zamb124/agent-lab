@@ -22,14 +22,18 @@ export class ProductShopPage extends ProductLandingPage {
     static override heroImage: ProductLandingHeroImage = { kind: 'static', value: landShopCafeStorefrontUrl };
     static override styles: CSSResultGroup = [ProductLandingPage.styles, marketingIndustryStyles];
 
-    override _renderGallery() {
-        return this._renderGalleryImages(this.t('shop.gallery_section_label', null, 'frontend_products'), [
+    protected _shopScreens() {
+        return [
             { src: landShopCafeGridUrl, alt: this.t('shop.gallery_menu', null, 'frontend_products') },
             { src: landShopCafeProductUrl, alt: this.t('shop.gallery_product', null, 'frontend_products') },
             { src: landShopAdminMenuShotUrl, alt: this.t('shop.gallery_admin', null, 'frontend_products') },
             { src: landShopAdminBuilderShotUrl, alt: this.t('shop.gallery_builder', null, 'frontend_products') },
             { src: landShopAdminOrdersUrl, alt: this.t('shop.gallery_orders', null, 'frontend_products') },
-        ]);
+        ];
+    }
+
+    override _renderGallery() {
+        return this._renderGalleryImages(this.t('shop.gallery_section_label', null, 'frontend_products'), this._shopScreens());
     }
 
     override _renderFeatures() {
