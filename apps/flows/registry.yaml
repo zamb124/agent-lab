@@ -9,6 +9,10 @@ version: "2.0"
 # landing_public_demo: true - на старте HTTP flows в development bundle перезаписывается в БД с диска
 #   (правки prompts/flow.json без ручного reload; список = только помеченные здесь)
 flows:
+  - id: briefing_deck
+    public: false
+    description: "Соберите три слайда с итогом, редактируемой диаграммой и источниками."
+
   - id: invoice_reconciliation
     public: false
     description: "Сверьте счета с выпиской и разберите расхождения в Excel без изменения проводок."

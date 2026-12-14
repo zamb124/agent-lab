@@ -1,0 +1,176 @@
+flow_id: briefing_deck
+name: Презентация по цифрам
+description: Из заголовка и таблицы с источниками соберите три слайда. Проверьте план и поменяйте тип диаграммы до передачи презентации.
+tags: [reports, documents]
+permission: []
+entry: presentation
+nodes:
+  presentation:
+    node_type: code
+    name: Проверить данные и подготовить три слайда
+    language: python
+    entrypoint: run
+    code: |
+      import base64
+      import io
+      import re
+      from decimal import Decimal
+      from pptx import Presentation
+      from pptx.chart.data import CategoryChartData
+      from pptx.dml.color import RGBColor
+      from pptx.enum.chart import XL_CHART_TYPE
+      from pptx.util import Inches, Pt
+
+      GUIDE = (
+          "Вставьте заголовок и от двух до пяти строк. В каждой укажите категорию, значение и источник. "
+          "Используйте одну единицу измерения.\n\n"
+          "Продажи по регионам, тыс. рублей\n\nЦентр;320;CRM за март, строка 5\n\nУрал;180;CRM за март, строка 6"
+      )
+      COLORS = ["2547BA", "007D71", "9953CC", "B74A0B", "C32950"]
+
+
+      def parse(text):
+          lines = [row.strip() for row in text.splitlines() if row.strip()]
+          if not 3 <= len(lines) <= 6:
+              raise ValueError(GUIDE)
+          if len(lines[0]) > 110:
+              raise ValueError("Сократите заголовок до 110 символов, чтобы он поместился на слайде.")
+          items = []
+          for pos, row in enumerate(lines[1:], 2):
+              cells = [value.strip() for value in re.split("[;\t]", row)]
+              if len(cells) != 3 or not all(cells):
+                  raise ValueError(f"Строка {pos}. Нужны категория, значение и источник.\n\n" + GUIDE)
+              name, amount, source = cells
+              if len(name) > 24 or len(source) > 48 or name[:1] in "=+-@":
+                  raise ValueError(f"Строка {pos}. Сократите категорию до 24 символов и источник до 48. Начните категорию с буквы или цифры.")
+              if any(item[0].casefold() == name.casefold() for item in items):
+                  raise ValueError(f"Строка {pos}. Категория повторяется. Объедините её значения.")
+              if not re.fullmatch("[0-9]{1,9}([.,][0-9]{1,2})?", amount):
+                  raise ValueError(f"Строка {pos}. Укажите неотрицательное число с точностью до сотых.")
+              items.append([name, amount.replace(",", "."), source])
+          if not any(Decimal(row[1]) for row in items):
+              raise ValueError("Все значения нулевые. Для сравнения долей нужна положительная сумма.")
+          return {"title": lines[0], "items": items}
+
+
+      def label(slide, value, x, y, w, h, size, color, bold=False):
+          box = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
+          frame = box.text_frame
+          frame.word_wrap = True
+          frame.auto_size = None
+          frame.text = value
+          for paragraph in frame.paragraphs:
+              font = paragraph.font
+              font.name = "Arial"
+              font.size = Pt(size)
+              font.bold = bold
+              font.color.rgb = RGBColor.from_string(color)
+
+
+      def render(plan, bars):
+          doc = Presentation()
+          doc.slide_width = Inches(13.333)
+          doc.slide_height = Inches(7.5)
+          rows = plan["items"]
+          total = sum(Decimal(amount) for _, amount, _ in rows)
+          pages = []
+          for pos, title in enumerate(["ОБЗОР", "СРАВНЕНИЕ", "ИСТОЧНИКИ"], 1):
+              page = doc.slides.add_slide(doc.slide_layouts[6])
+              page.background.fill.solid()
+              page.background.fill.fore_color.rgb = RGBColor.from_string("102153" if pos == 1 else "F5F7FC")
+              label(page, title, .65, .36, 9, .45, 14, "9CDECF" if pos == 1 else COLORS[0], True)
+              label(page, f"0{pos} / 03", 11.45, .36, 1.4, .45, 14, "9CDECF" if pos == 1 else COLORS[0])
+              pages.append(page)
+          cover, graph, evidence = pages
+          label(cover, plan["title"], .65, 1.28, 12, 3.25, 34 if len(plan["title"]) > 58 else 44, "FFFFFF", True)
+          label(cover, "Сумма по всем категориям", .65, 4.96, 11, .46, 18, "C2D2F2")
+          label(cover, str(total).replace(".", ","), .65, 5.41, 11, 1.5, 56, "9CDECF", True)
+          label(graph, "Значения по категориям" if bars else "Доля каждой категории", .65, .94, 12, .71, 30, "102153", True)
+          data = CategoryChartData()
+          data.categories = [name for name, _, _ in rows]
+          data.add_series("Значение", [float(amount) for _, amount, _ in rows])
+          kind = XL_CHART_TYPE.COLUMN_CLUSTERED if bars else XL_CHART_TYPE.PIE
+          chart = graph.shapes.add_chart(kind, Inches(.6), Inches(1.94), Inches(6.55), Inches(4.95), data).chart
+          chart.has_legend = False
+          chart.has_title = False
+          if bars:
+              chart.category_axis.visible = False
+              chart.value_axis.minimum_scale = 0
+          for index, (name, amount, source) in enumerate(rows):
+              fill = chart.series[0].points[index].format.fill
+              fill.solid()
+              fill.fore_color.rgb = RGBColor.from_string(COLORS[index])
+              value = amount.replace(".", ",")
+              y = 2.03 + index * .95
+              label(graph, name, 7.45, y, 5.3, .45, 15, COLORS[index], True)
+              label(graph, value + "   /   " + format(Decimal(amount) / total, ".1%").replace(".", ","), 7.45, y+.37, 5.3, .45, 15, "102153")
+              label(evidence, name, .65, y, 3.8, .86, 15, COLORS[index], True)
+              label(evidence, value, 4.47, y, 2.15, .86, 15, "102153", True)
+              label(evidence, source, 6.72, y, 5.96, .86, 15, "33466A")
+          label(evidence, "Как проверить цифры", .65, .94, 12, .71, 30, "102153", True)
+          buffer = io.BytesIO()
+          doc.save(buffer)
+          return base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+      def button(name, text, ticket):
+          return {"type": "button", "block_id": name, "label": text,
+                  "action": {"name": name, "payload": {"ticket": ticket}}}
+
+
+      async def run(args, state):
+          action = state.get("ui_action")
+          ticket = state["task_id"]
+          if not action:
+              try:
+                  plan = parse(state.get("content") or "")
+              except ValueError as exc:
+                  return {"response": str(exc)}
+              await ui.render(slot_id="conversation", blocks=[button("create_deck", "Собрать презентацию", ticket)])
+              details = "\n".join(f"- {name} · {value} · {source}" for name, value, source in plan["items"])
+              return {"deck": {**plan, "ticket": ticket, "revision": 0},
+                      "response": f"1. {plan['title']} и общая сумма\n2. Доли на круговой диаграмме\n3. Источники\n\n{details}"}
+          plan = state.get("deck")
+          if not plan or action["payload"].get("ticket") != plan["ticket"]:
+              return {"response": "Откройте последний план или выпуск. Эта версия уже заменена."}
+          bars = action["name"] == "show_bars"
+          if plan["revision"] == 0:
+              if action["name"] != "create_deck":
+                  return {"response": "Сначала подтвердите план презентации."}
+          else:
+              if action["name"] != plan["next_action"]:
+                  return {"response": "Откройте последний выпуск презентации."}
+              current = await files.get_metadata(file_id=plan["file_id"])
+              if current["checksum"] != plan["checksum"]:
+                  return {"response": "В файле есть ручные правки. Измените диаграмму в редакторе, чтобы сохранить их."}
+          number = plan["revision"] + 1
+          result = await files.create(content=render(plan, bars), original_name=f"Обзор-{number}.pptx", content_mode="base64")
+          info = await files.get_metadata(file_id=result["file_id"])
+          change = "show_pie" if bars else "show_bars"
+          title = "Вернуть круговую диаграмму" if bars else "Заменить круговую диаграмму столбцами"
+          await ui.render(slot_id="conversation", blocks=[
+              {"type": "file_card", "block_id": "slides", "file_id": result["file_id"]},
+              button(change, title, ticket),
+          ])
+          return {"files": [result], "deck": {**plan, "ticket": ticket, "revision": number, "file_id": result["file_id"],
+                                               "checksum": info["checksum"], "next_action": change},
+                  "response": "Изменён второй слайд. Предыдущая версия осталась в чате." if number > 1 else
+                              "Три слайда готовы. Откройте файл для просмотра и правок."}
+edges:
+  - from_node: presentation
+    to_node: null
+branches: {}
+interface:
+  start_page_id: deck
+  pages:
+    - page_id: deck
+      title: Презентация
+      show_title: false
+      blocks:
+        - type: conversation
+          block_id: conversation
+          settings:
+            greeting: "Создам три слайда с итогом, диаграммой и источниками. Вставьте заголовок и 2–5 строк из таблицы. Столбцы — категория, значение, источник. Разделяйте их табуляцией или точкой с запятой."
+            placeholder: "Вставьте заголовок и строки таблицы"
+            suggested_prompts:
+              - "Покажи пример таблицы"
