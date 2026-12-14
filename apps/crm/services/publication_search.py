@@ -28,18 +28,19 @@ def _terms(text: str) -> frozenset[str]:
     )
 
 
+_FEDERAL_ACT = re.compile(r"\b(\d+)[-‑–]ФЗ\b", re.I)
 _CODE_NAME = re.compile(r"\b[А-ЯЁ]{1,4}К\s+РФ\b", re.I)
 _QUERY_NOISE = frozenset(
-    "какие какой какая какую нужно может можно если есть ответ скажи этого более "
-    "дайте ссылку закон закону статья статьи текст договор договора договоре договору "
-    "такой меня наши когда дела кратко будет скажите вопрос".split()
+    """какие какой какая какую нужно может можно если есть ответ скажи этого более
+    дайте ссылку закон закону статья статьи текст договор договора договоре договору
+    такой меня наши когда дела кратко будет скажите вопрос""".split()
 )
 
 
 @lru_cache(maxsize=4096)
 def _subject_terms(text: str) -> frozenset[str]:
     """Короткие основы для сопоставления падежных форм в заголовках и тексте."""
-    words = re.findall(r"[^\W_\d]{4,}", text.casefold().replace("ё", "е"))
+    words = (match.group() for match in re.finditer(r"[^\W_\d]{4,}", text.casefold().replace("ё", "е")))
     return frozenset(
         word[:4] if len(word) == 5 and word[-1] in "аеёиоуыюя" else word[:5]
         for word in words if word not in _QUERY_NOISE
@@ -65,6 +66,17 @@ def _query_date(request: PublicationRecallRequest) -> date | None:
     return day
 
 
+def _article_numbers(query: str) -> set[str]:
+    return {
+        match.group(1)
+        for match in re.finditer(
+            r"\b(?:ст(?:атья|атьи|атью|атье)?\.?|article)\s*(\d+(?:\.\d+)*(?:-\d+)?)",
+            query,
+            re.I,
+        )
+    }
+
+
 async def _indexed_recall(
     row: MemoryRelease, request: PublicationRecallRequest, day: date | None
 ) -> MemoryRecallResponse:
@@ -75,8 +87,12 @@ async def _indexed_recall(
     # У карточек есть дата просмотра статуса, но нет интервалов действия отдельных норм.
     if day == today and query:
         limit = {"narrow": 4, "standard": 8, "wide": 16}[request.budget]
+        articles = _article_numbers(query)
+        numbers = {match.group(1) for match in _FEDERAL_ACT.finditer(query)}
         hits = await MemoryDocument.search_by_score_desc(
-            row.publication_id, row.revision, query, limit
+            row.publication_id, row.revision, query, limit,
+            article=next(iter(articles)) if len(articles) == 1 else None,
+            federal_number=next(iter(numbers)) if len(numbers) == 1 else None,
         )
         remaining = request.max_tokens
         counter = SimpleTokenCounter()
@@ -140,23 +156,19 @@ def search_release(row: MemoryRelease, request: PublicationRecallRequest) -> Mem
         if article.period is None or (day is not None and article.period.includes(day))
     }
     query = _terms(_DATE.sub(" ", request.query))
-    locators = {
-        match.group(1)
-        for match in re.finditer(
-            r"\b(?:ст(?:атья|атьи|атью|атье)?\.?|article)\s*(\d+(?:\.\d+)*(?:-\d+)?)",
-            request.query,
-            re.I,
-        )
-    }
+    locators = _article_numbers(request.query)
     if manifest.edition:
-        requested = {name.upper() for name in _CODE_NAME.findall(request.query)}
+        requested = {match.group().upper() for match in _CODE_NAME.finditer(request.query)}
+        if not requested and _FEDERAL_ACT.search(request.query):
+            # Номер статьи отдельного федерального закона не адресует статью кодекса.
+            eligible.clear()
         if requested:
             eligible = {
                 i for i in eligible
                 if requested.intersection(_CODE_NAME.findall(articles[i - 1].title.upper()))
             }
     exact = {i for i in eligible if articles[i - 1].locator in locators}
-    subject = _subject_terms(_DATE.sub(" ", request.query)) if manifest.edition else frozenset()
+    subject: frozenset[str] = _subject_terms(_DATE.sub(" ", request.query)) if manifest.edition else frozenset()
     scores: dict[int, int] = {}
     complete: dict[int, int] = {}
     for index, article in enumerate(articles, 1):

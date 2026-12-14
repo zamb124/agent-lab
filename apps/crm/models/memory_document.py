@@ -186,7 +186,8 @@ class MemoryDocument(PlatformModel):
 
     @classmethod
     async def search_by_score_desc(
-        cls, publication_id: str, revision: int, query: str, limit: int
+        cls, publication_id: str, revision: int, query: str, limit: int, *,
+        article: str | None = None, federal_number: str | None = None,
     ) -> list[DocumentHit]:
         rows = await execute_raw(
             """WITH terms AS (SELECT plainto_tsquery('russian',$3) AS q),
@@ -217,13 +218,22 @@ class MemoryDocument(PlatformModel):
                     SELECT DISTINCT ON (document_id) document_id, q, bonus FROM candidates
                     ORDER BY document_id, bonus
                 ) ranked USING (document_id)
+                WHERE $6::text IS NULL OR d.title ~* ('(^|[^0-9])' || $6 || '[-‑–]ФЗ([^а-я]|$)')
                 ORDER BY score DESC, issued DESC, document_id LIMIT $4
             ) SELECT document_id,title,summary,source_url,state,inspected_at,score,
                 CASE WHEN trusted THEN edition END AS edition,
-                CASE WHEN trusted THEN ts_headline('russian', body, q,
+                CASE WHEN trusted AND $5::text IS NOT NULL THEN
+                    CASE WHEN strpos(chr(10) || body, $5) > 0 THEN
+                        left(split_part(substr(chr(10) || body, strpos(chr(10) || body, $5) + 1),
+                            chr(10) || 'Статья ', 1), 1600)
+                    ELSE '' END
+                WHEN trusted THEN ts_headline('russian', body, q,
                     'MaxWords=100, MinWords=35, MaxFragments=2, StartSel="", StopSel=""') ELSE '' END AS excerpt
                 FROM hits ORDER BY score DESC, issued DESC, document_id""",
-            [publication_id, revision, query, limit],
+            [
+                publication_id, revision, query, limit,
+                f"\nСтатья {article}. " if article else None, federal_number,
+            ],
             using="crm",
         )
         return [DocumentHit.model_validate(row) for row in rows]

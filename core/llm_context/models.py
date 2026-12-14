@@ -197,6 +197,7 @@ class LLMContextRetrievalPatch(StrictBaseModel):
 class LLMContextProfile(StrictBaseModel):
     """Полностью разрешённый профиль поведения, используемый компилятором."""
 
+    source_links_only: bool = False
     mode: LLMContextMode = "smart"
     budget: LLMContextBudget = Field(default_factory=LLMContextBudget)
     retrieval: LLMContextRetrievalPolicy = Field(default_factory=LLMContextRetrievalPolicy)
@@ -208,6 +209,7 @@ class LLMContextPatch(StrictBaseModel):
     """Частичное наложение, принимаемое от слоёв company/resource/node/inline."""
 
     profile: str | None = Field(default=None, min_length=1)
+    source_links_only: bool | None = None
     mode: LLMContextMode | None = None
     budget: LLMContextBudgetPatch | LLMContextBudgetName | None = None
     retrieval: LLMContextRetrievalPatch | LLMContextRetrievalMode | None = None
@@ -268,6 +270,7 @@ class LLMContextBlock(StrictBaseModel):
     score: float | None = Field(default=None, ge=0.0, le=1.0)
     token_count: int | None = Field(default=None, ge=0)
     required: bool = False
+    source_links: dict[str, str] = Field(default_factory=dict)
     provenance: JsonObject = Field(default_factory=dict)
 
 

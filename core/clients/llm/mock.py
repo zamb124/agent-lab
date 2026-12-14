@@ -21,6 +21,7 @@ from a2a.types import (
 from pydantic import BaseModel
 
 from core.a2a.codec import mapping_from_struct, part_has_raw, part_has_text, struct_from_mapping
+from core.clients.llm.citations import resolve_source_links
 from core.clients.llm.context_layer import (
     LLMContextInput,
     llm_context_trace_metadata,
@@ -599,6 +600,8 @@ class MockLLM:
         content_raw = mock_response.get("content", "")
         content = content_raw if isinstance(content_raw, str) else ""
         content = _content_for_response_format(content, response_format)
+        if prepared_context.source_links is not None and not response_format:
+            content = resolve_source_links(content, prepared_context.source_links)
         reasoning_raw = mock_response.get("reasoning", "")
         reasoning = reasoning_raw if isinstance(reasoning_raw, str) else ""
         tool_calls_raw = mock_response.get("tool_calls")
@@ -739,6 +742,8 @@ class MockLLM:
             if not stripped:
                 raise ValueError("MockLLM json_output requested but response content is empty")
             return parse_json_object(stripped, "mock_llm.invoke.response")
+        if prepared_context.source_links is not None:
+            return resolve_source_links(content, prepared_context.source_links)
         return content
 
     @overload

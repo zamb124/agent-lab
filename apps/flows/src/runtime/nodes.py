@@ -67,6 +67,7 @@ from apps.flows.src.models import (
     NodeConfig,
     NodeLLMConfig,
     ReactConfig,
+    ResourceMapInput,
     ResourceReference,
     ResourceReferenceInput,
     ToolReference,
@@ -1108,12 +1109,15 @@ class LlmNode(BaseNode):
         prompt = self.llm_node_prompt or ""
 
         base = self._node_config or self._create_default_config()
-        config = await self._resolve_effective_node_config(base, state)
-        llm_context_policy = await self._resolve_effective_llm_context_policy(config, state)
-        llm_context_source_registry = await self._resolve_llm_context_source_registry(
-            config,
-            state,
-            llm_context_policy,
+        flow_resources: ResourceMapInput = {}
+        skill_resources: ResourceMapInput | None = None
+        if state is not None:
+            flow_resources, skill_resources = await self.flow_factory.get_resource_maps(
+                state.session_flow_id, state.branch_id, state.flow_config_version,
+            )
+        config = await self._resolve_effective_node_config(base, state, flow_resources, skill_resources)
+        llm_context_policy, llm_context_source_registry = await self._resolve_llm_context(
+            config, state, flow_resources, skill_resources,
         )
         agent_skill_host = await self._ensure_agent_skill_host()
 
@@ -1279,21 +1283,19 @@ class LlmNode(BaseNode):
         self._loaded_tools = tools
 
     async def _resolve_effective_node_config(
-        self, base: NodeConfig, state: ExecutionState | None
+        self,
+        base: NodeConfig,
+        state: ExecutionState | None,
+        flow_resources: ResourceMapInput,
+        skill_resources: ResourceMapInput | None,
     ) -> NodeConfig:
         llm_config = base.llm
         if not llm_config:
             return base
-        explicit = llm_config.llm_resource_key and str(llm_config.llm_resource_key).strip()
         if state is None:
-            if explicit:
+            if llm_config.llm_resource_key and llm_config.llm_resource_key.strip():
                 raise ValueError("ExecutionState is required when llm_resource_key is set")
             return base
-        flow_resources, skill_resources = await self.flow_factory.get_resource_maps(
-            state.session_flow_id,
-            state.branch_id,
-            state.flow_config_version,
-        )
         resolved = await resolve_llm_config_with_resource_key(
             llm_config=llm_config,
             flow_resources=flow_resources,
@@ -1302,74 +1304,30 @@ class LlmNode(BaseNode):
         )
         return base.model_copy(update={"llm": resolved})
 
-    async def _resolve_effective_llm_context_policy(
+    async def _resolve_llm_context(
         self,
         base: NodeConfig,
         state: ExecutionState | None,
-    ) -> LLMContextProfile:
-        node_resources_raw: dict[str, ResourceReferenceInput] = dict(base.resources or {})
+        flow_resources: ResourceMapInput,
+        skill_resources: ResourceMapInput | None,
+    ) -> tuple[LLMContextProfile, LLMContextSourceRegistry | None]:
+        """Политика и источники используют один снимок ресурсов агента, ветки и узла."""
+        self._memory_capture_placement = None
+        node_resources_raw: ResourceMapInput = dict(base.resources or {})
         if not node_resources_raw:
             node_resources_raw = _config_resource_refs(self.config)
-        explicit = bool(
-            base.llm_context_resource_key and str(base.llm_context_resource_key).strip()
-        )
-        has_node_resources = bool(node_resources_raw)
-        if state is None:
-            if explicit or has_node_resources:
-                raise ValueError("ExecutionState is required for LLM context resources")
-            return await resolve_llm_context_policy_for_runtime(
-                llm_context_resource_key=None,
-                flow_resources={},
-                skill_resources=None,
-                node_resources_raw={},
-                node=base.llm_context,
-            )
-
-        if not explicit and not has_node_resources:
-            return await resolve_llm_context_policy_for_runtime(
-                llm_context_resource_key=None,
-                flow_resources={},
-                skill_resources=None,
-                node_resources_raw={},
-                node=base.llm_context,
-            )
-
-        flow_resources, skill_resources = await self.flow_factory.get_resource_maps(
-            state.session_flow_id,
-            state.branch_id,
-            state.flow_config_version,
-        )
-        return await resolve_llm_context_policy_for_runtime(
+        if state is None and (node_resources_raw or (base.llm_context_resource_key or "").strip()):
+            raise ValueError("ExecutionState is required for LLM context resources")
+        policy = await resolve_llm_context_policy_for_runtime(
             llm_context_resource_key=base.llm_context_resource_key,
-            flow_resources=flow_resources or {},
+            flow_resources=flow_resources,
             skill_resources=skill_resources,
             node_resources_raw=node_resources_raw,
             node=base.llm_context,
         )
+        if policy.mode == "off" or state is None:
+            return policy, None
 
-    async def _resolve_llm_context_source_registry(
-        self,
-        base: NodeConfig,
-        state: ExecutionState | None,
-        policy: LLMContextProfile,
-    ) -> LLMContextSourceRegistry | None:
-        self._memory_capture_placement = None
-        if policy.mode == "off":
-            return None
-
-        node_resources_raw: dict[str, ResourceReferenceInput] = dict(base.resources or {})
-        if not node_resources_raw:
-            node_resources_raw = _config_resource_refs(self.config)
-        if state is None:
-            if node_resources_raw:
-                raise ValueError("ExecutionState is required for LLM context resources")
-            return None
-
-        flow_resources, skill_resources = await self.flow_factory.get_resource_maps(
-            state.session_flow_id,
-            state.branch_id,
-            state.flow_config_version,
-        )
         memory_banks = await resolve_agent_memory_settings_for_runtime(
             flow_resources=flow_resources or {},
             skill_resources=skill_resources,
@@ -1446,9 +1404,7 @@ class LlmNode(BaseNode):
             )
             if rag_registry is not None:
                 sources.extend(rag_registry.sources)
-        if not sources:
-            return None
-        return LLMContextSourceRegistry(sources)
+        return policy, LLMContextSourceRegistry(sources) if sources else None
 
     def _create_default_config(self) -> NodeConfig:
         """Создает конфигурацию по умолчанию."""

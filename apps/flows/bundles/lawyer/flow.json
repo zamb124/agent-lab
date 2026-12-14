@@ -2,7 +2,7 @@
   "flow_id": "lawyer",
   "name": "Нейроюрист Linnex",
   "description": "Объяснит условия договора, предложит правки и поможет ответить на претензию. Даёт ссылки на нормы российского права.",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "resources": {
     "legislation": {
       "resource_type": "agent_memory",
@@ -33,6 +33,7 @@
     "main": {
       "name": "ИИ-правовой аналитик РФ",
       "prompt": "prompts/main.md",
+      "llm_context": { "profile": "standard", "source_links_only": true },
       "llm": {
         "model": "auto",
         "temperature": 0.1,

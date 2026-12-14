@@ -2,7 +2,7 @@
 """Strict-цепь recall: resolution → compile → recall в CRM → artifact в эмиттере.
 
 Без моков кроме санкционированного MockLLM. Любой разрыв цепи — громкое падение:
-(1) memory source обязан попасть в registry из inline-ресурсов ноды;
+(1) memory source обязан попасть в registry из ресурсов агента или узла;
 (2) recall обязан дойти до реального CRM и вернуть посеянный fact;
 (3) событие memory:recall:* обязано эмититься в A2A-контур задачи.
 """
@@ -19,6 +19,7 @@ from apps.flows.src.durable_execution import (
     SuperstepStartedPayload,
     WorkflowEventType,
 )
+from apps.flows.src.models import FlowConfig
 from apps.flows.src.models.a2a_projection.task_event import A2ATaskEvent
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
@@ -36,7 +37,9 @@ from tests.flows.integration.test_agent_skills_runtime import (
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(180)]
 
 
+@pytest.mark.parametrize("on_flow", [False, True], ids=["node", "flow"])
 async def test_recall_chain_resolution_compile_crm_artifact(
+    on_flow: bool,
     app: FastAPI,
     mock_llm_with_queue,
     unique_id: str,
@@ -63,6 +66,16 @@ async def test_recall_chain_resolution_compile_crm_artifact(
         )
 
         mock_llm_with_queue(["Ответ про регламент."])
+        resources = {
+            "memory": ResourceReference.model_validate({
+                "resource_type": "agent_memory",
+                "config": {"namespace": namespace},
+            }),
+            "memory_aux": ResourceReference.model_validate({
+                "resource_type": "agent_memory",
+                "config": {"publication_id": "ru-law"},
+            }),
+        }
         node_config = NodeConfig(
             node_id=f"node_{unique_id}",
             node_type=NodeType.LLM_NODE,
@@ -71,17 +84,16 @@ async def test_recall_chain_resolution_compile_crm_artifact(
             prompt="Answer shortly.",
             tools=[],
             llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
-            resources={
-                "memory": ResourceReference.model_validate({
-                    "resource_type": "agent_memory",
-                    "config": {"namespace": namespace},
-                }),
-                "memory_aux": ResourceReference.model_validate({
-                    "resource_type": "agent_memory",
-                    "config": {"publication_id": "ru-law"},
-                }),
-            },
+            resources={} if on_flow else resources,
         )
+        if on_flow:
+            await FlowConfig.create_version(FlowConfig(
+                flow_id=flow_id,
+                name="Recall",
+                entry=node_config.node_id,
+                nodes={node_config.node_id: {"node_type": "llm_node", "prompt": node_config.prompt}},
+                resources=resources,
+            ))
         state = make_skill_state(flow_id=flow_id, unique_id=unique_id, content=fact_name)
         di = await _persist_runner_state(app, state)
         await ensure_workflow_started(

@@ -50,6 +50,11 @@ async def test_indexed_publication_history(crm_di: CrmDi) -> None:
     request.query = "Какие права даёт закон о персональных данных, если у нас в штате 38 человек?"
     found = await recall_release(latest, request)
     assert "152-ФЗ" in found.items[0].name and "Фрагмент" in found.items[0].content
+    request.query = "Что такое персональные данные по статье 3 закона о персональных данных № 152-ФЗ?"
+    found = await recall_release(latest, request)
+    assert "Статья 3." in found.items[0].content
+    assert "прямо или косвенно" in found.items[0].content
+    assert "Статья 4." not in found.items[0].content
     request.as_of = date(1990, 1, 1)
     assert not (await recall_release(latest, request)).items
     request.as_of = None

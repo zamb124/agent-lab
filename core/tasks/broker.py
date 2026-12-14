@@ -114,20 +114,16 @@ def create_broker(
         no_result_on_retry=True,
     )
 
-    stream_maxlen = _stream_maxlen_for_queue(effective_queue)
-
-    if stream_maxlen is not None:
-        stream_broker = RedisStreamBroker(
-            url=broker_url,
-            queue_name=effective_queue,
-            maxlen=stream_maxlen,
-            approximate=True,
-        )
-    else:
-        stream_broker = RedisStreamBroker(
-            url=broker_url,
-            queue_name=effective_queue,
-        )
+    # Ожидание XREADGROUP и задержка Redis при фоновых операциях не должны
+    # прерывать выполняющиеся в том же процессе задачи (в т. ч. стримы ответов).
+    stream_broker = RedisStreamBroker(
+        url=broker_url,
+        queue_name=effective_queue,
+        maxlen=_stream_maxlen_for_queue(effective_queue),
+        approximate=True,
+        xread_block=2_000,
+        socket_timeout=30,
+    )
 
     broker = (
         stream_broker

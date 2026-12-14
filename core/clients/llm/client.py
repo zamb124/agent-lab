@@ -49,6 +49,7 @@ from core.clients.llm.candidates import (
 from core.clients.llm.candidates import (
     request_requires_image_output as _request_requires_image_output,
 )
+from core.clients.llm.citations import resolve_source_links, stream_source_links
 from core.clients.llm.context_layer import (
     LLMContextInput,
     PreparedLLMContextMessages,
@@ -502,7 +503,7 @@ class LLMClient:
                 tools,
                 response_format,
             )
-            async for event in self._stream_candidates(
+            events = self._stream_candidates(
                 candidates=candidates,
                 normalized_messages=normalized_messages,
                 prepared_context=prepared_context,
@@ -522,6 +523,10 @@ class LLMClient:
                 extra_headers=extra_headers,
                 stream_cancel_poll=stream_cancel_poll,
                 meter=meter,
+            )
+            links = prepared_context.source_links
+            async for event in (
+                stream_source_links(events, links) if links is not None and not response_format else events
             ):
                 yield event
             await record_llm_client_response(
@@ -832,6 +837,8 @@ class LLMClient:
                     billing=self.billing,
                     fallback_provider=self.llm_provider,
                 )
+                if isinstance(transport_result.content, str) and prepared_context.source_links is not None:
+                    return resolve_source_links(transport_result.content, prepared_context.source_links)
                 return transport_result.content
             if last_error is not None:
                 raise last_error

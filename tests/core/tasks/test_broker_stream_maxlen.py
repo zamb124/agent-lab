@@ -23,9 +23,12 @@ async def test_create_broker_passes_maxlen_from_config(monkeypatch: pytest.Monke
             *,
             url: str,
             queue_name: str,
+            xread_block: int,
+            socket_timeout: int,
             maxlen: int | None = None,
             approximate: bool = True,
         ) -> None:
+            assert socket_timeout > xread_block / 1000 + 15
             captured["url"] = url
             captured["queue_name"] = queue_name
             captured["maxlen"] = maxlen

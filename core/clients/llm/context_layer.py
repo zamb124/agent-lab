@@ -54,6 +54,7 @@ class PreparedLLMContextMessages:
     openai_messages: list[JsonObject]
     compiled_context: CompiledLLMContext | None = None
     compile_ms: float | None = None
+    source_links: dict[str, str] | None = None
 
 
 async def prepare_messages_for_context_layer(
@@ -82,10 +83,13 @@ async def prepare_messages_for_context_layer(
     company_patch = resolve_company_llm_context_patch()
     if llm_context is None and company_patch is None and not llm_context_blocks and not has_sources:
         return PreparedLLMContextMessages(messages=messages, openai_messages=openai_messages)
-    if messages_have_non_text_parts(openai_messages):
-        return PreparedLLMContextMessages(messages=messages, openai_messages=openai_messages)
-
     policy = _resolve_context_policy(llm_context, company_patch=company_patch)
+    if messages_have_non_text_parts(openai_messages):
+        return PreparedLLMContextMessages(
+            messages=messages, openai_messages=openai_messages,
+            source_links={} if policy.source_links_only else None,
+        )
+
     source_blocks: list[LLMContextBlock] = []
     if policy.mode != "off":
         profile_blocks = await IdentityLLMContextProfileSource().collect(
@@ -137,6 +141,9 @@ async def prepare_messages_for_context_layer(
     return PreparedLLMContextMessages(
         messages=openai_messages_to_a2a_messages(compiled.messages),
         openai_messages=compiled.messages,
+        source_links={
+            key: url for block in compiled.selected_blocks for key, url in block.source_links.items()
+        } if policy.source_links_only else None,
         compiled_context=compiled,
         compile_ms=compile_ms,
     )

@@ -212,6 +212,7 @@ class CRMContextMemorySource:
         if isinstance(mission, str) and mission.strip() != "":
             if counter.count_text(mission) < self._max_tokens // 4:
                 lines.append("Memory mission: " + mission.strip())
+        source_links: dict[str, str] = {}
         initial = len(lines)
         for raw in items:
             item = require_json_object(raw, "crm.recall_memory.item")
@@ -221,13 +222,21 @@ class CRMContextMemorySource:
                 continue
             header = f"[{memory_type}] {str(item.get('name') or '')}".rstrip()
             parts = [header, content]
+            citation = None
             for field in ("entity_id", "source_excerpt", "source_url"):
                 value = item.get(field)
                 if isinstance(value, str) and value:
+                    if field == "source_url" and request.policy.source_links_only:
+                        if publication is not None and value.startswith(("https://", "http://")):
+                            citation = "source:" + hashlib.sha256(value.encode()).hexdigest()[:10]
+                            parts.append(f"source_url: {citation}")
+                        continue
                     parts.append(f"{field}: {value}")
             entry = "\n".join(parts)
             if counter.count_text("\n\n".join([*lines, entry])) <= self._max_tokens:
                 lines.append(entry)
+                if citation is not None:
+                    source_links[citation] = str(item["source_url"])
         if len(lines) == initial:
             return []
         body = "\n\n".join(lines)
@@ -236,6 +245,7 @@ class CRMContextMemorySource:
                 kind="memory",
                 budget_scope="memory",
                 content=body,
+                source_links=source_links,
                 stable_key=f"agent-memory:{self._namespace}",
                 priority=10,
                 score=1.0,

@@ -1,0 +1,40 @@
+"""Ссылки берутся только из отобранных блоков контекста."""
+
+from collections.abc import AsyncIterator
+
+import pytest
+from a2a.types import Artifact, Part, TaskArtifactUpdateEvent, TaskStatusUpdateEvent
+
+from core.clients.llm.citations import resolve_source_links, stream_source_links
+from core.clients.llm.messages import StreamEvent
+
+_URL = "https://example.org/document?hash=23456789#p18"
+
+
+@pytest.mark.asyncio
+async def test_citations_across_chunks_and_status() -> None:
+    text = "См. [ст. 3](source:abc). [Ложная](https://invalid.test) https://fake.test"
+    sources = {"source:abc": _URL}
+    expected = f"См. [ст. 3]({_URL}). [Ложная] (ссылка не подтверждена)"
+
+    async def events() -> AsyncIterator[StreamEvent]:
+        for char in text:
+            yield TaskArtifactUpdateEvent(
+                artifact=Artifact(name="response", parts=[Part(text=char)]), append=True,
+            )
+        status = TaskStatusUpdateEvent()
+        status.status.message.parts.append(Part(text=text))
+        yield status
+
+    chunks: list[str] = []
+    async for event in stream_source_links(events(), sources):
+        if isinstance(event, TaskArtifactUpdateEvent):
+            chunks.append(event.artifact.parts[0].text)
+        else:
+            assert event.status.message.parts[0].text == expected
+    assert "".join(chunks) == expected
+
+
+def test_no_source_or_invented_identifier() -> None:
+    assert resolve_source_links("[ст. 3](source:123)", {}) == "[ст. 3]"
+    assert resolve_source_links("source:123", {"source:123": _URL}) == f"[Источник]({_URL})"
