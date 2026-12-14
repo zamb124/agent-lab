@@ -38,7 +38,9 @@
     "product-geo": "Geo",
     "product-wiki": "Wiki",
     "product-shop": "Shop",
-    "product-restaurant": "Ресторан в цифре",
+    "solution-restaurant": "Ресторан",
+    "solution-coffee-shop": "Кофейня",
+    "solution-flowers": "Цветочный магазин",
     "product-worktracker": "Задачи",
     "product-stock": "Склад",
     "product-linnex-agent": "{platformName} Desktop"

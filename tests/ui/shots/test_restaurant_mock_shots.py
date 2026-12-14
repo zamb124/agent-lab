@@ -5,7 +5,7 @@ Standalone HTML-сцены в ``mocks/restaurant/*.html`` (file://, без ст�
 → ``land/optimized/restaurant-*.png``. Локаль — ``?lang=ru|en``.
 """
 
-from collections.abc import AsyncIterator, Callable, Awaitable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 
 import pytest
@@ -50,7 +50,6 @@ async def test_restaurant_mock_scene(
     scene: str,
     locale: str,
 ) -> None:
-    await mock_scene_page.goto(f"{(MOCKS_DIR / f'{scene}.html').as_uri()}?lang={locale}")
-    await mock_scene_page.wait_for_timeout(250)
+    _ = await mock_scene_page.goto(f"{(MOCKS_DIR / f'{scene}.html').as_uri()}?lang={locale}")
     suffix = "" if locale == "ru" else f"-{locale}"
-    await save_shot(mock_scene_page, f"restaurant-{scene}{suffix}")
+    _ = await save_shot(mock_scene_page, f"restaurant-{scene}{suffix}")

@@ -33,7 +33,7 @@ from apps.frontend.seo.blog_files import (
 )
 from apps.frontend.seo.llms import build_llms_txt
 from apps.frontend.seo.meta import render_index_html
-from apps.frontend.seo.pages import SeoLocale, public_page_for_path
+from apps.frontend.seo.pages import SeoLocale, localized_marketing_path, public_page_for_path
 from apps.frontend.seo.robots import build_robots_txt
 from apps.frontend.seo.sitemap import (
     build_blog_sitemap_xml,
@@ -395,10 +395,15 @@ async def serve_public_page(request: Request, di: Di, full_path: str = "") -> Re
         locale = "en"
         path = full_path[2:].strip("/") if len(full_path) > 2 else ""
 
-    # Продукт RAG выведен из витрины: его покрывают Документы.
-    if path == "products/rag":
-        prefix = "/en" if locale == "en" else ""
-        return RedirectResponse(url=f"{prefix}/products/documents", status_code=301)
+    target = {
+        "products/rag": "products/documents",
+        "products/restaurant": "solutions/restaurant",
+    }.get(path.rstrip("/"))
+    if target is not None:
+        location = "/" + localized_marketing_path(target, locale)
+        if request.url.query:
+            location += "?" + request.url.query
+        return RedirectResponse(url=location, status_code=301)
 
     page = public_page_for_path(path)
     # Снапшот — основной ответ публичной страницы для всех (не только ботов).

@@ -11,7 +11,7 @@ from enum import StrEnum
 from typing import Literal
 
 PublicPageKind = Literal[
-    "landing", "product", "legal", "support", "demo", "blog", "about", "search"
+    "landing", "product", "solution", "legal", "support", "demo", "blog", "about", "search"
 ]
 
 LdKind = Literal["website", "organization", "software_app", "faq", "blog", "breadcrumb"]
@@ -93,8 +93,16 @@ PUBLIC_PAGES: tuple[PublicPage, ...] = (
         ("software_app", "breadcrumb"), route_key="product-shop",
     ),
     PublicPage(
-        "products/restaurant", "product", "0.90", "weekly", True,
-        ("software_app", "breadcrumb"), route_key="product-restaurant",
+        "solutions/restaurant", "solution", "0.90", "weekly", True,
+        ("breadcrumb",), route_key="solution-restaurant",
+    ),
+    PublicPage(
+        "solutions/coffee-shop", "solution", "0.90", "weekly", True,
+        ("breadcrumb",), route_key="solution-coffee-shop",
+    ),
+    PublicPage(
+        "solutions/flowers", "solution", "0.90", "weekly", True,
+        ("breadcrumb",), route_key="solution-flowers",
     ),
     PublicPage("policy", "legal", "0.30", "monthly", False, (), route_key="policy"),
     PublicPage("terms", "legal", "0.30", "monthly", False, (), route_key="terms"),
@@ -142,7 +150,6 @@ class ProductKey(StrEnum):
     GEO = "geo"
     WIKI = "wiki"
     SHOP = "shop"
-    RESTAURANT = "restaurant"
     WORKTRACKER = "worktracker"
     STOCK = "stock"
 

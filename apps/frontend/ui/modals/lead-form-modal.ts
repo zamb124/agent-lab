@@ -24,6 +24,8 @@ export class FrontendLeadFormModal extends PlatformFormModal {
 
     static override properties: PropertyDeclarations = {
         ...PlatformFormModal.properties,
+        initialProduct: { attribute: false },
+        initialComment: { attribute: false },
         _contactName: { state: true },
         _email: { state: true },
         _phone: { state: true },
@@ -33,6 +35,8 @@ export class FrontendLeadFormModal extends PlatformFormModal {
         _interests: { state: true },
         _comment: { state: true },
     }
+    declare initialProduct?: string;
+    declare initialComment?: string;
     declare _contactName: string;
     declare _email: string;
     declare _phone: string;
@@ -98,6 +102,12 @@ export class FrontendLeadFormModal extends PlatformFormModal {
 
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
+        if (changed.has('initialProduct') && this.initialProduct) {
+            this._interests = { [this.initialProduct]: true };
+        }
+        if (changed.has('initialComment') && this.initialComment) {
+            this._comment = this.initialComment;
+        }
         this.title = this.t('cta.modal_title');
     }
 

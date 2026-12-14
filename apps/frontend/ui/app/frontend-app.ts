@@ -214,7 +214,7 @@ import '../pages/products/product-documents-page.js';
 import '../pages/products/product-geo-page.js';
 import '../pages/products/product-wiki-page.js';
 import '../pages/products/product-shop-page.js';
-import '../pages/products/product-restaurant-page.js';
+import '../pages/solutions/shop-solutions.js';
 import '../pages/legal-page.js';
 import '../components/landing/cookie-consent-banner.js';
 import '../pages/support-page.js';
@@ -512,7 +512,7 @@ export class FrontendApp extends PlatformApp {
         if (path === '/') return false;
         if (path === '/search') return false;
         if (/^\/demo\/digital-workers(\/|$)/.test(path)) return false;
-        if (path.startsWith('/products/')) return false;
+        if (/^\/(?:en\/)?(?:products|solutions)\//.test(path)) return false;
         if (path === '/policy' || path === '/terms' || path === '/support') return false;
         if (path === '/cookies' || path === '/consent/cookies') return false;
         if (path === '/blog' || path.startsWith('/blog/')) return false;
@@ -740,7 +740,9 @@ export class FrontendApp extends PlatformApp {
             case 'product-geo':        page = html`<product-geo-page></product-geo-page>`; break;
             case 'product-wiki':       page = html`<product-wiki-page></product-wiki-page>`; break;
             case 'product-shop':       page = html`<product-shop-page></product-shop-page>`; break;
-            case 'product-restaurant': page = html`<product-restaurant-page></product-restaurant-page>`; break;
+            case 'solution-restaurant': page = html`<solution-restaurant-page></solution-restaurant-page>`; break;
+            case 'solution-coffee-shop': page = html`<solution-coffee-shop-page></solution-coffee-shop-page>`; break;
+            case 'solution-flowers': page = html`<solution-flowers-page></solution-flowers-page>`; break;
             case 'policy':             page = html`<legal-page kind="policy"></legal-page>`; break;
             case 'terms':              page = html`<legal-page kind="terms"></legal-page>`; break;
             case 'cookies':            page = html`<legal-page kind="cookies"></legal-page>`; break;

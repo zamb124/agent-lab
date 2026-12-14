@@ -1,0 +1,130 @@
+import { setViewport } from '@web/test-runner-commands';
+import { CoreEvents } from '@platform/lib/events/index.js';
+import { PLATFORM_LOCALE_STORAGE_KEY } from '@platform/lib/utils/i18n-initial-locale.js';
+import { expect, fixture, fixtureCleanup, html, nextFrame, waitUntil } from '../helpers/render.js';
+import { ensureTokensLoaded, qs, shadow } from '../helpers/dom.js';
+import { bootstrapTestBus, resetPlatformState } from '../helpers/reset.js';
+import { publicSiteBundleOp } from '../../../../apps/frontend/ui/events/resources/public-site.resource.js';
+import { cookieConsentSlice } from '../../../../apps/frontend/ui/events/resources/cookie-consent.resource.js';
+import { leadSubmitOp } from '../../../../apps/frontend/ui/events/resources/leads.resource.js';
+import { FrontendLeadFormModal } from '../../../../apps/frontend/ui/modals/lead-form-modal.js';
+import '../../../../apps/frontend/ui/pages/solutions/shop-solutions.js';
+
+const solutions = [
+    ['restaurant', html`<solution-restaurant-page></solution-restaurant-page>`],
+    ['coffee-shop', html`<solution-coffee-shop-page></solution-coffee-shop-page>`],
+    ['flowers', html`<solution-flowers-page></solution-flowers-page>`],
+] as const;
+
+describe('Отраслевые страницы Shop', function () {
+    this.timeout(30000);
+    const initialLocale = localStorage.getItem(PLATFORM_LOCALE_STORAGE_KEY);
+    const initialPath = location.href;
+
+    beforeEach(() => resetPlatformState());
+
+    afterEach(() => {
+        fixtureCleanup();
+        resetPlatformState();
+        history.replaceState({}, '', initialPath);
+        if (initialLocale === null) localStorage.removeItem(PLATFORM_LOCALE_STORAGE_KEY);
+        else localStorage.setItem(PLATFORM_LOCALE_STORAGE_KEY, initialLocale);
+    });
+
+    for (const locale of ['ru', 'en']) {
+        const prefix = locale === 'en' ? '/en' : '';
+
+        it(`Shop и оба меню ведут в решения через маршруты SPA (${locale})`, async () => {
+            localStorage.setItem(PLATFORM_LOCALE_STORAGE_KEY, locale);
+            history.replaceState({}, '', `${prefix}/products/shop`);
+            const bus = bootstrapTestBus({ factories: [publicSiteBundleOp, cookieConsentSlice] });
+            await waitUntil(() => Boolean(bus.getState().i18n.translations[locale]?.frontend_products));
+            const page = await fixture<HTMLElement>(html`<product-shop-page></product-shop-page>`);
+            const root = shadow(page);
+            const header = shadow(qs(root, 'landing-header'));
+            const events: unknown[] = [];
+            bus.subscribeAny((event) => {
+                if (event.type === CoreEvents.ROUTER_NAVIGATE_REQUESTED) events.push(event.payload);
+            });
+            for (const [slug] of solutions) {
+                const selector = `a[href="${prefix}/solutions/${slug}"]`;
+                expect(root.querySelectorAll(selector)).to.have.length(1);
+                const links = header.querySelectorAll<HTMLAnchorElement>(selector);
+                expect(links).to.have.length(2);
+                for (const link of links) {
+                    const click = new Event('click', { bubbles: true, cancelable: true });
+                    link.dispatchEvent(click);
+                    expect(click.defaultPrevented).to.equal(true);
+                    expect(events.pop()).to.include({ routeKey: `solution-${slug}` });
+                }
+            }
+        });
+
+        it(`Форма выделяет только Shop и сохраняет правки комментария (${locale})`, async () => {
+            localStorage.setItem(PLATFORM_LOCALE_STORAGE_KEY, locale);
+            const bus = bootstrapTestBus({ factories: [publicSiteBundleOp, leadSubmitOp] });
+            await waitUntil(() => Boolean(bus.getState().i18n.translations[locale]?.landing));
+            const form = await fixture<FrontendLeadFormModal>(html`
+                <frontend-lead-form-modal .initialProduct=${'shop'} .initialComment=${'QR'}></frontend-lead-form-modal>
+            `);
+            const root = shadow(form);
+            const fields = root.querySelectorAll<HTMLElement & { checked: boolean }>('platform-switch');
+            const selected = [...fields].filter((field) => field.checked);
+            expect(selected.map((field) => field.getAttribute('aria-label'))).to.deep.equal(['Shop']);
+            const comment = qs<HTMLElement & { value: string }>(root, 'platform-field[type="text"]');
+            expect(comment.value).to.equal('QR');
+            comment.dispatchEvent(new CustomEvent('change', { detail: { value: 'QR 5' } }));
+            await form.updateComplete;
+            expect(comment.value).to.equal('QR 5');
+        });
+
+        for (const [slug, template] of solutions) {
+            it(`${slug} — контент, адаптивность и заявка на Shop (${locale})`, async () => {
+                localStorage.setItem(PLATFORM_LOCALE_STORAGE_KEY, locale);
+                history.replaceState({}, '', `${prefix}/solutions/${slug}`);
+                const bus = bootstrapTestBus({ factories: [publicSiteBundleOp, cookieConsentSlice, leadSubmitOp] });
+                await waitUntil(() => Boolean(bus.getState().i18n.translations[locale]?.frontend_products));
+                await ensureTokensLoaded();
+                const page = await fixture<HTMLElement>(template);
+                const root = shadow(page);
+                expect(qs<HTMLLinkElement>(document, 'link[rel="canonical"]').href).to.equal(location.href);
+                expect(root.querySelectorAll('.marketing-step-item')).to.have.length(4);
+                expect(root.querySelectorAll('.marketing-concepts details:not([open])')).to.have.length(slug === 'restaurant' ? 1 : 0);
+                expect(root.textContent).not.to.match(/(?:restaurant|coffee-shop|flowers|shop)\.[a-z_]+/);
+                const shots = root.querySelectorAll<HTMLImageElement>('.marketing-gallery-grid img');
+                expect(shots).to.have.length(2);
+                for (const [index, shot] of shots.entries()) {
+                    const frame = index === 0 ? 'product' : 'cart';
+                    expect(shot.src).to.include(`/solution-${slug}-${frame}.webp`);
+                    expect(shot.closest('a')?.href).to.equal(shot.src);
+                    expect(shot.alt).not.to.equal('');
+                    // Web Test Runner serves source assets directly from the repository.
+                    shot.src = shot.src.replace('/static/frontend/assets/', '/apps/frontend/ui/assets/');
+                    await shot.decode();
+                    expect(shot.naturalWidth).to.equal(2400);
+                    expect(shot.naturalHeight).to.equal(Number(shot.getAttribute('height')));
+                }
+                for (const width of [1440, 768, 390]) {
+                    await setViewport({ width, height: width === 390 ? 844 : 1024 });
+                    await nextFrame();
+                    for (const section of root.querySelectorAll('section')) {
+                        expect(section.scrollWidth, section.className).to.be.at.most(section.clientWidth + 1);
+                    }
+                }
+                const modalEvents: unknown[] = [];
+                bus.subscribeAny((event) => {
+                    if (event.type === CoreEvents.UI_MODAL_OPEN) modalEvents.push(event.payload);
+                });
+                const buttons = root.querySelectorAll<HTMLElement>('.marketing-hero-cta platform-button, .marketing-cta platform-button');
+                expect(buttons).to.have.length(2);
+                for (const button of buttons) button.click();
+                expect(modalEvents).to.have.length(2);
+                for (const payload of modalEvents) {
+                    expect(payload).to.include({ kind: FrontendLeadFormModal.modalKind });
+                    expect(payload).to.have.nested.property('props.initialProduct', 'shop');
+                    expect(payload).to.have.nested.property('props.initialComment').that.is.a('string').and.not.empty;
+                }
+            });
+        }
+    }
+});

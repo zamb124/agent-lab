@@ -58,6 +58,8 @@ alwaysApply: false
 19. Меню без заказов: все `*_enabled` выдачи выключены → снапшотный `DTYPES` пуст и витрина — чистое меню: `qtyCtl`/`openSheet`/кнопка корзины глушатся (`ORDER_ON`, `html.no-order`), шит товара показывает опции как инфо-чипы и цену вместо «В корзину». Публикация без способов выдачи разрешена.
 20. Лояльность (`features.loyalty`, `LoyaltyService`): программа ставится `GET/PUT /shops/{id}/loyalty` (`op_loyalty_program_get`/`_set`; без строки — дефолты goal=5, −500 ₽). Done-заказ начисляет `accrue_done_order` (прогресс+1, цель → `rewards_available+1` и сброс), `use_loyalty_reward` в `/cart/price` и `/orders` — атомарный claim (`loyalty_reward_unavailable` без наград, `loyalty_disabled` при выключенной фиче), скидка от суммы позиций без доставки пишется в `loyalty_reward_minor`, отмена заказа возвращает награду (`refund_reward`). Снапшот несёт `loyalty={orders_goal,reward_kind,reward_value}` только при включённой фиче; `/personal` отдаёт `loyalty={progress,orders_goal,rewards_available,reward_kind,reward_value}`; UI — карточка прогресса в «Заказах» и тумблер/хинт в чекауте.
 
+21. Отраслевое решение использует существующий Shop. Ресторан работает с `ShopKind.RESTAURANT`, кофейня с `CAFE`, цветочный магазин с `SHOP`. Вид заведения, способы выдачи, столы и включённые возможности задаются в Shop. URL отрасли не создаёт витрину и не меняет её настройки. Отдельные сервисы, копии каталога, заказа и API для отрасли запрещены. Общие функции развиваются у владельца, дополнительная автоматизация — во Flows. Маркетинговая страница → `frontend.mdc` и `seo.mdc`. `[без гейта]`
+
 ## Контракты
 
 - Команды `shop/<entity>/<verb>_requested` — каталог `SHOP_OPERATIONS` (`apps/shop/realtime/command_router.py`); анонимные — `shop/public/*`.

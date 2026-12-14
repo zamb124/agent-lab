@@ -9,29 +9,10 @@ import { isAllowedLandingScrollSectionId, storePendingLandingSectionTarget } fro
 import { getPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
+import { shopSolutionLinks } from '../../_helpers/shop-solution-links.js';
+import { FRONTEND_ROUTES } from '../../app/frontend-routes.js';
 
-const INTERNAL_HREF_TO_ROUTE = Object.freeze({
-    '/': 'landing',
-    '/products/linnex-agent': 'product-linnex-agent',
-    '/products/worktracker': 'product-worktracker',
-    '/products/stock':      'product-stock',
-    '/products/agents':    'product-agents',
-    '/products/crm':       'product-crm',
-    '/products/sync':      'product-sync',
-    '/products/documents': 'product-documents',
-    '/products/geo':       'product-geo',
-    '/products/wiki':      'product-wiki',
-    '/products/shop':      'product-shop',
-    '/support':            'support',
-    '/dashboard':          'dashboard',
-    '/blog':               'blog',
-    '/about':              'about',
-    '/roadmap':            'roadmap',
-});
-
-function hasOwnKey<T extends object>(catalog: T, key: string): key is Extract<keyof T, string> {
-    return Object.prototype.hasOwnProperty.call(catalog, key);
-}
+const ROUTE_BY_HREF = new Map(FRONTEND_ROUTES.map(({ path, key }) => [`/${path}`, key]));
 
 export class LandingHeader extends PlatformElement {
     static i18nNamespace = 'landing';
@@ -193,6 +174,15 @@ export class LandingHeader extends PlatformElement {
                 max-height: calc(100vh - 96px);
                 overflow-y: auto;
                 opacity: 0;
+            }
+
+            .industry-heading {
+                grid-column: 1 / -1;
+                border-top: 1px solid var(--glass-border-medium);
+                padding: var(--space-4) var(--space-3) var(--space-1);
+                font-size: var(--text-sm);
+                font-weight: var(--font-semibold);
+                color: var(--text-primary);
             }
 
             .nav-dropdown.open .nav-dropdown-menu {
@@ -1010,6 +1000,9 @@ export class LandingHeader extends PlatformElement {
         if (!(target instanceof Element)) {
             throw new Error('landing-header: nav click target required');
         }
+        if (e instanceof MouseEvent && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) {
+            return;
+        }
         const href = target.getAttribute('href');
         if (typeof href === 'string' && href.startsWith('#')) {
             e.preventDefault();
@@ -1020,9 +1013,13 @@ export class LandingHeader extends PlatformElement {
                 storePendingLandingSectionTarget(sectionId);
                 this.navigate('landing');
             }
-        } else if (typeof href === 'string' && hasOwnKey(INTERNAL_HREF_TO_ROUTE, href)) {
-            e.preventDefault();
-            this._navigateRoute(INTERNAL_HREF_TO_ROUTE[href]);
+        } else if (href !== null) {
+            const path = href.replace(/^\/en(?=\/)/, '');
+            const route = ROUTE_BY_HREF.get(path);
+            if (route !== undefined) {
+                e.preventDefault();
+                this._navigateRoute(route);
+            }
         }
         this._closeMobileMenu();
         this._closeProductsDropdown();
@@ -1097,6 +1094,61 @@ export class LandingHeader extends PlatformElement {
         this.openModal('auth.login');
     }
 
+    private _renderProductNavCards(mobile: boolean) {
+        const prefix = this._localeSel.value === 'en' ? '/en' : '';
+        return [
+            this._renderProductNavCard(
+                `${prefix}/products/linnex-agent`, '/static/core/assets/service_logos/linnex_agent_logo.svg',
+                this.t('header.product_linnex_agent_title'), this.t('header.product_linnex_agent_desc'), mobile,
+            ),
+            this._renderProductNavCard(
+                `${prefix}/products/agents`, '/static/core/assets/service_logos/agents_logo.svg',
+                this.t('header.product_agents_title'), this.t('header.product_agents_desc'), mobile,
+            ),
+            this._renderProductNavCard(
+                `${prefix}/products/worktracker`, '/static/core/assets/service_logos/worktracker_logo.svg',
+                this.t('header.product_worktracker_title'), this.t('header.product_worktracker_desc'), mobile,
+            ),
+            this._renderProductNavCard(
+                `${prefix}/products/stock`, '/static/core/assets/service_logos/stock_logo.svg',
+                this.t('header.product_stock_title'), this.t('header.product_stock_desc'), mobile,
+            ),
+            this._renderProductNavCard(
+                `${prefix}/products/crm`, '/static/core/assets/service_logos/crm_logo.svg',
+                this.t('header.product_crm_title'), this.t('header.product_crm_desc'), mobile,
+            ),
+            this._renderProductNavCard(
+                `${prefix}/products/sync`, '/static/core/assets/service_logos/sync_logo.svg',
+                this.t('header.product_sync_title'), this.t('header.product_sync_desc'), mobile,
+            ),
+            this._renderProductNavCard(
+                `${prefix}/products/documents`, '/static/core/assets/service_logos/documents_logo.svg',
+                this.t('header.product_documents_title'), this.t('header.product_documents_desc'), mobile,
+            ),
+            this._renderProductNavCard(
+                `${prefix}/products/wiki`, '/static/core/assets/service_logos/wiki_logo.svg',
+                this.t('header.product_wiki_title'), this.t('header.product_wiki_desc'), mobile,
+            ),
+            this._renderProductNavCard(
+                `${prefix}/products/shop`, '/static/core/assets/service_logos/shop_logo.svg',
+                this.t('header.product_shop_title'), this.t('header.product_shop_desc'), mobile,
+            ),
+            this._renderProductNavCard(
+                `${prefix}/products/geo`, '/static/core/assets/service_logos/geo_logo.svg',
+                this.t('header.product_geo_title'), this.t('header.product_geo_desc'), mobile,
+            ),
+        ];
+    }
+
+    private _renderIndustryLinks(mobile: boolean) {
+        return html`
+            <div class="industry-heading">${this.t('shop.industries', null, 'frontend_products')}</div>
+            ${shopSolutionLinks(this, this._localeSel.value).map(({ href, title, description }) =>
+                this._renderProductNavCard(href, '/static/core/assets/service_logos/shop_logo.svg', title, description, mobile),
+            )}
+        `;
+    }
+
     _renderProductNavCard(href: string, iconSrc: string, title: string, desc: string, mobile: boolean): TemplateResult {
         return html`
             <a
@@ -1143,83 +1195,8 @@ export class LandingHeader extends PlatformElement {
                             <platform-icon name="arrow-down" size="12"></platform-icon>
                         </button>
                         <div id="landing-products-menu" class="nav-dropdown-menu" @pointermove=${this._onDropdownPointerMove}>
-                            ${this._renderProductNavCard(
-                                '/products/linnex-agent',
-                                '/static/core/assets/service_logos/linnex_agent_logo.svg',
-                                h('product_linnex_agent_title'),
-                                h('product_linnex_agent_desc'),
-                                false,
-                            )}
-                            ${this._renderProductNavCard(
-                                '/products/agents',
-                                '/static/core/assets/service_logos/agents_logo.svg',
-                                h('product_agents_title'),
-                                h('product_agents_desc'),
-                                false,
-                            )}
-                            ${this._renderProductNavCard(
-                                '/products/worktracker',
-                                '/static/core/assets/service_logos/worktracker_logo.svg',
-                                h('product_worktracker_title'),
-                                h('product_worktracker_desc'),
-                                false,
-                            )}
-                            ${this._renderProductNavCard(
-                                '/products/stock',
-                                '/static/core/assets/service_logos/stock_logo.svg',
-                                h('product_stock_title'),
-                                h('product_stock_desc'),
-                                false,
-                            )}
-                            ${this._renderProductNavCard(
-                                '/products/crm',
-                                '/static/core/assets/service_logos/crm_logo.svg',
-                                h('product_crm_title'),
-                                h('product_crm_desc'),
-                                false,
-                            )}
-                            ${this._renderProductNavCard(
-                                '/products/sync',
-                                '/static/core/assets/service_logos/sync_logo.svg',
-                                h('product_sync_title'),
-                                h('product_sync_desc'),
-                                false,
-                            )}
-                            ${this._renderProductNavCard(
-                                '/products/documents',
-                                '/static/core/assets/service_logos/documents_logo.svg',
-                                h('product_documents_title'),
-                                h('product_documents_desc'),
-                                false,
-                            )}
-                            ${this._renderProductNavCard(
-                                '/products/wiki',
-                                '/static/core/assets/service_logos/wiki_logo.svg',
-                                h('product_wiki_title'),
-                                h('product_wiki_desc'),
-                                false,
-                            )}
-                            ${this._renderProductNavCard(
-                                '/products/shop',
-                                '/static/core/assets/service_logos/shop_logo.svg',
-                                h('product_shop_title'),
-                                h('product_shop_desc'),
-                                false,
-                            )}
-                            ${this._renderProductNavCard(
-                                '/products/restaurant',
-                                '/static/core/assets/service_logos/shop_logo.svg',
-                                h('product_restaurant_title'),
-                                h('product_restaurant_desc'),
-                                false,
-                            )}
-                            ${this._renderProductNavCard(
-                                '/products/geo',
-                                '/static/core/assets/service_logos/geo_logo.svg',
-                                h('product_geo_title'),
-                                h('product_geo_desc'),
-                                false,
-                            )}
+                            ${this._renderProductNavCards(false)}
+                            ${this._renderIndustryLinks(false)}
                         </div>
                     </div>
                     <a href="/documentation" class="nav-link">${h('docs')}</a>
@@ -1291,83 +1268,8 @@ export class LandingHeader extends PlatformElement {
                             <span class="mobile-section-line"></span>
                         </div>
                         <div class="mobile-products-grid" @pointermove=${this._onDropdownPointerMove}>
-                            ${this._renderProductNavCard(
-                                '/products/linnex-agent',
-                                '/static/core/assets/service_logos/linnex_agent_logo.svg',
-                                h('product_linnex_agent_title'),
-                                h('product_linnex_agent_desc'),
-                                true,
-                            )}
-                            ${this._renderProductNavCard(
-                                '/products/agents',
-                                '/static/core/assets/service_logos/agents_logo.svg',
-                                h('product_agents_title'),
-                                h('product_agents_desc'),
-                                true,
-                            )}
-                            ${this._renderProductNavCard(
-                                '/products/worktracker',
-                                '/static/core/assets/service_logos/worktracker_logo.svg',
-                                h('product_worktracker_title'),
-                                h('product_worktracker_desc'),
-                                true,
-                            )}
-                            ${this._renderProductNavCard(
-                                '/products/stock',
-                                '/static/core/assets/service_logos/stock_logo.svg',
-                                h('product_stock_title'),
-                                h('product_stock_desc'),
-                                true,
-                            )}
-                            ${this._renderProductNavCard(
-                                '/products/crm',
-                                '/static/core/assets/service_logos/crm_logo.svg',
-                                h('product_crm_title'),
-                                h('product_crm_desc'),
-                                true,
-                            )}
-                            ${this._renderProductNavCard(
-                                '/products/sync',
-                                '/static/core/assets/service_logos/sync_logo.svg',
-                                h('product_sync_title'),
-                                h('product_sync_desc'),
-                                true,
-                            )}
-                            ${this._renderProductNavCard(
-                                '/products/documents',
-                                '/static/core/assets/service_logos/documents_logo.svg',
-                                h('product_documents_title'),
-                                h('product_documents_desc'),
-                                true,
-                            )}
-                            ${this._renderProductNavCard(
-                                '/products/wiki',
-                                '/static/core/assets/service_logos/wiki_logo.svg',
-                                h('product_wiki_title'),
-                                h('product_wiki_desc'),
-                                true,
-                            )}
-                            ${this._renderProductNavCard(
-                                '/products/shop',
-                                '/static/core/assets/service_logos/shop_logo.svg',
-                                h('product_shop_title'),
-                                h('product_shop_desc'),
-                                true,
-                            )}
-                            ${this._renderProductNavCard(
-                                '/products/restaurant',
-                                '/static/core/assets/service_logos/shop_logo.svg',
-                                h('product_restaurant_title'),
-                                h('product_restaurant_desc'),
-                                true,
-                            )}
-                            ${this._renderProductNavCard(
-                                '/products/geo',
-                                '/static/core/assets/service_logos/geo_logo.svg',
-                                h('product_geo_title'),
-                                h('product_geo_desc'),
-                                true,
-                            )}
+                            ${this._renderProductNavCards(true)}
+                            ${this._renderIndustryLinks(true)}
                         </div>
                     </div>
 

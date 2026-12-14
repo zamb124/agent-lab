@@ -67,7 +67,7 @@ def route_title(page: PublicPage, locale: SeoLocale, brand: PlatformBrandConfig)
 
 
 def _product_bundle(page: PublicPage, locale: SeoLocale) -> JsonObject:
-    """Запись ``frontend_products.<key>``: ключ — последний сегмент ``products/<key>``."""
+    """Запись ``frontend_products.<key>``: ключ — slug продукта или отраслевого решения."""
     return _bundle_object(
         _translations("frontend_products", locale), page.path.rsplit("/", 1)[-1]
     )

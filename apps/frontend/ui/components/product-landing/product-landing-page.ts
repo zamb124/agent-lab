@@ -12,13 +12,11 @@ import '../cosmic/cosmic-scope.js';
 import '../cosmic/scramble-text.js';
 import { applyPublicDocumentMeta, PublicDocumentMetaSyncController } from '../../_helpers/public-document-meta.js';
 import { getPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js';
-import { FrontendLeadFormModal } from '../../modals/lead-form-modal.js';
 import type {CSSResultGroup, TemplateResult} from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { AuthStatus } from '@platform/lib/events/reducers/auth.js';
 
-export type ProductLandingSection = 'hero' | 'download' | 'gallery' | 'features' | 'steps' | 'benefits' | 'use-cases' | 'faq' | 'cta'
-    | 'stats' | 'model' | 'compare' | 'cycle' | 'screens' | 'digest' | 'roi';
+export type ProductLandingSection = 'hero' | 'download' | 'gallery' | 'features' | 'steps' | 'benefits' | 'use-cases' | 'faq' | 'cta';
 
 /** Таргет скачивания десктопного продукта: ОС и архитектура (macOS — универсальный), URL ассета релиза. */
 export interface ProductLandingDownloadTarget {
@@ -36,12 +34,6 @@ export interface ProductLandingGalleryImage {
     altKey: string;
 }
 
-/** Кадр экрана с подписью: ключ `captionKey` разворачивается в `${captionKey}_t`/`${captionKey}_d`. */
-export interface ProductLandingScreenImage {
-    image: ProductLandingHeroImage;
-    captionKey: string;
-}
-
 export type ProductLandingServiceEntry = 'flows' | 'crm' | 'sync' | 'documents' | 'frontend' | 'geo' | 'wiki' | 'shop' | 'worktracker' | 'stock';
 export type ProductLandingAccent = 'accent' | 'success' | 'accent-secondary';
 
@@ -53,27 +45,7 @@ export class ProductLandingPage extends PlatformPage {
     static productAccent: ProductLandingAccent = 'accent';
     static faqCount: number = 3;
     static stepCount = 3;
-    static featureCount = 4;
-    /** CTA: 'service' — вход в продукт; 'lead' — модалка заявки на внедрение. */
-    static ctaMode: 'service' | 'lead' = 'service';
-    /** Секция stats — Vestas-ряды «число / подпись / пояснение». */
-    static statCount = 0;
-    /** Секция model — единый кадр-схема цифрового двойника. */
-    static modelImage: ProductLandingHeroImage = { kind: 'static', value: '' };
-    /** Секция compare — таблица по колонкам (порядок = порядок столбцов). */
-    static compareColumns: ('market' | 'others' | 'ours')[] = [];
-    static compareRows = 0;
-    static compareHasNote = false;
-    /** Секция cycle — главы пути заказа «боль → решение → потеря ₽». */
-    static cycleSteps = 0;
-    /** Секция screens — макет-экраны ролей с подписями. */
-    static screenImages: ProductLandingScreenImage[] = [];
-    /** Секция digest — карточка сводки + кадр аналитики. */
-    static digestImage: ProductLandingHeroImage = { kind: 'static', value: '' };
-    static digestLines = 0;
-    static digestChips = 0;
-    /** Секция roi — таблица экономики «цифра vs обычный». */
-    static roiRows = 0;
+    static reading = false;
     static heroImage: ProductLandingHeroImage = { kind: 'static', value: '' };
     static galleryImages: ProductLandingGalleryImage[] = [];
     static downloadTargets: ProductLandingDownloadTarget[] = [];
@@ -87,7 +59,7 @@ export class ProductLandingPage extends PlatformPage {
         new PublicDocumentMetaSyncController(this, () => this._syncProductDocumentMeta());
     }
     private _authStatusSel: SelectController<AuthStatus>;
-    private _localeSel: SelectController<string>;
+    protected _localeSel: SelectController<string>;
 
 
     override connectedCallback(): void {
@@ -129,10 +101,14 @@ export class ProductLandingPage extends PlatformPage {
         return this._resolveImageSrc(heroImage);
     }
 
+    static get marketingPath(): string {
+        return `/products/${this.productKey}`;
+    }
+
     _syncProductDocumentMeta() {
         if (typeof window === 'undefined') return;
-        const productKey = (this.constructor as typeof ProductLandingPage).productKey;
-        if (!productKey) {
+        const ctor = this.constructor as typeof ProductLandingPage;
+        if (!ctor.productKey) {
             throw new Error(`${this.tagName.toLowerCase()}: productKey is required`);
         }
         const origin = window.location.origin;
@@ -141,17 +117,13 @@ export class ProductLandingPage extends PlatformPage {
         applyPublicDocumentMeta({
             title: `${this._t('meta_title')}${platformSuffix}`,
             description: this._t('meta_description'),
-            canonicalUrl: `${origin}/products/${productKey}`,
+            canonicalUrl: `${origin}${window.location.pathname.startsWith('/en/') ? '/en' : ''}${ctor.marketingPath}`,
             ogImageUrl: `${origin}/static/frontend/assets/images/main_img.png`,
         });
     }
 
     _handleProductCtaClick = () => {
         const ctor = this.constructor as typeof ProductLandingPage;
-        if (ctor.ctaMode === 'lead') {
-            this.openModal(FrontendLeadFormModal);
-            return;
-        }
         const serviceEntry = ctor.serviceEntry;
         if (this._authStatusSel.value === 'authenticated') {
             window.location.href = buildServiceEntryUrl(serviceEntry);
@@ -160,26 +132,31 @@ export class ProductLandingPage extends PlatformPage {
         this.openModal('auth.login', { returnPath: buildServiceEntryUrl(serviceEntry) });
     };
 
-    _renderHero() {
-        const heroSrc = this._resolveHeroImageSrc();
+    protected _renderHeroVisual() {
+        return html`
+            <div class="marketing-hero-shot">
+                <img
+                    src=${this._resolveHeroImageSrc()}
+                    alt=${this._t('hero_visual_alt')}
+                    width="1200"
+                    height="675"
+                    loading="eager"
+                    decoding="async"
+                />
+            </div>
+        `;
+    }
+
+    _renderHero(action = this._t('cta_try')) {
         return html`
             <section class="marketing-hero" data-cosmic-chapter data-cosmic-hue="196" data-cosmic-label=${this._t('hero_badge')}>
                 <span class="marketing-hero-badge">${this._t('hero_badge')}</span>
                 <h1 class="marketing-hero-title"><scramble-text .text=${this._t('hero_title')}></scramble-text></h1>
-                <div class="marketing-hero-shot">
-                    <img
-                        src=${heroSrc}
-                        alt=${this._t('hero_visual_alt')}
-                        width="1200"
-                        height="675"
-                        loading="eager"
-                        decoding="async"
-                    />
-                </div>
+                ${this._renderHeroVisual()}
                 <p class="marketing-hero-description">${this._t('hero_description')}</p>
                 <div class="marketing-hero-cta">
                     <platform-button variant="primary" @click=${this._handleProductCtaClick}>
-                        ${this._t('cta_try')}
+                        ${action}
                     </platform-button>
                 </div>
             </section>
@@ -279,14 +256,20 @@ export class ProductLandingPage extends PlatformPage {
         if (galleryImages.length === 0) {
             return html``;
         }
+        return this._renderGalleryImages(this._t('gallery_section_label'), galleryImages.map(({ src, altKey }) => ({
+            src, alt: this._t(altKey),
+        })));
+    }
+
+    protected _renderGalleryImages(label: string, images: { src: string; alt: string }[]) {
         return html`
-            <section class="marketing-gallery" aria-label=${this._t('gallery_section_label')} data-cosmic-chapter data-cosmic-hue="216" data-cosmic-label=${this._t('gallery_section_label')}>
+            <section class="marketing-gallery" aria-label=${label} data-cosmic-chapter data-cosmic-hue="216" data-cosmic-label=${label}>
                 <div class="marketing-gallery-grid">
-                    ${galleryImages.map((galleryImage) => html`
+                    ${images.map((galleryImage) => html`
                             <div class="marketing-hero-shot">
                                 <img
                                     src=${galleryImage.src}
-                                    alt=${this._t(galleryImage.altKey)}
+                                    alt=${galleryImage.alt}
                                     width="1200"
                                     height="673"
                                     loading="lazy"
@@ -301,13 +284,22 @@ export class ProductLandingPage extends PlatformPage {
     }
 
     _renderFeatures() {
+        return this._renderFeatureCards(this._t('hero_badge'), [
+            { title: this._t('f1_title'), description: this._t('f1_desc') },
+            { title: this._t('f2_title'), description: this._t('f2_desc') },
+            { title: this._t('f3_title'), description: this._t('f3_desc') },
+            { title: this._t('f4_title'), description: this._t('f4_desc') },
+        ]);
+    }
+
+    protected _renderFeatureCards(label: string, features: { title: string; description: string }[]) {
         return html`
-            <section class="marketing-features" data-cosmic-chapter data-cosmic-hue="222" data-cosmic-label=${this._t('hero_badge')}>
+            <section class="marketing-features" data-cosmic-chapter data-cosmic-hue="222" data-cosmic-label=${label}>
                 <div class="marketing-features-grid">
-                    ${Array.from({ length: (this.constructor as typeof ProductLandingPage).featureCount }, (_, i) => i + 1).map((index) => html`
+                    ${features.map(({ title, description }) => html`
                             <div class="marketing-feature-card glass-medium glass-interactive">
-                                <h3 class="marketing-feature-title">${this._t(`f${index}_title`)}</h3>
-                                <p class="marketing-feature-description">${this._t(`f${index}_desc`)}</p>
+                                <h3 class="marketing-feature-title">${title}</h3>
+                                <p class="marketing-feature-description">${description}</p>
                             </div>
                         `,
                     )}
@@ -317,17 +309,23 @@ export class ProductLandingPage extends PlatformPage {
     }
 
     _renderSteps() {
+        const steps = [
+            { title: this._t('s1_h'), description: this._t('s1_p') },
+            { title: this._t('s2_h'), description: this._t('s2_p') },
+            { title: this._t('s3_h'), description: this._t('s3_p') },
+            { title: this._t('s4_h'), description: this._t('s4_p') },
+        ];
         return html`
             <section class="marketing-steps" data-cosmic-chapter data-cosmic-hue="235" data-cosmic-label=${this._t('how_title')}>
                 <div class="marketing-steps-container">
                     <h2 class="marketing-steps-title">${this._t('how_title')}</h2>
                     <div class="marketing-steps-grid">
-                        ${[1, 2, 3, 4].map((index) => html`
+                        ${steps.map(({ title, description }, index) => html`
                                 <div class="marketing-step-item">
-                                    <div class="marketing-step-number">${index}</div>
+                                    <div class="marketing-step-number">${index + 1}</div>
                                     <div class="marketing-step-content">
-                                        <h3>${this._t(`s${index}_h`)}</h3>
-                                        <p>${this._t(`s${index}_p`)}</p>
+                                        <h3>${title}</h3>
+                                        <p>${description}</p>
                                     </div>
                                 </div>
                             `,
@@ -361,14 +359,15 @@ export class ProductLandingPage extends PlatformPage {
     }
 
     _renderUseCases() {
+        const cases = [this._t('uc1'), this._t('uc2'), this._t('uc3'), this._t('uc4'), this._t('uc5'), this._t('uc6')];
         return html`
             <section class="marketing-use-cases" data-cosmic-chapter data-cosmic-hue="205" data-cosmic-label=${this._t('use_cases_title')}>
                 <h2 class="marketing-use-cases-title">${this._t('use_cases_title')}</h2>
                 <div class="marketing-use-cases-grid">
-                    ${[1, 2, 3, 4, 5, 6].map((index) => html`
+                    ${cases.map((text, index) => html`
                             <div class="marketing-use-case-item">
-                                <span class="marketing-use-case-num">${index}</span>
-                                <span class="marketing-use-case-text">${this._t(`uc${index}`)}</span>
+                                <span class="marketing-use-case-num">${index + 1}</span>
+                                <span class="marketing-use-case-text">${text}</span>
                             </div>
                         `,
                     )}
@@ -377,15 +376,22 @@ export class ProductLandingPage extends PlatformPage {
         `;
     }
 
-    _renderFaq() {
+    protected _faqItems() {
+        return Array.from({ length: (this.constructor as typeof ProductLandingPage).faqCount }, (_, i) => ({
+            question: this._t(`faq${i + 1}_q`),
+            answer: this._t(`faq${i + 1}_a`),
+        }));
+    }
+
+    _renderFaq(title = this._t('faq_title')) {
         return html`
-            <section class="marketing-faq" data-cosmic-chapter data-cosmic-hue="198" data-cosmic-label=${this._t('faq_title')}>
-                <h2 class="marketing-faq-title">${this._t('faq_title')}</h2>
+            <section class="marketing-faq" data-cosmic-chapter data-cosmic-hue="198" data-cosmic-label=${title}>
+                <h2 class="marketing-faq-title">${title}</h2>
                 <div class="marketing-faq-list">
-                    ${Array.from({ length: (this.constructor as typeof ProductLandingPage).faqCount }, (_, i) => i + 1).map((index) => html`
+                    ${this._faqItems().map(({ question, answer }) => html`
                             <details class="marketing-faq-item">
-                                <summary>${this._t(`faq${index}_q`)}</summary>
-                                <p class="marketing-faq-answer">${this._t(`faq${index}_a`)}</p>
+                                <summary>${question}</summary>
+                                <p class="marketing-faq-answer">${answer}</p>
                             </details>
                         `,
                     )}
@@ -394,249 +400,15 @@ export class ProductLandingPage extends PlatformPage {
         `;
     }
 
-    _renderStats() {
-        const statCount = (this.constructor as typeof ProductLandingPage).statCount;
-        if (statCount === 0) {
-            throw new Error(`${this.tagName.toLowerCase()}: stats section requires statCount`);
-        }
-        return html`
-            <section class="marketing-stats" data-cosmic-chapter data-cosmic-hue="262" data-cosmic-label=${this._t('stats_label')}>
-                ${Array.from({ length: statCount }, (_, i) => i + 1).map((index) => html`
-                        <div class="marketing-stat-row">
-                            <div class="marketing-stat-value">${this._t(`stat${index}_value`)}</div>
-                            <div>
-                                <h3 class="marketing-stat-label">${this._t(`stat${index}_label`)}</h3>
-                                <p class="marketing-stat-note">${this._t(`stat${index}_note`)}</p>
-                            </div>
-                        </div>
-                    `,
-                )}
-            </section>
-        `;
-    }
-
-    _renderModel() {
-        const modelSrc = this._resolveImageSrc((this.constructor as typeof ProductLandingPage).modelImage);
-        return html`
-            <section class="marketing-model" data-cosmic-chapter data-cosmic-hue="190" data-cosmic-label=${this._t('model_label')}>
-                <div class="marketing-model-head">
-                    <p class="marketing-model-label">${this._t('model_label')}</p>
-                    <div>
-                        <h2 class="marketing-model-title">${this._t('model_title')}</h2>
-                        <p class="marketing-model-sub">${this._t('model_sub')}</p>
-                    </div>
-                </div>
-                <div class="marketing-hero-shot">
-                    <img
-                        src=${modelSrc}
-                        alt=${this._t('model_visual_alt')}
-                        width="1200"
-                        height="750"
-                        loading="lazy"
-                        decoding="async"
-                    />
-                </div>
-            </section>
-        `;
-    }
-
-    _renderCompare() {
-        const ctor = this.constructor as typeof ProductLandingPage;
-        const columns = ctor.compareColumns;
-        if (columns.length === 0 || ctor.compareRows === 0) {
-            throw new Error(`${this.tagName.toLowerCase()}: compare section requires compareColumns and compareRows`);
-        }
-        const gridColumns = `grid-template-columns: minmax(11rem, 1.15fr) repeat(${columns.length}, 1fr)`;
-        return html`
-            <section class="marketing-compare" data-cosmic-chapter data-cosmic-hue="244" data-cosmic-label=${this._t('compare_label')}>
-                <div class="marketing-compare-head">
-                    <p class="marketing-compare-label">${this._t('compare_label')}</p>
-                    <div>
-                        <h2 class="marketing-compare-title">${this._t('cmp_title')}</h2>
-                        <p class="marketing-compare-sub">${this._t('cmp_sub')}</p>
-                    </div>
-                </div>
-                <div class="marketing-gridtable">
-                    <div class="marketing-gridtable-row marketing-gridtable-row--head" style=${gridColumns}>
-                        <div class="marketing-gridtable-cell">${this._t('cmp_col_label')}</div>
-                        ${columns.map((col) => html`
-                                <div class="marketing-gridtable-cell ${col === 'ours' ? 'marketing-gridtable-cell--ours' : ''}">
-                                    ${this._t(`cmp_col_${col}`)}
-                                </div>
-                            `,
-                        )}
-                    </div>
-                    ${Array.from({ length: ctor.compareRows }, (_, i) => i + 1).map((index) => html`
-                            <div class="marketing-gridtable-row" style=${gridColumns}>
-                                <div class="marketing-gridtable-cell">${this._t(`cmp_r${index}_label`)}</div>
-                                ${columns.map((col) => html`
-                                        <div class="marketing-gridtable-cell ${col === 'ours' ? 'marketing-gridtable-cell--ours' : ''}">
-                                            ${this._t(`cmp_r${index}_${col}`)}
-                                        </div>
-                                    `,
-                                )}
-                            </div>
-                        `,
-                    )}
-                </div>
-                <div class="marketing-compare-verdict">${this._t('cmp_verdict')}</div>
-                ${ctor.compareHasNote ? html`<p class="marketing-compare-note">${this._t('cmp_note')}</p>` : ''}
-            </section>
-        `;
-    }
-
-    _renderCycle() {
-        const cycleSteps = (this.constructor as typeof ProductLandingPage).cycleSteps;
-        if (cycleSteps === 0) {
-            throw new Error(`${this.tagName.toLowerCase()}: cycle section requires cycleSteps`);
-        }
-        return html`
-            <section class="marketing-cycle" data-cosmic-chapter data-cosmic-hue="205" data-cosmic-label=${this._t('cycle_label')}>
-                <div class="marketing-cycle-head">
-                    <p class="marketing-cycle-label">${this._t('cycle_label')}</p>
-                    <div>
-                        <h2 class="marketing-cycle-title">${this._t('cycle_title')}</h2>
-                        <p class="marketing-cycle-sub">${this._t('cycle_sub')}</p>
-                    </div>
-                </div>
-                ${Array.from({ length: cycleSteps }, (_, i) => i + 1).map((index) => html`
-                        <div class="marketing-cycle-step">
-                            <span class="marketing-cycle-num">${String(index).padStart(2, '0')}</span>
-                            <div>
-                                <h3 class="marketing-cycle-name">${this._t(`cyc${index}_t`)}</h3>
-                                <p class="marketing-cycle-pain">${this._t(`cyc${index}_pain`)}</p>
-                            </div>
-                            <div>
-                                <p class="marketing-cycle-sol">${this._t(`cyc${index}_sol`)}</p>
-                                <span class="marketing-cycle-loss">${this._t(`cyc${index}_loss`)}</span>
-                            </div>
-                        </div>
-                    `,
-                )}
-                <div class="marketing-cycle-total">
-                    <p class="marketing-cycle-total-label">${this._t('cycle_total_label')}</p>
-                    <span class="marketing-cycle-total-value">${this._t('cycle_total_value')}</span>
-                </div>
-            </section>
-        `;
-    }
-
-    _renderScreens() {
-        const screenImages = (this.constructor as typeof ProductLandingPage).screenImages;
-        if (screenImages.length === 0) {
-            throw new Error(`${this.tagName.toLowerCase()}: screens section requires screenImages`);
-        }
-        return html`
-            <section class="marketing-screens" data-cosmic-chapter data-cosmic-hue="218" data-cosmic-label=${this._t('screens_label')}>
-                <h2 class="marketing-screens-title">${this._t('scr_title')}</h2>
-                <p class="marketing-screens-sub">${this._t('scr_sub')}</p>
-                ${screenImages.map((screen) => html`
-                        <div class="marketing-screen-row">
-                            <p class="marketing-screen-caption">
-                                <strong>${this._t(`${screen.captionKey}_t`)}</strong>
-                                ${this._t(`${screen.captionKey}_d`)}
-                            </p>
-                            <div class="marketing-hero-shot">
-                                <img
-                                    src=${this._resolveImageSrc(screen.image)}
-                                    alt=${this._t(`${screen.captionKey}_t`)}
-                                    width="1200"
-                                    height="750"
-                                    loading="lazy"
-                                    decoding="async"
-                                />
-                            </div>
-                        </div>
-                    `,
-                )}
-            </section>
-        `;
-    }
-
-    _renderDigest() {
-        const ctor = this.constructor as typeof ProductLandingPage;
-        const digestSrc = this._resolveImageSrc(ctor.digestImage);
-        return html`
-            <section class="marketing-digest" data-cosmic-chapter data-cosmic-hue="256" data-cosmic-label=${this._t('dig_label')}>
-                <h2 class="marketing-digest-title">${this._t('dig_title')}</h2>
-                <p class="marketing-digest-sub">${this._t('dig_sub')}</p>
-                <div class="marketing-digest-grid">
-                    <div class="marketing-digest-card">
-                        <p class="marketing-digest-when">${this._t('dig_when')}</p>
-                        <h3 class="marketing-digest-card-title">${this._t('dig_card_title')}</h3>
-                        ${Array.from({ length: ctor.digestLines }, (_, i) => i + 1).map((index) => html`
-                                <div class="marketing-digest-row">
-                                    <span class="marketing-digest-row-k">${this._t(`dig_line${index}_k`)}</span>
-                                    <span class="marketing-digest-row-v">${this._t(`dig_line${index}_v`)}</span>
-                                </div>
-                            `,
-                        )}
-                        <div class="marketing-digest-tip"><strong>✦</strong> ${this._t('dig_tip')}</div>
-                    </div>
-                    <div class="marketing-hero-shot">
-                        <img
-                            src=${digestSrc}
-                            alt=${this._t('dig_visual_alt')}
-                            width="1200"
-                            height="750"
-                            loading="lazy"
-                            decoding="async"
-                        />
-                    </div>
-                </div>
-                <div class="marketing-digest-chips">
-                    ${Array.from({ length: ctor.digestChips }, (_, i) => i + 1).map((index) => html`
-                            <span class="marketing-digest-chip">${this._t(`dig_chip${index}`)}</span>
-                        `,
-                    )}
-                </div>
-            </section>
-        `;
-    }
-
-    _renderRoi() {
-        const roiRows = (this.constructor as typeof ProductLandingPage).roiRows;
-        if (roiRows === 0) {
-            throw new Error(`${this.tagName.toLowerCase()}: roi section requires roiRows`);
-        }
-        return html`
-            <section class="marketing-roi" data-cosmic-chapter data-cosmic-hue="232" data-cosmic-label=${this._t('roi_label')}>
-                <div class="marketing-roi-head">
-                    <p class="marketing-roi-label">${this._t('roi_label')}</p>
-                    <div>
-                        <h2 class="marketing-roi-title">${this._t('roi_title')}</h2>
-                        <p class="marketing-roi-sub">${this._t('roi_sub')}</p>
-                    </div>
-                </div>
-                <div class="marketing-gridtable">
-                    <div class="marketing-gridtable-row marketing-gridtable-row--head" style="grid-template-columns: minmax(11rem, 1.2fr) 1fr 1fr">
-                        <div class="marketing-gridtable-cell">${this._t('roi_col_label')}</div>
-                        <div class="marketing-gridtable-cell">${this._t('roi_col_digital')}</div>
-                        <div class="marketing-gridtable-cell">${this._t('roi_col_manual')}</div>
-                    </div>
-                    ${Array.from({ length: roiRows }, (_, i) => i + 1).map((index) => html`
-                            <div class="marketing-gridtable-row" style="grid-template-columns: minmax(11rem, 1.2fr) 1fr 1fr">
-                                <div class="marketing-gridtable-cell">${this._t(`roi_r${index}_label`)}</div>
-                                <div class="marketing-gridtable-cell marketing-gridtable-cell--ours">${this._t(`roi_r${index}_digital`)}</div>
-                                <div class="marketing-gridtable-cell">${this._t(`roi_r${index}_manual`)}</div>
-                            </div>
-                        `,
-                    )}
-                </div>
-                <p class="marketing-roi-note">${this._t('roi_note')}</p>
-            </section>
-        `;
-    }
-
-    _renderCta() {
+    _renderCta(action = this._t('cta_button'), back = { href: '/', title: this._t('back_home') }) {
         return html`
             <section class="marketing-cta" data-cosmic-chapter data-cosmic-hue="186" data-cosmic-label=${this._t('cta_title')}>
                 <h2 class="marketing-cta-title">${this._t('cta_title')}</h2>
                 <p class="marketing-cta-subtitle">${this._t('cta_subtitle')}</p>
                 <platform-button variant="primary" @click=${this._handleProductCtaClick}>
-                    ${this._t('cta_button')}
+                    ${action}
                 </platform-button>
-                <a href="/" class="marketing-back-link">${this._t('back_home')}</a>
+                <a href=${back.href} class="marketing-back-link">${back.title}</a>
             </section>
         `;
     }
@@ -661,34 +433,24 @@ export class ProductLandingPage extends PlatformPage {
                 return this._renderFaq();
             case 'cta':
                 return this._renderCta();
-            case 'stats':
-                return this._renderStats();
-            case 'model':
-                return this._renderModel();
-            case 'compare':
-                return this._renderCompare();
-            case 'cycle':
-                return this._renderCycle();
-            case 'screens':
-                return this._renderScreens();
-            case 'digest':
-                return this._renderDigest();
-            case 'roi':
-                return this._renderRoi();
             default:
                 throw new Error(`${this.tagName.toLowerCase()}: unknown section ${sectionKey}`);
         }
     }
 
-    override render(): TemplateResult {
+    protected _renderSections(): TemplateResult[] {
         const sections = (this.constructor as typeof ProductLandingPage).sections;
         if (!sections.length) {
             throw new Error(`${this.tagName.toLowerCase()}: sections are required`);
         }
+        return sections.map((section) => this._renderSection(section));
+    }
+
+    override render(): TemplateResult {
         return html`
-            <cosmic-scope class="marketing-page-container">
+            <cosmic-scope class="marketing-page-container" ?reading=${(this.constructor as typeof ProductLandingPage).reading}>
                 <landing-header></landing-header>
-                ${sections.map((sectionKey) => this._renderSection(sectionKey))}
+                ${this._renderSections()}
                 <landing-footer></landing-footer>
             </cosmic-scope>
         `;

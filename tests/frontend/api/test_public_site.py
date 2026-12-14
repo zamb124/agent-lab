@@ -127,6 +127,9 @@ async def test_sitemap_marketing_contains_image_namespace_and_preview_urls(front
         "/products/geo",
         "/products/wiki",
         "/products/shop",
+        "/solutions/restaurant",
+        "/solutions/coffee-shop",
+        "/solutions/flowers",
         "/products/worktracker",
         "/products/stock",
         "/policy",
@@ -137,6 +140,17 @@ async def test_sitemap_marketing_contains_image_namespace_and_preview_urls(front
     assert 'hreflang="en"' in text
     assert 'hreflang="x-default"' in text
     assert "/en/products/agents" in text
+
+
+@pytest.mark.asyncio
+async def test_restaurant_redirect_preserves_locale_and_attribution(frontend_client: AsyncClient) -> None:
+    for prefix in ("", "/en"):
+        response = await frontend_client.get(
+            f"{prefix}/products/restaurant?utm_source=menu&utm_campaign=qr",
+            follow_redirects=False,
+        )
+        assert response.status_code == 301
+        assert response.headers["location"] == f"{prefix}/solutions/restaurant?utm_source=menu&utm_campaign=qr"
 
 
 @pytest.mark.asyncio

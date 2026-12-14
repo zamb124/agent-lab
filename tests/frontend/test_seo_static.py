@@ -11,6 +11,8 @@ from apps.frontend.seo.llms import build_llms_txt
 from apps.frontend.seo.meta import render_index_html
 from apps.frontend.seo.pages import (
     PUBLIC_PAGES,
+    PUBLIC_PRODUCT_KEYS,
+    SEO_LOCALES,
     localized_marketing_path,
     public_page_for_path,
 )
@@ -157,6 +159,23 @@ _SNAPSHOT_HTML = """<!DOCTYPE html>
 <meta name="twitter:image" content="https://linnex.io/static/frontend/assets/images/main_img.png">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite"}</script>
 </head><body><landing-footer></landing-footer></body></html>"""
+
+
+def test_shop_solutions_have_localized_meta_without_creating_products() -> None:
+    assert public_page_for_path("products/restaurant") is None
+    for slug in ("restaurant", "coffee-shop", "flowers"):
+        assert slug not in PUBLIC_PRODUCT_KEYS
+        page = public_page_for_path(f"solutions/{slug}")
+        assert page is not None and page.kind == "solution"
+        for locale in SEO_LOCALES:
+            html = postprocess_snapshot(
+                _SNAPSHOT_HTML, page=page, locale=locale, brand=_brand(), seo_base_url=_seo_base()
+            )
+            path = localized_marketing_path(page.path, locale)
+            assert f'<link rel="canonical" href="{_seo_base()}/{path}">' in html
+            assert "<title>Shop " in html
+            assert "SoftwareApplication" not in html
+            assert "BreadcrumbList" in html
 
 
 def test_postprocess_snapshot_rewrites_head() -> None:

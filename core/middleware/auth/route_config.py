@@ -145,6 +145,7 @@ ROUTE_RULES: list[RouteRule] = [
 
     # Страницы продуктов (публичный доступ)
     RouteRule("/products/*", auth_required=False, context_type="anonymous"),
+    RouteRule("/solutions/*", auth_required=False, context_type="anonymous"),
     RouteRule("/demo/*", auth_required=False, context_type="anonymous"),
     RouteRule("/blog", auth_required=False, context_type="anonymous"),
     RouteRule("/blog/*", auth_required=False, context_type="anonymous"),

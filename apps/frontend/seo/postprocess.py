@@ -148,7 +148,7 @@ def postprocess_snapshot(
     # Продуктовая страница: SPA синкает meta после загрузки i18n-бандла и в
     # снапшот запечатывался сырой i18n-ключ — title/description/og/twitter
     # владеются сервером: отсутствующие в снапшоте теги инжектятся в head.
-    if page.kind == "product":
+    if page.kind in ("product", "solution"):
         doc_title, doc_description = product_document_meta(page, brand, locale)
         out = _set_title(out, doc_title)
         out = _set_or_inject(

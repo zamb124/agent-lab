@@ -14,10 +14,10 @@
    совпадает с ``PublicPage.path`` — опечатка в ключе ломает паритет.
 6. ``routes.<route_key>`` есть в ``frontend.json`` обеих локалей — JSON-LD
    берёт оттуда nav-тайтлы breadcrumb.
-7. ``products/<key>`` страницы имеют запись ``<key>`` в
+7. Страницы продуктов и отраслевых решений имеют запись ``<key>`` в
    ``frontend_products.json`` обеих локалей с ``meta_title``/``meta_description``
-   — JSON-LD SoftwareApplication.
-8. ``ownsDocumentMeta`` на роуте ↔ вид страницы: product/legal/support/about
+   для серверной меты. Решение принадлежит продукту и не объявляет SoftwareApplication.
+8. ``ownsDocumentMeta`` на роуте ↔ вид страницы: product/solution/legal/support/about
    и ``blog-post`` синкают document meta сами (``PublicDocumentMetaSyncController``),
    app-level ``_syncPublicHtmlMeta`` их пропускает; на остальных публичных
    роутах флаг запрещён — иначе мету не пишет никто.
@@ -54,7 +54,7 @@ _JSON_OBJECT_ADAPTER: TypeAdapter[JsonObject] = TypeAdapter(JsonObject)
 
 # Виды страниц, чьи компоненты сами пишут document meta —
 # их роутам нужен ownsDocumentMeta: true, чтобы app-level sync не дублировал.
-_SELF_MANAGED_META_KINDS = ("product", "legal", "support", "about")
+_SELF_MANAGED_META_KINDS = ("product", "solution", "legal", "support", "about")
 # Параметризованный роут вне реестра: пост блога берёт мету из API-ответа.
 _SELF_MANAGED_EXTRA_ROUTES = ("blog-post",)
 
@@ -115,6 +115,15 @@ def main() -> int:
     product_bundles = {loc: _i18n_bundle(loc, "frontend_products") for loc in ("ru", "en")}
 
     for page in PUBLIC_PAGES:
+        if (page.kind == "solution") != page.path.startswith("solutions/"):
+            errors.append(f"'{page.path}': путь solutions/<slug> требует kind=solution")
+        if page.kind == "solution":
+            route = registry.get(page.route_key)
+            parent = registry.get(route.parent) if route and route.parent else None
+            if parent is None or not parent.path.startswith("products/"):
+                errors.append(f"'{page.path}': родителем решения должен быть продукт")
+            if "software_app" in page.ld:
+                errors.append(f"'{page.path}': решение не регистрируется как SoftwareApplication")
         if page.path and page.path not in spa_paths:
             errors.append(f"public page '{page.path}' без маршрута в FRONTEND_ROUTES")
         if not _covered(page.path, patterns):
@@ -138,16 +147,18 @@ def main() -> int:
             routes_obj = route_bundles[loc].get("routes")
             if not isinstance(routes_obj, dict) or page.route_key not in routes_obj:
                 errors.append(f"routes.{page.route_key} нет в frontend.json ({loc})")
-            if page.kind == "product":
+            if page.kind in ("product", "solution"):
                 product_key = page.path.rsplit("/", 1)[-1]
                 product = product_bundles[loc].get(product_key)
-                missing = not isinstance(product, dict) or any(
-                    not product.get(k) for k in ("meta_title", "meta_description")
-                )
-                if missing:
-                    errors.append(
-                        f"frontend_products.{product_key} без meta_title/meta_description ({loc})"
-                    )
+                required = ["meta_title", "meta_description"]
+                if page.kind == "solution":
+                    required.extend((
+                        "nav_description", "lead_comment", "example_item",
+                        "example_options", "example_fulfillment", "product_alt", "order_alt",
+                    ))
+                for key in required:
+                    if not isinstance(product, dict) or not product.get(key):
+                        errors.append(f"frontend_products.{product_key}.{key} отсутствует ({loc})")
 
     for path in sorted(landing_paths):
         if path not in public_paths:
