@@ -118,7 +118,7 @@ final class ShellController: CAPBridgeViewController, ASWebAuthenticationPresent
 
     func rendered(_ id: String) {
         let current = navigation
-        webView?.evaluateJavaScript("document.documentElement.dataset.linnexFrame") { [weak self] value, _ in
+        webView?.evaluateJavaScript("window.__PLATFORM_BRAND__ && document.documentElement.dataset.linnexFrame") { [weak self] value, _ in
             guard let self, current == self.navigation, value as? String == id else { return }
             self.cancelTimers()
             self.retried = false

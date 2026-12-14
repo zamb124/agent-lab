@@ -20,6 +20,20 @@ for (const [product, { name, ios, android, entry }] of Object.entries(products))
             }).trim();
             const read = (file: string) => readFileSync(join(work, file), 'utf8');
             const config = JSON.parse(read('capacitor.config.json'));
+            // A route can update before i18n renders the dialog. Both shells must keep
+            // the recovery controls available if the brand request failed.
+            const controller = read(platform === 'ios'
+                ? 'ios/App/App/ShellController.swift'
+                : 'android/app/src/main/java/io/linnex/app/MainActivity.java');
+            const frame = controller.match(/evaluateJava[Ss]cript\("([^"]+)"/)?.[1];
+            assert.ok(frame);
+            for (const brand of [undefined, { platformName: name }]) {
+                const result = runInNewContext(frame, {
+                    window: { __PLATFORM_BRAND__: brand },
+                    document: { documentElement: { dataset: { linnexFrame: 'current' } } },
+                });
+                assert.equal(result, brand ? 'current' : undefined);
+            }
             assert.equal(config.appName, name);
             assert.equal(config.appId, platform === 'ios' ? ios : android);
             const shell = config.plugins.LinnexShell;

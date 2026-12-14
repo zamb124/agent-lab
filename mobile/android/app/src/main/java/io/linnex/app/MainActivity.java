@@ -91,7 +91,7 @@ public final class MainActivity extends BridgeActivity {
 
     void rendered(String documentId) {
         long navigation = panel.navigation;
-        bridge.getWebView().evaluateJavascript("document.documentElement.dataset.linnexFrame", value -> {
+        bridge.getWebView().evaluateJavascript("window.__PLATFORM_BRAND__ && document.documentElement.dataset.linnexFrame", value -> {
             if (navigation == panel.navigation && org.json.JSONObject.quote(documentId).equals(value)) {
                 panel.ready();
                 updateBack(modal);
