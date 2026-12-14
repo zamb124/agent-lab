@@ -492,7 +492,7 @@ export class FlowUIConversation extends LitElement {
                     : html`<div class="bubble assistant"><div class="assistant-response fu-prose">${unsafeHTML(markdownToHtml(entry.text))}</div></div>`)
                 : turn.user ? html`${turn.user.text !== '' ? html`<div class="bubble user">${turn.user.text}</div>` : ''}` : ''}
             ${turn.user ? this._userFiles(turn.user.files, 'user') : ''}
-            ${turn.activity.length > 0 ? activityChips(turn.activity, this._locale) : ''}
+            ${turn.activity.length > 0 ? activityChips(turn.activity, this._locale, this.host?.interface) : ''}
             ${turn.reasoning !== '' ? html`<details class="reasoning"><summary>${flowUIText(this._locale, 'reasoning')}</summary><pre>${turn.reasoning}</pre></details>` : ''}
             ${loggedAssistant ? nothing : this._assistant(turn)}
             ${cards}

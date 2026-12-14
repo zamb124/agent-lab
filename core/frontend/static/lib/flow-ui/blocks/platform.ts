@@ -6,6 +6,7 @@
 import { isPlainRecord } from '../../events/payload.js';
 import { html, nothing } from 'lit';
 import { flowUIMediaSrc, resolveAgentIdentityImageSrc } from '../runtime/agent-identity-image.js';
+import { memoryBanksOfInterface } from '../runtime/memory-activity.js';
 import { taskActivity } from '../runtime/conversation.js';
 import { blockText as text, blockUrl } from '../runtime/templating.js';
 import { flowUIGlyph } from '../utils/glyph.js';
@@ -41,7 +42,8 @@ const MEMORY_BRAIN_ICON = html`<svg class="brain-icon" viewBox="0 0 16 16" width
     <path d="M9.8 2.6c1.5 0 2.7 1.2 2.7 2.7 0 .4-.1.8-.2 1.1.9.6 1.5 1.6 1.5 2.8 0 1.1-.5 2-1.3 2.6-.1 1.4-1.3 2.6-2.8 2.6-.6 0-1.2-.2-1.7-.6V2.9c.5-.2 1.1-.3 1.8-.3z" fill="currentColor" opacity=".55"/>
 </svg>`;
 
-export function activityChips(items: readonly FlowUiActivityItem[], locale: string = 'ru') {
+export function activityChips(items: readonly FlowUiActivityItem[], locale: string = 'ru', iface?: unknown) {
+    const banks = memoryBanksOfInterface(iface);
     return html`<div class="fu-chips">${items.map((item) => {
         const isLocal = item.kind === 'local_tool';
         const isMemory = item.kind === 'memory' || item.kind === 'memory_retain';
@@ -69,7 +71,7 @@ export function activityChips(items: readonly FlowUiActivityItem[], locale: stri
                                 .replace('{total}', String(memory.hitCount))}</span>` : nothing}
                         ${memory.durationMs > 0 ? html`<span class="meta-row">${flowUIText(locale, 'memory_detail_duration')}: ${memory.durationMs} ${flowUIText(locale, 'memory_detail_ms')}</span>` : nothing}
                         ${memory.writtenCount > 0 ? html`<span class="meta-row">${flowUIText(locale, 'memory_detail_written')}: ${memory.writtenCount}</span>` : nothing}
-                        ${memory.namespace !== '' ? html`<span class="meta-row meta-ns">${memory.namespace}</span>` : nothing}
+                        ${memory.namespace !== '' ? html`<span class="meta-row meta-ns">${banks.find(bank => bank.namespace === memory.namespace)?.name ?? memory.namespace}</span>` : nothing}
                     </div>
                 </div>
             </details>`;

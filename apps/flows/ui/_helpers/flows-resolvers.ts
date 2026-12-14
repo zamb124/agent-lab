@@ -173,6 +173,12 @@ export function resolveFlowId(state: unknown) {
 /**
  * Resolve активного branch id (или null).
  */
+/** The canvas names the base graph "base". Runtime operations address it as "default". */
+export function executionBranchId(branchId: string): string {
+    const id = branchId.trim();
+    return id === '' || id === 'base' ? 'default' : id;
+}
+
 export function resolveBranchId(state: unknown) {
     if (!isPlainObject(state)) return null;
     return isNonEmptyString(state.currentBranchId) ? state.currentBranchId : null;

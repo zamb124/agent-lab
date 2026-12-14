@@ -1,25 +1,16 @@
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
+import '../platform-icon.js';
 import { PlatformElement } from '../../platform-element/index.js';
 
-function fractionDigitsFromPositiveStep(step: number): number {
-    if (!Number.isFinite(step) || step <= 0) {
-        throw new Error('platform-field-number: step must be a finite positive number');
-    }
-    const s = step.toString();
-    const eIdx = s.indexOf('e-');
-    if (eIdx !== -1) {
-        const exp = parseInt(s.slice(eIdx + 2), 10);
-        if (!Number.isFinite(exp)) {
-            throw new Error('platform-field-number: invalid step exponent');
-        }
-        return exp;
-    }
-    const dot = s.indexOf('.');
-    if (dot === -1) {
-        return 0;
-    }
-    return s.length - dot - 1;
+/** Preserve precision when the user types more digits than the step. */
+function decimalPlaces(value: number): number {
+    const raw = String(value);
+    const exp = raw.indexOf('e');
+    const point = raw.indexOf('.');
+    const digits = exp === -1 ? raw.length : exp;
+    const fraction = point === -1 ? 0 : digits - point - 1;
+    return exp === -1 ? fraction : Math.max(0, fraction - Number(raw.slice(exp + 1)));
 }
 
 export class PlatformFieldNumber extends PlatformElement {
@@ -72,19 +63,20 @@ export class PlatformFieldNumber extends PlatformElement {
         const raw = target.value;
         if (target.validity.badInput) return;
         if (raw === '') {
-            this.dispatchEvent(new CustomEvent('change', {
-                detail: { value: null },
-                bubbles: true,
-                composed: true,
-            }));
+            this._commit(null);
             return;
         }
 
         const parsed = target.valueAsNumber;
         if (!Number.isFinite(parsed) || (this.integer && !Number.isSafeInteger(parsed))) return;
 
+        this._commit(parsed);
+    }
+
+    private _commit(value: number | null): void {
+        this.value = value;
         this.dispatchEvent(new CustomEvent('change', {
-            detail: { value: parsed },
+            detail: { value },
             bubbles: true,
             composed: true,
         }));
@@ -102,14 +94,15 @@ export class PlatformFieldNumber extends PlatformElement {
         return this.integer ? 1 : 0.1;
     }
 
-    /**
-     * @param {number} direction
-     */
-    _nudge(direction: number): void {
+    private _onStepKey(event: KeyboardEvent): void {
+        if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+        event.preventDefault();
+        this._nudge(event.key === 'ArrowUp' ? 1 : -1);
+    }
+
+    private _nudge(direction: -1 | 1): void {
         if (this.mode !== 'edit' || this.disabled) return;
-        if (direction !== 1 && direction !== -1) {
-            throw new Error('platform-field-number: direction must be 1 or -1');
-        }
         const root = this.renderRoot;
         const input = root.querySelector('.field-pill-number-input');
         if (!(input instanceof HTMLInputElement)) {
@@ -129,27 +122,22 @@ export class PlatformFieldNumber extends PlatformElement {
         if (input.validity.badInput) return;
         const nextRaw = current + direction * step;
         if (this.integer && !Number.isSafeInteger(nextRaw)) return;
-        const next = this.integer
-            ? nextRaw
-            : parseFloat(nextRaw.toFixed(fractionDigitsFromPositiveStep(step)));
-        this.dispatchEvent(new CustomEvent('change', {
-            detail: { value: next },
-            bubbles: true,
-            composed: true,
-        }));
+        const precision = Math.min(100, Math.max(decimalPlaces(step), decimalPlaces(current)));
+        this._commit(this.integer ? nextRaw : Number(nextRaw.toFixed(precision)));
     }
 
-    /**
-     * @param {'up' | 'down'} dir
-     */
-    _spinChevron(dir: 'up' | 'down'): TemplateResult {
-        const d = dir === 'up'
-            ? 'M5 .5 L9.5 6.5 H.5z'
-            : 'M5 6.5 L9.5 .5 H.5z';
+    private _stepButton(direction: -1 | 1): TemplateResult {
+        const increase = direction === 1;
+        const label = this.t(increase ? 'platform_field.number_increment' : 'platform_field.number_decrement');
         return html`
-            <svg width="11" height="7" viewBox="0 0 10 7" aria-hidden="true">
-                <path fill="currentColor" d=${d} />
-            </svg>
+            <button type="button"
+                class=${increase ? 'field-pill-number-spin-btn field-pill-number-spin-btn-up' : 'field-pill-number-spin-btn field-pill-number-spin-btn-down'}
+                aria-label=${label} title=${label}
+                ?disabled=${this.disabled}
+                @mousedown=${(event: MouseEvent) => event.preventDefault()}
+                @click=${() => this._nudge(direction)}>
+                <platform-icon name=${increase ? 'plus' : 'minus'} size="18" aria-hidden="true"></platform-icon>
+            </button>
         `;
     }
 
@@ -158,11 +146,8 @@ export class PlatformFieldNumber extends PlatformElement {
             const formatted = this._formatDisplay(this.value);
             return formatted != null
                 ? html`<span class="field-pill-readonly-text">${formatted}</span>`
-                : html`<span class="field-pill-empty">${(this.t('platform_field.empty_value') || 'platform_field.empty_value')}</span>`;
+                : html`<span class="field-pill-empty">${this.t('platform_field.empty_value')}</span>`;
         }
-
-        const incLabel = this.t('platform_field.number_increment') || 'platform_field.number_increment';
-        const decLabel = this.t('platform_field.number_decrement') || 'platform_field.number_decrement';
 
         return html`
             <div class="field-pill-number">
@@ -175,30 +160,11 @@ export class PlatformFieldNumber extends PlatformElement {
                     placeholder=${this.placeholder}
                     ?disabled=${this.disabled}
                     @input=${this._onInput}
+                    @keydown=${this._onStepKey}
                 />
                 <div class="field-pill-number-spin">
-                    <button
-                        type="button"
-                        class="field-pill-number-spin-btn field-pill-number-spin-btn-up"
-                        aria-label=${incLabel}
-                        title=${incLabel}
-                        ?disabled=${this.disabled}
-                        @mousedown=${(e: MouseEvent) => e.preventDefault()}
-                        @click=${() => this._nudge(1)}
-                    >
-                        ${this._spinChevron('up')}
-                    </button>
-                    <button
-                        type="button"
-                        class="field-pill-number-spin-btn field-pill-number-spin-btn-down"
-                        aria-label=${decLabel}
-                        title=${decLabel}
-                        ?disabled=${this.disabled}
-                        @mousedown=${(e: MouseEvent) => e.preventDefault()}
-                        @click=${() => this._nudge(-1)}
-                    >
-                        ${this._spinChevron('down')}
-                    </button>
+                    ${this._stepButton(-1)}
+                    ${this._stepButton(1)}
                 </div>
             </div>
         `;

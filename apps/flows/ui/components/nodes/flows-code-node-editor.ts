@@ -11,7 +11,7 @@ import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import './flows-base-node-editor.js';
 import '../editors/flows-code-workbench.js';
-import { asString, isPlainObject } from '../../_helpers/flows-resolvers.js';
+import { asString, executionBranchId, isPlainObject } from '../../_helpers/flows-resolvers.js';
 import {
     normalizeFlowCodeLanguage,
 } from '../../_helpers/flows-code-languages.js';
@@ -208,7 +208,7 @@ export class FlowsCodeNodeEditor extends PlatformElement {
         const cfg = isPlainObject(this.nodeConfig) ? this.nodeConfig : {};
         const code = typeof cfg.code === 'string' ? cfg.code : '';
         const language = normalizeFlowCodeLanguage(cfg.language);
-        const bid = typeof this.branchId === 'string' && this.branchId.length > 0 ? this.branchId : '';
+        const bid = executionBranchId(this.branchId);
         const fid = typeof this.flowId === 'string' ? this.flowId : '';
         return html`
             <flows-base-node-editor

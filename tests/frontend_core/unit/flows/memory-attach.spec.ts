@@ -17,7 +17,7 @@ import {
 import { defaultResourceConfigForType } from '../../../../apps/flows/ui/_helpers/flows-resource-defaults.js';
 
 function branchData() {
-    const nodeResources: Record<string, { resource_id: string }> = {};
+    const nodeResources: Record<string, Record<string, unknown>> = {};
     const resources: Record<string, { resource_type: string; config: { namespace: string } }> = {};
     return {
         nodes: {
@@ -64,6 +64,18 @@ describe('attachMemoryToNode', () => {
         });
         // вход не мутируется
         expect(data.nodes.n1.resources).toEqual({});
+    });
+
+    it('создаёт отдельную рабочую память рядом со справочником и пропускает имена компании', () => {
+        const data = branchData();
+        const read = { resource_type: 'agent_memory', config: { namespace: 'team', capture_enabled: false } };
+        data.nodes.n1.resources = { team: read };
+        const result = attachMemoryToNode({
+            data, nodeId: 'n1', nodeName: 'Assistant',
+            reservedNamespaces: ['assistant-memory', 'assistant-memory-2'],
+        });
+        expect(result.namespace).toBe('assistant-memory-3');
+        expect(result.data).toHaveProperty('nodes.n1.resources.team', read);
     });
 
     it('custom resourceName перекрывает дефолт', () => {

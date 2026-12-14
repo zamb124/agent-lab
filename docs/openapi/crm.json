@@ -792,6 +792,43 @@
         "title": "AddressListView",
         "description": "Ответ `GET .../customer-auth/addresses`."
       },
+      "AgentMemoryDisposition": {
+        "properties": {
+          "skepticism": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Скептицизм",
+            "description": "При high reflect явно маркирует слабо подтверждённое",
+            "default": "medium"
+          },
+          "citation_strictness": {
+            "type": "string",
+            "enum": [
+              "relaxed",
+              "strict"
+            ],
+            "title": "Строгость цитат",
+            "default": "strict"
+          },
+          "answer_verbosity": {
+            "type": "string",
+            "enum": [
+              "concise",
+              "standard",
+              "detailed"
+            ],
+            "title": "Форма ответа",
+            "default": "standard"
+          }
+        },
+        "type": "object",
+        "title": "AgentMemoryDisposition",
+        "description": "Характер рассуждения банка памяти: structured traits для reflect.\n\nУ Hindsight disposition — свободный текст; structured traits дают UI-контролы\nи предсказуемое влияние на промпт."
+      },
       "AttachmentAttachRequest": {
         "properties": {
           "file_id": {
@@ -1419,7 +1456,7 @@
           "updated_at"
         ],
         "title": "CRMSuggest",
-        "description": "Строка ``crm_suggests``. Колонка ключа в базе — ``id``."
+        "description": "Строка ``crm_suggests``. Ключ — ``suggest_id``."
       },
       "CRMTask": {
         "properties": {
@@ -1486,12 +1523,12 @@
             ],
             "title": "Error Message"
           },
-          "data": {
+          "payload": {
             "additionalProperties": {
               "$ref": "#/components/schemas/JsonValue"
             },
             "type": "object",
-            "title": "Data"
+            "title": "Payload"
           },
           "taskiq_task_id": {
             "anyOf": [
@@ -3602,6 +3639,13 @@
         ],
         "title": "DraftRelationshipPatch"
       },
+      "EmptyPayload": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object",
+        "title": "EmptyPayload",
+        "description": "Команда без аргументов: WS `payload: null|{}` и REST без тела/query."
+      },
       "EntityAttachment": {
         "properties": {
           "document_id": {
@@ -3775,6 +3819,30 @@
               }
             ],
             "title": "Note Date"
+          },
+          "occurred_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred Start"
+          },
+          "occurred_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred End"
           }
         },
         "type": "object",
@@ -3927,6 +3995,30 @@
             ],
             "title": "Note Date"
           },
+          "occurred_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred Start"
+          },
+          "occurred_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred End"
+          },
           "user_id": {
             "anyOf": [
               {
@@ -4065,6 +4157,8 @@
           "tags",
           "attachment_ids",
           "note_date",
+          "occurred_start",
+          "occurred_end",
           "user_id",
           "source_entity_id",
           "source_company_id",
@@ -4848,6 +4942,30 @@
               }
             ],
             "title": "Note Date"
+          },
+          "occurred_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred Start"
+          },
+          "occurred_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred End"
           }
         },
         "type": "object",
@@ -4967,6 +5085,11 @@
               }
             ],
             "title": "Tags"
+          },
+          "keep_exact_name": {
+            "type": "boolean",
+            "title": "Keep Exact Name",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -7734,6 +7857,17 @@
             ],
             "title": "Message Id"
           },
+          "from_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Address"
+          },
           "in_reply_to": {
             "anyOf": [
               {
@@ -8452,6 +8586,586 @@
         "title": "MailboxBindingsMeResponse",
         "description": "Мои mailbox bindings + server-driven company admin capability."
       },
+      "MemoryArticle": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 6000,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "source_url": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Source Url"
+          },
+          "related": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 32,
+            "title": "Related"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "text",
+          "source_url"
+        ],
+        "title": "MemoryArticle",
+        "description": "Публичный фрагмент. Нет CRM ID, произвольных атрибутов, файлов и истории."
+      },
+      "MemoryBankPolicy": {
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Namespace"
+          },
+          "read_only": {
+            "type": "boolean",
+            "title": "Read Only"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "namespace",
+          "read_only"
+        ],
+        "title": "MemoryBankPolicy"
+      },
+      "MemoryBankRef": {
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Namespace"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "namespace"
+        ],
+        "title": "MemoryBankRef"
+      },
+      "MemoryCatalog": {
+        "properties": {
+          "banks": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryBankPolicy"
+            },
+            "type": "array",
+            "title": "Banks"
+          },
+          "publications": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryPublication"
+            },
+            "type": "array",
+            "title": "Publications"
+          },
+          "can_manage": {
+            "type": "boolean",
+            "title": "Can Manage"
+          },
+          "can_publish": {
+            "type": "boolean",
+            "title": "Can Publish"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "banks",
+          "publications",
+          "can_manage",
+          "can_publish"
+        ],
+        "title": "MemoryCatalog"
+      },
+      "MemoryManifest": {
+        "properties": {
+          "articles": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryArticle"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Articles"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "articles"
+        ],
+        "title": "MemoryManifest"
+      },
+      "MemoryPublication": {
+        "properties": {
+          "publication_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9_-]*$",
+            "title": "Publication Id"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision"
+          },
+          "publisher_id": {
+            "type": "string",
+            "title": "Publisher Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "publication_id",
+          "revision",
+          "publisher_id",
+          "title",
+          "description"
+        ],
+        "title": "MemoryPublication"
+      },
+      "MemoryPublicationRef": {
+        "properties": {
+          "publication_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9_-]*$",
+            "title": "Publication Id"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "publication_id",
+          "revision"
+        ],
+        "title": "MemoryPublicationRef"
+      },
+      "MemoryPublishRequest": {
+        "properties": {
+          "publication_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9_-]*$",
+            "title": "Publication Id"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Description"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/MemoryManifest"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "publication_id",
+          "revision",
+          "title",
+          "description",
+          "manifest"
+        ],
+        "title": "MemoryPublishRequest"
+      },
+      "MemoryRecallItem": {
+        "properties": {
+          "entity_id": {
+            "type": "string",
+            "title": "Entity Id"
+          },
+          "namespace": {
+            "type": "string",
+            "title": "Namespace"
+          },
+          "entity_type": {
+            "type": "string",
+            "title": "Entity Type"
+          },
+          "entity_subtype": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Subtype"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "occurred_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred Start"
+          },
+          "occurred_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred End"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "match_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Match Types"
+          },
+          "evidence_entity_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence Entity Ids"
+          },
+          "source_note_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Note Id"
+          },
+          "source_excerpt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Excerpt"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entity_id",
+          "namespace",
+          "entity_type",
+          "name",
+          "content",
+          "score"
+        ],
+        "title": "MemoryRecallItem",
+        "description": "Один результат recall: факт/наблюдение/модель с доказательствами и источником."
+      },
+      "MemoryRecallRequest": {
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Namespace"
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Query"
+          },
+          "read_scope": {
+            "type": "string",
+            "enum": [
+              "bank",
+              "company",
+              "bank_and_personal"
+            ],
+            "title": "Read Scope",
+            "default": "company"
+          },
+          "budget": {
+            "type": "string",
+            "enum": [
+              "narrow",
+              "standard",
+              "wide"
+            ],
+            "title": "Budget",
+            "default": "standard"
+          },
+          "max_tokens": {
+            "type": "integer",
+            "minimum": 128.0,
+            "title": "Max Tokens",
+            "default": 2048
+          },
+          "occurred_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred Start"
+          },
+          "occurred_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred End"
+          },
+          "include_source": {
+            "type": "boolean",
+            "title": "Include Source",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "namespace",
+          "query"
+        ],
+        "title": "MemoryRecallRequest",
+        "description": "Recall агента: четыре руки по названному и читаемым пространствам компании.\n\nТриумвират скоупов (core/scopes): ``subject_user_id`` включает personal namespace\nсобеседника в веер чтения (user-scope слой), ``session_id`` открывает видимость\nsession-фактов этой сессии; без обоих — поведение чисто agent-scope, как прежде."
+      },
+      "MemoryRecallResponse": {
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "title": "Namespace"
+          },
+          "namespaces": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Namespaces"
+          },
+          "recall_mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recall Mission"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryRecallItem"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "namespace",
+          "namespaces"
+        ],
+        "title": "MemoryRecallResponse",
+        "description": "Ответ recall: миссия пространства и элементы, уложенные в max_tokens."
+      },
+      "MemoryRetainRequest": {
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Namespace"
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Content"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Idempotency Key"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "occurred_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred Start"
+          },
+          "occurred_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred End"
+          },
+          "metadata": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Metadata"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "namespace",
+          "content",
+          "idempotency_key"
+        ],
+        "title": "MemoryRetainRequest",
+        "description": "Retain: запись закрытого фрагмента в пространство памяти. namespace обязателен."
+      },
+      "MemoryRetainResponse": {
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "title": "Namespace"
+          },
+          "note_id": {
+            "type": "string",
+            "title": "Note Id"
+          },
+          "task_id": {
+            "type": "string",
+            "title": "Task Id"
+          },
+          "created": {
+            "type": "boolean",
+            "title": "Created"
+          }
+        },
+        "type": "object",
+        "required": [
+          "namespace",
+          "note_id",
+          "task_id",
+          "created"
+        ],
+        "title": "MemoryRetainResponse",
+        "description": "Результат retain: заметка в пространстве памяти и задача разбора."
+      },
       "MethodChallengedView": {
         "properties": {
           "status": {
@@ -8746,6 +9460,46 @@
           "suggests": {
             "$ref": "#/components/schemas/SuggestsSettings",
             "title": "Настройки саджестов"
+          },
+          "agent_memory_bank": {
+            "type": "boolean",
+            "title": "Банк памяти агента",
+            "description": "True только у пространства, созданного из шаблона agent_memory",
+            "default": false
+          },
+          "agent_memory_recall_mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Миссия recall памяти"
+          },
+          "agent_memory_observation_mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Миссия наблюдений памяти"
+          },
+          "agent_memory_disposition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentMemoryDisposition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Характер памяти",
+            "description": "Structured traits reflect: скептицизм, строгость цитат, форма ответа"
           }
         },
         "type": "object",
@@ -8823,6 +9577,46 @@
           "suggests": {
             "$ref": "#/components/schemas/SuggestsSettings",
             "title": "Настройки саджестов"
+          },
+          "agent_memory_bank": {
+            "type": "boolean",
+            "title": "Банк памяти агента",
+            "description": "True только у пространства, созданного из шаблона agent_memory",
+            "default": false
+          },
+          "agent_memory_recall_mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Миссия recall памяти"
+          },
+          "agent_memory_observation_mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Миссия наблюдений памяти"
+          },
+          "agent_memory_disposition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentMemoryDisposition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Характер памяти",
+            "description": "Structured traits reflect: скептицизм, строгость цитат, форма ответа"
           }
         },
         "type": "object",
@@ -9638,6 +10432,136 @@
         "type": "object",
         "title": "NamespaceUpdateRequest",
         "description": "Обновление существующего namespace."
+      },
+      "NamespacesReflectCitation": {
+        "properties": {
+          "entity_id": {
+            "type": "string",
+            "title": "Entity Id"
+          },
+          "entity_name": {
+            "type": "string",
+            "title": "Entity Name"
+          },
+          "entity_type": {
+            "type": "string",
+            "title": "Entity Type"
+          },
+          "quote": {
+            "type": "string",
+            "title": "Quote"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entity_id",
+          "entity_name",
+          "entity_type",
+          "quote"
+        ],
+        "title": "NamespacesReflectCitation",
+        "description": "Одна цитата reflect: живая сущность графа, подтверждающая часть ответа."
+      },
+      "NamespacesReflectRequest": {
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Namespace"
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Query"
+          },
+          "read_scope": {
+            "type": "string",
+            "enum": [
+              "bank",
+              "company",
+              "bank_and_personal"
+            ],
+            "title": "Read Scope",
+            "default": "company"
+          },
+          "budget": {
+            "type": "string",
+            "enum": [
+              "narrow",
+              "standard",
+              "wide"
+            ],
+            "title": "Budget",
+            "default": "standard"
+          },
+          "max_tokens": {
+            "type": "integer",
+            "minimum": 256.0,
+            "title": "Max Tokens",
+            "default": 4096
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "namespace",
+          "query"
+        ],
+        "title": "NamespacesReflectRequest",
+        "description": "Reflect: рассуждение над графом пространства с цитатами на сущности.\n\nУниверсальная операция любого namespace (досье по запросу); банк памяти\nдобавляет слои mental_model/observation/fact, миссию и disposition."
+      },
+      "NamespacesReflectResponse": {
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "title": "Namespace"
+          },
+          "answer": {
+            "type": "string",
+            "title": "Answer"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/NamespacesReflectCitation"
+            },
+            "type": "array",
+            "title": "Citations"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence",
+            "default": 0.0
+          },
+          "insufficient_evidence": {
+            "type": "boolean",
+            "title": "Insufficient Evidence",
+            "default": false
+          },
+          "layers_used": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Layers Used"
+          },
+          "retrieved_count": {
+            "type": "integer",
+            "title": "Retrieved Count",
+            "default": 0
+          },
+          "evidence_token_budget_spent": {
+            "type": "integer",
+            "title": "Evidence Token Budget Spent",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "namespace",
+          "answer"
+        ],
+        "title": "NamespacesReflectResponse",
+        "description": "Ответ reflect: текст, валидированные цитаты и честная телеметрия слоёв."
       },
       "NoteAnalysisDraftRepairQueuedResponse": {
         "properties": {
@@ -10473,6 +11397,54 @@
         "type": "object",
         "title": "PublicSiteConfig",
         "description": "Публичные настройки маркетингового слоя сайта (виджеты, аналитика, комьюнити)."
+      },
+      "PublicationRecallRequest": {
+        "properties": {
+          "publication_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Publication Id"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 16000,
+            "minLength": 1,
+            "title": "Query"
+          },
+          "max_tokens": {
+            "type": "integer",
+            "maximum": 16384.0,
+            "minimum": 128.0,
+            "title": "Max Tokens",
+            "default": 2048
+          },
+          "budget": {
+            "type": "string",
+            "pattern": "^(narrow|standard|wide)$",
+            "title": "Budget",
+            "default": "standard"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "publication_id",
+          "query"
+        ],
+        "title": "PublicationRecallRequest"
       },
       "PushSuccessResponse": {
         "properties": {
@@ -12058,12 +13030,6 @@
             "type": "boolean",
             "title": "Secret",
             "description": "Скрывать значение в UI",
-            "default": false
-          },
-          "public": {
-            "type": "boolean",
-            "title": "Public",
-            "description": "Публичная переменная для agent-card (A2A)",
             "default": false
           },
           "title": {

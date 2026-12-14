@@ -242,6 +242,7 @@ async def _create_embed_config(
     flow_id: str,
     unique_id: str,
     show_launcher: bool,
+    assistant_title: str = "E2E embed",
 ) -> str:
     async with AsyncClient(
         base_url=frontend_origin,
@@ -257,7 +258,7 @@ async def _create_embed_config(
                 "allowed_origins": [],
                 "theme": "dark",
                 "show_launcher": show_launcher,
-                "assistant_title": "E2E embed",
+                "assistant_title": assistant_title,
                 "interface_locale": "ru",
             },
         )

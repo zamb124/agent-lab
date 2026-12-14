@@ -1,19 +1,19 @@
-# Поле числа
+# Number field
 
-Поле для чисел: принимает только цифры, удобно крутить значение стрелками.
+Increase the quantity from 15 to 16 using the button on the right. You can also type a number directly.
 
 **Component:** `platform-field-number`  
 **Variant:** `default`
 
-## Step 1. Open the default variant
+## Step 1. Find the buttons to the right of the quantity
 
-The component is shown exactly as it appears in the application. Look at its state — this is what the user sees.
+The quantity is 15. Press + to add one item. Press − to subtract one.
 
 ![Step 1](platform-field-number--01-default-visible.png)
 
-## Step 2. Verify the visual result
+## Step 2. Check the new quantity
 
-The screenshot captures how the component actually looks — use it to check that everything is in place.
+The quantity is now 16. You can also focus the field and press ↑ or ↓ to adjust it.
 
 ![Step 2](platform-field-number--02-default-verified.png)
 

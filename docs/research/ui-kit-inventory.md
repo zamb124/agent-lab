@@ -71,7 +71,7 @@
 | 18 | flows | flows-interface-editor.ts | [inline-edit · 677](../../apps/flows/ui/components/interface-editor/flows-interface-editor.ts#L677) | Шаблон |
 | 19 | flows | flows-interface-pages-tabs.ts | [inline-edit · 138](../../apps/flows/ui/components/interface-editor/flows-interface-pages-tabs.ts#L138) | Шаблон |
 | 20 | flows | flows-interface-properties-panel.ts | [renderFileInput · 491](../../apps/flows/ui/components/interface-editor/flows-interface-properties-panel.ts#L491) | Сценарий |
-| 21 | flows | flows-base-node-editor.ts | [renderFileButton · 1328](../../apps/flows/ui/components/nodes/flows-base-node-editor.ts#L1328) | Сценарий |
+| 21 | flows | flows-base-node-editor.ts | [renderAttachmentField · 1247](../../apps/flows/ui/components/nodes/flows-base-node-editor.ts#L1247) | Сценарий |
 | 22 | flows | flows-code-agent-editor.ts | [renderFileInput · 1385](../../apps/flows/ui/components/nodes/flows-code-agent-editor.ts#L1385) | Шаблон |
 | 23 | flows | flows-code-agent-editor.ts | [renderFileInput · 1390](../../apps/flows/ui/components/nodes/flows-code-agent-editor.ts#L1390) | Шаблон |
 | 24 | flows | flows-rag-resource-editor.ts | [renderFileInput · 710](../../apps/flows/ui/components/resources/flows-rag-resource-editor.ts#L710) | Сценарий |

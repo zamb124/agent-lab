@@ -1,33 +1,33 @@
-# Memory brain in the agent chat
+# Check what the agent found in memory
 
-**Purpose:** see what the agent remembers and uses right during the conversation.
+**Purpose:** Trace the deadline for a Friday report back to the original record.
 
-**Problems solved:** check which records the agent used in its answer.
+**Problems solved:** A reply alone may leave you wondering which of several connected banks the agent searched.
 
-**Result:** memory bank brains live in the chat header — they pulse when the agent recalls. Every recall is visible in the feed, and clicking a brain opens a live graph of the memory used in the session.
+**Result:** You will find the matching record in the chat and see when the agent consulted that bank.
 
-## Step 1. Memory brains in the chat header
+## Step 1. Find the banks in the chat header
 
-In the top right of the chat are the agent's memory bank brains. This agent has two, merging into a living stack. The brain is visible immediately: you know the agent remembers before the first message.
+Start a conversation. Two memory icons appear at the top right. Hover over each to see its name. This agent uses the Clients and Reporting banks.
 
-![Memory brains in the chat header](chat-memory-brain--01-chat-brains-in-topbar.png)
+![Find the banks in the chat header](chat-memory-brain--01-chat-brains-in-topbar.png)
 
-## Step 2. Memory recall visible in the feed
+## Step 2. Ask about the Friday report
 
-Find the ‘Recalled N from memory’ label in the conversation. The number shows how many entries the agent retrieved. Open it to compare the entries with your question.
+Type ‘When is the Friday report due?’ Look above the reply for ‘Recalled 1 from memory’. Each bank has its own label. If the search turns up nothing, try words from the record title.
 
-![Memory recall visible in the feed](chat-memory-brain--02-chat-memory-chip-in-feed.png)
+![Ask about the Friday report](chat-memory-brain--02-chat-memory-chip-in-feed.png)
 
-## Step 3. Check the retrieved entries
+## Step 3. Inspect the record
 
-The preview shows up to three results. Look for the Friday reporting rule and check its title, type and retrieval methods.
+Select ‘Recalled 1 from memory’. Check the record title and the bank name, Reporting. This shows what the search retrieved. If the deadline matters, open the original record to confirm it.
 
-![Check the retrieved entries](chat-memory-brain--03-chat-memory-chip-detail.png)
+![Inspect the record](chat-memory-brain--03-chat-memory-chip-detail.png)
 
-## Step 4. Live memory graph on brain click
+## Step 4. Review activity in Reporting
 
-**Result demonstration.** Click the memory icon. The graph includes the Friday reporting record.
+**Result demonstration.** Collapse the list and select Reporting in the header. Find the Friday report on the graph and the activity log below it.
 
-**Summary.** Use the graph and the feed below it to review what the agent recalled during this chat.
+**Summary.** You can identify the bank and record that matched the question about the deadline.
 
-![Live memory graph on brain click](chat-memory-brain--04-chat-memory-brain-panel.png)
+![Review activity in Reporting](chat-memory-brain--04-chat-memory-brain-panel.png)

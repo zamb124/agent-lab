@@ -1,4 +1,4 @@
-import { asString, isPlainObject } from './flows-resolvers.js';
+import { asString, executionBranchId, isPlainObject } from './flows-resolvers.js';
 
 export const LARA_FLOWS_BRANCH_ID = 'flows';
 export const LARA_CODE_HELPER_BRANCH_ID = 'code_helper';
@@ -74,7 +74,7 @@ export function buildLaraFlowsContext(editorStateRaw: unknown, routerParamsRaw: 
         route_key: flowId ? 'flow_editor' : 'flows_list',
         flow_id: flowId,
         target_branch_id: branchId,
-        api_branch_id: branchId === 'base' ? 'default' : branchId,
+        api_branch_id: executionBranchId(branchId),
         assistant_branch_id: options.assistant_branch_id,
         lara_request_kind: options.request_kind,
         selection_source: asString(options.selection_source),

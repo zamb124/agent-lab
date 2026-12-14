@@ -7,72 +7,6 @@
     "x-service": "flows"
   },
   "paths": {
-    "/flows/api/v1/{flow_id}/.well-known/agent-card.json": {
-      "get": {
-        "tags": [
-          "public",
-          "a2a",
-          "public",
-          "a2a"
-        ],
-        "summary": "Get Agent Card Well Known",
-        "description": "Agent Card по well-known URL.\n\nПараметры query:\n    v: версия агента (опционально)",
-        "operationId": "get_agent_card_well_known_flows_api_v1__flow_id___well_known_agent_card_json_get",
-        "parameters": [
-          {
-            "name": "flow_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Flow Id"
-            }
-          },
-          {
-            "name": "v",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "V"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "$ref": "#/components/schemas/JsonValue"
-                  },
-                  "title": "Response Get Agent Card Well Known Flows Api V1  Flow Id   Well Known Agent Card Json Get"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/flows/api/v1/{flow_id}": {
       "get": {
         "tags": [
@@ -196,6 +130,72 @@
         }
       }
     },
+    "/flows/api/v1/{flow_id}/.well-known/agent-card.json": {
+      "get": {
+        "tags": [
+          "public",
+          "a2a",
+          "public",
+          "a2a"
+        ],
+        "summary": "Get Agent Card",
+        "description": "Agent Card по A2A спецификации - GET на URL агента.\n\nПараметры query:\n    v: версия агента (опционально)",
+        "operationId": "get_agent_card_flows_api_v1__flow_id___well_known_agent_card_json_get",
+        "parameters": [
+          {
+            "name": "flow_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Flow Id"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "V"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/JsonValue"
+                  },
+                  "title": "Response Get Agent Card Flows Api V1  Flow Id   Well Known Agent Card Json Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/flows/api/v1/embed/{embed_id}": {
       "post": {
         "tags": [
@@ -284,6 +284,16 @@
               "type": "string",
               "default": "default",
               "title": "Branch Id"
+            }
+          },
+          {
+            "name": "include_skills",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Skills"
             }
           }
         ],
@@ -1198,6 +1208,60 @@
           "body_markdown"
         ],
         "title": "AgentSkillUpdateRequest"
+      },
+      "ArchiveProject": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Project Id"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "archive",
+              "restore"
+            ],
+            "title": "Action"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "project_id",
+          "revision",
+          "action"
+        ],
+        "title": "ArchiveProject"
+      },
+      "AssistantCreateRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "instructions": {
+            "type": "string",
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Instructions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "instructions"
+        ],
+        "title": "AssistantCreateRequest",
+        "description": "A company member supplies the role. The platform owns graph, skills and memory IDs."
       },
       "AudioTranscriptionStatus": {
         "type": "string",
@@ -3508,6 +3572,39 @@
         "title": "CapabilityManifest",
         "description": "Версионированный manifest capabilities для sandbox SDK."
       },
+      "ChangeChatProjectPayload": {
+        "properties": {
+          "change": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RenameProject"
+              },
+              {
+                "$ref": "#/components/schemas/ArchiveProject"
+              },
+              {
+                "$ref": "#/components/schemas/MoveChat"
+              }
+            ],
+            "title": "Change",
+            "discriminator": {
+              "propertyName": "action",
+              "mapping": {
+                "archive": "#/components/schemas/ArchiveProject",
+                "move": "#/components/schemas/MoveChat",
+                "rename": "#/components/schemas/RenameProject",
+                "restore": "#/components/schemas/ArchiveProject"
+              }
+            }
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "change"
+        ],
+        "title": "ChangeChatProjectPayload"
+      },
       "ChannelType": {
         "type": "string",
         "enum": [
@@ -3518,6 +3615,230 @@
         ],
         "title": "ChannelType",
         "description": "Типы каналов для отправки сообщений.\n\nИспользуется в ChannelNode и output_actions триггеров."
+      },
+      "ChatContext": {
+        "properties": {
+          "context_id": {
+            "type": "string",
+            "title": "Context Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "context_id"
+        ],
+        "title": "ChatContext"
+      },
+      "ChatProjectInfo": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision",
+            "default": 1
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "project_id",
+          "name"
+        ],
+        "title": "ChatProjectInfo"
+      },
+      "ChatSessionRow": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "context_id": {
+            "type": "string",
+            "title": "Context Id"
+          },
+          "flow_id": {
+            "type": "string",
+            "title": "Flow Id"
+          },
+          "flow_name": {
+            "type": "string",
+            "title": "Flow Name"
+          },
+          "branch_id": {
+            "type": "string",
+            "title": "Branch Id"
+          },
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "first_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Message"
+          },
+          "last_activity": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Activity"
+          },
+          "snippet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snippet"
+          },
+          "match_task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Task Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "session_id",
+          "context_id",
+          "flow_id",
+          "flow_name",
+          "branch_id",
+          "user_id",
+          "project_id",
+          "first_message",
+          "last_activity",
+          "snippet",
+          "match_task_id"
+        ],
+        "title": "ChatSessionRow"
+      },
+      "ChatWorkspace": {
+        "properties": {
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ChatProjectInfo"
+            },
+            "type": "array",
+            "title": "Projects"
+          },
+          "active_project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Project Id"
+          },
+          "sessions": {
+            "$ref": "#/components/schemas/OffsetPage_ChatSessionRow_"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "projects",
+          "active_project_id",
+          "sessions"
+        ],
+        "title": "ChatWorkspace"
+      },
+      "ChatWorkspacePayload": {
+        "properties": {
+          "browse": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectFilter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "flow_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Flow Id"
+          },
+          "branch_id": {
+            "type": "string",
+            "title": "Branch Id",
+            "default": "default"
+          },
+          "context_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Context Id"
+          },
+          "q": {
+            "type": "string",
+            "maxLength": 256,
+            "title": "Q",
+            "default": ""
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Offset",
+            "default": 0
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 30
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "flow_id",
+          "context_id"
+        ],
+        "title": "ChatWorkspacePayload"
       },
       "ChildWorkflowLifecyclePayload": {
         "properties": {
@@ -3776,6 +4097,360 @@
         "title": "ClientKind",
         "description": "Класс клиентского устройства — влияет на приоритет OAuth-провайдеров."
       },
+      "ClientToolCallSpec": {
+        "properties": {
+          "tool_call_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Tool Call Id"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          },
+          "workspace_revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 36,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Revision"
+          },
+          "arguments": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Arguments"
+          },
+          "node_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Node Id",
+            "description": "LLM-нода, инициировавшая вызов; клиент показывает её в индикаторе исполнения"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tool_call_id",
+          "name",
+          "node_id"
+        ],
+        "title": "ClientToolCallSpec",
+        "description": "Один вызов локального инструмента, который клиент исполняет на своей машине."
+      },
+      "ClientToolClaimResponse": {
+        "properties": {
+          "granted": {
+            "type": "boolean",
+            "title": "Granted"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "claimed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed By"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "granted"
+        ],
+        "title": "ClientToolClaimResponse"
+      },
+      "ClientToolHeartbeatPayload": {
+        "properties": {
+          "device_name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Device Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "device_name"
+        ],
+        "title": "ClientToolHeartbeatPayload",
+        "description": "Presence-сигнал устройства: Desktop шлёт вместе с poll pending."
+      },
+      "ClientToolHeartbeatResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "title": "ClientToolHeartbeatResponse"
+      },
+      "ClientToolLeasePayload": {
+        "properties": {
+          "lease_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Lease Id"
+          },
+          "task_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Task Id"
+          },
+          "device_name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Device Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lease_id",
+          "task_id",
+          "device_name"
+        ],
+        "title": "ClientToolLeasePayload",
+        "description": "Каждый захват создаёт новый ID. Продление и освобождение используют тот же ID."
+      },
+      "ClientToolOutcome": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "error",
+          "rejected",
+          "cancelled"
+        ],
+        "title": "ClientToolOutcome",
+        "description": "Исход вызова на машине пользователя."
+      },
+      "ClientToolPendingItem": {
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/ClientToolPendingRecord"
+          },
+          "claimed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed By"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "record"
+        ],
+        "title": "ClientToolPendingItem",
+        "description": "Pending-запись + статус claim для UI устройства."
+      },
+      "ClientToolPendingRecord": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Task Id"
+          },
+          "context_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Context Id"
+          },
+          "session_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Session Id"
+          },
+          "flow_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Flow Id"
+          },
+          "user_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "User Id"
+          },
+          "company_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Company Id"
+          },
+          "question": {
+            "type": "string",
+            "title": "Question",
+            "default": ""
+          },
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/ClientToolCallSpec"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Calls"
+          },
+          "device_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Name",
+            "description": "Клиент сессии, который сам исполняет волну; None — волну подхватывает любое устройство владельца"
+          },
+          "created_at": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "task_id",
+          "context_id",
+          "session_id",
+          "flow_id",
+          "user_id",
+          "company_id",
+          "calls",
+          "created_at"
+        ],
+        "title": "ClientToolPendingRecord",
+        "description": "Parked client-tools волна, доступная для подхвата устройством владельца."
+      },
+      "ClientToolRefreshResponse": {
+        "properties": {
+          "refreshed": {
+            "type": "boolean",
+            "title": "Refreshed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "refreshed"
+        ],
+        "title": "ClientToolRefreshResponse"
+      },
+      "ClientToolReleaseResponse": {
+        "properties": {
+          "released": {
+            "type": "boolean",
+            "title": "Released"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "released"
+        ],
+        "title": "ClientToolReleaseResponse"
+      },
+      "ClientToolResultItem": {
+        "properties": {
+          "tool_call_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Tool Call Id"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ClientToolOutcome"
+          },
+          "output": {
+            "type": "string",
+            "title": "Output",
+            "description": "Вывод инструмента при ok, описание ошибки при error; пусто при rejected и cancelled",
+            "default": ""
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileRef"
+            },
+            "type": "array",
+            "title": "Files",
+            "description": "Файлы, которые клиент поднял в платформенный Files API (local_upload_file)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tool_call_id",
+          "outcome"
+        ],
+        "title": "ClientToolResultItem",
+        "description": "Результат одного вызова: исход, вывод инструмента и файлы, поднятые клиентом в платформу."
+      },
+      "ClientToolsInterrupt": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "client_tools",
+            "title": "Kind",
+            "default": "client_tools"
+          },
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Question",
+            "description": "Текст для UI конечного пользователя"
+          },
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/ClientToolCallSpec"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Calls"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "question",
+          "calls"
+        ],
+        "title": "ClientToolsInterrupt",
+        "description": "Пауза до исполнения локальных инструментов клиентским мостом (desktop companion).\n\nВся параллельная волна ``local_*`` вызовов паркуется одним батчем: клиент\nисполняет каждый ``calls`` элемент на своей машине и возвращает результаты\nодним сообщением ``application/vnd.platform.client-tool-results+json``."
+      },
       "CodeAgentCopyTreeRequest": {
         "properties": {
           "flow_id": {
@@ -3856,16 +4531,30 @@
             "default": "default"
           },
           "file_id": {
-            "type": "string",
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "File Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "file_id"
-        ],
         "title": "CodeAgentImportArchiveRequest"
       },
       "CodeAgentImportGitRequest": {
@@ -3962,6 +4651,16 @@
             },
             "type": "array",
             "title": "Files"
+          },
+          "detection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DetectionResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -4841,6 +5540,22 @@
           "system"
         ],
         "title": "ConversationTurnRole"
+      },
+      "CreateChatProjectPayload": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "CreateChatProjectPayload"
       },
       "CredentialInfo": {
         "properties": {
@@ -6643,6 +7358,63 @@
         ],
         "title": "DemoLoginRequest"
       },
+      "DetectionResult": {
+        "properties": {
+          "language": {
+            "$ref": "#/components/schemas/GuestLanguage"
+          },
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence"
+          },
+          "suggested_argv": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Suggested Argv"
+          },
+          "suggested_kind": {
+            "$ref": "#/components/schemas/GuestInvokeKind",
+            "default": "cli"
+          },
+          "suggested_listen_port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Listen Port"
+          },
+          "apt": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Apt"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "language"
+        ],
+        "title": "DetectionResult",
+        "description": "Детерминированный разбор дерева исходников. Предложение, не решение: в конфиг\nноды значения попадают явно, после подтверждения в инспекторе."
+      },
       "DiffItem": {
         "properties": {
           "path": {
@@ -7103,7 +7875,7 @@
           "to_node"
         ],
         "title": "Edge",
-        "description": "Связь между нодами.\n\ncondition - типизированный объект для проверки (опционально).\nЕсли condition не указан - безусловный переход.\n\nДопустимые форматы condition:\n  - `{\"type\": \"simple\", \"variable\": str, \"operator\": str, \"value\": Any}`;\n  - `{\"type\": \"code\", \"language\": \"python|javascript|typescript|go|csharp\", \"code\": str}`.\n\nfrom_port — именованный out-порт исходной ноды (UI + валидация).\nДля reflection: `approved` | `blocked`. Runtime ветвит только по condition."
+        "description": "Связь между нодами.\n\ncondition - типизированный объект для проверки (опционально).\nЕсли condition не указан - безусловный переход.\n\nДопустимые форматы condition:\n  - `{\"type\": \"simple\", \"variable\": str, \"operator\": str, \"value\": Any}`;\n  - `{\"type\": \"code\", \"language\": \"python|javascript|typescript|go|csharp\", \"code\": str}`.\n\nfrom_port — именованный out-порт исходной ноды (UI + валидация).\nДля reflection порт совпадает с validation.exit_id, condition проверяется дополнительно."
       },
       "EdgeActivatedPayload": {
         "properties": {
@@ -8539,27 +9311,15 @@
           "judge_node_id": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
               },
               {
                 "type": "null"
               }
             ],
             "title": "Judge Node Id"
-          },
-          "judge_node": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/JsonValue"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Judge Node"
           }
         },
         "additionalProperties": false,
@@ -8767,36 +9527,18 @@
             "title": "Rubric Version Id"
           },
           "judge_node_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Judge Node Id"
-          },
-          "judge_node": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/JsonValue"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Judge Node"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "type",
-          "rubric_version_id"
+          "rubric_version_id",
+          "judge_node_id"
         ],
         "title": "EvaluationCheckLlmJudge"
       },
@@ -9683,35 +10425,17 @@
             "title": "Type"
           },
           "node_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Node Id"
-          },
-          "node": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/JsonValue"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Node"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "type"
+          "type",
+          "node_id"
         ],
         "title": "EvaluationInputNode"
       },
@@ -10624,27 +11348,15 @@
           "judge_node_id": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
               },
               {
                 "type": "null"
               }
             ],
             "title": "Judge Node Id"
-          },
-          "judge_node": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/JsonValue"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Judge Node"
           }
         },
         "additionalProperties": false,
@@ -12794,6 +13506,9 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/TriggerRuntimeSnapshot"
             },
+            "propertyNames": {
+              "minLength": 1
+            },
             "type": "object",
             "title": "Triggers",
             "description": "Снимок по trigger_id: { payload, context } — не смешивать с variables"
@@ -12903,6 +13618,9 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/ChildWorkflowLink"
             },
+            "propertyNames": {
+              "minLength": 1
+            },
             "type": "object",
             "title": "Child Workflows",
             "description": "Durable child workflow links по node_id; хранит session_id child flow для resume без snapshot-копии child state в родителе."
@@ -12991,6 +13709,21 @@
               }
             ],
             "description": "Активный AgentPlan (flat checklist); перетирается agent_plan_write"
+          },
+          "loaded_agent_skill_ids": {
+            "additionalProperties": {
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "minLength": 1
+            },
+            "type": "object",
+            "title": "Loaded Agent Skill Ids",
+            "description": "agent_skill_id, загруженные каждой llm_node этой сессии, в порядке load"
           },
           "breakpoints": {
             "additionalProperties": {
@@ -13091,6 +13824,90 @@
               }
             ],
             "description": "Событие текущего хода от интерактивного блока интерфейса"
+          },
+          "client_tool_results": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ClientToolResultItem"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Tool Results",
+            "description": "Результаты локальных инструментов текущего хода от клиентского моста (transient input)"
+          },
+          "turn_input_message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn Input Message Id",
+            "description": "message_id входящего Message хода (ingress): runtime-копия user-сообщения в state.messages несёт тот же id, публичную историю Task пишет только канал"
+          },
+          "client_tools_close_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Tools Close Reason",
+            "description": "Причина синтетического закрытия волны client tools хода (None — результаты клиента или текстовый перехват; 'deadline' — sweeper дедлайна)"
+          },
+          "llm_selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LLMSelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Модель, выбранная пользователем в чате на этот ход (metadata.llm_selection)"
+          },
+          "device_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Name",
+            "description": "Клиент сессии, который сам исполняет local_* этого хода (metadata.device_name)"
+          },
+          "workspace_revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 36,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Revision"
+          },
+          "client_tool_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Client Tool Names",
+            "description": "Имена client tools, которые клиент этого хода исполняет сам (metadata.client_tools); пусто — поверхность не заявлена"
           },
           "ui_slots": {
             "additionalProperties": {
@@ -13301,6 +14118,13 @@
             "title": "Ui Slots",
             "description": "Блоки, отрендеренные агентом, по целям рендера (slot_id)"
           },
+          "memory_publication_revisions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Memory Publication Revisions"
+          },
           "llm_context_memory_cursor": {
             "additionalProperties": {
               "type": "integer"
@@ -13319,7 +14143,7 @@
           "session_id"
         ],
         "title": "ExecutionState",
-        "description": "Типизированное состояние выполнения агента.\n\nЗамена dict state с магическими __полями__.\nВсе системные поля явно типизированы и доступны через свойства.\n\nZero-Guess принципы:\n- FlexibleBaseModel (extra='allow') - для runtime данных\n- Явные типы для системных полей\n- Нет магии, все через свойства\n\nПримеры:\n    >>> state = ExecutionState.create(\n    ...     task_id=\"task-123\",\n    ...     context_id=\"ctx-456\",\n    ...     user_id=\"user-789\",\n    ...     content=\"Hello\"\n    ... )\n    >>> state.task_id  # Типизированный доступ\n    'task-123'"
+        "description": "Состояние выполнения агента, общее для планировщика, нод и журнала workflow."
       },
       "ExecutionState-Output": {
         "properties": {
@@ -13460,9 +14284,6 @@
           },
           "messages": {
             "items": {
-              "additionalProperties": {
-                "$ref": "#/components/schemas/JsonValue"
-              },
               "type": "object"
             },
             "type": "array",
@@ -13488,6 +14309,9 @@
           "triggers": {
             "additionalProperties": {
               "$ref": "#/components/schemas/TriggerRuntimeSnapshot"
+            },
+            "propertyNames": {
+              "minLength": 1
             },
             "type": "object",
             "title": "Triggers",
@@ -13598,6 +14422,9 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/ChildWorkflowLink"
             },
+            "propertyNames": {
+              "minLength": 1
+            },
             "type": "object",
             "title": "Child Workflows",
             "description": "Durable child workflow links по node_id; хранит session_id child flow для resume без snapshot-копии child state в родителе."
@@ -13687,6 +14514,21 @@
             ],
             "description": "Активный AgentPlan (flat checklist); перетирается agent_plan_write"
           },
+          "loaded_agent_skill_ids": {
+            "additionalProperties": {
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "minLength": 1
+            },
+            "type": "object",
+            "title": "Loaded Agent Skill Ids",
+            "description": "agent_skill_id, загруженные каждой llm_node этой сессии, в порядке load"
+          },
           "breakpoints": {
             "additionalProperties": {
               "type": "boolean"
@@ -13770,10 +14612,7 @@
           },
           "prompt_history": {
             "items": {
-              "additionalProperties": {
-                "$ref": "#/components/schemas/JsonValue"
-              },
-              "type": "object"
+              "$ref": "#/components/schemas/PromptHistoryItem"
             },
             "type": "array",
             "title": "Prompt History",
@@ -13789,6 +14628,90 @@
               }
             ],
             "description": "Событие текущего хода от интерактивного блока интерфейса"
+          },
+          "client_tool_results": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ClientToolResultItem"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Tool Results",
+            "description": "Результаты локальных инструментов текущего хода от клиентского моста (transient input)"
+          },
+          "turn_input_message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn Input Message Id",
+            "description": "message_id входящего Message хода (ingress): runtime-копия user-сообщения в state.messages несёт тот же id, публичную историю Task пишет только канал"
+          },
+          "client_tools_close_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Tools Close Reason",
+            "description": "Причина синтетического закрытия волны client tools хода (None — результаты клиента или текстовый перехват; 'deadline' — sweeper дедлайна)"
+          },
+          "llm_selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LLMSelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Модель, выбранная пользователем в чате на этот ход (metadata.llm_selection)"
+          },
+          "device_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Name",
+            "description": "Клиент сессии, который сам исполняет local_* этого хода (metadata.device_name)"
+          },
+          "workspace_revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 36,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Revision"
+          },
+          "client_tool_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Client Tool Names",
+            "description": "Имена client tools, которые клиент этого хода исполняет сам (metadata.client_tools); пусто — поверхность не заявлена"
           },
           "ui_slots": {
             "additionalProperties": {
@@ -13999,6 +14922,13 @@
             "title": "Ui Slots",
             "description": "Блоки, отрендеренные агентом, по целям рендера (slot_id)"
           },
+          "memory_publication_revisions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Memory Publication Revisions"
+          },
           "llm_context_memory_cursor": {
             "additionalProperties": {
               "type": "integer"
@@ -14017,7 +14947,7 @@
           "session_id"
         ],
         "title": "ExecutionState",
-        "description": "Типизированное состояние выполнения агента.\n\nЗамена dict state с магическими __полями__.\nВсе системные поля явно типизированы и доступны через свойства.\n\nZero-Guess принципы:\n- FlexibleBaseModel (extra='allow') - для runtime данных\n- Явные типы для системных полей\n- Нет магии, все через свойства\n\nПримеры:\n    >>> state = ExecutionState.create(\n    ...     task_id=\"task-123\",\n    ...     context_id=\"ctx-456\",\n    ...     user_id=\"user-789\",\n    ...     content=\"Hello\"\n    ... )\n    >>> state.task_id  # Типизированный доступ\n    'task-123'"
+        "description": "Состояние выполнения агента, общее для планировщика, нод и журнала workflow."
       },
       "ExecutionStateDelta": {
         "properties": {
@@ -14190,6 +15120,11 @@
               }
             ],
             "title": "Tags"
+          },
+          "keep_exact_name": {
+            "type": "boolean",
+            "title": "Keep Exact Name",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -15471,6 +16406,11 @@
           "voice": {
             "type": "boolean",
             "title": "Voice"
+          },
+          "model_selection": {
+            "type": "boolean",
+            "title": "Model Selection",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -15507,6 +16447,26 @@
         ],
         "title": "FlowInterfaceIdentity"
       },
+      "FlowInterfaceMemoryBank": {
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "title": "Namespace"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "namespace",
+          "name"
+        ],
+        "title": "FlowInterfaceMemoryBank",
+        "description": "Банк памяти, который flow показывает в чате: имя пространства NetWorkle и человеческое имя."
+      },
       "FlowInterfaceResponse": {
         "properties": {
           "flow_id": {
@@ -15538,6 +16498,24 @@
           },
           "flow_identity": {
             "$ref": "#/components/schemas/FlowInterfaceIdentity"
+          },
+          "memory_banks": {
+            "items": {
+              "$ref": "#/components/schemas/FlowInterfaceMemoryBank"
+            },
+            "type": "array",
+            "title": "Memory Banks",
+            "default": []
+          },
+          "skill_catalog": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlowSkillCatalog"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -15644,9 +16622,9 @@
             "type": "string",
             "title": "Category"
           },
-          "type": {
+          "node_type": {
             "type": "string",
-            "title": "Type"
+            "title": "Node Type"
           },
           "name": {
             "type": "string",
@@ -15688,7 +16666,7 @@
         "type": "object",
         "required": [
           "category",
-          "type",
+          "node_type",
           "name",
           "icon",
           "description",
@@ -15792,9 +16770,9 @@
       },
       "FlowResourceTypeCard": {
         "properties": {
-          "type": {
+          "resource_type": {
             "type": "string",
-            "title": "Type"
+            "title": "Resource Type"
           },
           "name": {
             "type": "string",
@@ -15816,7 +16794,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "type",
+          "resource_type",
           "name",
           "icon",
           "description",
@@ -15850,7 +16828,7 @@
             ],
             "title": "Description"
           },
-          "type": {
+          "flow_type": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/FlowType"
@@ -16067,6 +17045,65 @@
           "description"
         ],
         "title": "FlowResponse"
+      },
+      "FlowSkillActions": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Actions"
+          },
+          "restricted": {
+            "type": "integer",
+            "title": "Restricted"
+          },
+          "unresolved": {
+            "type": "integer",
+            "title": "Unresolved"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "actions",
+          "restricted",
+          "unresolved"
+        ],
+        "title": "FlowSkillActions"
+      },
+      "FlowSkillCatalog": {
+        "properties": {
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/FlowSkillActions"
+            },
+            "type": "array",
+            "title": "Skills"
+          },
+          "missing": {
+            "type": "integer",
+            "title": "Missing"
+          },
+          "desktop_online": {
+            "type": "boolean",
+            "title": "Desktop Online"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "skills",
+          "missing",
+          "desktop_online"
+        ],
+        "title": "FlowSkillCatalog"
       },
       "FlowSpeechSettings": {
         "properties": {
@@ -16342,10 +17379,10 @@
             "minLength": 1,
             "title": "Tool Id"
           },
-          "type": {
+          "node_type": {
             "type": "string",
             "const": "flow",
-            "title": "Type",
+            "title": "Node Type",
             "default": "flow"
           },
           "flow_id": {
@@ -20410,6 +21447,11 @@
             "title": "Show Title",
             "default": true
           },
+          "show_in_navigation": {
+            "type": "boolean",
+            "title": "Show In Navigation",
+            "default": true
+          },
           "blocks": {
             "items": {
               "oneOf": [
@@ -20641,6 +21683,11 @@
           "show_title": {
             "type": "boolean",
             "title": "Show Title",
+            "default": true
+          },
+          "show_in_navigation": {
+            "type": "boolean",
+            "title": "Show In Navigation",
             "default": true
           },
           "blocks": {
@@ -23927,12 +24974,6 @@
             "description": "Скрывать значение в UI",
             "default": false
           },
-          "public": {
-            "type": "boolean",
-            "title": "Public",
-            "description": "Публичная переменная для agent-card (A2A)",
-            "default": false
-          },
           "title": {
             "anyOf": [
               {
@@ -23968,6 +25009,12 @@
             ],
             "title": "Order",
             "description": "Порядок отображения"
+          },
+          "public": {
+            "type": "boolean",
+            "title": "Public",
+            "description": "Expose this variable metadata/value reference in the A2A agent card",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -24154,7 +25201,7 @@
       },
       "GraphNodeConfig": {
         "properties": {
-          "type": {
+          "node_type": {
             "$ref": "#/components/schemas/NodeType",
             "description": "Тип runtime-ноды"
           },
@@ -24468,6 +25515,33 @@
               }
             ],
             "title": "Llm Node Class"
+          },
+          "max_concurrency": {
+            "type": "integer",
+            "title": "Max Concurrency",
+            "description": "Map node: размер durable batch partition / верхняя граница параллельных item activities",
+            "default": 8
+          },
+          "failure_policy": {
+            "type": "string",
+            "enum": [
+              "fail_fast",
+              "collect_errors"
+            ],
+            "title": "Failure Policy",
+            "description": "Map node: fail_fast останавливает следующие partitions; collect_errors возвращает typed per-item errors",
+            "default": "fail_fast"
+          },
+          "side_effect_policy": {
+            "type": "string",
+            "enum": [
+              "pure",
+              "idempotent",
+              "non_idempotent"
+            ],
+            "title": "Side Effect Policy",
+            "description": "Map node: side-effect policy каждой item activity в durable ledger",
+            "default": "non_idempotent"
           },
           "flow_id": {
             "anyOf": [
@@ -24920,7 +25994,8 @@
           "node_timeout_seconds": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -24931,7 +26006,8 @@
           "max_visits_per_run": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -24957,7 +26033,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "type"
+          "node_type"
         ],
         "title": "GraphNodeConfig",
         "description": "Конфигурация экземпляра ноды внутри flow-графа.\n\n`NodeConfig` описывает библиотечную ноду/шаблон. В graph nodes ключ\nсловаря является ID экземпляра на графе, а поле `node_id`, если задано,\nиспользуется как ссылка на библиотечный шаблон при сборке bundle."
@@ -24984,7 +26060,14 @@
         "type": "string",
         "enum": [
           "python",
-          "node"
+          "node",
+          "go",
+          "rust",
+          "java",
+          "ruby",
+          "php",
+          "dotnet",
+          "generic"
         ],
         "title": "GuestLanguage"
       },
@@ -25071,16 +26154,30 @@
       },
       "GuestRebuildResponse": {
         "properties": {
-          "guest_runtime_id": {
+          "sandbox_guest_id": {
             "type": "string",
-            "title": "Guest Runtime Id"
+            "title": "Sandbox Guest Id"
           },
           "image_digest": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Image Digest"
           },
           "image_bytes": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Image Bytes"
           },
           "build_status": {
@@ -25090,26 +26187,10 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "guest_runtime_id",
-          "image_digest",
-          "image_bytes",
+          "sandbox_guest_id",
           "build_status"
         ],
         "title": "GuestRebuildResponse"
-      },
-      "GuestRuntimeLogsResponse": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/GuestLogLine"
-            },
-            "type": "array",
-            "title": "Items"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "GuestRuntimeLogsResponse"
       },
       "HTTPMethod": {
         "type": "string",
@@ -25640,12 +26721,16 @@
               },
               {
                 "$ref": "#/components/schemas/HandoffInterrupt"
+              },
+              {
+                "$ref": "#/components/schemas/ClientToolsInterrupt"
               }
             ],
             "title": "Body",
             "discriminator": {
               "propertyName": "kind",
               "mapping": {
+                "client_tools": "#/components/schemas/ClientToolsInterrupt",
                 "handoff": "#/components/schemas/HandoffInterrupt",
                 "oauth_required": "#/components/schemas/OAuthInterrupt",
                 "operator_task": "#/components/schemas/OperatorTaskInterrupt",
@@ -26470,24 +27555,6 @@
             ],
             "title": "Budget"
           },
-          "memory": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "off",
-                  "session",
-                  "node",
-                  "flow",
-                  "company"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Memory"
-          },
           "retrieval": {
             "anyOf": [
               {
@@ -26669,6 +27736,28 @@
         "title": "LLMContextRetrievalPatch",
         "description": "Частичное наложение retrieval."
       },
+      "LLMSelection": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Model"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "provider",
+          "model"
+        ],
+        "title": "LLMSelection",
+        "description": "Модель, выбранная пользователем в чате: ``metadata.llm_selection`` A2A-сообщения."
+      },
       "LLMToolCall": {
         "properties": {
           "id": {
@@ -26756,6 +27845,27 @@
         ],
         "title": "LaraActionOwner",
         "description": "Владелец pending-action: ровно тот runtime-контекст, которому разрешён apply/reject."
+      },
+      "LaraDecisionPayload": {
+        "properties": {
+          "pending_action_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Pending Action Id"
+          },
+          "context_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Context Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "pending_action_id",
+          "context_id"
+        ],
+        "title": "LaraDecisionPayload"
       },
       "LaraPendingAction": {
         "properties": {
@@ -27104,6 +28214,22 @@
           "items"
         ],
         "title": "ListResponse[CalendarIntegration]"
+      },
+      "ListResponse_ClientToolPendingItem_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ClientToolPendingItem"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ListResponse[ClientToolPendingItem]"
       },
       "ListResponse_CompanyMembershipResponse_": {
         "properties": {
@@ -30280,6 +31406,57 @@
         "title": "MethodOption",
         "description": "Один пункт выбора способа подтверждения в `methods` из start."
       },
+      "MoveChat": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Project Id"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision"
+          },
+          "action": {
+            "type": "string",
+            "const": "move",
+            "title": "Action"
+          },
+          "flow_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Flow Id"
+          },
+          "context_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Context Id"
+          },
+          "previous_project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Project Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "project_id",
+          "revision",
+          "action",
+          "flow_id",
+          "context_id",
+          "previous_project_id"
+        ],
+        "title": "MoveChat"
+      },
       "NestedStateData-Input": {
         "properties": {
           "messages": {
@@ -30289,6 +31466,21 @@
             "type": "array",
             "title": "Messages",
             "description": "История сообщений субагента"
+          },
+          "loaded_agent_skill_ids": {
+            "additionalProperties": {
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "minLength": 1
+            },
+            "type": "object",
+            "title": "Loaded Agent Skill Ids",
+            "description": "agent_skill_id, загруженные нодами этого вложенного state, в порядке load"
           },
           "interrupt_path": {
             "items": {
@@ -30316,14 +31508,26 @@
         "properties": {
           "messages": {
             "items": {
-              "additionalProperties": {
-                "$ref": "#/components/schemas/JsonValue"
-              },
               "type": "object"
             },
             "type": "array",
             "title": "Messages",
             "description": "История сообщений субагента"
+          },
+          "loaded_agent_skill_ids": {
+            "additionalProperties": {
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "minLength": 1
+            },
+            "type": "object",
+            "title": "Loaded Agent Skill Ids",
+            "description": "agent_skill_id, загруженные нодами этого вложенного state, в порядке load"
           },
           "interrupt_path": {
             "items": {
@@ -30380,7 +31584,7 @@
             "title": "Node Id",
             "description": "Уникальный идентификатор ноды"
           },
-          "type": {
+          "node_type": {
             "$ref": "#/components/schemas/NodeType",
             "description": "Тип ноды - NodeType Enum"
           },
@@ -30701,6 +31905,33 @@
             "title": "Llm Node Class",
             "description": "Кастомный класс llm_node"
           },
+          "max_concurrency": {
+            "type": "integer",
+            "title": "Max Concurrency",
+            "description": "Map node: размер durable batch partition / верхняя граница параллельных item activities",
+            "default": 8
+          },
+          "failure_policy": {
+            "type": "string",
+            "enum": [
+              "fail_fast",
+              "collect_errors"
+            ],
+            "title": "Failure Policy",
+            "description": "Map node: fail_fast останавливает следующие partitions; collect_errors возвращает typed per-item errors",
+            "default": "fail_fast"
+          },
+          "side_effect_policy": {
+            "type": "string",
+            "enum": [
+              "pure",
+              "idempotent",
+              "non_idempotent"
+            ],
+            "title": "Side Effect Policy",
+            "description": "Map node: side-effect policy каждой item activity в durable ledger",
+            "default": "non_idempotent"
+          },
           "flow_id": {
             "anyOf": [
               {
@@ -31213,7 +32444,8 @@
           "node_timeout_seconds": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -31225,7 +32457,8 @@
           "max_visits_per_run": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -31239,7 +32472,7 @@
         "type": "object",
         "required": [
           "node_id",
-          "type"
+          "node_type"
         ],
         "title": "NodeConfig",
         "description": "Конфигурация ноды. Таблица ``nodes`` в базе flows."
@@ -31256,7 +32489,7 @@
             "title": "Node Id",
             "description": "Уникальный идентификатор ноды"
           },
-          "type": {
+          "node_type": {
             "$ref": "#/components/schemas/NodeType",
             "description": "Тип ноды - NodeType Enum"
           },
@@ -31572,6 +32805,33 @@
             "title": "Llm Node Class",
             "description": "Кастомный класс llm_node"
           },
+          "max_concurrency": {
+            "type": "integer",
+            "title": "Max Concurrency",
+            "description": "Map node: размер durable batch partition / верхняя граница параллельных item activities",
+            "default": 8
+          },
+          "failure_policy": {
+            "type": "string",
+            "enum": [
+              "fail_fast",
+              "collect_errors"
+            ],
+            "title": "Failure Policy",
+            "description": "Map node: fail_fast останавливает следующие partitions; collect_errors возвращает typed per-item errors",
+            "default": "fail_fast"
+          },
+          "side_effect_policy": {
+            "type": "string",
+            "enum": [
+              "pure",
+              "idempotent",
+              "non_idempotent"
+            ],
+            "title": "Side Effect Policy",
+            "description": "Map node: side-effect policy каждой item activity в durable ledger",
+            "default": "non_idempotent"
+          },
           "flow_id": {
             "anyOf": [
               {
@@ -32084,7 +33344,8 @@
           "node_timeout_seconds": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -32096,7 +33357,8 @@
           "max_visits_per_run": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -32110,7 +33372,7 @@
         "type": "object",
         "required": [
           "node_id",
-          "type"
+          "node_type"
         ],
         "title": "NodeConfig",
         "description": "Конфигурация ноды. Таблица ``nodes`` в базе flows."
@@ -32212,7 +33474,7 @@
               }
             ],
             "title": "Model",
-            "description": "Модель (если None - из global LLMConfig)"
+            "description": "Закреплённая модель шага или автоматический выбор"
           },
           "temperature": {
             "anyOf": [
@@ -32423,6 +33685,18 @@
             "title": "Capability Metadata Verified",
             "default": false
           },
+          "allow_model_selection": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Model Selection",
+            "description": "Разрешить выбор модели диалога для этого шага"
+          },
           "fallback_models": {
             "anyOf": [
               {
@@ -32479,7 +33753,7 @@
               }
             ],
             "title": "Model",
-            "description": "Модель (если None - из global LLMConfig)"
+            "description": "Закреплённая модель шага или автоматический выбор"
           },
           "temperature": {
             "anyOf": [
@@ -32638,6 +33912,18 @@
             ],
             "title": "Extra Request Headers"
           },
+          "allow_model_selection": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Model Selection",
+            "description": "Разрешить выбор модели диалога для этого шага"
+          },
           "fallback_models": {
             "anyOf": [
               {
@@ -32715,6 +34001,7 @@
         "enum": [
           "llm_node",
           "code",
+          "map",
           "flow",
           "remote_flow",
           "external_api",
@@ -32980,6 +34267,37 @@
           "offset"
         ],
         "title": "OffsetPage[BadgeResponse]"
+      },
+      "OffsetPage_ChatSessionRow_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChatSessionRow"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "OffsetPage[ChatSessionRow]"
       },
       "OffsetPage_DatasourceConnection_": {
         "properties": {
@@ -34306,9 +35624,9 @@
         "properties": {
           "issuer": {
             "type": "string",
-            "const": "linnex.capability-gateway",
+            "const": "linnex.sandbox",
             "title": "Issuer",
-            "default": "linnex.capability-gateway"
+            "default": "linnex.sandbox"
           },
           "capability_call_id": {
             "type": "string",
@@ -34325,10 +35643,10 @@
             "minLength": 1,
             "title": "Capability Name"
           },
-          "execution_token_sha256": {
+          "execution_identity_sha256": {
             "type": "string",
             "pattern": "^[0-9a-f]{64}$",
-            "title": "Execution Token Sha256"
+            "title": "Execution Identity Sha256"
           },
           "company_id": {
             "type": "string",
@@ -34391,7 +35709,7 @@
           "capability_call_id",
           "causation_id",
           "capability_name",
-          "execution_token_sha256",
+          "execution_identity_sha256",
           "company_id",
           "flow_id",
           "branch_id",
@@ -34640,6 +35958,27 @@
         "type": "object",
         "title": "PlatformEventMeta",
         "description": "Мета-конверт события."
+      },
+      "ProjectFilter": {
+        "properties": {
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "project_id"
+        ],
+        "title": "ProjectFilter"
       },
       "PromptHistoryItem": {
         "properties": {
@@ -35122,6 +36461,40 @@
         ],
         "title": "ReloadFlowFromBundleResponse"
       },
+      "RenameProject": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "project_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Project Id"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision"
+          },
+          "action": {
+            "type": "string",
+            "const": "rename",
+            "title": "Action"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "project_id",
+          "revision",
+          "action"
+        ],
+        "title": "RenameProject"
+      },
       "RenderPromptRequest": {
         "properties": {
           "prompt": {
@@ -35186,7 +36559,7 @@
             "title": "Resource Id",
             "description": "Уникальный ID ресурса"
           },
-          "type": {
+          "resource_type": {
             "$ref": "#/components/schemas/ResourceType",
             "description": "Тип ресурса"
           },
@@ -35271,7 +36644,7 @@
         "type": "object",
         "required": [
           "resource_id",
-          "type",
+          "resource_type",
           "config"
         ],
         "title": "ResourceDefinition",
@@ -35299,7 +36672,7 @@
       },
       "ResourceReference": {
         "properties": {
-          "type": {
+          "resource_type": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ResourceType"
@@ -35370,7 +36743,7 @@
         },
         "type": "object",
         "title": "ResourceReference",
-        "description": "Ссылка на ресурс в FlowConfig/NodeConfig.\n\nМожет быть:\n1. Inline - type + config (полное определение)\n2. Reference - resource_id (ссылка на shared ресурс из БД)\n3. Reference с override - resource_id + config (ссылка + переопределение)\n\nПримеры:\n- Inline: {\"type\": \"llm\", \"config\": {\"provider\": \"openrouter\", \"model\": \"...\"}}\n- Reference: {\"resource_id\": \"company_llm\"}\n- Override: {\"resource_id\": \"gpt4\", \"config\": {\"temperature\": 0.3}}"
+        "description": "Ссылка на ресурс в FlowConfig/NodeConfig.\n\nМожет быть:\n1. Inline - resource_type + config (полное определение)\n2. Reference - resource_id (ссылка на shared ресурс из БД)\n3. Reference с override - resource_id + config (ссылка + переопределение)\n\nПримеры:\n- Inline: {\"resource_type\": \"llm\", \"config\": {\"provider\": \"openrouter\", \"model\": \"...\"}}\n- Reference: {\"resource_id\": \"company_llm\"}\n- Override: {\"resource_id\": \"gpt4\", \"config\": {\"temperature\": 0.3}}"
       },
       "ResourceType": {
         "type": "string",
@@ -35380,7 +36753,8 @@
           "handoff_context",
           "rag",
           "files",
-          "data_table"
+          "data_table",
+          "agent_memory"
         ],
         "title": "ResourceType",
         "description": "Типы ресурсов."
@@ -35694,6 +37068,20 @@
           "terminal_task_state"
         ],
         "title": "RunTerminalPayload"
+      },
+      "SandboxGuestLogsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GuestLogLine"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SandboxGuestLogsResponse"
       },
       "SessionConfig": {
         "properties": {
@@ -36255,6 +37643,27 @@
         "title": "Span",
         "description": "OpenTelemetry Span для хранения в platform_tracing.spans."
       },
+      "StartProjectChatPayload": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Project Id"
+          },
+          "flow_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Flow Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "project_id",
+          "flow_id"
+        ],
+        "title": "StartProjectChatPayload"
+      },
       "SubscribeRequest": {
         "properties": {
           "transport": {
@@ -36374,64 +37783,6 @@
         "title": "SwitchCompanyRequest",
         "description": "Переключение активной компании пользователя"
       },
-      "TaskSubmitRequest": {
-        "properties": {
-          "flow_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Flow Id"
-          },
-          "content": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Content"
-          },
-          "branch_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Branch Id",
-            "default": "default"
-          },
-          "user_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "User Id"
-          },
-          "session_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Id"
-          },
-          "metadata": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            },
-            "type": "object",
-            "title": "Metadata"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "flow_id",
-          "content"
-        ],
-        "title": "TaskSubmitRequest"
-      },
       "TeamMemberResponse": {
         "properties": {
           "user_id": {
@@ -36514,6 +37865,29 @@
         ],
         "title": "TeamMemberResponse"
       },
+      "TemplateCategoryInfo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "TemplateCategoryInfo"
+      },
       "TemplatesResponse": {
         "properties": {
           "templates": {
@@ -36522,6 +37896,14 @@
             },
             "type": "array",
             "title": "Templates"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateCategoryInfo"
+            },
+            "type": "array",
+            "title": "Categories",
+            "default": []
           }
         },
         "type": "object",

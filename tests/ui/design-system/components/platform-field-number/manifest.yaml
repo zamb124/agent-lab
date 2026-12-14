@@ -8,6 +8,7 @@ variants:
   - id: default
     props:
       mode: edit
+      integer: true
       aria-label: "Количество"
       value: 15
     scenarios: [render]

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Protocol
 
 import pytest
 from playwright.async_api import Locator, Page
@@ -22,6 +23,20 @@ from tests.ui.scenario_doc import (
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DOCS_ROOT = _REPO_ROOT / "docs" / "scenarios" / "platform" / "ui-kit"
 _ENV_DISABLE = "UI_KIT_DOCS"
+
+
+class ComponentPreview(Protocol):
+    """Browser fixture shared by component guides."""
+
+    @property
+    def page(self) -> Page: ...
+
+    @property
+    def root_locator(self) -> Locator: ...
+
+    async def load(self, component: str, variant: str) -> None: ...
+
+    async def wait_rendered(self, timeout: int = 15_000) -> None: ...
 
 
 @dataclass
@@ -43,6 +58,8 @@ class ComponentDocRecorder:
     variant: str
     slug: str
     out_dir: Path
+    title_en: str | None = None
+    description_en: str | None = None
     steps: list[_StepRecord] = field(default_factory=list)
     _screenshots_prepared: bool = field(default=False, init=False, repr=False)
 
@@ -76,6 +93,8 @@ class ComponentDocRecorder:
             variant=variant.strip(),
             slug=slug,
             out_dir=out_dir,
+            title_en=strip_optional(marker.kwargs.get("title_en")),
+            description_en=strip_optional(marker.kwargs.get("description_en")),
         )
 
     def disabled(self) -> bool:
@@ -173,8 +192,8 @@ class ComponentDocRecorder:
 
     def _render_readme(self, *, lang: str) -> str:
         if lang == "en":
-            title = self.title
-            intro = self.description or f"UI Kit component `{self.component}` variant `{self.variant}`."
+            title = self.title_en or self.title
+            intro = self.description_en or self.description or f"UI Kit component `{self.component}` variant `{self.variant}`."
             step_heading = "## Step"
         else:
             title = self.title

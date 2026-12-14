@@ -142,10 +142,23 @@ describe('flows agent-memory resource — привязка памяти имен
         });
         const search = deepQuery(root, 'input');
         if (!(search instanceof HTMLInputElement)) throw new Error('search input required');
-        search.value = 'право';
+        search.value = 'SySTem  ЗАРАБОТОК право';
         search.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
         await waitUntil(() => root.querySelectorAll('article').length === 1, 'category filtered');
         expect(root.querySelector('[data-address="publication:ru-law"]')).to.exist;
+        search.value = 'нет такого банка';
+        search.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+        await waitUntil(() => root.querySelectorAll('article').length === 0, 'no matches');
+        expect(deepText(root)).to.contain('ничего не найдено');
+        const reset = deepQuery(root, '[data-reset]');
+        if (!reset) throw new Error('reset button required');
+        reset.click();
+        await waitUntil(() => root.querySelectorAll('article').length === 2, 'all banks restored');
+        expect(search.value).to.equal('');
+        search.value = 'TEAM handbook';
+        search.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+        await waitUntil(() => root.querySelectorAll('article').length === 1, 'normalized company bank');
+        expect(root.querySelector('[data-selected]')).to.exist;
     });
 
     it('lets the publisher review an edition without publishing on edit', async () => {
@@ -346,7 +359,7 @@ describe('flows agent-memory resource — привязка памяти имен
             return linkText.includes('Open memory') && !allText.includes('resource_editor.');
         }, 'human copy settled', { timeout: 6000 });
 
-        // Кадр редактора с переходом — доказательство нативного UX
+        editor().shadowRoot!.querySelector('a.open-memory')?.scrollIntoView({ block: 'center' });
         const box = editor().getBoundingClientRect();
         await executeServerCommand('review-screenshot', {
             path: '/tmp/flows-agent-memory-open-link.png',
@@ -504,7 +517,7 @@ describe('flows agent-memory resource — привязка памяти имен
         // Секция отладчика отрендерилась с человеческим заголовком
         await waitUntil(() => {
             seedCopy();
-            return deepText(editor().shadowRoot!).includes('Check what the agent recalls');
+            return deepText(editor().shadowRoot!).includes('Search this bank');
         }, 'probe section rendered', { timeout: 6000 });
 
         // Разработчик вводит тестовый запрос и запускает проверку
@@ -592,11 +605,11 @@ describe('flows agent-memory resource — привязка памяти имен
         probeButton2.click();
         await waitUntil(() => {
             seedCopy();
-            return deepText(editor().shadowRoot!).includes('Memory is silent');
+            return deepText(editor().shadowRoot!).includes('No matches');
         }, 'honest empty probe rendered', { timeout: 6000 });
-        expect(deepText(editor().shadowRoot!)).to.include('honestly say it does not know');
+        expect(deepText(editor().shadowRoot!)).to.include('Try a shorter query');
 
-        // Кадр отладчика с честным молчанием — витрина инженерии настройки памяти
+        editor().shadowRoot!.querySelector('.probe-empty')?.scrollIntoView({ block: 'center' });
         const box = editor().getBoundingClientRect();
         await executeServerCommand('review-screenshot', {
             path: '/tmp/flows-agent-memory-probe.png',

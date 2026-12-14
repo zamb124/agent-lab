@@ -42,6 +42,8 @@ on:
       - 'tests/ui/e2e/test_flows_deal_brief.py'
       - 'tests/ui/e2e/test_flows_reconciliation_benchmark.py'
       - 'tests/ui/e2e/test_flows_return_support.py'
+      - 'tests/ui/e2e/test_flows_node_fields.py'
+      - 'tests/ui/e2e/test_flows_source_regression.py'
       - 'tests/core/files/test_word_paragraphs.py'
       - 'tests/flows/core/state/test_file_replay.py'
       - 'tests/files/test_concurrent_replace.py'

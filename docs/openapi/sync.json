@@ -102,6 +102,43 @@
         "title": "AddressListView",
         "description": "Ответ `GET .../customer-auth/addresses`."
       },
+      "AgentMemoryDisposition": {
+        "properties": {
+          "skepticism": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Скептицизм",
+            "description": "При high reflect явно маркирует слабо подтверждённое",
+            "default": "medium"
+          },
+          "citation_strictness": {
+            "type": "string",
+            "enum": [
+              "relaxed",
+              "strict"
+            ],
+            "title": "Строгость цитат",
+            "default": "strict"
+          },
+          "answer_verbosity": {
+            "type": "string",
+            "enum": [
+              "concise",
+              "standard",
+              "detailed"
+            ],
+            "title": "Форма ответа",
+            "default": "standard"
+          }
+        },
+        "type": "object",
+        "title": "AgentMemoryDisposition",
+        "description": "Характер рассуждения банка памяти: structured traits для reflect.\n\nУ Hindsight disposition — свободный текст; structured traits дают UI-контролы\nи предсказуемое влияние на промпт."
+      },
       "AudioAttachmentContent": {
         "properties": {
           "file_id": {
@@ -2256,6 +2293,50 @@
         ],
         "title": "CallsTokenResult"
       },
+      "ChannelCompanyGrantsRead": {
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "title": "Channel Id"
+          },
+          "company_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Company Ids"
+          },
+          "subdomains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Subdomains"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "channel_id",
+          "company_ids",
+          "subdomains"
+        ],
+        "title": "ChannelCompanyGrantsRead"
+      },
+      "ChannelCompanyGrantsUpdate": {
+        "properties": {
+          "subdomains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Subdomains"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ChannelCompanyGrantsUpdate"
+      },
       "ChannelCreate": {
         "properties": {
           "namespace": {
@@ -2338,6 +2419,134 @@
         ],
         "title": "ChannelCreate",
         "description": "Параметры для создания канала/чата."
+      },
+      "ChannelInviteJoinResult": {
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "title": "Channel Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "channel_id"
+        ],
+        "title": "ChannelInviteJoinResult"
+      },
+      "ChannelInvitePreview": {
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "title": "Channel Id"
+          },
+          "channel_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Name"
+          },
+          "company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Name"
+          },
+          "already_member": {
+            "type": "boolean",
+            "title": "Already Member"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "channel_id",
+          "channel_name",
+          "company_name",
+          "already_member"
+        ],
+        "title": "ChannelInvitePreview"
+      },
+      "ChannelInviteRead": {
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "title": "Channel Id"
+          },
+          "invite_enabled": {
+            "type": "boolean",
+            "title": "Invite Enabled"
+          },
+          "allowed_company_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Company Ids"
+          },
+          "allowed_company_subdomains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Company Subdomains"
+          },
+          "join_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Join Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "channel_id",
+          "invite_enabled",
+          "allowed_company_ids",
+          "allowed_company_subdomains",
+          "join_url"
+        ],
+        "title": "ChannelInviteRead"
+      },
+      "ChannelInviteUpdate": {
+        "properties": {
+          "invite_enabled": {
+            "type": "boolean",
+            "title": "Invite Enabled",
+            "default": true
+          },
+          "allowed_subdomains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Subdomains"
+          },
+          "rotate": {
+            "type": "boolean",
+            "title": "Rotate",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ChannelInviteUpdate"
       },
       "ChannelMemberAdd": {
         "properties": {
@@ -2547,6 +2756,34 @@
             "title": "Speech To Chat Enabled",
             "description": "Речь участников звонка в ленту (серверный LiveKit egress по микрофону).",
             "default": false
+          },
+          "company_id": {
+            "type": "string",
+            "title": "Company Id",
+            "description": "Tenant-владелец канала: компания, в чьём контуре живут данные канала.",
+            "default": ""
+          },
+          "owner_company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Company Name",
+            "description": "Имя компании-владельца канала (для бейджа внешних чатов)."
+          },
+          "membership_kind": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "company_cascade"
+            ],
+            "title": "Membership Kind",
+            "description": "Форма членства текущего пользователя: direct — персональный грант, company_cascade — доступ через грант всей его компании.",
+            "default": "direct"
           }
         },
         "type": "object",
@@ -2567,7 +2804,8 @@
           "direct",
           "group",
           "topic",
-          "calendar_meeting"
+          "calendar_meeting",
+          "support"
         ],
         "title": "ChannelType",
         "description": "Тип канала."
@@ -3540,6 +3778,11 @@
               }
             ],
             "title": "Tags"
+          },
+          "keep_exact_name": {
+            "type": "boolean",
+            "title": "Keep Exact Name",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -6032,6 +6275,17 @@
             ],
             "title": "Message Id"
           },
+          "from_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Address"
+          },
           "in_reply_to": {
             "anyOf": [
               {
@@ -7612,6 +7866,46 @@
           "suggests": {
             "$ref": "#/components/schemas/SuggestsSettings",
             "title": "Настройки саджестов"
+          },
+          "agent_memory_bank": {
+            "type": "boolean",
+            "title": "Банк памяти агента",
+            "description": "True только у пространства, созданного из шаблона agent_memory",
+            "default": false
+          },
+          "agent_memory_recall_mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Миссия recall памяти"
+          },
+          "agent_memory_observation_mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Миссия наблюдений памяти"
+          },
+          "agent_memory_disposition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentMemoryDisposition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Характер памяти",
+            "description": "Structured traits reflect: скептицизм, строгость цитат, форма ответа"
           }
         },
         "type": "object",
@@ -8554,6 +8848,44 @@
         ],
         "title": "SwitchCompanyRequest",
         "description": "Переключение активной компании пользователя"
+      },
+      "SyncCompanyInitPayload": {
+        "properties": {
+          "company_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Company Id"
+          },
+          "company_name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Company Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "company_id",
+          "company_name"
+        ],
+        "title": "SyncCompanyInitPayload"
+      },
+      "SyncCompanyInitResponse": {
+        "properties": {
+          "topic_channel_id": {
+            "type": "string",
+            "title": "Topic Channel Id"
+          },
+          "support_channel_id": {
+            "type": "string",
+            "title": "Support Channel Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "topic_channel_id",
+          "support_channel_id"
+        ],
+        "title": "SyncCompanyInitResponse"
       },
       "SyncNamespaceUpdateRequest": {
         "properties": {

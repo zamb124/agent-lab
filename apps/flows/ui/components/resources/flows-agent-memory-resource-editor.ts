@@ -53,8 +53,8 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         .open-memory:hover { text-decoration: underline; }
         .probe { margin-top: var(--space-3); border-top: 1px solid var(--border); padding-top: var(--space-2); }
         .probe-title { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); margin-bottom: var(--space-2); }
-        .probe-row { display: flex; gap: var(--space-2); }
-        .probe-field { flex: 1; min-width: 0; }
+        .probe-row { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--space-2); }
+        .probe-field { flex: 1 1 12rem; min-width: 0; }
         .probe-run { flex: 0 0 auto; margin-top: var(--space-1); }
         .probe-mission { font-size: var(--text-xs); color: var(--text-secondary); font-style: italic; margin: var(--space-2) 0; }
         .probe-empty { font-size: var(--text-sm); color: var(--text-secondary); margin-top: var(--space-2); }
@@ -228,7 +228,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                 budget: request.budget, revision: typeof config.revision === 'number' ? config.revision : null,
             })
             : await this._recallOp.run(request);
-        if (namespace !== this._loadedFor || !this.isConnected) return;
+        if (namespace !== this._loadedFor || query !== this._probeQuery.trim() || !this.isConnected) return;
         this._probeError = response === null;
         this._probeResult = response;
     }
@@ -289,6 +289,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
     /** Человеческие метки типов памяти — не сырые fact/observation из графа. */
     private _memoryTypeLabel(raw: unknown): string {
         const key = typeof raw === 'string' ? raw : '';
+        if (key === 'reference') return this.t('agent_memory_resource_editor.type_reference');
         if (key === 'fact') return this.t('agent_memory_resource_editor.type_fact');
         if (key === 'observation') return this.t('agent_memory_resource_editor.type_observation');
         if (key === 'mental_model') return this.t('agent_memory_resource_editor.type_mental_model');
@@ -539,6 +540,9 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                         .placeholder=${this.t('agent_memory_resource_editor.probe_placeholder')}
                         .value=${this._probeQuery}
                         @change=${(e: CustomEvent) => {
+                            e.stopPropagation();
+                            this._probeError = false;
+                            this._probeResult = null;
                             this._probeQuery = typeof e.detail?.value === 'string' ? e.detail.value : '';
                         }}
                         @keydown=${(e: KeyboardEvent) => {

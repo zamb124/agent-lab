@@ -1,21 +1,16 @@
-# Field Number
-
-`platform-field-number` is imported from `@platform/lib/components/fields/platform-field-number.js`. Contract sources: `core/frontend/static/lib/components/fields/platform-field-number.ts`, `manifest.yaml`, and `contract.spec.ts`.
+# Number field
 
 ## Purpose
 
-The component provides the shared platform interface for field number. The implementation renders a `input` and its related child elements.
+Enter a number directly or adjust it with the − and + buttons on the right.
 
 ## When to use
 
-- Use `platform-field-number` for the field number interface; it is the canonical implementation shared by all SPAs.
-- Import `@platform/lib/components/fields/platform-field-number.js` and select a variant declared in `manifest.yaml`.
+Use `<platform-field type="integer">` for counts and `type="number"` for decimal quantities. The field provides a label and a shared focus outline.
 
 ## When not to use
 
-- Do not use `platform-field-number` for data that cannot be expressed by the listed public properties.
-- Do not rely on keyboard commands, events, or mobile rearrangement absent from the implementation and contract test.
-- Do not duplicate its template in an application-local component.
+Use a text field for identifiers that may start with zero. Use a range control for a value on a bounded scale.
 
 ## Public contract
 
@@ -25,15 +20,11 @@ The component provides the shared platform interface for field number. The imple
 
 ## Variants and states
 
-- `default` — the manifest passes no properties; scenarios: `render`.
-
-Contract checks:
-
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+The default example shows an editable quantity of 15. In view mode the buttons disappear. Disabled fields keep the number visible and block editing. The browser test `field-number-opacity.spec.ts` checks alignment, accessible labels, decimal precision and disabled states.
 
 ## Keyboard and accessibility
 
-There is no component-specific `keydown` handler. The template uses a native `<button>`, so the browser provides Enter/Space activation and disabled behavior. Template accessibility is expressed through `aria-hidden`, `aria-label`.
+Press ↑ or ↓ in the field to change the value by 1 for integers or 0.1 for decimals. A value of 1.25 increases to 1.35. Use Tab to reach the buttons and Enter or Space to activate them.
 
 ## Mobile
 
@@ -41,12 +32,9 @@ The implementation has no `@media` branch. It uses the same DOM and property con
 
 ## Short example
 
-```js
-const element = document.createElement('platform-field-number');
-container.append(element);
+```html
+<platform-field type="integer" mode="edit" label="Quantity" value="15"></platform-field>
 ```
-
-The example uses only properties of the `default` variant from `manifest.yaml`.
 
 ## Visual demonstration
 

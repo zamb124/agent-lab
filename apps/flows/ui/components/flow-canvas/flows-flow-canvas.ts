@@ -1625,15 +1625,14 @@ export class FlowsFlowCanvas extends PlatformElement {
 
     /* ===== Document hotkeys ===== */
     _onDocKeyDown(e: KeyboardEvent) {
-        const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
-        const isEditable = path.some((el) => {
-            if (!(el instanceof HTMLElement)) return false;
-            const tag = el.tagName;
-            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-            if (el.isContentEditable) return true;
-            return false;
-        });
-        if (isEditable) return;
+        if (e.defaultPrevented || e.isComposing) return;
+        const path = e.composedPath();
+        const isControl = path.some(el => el instanceof HTMLElement && (
+            el.isContentEditable
+            || el.matches('input, textarea, select, button, a[href], summary')
+            || (!path.includes(this) && el.matches('[role="button"], [role="textbox"], [role="combobox"]'))
+        ));
+        if (isControl) return;
         if (e.code === 'Space') {
             this._spacePressed = true;
             return;

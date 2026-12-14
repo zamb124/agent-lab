@@ -31,6 +31,7 @@ import {
     asArray,
     isPlainObject,
     buildFlowPublishBody,
+    executionBranchId,
     getBranchNodes,
 } from '../../_helpers/flows-resolvers.js';
 import type { DocumentProblem } from '../../_helpers/interface-editor-domain.js';
@@ -848,9 +849,7 @@ export class FlowsEditorHeader extends PlatformElement {
         if (typeof this.flowId !== 'string' || this.flowId.length === 0) {
             return;
         }
-        const raw =
-            typeof this.branchId === 'string' && this.branchId.trim() !== '' ? this.branchId.trim() : 'base';
-        const bid = raw === 'base' ? 'default' : raw;
+        const bid = executionBranchId(this.branchId);
         this.openModal('flows.preview_share', { flowId: this.flowId, branchId: bid });
     }
 
@@ -870,9 +869,7 @@ export class FlowsEditorHeader extends PlatformElement {
         if (typeof this.flowId !== 'string' || this.flowId.length === 0) {
             return;
         }
-        const raw =
-            typeof this.branchId === 'string' && this.branchId.trim() !== '' ? this.branchId.trim() : 'base';
-        const bid = raw === 'base' ? 'default' : raw;
+        const bid = executionBranchId(this.branchId);
         this.navigate('flow_evaluation_branch', { flowId: this.flowId, branchId: bid });
     }
 

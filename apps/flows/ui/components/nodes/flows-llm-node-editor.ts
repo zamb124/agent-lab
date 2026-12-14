@@ -232,6 +232,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         focusSection: { type: String },
         _memoryPicker: { state: true },
         _memoryCatalog: { state: true },
+        _creatingMemory: { state: true },
         _memoryExpanded: { state: true },
         _memoryDetachConfirm: { state: true },
         _memoryPulse: { type: Object, state: true },
@@ -426,7 +427,19 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                 border-top: 1px solid var(--border);
                 padding-top: var(--space-3);
             }
-            .memory-list { display: grid; gap: var(--space-3); min-width: 0; }
+            .focus-stage .memory-block { width: min(100%, 52rem); margin-inline: auto; }
+            .memory-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; }
+            [data-memory-catalog] { justify-self: start; }
+            .memory-options {
+                display: grid; gap: var(--space-2);
+                grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+            }
+            .memory-options [data-memory-catalog] { justify-self: stretch; }
+            .memory-empty-card[data-memory-catalog] {
+                background: var(--bg-secondary); border: 1px solid var(--border);
+            }
+            .memory-empty-card[data-memory-catalog]:hover { border-color: var(--accent); }
+            .memory-empty-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
             .memory-card {
                 min-width: 0;
                 display: flex; flex-direction: column; gap: var(--space-2);
@@ -472,6 +485,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
     private _pendingFromCanvas: SelectController<{ pendingNodeToolId: string | null; selectedNodeId: string | null }>;
     private _parentContextFingerprint: string;
     private declare _memoryPicker: boolean;
+    private declare _creatingMemory: boolean;
     private declare _memoryCatalog: MemoryCatalog | null;
     private declare _memoryExpanded: string;
     private declare _memoryDetachConfirm: string;
@@ -500,6 +514,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         this._parentContextFingerprint = '';
         this._memoryPicker = false;
         this._memoryCatalog = null;
+        this._creatingMemory = false;
         this._memoryExpanded = '';
         this._memoryDetachConfirm = '';
         this._memoryPulse = null;
@@ -1393,11 +1408,24 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         return data;
     }
 
-    _onAttachMemory() {
+    private _catalogOp?: ControllerFor<'crm/memory_catalog'>;
+
+    async _onAttachMemory() {
+        if (this._creatingMemory) return;
+        this._creatingMemory = true;
+        const id = this.nodeId;
+        const catalog = await (this._catalogOp ??= this.useOp('crm/memory_catalog')).run({});
+        this._creatingMemory = false;
+        if (!this.isConnected || id !== this.nodeId) return;
+        if (!catalog) {
+            this.toast('flows:memory_catalog.error', { type: 'error' });
+            return;
+        }
         const result = attachMemoryToNode({
             data: this._memoryBranchData(),
             nodeId: this.nodeId,
             nodeName: this._memoryNodeName(),
+            reservedNamespaces: catalog.banks.map(bank => bank.namespace),
         });
         if (result.alreadyAttached) {
             return;
@@ -1446,7 +1474,8 @@ export class FlowsLlmNodeEditor extends PlatformElement {
 
     _onMemoryResourceChange(e: CustomEvent, resourceKey: string) {
         const detail = isPlainObject(e.detail) ? e.detail : {};
-        const patch = isPlainObject(detail.patch) ? detail.patch : {};
+        if (!isPlainObject(detail.patch)) return;
+        const patch = detail.patch;
         const resources = asObject(this.nodeConfig?.resources);
         const current = asObject(resources[resourceKey]);
         const nextResource: Record<string, unknown> = { ...current };
@@ -1545,19 +1574,25 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         const selected = [...attached, ...inherited].map(entry => memoryAddress(entry.resource));
         const inheritedCapture = inherited.some(({ resource }) =>
             memoryNamespaceOf(resource) && asObject(resource.config).capture_enabled !== false);
+        const canCreate = !inheritedCapture && !attached.some(({ resource }) =>
+            memoryNamespaceOf(resource) && asObject(resource.config).capture_enabled !== false);
         return html`
             <section class="block memory-block" data-memory-state=${attached.length ? 'attached' : inherited.length ? 'inherited' : 'empty'}>
                 ${this._sectionHeading(this.t('llm_node_editor.section_memory'), 'llm_node_editor.memory_section_help')}
                 <div class="block-card content-panel memory-list">
                     ${inherited.map(entry => this._renderMemoryInheritedCard(entry))}
                     ${attached.map(entry => this._renderMemoryAttachedCard(entry, inheritedCapture))}
-                    ${!this._memoryPicker && !inheritedCapture && !attached.some(entry => memoryNamespaceOf(entry.resource)) ? this._renderMemoryEmptyCard() : nothing}
-                    <platform-button data-memory-catalog variant=${this._memoryPicker ? 'ghost' : 'primary'} density="compact"
-                        aria-expanded=${String(this._memoryPicker)}
-                        @click=${() => { this._memoryPicker = !this._memoryPicker; }}>
-                        <platform-icon name="book-open" size="15"></platform-icon>
-                        ${this._memoryPicker ? this.t('memory_catalog.close') : this.t('memory_catalog.choose')}
-                    </platform-button>
+                    ${this._memoryPicker ? html`
+                        <platform-button data-memory-catalog variant="ghost" density="compact"
+                            aria-expanded="true" @click=${() => { this._memoryPicker = false; }}>
+                            ${this.t('memory_catalog.close')}
+                        </platform-button>
+                    ` : html`
+                        <div class="memory-options">
+                            ${this._renderMemoryOption('catalog')}
+                            ${canCreate ? this._renderMemoryOption('create') : nothing}
+                        </div>
+                    `}
                     ${this._memoryPicker || attached.some(entry => memoryNamespaceOf(entry.resource)) ? html`
                         <flows-memory-catalog ?hidden=${!this._memoryPicker} .selected=${selected}
                             @catalog-loaded=${(event: CustomEvent<MemoryCatalog>) => { this._memoryCatalog = event.detail; }}
@@ -1568,27 +1603,31 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         `;
     }
 
-    _renderMemoryEmptyCard() {
+    _renderMemoryOption(action: 'catalog' | 'create') {
+        const catalog = action === 'catalog';
+        const activate = () => {
+            if (catalog) this._memoryPicker = true;
+            else void this._onAttachMemory();
+        };
         return html`
-            <article
-                role="button"
-                tabindex="0"
-                class="memory-empty-card"
-                data-memory-attach
-                aria-label=${this.t('llm_node_editor.memory_empty_title')}
-                @click=${() => this._onAttachMemory()}
+            <article class="memory-empty-card" role="button" tabindex="0"
+                aria-busy=${!catalog && this._creatingMemory ? 'true' : nothing}
+                ?data-memory-attach=${!catalog} ?data-memory-catalog=${catalog}
+                aria-expanded=${catalog ? 'false' : nothing}
+                @click=${activate}
                 @keydown=${(event: KeyboardEvent) => {
                     if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault();
-                        this._onAttachMemory();
+                        activate();
                     }
-                }}
-            >
+                }}>
                 <span class="memory-empty-title">
-                    <platform-icon name="brain" size="16"></platform-icon>
-                    ${this.t('llm_node_editor.memory_empty_title')}
+                    <platform-icon name=${catalog ? 'book-open' : 'brain'} size="16"></platform-icon>
+                    ${this.t(catalog ? 'memory_catalog.choose' : 'llm_node_editor.memory_empty_title')}
                 </span>
-                <span class="memory-empty-body">${this.t('llm_node_editor.memory_empty_body')}</span>
+                <span class="memory-empty-body">
+                    ${this._creatingMemory && !catalog ? this.t('memory_catalog.loading') : this.t(catalog ? 'memory_catalog.choose_hint' : 'llm_node_editor.memory_empty_body')}
+                </span>
             </article>
         `;
     }

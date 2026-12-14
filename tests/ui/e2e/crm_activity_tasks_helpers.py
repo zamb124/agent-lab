@@ -85,14 +85,16 @@ async def crm_api_ensure_namespace(
     auth_token: str,
     *,
     namespace: str,
+    template_id: str = "sales",
+    description: str | None = None,
 ) -> None:
     async with _crm_client(origin, auth_token) as client:
         response = await client.post(
             f"{CRM_API_PREFIX}/namespaces",
             json={
                 "name": namespace,
-                "description": f"Doc scenario namespace {namespace}",
-                "template_id": "sales",
+                "description": description or f"Doc scenario namespace {namespace}",
+                "template_id": template_id,
             },
         )
     if response.status_code not in (200, 201, 409):
@@ -152,6 +154,7 @@ async def crm_api_create_entity(
     name: str,
     namespace: str,
     attributes: dict[str, Any] | None = None,
+    description: str | None = None,
 ) -> str:
     async with _crm_client(origin, auth_token) as client:
         response = await client.post(
@@ -161,6 +164,7 @@ async def crm_api_create_entity(
                 "name": name,
                 "namespace": namespace,
                 "attributes": attributes or {},
+                **({"description": description} if description is not None else {}),
             },
         )
     if response.status_code != 200:

@@ -102,6 +102,43 @@
         "title": "AddressListView",
         "description": "Ответ `GET .../customer-auth/addresses`."
       },
+      "AgentMemoryDisposition": {
+        "properties": {
+          "skepticism": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Скептицизм",
+            "description": "При high reflect явно маркирует слабо подтверждённое",
+            "default": "medium"
+          },
+          "citation_strictness": {
+            "type": "string",
+            "enum": [
+              "relaxed",
+              "strict"
+            ],
+            "title": "Строгость цитат",
+            "default": "strict"
+          },
+          "answer_verbosity": {
+            "type": "string",
+            "enum": [
+              "concise",
+              "standard",
+              "detailed"
+            ],
+            "title": "Форма ответа",
+            "default": "standard"
+          }
+        },
+        "type": "object",
+        "title": "AgentMemoryDisposition",
+        "description": "Характер рассуждения банка памяти: structured traits для reflect.\n\nУ Hindsight disposition — свободный текст; structured traits дают UI-контролы\nи предсказуемое влияние на промпт."
+      },
       "AuthStartPayload": {
         "properties": {
           "company_id": {
@@ -2168,6 +2205,11 @@
               }
             ],
             "title": "Tags"
+          },
+          "keep_exact_name": {
+            "type": "boolean",
+            "title": "Keep Exact Name",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -4552,6 +4594,17 @@
             ],
             "title": "Message Id"
           },
+          "from_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Address"
+          },
           "in_reply_to": {
             "anyOf": [
               {
@@ -5662,6 +5715,46 @@
           "suggests": {
             "$ref": "#/components/schemas/SuggestsSettings",
             "title": "Настройки саджестов"
+          },
+          "agent_memory_bank": {
+            "type": "boolean",
+            "title": "Банк памяти агента",
+            "description": "True только у пространства, созданного из шаблона agent_memory",
+            "default": false
+          },
+          "agent_memory_recall_mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Миссия recall памяти"
+          },
+          "agent_memory_observation_mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Миссия наблюдений памяти"
+          },
+          "agent_memory_disposition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentMemoryDisposition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Характер памяти",
+            "description": "Structured traits reflect: скептицизм, строгость цитат, форма ответа"
           }
         },
         "type": "object",

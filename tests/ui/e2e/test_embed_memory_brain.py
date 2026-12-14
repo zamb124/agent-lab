@@ -1,8 +1,4 @@
-"""Документационный сценарий: мозг памяти в embed-виджете агента на сайте.
-
-Виджет самодостаточен: мозги банков, чипы recall/retain и панель графа живут
-внутри embed без CRM UI — всё приезжает по A2A-стриму из memory_banks.
-"""
+"""Проверка ответа о поставках в анонимном виджете сайта."""
 
 from __future__ import annotations
 
@@ -12,11 +8,12 @@ import httpx2
 import pytest
 from playwright.async_api import Page, expect
 
-from tests.ui.e2e.crm_activity_tasks_helpers import CRM_API_PREFIX, crm_api_origin
+from tests.ui.e2e.crm_activity_tasks_helpers import crm_api_create_entity, crm_api_ensure_namespace
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
     flows_doc_flow_id,
     flows_llm_payload,
+    flows_seed_mock_llm,
 )
 from tests.ui.e2e.test_embed_autoload_browser import (
     _attach_embed_page_diagnostics,
@@ -33,41 +30,21 @@ from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
 
 
-async def _crm_post(origin: str, token: str, path: str, json: dict[str, object]) -> None:
-    # Системная компания харнесса (ui-gw0) — инициализирована канонично, шаблоны
-    # на месте; scope-заголовки харнесса — тот же путь, что chat-сценарий памяти.
-    async with httpx2.AsyncClient(
-        base_url=crm_api_origin(origin),
-        cookies={"auth_token": token},
-        headers=ui_e2e_scope_headers(),
-        timeout=60.0,
-    ) as client:
-        response = await client.post(f"{CRM_API_PREFIX}{path}", json=json)
-    if response.status_code not in (200, 201, 409):
-        raise AssertionError(f"POST {path} failed: {response.status_code} {response.text}")
-
-
 @pytest.mark.scenario(
     service="flows",
     tag="agent-memory",
     doc_slug="embed-memory-brain",
-    title="Мозг памяти в embed-виджете агента",
-    title_en="Memory brain in the embed widget",
+    title="Как проверить ответ агента в виджете на сайте",
+    title_en="Check an agent’s reply in a website widget",
     description=(
-        "**Для чего:** агент на сайте клиента помнит заказчика и показывает это "
-        "прямо в виджете.\n\n"
-        "**Какие проблемы решает:** можно узнать, на какие сведения опирается ответ.\n\n"
-        "**Результат:** в шапке виджета живут мозги банков памяти, в ленте видно "
-        "обращения к памяти, клик по мозгу открывает граф использованной памяти — "
-        "всё внутри виджета, без перехода в платформу."
+        "**Для чего:** Узнать, в какой день поставщик привозит заказ, и проверить ответ прямо на сайте.\n\n"
+        "**Какие проблемы решает:** Если агент обращается к нескольким банкам, один из них может ничего не найти. Как понять, откуда взялся ответ?\n\n"
+        "**Результат:** Вы откроете запись о поставщике и увидите историю поиска в этом разговоре."
     ),
     description_en=(
-        "**Purpose:** the agent embedded on a customer site remembers the client "
-        "and shows it right in the widget.\n\n"
-        "**Problems solved:** see which records informed the answer.\n\n"
-        "**Result:** memory bank brains live in the widget header, recalls are "
-        "visible in the feed, and clicking a brain opens the session memory "
-        "graph — all inside the widget."
+        "**Purpose:** Check a supplier’s delivery day without leaving the website.\n\n"
+        "**Problems solved:** An agent may search several banks and find a match in just one of them. Which record supports the reply?\n\n"
+        "**Result:** You will inspect the supplier record and the search history for the conversation."
     ),
 )
 @pytest.mark.asyncio
@@ -87,6 +64,8 @@ async def test_embed_memory_brain(
     _ = embed_browser_http_stack_ready, taskiq_worker
     auth_headers = {"Authorization": f"Bearer {auth_token_system}"}
     page.set_default_timeout(20_000)
+    await page.set_viewport_size({"width": 620, "height": 900})
+    await page.set_extra_http_headers(ui_e2e_scope_headers())
 
     frontend_origin = _frontend_api_origin(frontend_ui).rstrip("/")
     flows_public_base = _flows_api_origin(flows_ui).rstrip("/")
@@ -94,32 +73,32 @@ async def test_embed_memory_brain(
     bank_a = f"embed_mem_a_{unique_id}"
     bank_b = f"embed_mem_b_{unique_id}"
 
-    # Два банка памяти через каноничный CRM REST системным токеном: capture-enabled
-    # на ноде (retain) и flow-level со show_in_chat — recall один логический.
-    token = auth_token_system
-    await _crm_post(crm_ui.origin, token, "/namespaces", {"name": bank_a, "description": "Память агента.", "template_id": "agent_memory"})
-    await _crm_post(crm_ui.origin, token, "/namespaces", {"name": bank_b, "description": "Память клиента.", "template_id": "agent_memory"})
-    await _crm_post(crm_ui.origin, token, "/entities", {
-        "entity_type": "fact", "namespace": bank_a,
-        "name": "Поставщик зелени Луч",
-        "description": "Поставщик Луч привозит зелень по вторникам, оплата постфактум.",
-        "attributes": {"kind": "world"},
-    })
-    await _crm_post(crm_ui.origin, token, "/entities", {
-        "entity_type": "fact", "namespace": bank_b,
-        "name": "Клиент Иван предпочитает звонки",
-        "description": "Иван просит звонить вместо переписки по важным вопросам.",
-        "attributes": {"kind": "world"},
-    })
+    for bank in (bank_a, bank_b):
+        await crm_api_ensure_namespace(
+            crm_ui.origin, auth_token_system, namespace=bank, template_id="agent_memory"
+        )
+    await crm_api_create_entity(
+        crm_ui.origin, auth_token_system, namespace=bank_a, entity_type="fact",
+        name="Поставщик зелени Луч",
+        description="Поставщик Луч привозит зелень по вторникам, оплата постфактум.",
+        attributes={"kind": "world"},
+    )
+    await crm_api_create_entity(
+        crm_ui.origin, auth_token_system, namespace=bank_b, entity_type="fact",
+        name="Клиент Иван предпочитает звонки",
+        description="Иван просит звонить вместо переписки по важным вопросам.",
+        attributes={"kind": "world"},
+    )
 
     flow_id = flows_doc_flow_id("embed_memory", unique_id)
-    payload = flows_llm_payload(flow_id, name="Embed Memory Agent", prompt="Отвечай кратко и по делу.")
+    payload = flows_llm_payload(flow_id, name="Закупки", prompt="Отвечай кратко и по делу.")
     payload["nodes"]["agent"]["resources"] = {
-        "mem_agent": {"resource_type": "agent_memory", "config": {"namespace": bank_a}},
+        "mem_agent": {"resource_type": "agent_memory", "name": "Поставщики", "config": {"namespace": bank_a, "capture_enabled": False}},
     }
     payload["resources"] = {
         "mem_client": {
             "resource_type": "agent_memory",
+            "name": "Клиенты",
             "config": {"namespace": bank_b, "show_in_chat": True, "capture_enabled": False},
         },
     }
@@ -135,6 +114,7 @@ async def test_embed_memory_brain(
         auth_headers,
         flow_id=flow_id,
         unique_id=unique_id,
+        assistant_title="Закупки",
         show_launcher=True,
     )
     async with httpx2.AsyncClient(base_url=frontend_origin, follow_redirects=True, timeout=30.0) as fc:
@@ -156,7 +136,7 @@ async def test_embed_memory_brain(
         locale="ru",
         initial_open=True,
     )
-    user_line = "что ты помнишь про поставщика Луч"
+    user_line = "Когда поставщик «Луч» привозит зелень?"
 
     try:
         with _external_embed_origin(html_page_utf8=page_html, token_payload=token_payload_for_host) as host_origin:
@@ -168,77 +148,67 @@ async def test_embed_memory_brain(
             brains = root.locator("flow-ui-memory-brains")
             await expect(brains).to_be_visible(timeout=15_000)
             await scenario.step(
-                "Мозги памяти в шапке embed-виджета",
+                "Откройте чат на сайте",
                 page,
                 screenshot_name="embed-brains-in-header",
                 focus=brains,
-                label_en="Memory brains in the embed widget header",
-                details=(
-                    "Виджет на сайте клиента: в шапке чата — мозги банков памяти. "
-                    "Виджет самодостаточен: вся память приезжает по A2A-стриму."
-                ),
-                details_en=(
-                    "Widget on a customer site: memory bank brains in the chat "
-                    "header. The widget is self-sufficient: memory arrives over "
-                    "the A2A stream."
-                ),
+                label_en="Open the website chat",
+                details="Нажмите круглую кнопку чата внизу страницы. В шапке окна найдите значки памяти. В этом примере подключены банки «Поставщики» и «Клиенты».",
+                details_en="Select the round chat button at the bottom of the site. Look for the memory icons in the header. This example uses the Suppliers and Clients banks.",
             )
 
             textarea = root.locator('textarea[data-canon="composer"]').first
             await expect(textarea).to_be_visible(timeout=8_000)
+            answer = "Поставщик «Луч» привозит зелень по вторникам. Оплата после доставки."
+            await flows_seed_mock_llm([answer] * 4)
             await textarea.fill(user_line)
             send_btn = root.get_by_role("button", name=re.compile(r"^(Send|Отправить)$")).first
             await expect(send_btn).to_be_enabled(timeout=5_000)
             await send_btn.click()
 
             # Чип recall в ленте виджета — один логический, не веер
-            recall_chip = root.locator(".fu-chip[data-kind='memory']").first
+            recall_chip = root.locator(".fu-chip[data-kind='memory']").filter(has_text="Вспомнил 1").first
             await expect(recall_chip).to_be_visible(timeout=90_000)
+            await expect(root.get_by_text(answer, exact=False).first).to_be_visible(timeout=20_000)
             await scenario.step(
-                "Чип памяти в ленте embed-виджета",
+                "Найдите отметку с результатом",
                 page,
                 screenshot_name="embed-memory-chip-in-feed",
                 focus=recall_chip,
-                label_en="Memory chip in the embed widget feed",
-                details="Нажмите на отметку памяти в сообщении, чтобы увидеть найденные записи.",
-                details_en="Select the memory chip in the message to see the records the agent found.",
+                label_en="Find the search that returned a match",
+                details="Спросите, когда «Луч» привозит зелень. Над ответом появятся две отметки. Одна сообщает, что записей нет. Нажмите «Вспомнил 1 из памяти», чтобы увидеть найденную запись.",
+                details_en="Ask when Luch delivers fresh herbs. Two labels appear above the reply. One bank returned no matches. Select ‘Recalled 1 from memory’ to see the matching record.",
             )
 
             # detail-карточка чипа — что именно вспомнил агент
             await recall_chip.locator("summary").click()
-            detail = root.locator(".memory-detail").first
+            detail = recall_chip.locator(".memory-detail")
             await expect(detail).to_be_visible(timeout=5_000)
             await expect(detail).to_contain_text("Поставщик зелени Луч", timeout=5_000)
             await scenario.step(
-                "Проверьте источник ответа",
+                "Проверьте название записи",
                 page,
-                focus=detail,
                 screenshot_name="embed-memory-detail",
-                label_en="Check the source of the answer",
-                details="В этом примере агент нашёл запись о поставщике «Луч». Сверьте её с ответом и сверните список.",
-                details_en="Here the agent found a record about the supplier Luch. Compare it with the answer and collapse the list.",
+                focus=detail,
+                label_en="Check the record title",
+                details="В списке виден «Поставщик зелени Луч». Сверьте название с вашим вопросом. Если агент нашёл другого поставщика, уточните запрос. Нажмите на отметку снова, чтобы свернуть список.",
+                details_en="The record identifies Luch as the supplier of fresh herbs. Compare the name with your question. If the supplier differs, refine your query. Select the label again to collapse the list.",
             )
             await recall_chip.locator("summary").click()
 
             # Клик по мозгу — панель графа внутри виджета
-            await brains.locator("button.brain-btn").first.click()
+            await brains.get_by_role("button", name="Поставщики").click()
             panel = root.locator("flow-ui-memory-brains .panel").first
             await expect(panel).to_be_visible(timeout=8_000)
             await expect(panel).to_contain_text("Поставщик зелени Луч", timeout=8_000)
             await scenario.step(
-                "Граф памяти внутри embed-виджета",
+                "Посмотрите историю поиска",
                 page,
                 screenshot_name="embed-memory-brain-panel",
                 focus=panel,
-                label_en="Memory graph inside the embed widget",
-                details=(
-                    "**Демонстрация результата.** Нажмите на значок памяти в шапке. На графе видна запись о поставщике.\n\n"
-                    "**Итог.** Источники ответа доступны прямо в виджете на сайте."
-                ),
-                details_en=(
-                    "**Result demonstration.** Click the memory icon in the header. The graph includes the supplier record.\n\n"
-                    "**Summary.** You can inspect the sources of an answer within the website widget."
-                ),
+                label_en="Review the search history",
+                details="**Демонстрация результата.** Нажмите значок «Поставщики» в шапке виджета. На графе видна запись о компании «Луч». Под ним можно проверить, сколько записей нашёл агент.\n\n**Итог.** Вы нашли источник ответа прямо в чате на сайте.",
+                details_en="**Result demonstration.** Select Suppliers in the widget header. The graph shows the Luch record. The log below tells you how many matches the agent found.\n\n**Summary.** You traced the reply to its source within the website chat.",
             )
     finally:
         await _delete_embed_config(frontend_origin, auth_headers, embed_id)

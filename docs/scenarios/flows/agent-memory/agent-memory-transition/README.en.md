@@ -1,51 +1,45 @@
-# From agent to its memory in one click
+# Connect a company bank and inspect its records
 
-**Purpose:** quickly see what the agent remembered — without knowing platform internals. Agent memory lives in NetWorkle as an ordinary records space.
+**Purpose:** Help an agent look up an agreement with a customer about a reporting deadline.
 
-**Problems solved:** previously, viewing agent memory required knowing where it lives. Now the transition is a single link right in the agent's memory settings, and the bank itself is created automatically on the first visit.
+**Problems solved:** Use records your colleagues already maintain and control whether conversations add new facts.
 
-**Result:** from the agent editor you reach the memory feed in one click — everything the agent remembered is visible.
+**Result:** Connect an existing bank, update a record and check what the agent can retrieve.
 
-## Step 1. Open the agent in the editor
+## Step 1. Find your company bank
 
-Open your agent in the editor. On the left is the block palette: the Agent memory resource lives there too. Memory is not a separate system but an ordinary NetWorkle records space.
+In the studio, select Memory → Choose banks from catalog → Company. Start typing the bank’s name. In this example, the reports bank holds client agreements. Select Connect.
 
-![Open the agent in the editor](agent-memory-transition--01-editor-opened.png)
+![Find your company bank](agent-memory-transition--01-company-results.png)
 
-## Step 2. Add Agent memory from the palette
+## Step 2. Check how the bank is used
 
-Drag Agent memory from the palette onto the canvas. The memory card opens on the right: a single field — the bank name. Start typing and you will see suggestions with all company memory banks: pick an existing one in one click.
+Collapse the catalog. With automatic capture off, the agent can search this bank without adding new facts from chats. Select Settings and test.
 
-![Add Agent memory from the palette](agent-memory-transition--02-memory-resource-added.png)
+![Check how the bank is used](agent-memory-transition--02-company-bank.png)
 
-## Step 3. Pick a bank from suggestions or type a new name
+## Step 3. Find the agreement in the feed
 
-Pick an existing bank from suggestions — or simply type a new name: the bank does not need manual creation. Once the name is filled in, the Open memory in NetWorkle link appears.
+Scroll to the recent entries. Ivan expects his report by noon on Friday. If you can edit the bank, select the record title.
 
-![Pick a bank from suggestions or type a new name](agent-memory-transition--03-memory-bank-chosen.png)
+![Find the agreement in the feed](agent-memory-transition--03-memory-feed-in-node.png)
 
-## Step 4. Memory visible right in the node
+## Step 4. Clarify the title
 
-You do not need to go anywhere to see what the agent remembered: the card shows how many facts, observations and models it has, plus a feed of recent entries. Any entry can be edited or deleted right here — these are ordinary NetWorkle records, not a hidden store.
+Include the deadline in the title and select Save. Everyone using this bank will see the update. You cannot edit records in a read-only bank.
 
-![Memory visible right in the node](agent-memory-transition--04-memory-feed-in-node.png)
+![Clarify the title](agent-memory-transition--04-edit-record.png)
 
-## Step 5. See how memory is connected
+## Step 5. Explore related records
 
-Memory is not a flat list but a living graph: new observations supersede outdated ones, visible right in the agent card. The same graph powers NetWorkle — agent memory is not a separate store but part of the company unified knowledge graph.
+The graph below the feed shows two related observations. Follow the connection to see how the team’s understanding of the customer changed.
 
-![See how memory is connected](agent-memory-transition--05-memory-graph-in-node.png)
+![Explore related records](agent-memory-transition--05-memory-graph-in-node.png)
 
-## Step 6. Check what the agent recalls
+## Step 6. Test the search and publish the agent
 
-Before running the agent, check its memory right here: type a question and see exactly what the agent will recall, with match channels (text, semantics, graph relations) and a confidence score. If memory is silent, you see it honestly now — not mid-conversation.
+**Result demonstration.** Enter ‘Ivan’s reporting deadline’ in the test field and select Check. The new title appears in the results. Select Publish at the top of the editor to save the connection.
 
-![Check what the agent recalls](agent-memory-transition--06-memory-probe-recall.png)
+**Summary.** The agent finds the updated deadline in the company bank. Automatic capture remains off.
 
-## Step 7. Agent memory opened in NetWorkle
-
-**Result demonstration.** You have landed in the memory feed — ordinary NetWorkle graph records. Everything the agent remembered is here: facts about people, agreements, preferences. If the bank did not exist yet, it was created automatically at the moment of the click. Any record can be found with the search above.
-
-**Summary.** You can review the selected agent’s records in NetWorkle.
-
-![Agent memory opened in NetWorkle](agent-memory-transition--07-memory-feed-opened.png)
+![Test the search and publish the agent](agent-memory-transition--06-memory-probe-recall.png)

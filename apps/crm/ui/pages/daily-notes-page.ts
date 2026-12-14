@@ -616,10 +616,6 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                 opacity: 0.55;
                 cursor: not-allowed;
             }
-            .mobile-header-icon-btn.active {
-                border-color: var(--accent);
-                color: var(--accent);
-            }
             .mobile-header-icon-btn.mobile-header-summary-btn {
                 border: none;
                 background: var(--crm-summary-title-gradient);
@@ -1037,7 +1033,11 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
     }
 
     _onSearchInput(event: CustomEvent<{ value: string }>) {
-        this._query = event.detail.value;
+        this._setSearchQuery(event.detail.value);
+    }
+
+    _setSearchQuery(value: string) {
+        this._query = value;
         if (this._debounceTimer) clearTimeout(this._debounceTimer);
         const trimmed = this._query.trim();
         if (trimmed.length === 0) {
@@ -1634,11 +1634,12 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
         requestOpen.call(el);
     }
 
-    _toggleMobileHeaderSearch() {
-        this._mobileHeaderSearch = !this._mobileHeaderSearch;
+    _openMobileHeaderSearch() {
+        this._mobileHeaderSearch = true;
     }
 
     _closeMobileHeaderSearch() {
+        this._setSearchQuery('');
         this._mobileHeaderSearch = false;
     }
 
@@ -1661,50 +1662,52 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                         </button>
                         ${this._renderSearchBoxInner(false)}
                     </div>
-                    <button slot="actions" icon-only
-                        type="button"
-                        class="mobile-header-icon-btn"
-                        ?disabled=${this._creatingNote}
-                        @click=${this._onCreateNote}
-                        title=${this.t('daily_notes_page.add_note')}
-                    >
-                        ${this._creatingNote
-                            ? html`<platform-spinner size="xs"></platform-spinner>`
-                            : html`<platform-icon name="plus" size="18"></platform-icon>`}
-                    </button>
-                    <button slot="actions" icon-only
-                        type="button"
-                        class="mobile-header-icon-btn ${this._mobileHeaderSearch ? 'active' : ''}"
-                        @click=${this._toggleMobileHeaderSearch}
-                        title=${this.t('daily_notes_page.mobile_header_search')}
-                    >
-                        <platform-icon name="search" size="18"></platform-icon>
-                    </button>
-                    <button slot="actions" icon-only
-                        type="button"
-                        class="mobile-header-icon-btn"
-                        @click=${this._openMobileDateRange}
-                        title=${this.t('daily_notes_page.mobile_header_date_range')}
-                    >
-                        <platform-icon name="calendar" size="18"></platform-icon>
-                    </button>
-                    <button slot="actions" icon-only
-                        type="button"
-                        class="mobile-header-icon-btn"
-                        @click=${openCrmLaraAssistant}
-                        title=${this.t('lara.assistant')}
-                        aria-label=${this.t('lara.assistant')}
-                    >
-                        <platform-icon name="sparkle" size="18"></platform-icon>
-                    </button>
-                    <button slot="actions" icon-only
-                        type="button"
-                        class="mobile-header-icon-btn mobile-header-summary-btn"
-                        @click=${() => { this._summaryOpen = true; }}
-                        title=${this.t('daily_notes_page.summary_fab_open')}
-                    >
-                        <platform-icon name="refresh" size="18"></platform-icon>
-                    </button>
+                    ${this._mobileHeaderSearch ? nothing : html`
+                        <button slot="actions" icon-only
+                            type="button"
+                            class="mobile-header-icon-btn"
+                            ?disabled=${this._creatingNote}
+                            @click=${this._onCreateNote}
+                            title=${this.t('daily_notes_page.add_note')}
+                        >
+                            ${this._creatingNote
+                                ? html`<platform-spinner size="xs"></platform-spinner>`
+                                : html`<platform-icon name="plus" size="18"></platform-icon>`}
+                        </button>
+                        <button slot="actions" icon-only
+                            type="button"
+                            class="mobile-header-icon-btn"
+                            @click=${this._openMobileHeaderSearch}
+                            title=${this.t('daily_notes_page.mobile_header_search')}
+                        >
+                            <platform-icon name="search" size="18"></platform-icon>
+                        </button>
+                        <button slot="actions" icon-only
+                            type="button"
+                            class="mobile-header-icon-btn"
+                            @click=${this._openMobileDateRange}
+                            title=${this.t('daily_notes_page.mobile_header_date_range')}
+                        >
+                            <platform-icon name="calendar" size="18"></platform-icon>
+                        </button>
+                        <button slot="actions" icon-only
+                            type="button"
+                            class="mobile-header-icon-btn"
+                            @click=${openCrmLaraAssistant}
+                            title=${this.t('lara.assistant')}
+                            aria-label=${this.t('lara.assistant')}
+                        >
+                            <platform-icon name="sparkle" size="18"></platform-icon>
+                        </button>
+                        <button slot="actions" icon-only
+                            type="button"
+                            class="mobile-header-icon-btn mobile-header-summary-btn"
+                            @click=${() => { this._summaryOpen = true; }}
+                            title=${this.t('daily_notes_page.summary_fab_open')}
+                        >
+                            <platform-icon name="refresh" size="18"></platform-icon>
+                        </button>
+                    `}
                 </page-header>
                 <platform-date-picker
                     class="crm-mobile-date-picker-anchor"

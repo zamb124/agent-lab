@@ -1,39 +1,39 @@
-# Agent memory: first note in an empty bank
+# Add a note to a memory bank
 
-**Purpose:** teach the agent to remember what matters — people's preferences, agreements, numbers — not via a separate service, but as ordinary records in the memory space.
+**Purpose:** Record a customer’s reporting preferences while they are fresh in your mind.
 
-**Problems solved:** facts from conversations with the agent get lost between sessions. A note in the memory bank is an ordinary graph record: it can be dated, linked to people, and found later.
+**Problems solved:** Colleagues can find the agreement even if they were not part of the conversation.
 
-**Result:** the first memory is saved and visible in the feed — the bank has started filling up.
+**Result:** Your team will have a dated note with a clear title and the customer’s request.
 
-## Step 1. Empty memory bank
+## Step 1. Open your company bank
 
-The Agent memory space is created — and honestly greets you with emptiness: no notes yet, but clear hints on what to do next. On top — a period picker, voice dictation, and the Add note button.
+In NetWorkle, choose the bank from the workspace list on the left. Go to All notes and select Add note. You need permission to write to this bank.
 
-![Empty memory bank](memory-first-note--01-memory-empty-bank.png)
+![Open your company bank](memory-first-note--01-memory-empty-bank.png)
 
-## Step 2. First memory editor
+## Step 2. Choose a useful title
 
-The memory editor is the ordinary note editor: title, marked-up text, date, tags. No special memory form — memory is written like any record.
+Use the title to identify the person and topic. ‘How to send reports to Ivan’ will stand out among other notes about the customer.
 
-![First memory editor](memory-first-note--02-memory-editor-open.png)
+![Choose a useful title](memory-first-note--02-memory-editor-open.png)
 
-## Step 3. Writing the memory
+## Step 3. Write down the agreement
 
-Write the memory in your own words — as you would tell a colleague. Links to people and records are inserted via @: the memory connects to the graph right away.
+In the note body, describe the customer’s request in your own words. Include the details that matter. Ivan wants short reports with figures and deadlines only. Select Create note.
 
-![Writing the memory](memory-first-note--03-memory-editor-typed.png)
+![Write down the agreement](memory-first-note--03-memory-editor-typed.png)
 
-## Step 4. Memory saved
+## Step 4. Check the saved text
 
-The saved memory opens in read mode: the date is set, and the AI summary panel is beside — the platform is ready to reason over the memory and link it into the graph.
+The note opens in a separate view. Compare the title and text with the original agreement. If anything is missing, select Edit and save your changes.
 
-![Memory saved](memory-first-note--04-memory-note-saved.png)
+![Check the saved text](memory-first-note--04-memory-note-saved.png)
 
-## Step 5. Memory in the bank feed
+## Step 5. Return to All notes
 
-**Result demonstration.** The first memory sits in the feed under its date — the bank is no longer empty. Next you can link it to people, run AI analysis, and query it.
+**Result demonstration.** The list shows the title and Ivan’s request. If you cannot see it, check the workspace and date range.
 
-**Summary.** Memory capture is mastered; continue to asking the memory.
+**Summary.** The agreement is in the bank. Search for ‘short reports’ to find it later.
 
-![Memory in the bank feed](memory-first-note--05-memory-in-feed.png)
+![Return to All notes](memory-first-note--05-memory-in-feed.png)

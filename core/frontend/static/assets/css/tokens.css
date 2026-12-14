@@ -495,17 +495,12 @@
 
     --field-attr-row-gap: var(--space-2);
 
-    /* Числовое поле (platform-field-number): колонка шагов вместо нативных стрелок */
+    /* Числовое поле (platform-field-number): кнопки уменьшения и увеличения внутри поля */
     --field-pill-number-gap: var(--space-2);
-    --field-pill-number-spin-width: 30px;
+    --field-pill-number-spin-width: 28px;
     /* Высота spin = канон min-height однострочного edit-ряда в `.field-pill-control` (enum, string, number). */
     --field-pill-number-spin-height: 40px;
-    --field-pill-number-spin-radius: var(--radius-sm);
-    --field-pill-number-spin-border: var(--glass-border-subtle);
-    --field-pill-number-spin-bg: var(--glass-solid-subtle);
-    --field-pill-number-spin-hover-bg: var(--glass-tint-strong);
-    --field-pill-number-spin-divider: var(--glass-border-subtle);
-    --field-pill-number-spin-icon-color: var(--text-tertiary);
+    --field-pill-number-spin-bg: var(--glass-tint-strong);
 
     --button-height: var(--control-height);
     --icon-size-sm: 18px;

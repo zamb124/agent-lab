@@ -180,6 +180,10 @@ export class FlowsAgentFocusStudio extends PlatformElement {
                 padding-bottom: var(--space-8);
             }
 
+            @media (max-width: 520px) {
+                .studio-nav, .studio-stage { padding-inline: var(--space-2); }
+                .studio-stage-inner { padding: var(--space-2); }
+            }
             .studio-stage-inner[data-section='prompt'] {
                 padding: var(--space-3);
             }

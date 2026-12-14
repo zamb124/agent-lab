@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildBranchNodeOverride } from '../../../../apps/flows/ui/_helpers/flows-resolvers.js';
+import { buildBranchNodeOverride, executionBranchId } from '../../../../apps/flows/ui/_helpers/flows-resolvers.js';
 
 describe('buildBranchNodeOverride', () => {
     it('возвращает только отличия от base (llm.model)', () => {
@@ -20,5 +20,14 @@ describe('buildBranchNodeOverride', () => {
     it('без base возвращает копию effective', () => {
         const eff = { type: 'x', config: { a: 1 } };
         expect(buildBranchNodeOverride(null, eff)).toEqual(eff);
+    });
+});
+
+describe('executionBranchId', () => {
+    it('запрашивает основную ветку по имени runtime и сохраняет имя выбранной ветки', () => {
+        expect(executionBranchId('base')).toBe('default');
+        expect(executionBranchId('')).toBe('default');
+        expect(executionBranchId('default')).toBe('default');
+        expect(executionBranchId('base_pricing')).toBe('base_pricing');
     });
 });

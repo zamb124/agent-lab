@@ -43,7 +43,7 @@ import '../modals/flows-raw-json-modal.js';
 import '../modals/flows-state-modal.js';
 import '../modals/flows-node-run-result-modal.js';
 import { getNodeTypeMeta, getCategoryToken } from '../_helpers/node-icons.js';
-import { asArray, isPlainObject } from '../_helpers/flows-resolvers.js';
+import { asArray, executionBranchId, isPlainObject } from '../_helpers/flows-resolvers.js';
 import {
     EDITOR_LAYOUT_AGENT,
     isAgentFocusEligible,
@@ -396,7 +396,7 @@ export class FlowEditorPage extends PlatformPage {
             previewExecutionState: null,
         });
         this._restoreGraph();
-        const apiBranch = (typeof this.branchId !== 'string' || this.branchId.length === 0 || this.branchId === 'base') ? 'default' : this.branchId;
+        const apiBranch = executionBranchId(this.branchId);
         const previewExecutionState = await this._editorStateOp.run({
             flow_id: this.flowId,
             branch_id: apiBranch,
@@ -411,9 +411,7 @@ export class FlowEditorPage extends PlatformPage {
     _buildDataflowPayload(state: Record<string, unknown>) {
         const branchData = isPlainObject(state.branchData) ? state.branchData : null;
         if (!branchData || !isPlainObject(branchData.nodes)) return null;
-        const apiBranch = (typeof this.branchId !== 'string' || this.branchId.length === 0 || this.branchId === 'base')
-            ? 'default'
-            : this.branchId;
+        const apiBranch = executionBranchId(this.branchId);
         const interfaceConfig = this._resolvedInterfaceConfig(state);
         return {
             flow_id: this.flowId.length > 0
@@ -706,7 +704,7 @@ export class FlowEditorPage extends PlatformPage {
     }
 
     _interfaceDocumentKey() {
-        const branch = !this.branchId || this.branchId === 'base' ? 'default' : this.branchId;
+        const branch = executionBranchId(this.branchId);
         return interfaceDocumentKey(this._auth.value, this.flowId, branch);
     }
 
@@ -942,7 +940,7 @@ export class FlowEditorPage extends PlatformPage {
                     <div class="interface-host"><flows-interface-editor
                         .interfaceConfig=${this._resolvedInterfaceConfig(state)}
                         .flowId=${this.flowId}
-                        .branchId=${this.branchId === 'base' ? 'default' : this.branchId}
+                        .branchId=${executionBranchId(this.branchId)}
                         @interface-change=${this._onInterfaceChange}
                     ></flows-interface-editor></div>
                 `;

@@ -15,12 +15,10 @@
  * уже ресурс, вложенные закрепления с той же ноды не редактируются.
  */
 
-import { renderFileButton } from '@platform/lib/components/file-input.js';
+import { renderAttachmentField } from '@platform/lib/components/fields/attachment-field.js';
 import type { OpController, ResourceController, SliceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import { resolveFileIconKey } from '@platform/lib/utils/file-icons.js';
-import { formatFileSize } from '@platform/lib/utils/format-file-size.js';
 import { formatJsonPretty } from '@platform/lib/utils/json-format.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-button.js';
@@ -32,7 +30,6 @@ import '../editors/flows-state-mapping-editor.js';
 import '@platform/lib/components/platform-json-editor.js';
 import { FlowsNodeRunControl } from '../flows-node-run-control.js';
 import '@platform/lib/components/fields/platform-field.js';
-import '@platform/lib/components/fields/platform-field-shell.js';
 import '@platform/lib/components/platform-empty-state.js';
 import { fieldPillStyles } from '@platform/lib/styles/shared/field-pill.styles.js';
 import { panelShellStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
@@ -240,20 +237,6 @@ export class FlowsBaseNodeEditor extends PlatformElement {
             }
             .exception-response-head platform-switch {
                 margin-left: auto;
-            }
-            .field-pill-file-ref-open {
-                min-width: 0;
-                flex: 1 1 auto;
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                border: 0;
-                background: transparent;
-                padding: 0;
-                color: inherit;
-                font: inherit;
-                text-align: left;
-                cursor: pointer;
             }
 
             /* Списки файлов и ресурсов */
@@ -966,7 +949,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
         if (typeof result.url !== 'string' || result.url === '') {
             throw new Error('flows-base-node-editor: platform/file_create must return result.url');
         }
-        const files = Array.isArray(this.nodeConfig?.files) ? this.nodeConfig.files : [];
+        const files: readonly unknown[] = Array.isArray(this.nodeConfig?.files) ? this.nodeConfig.files : [];
         const next = [...files, {
             file_id: result.file_id,
             original_name: result.original_name,
@@ -979,7 +962,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
     }
 
     _onRemoveFile(idx: number) {
-        const files = Array.isArray(this.nodeConfig?.files) ? this.nodeConfig.files : [];
+        const files: readonly unknown[] = Array.isArray(this.nodeConfig?.files) ? this.nodeConfig.files : [];
         this._emitPatch({ files: files.filter((_, i) => i !== idx) });
     }
 
@@ -1210,7 +1193,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
         const description = typeof cfg?.description === 'string' ? cfg.description : '';
         const tags = Array.isArray(cfg?.tags) ? cfg.tags : [];
         const policy = cfg?.incoming_policy === 'all' ? 'all' : 'any';
-        const files = Array.isArray(cfg?.files) ? cfg.files : [];
+        const files: readonly unknown[] = Array.isArray(cfg?.files) ? cfg.files : [];
         const visitsCap = this._graphMaxIterationsCap();
         const idLabel = this.t('base_node_editor.node_id');
         return html`
@@ -1261,76 +1244,17 @@ export class FlowsBaseNodeEditor extends PlatformElement {
                 </div>
                 ${this.flowNodeType === 'resource' ? nothing : html`
                 <div class="field">
-                    <platform-field-shell
-                        .label=${this.t('base_node_editor.files_section')}
-                        .hint=${this.t('base_node_editor.files_section_hint')}
-                    >
-                        <div class="field-pill-file-refs-body">
-                            ${files.length === 0
-                                ? html`<p class="field-pill-empty">${this.t('base_node_editor.files_empty')}</p>`
-                                : files.map((f, i) => {
-                                    const fname = typeof f.original_name === 'string' && f.original_name !== '' ? f.original_name : f.file_id;
-                                    const fmime = typeof f.content_type === 'string' ? f.content_type : '';
-                                    const fsize = formatFileSize(f.file_size);
-                                    return html`
-                                        <div class="field-pill-file-ref-row">
-                                            <article
-                                                class="field-pill-file-ref-open"
-                                                tabindex="0"
-                                                role="button"
-                                                @click=${() => this.openFile({
-                                                    file_id: f.file_id,
-                                                    original_name: fname,
-                                                    content_type: fmime,
-                                                    file_size: f.file_size,
-                                                    url: typeof f.url === 'string' ? f.url : '',
-                                                }, { source: 'flows_node_file_ref' })}
-                                                @keydown=${(event: KeyboardEvent) => this._onSelectableKeydown(event, () => this.openFile({
-                                                    file_id: f.file_id,
-                                                    original_name: fname,
-                                                    content_type: fmime,
-                                                    file_size: f.file_size,
-                                                    url: typeof f.url === 'string' ? f.url : '',
-                                                }, { source: 'flows_node_file_ref' }))}
-                                            >
-                                                <platform-icon
-                                                    class="field-pill-file-ref-icon"
-                                                    file-icon
-                                                    name=${resolveFileIconKey(fname, fmime)}
-                                                    size="22"
-                                                ></platform-icon>
-                                                <div class="field-pill-file-ref-info">
-                                                    <span class="field-pill-file-ref-line" title=${fname}>
-                                                        <span class="field-pill-file-ref-name">${fname}</span>
-                                                        ${fsize
-                                                            ? html`
-                                                                <span class="field-pill-file-ref-sep">\u00a0\u00b7\u00a0</span>
-                                                                <span class="field-pill-file-ref-meta">${fsize}</span>
-                                                              `
-                                                            : ''}
-                                                    </span>
-                                                </div>
-                                            </article>
-                                            <platform-button
-                                                class="field-pill-file-ref-remove"
-                                                variant="ghost"
-                                                icon-only
-                                                density="dense"
-                                                aria-label=${this.t('base_node_editor.files_remove')}
-                                                title=${this.t('base_node_editor.files_remove')}
-                                                @click=${() => this._onRemoveFile(i)}
-                                            >
-                                                <platform-icon name="x" size="16"></platform-icon>
-                                            </platform-button>
-                                        </div>
-                                    `;
-                                })}
-                            ${renderFileButton(this.t('base_node_editor.attach_file'), {
-                                disabled: this._fileUpload.busy,
-                                onChange: this._onUploadFile,
-                            })}
-                        </div>
-                    </platform-field-shell>
+                    ${renderAttachmentField({
+                        label: this.t('base_node_editor.files_section'),
+                        hint: this.t('base_node_editor.files_section_hint'),
+                        attachLabel: this.t('base_node_editor.attach_file'),
+                        removeLabel: this.t('base_node_editor.files_remove'),
+                        files,
+                        busy: this._fileUpload.busy,
+                        onChange: this._onUploadFile,
+                        onOpen: file => this.openFile(file, { source: 'flows_node_file_ref' }),
+                        onRemove: index => this._onRemoveFile(index),
+                    })}
                 </div>
                 `}
                 ${this.flowNodeType === 'resource' ? nothing : html`

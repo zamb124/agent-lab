@@ -360,108 +360,52 @@ export const fieldPillStyles = css`
     }
 
     .field-pill-file-refs-body {
-        display: flex;
-        flex-direction: column;
+        display: grid;
         gap: var(--space-1);
         min-width: 0;
-        width: 100%;
     }
 
-    .field-pill-file-ref-row {
+    .field-pill-file-ref-row, .field-pill-file-ref-open {
         display: flex;
         align-items: center;
-        gap: var(--space-2);
-        padding: var(--space-1) var(--space-2);
-        min-height: 36px;
-        box-sizing: border-box;
-        background: var(--glass-solid-medium);
-        border: 1px solid var(--glass-border-subtle);
-        border-radius: var(--radius-full);
         min-width: 0;
-    }
-
-    .field-pill-file-ref-icon {
-        flex-shrink: 0;
-        line-height: 0;
-    }
-
-    .field-pill-file-ref-info {
-        flex: 1;
-        min-width: 0;
-        display: flex;
-        flex-direction: row;
-        align-items: center;
         gap: var(--space-1);
-        overflow: hidden;
     }
 
-    .field-pill-file-ref-line {
-        display: flex;
-        align-items: baseline;
-        min-width: 0;
+    .field-pill-file-ref-open {
         flex: 1;
-        overflow: hidden;
-        font-size: var(--text-sm);
-        line-height: var(--leading-tight);
+        border: 0;
+        padding: 0;
+        text-align: start;
+        background: transparent;
+        color: var(--text-primary);
+        cursor: pointer;
+        font: inherit;
+        border-radius: var(--radius-sm);
+        min-height: var(--field-pill-dense-spin-height);
     }
 
+    .field-pill-file-ref-open:hover { color: var(--accent); }
+    .field-pill-file-ref-open:focus-visible { outline: 2px solid var(--accent); }
+    .field-pill-file-ref-open platform-icon { flex: none; }
     .field-pill-file-ref-name {
-        flex: 1;
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+        font-size: var(--text-sm);
         font-weight: var(--font-medium);
-        color: var(--text-primary);
-    }
-
-    .field-pill-file-ref-sep {
-        flex-shrink: 0;
-        color: var(--text-tertiary);
-        font-weight: var(--font-normal);
-        user-select: none;
     }
 
     .field-pill-file-ref-meta {
-        flex-shrink: 0;
+        flex: none;
         font-size: var(--text-xs);
         color: var(--text-tertiary);
-        font-weight: var(--font-normal);
         white-space: nowrap;
     }
 
-    .field-pill-file-ref-remove {
-        appearance: none;
-        -webkit-appearance: none;
-        margin: 0;
-        background: transparent;
-        border: none;
-        padding: 6px;
-        cursor: pointer;
-        color: var(--text-tertiary);
-        border-radius: var(--radius-full);
-        flex-shrink: 0;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        line-height: 0;
-        opacity: 0.75;
-        transition:
-            color var(--motion-duration-micro) var(--motion-ease-standard),
-            opacity var(--motion-duration-micro) var(--motion-ease-standard),
-            background var(--motion-duration-micro) var(--motion-ease-standard);
-    }
-
-    .field-pill-file-ref-remove:hover {
-        opacity: 1;
-        color: var(--error);
-        background: var(--error-bg);
-    }
-
-    .field-pill-file-ref-remove:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 1px;
-    }
+    .field-pill-file-picker { display: flex; width: fit-content; margin-inline-start: auto; }
+    .field-pill-file-picker platform-icon { transform: rotate(35deg); }
 
     .form-input:disabled,
     .form-select:disabled,
@@ -518,64 +462,48 @@ export const fieldPillStyles = css`
     }
 
     .field-pill-number-spin {
-        display: flex;
-        flex-direction: column;
-        flex-shrink: 0;
-        width: var(--field-pill-number-spin-width);
-        height: var(--field-pill-number-spin-height);
-        border-radius: var(--field-pill-number-spin-radius);
-        overflow: hidden;
-        border: 1px solid var(--field-pill-number-spin-border);
-        background: var(--field-pill-number-spin-bg);
-        box-sizing: border-box;
+        display: inline-flex;
+        align-items: center;
+        flex: none;
+        gap: var(--space-1);
     }
 
     .field-pill-number-spin-btn {
         appearance: none;
-        -webkit-appearance: none;
-        flex: 1 1 50%;
-        min-height: 0;
-        margin: 0;
+        display: inline-grid;
+        place-items: center;
+        inline-size: var(--field-pill-number-spin-width);
+        block-size: var(--field-pill-number-spin-width);
         padding: 0;
-        border: none;
-        border-radius: 0;
-        background: transparent;
-        box-shadow: none;
-        color: var(--field-pill-number-spin-icon-color);
+        margin: 0;
+        border: 0;
+        border-radius: var(--radius-full);
+        background: var(--field-pill-number-spin-bg);
+        color: var(--text-secondary);
         cursor: pointer;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        line-height: 0;
+        touch-action: manipulation;
         transition:
             background var(--motion-duration-micro) var(--motion-ease-standard),
             color var(--motion-duration-micro) var(--motion-ease-standard);
     }
 
-    .field-pill-number-spin-btn:first-of-type {
-        border-bottom: 1px solid var(--field-pill-number-spin-divider);
+    .field-pill-number-spin-btn:hover:enabled,
+    .field-pill-number-spin-btn:focus-visible {
+        background: var(--accent-subtle);
+        color: var(--accent);
     }
 
-    .field-pill-number-spin-btn:hover:not(:disabled) {
-        background: var(--field-pill-number-spin-hover-bg);
-        color: var(--text-secondary);
+    .field-pill-number-spin-btn:active:enabled {
+        background: var(--accent);
+        color: var(--text-on-accent);
     }
 
     .field-pill-number-spin-btn:focus-visible {
         outline: 2px solid var(--accent);
-        outline-offset: -1px;
-        z-index: 1;
+        outline-offset: 1px;
     }
 
-    .field-pill-number-spin-btn:disabled {
-        cursor: not-allowed;
-        pointer-events: none;
-    }
-
-    .field-pill-number-spin-btn svg {
-        display: block;
-        flex-shrink: 0;
-    }
+    .field-pill-number-spin-btn:disabled { cursor: not-allowed; color: var(--text-disabled); }
 
     /* Enum combobox — inline-поиск, список в стиле glass (редактор platform-field-enum) */
 

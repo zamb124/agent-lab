@@ -139,7 +139,7 @@ export function collectMemoryNamespaces(data: unknown): Set<string> {
 /**
  * Свободный namespace внутри flow: base, при коллизии — суффикс ``-2``, ``-3``…
  */
-export function uniqueMemoryNamespace(data: unknown, baseNamespace: unknown): string {
+export function uniqueMemoryNamespace(data: unknown, baseNamespace: unknown, reserved: readonly string[] = []): string {
     if (!isPlainObject(data)) {
         throw new Error('uniqueMemoryNamespace: branch data object required');
     }
@@ -147,6 +147,7 @@ export function uniqueMemoryNamespace(data: unknown, baseNamespace: unknown): st
         throw new Error('uniqueMemoryNamespace: baseNamespace required');
     }
     const taken = collectMemoryNamespaces(data);
+    for (const name of reserved) taken.add(name);
     if (!taken.has(baseNamespace)) {
         return baseNamespace;
     }
@@ -185,7 +186,7 @@ export function freeResourceKey(resources: Record<string, unknown>): string {
  * Подключить память к ноде за один клик: inline agent_memory ресурс в
  * ``nodes[nodeId].resources`` с семантическим namespace ``{slug(nodeName)}-memory``.
  *
- * Идемпотентно: если у ноды уже есть agent_memory ресурс, branch data возвращается
+ * Идемпотентно: если у ноды уже есть банк с автозаписью, branch data возвращается
  * без изменений с ``alreadyAttached: true``. Имя ресурса по умолчанию — «Память {nodeName}»,
  * ресурс живёт в ноде (собственность агента), а не в flow-level карте: flow-level
  * память наследуется всеми нодами и является advanced-паттерном.
@@ -212,7 +213,8 @@ export function attachMemoryToNode(args: unknown): {
         throw new Error('attachMemoryToNode: nodeName required');
     }
     const node = requireBranchNode(data, nodeId);
-    const existing = flowMemoryEntries(node).find(entry => memoryNamespaceOf(entry.resource));
+    const existing = flowMemoryEntries(node).find(({ resource }) =>
+        memoryNamespaceOf(resource) && asObject(resource.config).capture_enabled !== false);
     if (existing) {
         return {
             data,
@@ -223,7 +225,8 @@ export function attachMemoryToNode(args: unknown): {
     }
     const resources = asObject(node.resources);
     const resourceKey = freeResourceKey({ ...asObject(data.resources), ...resources });
-    const namespace = uniqueMemoryNamespace(data, memoryNamespaceForNode(nodeName));
+    const reserved = Array.isArray(args.reservedNamespaces) ? args.reservedNamespaces : [];
+    const namespace = uniqueMemoryNamespace(data, memoryNamespaceForNode(nodeName), reserved);
     const resourceName = typeof args.resourceName === 'string' && args.resourceName.length > 0
         ? args.resourceName
         : `Память ${nodeName}`;

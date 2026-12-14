@@ -1,39 +1,39 @@
-# Agent memory: ask the memory bank
+# Find a note in a memory bank on your phone
 
-**Purpose:** find what is written in the agent memory — by words or by meaning, without scrolling the feed.
+**Purpose:** Check what kind of reports a customer requested.
 
-**Problems solved:** a week later nobody remembers which day the agreement was recorded. Memory bank search finds the right note in seconds — and honestly says when nothing was recorded.
+**Problems solved:** A few words are enough to start a search when you have forgotten the title or the date.
 
-**Result:** the memory is found by the meaning of the question — the bank answers only with what it truly knows.
+**Result:** You will find Ivan’s request and return to the full list of notes.
 
-## Step 1. Memory in the bank
+## Step 1. Open search in Notes
 
-A week ago you recorded something important: Ivan asks for short reports without fluff. The record sits in the memory bank feed — but there is no need to scroll for it.
+In NetWorkle, open the company bank and go to Notes. Tap the magnifying glass next to the Daily notes heading. This is useful when the agreement is in an older entry.
 
-![Memory in the bank](memory-recall--01-memory-in-bank.png)
+![Open search in Notes](memory-recall--01-memory-in-bank.png)
 
-## Step 2. Query by words
+## Step 2. Enter a few words from the note
 
-The search box on top of the feed is a question to the memory. Type words from the record — «короткие отчёты» — and the memory is found instantly; the feed shows only answers.
+Enter «короткие отчёты» (short reports). A card titled ‘How to send reports to Ivan’ appears below the search box. The text says Ivan wants figures and deadlines only.
 
-![Query by words](memory-recall--02-memory-search-exact.png)
+![Enter a few words from the note](memory-recall--02-memory-search-exact.png)
 
-## Step 3. Query by meaning
+## Step 3. Try different wording
 
-Memory understands meaning, not just exact words: ask «как Иван любит отчёты» — the record is found even without that phrase in it. The search mode switch sits beside the box.
+Try «как Иван любит отчёты» (how Ivan likes reports). Here the same note appears. Check the customer’s name and the text, especially when several results look similar.
 
-![Query by meaning](memory-recall--03-memory-search-semantic.png)
+![Try different wording](memory-recall--03-memory-search-semantic.png)
 
-## Step 4. Honest don't know
+## Step 4. When there are no matches
 
-Ask what the memory does not hold — «марсианские переговоры» — and the bank honestly shows emptiness instead of an invented answer. A memory that does not fantasize is the only memory you can trust.
+A search for ‘Martian negotiations’ returns no records. A typo can also lead to an empty list. Check the bank, shorten the query or try the customer’s surname.
 
-![Honest don't know](memory-recall--04-memory-search-honest-empty.png)
+![When there are no matches](memory-recall--04-memory-search-honest-empty.png)
 
-## Step 5. Feed restored
+## Step 5. Return to your notes
 
-**Result demonstration.** Clear the box — all memory is back in the feed. Search deletes nothing: it only answers questions.
+**Result demonstration.** Tap the cross to the left of the search field. Ivan’s preferences appear in the feed again.
 
-**Summary.** Asking the memory is mastered: by words, by meaning, and with an honest don't know.
+**Summary.** You found the record and closed the search. The notes remain unchanged.
 
-![Feed restored](memory-recall--05-memory-feed-restored.png)
+![Return to your notes](memory-recall--05-memory-feed-restored.png)

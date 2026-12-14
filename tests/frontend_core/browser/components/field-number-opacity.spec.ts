@@ -1,6 +1,6 @@
 /**
  * Числовое поле: отключённое поле с отдельным цветом,
- * стрелки без второго слоя, шаг, пустое значение, ноль и ошибка.
+ * кнопки уменьшения и увеличения, шаг, пустое значение, ноль и ошибка.
  */
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
@@ -190,6 +190,13 @@ describe('field number disabled opacity', function () {
         expect(getComputedStyle(reserveUp).cursor).to.equal('not-allowed');
         expect(reserveUp.getAttribute('aria-label')).to.equal('Увеличить');
         expect(reserveDown.getAttribute('aria-label')).to.equal('Уменьшить');
+        expect(reserveDown.querySelector('platform-icon')?.getAttribute('name')).to.equal('minus');
+        expect(reserveUp.querySelector('platform-icon')?.getAttribute('name')).to.equal('plus');
+        const minus = reserveDown.getBoundingClientRect();
+        const plus = reserveUp.getBoundingClientRect();
+        expect(minus.top).to.equal(plus.top);
+        expect(minus.right).to.be.lessThan(plus.left);
+        expect(minus.width).to.be.at.least(24);
         expect(reserve.value).to.equal(4);
 
         const openPill = pill(quantity);
@@ -248,6 +255,14 @@ describe('field number disabled opacity', function () {
         spin(weight, 'down').click();
         await elementUpdated(weight);
         expect(weight.value).to.equal(1.4);
+        weight.value = 1.25;
+        await elementUpdated(weight);
+        spin(weight, 'up').click();
+        await elementUpdated(weight);
+        expect(weight.value).to.equal(1.35);
+        inputOf(weight).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        await elementUpdated(weight);
+        expect(weight.value).to.equal(1.25);
 
         const emptyInt = field('Пустое целое');
         expect(emptyInt.value).to.equal(null);

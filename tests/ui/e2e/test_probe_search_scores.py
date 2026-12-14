@@ -5,9 +5,12 @@ from __future__ import annotations
 import httpx2
 import pytest
 
-from tests.ui.e2e.crm_activity_tasks_helpers import CRM_API_PREFIX, crm_api_origin
-from tests.ui.e2e.test_crm_doc_memory_capture import _ensure_memory_namespace
-from tests.ui.e2e.test_crm_doc_memory_recall import _create_memory_note
+from tests.ui.e2e.crm_activity_tasks_helpers import (
+    CRM_API_PREFIX,
+    crm_api_create_entity,
+    crm_api_ensure_namespace,
+    crm_api_origin,
+)
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 
@@ -17,10 +20,11 @@ from tests.ui.harness import AppUI
 @pytest.mark.timeout(120, func_only=True)
 async def test_probe_search_scores(crm_ui: AppUI, auth_token_system: str, unique_id: str) -> None:
     namespace = f"probe_{unique_id}"
-    await _ensure_memory_namespace(crm_ui.origin, auth_token_system, namespace=namespace)
-    await _create_memory_note(
+    await crm_api_ensure_namespace(crm_ui.origin, auth_token_system, namespace=namespace, template_id="agent_memory")
+    await crm_api_create_entity(
         crm_ui.origin,
         auth_token_system,
+        entity_type="note",
         namespace=namespace,
         name="Иван: стиль отчётов",
         description="Иван предпочитает короткие отчёты: без воды, только цифры",

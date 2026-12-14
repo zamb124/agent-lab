@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import pytest
+from playwright.async_api import expect
 
-from tests.ui.design_system_doc import ComponentDocRecorder
+from tests.ui.design_system_doc import ComponentDocRecorder, ComponentPreview
 
 
 @pytest.mark.ui_component(
@@ -13,46 +14,41 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     component="platform-field-number",
     variant="default",
     doc_slug="platform-field-number",
-    title="Поле числа",
-    description="Поле для чисел: принимает только цифры, удобно крутить значение стрелками.",
+    title="Числовое поле",
+    title_en="Number field",
+    description_en="Increase the quantity from 15 to 16 using the button on the right. You can also type a number directly.",
+    description="Увеличьте количество с 15 до 16 кнопкой справа. Для точного ввода можно набрать число с клавиатуры.",
 )
 @pytest.mark.asyncio
 async def test_platform_field_number_default_gallery(
-    ui_kit_page,
+    ui_kit_page: ComponentPreview,
     component_doc: ComponentDocRecorder,
 ) -> None:
+    await ui_kit_page.page.set_viewport_size({"width": 560, "height": 160})
     await ui_kit_page.load("platform-field-number", "default")
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
+    value = root.locator("input")
+    await expect(value).to_have_value("15")
+    await expect(root.locator("button")).to_have_count(2)
     await component_doc.step(
-        "Откройте вариант default",
+        "Найдите кнопки справа от количества",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="Find the buttons to the right of the quantity",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
+        details="Сейчас в поле 15. Чтобы добавить одну единицу, нажмите «+». Кнопка «−» уменьшает количество.",
+        details_en="The quantity is 15. Press + to add one item. Press − to subtract one.",
     )
-    await ui_kit_page.wait_rendered()
+    await root.locator("button").last.click()
+    await expect(value).to_have_value("16")
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Проверьте новое количество",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Check the new quantity",
         screenshot_name="default-verified",
         full_page=False,
-        focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
+        focus=None,
+        details="Теперь в поле 16. Для следующей правки можно поставить курсор в поле и нажать ↑ или ↓.",
+        details_en="The quantity is now 16. You can also focus the field and press ↑ or ↓ to adjust it.",
     )

@@ -411,7 +411,7 @@ describe('flows-resource-node-editor RAG on canvas', () => {
 
         const base = qs(shadow(el), 'flows-base-node-editor');
         expect(base).to.not.equal(null);
-        expect(q(shadow(base)!, '.field-pill-file-refs-shell')).to.equal(null);
+        expect(q(shadow(base)!, '.field-pill-file-picker')).to.equal(null);
         expect(shadow(base).textContent).to.not.include(flowsEn.base_node_editor.files_section)!;
 
         const rag = qs(shadow(el), 'flows-rag-resource-editor');

@@ -1,33 +1,33 @@
-# Memory brain in the embed widget
+# Check an agent’s reply in a website widget
 
-**Purpose:** the agent embedded on a customer site remembers the client and shows it right in the widget.
+**Purpose:** Check a supplier’s delivery day without leaving the website.
 
-**Problems solved:** see which records informed the answer.
+**Problems solved:** An agent may search several banks and find a match in just one of them. Which record supports the reply?
 
-**Result:** memory bank brains live in the widget header, recalls are visible in the feed, and clicking a brain opens the session memory graph — all inside the widget.
+**Result:** You will inspect the supplier record and the search history for the conversation.
 
-## Step 1. Memory brains in the embed widget header
+## Step 1. Open the website chat
 
-Widget on a customer site: memory bank brains in the chat header. The widget is self-sufficient: memory arrives over the A2A stream.
+Select the round chat button at the bottom of the site. Look for the memory icons in the header. This example uses the Suppliers and Clients banks.
 
-![Memory brains in the embed widget header](embed-memory-brain--01-embed-brains-in-header.png)
+![Open the website chat](embed-memory-brain--01-embed-brains-in-header.png)
 
-## Step 2. Memory chip in the embed widget feed
+## Step 2. Find the search that returned a match
 
-Select the memory chip in the message to see the records the agent found.
+Ask when Luch delivers fresh herbs. Two labels appear above the reply. One bank returned no matches. Select ‘Recalled 1 from memory’ to see the matching record.
 
-![Memory chip in the embed widget feed](embed-memory-brain--02-embed-memory-chip-in-feed.png)
+![Find the search that returned a match](embed-memory-brain--02-embed-memory-chip-in-feed.png)
 
-## Step 3. Check the source of the answer
+## Step 3. Check the record title
 
-Here the agent found a record about the supplier Luch. Compare it with the answer and collapse the list.
+The record identifies Luch as the supplier of fresh herbs. Compare the name with your question. If the supplier differs, refine your query. Select the label again to collapse the list.
 
-![Check the source of the answer](embed-memory-brain--03-embed-memory-detail.png)
+![Check the record title](embed-memory-brain--03-embed-memory-detail.png)
 
-## Step 4. Memory graph inside the embed widget
+## Step 4. Review the search history
 
-**Result demonstration.** Click the memory icon in the header. The graph includes the supplier record.
+**Result demonstration.** Select Suppliers in the widget header. The graph shows the Luch record. The log below tells you how many matches the agent found.
 
-**Summary.** You can inspect the sources of an answer within the website widget.
+**Summary.** You traced the reply to its source within the website chat.
 
-![Memory graph inside the embed widget](embed-memory-brain--04-embed-memory-brain-panel.png)
+![Review the search history](embed-memory-brain--04-embed-memory-brain-panel.png)
