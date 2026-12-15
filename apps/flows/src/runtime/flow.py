@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Mapping, Sequence
+from traceback import format_exception_only
 
 from apps.flows.src.contracts import FlowFactoryProtocol, ToolRegistryProtocol
 from apps.flows.src.durable_execution import (
@@ -98,6 +99,12 @@ from .nodes import BaseNode, NodeConstructor, create_node
 logger = get_logger(__name__)
 
 MAX_FUNCTION_CALLS = 5
+
+
+def _node_error(exc: BaseException) -> str:
+    """Одинаковая причина в UI и журнале, в том числе для исключений без сообщения."""
+    return "".join(format_exception_only(exc)).strip()
+
 
 class Flow:
     """
@@ -404,7 +411,7 @@ class Flow:
                             duration_ms = int((time.perf_counter() - started_at) * 1000)
                             await emitter.emit_node_error(
                                 node_id,
-                                str(exc),
+                                _node_error(exc),
                                 node_type=node_type,
                                 duration_ms=duration_ms,
                                 run_index=run_index,
@@ -573,7 +580,7 @@ class Flow:
                             payload=NodeFailedPayload(
                                 failed_nodes=failed_nodes,
                                 current_nodes=current_nodes,
-                                error=str(errors[0]),
+                                error=_node_error(errors[0]),
                                 recover_sequence=recover_sequence,
                                 preserved_node_writes=successful_node_writes,
                             ),
