@@ -1,6 +1,6 @@
 # Configure voice and limits
 
-**Purpose:** limit agent runtime and select a voice for one branch.
+**Purpose:** Set a run time limit and choose a voice for one branch.
 
 **Problems solved:** review speech settings without placing a call.
 

@@ -1,6 +1,6 @@
 # Shipping from the warehouse: zone scan and posting
 
-**Purpose:** ship a picked document — register goods leaving the warehouse without paper marks.
+**Purpose:** Confirm a shipment on the handheld and check the delivery note status.
 
 **Problems solved:** scanning the shipping zone prepares the posting — shipping is one action; the terminal reconciles lines, no discrepancies.
 

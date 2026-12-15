@@ -22,23 +22,18 @@ from tests.ui.scenario_doc import ScenarioRecorder
     title="Задачи внутри NetWorkle",
     title_en="Tasks inside NetWorkle",
     description=(
-        "**Для чего:** поручения по клиентам и сделкам не должны жить отдельно "
-        "от картотеки — задачи пространства видны прямо в разделе «Задачи».\n\n"
-        "**Какие проблемы решает:** менеджер видит список задач компании "
-        "в одном месте: статус, приоритет и постановщик — без перехода в "
-        "отдельный таск-трекер.\n\n"
-        "**Результат:** задача создана и видна в списке «Задачи» NetWorkle, "
-        "из списка открывается форма новой задачи."
+        "**Для чего:** Посмотрите задачи клиента и добавьте напоминание о следующем звонке.\n\n"
+        "**Какие проблемы решает:** менеджер видит список задач компании в одном месте: статус, "
+        "приоритет и постановщик — без перехода в отдельный таск-трекер.\n\n"
+        "**Результат:** задача создана и видна в списке «Задачи» NetWorkle, из списка открывается "
+        "форма новой задачи."
     ),
     description_en=(
-        "**Purpose:** assignments about customers and deals should not live "
-        "apart from the card index — space tasks are visible right in the "
-        "Tasks section.\n\n"
-        "**Problems solved:** a manager sees the company task list in one "
-        "place: status, priority and creator — without switching to a "
-        "separate tracker.\n\n"
-        "**Result:** the task is created and visible in the NetWorkle Tasks "
-        "list, and the new-task form opens from the list."
+        "**Purpose:** Review a customer’s tasks and add a reminder for your next call.\n\n"
+        "**Problems solved:** a manager sees the company task list in one place: status, priority and "
+        "creator — without switching to a separate tracker.\n\n"
+        "**Result:** the task is created and visible in the NetWorkle Tasks list, and the new-task "
+        "form opens from the list."
     ),
 )
 @pytest.mark.asyncio
@@ -132,21 +127,15 @@ async def test_crm_tasks_in_crm_scenario(
         focus=None,
         label_en="Create a task from the list",
         details=(
-            (
-                "**Демонстрация результата.** Кнопка «Создать задачу» открывает форму: название, приоритет, "
-                "исполнитель и срок. После сохранения задача появляется в списке и в разделе «Задачи» "
-                "платформы.\n"
-                "\n"
-                "**Итог.** Поручения по клиентам ведутся прямо в NetWorkle."
-            )
+            "**Демонстрация результата.** Кнопка «Создать задачу» открывает форму: название, приоритет, "
+            "исполнитель и срок. После сохранения задача появляется в списке и в разделе «Задачи» "
+            "платформы.\n\n"
+            "**Итог.** Поручения по клиентам ведутся прямо в NetWorkle."
         ),
         details_en=(
-            (
-                "**Result demonstration.** The Create task button opens a form: title, priority, assignee and "
-                "due date. After saving, the task appears in the list and in the platform Tasks section.\n"
-                "\n"
-                "**Summary.** Customer assignments are managed right inside NetWorkle."
-            )
+            "**Result demonstration.** The Create task button opens a form: title, priority, assignee and "
+            "due date. After saving, the task appears in the list and in the platform Tasks section.\n\n"
+            "**Summary.** Customer assignments are managed right inside NetWorkle."
         ),
     )
 

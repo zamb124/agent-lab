@@ -49,21 +49,19 @@ os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
     doc_slug="agent-triggers-overview",
     title="Что такое триггеры и как начать их настраивать",
     description=(
-        "**Для чего:** эта инструкция покажет, где у агента живут автозапуски и какие "
-        "пять типов триггеров доступны.\n\n"
-        "**Какие проблемы решает:** новичок не знает, чем webhook отличается от "
-        "расписания и с чего начать — сначала нужен сам агент и список триггеров.\n\n"
-        "**Результат:** «Помощник Зелёного сада» создан, открыт список триггеров и "
-        "форма создания с общими полями."
+        "**Для чего:** Выберите событие, по которому сценарий должен запускаться автоматически.\n\n"
+        "**Какие проблемы решает:** новичок не знает, чем webhook отличается от расписания и с чего "
+        "начать — сначала нужен сам агент и список триггеров.\n\n"
+        "**Результат:** «Помощник Зелёного сада» создан, открыт список триггеров и форма создания с "
+        "общими полями."
     ),
     title_en="What triggers are and how to start configuring them",
     description_en=(
-        "**What for:** this guide shows where an agent keeps automatic runs and which "
-        "five trigger types exist.\n\n"
-        "**Problems it solves:** beginners do not know how a webhook differs from a "
-        "schedule or where to start — first you need the agent and the triggers list.\n\n"
-        "**Result:** the Green Garden Assistant is created, the triggers list is open, "
-        "and the create form shows the shared fields."
+        "**What for:** Choose the event that should start a workflow automatically.\n\n"
+        "**Problems it solves:** beginners do not know how a webhook differs from a schedule or where "
+        "to start — first you need the agent and the triggers list.\n\n"
+        "**Result:** the Green Garden Assistant is created, the triggers list is open, and the create "
+        "form shows the shared fields."
     ),
 )
 @pytest.mark.asyncio
@@ -210,16 +208,16 @@ async def test_flows_agent_triggers_overview(
     doc_slug="schedule-daily-run",
     title="Запускаем агента по расписанию (cron)",
     description=(
-        "**Для чего:** настроить ежедневный автозапуск агента без ручного старта.\n\n"
-        "**Какие проблемы решает:** сводку заказов нужно готовить каждое утро — "
-        "расписание само запускает помощника в нужный час и часовой пояс.\n\n"
+        "**Для чего:** Настройте ежедневный запуск и проверьте время следующего выполнения.\n\n"
+        "**Какие проблемы решает:** сводку заказов нужно готовить каждое утро — расписание само "
+        "запускает помощника в нужный час и часовой пояс.\n\n"
         "**Результат:** cron-триггер с выражением, поясом и стартовым текстом сохранён."
     ),
     title_en="Run the agent on a schedule (cron)",
     description_en=(
-        "**What for:** configure a daily automatic agent run without manual starts.\n\n"
-        "**Problems it solves:** an order summary is needed every morning — the schedule "
-        "starts the assistant at the right hour and timezone.\n\n"
+        "**What for:** Schedule a daily run and check when the next one is due.\n\n"
+        "**Problems it solves:** an order summary is needed every morning — the schedule starts the "
+        "assistant at the right hour and timezone.\n\n"
         "**Result:** a cron trigger with expression, timezone, and starter text is saved."
     ),
 )
@@ -377,17 +375,16 @@ async def test_flows_schedule_daily_run(
     doc_slug="telegram-auto-reply",
     title="Подключаем Telegram-бота к агенту",
     description=(
-        "**Для чего:** входящие сообщения Telegram-бота будут запускать агента и "
-        "получать ответ.\n\n"
-        "**Какие проблемы решает:** покупатели пишут в бот магазина, а отвечать должен "
-        "помощник — без ручного копирования чатов.\n\n"
+        "**Для чего:** Подключите бота Telegram и проверьте автоматический ответ на сообщение.\n\n"
+        "**Какие проблемы решает:** покупатели пишут в бот магазина, а отвечать должен помощник — без "
+        "ручного копирования чатов.\n\n"
         "**Результат:** Telegram-триггер с токеном из секрета и фильтром user_id сохранён."
     ),
     title_en="Connect a Telegram bot to the agent",
     description_en=(
-        "**What for:** inbound Telegram bot messages will start the agent and get a reply.\n\n"
-        "**Problems it solves:** customers message the store bot, and the assistant must "
-        "answer — without copying chats by hand.\n\n"
+        "**What for:** Connect a Telegram bot and test its automatic reply.\n\n"
+        "**Problems it solves:** customers message the store bot, and the assistant must answer — "
+        "without copying chats by hand.\n\n"
         "**Result:** a Telegram trigger with a secret token and a user_id filter is saved."
     ),
 )
@@ -550,17 +547,16 @@ async def test_flows_telegram_auto_reply(
     doc_slug="webhook-trigger",
     title="Запускаем агента по HTTP webhook",
     description=(
-        "**Для чего:** внешняя система магазина сможет запускать агента обычным "
-        "HTTP POST.\n\n"
-        "**Какие проблемы решает:** события склада или CRM приходят не из Telegram и "
-        "не по расписанию — нужен защищённый URL с секретом.\n\n"
+        "**Для чего:** Создайте вебхук и отправьте пробный запрос для запуска агента.\n\n"
+        "**Какие проблемы решает:** события склада или CRM приходят не из Telegram и не по расписанию "
+        "— нужен защищённый URL с секретом.\n\n"
         "**Результат:** webhook с секретом, заголовком, IP-фильтром и mapping сохранён."
     ),
     title_en="Run the agent from an HTTP webhook",
     description_en=(
-        "**What for:** an external store system can start the agent with a plain HTTP POST.\n\n"
-        "**Problems it solves:** warehouse or CRM events arrive neither from Telegram nor "
-        "on a schedule — you need a protected URL with a secret.\n\n"
+        "**What for:** Create a webhook and send a test request to start the agent.\n\n"
+        "**Problems it solves:** warehouse or CRM events arrive neither from Telegram nor on a "
+        "schedule — you need a protected URL with a secret.\n\n"
         "**Result:** a webhook with secret, header, IP filter, and mapping is saved."
     ),
 )
@@ -722,18 +718,17 @@ async def test_flows_webhook_trigger(
     doc_slug="email-orders-trigger",
     title="Запускаем агента по входящим письмам",
     description=(
-        "**Для чего:** письма на ящик платформы смогут запускать агента по теме или "
-        "отправителю.\n\n"
-        "**Какие проблемы решает:** заказы и счета приходят почтой — не хочется "
-        "перечитывать ящик вручную и запускать помощника отдельно.\n\n"
+        "**Для чего:** Настройте обработку писем с заказами и проверьте, какое письмо запускает "
+        "сценарий.\n\n"
+        "**Какие проблемы решает:** заказы и счета приходят почтой — не хочется перечитывать ящик "
+        "вручную и запускать помощника отдельно.\n\n"
         "**Результат:** почтовый триггер на выбранном ящике с пресетом фильтра по теме сохранён."
     ),
     title_en="Run the agent from inbound email",
     description_en=(
-        "**What for:** messages to a platform mailbox can start the agent by subject or "
-        "sender.\n\n"
-        "**Problems it solves:** orders and invoices arrive by mail — you do not want to "
-        "read the inbox by hand and start the assistant separately.\n\n"
+        "**What for:** Configure incoming order emails and check which messages start the workflow.\n\n"
+        "**Problems it solves:** orders and invoices arrive by mail — you do not want to read the "
+        "inbox by hand and start the assistant separately.\n\n"
         "**Result:** an email trigger on a chosen mailbox with a subject filter preset is saved."
     ),
 )
@@ -917,18 +912,16 @@ async def test_flows_email_orders_trigger(
     doc_slug="platform-event-filters",
     title="Запускаем агента по событию платформы с фильтром",
     description=(
-        "**Для чего:** агент реагирует только на нужные события из других сервисов "
-        "(CRM, задачи, комментарии).\n\n"
-        "**Какие проблемы решает:** без фильтра flow сработает на каждое событие "
-        "типа — условие по полям сужает подписку до полезных случаев.\n\n"
+        "**Для чего:** Задайте фильтры, чтобы агент реагировал только на нужные события платформы.\n\n"
+        "**Какие проблемы решает:** без фильтра flow сработает на каждое событие типа — условие по "
+        "полям сужает подписку до полезных случаев.\n\n"
         "**Результат:** триггер события платформы с условием на роль комментария сохранён."
     ),
     title_en="Run the agent on a platform event with a filter",
     description_en=(
-        "**What for:** the agent reacts only to matching events from other services "
-        "(CRM, tasks, comments).\n\n"
-        "**Problems it solves:** without a filter the flow would fire on every event of "
-        "that type — a field condition narrows the subscription to useful cases.\n\n"
+        "**What for:** Filter platform events so the agent responds only to the ones you need.\n\n"
+        "**Problems it solves:** without a filter the flow would fire on every event of that type — a "
+        "field condition narrows the subscription to useful cases.\n\n"
         "**Result:** a platform event trigger with a comment-role condition is saved."
     ),
 )

@@ -1,6 +1,6 @@
 # Office: catalog access and members
 
-**Purpose:** manage who sees a catalog's documents — from fully private to shared with the whole company.
+**Purpose:** Choose who can access a document folder.
 
 **Problems solved:** access is granted to the whole catalog at once — no need to invite colleagues to each document separately; switching to shared mode opens the catalog to the entire company in one action.
 

@@ -27,26 +27,20 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Настройки магазина: адрес витрины и часы работы",
     title_en="Shop settings: storefront link and working hours",
     description=(
-        "**Для чего:** в настройках собраны адрес витрины, профиль, "
-        "часы работы и способы выдачи заказов — всё, что видит "
-        "покупатель на витрине.\n\n"
-        "**Какие проблемы решает:** ссылка на витрину копируется "
-        "одной кнопкой, а часы работы задаются готовым пресетом — "
-        "витрина сама показывает «Открыто» или «Откроемся» и не даёт "
+        "**Для чего:** Проверьте параметры магазина перед приёмом первых заказов.\n\n"
+        "**Какие проблемы решает:** ссылка на витрину копируется одной кнопкой, а часы работы "
+        "задаются готовым пресетом — витрина сама показывает «Открыто» или «Откроемся» и не даёт "
         "оформить заказ вне времени работы.\n\n"
-        "**Результат:** ссылка на витрину скопирована; витрина "
-        "показывает часы работы рядом с названием."
+        "**Результат:** ссылка на витрину скопирована; витрина показывает часы работы рядом с "
+        "названием."
     ),
     description_en=(
-        "**Purpose:** shop settings hold the storefront link, "
-        "profile, working hours and order handover — everything the "
-        "customer sees on the storefront.\n\n"
-        "**Problems solved:** the storefront link is copied with one "
-        "button, and working hours are set with a ready preset — the "
-        "storefront itself shows Open or Opens later and blocks "
+        "**Purpose:** Review store settings before accepting orders.\n\n"
+        "**Problems solved:** the storefront link is copied with one button, and working hours are "
+        "set with a ready preset — the storefront itself shows Open or Opens later and blocks "
         "ordering outside working time.\n\n"
-        "**Result:** the storefront link is copied; the storefront "
-        "shows working hours next to the name."
+        "**Result:** the storefront link is copied; the storefront shows working hours next to the "
+        "name."
     ),
 )
 @pytest.mark.asyncio

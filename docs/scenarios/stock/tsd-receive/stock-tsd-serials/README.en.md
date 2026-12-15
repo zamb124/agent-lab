@@ -1,6 +1,6 @@
 # Receiving serialized devices: every number tracked
 
-**Purpose:** receive serialized equipment — every device tracked individually, not just counted.
+**Purpose:** Scan serial numbers to tell individual units of the same product apart.
 
 **Problems solved:** the terminal guides serial entry in sequence — first, then the rest; any device is found by its serial at any time — warranty and returns stop being a lottery.
 

@@ -1,6 +1,6 @@
 # Complete route: from empty tree to published page
 
-**Purpose:** build a company knowledge base — walk the full route from an empty tree to a page visible to the whole company.
+**Purpose:** Write your first Wiki guide and share it with colleagues.
 
 **Problems solved:** rules and instructions scattered in chats and files. Here you will see a tidy page with headings, lists and shared access appear.
 

@@ -1,8 +1,8 @@
 # Test the agent in chat
 
-**What for:** this guide helps you test the Green Garden Assistant the same way a customer would in a dialog.
+**What for:** Try a customer question and review the answer before publishing.
 
-**Problems it solves:** it is unclear where to open the agent chat and how to confirm it answers a real question.
+**Problems it solves:** Start with a common store question and compare the answer with store policy.
 
 **Result:** the agent replied to a delivery question in the chat feed.
 

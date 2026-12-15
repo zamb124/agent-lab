@@ -1,6 +1,6 @@
 # Let the agent call an operator itself
 
-**What for:** this guide shows how to give the agent a hand-off-to-operator tool and let it decide when a human is needed.
+**What for:** Define when the agent should ask an operator for help.
 
 **Problems it solves:** you cannot predict which question will be complex; a fixed graph branch does not always fit.
 

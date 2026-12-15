@@ -1,6 +1,6 @@
 # Reflex decision log: what the automation did and why
 
-**Purpose:** transparency of warehouse automation — every reflex decision is recorded: what, where and why.
+**Purpose:** Open the decision log to see why a warehouse rule ran.
 
 **Problems solved:** the status filter shows only errors or only applied decisions — incident review takes minutes instead of hours; each decision links to related documents.
 

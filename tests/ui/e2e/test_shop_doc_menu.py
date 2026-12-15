@@ -25,24 +25,19 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Меню: позиции, цены и модификаторы",
     title_en="Menu: items, prices and modifiers",
     description=(
-        "**Для чего:** меню — это всё, что видит покупатель на витрине: "
-        "разделы, позиции, цены и допы (размер, добавки).\n\n"
-        "**Какие проблемы решает:** карточка позиции собирает всё в "
-        "одном месте — название, цену, порцию, фото и бейджи; "
-        "модификаторы дают выбор «размер/добавка» без отдельных "
+        "**Для чего:** Добавьте позицию в меню и предложите покупателю выбрать размер или добавку.\n\n"
+        "**Какие проблемы решает:** карточка позиции собирает всё в одном месте — название, цену, "
+        "порцию, фото и бейджи; модификаторы дают выбор «размер/добавка» без отдельных "
         "позиций-дублей.\n\n"
-        "**Результат:** разделы слева, позиции справа; у каждой "
-        "позиции — редактирование и кнопка «Модификаторы»."
+        "**Результат:** разделы слева, позиции справа; у каждой позиции — редактирование и кнопка "
+        "«Модификаторы»."
     ),
     description_en=(
-        "**Purpose:** the menu is everything the customer sees on the "
-        "storefront: sections, items, prices and extras (size, "
-        "add-ons).\n\n"
-        "**Problems solved:** the item card keeps everything in one "
-        "place — name, price, portion, photo and badges; modifiers "
-        "give size/add-on choice without duplicate items.\n\n"
-        "**Result:** sections on the left, items on the right; every "
-        "item has edit and a Modifiers button."
+        "**Purpose:** Add a menu item and let customers choose a size or an extra.\n\n"
+        "**Problems solved:** the item card keeps everything in one place — name, price, portion, "
+        "photo and badges; modifiers give size/add-on choice without duplicate items.\n\n"
+        "**Result:** sections on the left, items on the right; every item has edit and a Modifiers "
+        "button."
     ),
 )
 @pytest.mark.asyncio

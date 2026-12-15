@@ -23,8 +23,20 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="mobile-documents-workflow",
     title="Office: мобильный интерфейс документов",
     title_en="Office: mobile documents workflow",
-    description="**Для чего:** работа с документами с телефона — весь сервис адаптирован под мобильный экран и управление одной рукой.\n\n**Какие проблемы решает:** нижняя навигация держит разделы под большим пальцем; вкладки Files/Recent переключаются свайпом; при открытии редактора навигация прячется, отдавая экран документу.\n\n**Результат:** документы доступны с мобильного так же полно, как с компьютера.",
-    description_en="**Purpose:** working with documents from a phone — the whole service adapted to mobile screens and one-handed control.\n\n**Problems solved:** bottom navigation keeps sections under your thumb; Files/Recent tabs switch with a swipe; when the editor opens, navigation hides, giving the screen to the document.\n\n**Result:** documents are as fully available on mobile as on a computer.",
+    description=(
+        "**Для чего:** Найдите нужный документ на телефоне и откройте доступные действия.\n\n"
+        "**Какие проблемы решает:** нижняя навигация держит разделы под большим пальцем; вкладки "
+        "Files/Recent переключаются свайпом; при открытии редактора навигация прячется, отдавая экран "
+        "документу.\n\n"
+        "**Результат:** документы доступны с мобильного так же полно, как с компьютера."
+    ),
+    description_en=(
+        "**Purpose:** Find a document on your phone and view its available actions.\n\n"
+        "**Problems solved:** bottom navigation keeps sections under your thumb; Files/Recent tabs "
+        "switch with a swipe; when the editor opens, navigation hides, giving the screen to the "
+        "document.\n\n"
+        "**Result:** documents are as fully available on mobile as on a computer."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

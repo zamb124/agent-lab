@@ -2,8 +2,6 @@
 
 A member’s details open over the current page.
 
-
-
 ![Step 1](platform-user-info-modal--01-default-visible.png)
 
 ## Verify the member details

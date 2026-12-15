@@ -2,8 +2,6 @@
 
 A visual comparison highlights differences between values.
 
-
-
 ![Step 1](platform-viz-host--01-default-visible.png)
 
 ## Match labels to data

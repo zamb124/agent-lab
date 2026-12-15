@@ -11,10 +11,13 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+
+	"golang.org/x/sys/unix"
 )
 
 // One assignment owns both ends of the containerd stream until its terminal frame.
 type taskChannel struct {
+	cpuSeconds  uint64
 	outputBytes int
 	bootstrap   bool
 	in          *bufio.Reader
@@ -98,7 +101,7 @@ func (c *taskChannel) serve(requests io.Reader, replies io.Writer) error {
 
 // Only a platform SDK launcher can signal readiness before the assignment.
 // The launcher cannot read the invocation or load the user module before this handshake.
-func (c *taskChannel) startSDK(requests io.Reader, input io.WriteCloser) error {
+func (c *taskChannel) startSDK(requests io.Reader, input io.WriteCloser, pid int) error {
 	defer input.Close()
 	var signal [6]byte
 	if _, err := io.ReadFull(requests, signal[:]); err != nil || string(signal[:]) != "ready\n" {
@@ -107,6 +110,19 @@ func (c *taskChannel) startSDK(requests io.Reader, input io.WriteCloser) error {
 	body, err := c.begin("program")
 	if err != nil {
 		return err
+	}
+	if c.cpuSeconds > 0 {
+		// Linux process CPU clock (CPUCLOCK_SCHED). Exclude trusted SDK startup.
+		const cpuClockSched = 2
+		clock := ^int32(pid)<<3 | cpuClockSched
+		var spent unix.Timespec
+		if err := unix.ClockGettime(clock, &spent); err != nil {
+			return fmt.Errorf("read SDK CPU time: %w", err)
+		}
+		limit := uint64(spent.Sec) + min(c.cpuSeconds, 120)
+		if err := unix.Prlimit(pid, unix.RLIMIT_CPU, &unix.Rlimit{Cur: limit, Max: limit + 1}, nil); err != nil {
+			return fmt.Errorf("set SDK CPU limit: %w", err)
+		}
 	}
 	_, err = input.Write(append(body, '\n'))
 	return err
@@ -140,7 +156,7 @@ func (c *taskChannel) run(proc *exec.Cmd, cancel func()) error {
 	send.Close()
 	receive.Close()
 	if c.bootstrap {
-		if err := c.startSDK(requests, input); err != nil {
+		if err := c.startSDK(requests, input, proc.Process.Pid); err != nil {
 			cancel()
 			_ = proc.Wait()
 			return err

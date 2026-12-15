@@ -1,6 +1,6 @@
 # Office: complete service guide
 
-**Purpose:** the complete Documents service walkthrough from first login to editing — after it you will master all daily file work.
+**Purpose:** Create a folder, add documents and open a file for collaboration.
 
 **Problems solved:** workspace, catalogs, document creation and upload, browser editing — every step shown on live screens with explanations; no need to hunt for buttons.
 

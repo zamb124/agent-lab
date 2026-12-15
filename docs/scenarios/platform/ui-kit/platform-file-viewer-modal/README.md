@@ -2,8 +2,6 @@
 
 Окно просмотра открывается поверх списка файлов.
 
-
-
 ![Step 1](platform-file-viewer-modal--01-default-visible.png)
 
 ## Сверьте заголовок окна

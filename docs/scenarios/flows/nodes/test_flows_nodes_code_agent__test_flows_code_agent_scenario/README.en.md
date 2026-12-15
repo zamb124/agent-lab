@@ -1,6 +1,6 @@
 # Running your own code in an agent
 
-**Purpose:** run an agent from a GitHub repository or ZIP archive.
+**Purpose:** Publish a program from its source link and verify the program ID in the log.
 
 **Problems solved:** check the detected language and startup command before building.
 

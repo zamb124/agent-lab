@@ -1,8 +1,8 @@
 # What the customer sees while waiting for an operator
 
-**What for:** this guide shows chat behavior from the customer's perspective when the agent handed the question to operator Marina.
+**What for:** See what customers see during a handoff to an operator.
 
-**Problems it solves:** it is unclear whether the chat froze, whether you can keep typing, and how a human reply will arrive.
+**Problems it solves:** Check how the chat indicates a wait and where the operator’s reply appears.
 
 **Result:** the customer sees waiting state, a task badge, and the operator's answer in the chat feed.
 

@@ -31,16 +31,19 @@ async def _rag_nav(page: Page, index: int, *, page_selector: str) -> None:
     title="Первое пространство знаний: загрузка и умный поиск",
     title_en="First knowledge space: upload and smart search",
     description=(
-        "**Для чего:** научить платформу отвечать по вашим документам — создать пространство знаний, "
-        "загрузить файл и найти нужное по смыслу, а не по точным словам.\n"
-        "\n"
+        "**Для чего:** Создайте пространство знаний и задайте вопрос по первому загруженному файлу.\n\n"
         "**Какие проблемы решает:** документы разбросаны и ничего не найти. Здесь вы увидите, как "
-        "собрать базу знаний и задать ей вопрос обычной фразой.\n"
-        "\n"
+        "собрать базу знаний и задать ей вопрос обычной фразой.\n\n"
         "**Результат:** загруженный документ найден поиском по смыслу — запрос без точных слов из "
         "текста выдаёт нужную карточку."
     ),
-    description_en="**Purpose:** teach the platform to answer from your documents — create a knowledge space, upload a file, and find it by meaning rather than exact words.\n\n**Problems solved:** scattered documents are hard to find. Here you will see how to build a knowledge base in minutes and ask it a question in plain words.\n\n**Result:** the uploaded document is found by semantic search — a query without the exact words still returns the right card.",
+    description_en=(
+        "**Purpose:** Create a knowledge space and ask a question about your first upload.\n\n"
+        "**Problems solved:** scattered documents are hard to find. Here you will see how to build a "
+        "knowledge base in minutes and ask it a question in plain words.\n\n"
+        "**Result:** the uploaded document is found by semantic search — a query without the exact "
+        "words still returns the right card."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

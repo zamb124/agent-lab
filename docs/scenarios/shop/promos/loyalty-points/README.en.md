@@ -1,6 +1,6 @@
 # Customer loyalty rewards
 
-**Purpose:** the customer sees rewards accruing for orders — and spends them on the next order right at checkout.
+**Purpose:** Track changes to a customer’s loyalty point balance.
 
 **Problems solved:** the loyalty program works by itself: progress is visible on the Orders tab, and the reward applies with one tap — no promo codes or paper cards.
 

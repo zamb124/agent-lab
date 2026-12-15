@@ -1,6 +1,6 @@
 # Chat with Lara — the platform assistant
 
-**What for:** this guide helps you ask Lara how the platform works without configuring your own agent.
+**What for:** Ask Lara about a feature and follow up in the same chat.
 
 **Problems it solves:** a beginner does not know where to get help about Flows and services.
 

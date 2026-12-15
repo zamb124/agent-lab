@@ -1,6 +1,6 @@
 # Catalogs: equipment, putaway and reorder rules, routes
 
-**Purpose:** the «Settings» section holds the working directories: equipment units (forklifts, carts), «where to store» putaway rules, «when to refill» reorder rules, and route types.
+**Purpose:** Configure equipment, routes and replenishment rules.
 
 **Problems solved:** without equipment the scanner cannot dispatch a forklift task, without putaway rules the system cannot suggest a storage bin, and without reorder rules the pick zone silently runs dry.
 

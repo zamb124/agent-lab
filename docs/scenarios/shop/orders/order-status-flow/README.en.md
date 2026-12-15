@@ -1,6 +1,6 @@
 # Order statuses: from acceptance to handout
 
-**Purpose:** kitchen and courier see the same status feed — an order can't be lost between stages.
+**Purpose:** Update an order status and check what the customer sees at each stage.
 
 **Problems solved:** without statuses the customer calls "where is my order?" and the kitchen doesn't know what to cook first. The card walks the order along the chain.
 

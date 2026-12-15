@@ -1,6 +1,6 @@
 # Wiki: text search vs meaning search
 
-**Purpose:** the knowledge base searches two ways — by exact words and by the meaning of a phrase.
+**Purpose:** Compare keyword and semantic search using the same example.
 
 **Problems solved:** can't remember the exact document title? The «Meaning» mode finds the page by description even when the words differ.
 

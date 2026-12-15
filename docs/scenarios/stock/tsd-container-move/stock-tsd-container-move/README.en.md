@@ -1,6 +1,6 @@
 # Moving a whole pallet: container as a unit
 
-**Purpose:** move a pallet or box with all its contents in one action — no rescanning of every item inside.
+**Purpose:** Move a container and its contents by scanning the container code.
 
 **Problems solved:** scanning the pallet shows its load — you see exactly what will move; contents travel with the container automatically.
 

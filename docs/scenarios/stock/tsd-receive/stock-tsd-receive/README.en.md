@@ -1,6 +1,6 @@
 # Receiving on the handheld: product scan, bin scan, commit
 
-**Purpose:** daily warehouse operator work — receive a delivery on a handheld or phone without a desktop or paper documents.
+**Purpose:** Scan the product and bin, then confirm the quantity received.
 
 **Problems solved:** the terminal guides the operator — the screen tells what to scan next; scanning any product opens its card with stock and actions.
 

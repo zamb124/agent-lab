@@ -1,6 +1,6 @@
 # Find a document by meaning: match score and excerpt
 
-**Purpose:** find things in documents with a plain phrase and see how well each result fits.
+**Purpose:** Compare a passage with your question and interpret the similarity score.
 
 **Problems solved:** you rarely remember the exact wording. Semantic search finds the right passage and honestly shows a match percentage.
 

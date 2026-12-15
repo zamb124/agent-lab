@@ -2,8 +2,6 @@
 
 A brief hint explains what a setting does.
 
-
-
 ![Step 1](platform-help-hint--01-default-visible.png)
 
 ## Read the setting hint

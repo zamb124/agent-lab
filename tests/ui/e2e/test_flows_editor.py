@@ -55,21 +55,19 @@ _ORGANIZE_GRAPH_PROMPT_FIXED = (
     doc_slug="configure-agent-answers",
     title="Настраиваем ответы агента: промпт и модель",
     description=(
-        "**Для чего:** эта инструкция поможет задать поведение агента и модель ответа, "
-        "а затем изменить настройку и сохранить её.\n\n"
-        "**Какие проблемы решает:** агент отвечает не так, как нужно магазину, и неясно, "
-        "где менять инструкцию и модель.\n\n"
-        "**Результат:** агент отвечает вежливо от лица «Зелёного сада», а изменения "
-        "опубликованы и сохраняются после переоткрытия."
+        "**Для чего:** Выберите модель и задайте правила, по которым агент будет отвечать клиенту.\n\n"
+        "**Какие проблемы решает:** агент отвечает не так, как нужно магазину, и неясно, где менять "
+        "инструкцию и модель.\n\n"
+        "**Результат:** агент отвечает вежливо от лица «Зелёного сада», а изменения опубликованы и "
+        "сохраняются после переоткрытия."
     ),
     title_en="Shape agent answers: prompt and model",
     description_en=(
-        "**What for:** this guide helps you set the agent's behavior and answer model, "
-        "then change the setting and save it.\n\n"
-        "**Problems it solves:** the agent answers differently than the shop needs, and "
-        "it's unclear where to change the instruction and the model.\n\n"
-        "**Result:** the agent answers politely on behalf of Green Garden, and changes "
-        "are published and persist after reopening."
+        "**What for:** Choose a model and write instructions for customer replies.\n\n"
+        "**Problems it solves:** the agent answers differently than the shop needs, and it's unclear "
+        "where to change the instruction and the model.\n\n"
+        "**Result:** the agent answers politely on behalf of Green Garden, and changes are published "
+        "and persist after reopening."
     ),
 )
 @pytest.mark.asyncio
@@ -229,21 +227,18 @@ async def test_flows_configure_agent_answers(
     doc_slug="branch-by-condition",
     title="Развилка в диалоге: условия на связях",
     description=(
-        "**Для чего:** эта инструкция поможет направлять покупателя «Зелёного сада» "
-        "по разным веткам — например, заказ и возврат.\n\n"
-        "**Какие проблемы решает:** агент обрабатывает все обращения одинаково, хотя "
-        "сценарии заказа и возврата требуют разных ответов.\n\n"
-        "**Результат:** запрос о возврате идёт по ветке «Агент возвратов», и это видно "
-        "при тестовом запуске."
+        "**Для чего:** Разведите вопросы о заказах и возвратах по разным веткам диалога.\n\n"
+        "**Какие проблемы решает:** агент обрабатывает все обращения одинаково, хотя сценарии заказа "
+        "и возврата требуют разных ответов.\n\n"
+        "**Результат:** запрос о возврате идёт по ветке «Агент возвратов», и это видно при тестовом "
+        "запуске."
     ),
     title_en="Branch the dialog with edge conditions",
     description_en=(
-        "**What for:** this guide helps route Green Garden customers down different "
-        "branches, such as order handling versus returns.\n\n"
-        "**Problems it solves:** the agent treats every request the same even though "
-        "order and return scenarios need different answers.\n\n"
-        "**Result:** a return request follows the Returns Agent branch, visible during "
-        "a test run."
+        "**What for:** Route order questions and returns to separate conversation branches.\n\n"
+        "**Problems it solves:** the agent treats every request the same even though order and return "
+        "scenarios need different answers.\n\n"
+        "**Result:** a return request follows the Returns Agent branch, visible during a test run."
     ),
 )
 @pytest.mark.asyncio
@@ -391,21 +386,19 @@ async def test_flows_branch_by_condition(
     doc_slug="organize-large-graph",
     title="Наводим порядок в большом графе",
     description=(
-        "**Для чего:** эта инструкция поможет держать сложного агента «Зелёного сада» "
-        "понятным и быстро находить ошибки в связях данных.\n\n"
-        "**Какие проблемы решает:** граф разрастается, теряются связи между блоками "
-        "и появляются предупреждения о нехватке данных.\n\n"
-        "**Результат:** граф аккуратно размечен заметками, проблемная связь найдена "
-        "и исправлена — список предупреждений пуст."
+        "**Для чего:** Разместите блоки на схеме так, чтобы было проще проверить связи между ними.\n\n"
+        "**Какие проблемы решает:** граф разрастается, теряются связи между блоками и появляются "
+        "предупреждения о нехватке данных.\n\n"
+        "**Результат:** граф аккуратно размечен заметками, проблемная связь найдена и исправлена — "
+        "список предупреждений пуст."
     ),
     title_en="Keep a large graph readable",
     description_en=(
-        "**What for:** this guide helps keep a complex Green Garden agent readable and "
-        "find data wiring issues quickly.\n\n"
-        "**Problems it solves:** the graph grows, data links get lost, and warnings "
-        "appear about missing inputs.\n\n"
-        "**Result:** the graph is annotated with notes, the broken link is found and "
-        "fixed, and the warnings list is empty."
+        "**What for:** Arrange the workflow blocks so you can check their connections.\n\n"
+        "**Problems it solves:** the graph grows, data links get lost, and warnings appear about "
+        "missing inputs.\n\n"
+        "**Result:** the graph is annotated with notes, the broken link is found and fixed, and the "
+        "warnings list is empty."
     ),
 )
 @pytest.mark.asyncio
@@ -554,19 +547,25 @@ _STUDIO_PROMPT = "Ты — помощник «Зелёного сада». Кр�
     doc_slug="agent-focus-vs-canvas",
     title="Студия и схема: два режима редактора",
     description=(
-        "**Для чего:** эта инструкция покажет, чем режим студии отличается от схемы "
-        "(канвы) и как переключаться между ними.\n\n"
-        "**Какие проблемы решает:** после создания агента непонятно, куда пропала "
-        "канва или зачем два экрана для одной ноды.\n\n"
-        "**Результат:** одно изменение промпта видно и в студии, и на схеме."
+        (
+            (
+                "**Для чего:** Сравните редактор студии и схему, затем переключитесь в удобный режим.\n\n"
+                "**Какие проблемы решает:** В студии удобнее править инструкцию и модель, а на схеме видно, "
+                "как связаны шаги.\n\n"
+                "**Результат:** одно изменение промпта видно и в студии, и на схеме."
+            )
+        )
     ),
     title_en="Studio and canvas: two editor modes",
     description_en=(
-        "**What for:** this guide shows how Studio differs from the canvas graph and "
-        "how to switch between them.\n\n"
-        "**Problems it solves:** after creating an agent it is unclear where the canvas "
-        "went or why there are two screens for one node.\n\n"
-        "**Result:** one prompt change is visible both in Studio and on the canvas."
+        (
+            (
+                "**What for:** Compare the studio and graph views and switch between them.\n\n"
+                "**Problems it solves:** Use the studio to change instructions and models. The graph shows "
+                "how steps connect.\n\n"
+                "**Result:** one prompt change is visible both in Studio and on the canvas."
+            )
+        )
     ),
 )
 @pytest.mark.asyncio

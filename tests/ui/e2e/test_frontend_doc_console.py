@@ -110,8 +110,18 @@ async def _seed_mailbox_with_message(frontend_di, unique_id: str) -> None:
     doc_slug="invite-team-member",
     title="Пригласить коллегу по ссылке",
     title_en="Invite a colleague with a link",
-    description="**Для чего:** добавить коллегу в компанию без технических настроек: создаётся ссылка-приглашение, которую можно отправить как угодно (почта, чат, SMS).\n\n**Какие проблемы решает:** у нового сотрудника ещё нет аккаунта; по ссылке он регистрируется сам и входит с выбранной ролью.\n\n**Результат:** ссылка-приглашение скопирована в буфер обмена и готова к отправке коллеге.",
-    description_en="**Purpose:** add a colleague to the company with no technical setup: generate an invite link and send it any way you like (mail, chat, SMS).\n\n**Problems solved:** the new hire has no account yet; with the link they sign up on their own and join with the role you picked.\n\n**Result:** an invite link copied to the clipboard, ready to send.",
+    description=(
+        "**Для чего:** Выберите роль коллеги и отправьте ему ссылку для входа в компанию.\n\n"
+        "**Какие проблемы решает:** у нового сотрудника ещё нет аккаунта; по ссылке он регистрируется "
+        "сам и входит с выбранной ролью.\n\n"
+        "**Результат:** ссылка-приглашение скопирована в буфер обмена и готова к отправке коллеге."
+    ),
+    description_en=(
+        "**Purpose:** Choose a colleague’s role and send a link to join the company.\n\n"
+        "**Problems solved:** the new hire has no account yet; with the link they sign up on their "
+        "own and join with the role you picked.\n\n"
+        "**Result:** an invite link copied to the clipboard, ready to send."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -185,8 +195,18 @@ async def test_frontend_invite_team_member(
     doc_slug="profile-and-settings",
     title="Ваш профиль и настройки компании",
     title_en="Your profile and company settings",
-    description="**Для чего:** посмотреть и исправить свои данные (имя, язык) и найти настройки компании в одном месте.\n\n**Какие проблемы решает:** имя, которое видят коллеги, неправильное или неполное; либо нужно узнать тариф и статус подписки.\n\n**Результат:** профиль сохранён, страница настроек открыта на вкладке компании.",
-    description_en="**Purpose:** view and fix your details (name, language) and find the company settings in one place.\n\n**Problems solved:** the name shown to colleagues is wrong or incomplete, or you need the subscription plan and status.\n\n**Result:** profile saved and the settings page open on the company tab.",
+    description=(
+        "**Для чего:** Исправьте личные данные и найдите настройки, общие для компании.\n\n"
+        "**Какие проблемы решает:** имя, которое видят коллеги, неправильное или неполное; либо нужно "
+        "узнать тариф и статус подписки.\n\n"
+        "**Результат:** профиль сохранён, страница настроек открыта на вкладке компании."
+    ),
+    description_en=(
+        "**Purpose:** Edit your profile and locate company-wide settings.\n\n"
+        "**Problems solved:** the name shown to colleagues is wrong or incomplete, or you need the "
+        "subscription plan and status.\n\n"
+        "**Result:** profile saved and the settings page open on the company tab."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -259,8 +279,18 @@ async def test_platform_profile_and_settings(
     doc_slug="mail-connect-and-inbox",
     title="Почта компании в меню пользователя",
     title_en="Company mail from the user menu",
-    description="**Для чего:** читать почту компании, не открывая другую программу: окно «Почта» показывает папки, письма и позволяет ответить.\n\n**Какие проблемы решает:** рабочие письма приходят на адрес компании; из меню пользователя их можно читать там же, где работаете.\n\n**Результат:** ящик открыт, входящие письма видны, письмо прочитано в области чтения.",
-    description_en="**Purpose:** read company mail without opening another program: the «Mail» window shows folders, messages, and lets you reply.\n\n**Problems solved:** work mail arrives on a company address; from the user menu you read it where you already work.\n\n**Result:** the mailbox open with incoming messages and a message read in the reading pane.",
+    description=(
+        "**Для чего:** Подключите почтовый ящик и прочитайте письмо во входящих.\n\n"
+        "**Какие проблемы решает:** рабочие письма приходят на адрес компании; из меню пользователя "
+        "их можно читать там же, где работаете.\n\n"
+        "**Результат:** ящик открыт, входящие письма видны, письмо прочитано в области чтения."
+    ),
+    description_en=(
+        "**Purpose:** Connect a mailbox and read an incoming message.\n\n"
+        "**Problems solved:** work mail arrives on a company address; from the user menu you read it "
+        "where you already work.\n\n"
+        "**Result:** the mailbox open with incoming messages and a message read in the reading pane."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -333,8 +363,18 @@ async def test_platform_mail_inbox(
     doc_slug="calendar-modal",
     title="Календарь из меню пользователя",
     title_en="The calendar from the user menu",
-    description="**Для чего:** проверять встречи и сроки, не меняя приложение: календарь открывается из меню пользователя в один клик.\n\n**Какие проблемы решает:** во время работы нужен быстрый взгляд на день или неделю без потери открытой страницы.\n\n**Результат:** календарь открыт поверх работы, готов к просмотру и закрытию.",
-    description_en="**Purpose:** check appointments and deadlines without switching apps: the calendar opens from the user menu in one click.\n\n**Problems solved:** while working you need a quick glance at the day or week without losing the page you are on.\n\n**Result:** the calendar open over your work, ready to consult and close.",
+    description=(
+        "**Для чего:** Откройте календарь из меню аккаунта и проверьте время встречи.\n\n"
+        "**Какие проблемы решает:** во время работы нужен быстрый взгляд на день или неделю без "
+        "потери открытой страницы.\n\n"
+        "**Результат:** календарь открыт поверх работы, готов к просмотру и закрытию."
+    ),
+    description_en=(
+        "**Purpose:** Open the calendar from your account menu and check a meeting time.\n\n"
+        "**Problems solved:** while working you need a quick glance at the day or week without losing "
+        "the page you are on.\n\n"
+        "**Result:** the calendar open over your work, ready to consult and close."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -399,8 +439,18 @@ async def test_platform_calendar_modal(
     doc_slug="search-everything",
     title="Поиск встроенным движком платформы",
     title_en="Search with the platform engine",
-    description="**Для чего:** страница «Поиск» в консоли ищет информацию в интернете встроенным движком.\n\n**Какие проблемы решает:** нужен быстрый ответ, не открывая другой сайт: поиск показывает использованные источники и результаты.\n\n**Результат:** поиск выполнен, результаты и источники видны под строкой запроса.",
-    description_en="**Purpose:** use the console's «Search» page to find information on the web with the built-in engine.\n\n**Problems solved:** you need a quick answer without opening another site: search shows the sources used and the results.\n\n**Result:** a search run with results and sources listed below the box.",
+    description=(
+        "**Для чего:** Сформулируйте вопрос своими словами и найдите связанные материалы компании.\n\n"
+        "**Какие проблемы решает:** нужен быстрый ответ, не открывая другой сайт: поиск показывает "
+        "использованные источники и результаты.\n\n"
+        "**Результат:** поиск выполнен, результаты и источники видны под строкой запроса."
+    ),
+    description_en=(
+        "**Purpose:** Ask a question in your own words to find related company resources.\n\n"
+        "**Problems solved:** you need a quick answer without opening another site: search shows the "
+        "sources used and the results.\n\n"
+        "**Result:** a search run with results and sources listed below the box."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -500,8 +550,18 @@ async def test_frontend_search_everything(
     doc_slug="company-variables",
     title="Переменные компании",
     title_en="Company variables",
-    description="**Для чего:** переменные компании — общие настройки, которые используют агенты и автоматизации (названия служб, часы работы, стандартные ответы).\n\n**Какие проблемы решает:** значение, используемое во многих местах, изменилось: исправляете один раз — все агенты берут новое.\n\n**Результат:** переменная создана и видна в списке.",
-    description_en="**Purpose:** company variables are shared settings used by agents and automations (service names, hours, standard replies).\n\n**Problems solved:** a value used in many places changes: fix it once and every agent uses the new one.\n\n**Result:** a variable created and visible in the list.",
+    description=(
+        "**Для чего:** Создайте переменную, чтобы использовать одно значение в нескольких сценариях.\n\n"
+        "**Какие проблемы решает:** значение, используемое во многих местах, изменилось: исправляете "
+        "один раз — все агенты берут новое.\n\n"
+        "**Результат:** переменная создана и видна в списке."
+    ),
+    description_en=(
+        "**Purpose:** Create a variable to reuse a value across workflows.\n\n"
+        "**Problems solved:** a value used in many places changes: fix it once and every agent uses "
+        "the new one.\n\n"
+        "**Result:** a variable created and visible in the list."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -581,8 +641,18 @@ async def test_frontend_company_variables(
     doc_slug="billing-and-limits",
     title="Подписка, расход и счета",
     title_en="Subscription, usage and invoices",
-    description="**Для чего:** проверить тариф, расход за месяц и историю счетов компании на странице «Оплата».\n\n**Какие проблемы решает:** понять, сколько тратится и где скачать счета, не обращаясь в поддержку.\n\n**Результат:** тариф, счётчики расхода и история видны сразу.",
-    description_en="**Purpose:** check the company plan, this month's usage, and invoice history from the «Billing» page.\n\n**Problems solved:** understand how much is being spent and download invoices without writing to support.\n\n**Result:** plan, usage meters and history visible at a glance.",
+    description=(
+        "**Для чего:** Сравните баланс с расходами за месяц и найдите выставленные счета.\n\n"
+        "**Какие проблемы решает:** понять, сколько тратится и где скачать счета, не обращаясь в "
+        "поддержку.\n\n"
+        "**Результат:** тариф, счётчики расхода и история видны сразу."
+    ),
+    description_en=(
+        "**Purpose:** Compare the balance with monthly spending and find your invoices.\n\n"
+        "**Problems solved:** understand how much is being spent and download invoices without "
+        "writing to support.\n\n"
+        "**Result:** plan, usage meters and history visible at a glance."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -645,8 +715,19 @@ async def test_frontend_billing_and_limits(
     doc_slug="api-keys-create",
     title="Создать ключ API",
     title_en="Create an API key",
-    description="**Для чего:** ключ API позволяет внешней программе (учётной системе, сайту, скрипту) обращаться к платформе от имени компании.\n\n**Какие проблемы решает:** технари или поставщик просят «ключ» для подключения своего ПО: здесь он создаётся и передаётся один раз.\n\n**Результат:** новый ключ с выбранными правами, секрет скопирован (показывается один раз).",
-    description_en="**Purpose:** an API key lets an external program (ERP, website, script) talk to the platform on the company's behalf.\n\n**Problems solved:** the tech office or the supplier asks for «the key» to connect their software: here you generate and hand it over once.\n\n**Result:** a new key with the chosen permissions and the secret copied (shown only once).",
+    description=(
+        "**Для чего:** Создайте ключ API с нужными правами и сохраните секрет при первом показе.\n\n"
+        "**Какие проблемы решает:** технари или поставщик просят «ключ» для подключения своего ПО: "
+        "здесь он создаётся и передаётся один раз.\n\n"
+        "**Результат:** новый ключ с выбранными правами, секрет скопирован (показывается один раз)."
+    ),
+    description_en=(
+        "**Purpose:** Create an API key with the required permissions and save its secret when it "
+        "appears.\n\n"
+        "**Problems solved:** the tech office or the supplier asks for «the key» to connect their "
+        "software: here you generate and hand it over once.\n\n"
+        "**Result:** a new key with the chosen permissions and the secret copied (shown only once)."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -723,8 +804,19 @@ async def test_frontend_api_keys_create(
     doc_slug="scheduler-tasks",
     title="Запланированные операции",
     title_en="Scheduled operations",
-    description="**Для чего:** страница «Расписания» показывает работы, которые платформа выполняет сама в заданное время (синхронизации, очистки, проверки).\n\n**Какие проблемы решает:** понять, запустилась ли автоматическая операция, стоит ли на паузе или отменена — без обращения в поддержку.\n\n**Результат:** список расписаний со статусом и действиями (пауза, запустить сейчас, отменить) на виду.",
-    description_en="**Purpose:** the «Schedules» page shows the jobs the platform runs by itself at fixed times (syncs, cleanups, checks).\n\n**Problems solved:** know whether an automatic operation ran, is paused or was cancelled without calling support.\n\n**Result:** the schedule list with status and actions (pause, run now, cancel) visible.",
+    description=(
+        "**Для чего:** Найдите задание в расписании и проверьте состояние его запусков.\n\n"
+        "**Какие проблемы решает:** понять, запустилась ли автоматическая операция, стоит ли на паузе "
+        "или отменена — без обращения в поддержку.\n\n"
+        "**Результат:** список расписаний со статусом и действиями (пауза, запустить сейчас, "
+        "отменить) на виду."
+    ),
+    description_en=(
+        "**Purpose:** Find a scheduled job and review its run status.\n\n"
+        "**Problems solved:** know whether an automatic operation ran, is paused or was cancelled "
+        "without calling support.\n\n"
+        "**Result:** the schedule list with status and actions (pause, run now, cancel) visible."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -807,8 +899,17 @@ async def test_frontend_scheduler_tasks(
     doc_slug="embed-widget",
     title="Чат с агентом на вашем сайте",
     title_en="Agent chat on your site",
-    description="**Для чего:** страница «Встраиваемые виджеты» создаёт окно чата с агентом компании, которое ставится на любой сайт одной строкой кода.\n\n**Какие проблемы решает:** посетители сайта сразу спрашивают агента — без регистрации и установки чего-либо.\n\n**Результат:** готовый фрагмент кода для вставки и виджет в общем списке.",
-    description_en="**Purpose:** the «Embed widgets» page creates a chat window with a company agent that goes onto any site with one line of code.\n\n**Problems solved:** site visitors ask the agent right away — no signup, nothing to install.\n\n**Result:** a ready-to-paste code snippet and the widget in the shared list.",
+    description=(
+        "**Для чего:** Выберите агента для виджета и получите код для размещения на сайте.\n\n"
+        "**Какие проблемы решает:** посетители сайта сразу спрашивают агента — без регистрации и "
+        "установки чего-либо.\n\n"
+        "**Результат:** готовый фрагмент кода для вставки и виджет в общем списке."
+    ),
+    description_en=(
+        "**Purpose:** Choose a widget agent and get the code to add to your website.\n\n"
+        "**Problems solved:** site visitors ask the agent right away — no signup, nothing to install.\n\n"
+        "**Result:** a ready-to-paste code snippet and the widget in the shared list."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -914,8 +1015,20 @@ async def test_frontend_embed_widget(
     doc_slug="access-explorer",
     title="Проверить, кто и почему имеет доступ",
     title_en="Check who has access and why",
-    description="**Для чего:** страница «Доступы» отвечает на вопрос «у кого какие права в компании» — без технических деталей: человеческим языком, по каждому сотруднику.\n\n**Какие проблемы решает:** коллега не видит проект или, наоборот, видит лишнее — здесь видно все его права и причину каждого.\n\n**Результат:** выбран сотрудник, показан список его прав и понятное объяснение, откуда каждое право взялось.",
-    description_en="**Purpose:** the «Access» page answers «who can do what in the company» in plain language, employee by employee.\n\n**Problems solved:** a colleague cannot see a project — or sees too much; here you see all their grants and the reason for each one.\n\n**Result:** an employee selected, their grant list shown with a clear explanation of where each grant comes from.",
+    description=(
+        "**Для чего:** Проверьте, откуда у сотрудника появилось конкретное право доступа.\n\n"
+        "**Какие проблемы решает:** коллега не видит проект или, наоборот, видит лишнее — здесь видно "
+        "все его права и причину каждого.\n\n"
+        "**Результат:** выбран сотрудник, показан список его прав и понятное объяснение, откуда "
+        "каждое право взялось."
+    ),
+    description_en=(
+        "**Purpose:** Trace a colleague’s permission back to its source.\n\n"
+        "**Problems solved:** a colleague cannot see a project — or sees too much; here you see all "
+        "their grants and the reason for each one.\n\n"
+        "**Result:** an employee selected, their grant list shown with a clear explanation of where "
+        "each grant comes from."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -1015,8 +1128,20 @@ async def test_frontend_access_explorer(
     doc_slug="voice-providers",
     title="Настроить голос и произношение",
     title_en="Set up voice providers and pronunciation",
-    description="**Для чего:** страница «Провайдеры речи» выбирает, какими сервисами компания распознаёт и озвучивает речь, а вкладка «Произношение» учит агента правильно говорить ваши слова — аббревиатуры, названия, термины.\n\n**Какие проблемы решает:** агент неправильно читает «МФЦ» или название компании; для региона нужен другой голосовой сервис.\n\n**Результат:** добавлено правило произношения и проверено на реальном тексте — видно, как фраза прозвучит.",
-    description_en="**Purpose:** the «Voice providers» page picks which services the company uses for speech recognition and synthesis, and the «Pronunciation» tab teaches the agent how to say your words — abbreviations, names, terms.\n\n**Problems solved:** the agent misreads «LLC» or your company name; a region needs a different voice service.\n\n**Result:** a pronunciation rule added and tested on real text — you can see how the phrase will sound.",
+    description=(
+        "**Для чего:** Добавьте правило произношения и проверьте его на короткой фразе.\n\n"
+        "**Какие проблемы решает:** агент неправильно читает «МФЦ» или название компании; для региона "
+        "нужен другой голосовой сервис.\n\n"
+        "**Результат:** добавлено правило произношения и проверено на реальном тексте — видно, как "
+        "фраза прозвучит."
+    ),
+    description_en=(
+        "**Purpose:** Add a pronunciation rule and test it on a short sentence.\n\n"
+        "**Problems solved:** the agent misreads «LLC» or your company name; a region needs a "
+        "different voice service.\n\n"
+        "**Result:** a pronunciation rule added and tested on real text — you can see how the phrase "
+        "will sound."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -1112,8 +1237,20 @@ async def test_frontend_voice_providers(
     doc_slug="select-company",
     title="Выбрать компанию для работы",
     title_en="Choose which company to work in",
-    description="**Для чего:** один аккаунт может состоять в нескольких компаниях — например, ваша фирма и компания клиента. Страница «Выберите компанию» переключает, от чьего имени вы работаете.\n\n**Какие проблемы решает:** вы вошли, но видите чужие данные — значит активна не та компания; здесь она меняется одним нажатием.\n\n**Результат:** выбрана нужная компания — консоль показывает именно её проекты, команду и настройки.",
-    description_en="**Purpose:** one account can belong to several companies — e.g. your firm and a client's company. The «Choose company» page switches who you are working on behalf of.\n\n**Problems solved:** you signed in but see someone else's data — the wrong company is active; switch it in one click here.\n\n**Result:** the right company selected — the console shows its projects, team and settings.",
+    description=(
+        "**Для чего:** Найдите компанию, в которую вас пригласили, и откройте её рабочее "
+        "пространство.\n\n"
+        "**Какие проблемы решает:** вы вошли, но видите чужие данные — значит активна не та компания; "
+        "здесь она меняется одним нажатием.\n\n"
+        "**Результат:** выбрана нужная компания — консоль показывает именно её проекты, команду и "
+        "настройки."
+    ),
+    description_en=(
+        "**Purpose:** Find the company you were invited to and open its workspace.\n\n"
+        "**Problems solved:** you signed in but see someone else's data — the wrong company is "
+        "active; switch it in one click here.\n\n"
+        "**Result:** the right company selected — the console shows its projects, team and settings."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -1175,8 +1312,19 @@ async def test_frontend_select_company(
     doc_slug="sign-in",
     title="Войти в платформу",
     title_en="Sign in to the platform",
-    description="**Для чего:** вход в консоль компании — страница предлагает войти через привычный сервис, без отдельного пароля платформы.\n\n**Какие проблемы решает:** не нужно запоминать ещё один пароль; вход через Яндекс, Google или GitHub занимает пару нажатий.\n\n**Результат:** вы внутри консоли компании — видны проекты, команда и все разделы.",
-    description_en="**Purpose:** signing in to the company console — the page offers a familiar service, no separate platform password needed.\n\n**Problems solved:** no extra password to remember; signing in via Yandex, Google or GitHub takes a couple of clicks.\n\n**Result:** you are inside the company console — projects, team and all sections are visible.",
+    description=(
+        "**Для чего:** Выберите способ входа, которым пользовались при регистрации.\n\n"
+        "**Какие проблемы решает:** не нужно запоминать ещё один пароль; вход через Яндекс, Google "
+        "или GitHub занимает пару нажатий.\n\n"
+        "**Результат:** вы внутри консоли компании — видны проекты, команда и все разделы."
+    ),
+    description_en=(
+        "**Purpose:** Sign in using the method you chose when you registered.\n\n"
+        "**Problems solved:** no extra password to remember; signing in via Yandex, Google or GitHub "
+        "takes a couple of clicks.\n\n"
+        "**Result:** you are inside the company console — projects, team and all sections are "
+        "visible."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -1238,8 +1386,21 @@ async def test_frontend_sign_in(
     doc_slug="join-company",
     title="Войти в компанию по приглашению",
     title_en="Join a company via an invite link",
-    description="**Для чего:** коллега прислал вам ссылку-приглашение — по ней вы попадаете в его компанию без поиска и регистрации вручную.\n\n**Какие проблемы решает:** не нужно знать адрес компании или просить доступ у администратора: ссылка сама показывает, куда вы приглашены и на какую роль.\n\n**Результат:** вы принимаете приглашение и компания появляется в вашем списке — можно переключиться и работать.",
-    description_en="**Purpose:** accept a company invitation by link — from the first click to the company appearing in your list.\n\n**Problems solved:** no separate registration needed — the invitation link leads through a clear acceptance screen; before joining you see which company invites you and who invited you.\n\n**Result:** the company appeared in your list — you are on the team.",
+    description=(
+        "**Для чего:** Проверьте приглашение и убедитесь, что компания появилась в списке после "
+        "принятия.\n\n"
+        "**Какие проблемы решает:** не нужно знать адрес компании или просить доступ у "
+        "администратора: ссылка сама показывает, куда вы приглашены и на какую роль.\n\n"
+        "**Результат:** вы принимаете приглашение и компания появляется в вашем списке — можно "
+        "переключиться и работать."
+    ),
+    description_en=(
+        "**Purpose:** Review an invitation and check that the company appears after you accept.\n\n"
+        "**Problems solved:** no separate registration needed — the invitation link leads through a "
+        "clear acceptance screen; before joining you see which company invites you and who invited "
+        "you.\n\n"
+        "**Result:** the company appeared in your list — you are on the team."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -1331,8 +1492,19 @@ async def test_frontend_join_company(
     doc_slug="company-settings",
     title="Настройки компании: имя, бюджет и подключения",
     title_en="Company settings: name, budget and connections",
-    description="**Для чего:** страница «Настройки» собирает всё про компанию: как она называется, сколько может тратить и какие сервисы подключены.\n\n**Какие проблемы решает:** владельцу и администратору не нужно искать параметры по разным разделам — профиль компании, AI-провайдеры и интеграции на одной странице.\n\n**Результат:** вы видите данные компании, понимаете, где менять название и месячный бюджет, и где подключать сервисы.",
-    description_en="**Purpose:** configure the company — name, AI budget, connected providers and integrations in one place.\n\n**Problems solved:** all settings are organized in tabs — no need to hunt across services; AI provider state is visible at once: what is connected and ready.\n\n**Result:** settings reviewed and understood, the company is ready to work.",
+    description=(
+        "**Для чего:** Найдите настройки моделей и подключённых сервисов своей компании.\n\n"
+        "**Какие проблемы решает:** владельцу и администратору не нужно искать параметры по разным "
+        "разделам — профиль компании, AI-провайдеры и интеграции на одной странице.\n\n"
+        "**Результат:** вы видите данные компании, понимаете, где менять название и месячный бюджет, "
+        "и где подключать сервисы."
+    ),
+    description_en=(
+        "**Purpose:** Locate your company’s model and integration settings.\n\n"
+        "**Problems solved:** all settings are organized in tabs — no need to hunt across services; "
+        "AI provider state is visible at once: what is connected and ready.\n\n"
+        "**Result:** settings reviewed and understood, the company is ready to work."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -1409,8 +1581,19 @@ async def test_frontend_company_settings(
     doc_slug="support",
     title="Написать в поддержку",
     title_en="Contact support",
-    description="**Для чего:** страница поддержки помогает задать вопрос команде платформы — по почте или через форму.\n\n**Какие проблемы решает:** не нужно искать контакты: адрес и форма собраны на одной странице, доступной даже без входа.\n\n**Результат:** вы знаете, куда писать при вопросах и сбоях — форма откроет письмо в вашей почтовой программе.",
-    description_en="**Purpose:** contact support right from the platform — the request form on one page.\n\n**Problems solved:** no need to look for a support email or chat — the form is always at hand; the request goes with your account context, so answers come faster.\n\n**Result:** the request filled and sent — the answer will arrive in your platform.",
+    description=(
+        "**Для чего:** Соберите сведения об ошибке и заполните форму обращения в поддержку.\n\n"
+        "**Какие проблемы решает:** не нужно искать контакты: адрес и форма собраны на одной "
+        "странице, доступной даже без входа.\n\n"
+        "**Результат:** вы знаете, куда писать при вопросах и сбоях — форма откроет письмо в вашей "
+        "почтовой программе."
+    ),
+    description_en=(
+        "**Purpose:** Collect the error details and complete a support request.\n\n"
+        "**Problems solved:** no need to look for a support email or chat — the form is always at "
+        "hand; the request goes with your account context, so answers come faster.\n\n"
+        "**Result:** the request filled and sent — the answer will arrive in your platform."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -1477,8 +1660,19 @@ async def test_frontend_support_page(
     doc_slug="create-company",
     title="Создать ещё одну компанию",
     title_en="Create another company",
-    description="**Для чего:** один аккаунт может вести несколько компаний — например, отдельное юрлицо или тестовую площадку.\n\n**Какие проблемы решает:** не нужна вторая учётная запись: новая компания создаётся из меню аккаунта и сразу доступна в переключателе.\n\n**Результат:** у вас появилась новая компания, платформа сама переключилась на неё — можно приглашать людей и настраивать.",
-    description_en="**Purpose:** create another company — for a second business, project or testing, without leaving your account.\n\n**Problems solved:** creation takes one field — just the name; the new company appears in the switcher at once, and you enter it with one click.\n\n**Result:** the company is created and available in the company switcher.",
+    description=(
+        "**Для чего:** Создайте компанию и проверьте, как переключаться на неё из меню аккаунта.\n\n"
+        "**Какие проблемы решает:** не нужна вторая учётная запись: новая компания создаётся из меню "
+        "аккаунта и сразу доступна в переключателе.\n\n"
+        "**Результат:** у вас появилась новая компания, платформа сама переключилась на неё — можно "
+        "приглашать людей и настраивать."
+    ),
+    description_en=(
+        "**Purpose:** Create a company and switch to it from the account menu.\n\n"
+        "**Problems solved:** creation takes one field — just the name; the new company appears in "
+        "the switcher at once, and you enter it with one click.\n\n"
+        "**Result:** the company is created and available in the company switcher."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -1563,8 +1757,18 @@ async def test_frontend_create_company(
     doc_slug="user-menu-preferences",
     title="Меню аккаунта: тема, язык и выход",
     title_en="Account menu: theme, language and sign-out",
-    description="**Для чего:** меню аккаунта внизу слева собирает личные настройки: сменить тему, язык интерфейса, открыть документацию или выйти.\n\n**Какие проблемы решает:** не нужно искать настройки по разделам — тёмная тема и английский язык включаются в два клика.\n\n**Результат:** интерфейс выглядит и говорит так, как удобно вам.",
-    description_en="**Purpose:** personalize the interface — dark or light theme, language, sign-out.\n\n**Problems solved:** everything personal is collected in one menu — no need to hunt settings across services; theme and language apply instantly, no reload.\n\n**Result:** the interface looks and speaks the way you prefer.",
+    description=(
+        "**Для чего:** Измените тему и язык интерфейса для своего аккаунта.\n\n"
+        "**Какие проблемы решает:** не нужно искать настройки по разделам — тёмная тема и английский "
+        "язык включаются в два клика.\n\n"
+        "**Результат:** интерфейс выглядит и говорит так, как удобно вам."
+    ),
+    description_en=(
+        "**Purpose:** Change the theme and language for your account.\n\n"
+        "**Problems solved:** everything personal is collected in one menu — no need to hunt settings "
+        "across services; theme and language apply instantly, no reload.\n\n"
+        "**Result:** the interface looks and speaks the way you prefer."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -1625,15 +1829,13 @@ async def test_frontend_user_menu_preferences(
         label_en="Switch the interface language",
         details=(
             "**Демонстрация результата.** Кнопки en|ru в строке «Language» переводят меню и интерфейс — "
-            "на кадре меню уже по-русски. Язык запоминается: при следующем входе консоль уже на нём.\n"
-            "\n"
+            "на кадре меню уже по-русски. Язык запоминается: при следующем входе консоль уже на нём.\n\n"
             "**Итог.** Тема и язык — личные настройки: на других сотрудников они не влияют."
         ),
         details_en=(
             "**Result demonstration.** The en|ru buttons in the Language row translate the menu and the "
             "interface — the shot shows the menu in Russian. The choice is remembered: the console opens "
-            "in it next time.\n"
-            "\n"
+            "in it next time.\n\n"
             "**Summary.** Theme and language are personal: they do not affect your colleagues."
         ),
         focus=None,
@@ -1651,8 +1853,18 @@ async def test_frontend_user_menu_preferences(
     doc_slug="services-hub",
     title="Каталог сервисов: открыть другой продукт",
     title_en="Services hub: open another product",
-    description="**Для чего:** платформа — это несколько продуктов (Задачи, Документы, Чат и другие). Каталог открывает любой из них в один клик.\n\n**Какие проблемы решает:** не нужно помнить адреса и выходить в меню браузера — все продукты собраны в одной сетке со статусами.\n\n**Результат:** вы внутри нужного продукта и понимаете, как туда попадать снова.",
-    description_en="**Purpose:** the catalog of all platform services — quick access to any product from one screen.\n\n**Problems solved:** no need to remember addresses — all products are shown as a showcase with icons and names; jumping to the needed service takes one click.\n\n**Result:** you can open any platform service from the catalog.",
+    description=(
+        "**Для чего:** Найдите нужный продукт в каталоге сервисов и откройте его.\n\n"
+        "**Какие проблемы решает:** не нужно помнить адреса и выходить в меню браузера — все продукты "
+        "собраны в одной сетке со статусами.\n\n"
+        "**Результат:** вы внутри нужного продукта и понимаете, как туда попадать снова."
+    ),
+    description_en=(
+        "**Purpose:** Find a product in the service catalog and open it.\n\n"
+        "**Problems solved:** no need to remember addresses — all products are shown as a showcase "
+        "with icons and names; jumping to the needed service takes one click.\n\n"
+        "**Result:** you can open any platform service from the catalog."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -1728,8 +1940,18 @@ async def test_frontend_services_hub(
     doc_slug="public-pages",
     title="Публичные страницы: продукты, блог, о компании",
     title_en="Public pages: products, blog, about",
-    description="**Для чего:** часть сайта открыта без входа: страницы продуктов, блог, информация о компании и роадмап.\n\n**Какие проблемы решает:** можно спокойно изучить платформу до регистрации и поделиться ссылкой с коллегой.\n\n**Результат:** вы знаете, что смотреть на публичном сайте и где лежат условия и политики.",
-    description_en="**Purpose:** the public part of the platform — product pages, blog and company information, available without signing in.\n\n**Problems solved:** you can explore platform capabilities before registration; the blog tells about new features and work practices.\n\n**Result:** you know where to read about the platform's products and news.",
+    description=(
+        "**Для чего:** Найдите описание продукта, статьи и документы на сайте платформы.\n\n"
+        "**Какие проблемы решает:** можно спокойно изучить платформу до регистрации и поделиться "
+        "ссылкой с коллегой.\n\n"
+        "**Результат:** вы знаете, что смотреть на публичном сайте и где лежат условия и политики."
+    ),
+    description_en=(
+        "**Purpose:** Find product information, articles and documents on the public site.\n\n"
+        "**Problems solved:** you can explore platform capabilities before registration; the blog "
+        "tells about new features and work practices.\n\n"
+        "**Result:** you know where to read about the platform's products and news."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

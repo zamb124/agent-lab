@@ -1,6 +1,6 @@
 # Version history: review and restore a page
 
-**What for:** this guide shows where all previous versions of a page live and how to bring any of them back in one action.
+**What for:** Compare page revisions and restore an earlier version.
 
 **Problems it solves:** if a paragraph is deleted by accident or a colleague rewrote a section, nothing is lost — you can see what changed and roll back.
 

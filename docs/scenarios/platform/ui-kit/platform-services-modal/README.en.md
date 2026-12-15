@@ -2,8 +2,6 @@
 
 Use the catalog window to choose a product.
 
-
-
 ![Step 1](platform-services-modal--01-default-visible.png)
 
 ## Look up a product by name

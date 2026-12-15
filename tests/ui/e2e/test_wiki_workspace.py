@@ -30,17 +30,15 @@ from tests.ui.scenario_doc import ScenarioRecorder
     title="Wiki: создание и правка страницы",
     title_en="Wiki: create and edit a page",
     description=(
-        "**Для чего:** создать рабочую страницу базы знаний и заполнить её "
-        "заголовком и текстом.\n\n"
-        "**Какие проблемы решает:** вы увидите, где добавить страницу и как "
-        "убедиться, что автосохранение действительно сохранило материал.\n\n"
+        "**Для чего:** Создайте страницу Wiki, добавьте текст и проверьте сохранение правок.\n\n"
+        "**Какие проблемы решает:** вы увидите, где добавить страницу и как убедиться, что "
+        "автосохранение действительно сохранило материал.\n\n"
         "**Результат:** страница остаётся заполненной после перезагрузки."
     ),
     description_en=(
-        "**Purpose:** create a working knowledge-base page and fill in its "
-        "title and body.\n\n"
-        "**Problems solved:** you will see where to add a page and how to "
-        "confirm that autosave preserved the material.\n\n"
+        "**Purpose:** Create a Wiki page, add text and verify your changes were saved.\n\n"
+        "**Problems solved:** you will see where to add a page and how to confirm that autosave "
+        "preserved the material.\n\n"
         "**Result:** the page remains filled after a reload."
     ),
 )
@@ -148,15 +146,15 @@ async def test_wiki_create_and_edit_page(
     title="Wiki: перемещение страницы в другой раздел",
     title_en="Wiki: move a page to another section",
     description=(
-        "**Для чего:** перенести страницу в подходящий раздел базы знаний.\n\n"
-        "**Какие проблемы решает:** структура меняется, и материал нужно "
-        "переместить без копирования текста и потери вложенности.\n\n"
+        "**Для чего:** Перенесите страницу в другой раздел и измените порядок страниц в дереве.\n\n"
+        "**Какие проблемы решает:** структура меняется, и материал нужно переместить без копирования "
+        "текста и потери вложенности.\n\n"
         "**Результат:** страница отображается внутри нового раздела."
     ),
     description_en=(
-        "**Purpose:** move a page into the appropriate knowledge-base section.\n\n"
-        "**Problems solved:** when the structure changes, the material must move "
-        "without copying text or losing its hierarchy.\n\n"
+        "**Purpose:** Move a page to another section and reorder pages in the tree.\n\n"
+        "**Problems solved:** when the structure changes, the material must move without copying text "
+        "or losing its hierarchy.\n\n"
         "**Result:** the page appears inside the new section."
     ),
 )
@@ -290,15 +288,15 @@ async def other_row_locator_expand(page: Page, other_id: str, child_id: str) -> 
     title="Wiki: навигация по дереву страниц",
     title_en="Wiki: navigating the page tree",
     description=(
-        "**Для чего:** открыть вложенную страницу через дерево Wiki.\n\n"
-        "**Какие проблемы решает:** в большой базе знаний материалы скрыты "
-        "в разделах, и нужно быстро понять их иерархию.\n\n"
+        "**Для чего:** Найдите вложенную страницу по дереву разделов базы знаний.\n\n"
+        "**Какие проблемы решает:** в большой базе знаний материалы скрыты в разделах, и нужно быстро "
+        "понять их иерархию.\n\n"
         "**Результат:** выбранная вложенная страница открыта в редакторе."
     ),
     description_en=(
-        "**Purpose:** open a nested page through the Wiki tree.\n\n"
-        "**Problems solved:** in a large knowledge base, materials sit inside "
-        "sections and their hierarchy must be easy to follow.\n\n"
+        "**Purpose:** Follow the knowledge base hierarchy to find a nested page.\n\n"
+        "**Problems solved:** in a large knowledge base, materials sit inside sections and their "
+        "hierarchy must be easy to follow.\n\n"
         "**Result:** the selected nested page is open in the editor."
     ),
 )
@@ -417,15 +415,15 @@ async def test_wiki_navigate_tree(
     title="Wiki: поиск по базе знаний",
     title_en="Wiki: searching the knowledge base",
     description=(
-        "**Для чего:** найти страницу по фрагменту её текста.\n\n"
-        "**Какие проблемы решает:** когда название забыто, поиск помогает "
-        "найти материал по словам из его содержимого.\n\n"
+        "**Для чего:** Найдите страницу Wiki по словам из названия или текста.\n\n"
+        "**Какие проблемы решает:** когда название забыто, поиск помогает найти материал по словам из "
+        "его содержимого.\n\n"
         "**Результат:** найденная страница открыта из списка результатов."
     ),
     description_en=(
-        "**Purpose:** find a page by a fragment of its text.\n\n"
-        "**Problems solved:** when the title is forgotten, search locates the "
-        "material using words from its content.\n\n"
+        "**Purpose:** Look up a Wiki page using words from its title or text.\n\n"
+        "**Problems solved:** when the title is forgotten, search locates the material using words "
+        "from its content.\n\n"
         "**Result:** the found page is opened from the results list."
     ),
 )
@@ -553,18 +551,16 @@ async def test_wiki_search_pages(
     title="Wiki: публичная ссылка на раздел",
     title_en="Wiki: public link to a section",
     description=(
-        "**Для чего:** поделиться разделом Wiki с человеком без аккаунта.\n\n"
-        "**Какие проблемы решает:** внешний участник получает один адрес и "
-        "читает раздел вместе с подстраницами без входа в систему.\n\n"
-        "**Результат:** публичная страница и её вложенный материал доступны "
-        "по одной ссылке."
+        "**Для чего:** Откройте раздел по публичной ссылке и проверьте, что доступно читателю.\n\n"
+        "**Какие проблемы решает:** внешний участник получает один адрес и читает раздел вместе с "
+        "подстраницами без входа в систему.\n\n"
+        "**Результат:** публичная страница и её вложенный материал доступны по одной ссылке."
     ),
     description_en=(
-        "**Purpose:** share a Wiki section with someone who has no account.\n\n"
-        "**Problems solved:** an external participant receives one address and "
-        "reads the section and its subpages without signing in.\n\n"
-        "**Result:** the public page and its nested material are available "
-        "through one link."
+        "**Purpose:** Open a section through a public link and check what a reader can see.\n\n"
+        "**Problems solved:** an external participant receives one address and reads the section and "
+        "its subpages without signing in.\n\n"
+        "**Result:** the public page and its nested material are available through one link."
     ),
 )
 @pytest.mark.asyncio
@@ -721,22 +717,16 @@ async def test_wiki_public_link(
     title="Wiki: поиск по тексту и по смыслу",
     title_en="Wiki: text search vs meaning search",
     description=(
-        "**Для чего:** база знаний ищет двумя способами — по точным "
-        "словам и по смыслу фразы.\n\n"
-        "**Какие проблемы решает:** не помните точное название "
-        "документа? Режим «Смысл» найдёт страницу по описанию, "
-        "даже если слова в запросе другие.\n\n"
-        "**Результат:** страница найдена по смыслу — без точного "
-        "совпадения слов."
+        "**Для чего:** Сравните поиск по словам и по смыслу на одном примере.\n\n"
+        "**Какие проблемы решает:** не помните точное название документа? Режим «Смысл» найдёт "
+        "страницу по описанию, даже если слова в запросе другие.\n\n"
+        "**Результат:** страница найдена по смыслу — без точного совпадения слов."
     ),
     description_en=(
-        "**Purpose:** the knowledge base searches two ways — by exact "
-        "words and by the meaning of a phrase.\n\n"
-        "**Problems solved:** can't remember the exact document title? "
-        "The «Meaning» mode finds the page by description even when "
-        "the words differ.\n\n"
-        "**Result:** the page is found by meaning — with no exact "
-        "word match."
+        "**Purpose:** Compare keyword and semantic search using the same example.\n\n"
+        "**Problems solved:** can't remember the exact document title? The «Meaning» mode finds the "
+        "page by description even when the words differ.\n\n"
+        "**Result:** the page is found by meaning — with no exact word match."
     ),
 )
 @pytest.mark.asyncio
@@ -862,23 +852,16 @@ async def test_wiki_semantic_vs_text_search(
     title="Wiki: доступ к странице и роли участников",
     title_en="Wiki: page access and member roles",
     description=(
-        "**Для чего:** любую страницу можно закрыть от всей компании и "
-        "открыть только выбранным людям — с ролью «Читатель» или "
-        "«Редактор».\n\n"
-        "**Какие проблемы решает:** внутренний регламент или черновик не "
-        "должен видеть весь офис — показываем его только тем, кому нужно.\n\n"
-        "**Результат:** страница ограничена, участник добавлен читателем "
-        "и открывает её у себя."
+        "**Для чего:** Выберите роль для участника и проверьте, кто может менять страницы Wiki.\n\n"
+        "**Какие проблемы решает:** внутренний регламент или черновик не должен видеть весь офис — "
+        "показываем его только тем, кому нужно.\n\n"
+        "**Результат:** страница ограничена, участник добавлен читателем и открывает её у себя."
     ),
     description_en=(
-        "**Purpose:** any page can be closed from the whole company and "
-        "opened only to selected people — with «Viewer» or «Editor» "
-        "role.\n\n"
-        "**Problems solved:** an internal policy or draft should not be "
-        "visible to the whole office — show it only to those who need "
-        "it.\n\n"
-        "**Result:** the page is restricted, a member is added as viewer "
-        "and opens it on their side."
+        "**Purpose:** Choose a member role and check who can edit Wiki pages.\n\n"
+        "**Problems solved:** an internal policy or draft should not be visible to the whole office — "
+        "show it only to those who need it.\n\n"
+        "**Result:** the page is restricted, a member is added as viewer and opens it on their side."
     ),
 )
 @pytest.mark.asyncio

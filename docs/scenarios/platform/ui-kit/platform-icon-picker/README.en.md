@@ -2,8 +2,6 @@
 
 Choose icons to distinguish similar sections.
 
-
-
 ![Step 1](platform-icon-picker--01-default-visible.png)
 
 ## Compare the icon options

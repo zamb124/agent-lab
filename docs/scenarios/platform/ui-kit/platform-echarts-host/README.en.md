@@ -2,8 +2,6 @@
 
 Chart labels identify the values being compared.
 
-
-
 ![Step 1](platform-echarts-host--01-default-visible.png)
 
 ## Compare the plotted values

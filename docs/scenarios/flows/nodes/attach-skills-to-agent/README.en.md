@@ -1,6 +1,6 @@
 # Attach a Skill to the agent
 
-**What for:** this guide shows how to attach a Skill to the answer node in Tools mode.
+**What for:** Assign an existing skill to an agent and verify the assignment.
 
 **Problems it solves:** the Skill exists in the library but the agent does not see it — you must attach it on the node.
 

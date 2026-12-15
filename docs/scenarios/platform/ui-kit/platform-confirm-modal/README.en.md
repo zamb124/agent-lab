@@ -2,8 +2,6 @@
 
 Read the dialog to check which item the action affects.
 
-
-
 ![Step 1](platform-confirm-modal--01-default-visible.png)
 
 ## Locate the cancel button

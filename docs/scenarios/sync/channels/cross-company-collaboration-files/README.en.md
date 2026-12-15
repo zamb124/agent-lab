@@ -1,6 +1,6 @@
 # Sync: files and reactions in a two-company shared channel
 
-**Purpose:** share mockups and documents with the partner company and give feedback with reactions.
+**Purpose:** Share a file in a channel and verify that an external colleague can see it.
 
 **Problems solved:** the external team sees attachments with inline previews — no file-sharing services or email needed.
 

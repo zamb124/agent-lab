@@ -1,6 +1,6 @@
 # Daily notes: working day diary
 
-**Purpose:** capture the day's outcomes — calls, agreements, thoughts — while fresh, and find them later by date.
+**Purpose:** Write down what you agreed on a call and find the note by date.
 
 **Problems solved:** agreements get lost in chats and memory. A daily note takes a minute, then it is easy to recall what was discussed and when.
 

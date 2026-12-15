@@ -203,18 +203,18 @@ async def system_agent_page(
     doc_slug="cross-company-invite-join",
     title="Sync: приглашение другой компании в канал по ссылке",
     description=(
-        "**Для чего:** обсуждать в одном канале работу с подрядчиком или клиентом "
-        "из другой компании.\n\n"
-        "**Какие проблемы решает:** не нужно пересылать сообщения внешним участникам "
-        "вручную — они пишут прямо в канал, а доступ ограничен whitelist доменов.\n\n"
+        "**Для чего:** Пригласите коллегу из другой компании и проверьте, как он входит в общий "
+        "канал.\n\n"
+        "**Какие проблемы решает:** не нужно пересылать сообщения внешним участникам вручную — они "
+        "пишут прямо в канал, а доступ ограничен whitelist доменов.\n\n"
         "**Результат:** участник другой компании читает и пишет в канале наравне с командой."
     ),
     title_en="Sync: invite another company into a channel by link",
     description_en=(
-        "**Purpose:** discuss work with a contractor or client from another company "
-        "in one channel.\n\n"
-        "**Problems solved:** no manual relaying to external participants — they write "
-        "directly in the channel while access stays limited by the domain whitelist.\n\n"
+        "**Purpose:** Invite a colleague from another company and check how they join the shared "
+        "channel.\n\n"
+        "**Problems solved:** no manual relaying to external participants — they write directly in "
+        "the channel while access stays limited by the domain whitelist.\n\n"
         "**Result:** the other company's member reads and writes in the channel as a peer."
     ),
 )
@@ -361,18 +361,16 @@ async def test_cross_company_invite_join_bidirectional_messaging(
     doc_slug="cross-company-cascade-grant",
     title="Sync: общий канал двух компаний через грант доступа",
     description=(
-        "**Для чего:** постоянный общий канал с партнёрской компанией — без рассылки "
-        "приглашений каждому участнику.\n\n"
-        "**Какие проблемы решает:** все сотрудники партнёрской компании видят канал "
-        "в своём списке чатов автоматически, вступать по ссылке не нужно.\n\n"
+        "**Для чего:** Проверьте, какой доступ получит участник другой компании после приглашения.\n\n"
+        "**Какие проблемы решает:** все сотрудники партнёрской компании видят канал в своём списке "
+        "чатов автоматически, вступать по ссылке не нужно.\n\n"
         "**Результат:** канал живёт в инбоксах обеих компаний, переписка идёт в обе стороны."
     ),
     title_en="Sync: shared channel of two companies via access grant",
     description_en=(
-        "**Purpose:** a permanent shared channel with a partner company — no per-member "
-        "invite distribution.\n\n"
-        "**Problems solved:** every member of the partner company sees the channel in "
-        "their chat list automatically — no link joining needed.\n\n"
+        "**Purpose:** Check what access an external team member receives after joining.\n\n"
+        "**Problems solved:** every member of the partner company sees the channel in their chat list "
+        "automatically — no link joining needed.\n\n"
         "**Result:** the channel lives in both companies' inboxes, messaging flows both ways."
     ),
 )
@@ -474,16 +472,16 @@ async def test_cascade_grant_cross_company_inbox_messaging(
     doc_slug="support-channel-platform-team-reply",
     title="Sync: обращение в поддержку платформы из чата",
     description=(
-        "**Для чего:** задать вопрос команде платформы прямо из рабочего чата.\n\n"
-        "**Какие проблемы решает:** не нужно искать почту поддержки — диалог идёт "
-        "в привычном интерфейсе сообщений, ответ приходит в тот же канал.\n\n"
+        "**Для чего:** Напишите в канал поддержки и найдите ответ команды платформы.\n\n"
+        "**Какие проблемы решает:** не нужно искать почту поддержки — диалог идёт в привычном "
+        "интерфейсе сообщений, ответ приходит в тот же канал.\n\n"
         "**Результат:** поддержка отвечает в канале обращения, переписка сохраняется."
     ),
     title_en="Sync: reach platform support from chat",
     description_en=(
-        "**Purpose:** ask the platform team a question right from the working chat.\n\n"
-        "**Problems solved:** no searching for a support mailbox — the conversation happens "
-        "in the familiar messaging interface, the reply arrives in the same channel.\n\n"
+        "**Purpose:** Post to the support channel and locate the platform team’s reply.\n\n"
+        "**Problems solved:** no searching for a support mailbox — the conversation happens in the "
+        "familiar messaging interface, the reply arrives in the same channel.\n\n"
         "**Result:** support answers in the request channel, the history is preserved."
     ),
 )
@@ -668,18 +666,17 @@ async def _open_shared_channel_company2(
     doc_slug="cross-company-collaboration-files",
     title="Sync: файлы и реакции в общем канале двух компаний",
     description=(
-        "**Для чего:** обмениваться макетами и документами с партнёрской компанией "
-        "и давать обратную связь реакциями.\n\n"
-        "**Какие проблемы решает:** внешняя команда видит вложения с превью прямо "
-        "в ленте — не нужны файлообменники и почта.\n\n"
+        "**Для чего:** Поделитесь файлом в общем канале и проверьте, что коллега из другой компании "
+        "его видит.\n\n"
+        "**Какие проблемы решает:** внешняя команда видит вложения с превью прямо в ленте — не нужны "
+        "файлообменники и почта.\n\n"
         "**Результат:** файлы и реакции проходят через границу компаний как внутри одной команды."
     ),
     title_en="Sync: files and reactions in a two-company shared channel",
     description_en=(
-        "**Purpose:** share mockups and documents with the partner company "
-        "and give feedback with reactions.\n\n"
-        "**Problems solved:** the external team sees attachments with inline previews "
-        "— no file-sharing services or email needed.\n\n"
+        "**Purpose:** Share a file in a channel and verify that an external colleague can see it.\n\n"
+        "**Problems solved:** the external team sees attachments with inline previews — no "
+        "file-sharing services or email needed.\n\n"
         "**Result:** files and reactions cross the company boundary as within one team."
     ),
 )
@@ -781,18 +778,16 @@ async def test_cross_company_attachments_and_reactions(
     doc_slug="cross-company-collaboration-threads",
     title="Sync: треды и правки сообщений в общем канале двух компаний",
     description=(
-        "**Для чего:** обсуждать детали с партнёрской компанией в тредах "
-        "и исправлять сообщения без потери контекста.\n\n"
-        "**Какие проблемы решает:** детальные обсуждения не засоряют основную ленту, "
-        "а правки видны обеим сторонам мгновенно.\n\n"
+        "**Для чего:** Обсудите сообщение с партнёром из другой компании в отдельной ветке.\n\n"
+        "**Какие проблемы решает:** детальные обсуждения не засоряют основную ленту, а правки видны "
+        "обеим сторонам мгновенно.\n\n"
         "**Результат:** треды и редактирование работают через границу компаний в реальном времени."
     ),
     title_en="Sync: threads and message edits in a two-company shared channel",
     description_en=(
-        "**Purpose:** discuss details with the partner company in threads "
-        "and edit messages without losing context.\n\n"
-        "**Problems solved:** detailed discussions do not clutter the main feed, "
-        "and edits are visible to both sides instantly.\n\n"
+        "**Purpose:** Discuss a message with an external partner in a separate thread.\n\n"
+        "**Problems solved:** detailed discussions do not clutter the main feed, and edits are "
+        "visible to both sides instantly.\n\n"
         "**Result:** threads and editing work across the company boundary in real time."
     ),
 )

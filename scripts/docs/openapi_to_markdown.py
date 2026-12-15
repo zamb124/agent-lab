@@ -1,11 +1,11 @@
 """
-Конвертирует OpenAPI JSON в Markdown с интерактивным Swagger UI.
+Конвертирует OpenAPI JSON в Markdown со ссылкой на спецификацию.
 
 Для каждого сервиса:
 1. Читает OpenAPI JSON из docs/openapi/{service}.json
 2. Генерирует Markdown с:
    - Заголовком и описанием (из intro.md если есть)
-   - Интерактивным Swagger UI (embedded)
+   - Ссылкой на OpenAPI JSON
    - Списком эндпоинтов с описаниями
    - Примерами запросов/ответов
 3. Сохраняет в build/documentation-{lang}/api/{service}/index.md
@@ -302,7 +302,7 @@ def generate_service_markdown(
     if description:
         md += f"{description}\n\n"
 
-    # Интерактивный Swagger UI
+    # Спецификация из той же сборки документации
     paths = openapi_schema.get("paths", {})
     if paths:
         md += f"## {loc['interactive']}\n\n"

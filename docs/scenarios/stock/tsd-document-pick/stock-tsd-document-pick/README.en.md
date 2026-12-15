@@ -1,6 +1,6 @@
 # Picking by document: the terminal guides line by line
 
-**Purpose:** pick an order or transfer by document — the terminal itself suggests what to take and from where.
+**Purpose:** Pick an order from a delivery note and check the quantity left on each line.
 
 **Problems solved:** a task can be taken from the queue or scanned by document number; after a terminal restart the session and hint survive — picking never restarts; partial commits prompt to pick the remainder.
 

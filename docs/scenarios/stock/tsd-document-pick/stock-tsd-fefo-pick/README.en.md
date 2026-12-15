@@ -1,6 +1,6 @@
 # FEFO picking: earliest expiry first
 
-**Purpose:** pick perishables correctly — the earliest-expiring batch ships first.
+**Purpose:** Pick the lot with the earliest expiry date for an order.
 
 **Problems solved:** the terminal itself leads to the batch with the nearest expiry — the operator does not mentally compare dates; exactly the early batch is written off, expired stock never piles up.
 

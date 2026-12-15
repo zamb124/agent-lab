@@ -42,19 +42,19 @@ async def _search(page: Page, q: str) -> None:
     timeout_seconds=90,
     title="Geo: правка адреса администратором",
     description=(
-        "**Для чего:** исправить неточный адрес в справочнике компании.\n\n"
-        "**Какие проблемы решает:** администратор может найти запись, внести "
-        "обоснованную правку, проверить аудит и безопасно отменить изменение.\n\n"
-        "**Результат:** адрес исправлен, изменение видно в аудите, затем исходное "
-        "значение восстановлено."
+        "**Для чего:** Исправьте адрес в справочнике и проверьте сохранённую запись.\n\n"
+        "**Какие проблемы решает:** администратор может найти запись, внести обоснованную правку, "
+        "проверить аудит и безопасно отменить изменение.\n\n"
+        "**Результат:** адрес исправлен, изменение видно в аудите, затем исходное значение "
+        "восстановлено."
     ),
     title_en="Geo: admin edits an address",
     description_en=(
-        "**Purpose:** correct an inaccurate address in the company directory.\n\n"
-        "**Problems solved:** an administrator can find a record, make a reasoned "
-        "edit, inspect the audit trail, and safely undo the change.\n\n"
-        "**Result:** the address is corrected, the change appears in the audit "
-        "trail, and the original value is restored."
+        "**Purpose:** Correct a directory address and verify the saved entry.\n\n"
+        "**Problems solved:** an administrator can find a record, make a reasoned edit, inspect the "
+        "audit trail, and safely undo the change.\n\n"
+        "**Result:** the address is corrected, the change appears in the audit trail, and the "
+        "original value is restored."
     ),
 )
 @pytest.mark.asyncio

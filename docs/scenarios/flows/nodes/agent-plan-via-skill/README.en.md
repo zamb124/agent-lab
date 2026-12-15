@@ -1,8 +1,8 @@
 # Agent step plan via Skill
 
-**What for:** this guide shows how to attach the planning Skill so chat shows a visible checklist of the agent's steps.
+**What for:** Enable the planning skill and inspect the steps the agent proposes.
 
-**Problems it solves:** long agent tasks are opaque — you cannot see the current step or enable a checklist without wiring tools by hand.
+**Problems it solves:** On a long request, the plan shows what the agent has done and what remains.
 
 **Result:** the Green Garden Assistant chat shows a step plan; completed steps are struck through and the current one is highlighted.
 

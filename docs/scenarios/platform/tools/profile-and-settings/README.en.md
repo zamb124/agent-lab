@@ -1,6 +1,6 @@
 # Your profile and company settings
 
-**Purpose:** view and fix your details (name, language) and find the company settings in one place.
+**Purpose:** Edit your profile and locate company-wide settings.
 
 **Problems solved:** the name shown to colleagues is wrong or incomplete, or you need the subscription plan and status.
 

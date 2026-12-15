@@ -1,6 +1,6 @@
 # The storefront through a customer's eyes
 
-**Purpose:** see what a person opening your storefront link sees — the catalog, a dish card with options, and the cart.
+**Purpose:** Explore how customers find products and reach their cart.
 
 **Problems solved:** before sharing the link it is worth walking the customer's path yourself — making sure the menu reads well, options select, and the cart counts the total.
 

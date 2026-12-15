@@ -1,6 +1,6 @@
 # Transfers journal: document states
 
-**Purpose:** «Transfers» is the journal of all warehouse documents: receipts, deliveries and internal moves.
+**Purpose:** Find a draft transfer in the journal and check its status.
 
 **Problems solved:** you will learn to read document states «draft → reserved → done», find the document you need and open its card.
 

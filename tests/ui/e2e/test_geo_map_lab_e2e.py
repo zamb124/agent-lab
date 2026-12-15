@@ -106,16 +106,16 @@ async def _wait_map_source(
     timeout_seconds=120,
     title="Карта Geo: маркеры, зоны и линейка",
     description=(
-        "**Для чего:** изучить рабочие инструменты карты Geo.\n\n"
-        "**Какие проблемы решает:** вы узнаете, как читать маркеры, зоны и "
-        "маршруты, измерять расстояние и раскрывать плотные группы точек.\n\n"
+        "**Для чего:** Изучите объекты на карте и разберитесь с инструментами просмотра.\n\n"
+        "**Какие проблемы решает:** вы узнаете, как читать маркеры, зоны и маршруты, измерять "
+        "расстояние и раскрывать плотные группы точек.\n\n"
         "**Результат:** вы умеете проверять объекты карты и измерять расстояния."
     ),
     title_en="Geo map: markers, zones and ruler",
     description_en=(
-        "**Purpose:** learn the working Geo map tools.\n\n"
-        "**Problems solved:** you learn to read markers, zones, and routes, "
-        "measure distance, and expand dense point groups.\n\n"
+        "**Purpose:** Explore map features and the controls for inspecting them.\n\n"
+        "**Problems solved:** you learn to read markers, zones, and routes, measure distance, and "
+        "expand dense point groups.\n\n"
         "**Result:** you can inspect map objects and measure distances."
     ),
 )

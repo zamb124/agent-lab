@@ -1,6 +1,6 @@
 # Choose which company to work in
 
-**Purpose:** one account can belong to several companies — e.g. your firm and a client's company. The «Choose company» page switches who you are working on behalf of.
+**Purpose:** Find the company you were invited to and open its workspace.
 
 **Problems solved:** you signed in but see someone else's data — the wrong company is active; switch it in one click here.
 

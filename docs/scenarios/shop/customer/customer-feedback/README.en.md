@@ -1,6 +1,6 @@
 # Customer feedback: rating and the public feed
 
-**Purpose:** after a completed order the customer leaves a rating — reviews collect into the Reviews feed on the storefront and build reputation.
+**Purpose:** See how a customer leaves feedback on an order.
 
 **Problems solved:** no need to ask for a review in a messenger — the rating card appears in the customer's account by itself; quick chips replace long text.
 

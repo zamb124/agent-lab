@@ -2,8 +2,6 @@
 
 This field links a record to other items.
 
-
-
 ![Step 1](platform-field-external-refs--01-default-visible.png)
 
 ## Check linked records

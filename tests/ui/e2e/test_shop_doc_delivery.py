@@ -27,26 +27,18 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Зона доставки на карте и проверка адреса покупателя",
     title_en="Delivery zone on the map and the customer's address check",
     description=(
-        "**Для чего:** зона доставки — полигон на карте, внутри "
-        "которого вы привозите заказы. Витрина сама проверяет адрес "
-        "покупателя по этой зоне.\n\n"
-        "**Какие проблемы решает:** заказы вне зоны не проходят "
-        "оформление — не придётся звонить и отменять вручную. "
-        "Покупатель видит проверку сразу, ещё до оплаты.\n\n"
-        "**Результат:** полигон виден на карте в настройках и в "
-        "редакторе зоны; на витрине адрес внутри зоны получает "
-        "зелёную отметку."
+        "**Для чего:** Отметьте на карте зону доставки и проверьте, входит ли в неё адрес покупателя.\n\n"
+        "**Какие проблемы решает:** заказы вне зоны не проходят оформление — не придётся звонить и "
+        "отменять вручную. Покупатель видит проверку сразу, ещё до оплаты.\n\n"
+        "**Результат:** полигон виден на карте в настройках и в редакторе зоны; на витрине адрес "
+        "внутри зоны получает зелёную отметку."
     ),
     description_en=(
-        "**Purpose:** the delivery zone is a polygon on the map where "
-        "you deliver. The storefront checks the customer's address "
-        "against it.\n\n"
-        "**Problems solved:** orders outside the zone never reach "
-        "checkout — no manual calls and cancellations. The customer "
-        "sees the check before paying.\n\n"
-        "**Result:** the polygon is visible on the settings map and "
-        "in the zone editor; an address inside the zone gets a green "
-        "badge on the storefront."
+        "**Purpose:** Draw a delivery zone and check whether it covers a customer’s address.\n\n"
+        "**Problems solved:** orders outside the zone never reach checkout — no manual calls and "
+        "cancellations. The customer sees the check before paying.\n\n"
+        "**Result:** the polygon is visible on the settings map and in the zone editor; an address "
+        "inside the zone gets a green badge on the storefront."
     ),
 )
 @pytest.mark.asyncio

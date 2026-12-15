@@ -27,8 +27,20 @@ from tests.ui.scenario_doc import ScenarioRecorder
     timeout_seconds=120,
     title="Office: пространство и каталоги",
     title_en="Office: workspace and catalogs",
-    description="**Для чего:** построить структуру хранения с нуля — рабочее пространство, корневые и вложенные каталоги любой глубины.\n\n**Какие проблемы решает:** пространство отделяет документы проекта или команды от остальных; дерево каталогов и цепочка пути дают обзор всей структуры — видно, где вы находитесь и что к чему относится.\n\n**Результат:** иерархия каталогов построена и готова к наполнению документами.",
-    description_en="**Purpose:** build the storage structure from scratch — workspace, root and nested catalogs of any depth.\n\n**Problems solved:** the workspace separates a project's or team's documents from the rest; the catalog tree and breadcrumb path give an overview of the whole structure — you see where you are and what belongs where.\n\n**Result:** the catalog hierarchy is built and ready for documents.",
+    description=(
+        "**Для чего:** Выберите рабочее пространство и создайте папки для документов проекта.\n\n"
+        "**Какие проблемы решает:** пространство отделяет документы проекта или команды от остальных; "
+        "дерево каталогов и цепочка пути дают обзор всей структуры — видно, где вы находитесь и что к "
+        "чему относится.\n\n"
+        "**Результат:** иерархия каталогов построена и готова к наполнению документами."
+    ),
+    description_en=(
+        "**Purpose:** Choose a workspace and set up folders for project documents.\n\n"
+        "**Problems solved:** the workspace separates a project's or team's documents from the rest; "
+        "the catalog tree and breadcrumb path give an overview of the whole structure — you see where "
+        "you are and what belongs where.\n\n"
+        "**Result:** the catalog hierarchy is built and ready for documents."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

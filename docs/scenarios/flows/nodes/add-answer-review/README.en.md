@@ -1,6 +1,6 @@
 # Add an answer self-review
 
-**What for:** this guide blocks giving the customer an answer that failed quality checks.
+**What for:** Add a review step so the agent can check its reply before sending.
 
 **Problems it solves:** the agent sometimes replies too vaguely — you need a self-review step before sending text.
 

@@ -28,22 +28,17 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Знакомимся со складом: обзор, товары, ячейки, документы",
     title_en="Meet the warehouse: overview, products, bins, documents",
     description=(
-        "**Для чего:** первый визит в раздел «Склад» — за пять минут понять, "
-        "где что живёт и как устроены основные экраны.\n\n"
-        "**Какие проблемы решает:** вы узнаете, где смотреть остатки и "
-        "стоимость запасов, где каталог товаров, где карта ячеек склада и "
-        "где журнал всех складских документов.\n\n"
-        "**Результат:** вы ориентируетесь в меню склада и знаете, какой "
-        "экран открыть для нужной задачи."
+        "**Для чего:** Найдите карту склада, список товаров и отчёт о стоимости запасов.\n\n"
+        "**Какие проблемы решает:** вы узнаете, где смотреть остатки и стоимость запасов, где каталог "
+        "товаров, где карта ячеек склада и где журнал всех складских документов.\n\n"
+        "**Результат:** вы ориентируетесь в меню склада и знаете, какой экран открыть для нужной "
+        "задачи."
     ),
     description_en=(
-        "**Purpose:** your first visit to the Warehouse section — learn in "
-        "five minutes where everything lives.\n\n"
-        "**Problems solved:** you will know where to see stock and its "
-        "value, where the product catalog is, where the bin map lives, and "
-        "where the journal of all warehouse documents is.\n\n"
-        "**Result:** you can navigate the warehouse menu and know which "
-        "screen to open for each task."
+        "**Purpose:** Locate the warehouse map, product list and valuation report.\n\n"
+        "**Problems solved:** you will know where to see stock and its value, where the product "
+        "catalog is, where the bin map lives, and where the journal of all warehouse documents is.\n\n"
+        "**Result:** you can navigate the warehouse menu and know which screen to open for each task."
     ),
 )
 @pytest.mark.asyncio
@@ -171,21 +166,15 @@ async def test_stock_overview(
         screenshot_name="stock-valuation",
         label_en="Open stock valuation",
         details=(
-            (
-                "**Демонстрация результата.** Пункт «Оценка» — журнал стоимости запасов: каждый приход и "
-                "расход записывает слой с количеством, ценой и итоговой стоимостью.\n"
-                "\n"
-                "**Итог.** Вы знаете карту раздела: главная — пульс и остатки, «Товары» — справочник, "
-                "«Локации» — ячейки, «Переводы» — документы, «Оценка» — деньги в запасах."
-            )
+            "**Демонстрация результата.** Пункт «Оценка» — журнал стоимости запасов: каждый приход и "
+            "расход записывает слой с количеством, ценой и итоговой стоимостью.\n\n"
+            "**Итог.** Вы знаете карту раздела: главная — пульс и остатки, «Товары» — справочник, "
+            "«Локации» — ячейки, «Переводы» — документы, «Оценка» — деньги в запасах."
         ),
         details_en=(
-            (
-                "**Result demonstration.** The «Valuation» item is the stock value journal: every receipt and "
-                "issue records a layer with quantity, price and total value.\n"
-                "\n"
-                "**Summary.** You know the section map: home — pulse and stock, «Products» — catalog, "
-                "«Locations» — bins, «Transfers» — documents, «Valuation» — money in stock."
-            )
+            "**Result demonstration.** The «Valuation» item is the stock value journal: every receipt and "
+            "issue records a layer with quantity, price and total value.\n\n"
+            "**Summary.** You know the section map: home — pulse and stock, «Products» — catalog, "
+            "«Locations» — bins, «Transfers» — documents, «Valuation» — money in stock."
         ),
     )

@@ -2,8 +2,6 @@
 
 Choose a value from the available options.
 
-
-
 ![Step 1](platform-field-enum--01-default-visible.png)
 
 ## Verify the selected option

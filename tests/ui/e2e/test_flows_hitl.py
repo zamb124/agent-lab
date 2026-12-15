@@ -56,21 +56,20 @@ _ = os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
     doc_slug="escalate-to-operator",
     title="Передаём сложный случай оператору",
     description=(
-        "**Для чего:** эта инструкция поможет настроить передачу сложного обращения "
-        "покупателя живому оператору через очередь «Поддержка клиентов».\n\n"
-        "**Какие проблемы решает:** агент не всегда может решить спорный вопрос сам — "
-        "нужно понять, где в графе включить паузу и ожидание ответа человека.\n\n"
-        "**Результат:** диалог уходит в очередь поддержки, и покупатель видит понятное "
-        "сообщение об ожидании оператора."
+        "**Для чего:** Выберите шаг, на котором сотрудник должен подключиться к разговору с "
+        "покупателем.\n\n"
+        "**Какие проблемы решает:** агент не всегда может решить спорный вопрос сам — нужно понять, "
+        "где в графе включить паузу и ожидание ответа человека.\n\n"
+        "**Результат:** диалог уходит в очередь поддержки, и покупатель видит понятное сообщение об "
+        "ожидании оператора."
     ),
     title_en="Escalate a hard case to an operator",
     description_en=(
-        "**What for:** this guide helps you route a complex customer request to a live "
-        "operator through the Customer Support queue.\n\n"
-        "**Problems it solves:** the agent cannot always resolve a disputed issue alone; "
-        "you need to know where in the graph to pause and wait for a human reply.\n\n"
-        "**Result:** the dialog goes to the support queue and the customer sees a clear "
-        "message that an operator is on the way."
+        "**What for:** Choose when a colleague should join a customer conversation.\n\n"
+        "**Problems it solves:** the agent cannot always resolve a disputed issue alone; you need to "
+        "know where in the graph to pause and wait for a human reply.\n\n"
+        "**Result:** the dialog goes to the support queue and the customer sees a clear message that "
+        "an operator is on the way."
     ),
 )
 @pytest.mark.asyncio
@@ -182,21 +181,19 @@ async def test_flows_escalate_to_operator(
     doc_slug="agent-decides-to-escalate",
     title="Агент сам зовёт оператора",
     description=(
-        "**Для чего:** эта инструкция покажет, как дать агенту инструмент «передать "
-        "оператору» и позволить ему самому решать, когда нужен человек.\n\n"
-        "**Какие проблемы решает:** заранее неизвестно, какой вопрос окажется сложным — "
-        "жёсткая развилка на графе срабатывает не всегда к месту.\n\n"
-        "**Результат:** при спорном вопросе о возврате агент сам передаёт диалог в очередь "
-        "«Поддержка клиентов»."
+        "**Для чего:** Укажите, в каких случаях агент сам обращается за помощью к оператору.\n\n"
+        "**Какие проблемы решает:** заранее неизвестно, какой вопрос окажется сложным — жёсткая "
+        "развилка на графе срабатывает не всегда к месту.\n\n"
+        "**Результат:** при спорном вопросе о возврате агент сам передаёт диалог в очередь «Поддержка "
+        "клиентов»."
     ),
     title_en="Let the agent call an operator itself",
     description_en=(
-        "**What for:** this guide shows how to give the agent a hand-off-to-operator tool "
-        "and let it decide when a human is needed.\n\n"
-        "**Problems it solves:** you cannot predict which question will be complex; a fixed "
-        "graph branch does not always fit.\n\n"
-        "**Result:** on a disputed return question, the agent itself routes the dialog to "
-        "the Customer Support queue."
+        "**What for:** Define when the agent should ask an operator for help.\n\n"
+        "**Problems it solves:** you cannot predict which question will be complex; a fixed graph "
+        "branch does not always fit.\n\n"
+        "**Result:** on a disputed return question, the agent itself routes the dialog to the "
+        "Customer Support queue."
     ),
 )
 @pytest.mark.asyncio
@@ -314,21 +311,27 @@ async def test_flows_agent_decides_to_escalate(
     doc_slug="customer-waits-for-operator",
     title="Что видит покупатель, пока ждёт оператора",
     description=(
-        "**Для чего:** эта инструкция покажет поведение чата глазами покупателя, когда "
-        "агент передал вопрос оператору Марине.\n\n"
-        "**Какие проблемы решает:** непонятно, завис ли чат, можно ли писать дальше и как "
-        "придёт ответ живого человека.\n\n"
-        "**Результат:** покупатель видит ожидание, карточку задачи и получает ответ "
-        "оператора прямо в ленте чата."
+        (
+            (
+                "**Для чего:** Посмотрите на передачу разговора оператору со стороны покупателя.\n\n"
+                "**Какие проблемы решает:** Проверьте, как чат сообщает об ожидании и где появится ответ "
+                "сотрудника.\n\n"
+                "**Результат:** покупатель видит ожидание, карточку задачи и получает ответ оператора прямо в "
+                "ленте чата."
+            )
+        )
     ),
     title_en="What the customer sees while waiting for an operator",
     description_en=(
-        "**What for:** this guide shows chat behavior from the customer's perspective "
-        "when the agent handed the question to operator Marina.\n\n"
-        "**Problems it solves:** it is unclear whether the chat froze, whether you can "
-        "keep typing, and how a human reply will arrive.\n\n"
-        "**Result:** the customer sees waiting state, a task badge, and the operator's "
-        "answer in the chat feed."
+        (
+            (
+                "**What for:** See what customers see during a handoff to an operator.\n\n"
+                "**Problems it solves:** Check how the chat indicates a wait and where the operator’s reply "
+                "appears.\n\n"
+                "**Result:** the customer sees waiting state, a task badge, and the operator's answer in the "
+                "chat feed."
+            )
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -446,21 +449,20 @@ async def test_flows_customer_waits_for_operator(
     doc_slug="agent-logs-background-task",
     title="Агент ставит фоновую задачу команде",
     description=(
-        "**Для чего:** эта инструкция поможет научить агента создавать поручение людям "
-        "без остановки диалога с покупателем.\n\n"
-        "**Какие проблемы решает:** перезвон или проверка остатка нужны команде, но "
-        "покупателя нельзя заставлять ждать на линии.\n\n"
-        "**Результат:** агент сразу отвечает покупателю, а фоновая задача появляется в "
-        "очереди «Поддержка клиентов»."
+        "**Для чего:** Поручите агенту создать задачу для команды, пока разговор с покупателем "
+        "продолжается.\n\n"
+        "**Какие проблемы решает:** перезвон или проверка остатка нужны команде, но покупателя нельзя "
+        "заставлять ждать на линии.\n\n"
+        "**Результат:** агент сразу отвечает покупателю, а фоновая задача появляется в очереди "
+        "«Поддержка клиентов»."
     ),
     title_en="Agent files a background task for the team",
     description_en=(
-        "**What for:** this guide helps you teach the agent to create a task for people "
-        "without stopping the customer dialog.\n\n"
-        "**Problems it solves:** a callback or stock check needs the team, but the customer "
-        "should not wait on the line.\n\n"
-        "**Result:** the agent replies immediately while a background task appears in the "
-        "Customer Support queue."
+        "**What for:** Have the agent create a team task while the conversation continues.\n\n"
+        "**Problems it solves:** a callback or stock check needs the team, but the customer should "
+        "not wait on the line.\n\n"
+        "**Result:** the agent replies immediately while a background task appears in the Customer "
+        "Support queue."
     ),
 )
 @pytest.mark.asyncio
@@ -618,21 +620,18 @@ async def test_flows_agent_logs_background_task(
     doc_slug="trace-operator-handoff",
     title="Смотрим передачу оператору в истории выполнения",
     description=(
-        "**Для чего:** эта инструкция поможет разобрать после прогона, где агент "
-        "передал диалог оператору и когда диалог возобновился.\n\n"
-        "**Какие проблемы решает:** по одному чату не видно, в какой момент и в какую "
-        "очередь ушла задача.\n\n"
-        "**Результат:** в истории выполнения найдены события передачи и возврата после "
-        "ответа оператора."
+        "**Для чего:** Найдите в истории запуска момент, когда агент передал диалог человеку.\n\n"
+        "**Какие проблемы решает:** по одному чату не видно, в какой момент и в какую очередь ушла "
+        "задача.\n\n"
+        "**Результат:** в истории выполнения найдены события передачи и возврата после ответа "
+        "оператора."
     ),
     title_en="See the operator handoff in the run history",
     description_en=(
-        "**What for:** this guide helps you review after a run where the agent handed the "
-        "dialog to an operator and when it resumed.\n\n"
-        "**Problems it solves:** a single chat view does not show when and to which queue "
-        "the task was sent.\n\n"
-        "**Result:** the run history shows handoff and resume events after the operator "
-        "replied."
+        "**What for:** Locate the handoff to a person in the run history.\n\n"
+        "**Problems it solves:** a single chat view does not show when and to which queue the task "
+        "was sent.\n\n"
+        "**Result:** the run history shows handoff and resume events after the operator replied."
     ),
 )
 @pytest.mark.asyncio

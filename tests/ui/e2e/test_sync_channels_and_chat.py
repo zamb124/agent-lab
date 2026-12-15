@@ -22,16 +22,16 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="create-topic-channel",
     title="Sync: создание канала в пространстве",
     description=(
-        "**Для чего:** создать отдельный канал для командного обсуждения.\n\n"
-        "**Какие проблемы решает:** маршрут показывает, где открыть форму, как задать "
-        "понятное название и убедиться, что канал доступен в списке чатов.\n\n"
+        "**Для чего:** Создайте канал для проекта и выберите пространство команды.\n\n"
+        "**Какие проблемы решает:** маршрут показывает, где открыть форму, как задать понятное "
+        "название и убедиться, что канал доступен в списке чатов.\n\n"
         "**Результат:** новый канал появится в боковой панели Sync."
     ),
     title_en="Sync: create a channel in a space",
     description_en=(
-        "**Purpose:** create a separate channel for a team discussion.\n\n"
-        "**Problems solved:** the guide shows where to open the form, how to enter a clear "
-        "name, and how to verify that the channel is available in the chat list.\n\n"
+        "**Purpose:** Create a project channel in your team’s space.\n\n"
+        "**Problems solved:** the guide shows where to open the form, how to enter a clear name, and "
+        "how to verify that the channel is available in the chat list.\n\n"
         "**Result:** the new channel appears in the Sync sidebar."
     ),
 )
@@ -104,16 +104,16 @@ async def test_user_creates_topic_channel(
     doc_slug="send-message-in-channel",
     title="Sync: отправка сообщения в канал",
     description=(
-        "**Для чего:** отправить коллегам сообщение в выбранный канал.\n\n"
-        "**Какие проблемы решает:** инструкция помогает проверить выбранный чат, найти поле "
-        "ввода и убедиться, что сообщение действительно появилось в ленте.\n\n"
+        "**Для чего:** Напишите в канал и проверьте, что сообщение появилось в ленте.\n\n"
+        "**Какие проблемы решает:** инструкция помогает проверить выбранный чат, найти поле ввода и "
+        "убедиться, что сообщение действительно появилось в ленте.\n\n"
         "**Результат:** текст будет виден среди сообщений канала."
     ),
     title_en="Sync: send a message in a channel",
     description_en=(
-        "**Purpose:** send a message to colleagues in a selected channel.\n\n"
-        "**Problems solved:** the guide helps verify the active chat, find the composer, "
-        "and confirm that the message was posted to the feed.\n\n"
+        "**Purpose:** Post to a channel and find the message in its history.\n\n"
+        "**Problems solved:** the guide helps verify the active chat, find the composer, and confirm "
+        "that the message was posted to the feed.\n\n"
         "**Result:** the text is visible among the channel messages."
     ),
 )

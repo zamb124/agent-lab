@@ -2,8 +2,6 @@
 
 Bar heights make differences in value visible.
 
-
-
 ![Step 1](platform-mini-bar-chart--01-default-visible.png)
 
 ## Identify the tallest bar

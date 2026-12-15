@@ -1,6 +1,6 @@
 # My tasks: everything assigned to me
 
-**What for:** the My tasks page lists work assigned personally to you — by a colleague, a manager or a platform agent.
+**What for:** Open your tasks and add a personal reminder.
 
 **Problems solved:** no need to ask in chat what's on you: the whole list is in one place, and you can add your own task right here.
 

@@ -1,6 +1,6 @@
 # Wiki: searching the knowledge base
 
-**Purpose:** find a page by a fragment of its text.
+**Purpose:** Look up a Wiki page using words from its title or text.
 
 **Problems solved:** when the title is forgotten, search locates the material using words from its content.
 

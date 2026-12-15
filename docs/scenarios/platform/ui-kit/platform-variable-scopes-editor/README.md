@@ -2,8 +2,6 @@
 
 Область действия определяет, где доступна переменная.
 
-
-
 ![Step 1](platform-variable-scopes-editor--01-default-visible.png)
 
 ## Проверьте выбранную область

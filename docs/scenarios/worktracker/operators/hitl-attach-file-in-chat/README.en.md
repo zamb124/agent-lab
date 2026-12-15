@@ -1,6 +1,6 @@
 # Operator attaches a file in the customer reply
 
-**What for:** this guide shows how to send the customer an attachment from the embedded task chat, not via internal comments.
+**What for:** Attach a file to an operator reply and verify it in the customer chat.
 
 **Problems it solves:** a product photo is easy to drop into Activity, and the customer never sees it.
 

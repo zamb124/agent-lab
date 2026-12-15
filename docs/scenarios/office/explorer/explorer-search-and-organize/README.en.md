@@ -1,6 +1,6 @@
 # Office: explorer search and organize
 
-**Purpose:** master the document explorer — search by name, list views, favorites and the file details panel.
+**Purpose:** Find a file by name and add it to your favorites.
 
 **Problems solved:** search filters the list instantly — no need to scroll long catalogs; the favorite star collects frequent files in one place; the list/grid toggle adapts the view to the task.
 

@@ -1,6 +1,6 @@
 # Compose an orchestrator from sub-agents
 
-**What for:** this guide helps split a complex task across specialized sub-agents.
+**What for:** Divide a task among several agents and connect them in one workflow.
 
 **Problems it solves:** one general agent mixes topics — delivery and returns are better handled by dedicated assistants.
 

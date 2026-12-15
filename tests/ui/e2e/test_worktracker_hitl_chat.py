@@ -43,24 +43,19 @@ _ = os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
     doc_slug="hitl-embedded-operator-chat",
     title="Встроенный чат оператора в задаче HITL",
     description=(
-        "**Для чего:** эта инструкция покажет, как оператор в разделе задач видит "
-        "тот же диалог с покупателем, что и в чате агента, и отвечает из карточки "
-        "задачи — тем же интерфейсом чата, что в Flows.\n\n"
-        "**Какие проблемы решает:** без встроенного чата оператору приходится "
-        "переключаться между сервисами и не видит полную переписку покупателя "
-        "с агентом в одном месте.\n\n"
-        "**Результат:** оператор читает историю, отправляет ответ из карточки "
-        "задачи, а покупатель сразу видит сообщение в своём чате."
+        "**Для чего:** Ответьте покупателю прямо из задачи и проверьте сообщение в его чате.\n\n"
+        "**Какие проблемы решает:** без встроенного чата оператору приходится переключаться между "
+        "сервисами и не видит полную переписку покупателя с агентом в одном месте.\n\n"
+        "**Результат:** оператор читает историю, отправляет ответ из карточки задачи, а покупатель "
+        "сразу видит сообщение в своём чате."
     ),
     title_en="Embedded operator chat in an HITL task",
     description_en=(
-        "**What for:** this guide shows how an operator in Tasks sees the same "
-        "customer dialog as in the agent chat and replies from the task card "
-        "using the same chat UI as in Flows.\n\n"
-        "**Problems it solves:** without an embedded chat, operators switch between "
-        "services and cannot see the full customer–agent conversation in one place.\n\n"
-        "**Result:** the operator reads history, sends a reply from the task card, "
-        "and the customer immediately sees the message in their chat."
+        "**What for:** Reply from a task and verify the message in the customer’s chat.\n\n"
+        "**Problems it solves:** without an embedded chat, operators switch between services and "
+        "cannot see the full customer–agent conversation in one place.\n\n"
+        "**Result:** the operator reads history, sends a reply from the task card, and the customer "
+        "immediately sees the message in their chat."
     ),
 )
 @pytest.mark.asyncio
@@ -127,10 +122,8 @@ async def test_worktracker_hitl_embedded_operator_chat(
             focus=None,
             label_en="Claim the task and check the composer",
             details=(
-                (
-                    "Нажмите «Взять себе» в карточке. Внизу чата появляется поле ввода и кнопка отправки — тот же "
-                    "поле ответа, что в чате Flows и на сайте с виджетом. Так оператор пишет покупателю напрямую."
-                )
+                "Нажмите «Взять себе» в карточке. Внизу чата появляется поле ввода и кнопка отправки — тот же "
+                "поле ответа, что в чате Flows и на сайте с виджетом. Так оператор пишет покупателю напрямую."
             ),
             details_en=(
                 "Click claim on the task card. The chat shows the input field and send "
@@ -174,8 +167,7 @@ async def test_worktracker_hitl_embedded_operator_chat(
             (
                 (
                     "**Демонстрация результата.** Вернитесь к чату покупателя с агентом: там уже виден ваш ответ "
-                    "оператора. Покупатель получает сообщение сразу, не дожидаясь закрытия задачи.\n"
-                    "\n"
+                    "оператора. Покупатель получает сообщение сразу, не дожидаясь закрытия задачи.\n\n"
                     "**Итог.** Теперь вы умеете работать с HITL-задачей во встроенном чате: читать полную "
                     "историю, отвечать тем же поле ответаом, что в Flows, и видеть результат у покупателя в "
                     "реальном времени."
@@ -183,14 +175,11 @@ async def test_worktracker_hitl_embedded_operator_chat(
             )
         ),
         details_en=(
-            (
-                "**Result demonstration.** Return to the customer agent chat: your operator reply is already "
-                "visible. The customer receives the message immediately, without waiting for the task to "
-                "close.\n"
-                "\n"
-                "**Summary.** You can now use the embedded chat on an HITL task: read full history, reply "
-                "with the same composer as in Flows, and see the result in the customer chat in real time."
-            )
+            "**Result demonstration.** Return to the customer agent chat: your operator reply is already "
+            "visible. The customer receives the message immediately, without waiting for the task to "
+            "close.\n\n"
+            "**Summary.** You can now use the embedded chat on an HITL task: read full history, reply "
+            "with the same composer as in Flows, and see the result in the customer chat in real time."
         ),
     )
 
@@ -202,21 +191,19 @@ async def test_worktracker_hitl_embedded_operator_chat(
     doc_slug="hitl-single-reply-complete",
     title="Один ответ оператора и завершение HITL",
     description=(
-        "**Для чего:** эта инструкция покажет режим одного ответа: оператор пишет "
-        "покупателю через «Ответить и завершить», а не через комментарии в активности.\n\n"
-        "**Какие проблемы решает:** легко перепутать внутренние заметки команды с "
-        "ответом покупателю — тогда сообщение не появится в чате агента.\n\n"
-        "**Результат:** после «Ответить и завершить» покупатель видит ответ в своём "
-        "чате, задача закрывается."
+        "**Для чего:** Отправьте один ответ покупателю при завершении задачи оператора.\n\n"
+        "**Какие проблемы решает:** легко перепутать внутренние заметки команды с ответом покупателю "
+        "— тогда сообщение не появится в чате агента.\n\n"
+        "**Результат:** после «Ответить и завершить» покупатель видит ответ в своём чате, задача "
+        "закрывается."
     ),
     title_en="Single operator reply and HITL complete",
     description_en=(
-        "**What for:** this guide shows single-reply mode: the operator answers the "
-        "customer via Reply and complete, not via Activity comments.\n\n"
-        "**Problems it solves:** internal team notes are easy to confuse with a "
-        "customer reply — then the message never appears in the agent chat.\n\n"
-        "**Result:** after Reply and complete the customer sees the answer in their "
-        "chat and the task closes."
+        "**What for:** Send a single customer reply when completing an operator task.\n\n"
+        "**Problems it solves:** internal team notes are easy to confuse with a customer reply — then "
+        "the message never appears in the agent chat.\n\n"
+        "**Result:** after Reply and complete the customer sees the answer in their chat and the task "
+        "closes."
     ),
 )
 @pytest.mark.asyncio
@@ -307,21 +294,15 @@ async def test_worktracker_hitl_single_reply_complete(
         focus=None,
         label_en="Verify the reply in the customer chat",
         details=(
-            (
-                "**Демонстрация результата.** В чате покупателя виден ответ оператора. Плашка ожидания "
-                "снимается после завершения задачи.\n"
-                "\n"
-                "**Итог.** В режиме одного ответа пишите только в «Ответить и завершить»; «Активность» — для "
-                "внутренних заметок команды."
-            )
+            "**Демонстрация результата.** В чате покупателя виден ответ оператора. Плашка ожидания "
+            "снимается после завершения задачи.\n\n"
+            "**Итог.** В режиме одного ответа пишите только в «Ответить и завершить»; «Активность» — для "
+            "внутренних заметок команды."
         ),
         details_en=(
-            (
-                "**Result demonstration.** The customer chat shows the operator reply. The waiting banner "
-                "clears after the task completes.\n"
-                "\n"
-                "**Summary.** In single-reply mode write only in Reply and complete; Activity is for internal "
-                "team notes."
-            )
+            "**Result demonstration.** The customer chat shows the operator reply. The waiting banner "
+            "clears after the task completes.\n\n"
+            "**Summary.** In single-reply mode write only in Reply and complete; Activity is for internal "
+            "team notes."
         ),
     )

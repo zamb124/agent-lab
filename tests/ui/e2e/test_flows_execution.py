@@ -52,19 +52,25 @@ os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
     doc_slug="test-agent-in-chat",
     title="Тестируем агента в чате",
     description=(
-        "**Для чего:** эта инструкция поможет проверить «Помощника Зелёного сада» "
-        "так же, как это делает покупатель в диалоге.\n\n"
-        "**Какие проблемы решает:** непонятно, где открыть чат агента и как убедиться, "
-        "что он отвечает на реальный вопрос.\n\n"
-        "**Результат:** агент ответил на вопрос о доставке в ленте чата."
+        (
+            (
+                "**Для чего:** Задайте агенту вопрос покупателя и проверьте ответ до публикации.\n\n"
+                "**Какие проблемы решает:** Начните с вопроса, который часто задают магазину, и проверьте, "
+                "соответствует ли ответ правилам работы.\n\n"
+                "**Результат:** агент ответил на вопрос о доставке в ленте чата."
+            )
+        )
     ),
     title_en="Test the agent in chat",
     description_en=(
-        "**What for:** this guide helps you test the Green Garden Assistant the same "
-        "way a customer would in a dialog.\n\n"
-        "**Problems it solves:** it is unclear where to open the agent chat and how to "
-        "confirm it answers a real question.\n\n"
-        "**Result:** the agent replied to a delivery question in the chat feed."
+        (
+            (
+                "**What for:** Try a customer question and review the answer before publishing.\n\n"
+                "**Problems it solves:** Start with a common store question and compare the answer with store "
+                "policy.\n\n"
+                "**Result:** the agent replied to a delivery question in the chat feed."
+            )
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -196,23 +202,26 @@ async def test_flows_test_agent_in_chat(
     doc_slug="reflection-result-in-chat",
     title="Как настроить проверку качества и увидеть вердикт в чате",
     description=(
-        "**Для чего:** эта инструкция поможет настроить самопроверку ответа агента "
-        "и понять, что означает чип проверки в тестовом чате.\n\n"
-        "**Какие проблемы решает:** непонятно, какие поля в ноде проверки за что "
-        "отвечают, где включить показ результата покупателю и как по чипу понять, "
-        "что ответ одобрен, требует доработки или заблокирован.\n\n"
-        "**Результат:** вы настроили показ проверки качества и прочитали вердикт "
-        "с обоснованием прямо под ответом агента."
+        (
+            (
+                "**Для чего:** Включите проверку ответа и найдите её результат в тестовом чате.\n\n"
+                "**Какие проблемы решает:** Отдельно проверьте, видит ли покупатель результат проверки или он "
+                "доступен только команде.\n\n"
+                "**Результат:** вы настроили показ проверки качества и прочитали вердикт с обоснованием прямо "
+                "под ответом агента."
+            )
+        )
     ),
     title_en="Configure quality review and see the verdict in chat",
     description_en=(
-        "**What for:** this guide helps you configure agent answer self-review and "
-        "understand what the quality-check chip means in the test chat.\n\n"
-        "**Problems it solves:** it is unclear what each review-node field does, where "
-        "to show the result to customers, and how the chip tells you the reply was "
-        "approved, needs revision, or was blocked.\n\n"
-        "**Result:** you enabled quality-check chips and read the verdict with a "
-        "rationale under the agent reply."
+        (
+            (
+                "**What for:** Turn on answer review and find the verdict in the test chat.\n\n"
+                "**Problems it solves:** Check whether customers can see the verdict or only your team can.\n\n"
+                "**Result:** you enabled quality-check chips and read the verdict with a rationale under the "
+                "agent reply."
+            )
+        )
     ),
     timeout_seconds=180,
 )
@@ -486,21 +495,27 @@ async def test_flows_reflection_result_in_chat(
     doc_slug="debug-with-breakpoints",
     title="Отлаживаем агента по шагам",
     description=(
-        "**Для чего:** эта инструкция поможет остановить выполнение агента на нужном "
-        "шаге и посмотреть, что происходит внутри.\n\n"
-        "**Какие проблемы решает:** при ошибке в ответе непонятно, на каком шаге "
-        "граф пошёл не так.\n\n"
-        "**Результат:** выполнение остановилось на точке останова, после продолжения "
-        "агент завершил диалог."
+        (
+            (
+                "**Для чего:** Остановите выполнение на выбранном шаге и проверьте входные данные.\n\n"
+                "**Какие проблемы решает:** Поставьте точку остановки перед шагом, на котором меняется ответ. "
+                "Так вы увидите данные до обработки.\n\n"
+                "**Результат:** выполнение остановилось на точке останова, после продолжения агент завершил "
+                "диалог."
+            )
+        )
     ),
     title_en="Debug the agent step by step",
     description_en=(
-        "**What for:** this guide helps you pause the agent at a specific step and "
-        "see what happens inside.\n\n"
-        "**Problems it solves:** when a reply is wrong, it is unclear which graph step "
-        "went off track.\n\n"
-        "**Result:** execution paused at a breakpoint and the agent finished the "
-        "dialog after you continued."
+        (
+            (
+                "**What for:** Pause a run at a selected step to inspect its input.\n\n"
+                "**Problems it solves:** Set a breakpoint before the reply changes to inspect the input "
+                "before processing.\n\n"
+                "**Result:** execution paused at a breakpoint and the agent finished the dialog after you "
+                "continued."
+            )
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -611,20 +626,25 @@ async def test_flows_debug_with_breakpoints(
     doc_slug="inspect-traces-logs",
     title="Разбираем, что произошло: трейсы и логи",
     description=(
-        "**Для чего:** эта инструкция поможет найти причину неверного ответа после "
-        "прогона агента.\n\n"
-        "**Какие проблемы решает:** после диалога непонятно, на каком шаге ответ "
-        "пошёл не так и что писала система в логах.\n\n"
-        "**Результат:** открыты трейс и логи последнего ответа «Помощника Зелёного сада»."
+        (
+            (
+                "**Для чего:** Найдите запуск с ошибкой и сопоставьте шаги сценария с записями журнала.\n\n"
+                "**Какие проблемы решает:** Сопоставьте время ошибки с сообщениями журнала и найдите первый "
+                "шаг с неверными данными.\n\n"
+                "**Результат:** открыты трейс и логи последнего ответа «Помощника Зелёного сада»."
+            )
+        )
     ),
     title_en="Inspect traces and logs",
     description_en=(
-        "**What for:** this guide helps you find why an agent reply was wrong after "
-        "a run.\n\n"
-        "**Problems it solves:** after a dialog it is unclear which step went wrong "
-        "and what the system logged.\n\n"
-        "**Result:** the trace and logs for the last Green Garden Assistant reply are "
-        "open."
+        (
+            (
+                "**What for:** Find a failed run and match workflow steps to log entries.\n\n"
+                "**Problems it solves:** Match the error time with the log and find the first step with "
+                "incorrect data.\n\n"
+                "**Result:** the trace and logs for the last Green Garden Assistant reply are open."
+            )
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -738,19 +758,26 @@ async def test_flows_inspect_traces_logs(
     doc_slug="time-travel-history",
     title="Возвращаемся к прошлому состоянию",
     description=(
-        "**Для чего:** эта инструкция поможет посмотреть историю выполнения диалога "
-        "и найти момент, с которого стоит переиграть сценарий.\n\n"
-        "**Какие проблемы решает:** после ошибки непонятно, на каком шаге всё "
-        "пошло не так, и приходится начинать диалог заново.\n\n"
-        "**Результат:** открыта история выполнения с перечнем событий последнего прогона."
+        (
+            (
+                "**Для чего:** Откройте состояние агента на предыдущем шаге, чтобы проверить, когда "
+                "изменились данные.\n\n"
+                "**Какие проблемы решает:** Из сохранённого состояния можно продолжить проверку без "
+                "повторного ввода всех реплик.\n\n"
+                "**Результат:** открыта история выполнения с перечнем событий последнего прогона."
+            )
+        )
     ),
     title_en="Time-travel the run history",
     description_en=(
-        "**What for:** this guide helps you review dialog execution history and find "
-        "the moment to replay from.\n\n"
-        "**Problems it solves:** after a failure it is unclear which step failed and "
-        "you have to restart the whole dialog.\n\n"
-        "**Result:** execution history is open with a list of events from the last run."
+        (
+            (
+                "**What for:** Inspect the agent’s earlier state to see when a value changed.\n\n"
+                "**Problems it solves:** Use saved state to resume testing without retyping the entire "
+                "conversation.\n\n"
+                "**Result:** execution history is open with a list of events from the last run."
+            )
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -859,19 +886,25 @@ async def test_flows_time_travel_history(
     doc_slug="find-past-sessions",
     title="Находим и продолжаем прошлые диалоги",
     description=(
-        "**Для чего:** эта инструкция поможет найти прошлый диалог покупателя "
-        "и вернуться к нему из редактора.\n\n"
-        "**Какие проблемы решает:** после нескольких тестовых запусков теряется "
-        "нужная переписка, и непонятно, где её искать.\n\n"
-        "**Результат:** список сессий открыт из редактора, виден недавний диалог."
+        (
+            (
+                "**Для чего:** Найдите прошлую переписку покупателя и продолжите диалог с места остановки.\n\n"
+                "**Какие проблемы решает:** Когда у одного агента несколько тестовых чатов, сравните "
+                "последние сообщения и время запуска.\n\n"
+                "**Результат:** список сессий открыт из редактора, виден недавний диалог."
+            )
+        )
     ),
     title_en="Find and resume past sessions",
     description_en=(
-        "**What for:** this guide helps you find a past customer dialog and return "
-        "to it from the editor.\n\n"
-        "**Problems it solves:** after several test runs the needed conversation is "
-        "lost and it is unclear where to look.\n\n"
-        "**Result:** the sessions list is open from the editor and shows a recent dialog."
+        (
+            (
+                "**What for:** Find a past customer conversation and continue where it ended.\n\n"
+                "**Problems it solves:** For an agent with several test chats, compare the last messages and "
+                "start times.\n\n"
+                "**Result:** the sessions list is open from the editor and shows a recent dialog."
+            )
+        )
     ),
 )
 @pytest.mark.asyncio

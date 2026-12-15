@@ -46,30 +46,20 @@ def _expiry(days: int) -> str:
     title="Приёмка партийного товара: номер партии и срок годности",
     title_en="Receiving lot-tracked stock: lot number and expiry date",
     description=(
-        "**Для чего:** продукты, лекарства и косметику складам принято "
-        "вести партиями — каждая поставка имеет свой номер и «годен до». "
-        "Без этого нельзя понять, что просрочено, и отгружать старое "
-        "раньше нового.\n\n"
-        "**Какие проблемы решает:** терминал сам просит номер партии и "
-        "срок годности ровно в тот момент, когда они нужны — после скана "
-        "ячейки, до количества. Если на упаковке есть только бумажная "
-        "этикетка, данные вводятся руками в два коротких поля.\n\n"
-        "**Результат:** два партийных товара приняты каждый в свою "
-        "партию, сроки годности записаны, партии видны в справочнике "
-        "и на остатках."
+        "**Для чего:** Примите товар на терминале и укажите партию для дальнейшего учёта.\n\n"
+        "**Какие проблемы решает:** терминал сам просит номер партии и срок годности ровно в тот "
+        "момент, когда они нужны — после скана ячейки, до количества. Если на упаковке есть только "
+        "бумажная этикетка, данные вводятся руками в два коротких поля.\n\n"
+        "**Результат:** два партийных товара приняты каждый в свою партию, сроки годности записаны, "
+        "партии видны в справочнике и на остатках."
     ),
     description_en=(
-        "**Purpose:** food, pharma and cosmetics are managed in lots — "
-        "each delivery has its own number and «best before» date. "
-        "Without this you cannot tell what expired or ship oldest "
-        "first.\n\n"
-        "**Problems solved:** the terminal asks for the lot number and "
-        "expiry exactly when needed — after the bin scan, before "
-        "quantity. With only a paper label, data is typed into two "
-        "short fields.\n\n"
-        "**Result:** two lot-tracked products received into their own "
-        "lots, expiry dates recorded, lots visible in the catalogue "
-        "and on stock."
+        "**Purpose:** Receive goods on a handheld terminal and record the lot.\n\n"
+        "**Problems solved:** the terminal asks for the lot number and expiry exactly when needed — "
+        "after the bin scan, before quantity. With only a paper label, data is typed into two short "
+        "fields.\n\n"
+        "**Result:** two lot-tracked products received into their own lots, expiry dates recorded, "
+        "lots visible in the catalogue and on stock."
     ),
 )
 @pytest.mark.asyncio
@@ -319,13 +309,15 @@ async def test_stock_tsd_receive_lots(
     title="Приёмка серийных устройств: каждый номер под учётом",
     title_en="Receiving serialized devices: every number tracked",
     description=(
-        "**Для чего:** принять технику с серийными номерами — каждое устройство числится отдельно, а не «штуками».\n\n"
-        "**Какие проблемы решает:** терминал ведёт ввод номеров подряд — первый, остальные; по серийнику устройство находится в любой момент — гарантия и возвраты больше не лотерея.\n\n"
+        "**Для чего:** Отсканируйте серийные номера, чтобы различать экземпляры одного товара.\n\n"
+        "**Какие проблемы решает:** терминал ведёт ввод номеров подряд — первый, остальные; по "
+        "серийнику устройство находится в любой момент — гарантия и возвраты больше не лотерея.\n\n"
         "**Результат:** три устройства с уникальными номерами приняты на ячейку."
     ),
     description_en=(
-        "**Purpose:** receive serialized equipment — every device tracked individually, not just counted.\n\n"
-        "**Problems solved:** the terminal guides serial entry in sequence — first, then the rest; any device is found by its serial at any time — warranty and returns stop being a lottery.\n\n"
+        "**Purpose:** Scan serial numbers to tell individual units of the same product apart.\n\n"
+        "**Problems solved:** the terminal guides serial entry in sequence — first, then the rest; "
+        "any device is found by its serial at any time — warranty and returns stop being a lottery.\n\n"
         "**Result:** three devices with unique numbers received into the bin."
     ),
 )
@@ -522,13 +514,15 @@ async def test_stock_tsd_serials(
     title="Возврат по накладной: остаток восстанавливается",
     title_en="Return by document: stock is restored",
     description=(
-        "**Для чего:** оформить возврат товара по исполненной накладной — покупатель вернул заказ или поставщик забрал брак.\n\n"
-        "**Какие проблемы решает:** скан исполненной накладной находит документ сам — не нужно искать в журнале; возврат проводится одной кнопкой, остаток восстанавливается сразу.\n\n"
+        "**Для чего:** Оформите возврат на терминале и проверьте, куда зачислен товар.\n\n"
+        "**Какие проблемы решает:** скан исполненной накладной находит документ сам — не нужно искать "
+        "в журнале; возврат проводится одной кнопкой, остаток восстанавливается сразу.\n\n"
         "**Результат:** документ возврата проведён, товар снова на остатке ячейки."
     ),
     description_en=(
-        "**Purpose:** register a return against a completed document — a customer sent back an order or a supplier took back defectives.\n\n"
-        "**Problems solved:** scanning the completed document finds it automatically — no journal digging; the return posts with one button, stock restored immediately.\n\n"
+        "**Purpose:** Process a return on the handheld and check where the goods were credited.\n\n"
+        "**Problems solved:** scanning the completed document finds it automatically — no journal "
+        "digging; the return posts with one button, stock restored immediately.\n\n"
         "**Result:** the return document is posted, the goods back in the bin."
     ),
 )
@@ -720,13 +714,16 @@ async def test_stock_tsd_return(
     title="FEFO-сборка: сначала партия с ближайшим сроком",
     title_en="FEFO picking: earliest expiry first",
     description=(
-        "**Для чего:** собирать скоропортящийся товар правильно — первым уходит тот, у кого раньше истекает срок годности.\n\n"
-        "**Какие проблемы решает:** терминал сам ведёт за партией с ближайшим сроком — оператор не высчитывает даты в уме; списывается именно ранняя партия, просрочка не залеживается.\n\n"
+        "**Для чего:** Соберите заказ из партии, срок годности которой истекает раньше остальных.\n\n"
+        "**Какие проблемы решает:** терминал сам ведёт за партией с ближайшим сроком — оператор не "
+        "высчитывает даты в уме; списывается именно ранняя партия, просрочка не залеживается.\n\n"
         "**Результат:** ячейка показывает списание правильной партии, сроки rotating под контролем."
     ),
     description_en=(
-        "**Purpose:** pick perishables correctly — the earliest-expiring batch ships first.\n\n"
-        "**Problems solved:** the terminal itself leads to the batch with the nearest expiry — the operator does not mentally compare dates; exactly the early batch is written off, expired stock never piles up.\n\n"
+        "**Purpose:** Pick the lot with the earliest expiry date for an order.\n\n"
+        "**Problems solved:** the terminal itself leads to the batch with the nearest expiry — the "
+        "operator does not mentally compare dates; exactly the early batch is written off, expired "
+        "stock never piles up.\n\n"
         "**Result:** the bin shows the correct batch written off, expiry rotation under control."
     ),
 )

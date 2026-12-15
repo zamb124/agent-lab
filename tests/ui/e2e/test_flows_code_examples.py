@@ -152,20 +152,24 @@ async def _open_examples_modal(page: Page) -> None:
     title="Как вставить готовый пример кода в ноду",
     title_en="How to insert a ready-made code example into a node",
     description=(
-        "**Для чего:** эта инструкция поможет вставить готовый проверенный пример "
-        "в код ноды — не нужно помнить наизусть методы платформы.\n\n"
-        "**Какие проблемы решает:** пустой редактор пугает, а документацию читать долго. "
-        "Библиотека примеров показывает работающие сценарии — HTTP-запросы, файлы, "
-        "обращения к tools — с описанием и предпросмотром, и вставляет код прямо в редактор.\n\n"
-        "**Результат:** пример вставлен в редактор в позицию курсора и готов к запуску."
+        (
+            (
+                "**Для чего:** Добавьте готовый пример в блок кода и проверьте его настройки перед запуском.\n\n"
+                "**Какие проблемы решает:** Выберите пример, близкий к вашей задаче. Перед запуском замените "
+                "входные данные своими.\n\n"
+                "**Результат:** пример вставлен в редактор в позицию курсора и готов к запуску."
+            )
+        )
     ),
     description_en=(
-        "**What for:** this guide shows how to insert a ready-made verified example "
-        "into node code — no need to memorize platform methods.\n\n"
-        "**Problems it solves:** an empty editor is intimidating and reading docs is slow. "
-        "The examples library shows working scenarios — HTTP requests, files, tool calls — "
-        "with descriptions and previews, and inserts the code right into the editor.\n\n"
-        "**Result:** the example is inserted at the editor cursor and is ready to run."
+        (
+            (
+                "**What for:** Insert a sample into a code block and review the settings before running it.\n\n"
+                "**Problems it solves:** Pick an example close to your task and replace the sample input with "
+                "your own.\n\n"
+                "**Result:** the example is inserted at the editor cursor and is ready to run."
+            )
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -226,11 +230,9 @@ async def test_flows_code_examples_library_scenario(
         label_en="Pick a category or search examples",
         screenshot_name="examples-modal-three-columns",
         details=(
-            (
-                "Окно открывается на витрине «Все примеры»: лучшие проверенные сценарии идут первыми — "
-                "популярные отмечены звёздочкой. Слева — категории с количеством примеров для точечной "
-                "навигации, сверху — поиск по названию, описанию, тегам и даже коду примеров."
-            )
+            "Окно открывается на витрине «Все примеры»: лучшие проверенные сценарии идут первыми — "
+            "популярные отмечены звёздочкой. Слева — категории с количеством примеров для точечной "
+            "навигации, сверху — поиск по названию, описанию, тегам и даже коду примеров."
         ),
         details_en=(
             "The modal opens on the «All examples» showcase: the best verified scenarios "

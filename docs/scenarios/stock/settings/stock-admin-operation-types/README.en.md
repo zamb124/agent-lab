@@ -1,6 +1,6 @@
 # Warehouse operation types: policies per process
 
-**Purpose:** configure how each warehouse operation works — receiving, moving, shipping adapt to your process.
+**Purpose:** Check how an operation type affects warehouse document processing.
 
 **Problems solved:** a type's policies are collected in one card — you see which steps the operation requires; changes apply immediately, no restart or programmer needed.
 

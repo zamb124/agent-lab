@@ -2,8 +2,6 @@
 
 The indicator appears while the app waits for an operation to finish.
 
-
-
 ![Step 1](platform-spinner--01-default-visible.png)
 
 ## Identify the area being loaded

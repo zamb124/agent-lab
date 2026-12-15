@@ -1,6 +1,6 @@
 # Units of measure and packagings
 
-**Purpose:** the «Units of measure» section maintains two directories: company base UoMs (units, kilograms, custom «crates») and product packagings («box of 24» with its own barcode).
+**Purpose:** Add a unit of measure and define the quantity in a package.
 
 **Problems solved:** a product cannot be registered without a UoM, and the mobile scanner cannot decode a full-box barcode without a packaging.
 

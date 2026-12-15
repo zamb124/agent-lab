@@ -1,8 +1,8 @@
 # Debug the agent step by step
 
-**What for:** this guide helps you pause the agent at a specific step and see what happens inside.
+**What for:** Pause a run at a selected step to inspect its input.
 
-**Problems it solves:** when a reply is wrong, it is unclear which graph step went off track.
+**Problems it solves:** Set a breakpoint before the reply changes to inspect the input before processing.
 
 **Result:** execution paused at a breakpoint and the agent finished the dialog after you continued.
 

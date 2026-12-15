@@ -1,6 +1,6 @@
 # Run the agent on a platform event with a filter
 
-**What for:** the agent reacts only to matching events from other services (CRM, tasks, comments).
+**What for:** Filter platform events so the agent responds only to the ones you need.
 
 **Problems it solves:** without a filter the flow would fire on every event of that type — a field condition narrows the subscription to useful cases.
 

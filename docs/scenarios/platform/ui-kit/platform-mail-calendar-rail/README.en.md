@@ -2,8 +2,6 @@
 
 Use the side panel to access mail and meetings.
 
-
-
 ![Step 1](platform-mail-calendar-rail--01-default-visible.png)
 
 ## Locate the calendar shortcut

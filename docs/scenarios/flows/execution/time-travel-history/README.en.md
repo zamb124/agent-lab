@@ -1,8 +1,8 @@
 # Time-travel the run history
 
-**What for:** this guide helps you review dialog execution history and find the moment to replay from.
+**What for:** Inspect the agent’s earlier state to see when a value changed.
 
-**Problems it solves:** after a failure it is unclear which step failed and you have to restart the whole dialog.
+**Problems it solves:** Use saved state to resume testing without retyping the entire conversation.
 
 **Result:** execution history is open with a list of events from the last run.
 

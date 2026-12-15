@@ -1,6 +1,6 @@
 # Agent files a background task for the team
 
-**What for:** this guide helps you teach the agent to create a task for people without stopping the customer dialog.
+**What for:** Have the agent create a team task while the conversation continues.
 
 **Problems it solves:** a callback or stock check needs the team, but the customer should not wait on the line.
 

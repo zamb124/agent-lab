@@ -48,21 +48,27 @@ _RETURN_SKILL_BODY = (
     doc_slug="manage-agent-skills",
     title="Создаём Skill «Возврат заказа»",
     description=(
-        "**Для чего:** эта инструкция поможет завести процедуру (Skill) для помощника "
-        "магазина — пошаговый сценарий возврата заказа.\n\n"
-        "**Какие проблемы решает:** непонятно, где библиотека Skills и чем Skill "
-        "отличается от инструмента и от ветки графа.\n\n"
-        "**Результат:** Skill «Возврат заказа» есть в библиотеке с именем, описанием "
-        "и текстом процедуры."
+        (
+            (
+                "**Для чего:** Опишите порядок возврата заказа и сохраните его как навык агента.\n\n"
+                "**Какие проблемы решает:** В навыке собраны правила и действия для одной задачи. Его можно "
+                "подключить к нескольким агентам.\n\n"
+                "**Результат:** Skill «Возврат заказа» есть в библиотеке с именем, описанием и текстом "
+                "процедуры."
+            )
+        )
     ),
     title_en="Create the Order return Skill",
     description_en=(
-        "**What for:** this guide helps you create a procedure (Skill) for the store "
-        "assistant — a step-by-step order return scenario.\n\n"
-        "**Problems it solves:** it is unclear where the Skills library is and how a "
-        "Skill differs from a tool or a graph branch.\n\n"
-        "**Result:** the Order return Skill is in the library with name, description, "
-        "and procedure text."
+        (
+            (
+                "**What for:** Write a returns procedure and save it as an agent skill.\n\n"
+                "**Problems it solves:** A skill groups the instructions and actions for a task. You can "
+                "assign it to more than one agent.\n\n"
+                "**Result:** the Order return Skill is in the library with name, description, and procedure "
+                "text."
+            )
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -202,21 +208,19 @@ async def test_flows_manage_agent_skills(
     doc_slug="attach-skills-to-agent",
     title="Подключаем Skill к агенту",
     description=(
-        "**Для чего:** эта инструкция покажет, как привязать Skill к ноде ответа в "
-        "режиме «Инструменты».\n\n"
-        "**Какие проблемы решает:** Skill есть в библиотеке, но агент его не видит — "
-        "нужно явное подключение на ноде.\n\n"
-        "**Результат:** у «Помощника Зелёного сада» чип Skill в режиме Инструменты; "
-        "в Структурированном секция Skills скрыта."
+        "**Для чего:** Назначьте агенту готовый навык и проверьте, что он подключён.\n\n"
+        "**Какие проблемы решает:** Skill есть в библиотеке, но агент его не видит — нужно явное "
+        "подключение на ноде.\n\n"
+        "**Результат:** у «Помощника Зелёного сада» чип Skill в режиме Инструменты; в "
+        "Структурированном секция Skills скрыта."
     ),
     title_en="Attach a Skill to the agent",
     description_en=(
-        "**What for:** this guide shows how to attach a Skill to the answer node in "
-        "Tools mode.\n\n"
-        "**Problems it solves:** the Skill exists in the library but the agent does not "
-        "see it — you must attach it on the node.\n\n"
-        "**Result:** the Green Garden Assistant has a Skill chip in Tools mode; in "
-        "Structured mode the Skills section is hidden."
+        "**What for:** Assign an existing skill to an agent and verify the assignment.\n\n"
+        "**Problems it solves:** the Skill exists in the library but the agent does not see it — you "
+        "must attach it on the node.\n\n"
+        "**Result:** the Green Garden Assistant has a Skill chip in Tools mode; in Structured mode "
+        "the Skills section is hidden."
     ),
 )
 @pytest.mark.asyncio
@@ -385,19 +389,25 @@ async def test_flows_attach_skills_to_agent(
     doc_slug="skills-unlock-in-chat",
     title="Skill активируется в чате",
     description=(
-        "**Для чего:** эта инструкция покажет, как в чате видно, что агент загрузил "
-        "Skill и использовал его инструменты.\n\n"
-        "**Какие проблемы решает:** непонятно, сработала ли процедура и откуда взялся "
-        "калькулятор в ответе.\n\n"
-        "**Результат:** в чате виден чип загрузки Skill и ответ с расчётом."
+        (
+            (
+                "**Для чего:** Спросите о возврате в чате и проверьте, выбрал ли агент нужный навык.\n\n"
+                "**Какие проблемы решает:** Сравните список доступных инструментов до и после вопроса, "
+                "который включает навык.\n\n"
+                "**Результат:** в чате виден чип загрузки Skill и ответ с расчётом."
+            )
+        )
     ),
     title_en="A Skill unlocks in chat",
     description_en=(
-        "**What for:** this guide shows how chat reveals that the agent loaded a Skill "
-        "and used its tools.\n\n"
-        "**Problems it solves:** it is unclear whether the procedure ran and where the "
-        "calculator in the reply came from.\n\n"
-        "**Result:** the chat shows a Skill load chip and a reply with the calculation."
+        (
+            (
+                "**What for:** Ask about a return in chat and check which skill the agent selected.\n\n"
+                "**Problems it solves:** Compare the available tools before and after the question that "
+                "activates the skill.\n\n"
+                "**Result:** the chat shows a Skill load chip and a reply with the calculation."
+            )
+        )
     ),
     timeout_seconds=120,
 )
@@ -553,18 +563,16 @@ async def test_flows_skills_unlock_in_chat(
     doc_slug="duplicate-and-edit-skill",
     title="Дублируем и правим Skill",
     description=(
-        "**Для чего:** эта инструкция поможет скопировать Skill и подправить процедуру "
-        "под другой кейс магазина.\n\n"
-        "**Какие проблемы решает:** похожий сценарий уже есть, но менять оригинал "
-        "нельзя — нужна копия с новым идентификатором.\n\n"
+        "**Для чего:** Скопируйте навык и измените инструкцию, сохранив исходную версию.\n\n"
+        "**Какие проблемы решает:** похожий сценарий уже есть, но менять оригинал нельзя — нужна "
+        "копия с новым идентификатором.\n\n"
         "**Результат:** в библиотеке есть копия Skill с обновлённым текстом."
     ),
     title_en="Duplicate and edit a Skill",
     description_en=(
-        "**What for:** this guide helps you copy a Skill and adjust the procedure for "
-        "another store case.\n\n"
-        "**Problems it solves:** a similar scenario already exists, but you must not "
-        "change the original — you need a copy with a new id.\n\n"
+        "**What for:** Copy a skill and edit the instructions while keeping the original version.\n\n"
+        "**Problems it solves:** a similar scenario already exists, but you must not change the "
+        "original — you need a copy with a new id.\n\n"
         "**Result:** the library has a Skill copy with updated text."
     ),
 )

@@ -1,8 +1,8 @@
 # Create the Order return Skill
 
-**What for:** this guide helps you create a procedure (Skill) for the store assistant — a step-by-step order return scenario.
+**What for:** Write a returns procedure and save it as an agent skill.
 
-**Problems it solves:** it is unclear where the Skills library is and how a Skill differs from a tool or a graph branch.
+**Problems it solves:** A skill groups the instructions and actions for a task. You can assign it to more than one agent.
 
 **Result:** the Order return Skill is in the library with name, description, and procedure text.
 

@@ -2,8 +2,6 @@
 
 Через это поле запись связывают с другими объектами.
 
-
-
 ![Step 1](platform-field-external-refs--01-default-visible.png)
 
 ## Сверьте связанные записи

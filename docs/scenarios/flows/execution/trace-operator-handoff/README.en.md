@@ -1,6 +1,6 @@
 # See the operator handoff in the run history
 
-**What for:** this guide helps you review after a run where the agent handed the dialog to an operator and when it resumed.
+**What for:** Locate the handoff to a person in the run history.
 
 **Problems it solves:** a single chat view does not show when and to which queue the task was sent.
 

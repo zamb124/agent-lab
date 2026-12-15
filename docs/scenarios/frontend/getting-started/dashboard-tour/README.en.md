@@ -1,6 +1,6 @@
 # First look at the console: dashboard, team, apps
 
-**Purpose:** your first sign-in to the company workspace — learn in five minutes where things are and where to start.
+**Purpose:** Locate products and account settings on the dashboard.
 
 **Problems solved:** you will know what the dashboard shows, where the colleagues list lives, and where the company app catalog is — shop, warehouse, chats, documents and more.
 

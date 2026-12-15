@@ -60,18 +60,17 @@ def _branch_id(unique_id: str) -> str:
     doc_slug="experiment-with-branches",
     title="Экспериментируем в ветке",
     description=(
-        "**Для чего:** эта инструкция поможет проверить идею в отдельной ветке, не меняя "
-        "основную версию агента.\n\n"
+        "**Для чего:** Создайте отдельную ветку и проверьте изменения до обновления основного "
+        "сценария.\n\n"
         "**Какие проблемы решает:** страшно ломать рабочего помощника, когда нужно протестировать "
         "акцию или новый промпт.\n\n"
         "**Результат:** в ветке «Летние скидки» сохранены отдельные изменения."
     ),
     title_en="Experiment in a branch",
     description_en=(
-        "**What for:** this guide helps you try an idea in a separate branch without changing "
-        "the main agent version.\n\n"
-        "**Problems it solves:** you may hesitate to edit a live assistant when testing a "
-        "promotion or a new instruction.\n\n"
+        "**What for:** Create a branch to test changes before updating the main workflow.\n\n"
+        "**Problems it solves:** you may hesitate to edit a live assistant when testing a promotion "
+        "or a new instruction.\n\n"
         "**Result:** the Summer sale branch keeps its own changes."
     ),
 )
@@ -231,19 +230,18 @@ async def test_flows_experiment_with_branches(
     doc_slug="publish-and-operate",
     title="Публикуем и управляем агентом",
     description=(
-        "**Для чего:** эта инструкция поможет выпустить агента в работу и управлять его "
-        "карточкой и сессиями.\n\n"
-        "**Какие проблемы решает:** после редактирования неясно, как сохранить рабочую "
-        "версию, обновить описание и посмотреть диалоги.\n\n"
+        "**Для чего:** Опубликуйте версию агента и найдите её в списке доступных запусков.\n\n"
+        "**Какие проблемы решает:** после редактирования неясно, как сохранить рабочую версию, "
+        "обновить описание и посмотреть диалоги.\n\n"
         "**Результат:** агент опубликован, карточка обновлена, доступны сессии и JSON-конфиг."
     ),
     title_en="Publish and operate the agent",
     description_en=(
-        "**What for:** this guide helps you release an agent and manage its card and sessions.\n\n"
-        "**Problems it solves:** after editing, it is unclear how to save the live version, "
-        "update the description, and review conversations.\n\n"
-        "**Result:** the agent is published, the card is updated, and sessions plus JSON config "
-        "are available."
+        "**What for:** Publish an agent version and locate it among the available runs.\n\n"
+        "**Problems it solves:** after editing, it is unclear how to save the live version, update "
+        "the description, and review conversations.\n\n"
+        "**Result:** the agent is published, the card is updated, and sessions plus JSON config are "
+        "available."
     ),
 )
 @pytest.mark.asyncio
@@ -387,13 +385,13 @@ async def test_flows_publish_and_operate(
     doc_slug="voice-and-limits",
     title="Настраиваем голос и лимиты",
     description=(
-        "**Для чего:** задать время работы агента и выбрать голос для отдельной ветки.\n\n"
+        "**Для чего:** Ограничьте время работы агента и выберите голос для одной ветки.\n\n"
         "**Какие проблемы решает:** настройки речи можно проверить без звонка.\n\n"
         "**Результат:** лимит установлен на две минуты, настройки голоса открыты в ветке."
     ),
     title_en="Configure voice and limits",
     description_en=(
-        "**Purpose:** limit agent runtime and select a voice for one branch.\n\n"
+        "**Purpose:** Set a run time limit and choose a voice for one branch.\n\n"
         "**Problems solved:** review speech settings without placing a call.\n\n"
         "**Result:** the two-minute limit is set and speech settings are open in the branch."
     ),
@@ -441,10 +439,8 @@ async def test_flows_voice_and_limits(
             "таймаута и нажмите Tab. Значение указано в секундах и действует на агента."
         ),
         details_en=(
-            (
-                "In the graph editor, select Limits and speech on the left. Enter 120 in the timeout field "
-                "and press Tab. The value is and applies to the agent."
-            )
+            "In the graph editor, select Limits and speech on the left. Enter 120 in the timeout field "
+            "and press Tab. The value is and applies to the agent."
         ),
         focus=None,
     )
@@ -526,20 +522,17 @@ async def test_flows_voice_and_limits(
     doc_slug="chat-settings-for-customers",
     title="Настройки чата для покупателей",
     description=(
-        "**Для чего:** эта инструкция поможет управлять тем, видит ли покупатель "
-        "активации Skills в чате.\n\n"
-        "**Какие проблемы решает:** чипы процедур отвлекают клиента или, наоборот, "
-        "нужны для прозрачности — рычаг в настройках чата.\n\n"
+        "**Для чего:** Решите, нужно ли показывать покупателю, когда агент использует навык.\n\n"
+        "**Какие проблемы решает:** чипы процедур отвлекают клиента или, наоборот, нужны для "
+        "прозрачности — рычаг в настройках чата.\n\n"
         "**Результат:** параметр показа активаций Skills переключён и проверен в чате."
     ),
     title_en="Chat settings for customers",
     description_en=(
-        "**What for:** this guide helps you control whether customers see Skill "
-        "activations in chat.\n\n"
-        "**Problems it solves:** procedure chips distract customers or, conversely, are "
-        "needed for transparency — the toggle lives in chat settings.\n\n"
-        "**Result:** the Skill activation visibility setting is toggled and verified in "
-        "chat."
+        "**What for:** Choose whether customers can see when an agent uses a skill.\n\n"
+        "**Problems it solves:** procedure chips distract customers or, conversely, are needed for "
+        "transparency — the toggle lives in chat settings.\n\n"
+        "**Result:** the Skill activation visibility setting is toggled and verified in chat."
     ),
     timeout_seconds=120,
 )

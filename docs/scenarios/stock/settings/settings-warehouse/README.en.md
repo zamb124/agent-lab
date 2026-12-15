@@ -1,6 +1,6 @@
 # Warehouse settings: warehouses, storage and container types
 
-**Purpose:** the «Settings» section holds warehouse references: the warehouses themselves, bin storage types and container kinds.
+**Purpose:** Create a warehouse and set up a storage type for its bins.
 
 **Problems solved:** a new warehouse or a new pallet kind is registered here — bins and containers of the right kind cannot be created without it.
 

@@ -1,6 +1,6 @@
 # Geo: sources and regions hub
 
-**Purpose:** inspect geodata sources and configure an import region.
+**Purpose:** Find geographic data sources and check their import status.
 
 **Problems solved:** an administrator can see pipeline health, run a source, and keep the region list current.
 

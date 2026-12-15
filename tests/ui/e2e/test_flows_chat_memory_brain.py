@@ -54,14 +54,18 @@ def _memory_payload(flow_id: str, bank_a: str, bank_b: str) -> dict:
     title="Как проверить, что агент нашёл в памяти",
     title_en="Check what the agent found in memory",
     description=(
-        "**Для чего:** Узнать, откуда агент взял срок сдачи пятничной сводки.\n\n"
-        "**Какие проблемы решает:** Когда подключено несколько банков, по ответу трудно понять, где агент искал сведения.\n\n"
-        "**Результат:** Вы найдёте запись рядом с ответом и откроете историю обращений к нужному банку."
+        "**Для чего:** Посмотрите, какие сведения о собеседнике агент использует в чате.\n\n"
+        "**Какие проблемы решает:** Когда подключено несколько банков, по ответу трудно понять, где "
+        "агент искал сведения.\n\n"
+        "**Результат:** Вы найдёте запись рядом с ответом и откроете историю обращений к нужному "
+        "банку."
     ),
     description_en=(
-        "**Purpose:** Trace the deadline for a Friday report back to the original record.\n\n"
-        "**Problems solved:** A reply alone may leave you wondering which of several connected banks the agent searched.\n\n"
-        "**Result:** You will find the matching record in the chat and see when the agent consulted that bank."
+        "**Purpose:** See what the agent remembers about the person in the chat.\n\n"
+        "**Problems solved:** A reply alone may leave you wondering which of several connected banks "
+        "the agent searched.\n\n"
+        "**Result:** You will find the matching record in the chat and see when the agent consulted "
+        "that bank."
     ),
 )
 @pytest.mark.asyncio

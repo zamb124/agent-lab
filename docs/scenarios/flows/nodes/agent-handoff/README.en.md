@@ -1,6 +1,6 @@
 # Hand off the dialog between agents
 
-**What for:** this guide demonstrates the complete agent collaboration cycle: handoff to a specialist and control returned to the parent.
+**What for:** Hand a conversation to another agent with the details the customer already provided.
 
 **Problems it solves:** the main assistant should not handle every topic, and the user must always see who is replying.
 

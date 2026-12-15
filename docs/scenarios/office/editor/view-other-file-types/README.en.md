@@ -1,6 +1,6 @@
 # Office: view text and other file types
 
-**Purpose:** read Markdown notes with headings and lists directly in the browser.
+**Purpose:** Preview images, recordings and other file types.
 
 **Problems solved:** no need to wait for an editor to load for a single glance at a file; after viewing you return exactly to the same place in the list.
 

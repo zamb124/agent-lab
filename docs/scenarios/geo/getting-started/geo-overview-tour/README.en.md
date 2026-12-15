@@ -1,6 +1,6 @@
 # Meet Geo: map, addresses, sources, labs
 
-**Purpose:** become familiar with the main Geo sections.
+**Purpose:** Check the areas and data available in Geo.
 
 **Problems solved:** the tour shows where to search addresses, inspect sources, and work with routes and maps.
 

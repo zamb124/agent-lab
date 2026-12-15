@@ -1,6 +1,6 @@
 # Route and reassign operator tasks
 
-**What for:** this guide helps you route different requests to different queues and pass a task to another assignee.
+**What for:** Transfer a return request from general support to the returns queue.
 
 **Problems it solves:** returns and general questions get mixed; sometimes a task must go to a colleague in another queue.
 

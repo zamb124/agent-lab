@@ -2,8 +2,6 @@
 
 Actions below a reply apply to that message.
 
-
-
 ![Step 1](platform-assistant-message-actions--01-default-visible.png)
 
 ## Choose an action below the reply

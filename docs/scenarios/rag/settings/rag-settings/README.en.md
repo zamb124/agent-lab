@@ -1,6 +1,6 @@
 # RAG settings: search providers
 
-**Purpose:** see which engine stores document vectors and powers semantic search.
+**Purpose:** Check which provider processes documents for semantic search.
 
 **Problems solved:** when search behaves unexpectedly, the active provider is the first thing to check — it is shown on the settings page.
 

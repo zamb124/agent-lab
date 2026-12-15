@@ -1,6 +1,6 @@
 # Check what the agent found in memory
 
-**Purpose:** Trace the deadline for a Friday report back to the original record.
+**Purpose:** See what the agent remembers about the person in the chat.
 
 **Problems solved:** A reply alone may leave you wondering which of several connected banks the agent searched.
 

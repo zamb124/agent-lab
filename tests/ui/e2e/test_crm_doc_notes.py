@@ -38,22 +38,18 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Ежедневные заметки: дневник рабочего дня",
     title_en="Daily notes: working day diary",
     description=(
-        "**Для чего:** фиксировать итоги дня — звонки, договорённости, "
-        "мысли — пока они свежие, и находить их потом по дате.\n\n"
-        "**Какие проблемы решает:** договорённости теряются в чатах и "
-        "голове. Заметка за день занимает минуту, а потом легко "
-        "вспомнить, что и когда обсуждали.\n\n"
-        "**Результат:** заметка сохранена и лежит в ленте за свою дату — "
-        "к ней можно вернуться и привязать к записям."
+        "**Для чего:** Запишите договорённости после звонка и найдите их по дате встречи.\n\n"
+        "**Какие проблемы решает:** договорённости теряются в чатах и голове. Заметка за день "
+        "занимает минуту, а потом легко вспомнить, что и когда обсуждали.\n\n"
+        "**Результат:** заметка сохранена и лежит в ленте за свою дату — к ней можно вернуться и "
+        "привязать к записям."
     ),
     description_en=(
-        "**Purpose:** capture the day's outcomes — calls, agreements, "
-        "thoughts — while fresh, and find them later by date.\n\n"
-        "**Problems solved:** agreements get lost in chats and memory. A "
-        "daily note takes a minute, then it is easy to recall what was "
-        "discussed and when.\n\n"
-        "**Result:** the note is saved in the feed under its date — you "
-        "can come back and link it to records."
+        "**Purpose:** Write down what you agreed on a call and find the note by date.\n\n"
+        "**Problems solved:** agreements get lost in chats and memory. A daily note takes a minute, "
+        "then it is easy to recall what was discussed and when.\n\n"
+        "**Result:** the note is saved in the feed under its date — you can come back and link it to "
+        "records."
     ),
 )
 @pytest.mark.asyncio
@@ -152,18 +148,12 @@ async def test_crm_daily_notes(
         focus=None,
         label_en="Note in the feed",
         details=(
-            (
-                "**Демонстрация результата.** Вернитесь к дате встречи в ленте и найдите сохранённую заметку.\n"
-                "\n"
-                "**Итог.** Теперь к договорённостям можно вернуться по дате."
-            )
+            "**Демонстрация результата.** Вернитесь к дате встречи в ленте и найдите сохранённую заметку.\n\n"
+            "**Итог.** Теперь к договорённостям можно вернуться по дате."
         ),
         details_en=(
-            (
-                "**Result demonstration.** Find the saved note under the meeting date in your feed.\n"
-                "\n"
-                "**Summary.** Use that date to look up what you agreed."
-            )
+            "**Result demonstration.** Find the saved note under the meeting date in your feed.\n\n"
+            "**Summary.** Use that date to look up what you agreed."
         ),
     )
 
@@ -175,24 +165,20 @@ async def test_crm_daily_notes(
     title="AI-предложения: применить разбор заметки одной кнопкой",
     title_en="AI suggestions: apply a note breakdown in one click",
     description=(
-        "**Для чего:** платформа сама разбирает заметки на записи и "
-        "дубли — остаётся только подтвердить.\n\n"
-        "**Какие проблемы решает:** после анализа заметки её черновик "
-        "может остаться неприменённым — записи не появятся в картотеке. "
-        "Очередь AI-предложений показывает такие случаи и позволяет "
+        "**Для чего:** Проверьте предложение ИИ и выберите, какие сведения перенести в картотеку.\n\n"
+        "**Какие проблемы решает:** после анализа заметки её черновик может остаться неприменённым — "
+        "записи не появятся в картотеке. Очередь AI-предложений показывает такие случаи и позволяет "
         "применить или скрыть каждый.\n\n"
-        "**Результат:** черновик применён — записи из заметки появились "
-        "в картотеке, а предложение закрылось."
+        "**Результат:** черновик применён — записи из заметки появились в картотеке, а предложение "
+        "закрылось."
     ),
     description_en=(
-        "**Purpose:** the platform breaks notes into records and "
-        "catches duplicates on its own — you only confirm.\n\n"
-        "**Problems solved:** after a note analysis its draft may stay "
-        "unapplied — records never reach the card index. The AI "
-        "suggestions queue surfaces these cases and lets you apply or "
+        "**Purpose:** Review an AI suggestion and decide what to add to your records.\n\n"
+        "**Problems solved:** after a note analysis its draft may stay unapplied — records never "
+        "reach the card index. The AI suggestions queue surfaces these cases and lets you apply or "
         "dismiss each.\n\n"
-        "**Result:** the draft is applied — records from the note "
-        "appear in the card index, and the suggestion is closed."
+        "**Result:** the draft is applied — records from the note appear in the card index, and the "
+        "suggestion is closed."
     ),
 )
 @pytest.mark.asyncio
@@ -362,18 +348,12 @@ async def test_crm_suggests_quick_add_scenario(
         focus=None,
         label_en="Draft records in the card index",
         details=(
-            (
-                "**Демонстрация результата.** Проверьте в картотеке записи из выбранного черновика.\n"
-                "\n"
-                "**Итог.** Откройте карточку, если хотите дополнить данные."
-            )
+            "**Демонстрация результата.** Проверьте в картотеке записи из выбранного черновика.\n\n"
+            "**Итог.** Откройте карточку, если хотите дополнить данные."
         ),
         details_en=(
-            (
-                "**Result demonstration.** Check the records created from the selected draft.\n"
-                "\n"
-                "**Summary.** Open a record to add more information."
-            )
+            "**Result demonstration.** Check the records created from the selected draft.\n\n"
+            "**Summary.** Open a record to add more information."
         ),
     )
 
@@ -385,26 +365,25 @@ async def test_crm_suggests_quick_add_scenario(
     title="AI-разбор заметки: записи и связи из текста",
     title_en="AI note analysis: records and links from text",
     description=(
-        "**Для чего:** написать заметку свободным текстом, а записи "
-        "картотеки получить готовыми — AI сам находит людей, компании "
-        "и связи между ними.\n\n"
-        "**Какие проблемы решает:** после встречи лень заводить "
-        "карточки руками — договорённости оседают в тексте и "
-        "теряются. AI-разбор предлагает готовый список записей: "
-        "проверил — применил одним кликом.\n\n"
-        "**Результат:** из заметки созданы записи и связи, заметка "
-        "получила AI-резюме."
+        (
+            (
+                "**Для чего:** Разберите заметку о встрече и проверьте, какие контакты и связи распознал ИИ.\n\n"
+                "**Какие проблемы решает:** В одной заметке могут быть имена нескольких участников и "
+                "договорённости с разными компаниями. Проверьте, кого ИИ предлагает связать с каждой "
+                "компанией.\n\n"
+                "**Результат:** из заметки созданы записи и связи, заметка получила AI-резюме."
+            )
+        )
     ),
     description_en=(
-        "**Purpose:** write a note in free text and get ready-made "
-        "card-index records — AI finds people, companies and links "
-        "between them.\n\n"
-        "**Problems solved:** after a meeting nobody wants to file "
-        "cards by hand — agreements sink into text and get lost. AI "
-        "analysis proposes a ready record list: review it, apply in "
-        "one click.\n\n"
-        "**Result:** records and links were created from the note, "
-        "and the note got an AI summary."
+        (
+            (
+                "**Purpose:** Analyze a meeting note and check the contacts and links AI found.\n\n"
+                "**Problems solved:** One note may mention several people and companies. Check which people "
+                "AI matched to each company.\n\n"
+                "**Result:** records and links were created from the note, and the note got an AI summary."
+            )
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -601,18 +580,12 @@ async def test_crm_ai_note_analysis_scenario(
         focus=None,
         label_en="Records in the card index",
         details=(
-            (
-                "**Демонстрация результата.** Сверьте имена и связи в картотеке с исходной заметкой о "
-                "встрече.\n"
-                "\n"
-                "**Итог.** Подтверждённые данные доступны в карточках клиентов."
-            )
+            "**Демонстрация результата.** Сверьте имена и связи в картотеке с исходной заметкой о "
+            "встрече.\n\n"
+            "**Итог.** Подтверждённые данные доступны в карточках клиентов."
         ),
         details_en=(
-            (
-                "**Result demonstration.** Compare the names and links with the original meeting note.\n"
-                "\n"
-                "**Summary.** The approved details are now in the customer records."
-            )
+            "**Result demonstration.** Compare the names and links with the original meeting note.\n\n"
+            "**Summary.** The approved details are now in the customer records."
         ),
     )

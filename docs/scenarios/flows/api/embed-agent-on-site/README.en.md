@@ -1,6 +1,6 @@
 # Embed the agent on a site
 
-**What for:** this guide shows how to place the agent chat on an external store site via an embed widget.
+**What for:** Set up a website chat and get the code to embed it on a page.
 
 **Problems it solves:** a guest link opens a separate page, but you need chat on the Green Garden storefront itself.
 

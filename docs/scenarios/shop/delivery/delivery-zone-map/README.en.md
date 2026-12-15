@@ -1,6 +1,6 @@
 # Delivery zone on the map and the customer's address check
 
-**Purpose:** the delivery zone is a polygon on the map where you deliver. The storefront checks the customer's address against it.
+**Purpose:** Draw a delivery zone and check whether it covers a customer’s address.
 
 **Problems solved:** orders outside the zone never reach checkout — no manual calls and cancellations. The customer sees the check before paying.
 

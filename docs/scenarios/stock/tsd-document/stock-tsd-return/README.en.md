@@ -1,6 +1,6 @@
 # Return by document: stock is restored
 
-**Purpose:** register a return against a completed document — a customer sent back an order or a supplier took back defectives.
+**Purpose:** Process a return on the handheld and check where the goods were credited.
 
 **Problems solved:** scanning the completed document finds it automatically — no journal digging; the return posts with one button, stock restored immediately.
 

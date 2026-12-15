@@ -29,22 +29,26 @@ from tests.ui.scenario_doc import ScenarioRecorder
     title="Заказ на витрине глазами покупателя",
     title_en="Ordering on the storefront as a customer",
     description=(
-        "**Для чего:** увидеть, что чувствует ваш покупатель — от "
-        "открытия меню до номера заказа, без всяких установок.\n\n"
-        "**Какие проблемы решает:** непонятно, удобно ли заказывать у "
-        "вас. Здесь весь путь: корзина, адрес с подсказками, зона "
-        "доставки, вход по телефону и готовый заказ.\n\n"
-        "**Результат:** заказ оформлен и попал в личный кабинет "
-        "покупателя — вкладка «Заказы» сигналит активной точкой."
+        (
+            (
+                "**Для чего:** Добавьте товар в корзину и пройдите оформление заказа до подтверждения.\n\n"
+                "**Какие проблемы решает:** Проверьте корзину, ввод адреса и выбор способа получения заказа "
+                "на примере одного товара.\n\n"
+                "**Результат:** заказ оформлен и попал в личный кабинет покупателя — вкладка «Заказы» "
+                "сигналит активной точкой."
+            )
+        )
     ),
     description_en=(
-        "**Purpose:** see what your customer experiences — from opening "
-        "the menu to the order number, no setup needed.\n\n"
-        "**Problems solved:** it is unclear whether ordering from you is "
-        "convenient. Here is the whole path: cart, address suggestions, "
-        "delivery zone, phone sign-in and a ready order.\n\n"
-        "**Result:** the order is placed and sits in the customer's "
-        "account — the Orders tab signals with an active dot."
+        (
+            (
+                "**Purpose:** Add an item to the cart and complete checkout.\n\n"
+                "**Problems solved:** Try the cart, address field and fulfillment options with a single "
+                "product.\n\n"
+                "**Result:** the order is placed and sits in the customer's account — the Orders tab signals "
+                "with an active dot."
+            )
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -219,22 +223,17 @@ async def test_storefront_checkout(
     title="Витрина на телефоне покупателя",
     title_en="The storefront on the customer's phone",
     description=(
-        "**Для чего:** большинство заказов приходят с телефона — здесь "
-        "видно, как ваша витрина выглядит и работает в руке.\n\n"
-        "**Какие проблемы решает:** меню, корзина и оформление сделаны "
-        "под палец: карточки крупные, корзина выезжает снизу, кабинет — "
-        "вкладками. Ничего устанавливать не нужно.\n\n"
-        "**Результат:** покупатель проходит весь путь одной рукой: "
-        "меню → корзина → заказ → свой кабинет."
+        "**Для чего:** Откройте витрину на телефоне и пройдите путь от каталога до корзины.\n\n"
+        "**Какие проблемы решает:** меню, корзина и оформление сделаны под палец: карточки крупные, "
+        "корзина выезжает снизу, кабинет — вкладками. Ничего устанавливать не нужно.\n\n"
+        "**Результат:** покупатель проходит весь путь одной рукой: меню → корзина → заказ → свой "
+        "кабинет."
     ),
     description_en=(
-        "**Purpose:** most orders come from phones — this shows how "
-        "your storefront looks and works in a hand.\n\n"
-        "**Problems solved:** menu, cart and checkout are made for a "
-        "thumb: large cards, a bottom cart sheet, an account in tabs. "
-        "Nothing to install.\n\n"
-        "**Result:** the customer walks the whole path one-handed: "
-        "menu → cart → order → account."
+        "**Purpose:** Browse the storefront on a phone and add a product to the cart.\n\n"
+        "**Problems solved:** menu, cart and checkout are made for a thumb: large cards, a bottom "
+        "cart sheet, an account in tabs. Nothing to install.\n\n"
+        "**Result:** the customer walks the whole path one-handed: menu → cart → order → account."
     ),
 )
 @pytest.mark.asyncio

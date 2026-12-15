@@ -1,6 +1,6 @@
 # Warehouse structure: zones and bins
 
-**Purpose:** the warehouse map is a tree of zones, bins and containers where goods actually sit, plus the system's receiving and shipping locations.
+**Purpose:** Expand the warehouse tree to find a bin in a storage zone.
 
 **Problems solved:** you will see how the warehouse is split into storage addresses, what the location types mean and what each bin holds.
 

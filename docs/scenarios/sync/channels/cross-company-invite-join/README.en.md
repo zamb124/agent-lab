@@ -1,6 +1,6 @@
 # Sync: invite another company into a channel by link
 
-**Purpose:** discuss work with a contractor or client from another company in one channel.
+**Purpose:** Invite a colleague from another company and check how they join the shared channel.
 
 **Problems solved:** no manual relaying to external participants — they write directly in the channel while access stays limited by the domain whitelist.
 

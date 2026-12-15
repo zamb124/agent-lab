@@ -2,8 +2,6 @@
 
 Выбор даты начинается с месяца и года.
 
-
-
 ![Step 1](platform-date-picker--01-default-visible.png)
 
 ## Найдите выбранное число

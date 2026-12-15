@@ -1,6 +1,6 @@
 # Picking waves: grouping orders into a run
 
-**Purpose:** group several orders into one wave — the operator walks the warehouse once instead of ten times.
+**Purpose:** Group warehouse tasks into a wave to plan a shift.
 
 **Problems solved:** open document lines are listed — tick the ones needed and the wave is ready; releasing it hands tasks to terminals in one action.
 

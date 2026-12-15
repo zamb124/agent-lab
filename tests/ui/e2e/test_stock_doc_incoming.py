@@ -32,22 +32,17 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Проводим поступление товара на склад",
     title_en="Process a goods receipt into the warehouse",
     description=(
-        "**Для чего:** эта инструкция поможет принять поставку: открыть "
-        "документ поступления и провести его до появления остатка на складе.\n\n"
-        "**Какие проблемы решает:** вы узнаете, где живут складские документы, "
-        "что означают статусы «черновик → подтверждён → зарезервирован → "
-        "проведён» и как убедиться, что товар числится на складе.\n\n"
-        "**Результат:** поступление проведено, а оценка запасов показывает "
-        "запись о принятом товаре."
+        "**Для чего:** Проведите поступление и сверьте цену и количество с документом поставки.\n\n"
+        "**Какие проблемы решает:** вы узнаете, где живут складские документы, что означают статусы "
+        "«черновик → подтверждён → зарезервирован → проведён» и как убедиться, что товар числится на "
+        "складе.\n\n"
+        "**Результат:** поступление проведено, а оценка запасов показывает запись о принятом товаре."
     ),
     description_en=(
-        "**Purpose:** this guide helps you receive a delivery: open the "
-        "receipt document and process it until the stock appears on hand.\n\n"
-        "**Problems solved:** you will learn where warehouse documents live, "
-        "what the states «draft → confirmed → reserved → done» mean, and how "
-        "to verify the goods are counted in stock.\n\n"
-        "**Result:** the receipt is validated and stock valuation shows "
-        "the accepted-goods entry."
+        "**Purpose:** Post a receipt and compare the price and quantity with the delivery document.\n\n"
+        "**Problems solved:** you will learn where warehouse documents live, what the states «draft → "
+        "confirmed → reserved → done» mean, and how to verify the goods are counted in stock.\n\n"
+        "**Result:** the receipt is validated and stock valuation shows the accepted-goods entry."
     ),
 )
 @pytest.mark.asyncio
@@ -218,23 +213,17 @@ async def test_stock_incoming_receipt(
         screenshot_name="valuation-inbound-layer",
         label_en="Check the entry in stock valuation",
         details=(
-            (
-                "**Демонстрация результата.** Откройте «Оценку» в меню слева: в журнале появилась запись "
-                "«приход» по товару — 12 шт. по цене из документа. Эта запись и есть принятый остаток на "
-                "складе.\n"
-                "\n"
-                "**Итог.** Теперь вы умеете находить поступление в журнале переводов, проводить его по "
-                "статусам и проверять результат в оценке запасов."
-            )
+            "**Демонстрация результата.** Откройте «Оценку» в меню слева: в журнале появилась запись "
+            "«приход» по товару — 12 шт. по цене из документа. Эта запись и есть принятый остаток на "
+            "складе.\n\n"
+            "**Итог.** Теперь вы умеете находить поступление в журнале переводов, проводить его по "
+            "статусам и проверять результат в оценке запасов."
         ),
         details_en=(
-            (
-                "**Result demonstration.** Open «Valuation» in the left menu: the journal now shows an "
-                "«inbound» entry for the product — 12 units at the document price. That entry is the accepted "
-                "stock.\n"
-                "\n"
-                "**Summary.** Now you can find a receipt in the transfers journal, process it through the "
-                "states, and verify the result in stock valuation."
-            )
+            "**Result demonstration.** Open «Valuation» in the left menu: the journal now shows an "
+            "«inbound» entry for the product — 12 units at the document price. That entry is the accepted "
+            "stock.\n\n"
+            "**Summary.** Now you can find a receipt in the transfers journal, process it through the "
+            "states, and verify the result in stock valuation."
         ),
     )

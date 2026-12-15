@@ -1,6 +1,6 @@
 # Attach a model context resource
 
-**What for:** this guide helps you define a shared model context resource and attach it to the answer node.
+**What for:** Connect a shared model context and check which steps use it.
 
 **Problems it solves:** window limits and context policies get copied into every node — one branch resource is cleaner.
 

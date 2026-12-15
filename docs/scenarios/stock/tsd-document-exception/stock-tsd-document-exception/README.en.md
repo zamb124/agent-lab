@@ -1,6 +1,6 @@
 # Line problem: shortage reported right from execution
 
-**Purpose:** the operator reached the assigned bin — the shelf is empty or goods are damaged. Execution shouldn't stop silently, the fact must be recorded honestly.
+**Purpose:** Report a discrepancy and check how it appears on the delivery note.
 
 **Problems solved:** the problem button on the run screen opens a sheet: reason, shortage, photos. The backend shortens the line, releases the empty spot's reservation and schedules a recount — the movement log is fixed by inventory, not by «not found».
 

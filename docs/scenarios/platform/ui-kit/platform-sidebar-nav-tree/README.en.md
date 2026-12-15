@@ -2,8 +2,6 @@
 
 Child sections sit under their parent items.
 
-
-
 ![Step 1](platform-sidebar-nav-tree--01-default-visible.png)
 
 ## Follow a branch

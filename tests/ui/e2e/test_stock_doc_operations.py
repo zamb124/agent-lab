@@ -127,22 +127,18 @@ async def _receive(
     title="Журнал движений: каждая строка товара под контролем",
     title_en="Moves journal: every stock line under control",
     description=(
-        "**Для чего:** «Движения» — лента всех строк товара: куда приехало, "
-        "откуда уехало и в каком статусе.\n\n"
-        "**Какие проблемы решает:** журнал документов показывает документ "
-        "целиком, а здесь видна каждая строка отдельно — удобно ответить "
-        "«где сейчас этот товар».\n\n"
-        "**Результат:** вы фильтруете движения по складу и статусу и "
-        "переходите к документу одной строкой."
+        "**Для чего:** Отфильтруйте движения товара и откройте документ, по которому изменился "
+        "остаток.\n\n"
+        "**Какие проблемы решает:** журнал документов показывает документ целиком, а здесь видна "
+        "каждая строка отдельно — удобно ответить «где сейчас этот товар».\n\n"
+        "**Результат:** вы фильтруете движения по складу и статусу и переходите к документу одной "
+        "строкой."
     ),
     description_en=(
-        "**Purpose:** «Moves» is the feed of every stock line: where it "
-        "arrived, where it left from and in which state.\n\n"
-        "**Problems solved:** the documents journal shows a whole document, "
-        "here each line stands alone — the quickest answer to «where is "
-        "this product now».\n\n"
-        "**Result:** you filter moves by warehouse and state and jump to "
-        "the document in one click."
+        "**Purpose:** Filter stock movements and open the document behind a balance change.\n\n"
+        "**Problems solved:** the documents journal shows a whole document, here each line stands "
+        "alone — the quickest answer to «where is this product now».\n\n"
+        "**Result:** you filter moves by warehouse and state and jump to the document in one click."
     ),
 )
 @pytest.mark.asyncio
@@ -231,22 +227,16 @@ async def test_moves_journal(
         screenshot_name="moves-open-transfer",
         label_en="Jump to the document",
         details=(
-            (
-                "**Демонстрация результата.** Номер в последней колонке открывает карточку документа, "
-                "которому принадлежит строка. Так вы быстро проверяете, какой приход или перемещение двигает "
-                "остаток.\n"
-                "\n"
-                "**Итог.** Движения отвечают на вопрос «что происходило с товаром» по каждой строке, а не "
-                "только по документу целиком."
-            )
+            "**Демонстрация результата.** Номер в последней колонке открывает карточку документа, "
+            "которому принадлежит строка. Так вы быстро проверяете, какой приход или перемещение двигает "
+            "остаток.\n\n"
+            "**Итог.** Движения отвечают на вопрос «что происходило с товаром» по каждой строке, а не "
+            "только по документу целиком."
         ),
         details_en=(
-            (
-                "**Result demonstration.** The number in the last column opens the card of the document the "
-                "line belongs to — a quick way to see which receipt or transfer moved the stock.\n"
-                "\n"
-                "**Summary.** Moves answer «what happened to the goods» line by line, not only per document."
-            )
+            "**Result demonstration.** The number in the last column opens the card of the document the "
+            "line belongs to — a quick way to see which receipt or transfer moved the stock.\n\n"
+            "**Summary.** Moves answer «what happened to the goods» line by line, not only per document."
         ),
     )
 
@@ -258,24 +248,16 @@ async def test_moves_journal(
     title="Тара и упаковки: что внутри и куда её везти",
     title_en="Containers and packages: contents and moves",
     description=(
-        "**Для чего:** палеты, короба и тележки — отдельные «ячейки» склада. "
-        "Экран «Упаковки» показывает, что лежит в каждой таре и где она "
-        "стоит.\n\n"
-        "**Какие проблемы решает:** не нужно искать товар по ячейкам — "
-        "выбираете палету и видите её содержимое, а кнопка «Переместить» "
-        "перевозит её целиком вместе со всем внутри.\n\n"
-        "**Результат:** вы открыли палету, проверили содержимое и "
-        "переместили её в другую зону."
+        "**Для чего:** Проверьте содержимое палеты и переместите её вместе с товарами.\n\n"
+        "**Какие проблемы решает:** не нужно искать товар по ячейкам — выбираете палету и видите её "
+        "содержимое, а кнопка «Переместить» перевозит её целиком вместе со всем внутри.\n\n"
+        "**Результат:** вы открыли палету, проверили содержимое и переместили её в другую зону."
     ),
     description_en=(
-        "**Purpose:** pallets, boxes and carts are warehouse «bins» of "
-        "their own. The Packages screen shows what is inside each "
-        "container and where it stands.\n\n"
-        "**Problems solved:** no need to hunt goods across bins — pick a "
-        "pallet and see its contents, and «Move» relocates it whole, "
-        "contents included.\n\n"
-        "**Result:** you opened a pallet, checked its contents and moved "
-        "it to another zone."
+        "**Purpose:** Inspect a pallet and move it with its contents.\n\n"
+        "**Problems solved:** no need to hunt goods across bins — pick a pallet and see its contents, "
+        "and «Move» relocates it whole, contents included.\n\n"
+        "**Result:** you opened a pallet, checked its contents and moved it to another zone."
     ),
 )
 @pytest.mark.asyncio
@@ -446,24 +428,18 @@ async def test_packages_containers(
         screenshot_name="container-moved",
         label_en="Move the whole pallet",
         details=(
-            (
-                "**Демонстрация результата.** Кнопка «Переместить» предлагает выбрать новое место — зону или "
-                "ячейку. После подтверждения палета и всё её содержимое числятся уже там: тащить товар "
-                "поштучно не нужно.\n"
-                "\n"
-                "**Итог.** Тара — полноценная ячейка: содержимое видно, а перемещение оформляется одним "
-                "действием."
-            )
+            "**Демонстрация результата.** Кнопка «Переместить» предлагает выбрать новое место — зону или "
+            "ячейку. После подтверждения палета и всё её содержимое числятся уже там: тащить товар "
+            "поштучно не нужно.\n\n"
+            "**Итог.** Тара — полноценная ячейка: содержимое видно, а перемещение оформляется одним "
+            "действием."
         ),
         details_en=(
-            (
-                "**Result demonstration.** The «Move» button asks for a new spot — a zone or a bin. After "
-                "confirming, the pallet and everything inside it belong to the new location: no "
-                "piece-by-piece hauling needed.\n"
-                "\n"
-                "**Summary.** A container is a full-fledged bin: contents are visible, and relocation takes a "
-                "single action."
-            )
+            "**Result demonstration.** The «Move» button asks for a new spot — a zone or a bin. After "
+            "confirming, the pallet and everything inside it belong to the new location: no "
+            "piece-by-piece hauling needed.\n\n"
+            "**Summary.** A container is a full-fledged bin: contents are visible, and relocation takes a "
+            "single action."
         ),
     )
 
@@ -475,24 +451,17 @@ async def test_packages_containers(
     title="Инвентаризация: сверить факт с учётом",
     title_en="Inventory count: reconcile actual vs recorded",
     description=(
-        "**Для чего:** периодический пересчёт ячеек держит остатки честными: "
-        "вводите фактическое количество, система показывает расхождение и "
-        "проводит корректировку.\n\n"
-        "**Какие проблемы решает:** товар теряется, бьётся, пересортивается "
-        "— без пересчёта учёт расходится с полкой. Здесь видно, какие ячейки "
-        "пора пересчитать.\n\n"
-        "**Результат:** вы внесли факт, применили пересчёт — остаток "
-        "подровнялся под реальность."
+        "**Для чего:** Пересчитайте товар в ячейке и запишите расхождение с учётным остатком.\n\n"
+        "**Какие проблемы решает:** товар теряется, бьётся, пересортивается — без пересчёта учёт "
+        "расходится с полкой. Здесь видно, какие ячейки пора пересчитать.\n\n"
+        "**Результат:** вы внесли факт, применили пересчёт — остаток подровнялся под реальность."
     ),
     description_en=(
-        "**Purpose:** periodic bin counts keep stock honest: enter the "
-        "actual quantity, the system shows the gap and posts an "
-        "adjustment.\n\n"
-        "**Problems solved:** goods get lost, broken or mixed up — without "
-        "counts the records drift from the shelf. The screen shows which "
-        "bins are due for counting.\n\n"
-        "**Result:** you entered the actual count, applied it — the "
-        "recorded stock now matches reality."
+        "**Purpose:** Count the items in a bin and record the difference from the system balance.\n\n"
+        "**Problems solved:** goods get lost, broken or mixed up — without counts the records drift "
+        "from the shelf. The screen shows which bins are due for counting.\n\n"
+        "**Result:** you entered the actual count, applied it — the recorded stock now matches "
+        "reality."
     ),
 )
 @pytest.mark.asyncio
@@ -613,8 +582,7 @@ async def test_inventory_count(
             (
                 (
                     "**Демонстрация результата.** Нажмите «Применить». Проверьте, что остаток в ячейке совпадает "
-                    "с количеством, которое вы ввели.\n"
-                    "\n"
+                    "с количеством, которое вы ввели.\n\n"
                     "**Итог.** Если количество изменилось, разницу можно проверить в журнале движений."
                 )
             )
@@ -623,8 +591,7 @@ async def test_inventory_count(
             (
                 (
                     "**Result demonstration.** Select Apply. Check that the bin balance matches the quantity you "
-                    "entered.\n"
-                    "\n"
+                    "entered.\n\n"
                     "**Summary.** If the quantity changed, look up the adjustment in the movement log."
                 )
             )
@@ -639,23 +606,16 @@ async def test_inventory_count(
     title="Настройки склада: склады, типы хранения, тара",
     title_en="Warehouse settings: warehouses, storage and container types",
     description=(
-        "**Для чего:** раздел «Настройки» держит справочники склада: сами "
-        "склады, типы хранения ячеек и виды тары.\n\n"
-        "**Какие проблемы решает:** новый склад или новый вид палеты "
-        "заводится здесь — без него не создать ячейки и тару нужного "
-        "вида.\n\n"
-        "**Результат:** вы завели склад и тип хранения через формы "
-        "настроек."
+        "**Для чего:** Создайте склад и настройте тип хранения для его ячеек.\n\n"
+        "**Какие проблемы решает:** новый склад или новый вид палеты заводится здесь — без него не "
+        "создать ячейки и тару нужного вида.\n\n"
+        "**Результат:** вы завели склад и тип хранения через формы настроек."
     ),
     description_en=(
-        "**Purpose:** the «Settings» section holds warehouse references: "
-        "the warehouses themselves, bin storage types and container "
-        "kinds.\n\n"
-        "**Problems solved:** a new warehouse or a new pallet kind is "
-        "registered here — bins and containers of the right kind cannot "
-        "be created without it.\n\n"
-        "**Result:** you registered a warehouse and a storage type via "
-        "the settings forms."
+        "**Purpose:** Create a warehouse and set up a storage type for its bins.\n\n"
+        "**Problems solved:** a new warehouse or a new pallet kind is registered here — bins and "
+        "containers of the right kind cannot be created without it.\n\n"
+        "**Result:** you registered a warehouse and a storage type via the settings forms."
     ),
 )
 @pytest.mark.asyncio
@@ -767,23 +727,17 @@ async def test_settings_warehouse(
         screenshot_name="storage-type-created",
         label_en="Storage type is ready",
         details=(
-            (
-                "**Демонстрация результата.** Тип появился в таблице склада — теперь его можно назначать "
-                "ячейкам. Так же настраиваются виды тары, ресурсы склада, правила размещения и пополнения в "
-                "соседних разделах настроек.\n"
-                "\n"
-                "**Итог.** Справочники склада ведутся в одном месте: склад создан, правила его ячеек заданы."
-            )
+            "**Демонстрация результата.** Тип появился в таблице склада — теперь его можно назначать "
+            "ячейкам. Так же настраиваются виды тары, ресурсы склада, правила размещения и пополнения в "
+            "соседних разделах настроек.\n\n"
+            "**Итог.** Справочники склада ведутся в одном месте: склад создан, правила его ячеек заданы."
         ),
         details_en=(
-            (
-                "**Result demonstration.** The type appears in the warehouse table — now it can be assigned "
-                "to bins. Container kinds, warehouse resources, putaway and reorder rules are configured the "
-                "same way in the neighbouring settings sections.\n"
-                "\n"
-                "**Summary.** Warehouse references live in one place: the warehouse is created and its bin "
-                "rules are set."
-            )
+            "**Result demonstration.** The type appears in the warehouse table — now it can be assigned "
+            "to bins. Container kinds, warehouse resources, putaway and reorder rules are configured the "
+            "same way in the neighbouring settings sections.\n\n"
+            "**Summary.** Warehouse references live in one place: the warehouse is created and its bin "
+            "rules are set."
         ),
     )
 
@@ -795,26 +749,18 @@ async def test_settings_warehouse(
     title="Единицы измерения и упаковки",
     title_en="Units of measure and packagings",
     description=(
-        "**Для чего:** раздел «Единицы измерения» ведёт два справочника: "
-        "базовые ЕИ компании (штуки, килограммы, свои «ящики») и упаковки "
-        "товаров («короб 24 шт» со своим штрихкодом).\n\n"
-        "**Какие проблемы решает:** без ЕИ товар не завести, а без "
-        "упаковки ТСД не поймёт скан кода целого короба.\n\n"
-        "**Результат:** создана своя ЕИ, к товару привязана упаковка, "
-        "лишняя ЕИ удалена — справочник соответствует реальным меркам "
-        "склада."
+        "**Для чего:** Добавьте единицу измерения и укажите, сколько товара помещается в упаковку.\n\n"
+        "**Какие проблемы решает:** без ЕИ товар не завести, а без упаковки ТСД не поймёт скан кода "
+        "целого короба.\n\n"
+        "**Результат:** создана своя ЕИ, к товару привязана упаковка, лишняя ЕИ удалена — справочник "
+        "соответствует реальным меркам склада."
     ),
     description_en=(
-        "**Purpose:** the «Units of measure» section maintains two "
-        "directories: company base UoMs (units, kilograms, custom "
-        "«crates») and product packagings («box of 24» with its own "
-        "barcode).\n\n"
-        "**Problems solved:** a product cannot be registered without a "
-        "UoM, and the mobile scanner cannot decode a full-box barcode "
-        "without a packaging.\n\n"
-        "**Result:** a custom UoM is created, a packaging is bound to "
-        "the product, the spare UoM is deleted — the directory matches "
-        "real warehouse measures."
+        "**Purpose:** Add a unit of measure and define the quantity in a package.\n\n"
+        "**Problems solved:** a product cannot be registered without a UoM, and the mobile scanner "
+        "cannot decode a full-box barcode without a packaging.\n\n"
+        "**Result:** a custom UoM is created, a packaging is bound to the product, the spare UoM is "
+        "deleted — the directory matches real warehouse measures."
     ),
 )
 @pytest.mark.asyncio
@@ -939,22 +885,16 @@ async def test_settings_uoms(
         screenshot_name="uom-deleted",
         label_en="Delete the spare UoM",
         details=(
-            (
-                "**Демонстрация результата.** Своя ЕИ удаляется корзиной с подтверждением — пока она не стала "
-                "базовой у товара. Упаковки удаляются так же из своей секции.\n"
-                "\n"
-                "**Итог.** Мерки склада описаны полностью: базовые ЕИ для товаров, упаковки — для быстрого "
-                "скана."
-            )
+            "**Демонстрация результата.** Своя ЕИ удаляется корзиной с подтверждением — пока она не стала "
+            "базовой у товара. Упаковки удаляются так же из своей секции.\n\n"
+            "**Итог.** Мерки склада описаны полностью: базовые ЕИ для товаров, упаковки — для быстрого "
+            "скана."
         ),
         details_en=(
-            (
-                "**Result demonstration.** A custom UoM is deleted via the trash icon with confirmation — as "
-                "long as no product uses it as base. Packagings are deleted the same way in their section.\n"
-                "\n"
-                "**Summary.** Warehouse measures are fully described: base UoMs for products, packagings for "
-                "fast scanning."
-            )
+            "**Result demonstration.** A custom UoM is deleted via the trash icon with confirmation — as "
+            "long as no product uses it as base. Packagings are deleted the same way in their section.\n\n"
+            "**Summary.** Warehouse measures are fully described: base UoMs for products, packagings for "
+            "fast scanning."
         ),
     )
 
@@ -966,29 +906,20 @@ async def test_settings_uoms(
     title="Справочники: техника, правила размещения и маршруты",
     title_en="Catalogs: equipment, putaway and reorder rules, routes",
     description=(
-        "**Для чего:** в «Настройках» живут рабочие справочники склада: "
-        "единицы техники (погрузчики, тележки), правила «куда класть "
-        "товар» и «когда пополнять», а также типы маршрутов.\n\n"
-        "**Какие проблемы решает:** без техники ТСД не выдаст задание "
-        "на погрузчик, без правил размещения система не подскажет ячейку "
-        "хранения, а без правил пополнения зона отбора пустеет "
+        "**Для чего:** Настройте справочники техники, маршруты и правила пополнения запасов.\n\n"
+        "**Какие проблемы решает:** без техники ТСД не выдаст задание на погрузчик, без правил "
+        "размещения система не подскажет ячейку хранения, а без правил пополнения зона отбора пустеет "
         "незаметно.\n\n"
-        "**Результат:** заведён тип техники и сам погрузчик, ячейкам "
-        "назначено правило размещения, товару — правило пополнения, "
-        "создан тип маршрута."
+        "**Результат:** заведён тип техники и сам погрузчик, ячейкам назначено правило размещения, "
+        "товару — правило пополнения, создан тип маршрута."
     ),
     description_en=(
-        "**Purpose:** the «Settings» section holds the working "
-        "directories: equipment units (forklifts, carts), «where to "
-        "store» putaway rules, «when to refill» reorder rules, and "
-        "route types.\n\n"
-        "**Problems solved:** without equipment the scanner cannot "
-        "dispatch a forklift task, without putaway rules the system "
-        "cannot suggest a storage bin, and without reorder rules the "
-        "pick zone silently runs dry.\n\n"
-        "**Result:** an equipment type and a forklift are registered, "
-        "bins get a putaway rule, the product gets a reorder rule, "
-        "and a route type is created."
+        "**Purpose:** Configure equipment, routes and replenishment rules.\n\n"
+        "**Problems solved:** without equipment the scanner cannot dispatch a forklift task, without "
+        "putaway rules the system cannot suggest a storage bin, and without reorder rules the pick "
+        "zone silently runs dry.\n\n"
+        "**Result:** an equipment type and a forklift are registered, bins get a putaway rule, the "
+        "product gets a reorder rule, and a route type is created."
     ),
 )
 @pytest.mark.asyncio
@@ -1225,23 +1156,17 @@ async def test_settings_catalogs(
         screenshot_name="route-in-table",
         label_en="Create a route type",
         details=(
-            (
-                "**Демонстрация результата.** «Маршруты» описывают путь заказа по складам — например "
-                "«комплектация → проверка → отгрузка». Здесь задаётся название и код типа, шаги добавляются в "
-                "карточке маршрута.\n"
-                "\n"
-                "**Итог.** Справочники склада заведены: техника готова к заданиям, размещение и пополнение "
-                "работают по правилам, тип маршрута ждёт своих шагов."
-            )
+            "**Демонстрация результата.** «Маршруты» описывают путь заказа по складам — например "
+            "«комплектация → проверка → отгрузка». Здесь задаётся название и код типа, шаги добавляются в "
+            "карточке маршрута.\n\n"
+            "**Итог.** Справочники склада заведены: техника готова к заданиям, размещение и пополнение "
+            "работают по правилам, тип маршрута ждёт своих шагов."
         ),
         details_en=(
-            (
-                "**Result demonstration.** «Routes» describe an order's path across warehouses — e.g. "
-                "«picking → checking → shipping». The type gets a name and a code here; steps are added on "
-                "the route card.\n"
-                "\n"
-                "**Summary.** The warehouse directories are ready: equipment is taskable, putaway and reorder "
-                "work by rules, and the route type awaits its steps."
-            )
+            "**Result demonstration.** «Routes» describe an order's path across warehouses — e.g. "
+            "«picking → checking → shipping». The type gets a name and a code here; steps are added on "
+            "the route card.\n\n"
+            "**Summary.** The warehouse directories are ready: equipment is taskable, putaway and reorder "
+            "work by rules, and the route type awaits its steps."
         ),
     )

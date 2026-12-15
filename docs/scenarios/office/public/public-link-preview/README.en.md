@@ -1,6 +1,6 @@
 # Office: view a document via public link
 
-**Purpose:** complete “Office: view a document via public link” confidently in the interface.
+**Purpose:** Open a shared document link to check the recipient’s view.
 
 **Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.
 

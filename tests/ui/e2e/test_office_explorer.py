@@ -29,23 +29,17 @@ from tests.ui.scenario_doc import ScenarioRecorder
     title="Office: проводник — поиск и организация",
     title_en="Office: explorer search and organize",
     description=(
-        "**Для чего:** освоить проводник документов — поиск по названию, виды списка, избранное и "
-        "панель сведений о файле.\n"
-        "\n"
+        "**Для чего:** Найдите файл по названию и добавьте его в избранное.\n\n"
         "**Какие проблемы решает:** поиск фильтрует список на лету — не нужно листать длинные "
         "каталоги; звёздочка избранного собирает частые файлы в одном месте; переключатель "
-        "список/сетка подстраивает вид под задачу.\n"
-        "\n"
+        "список/сетка подстраивает вид под задачу.\n\n"
         "**Результат:** нужные документы находятся, важное добавлено в избранное."
     ),
     description_en=(
-        "**Purpose:** master the document explorer — search by name, list views, favorites and the "
-        "file details panel.\n"
-        "\n"
+        "**Purpose:** Find a file by name and add it to your favorites.\n\n"
         "**Problems solved:** search filters the list instantly — no need to scroll long catalogs; "
         "the favorite star collects frequent files in one place; the list/grid toggle adapts the view "
-        "to the task.\n"
-        "\n"
+        "to the task.\n\n"
         "**Result:** needed documents are found, important ones added to favorites."
     ),
 )
@@ -179,8 +173,20 @@ async def test_office_explorer_search_and_organize(
     doc_slug="explorer-nested-catalog-row",
     title="Office: подкаталог в таблице проводника",
     title_en="Office: nested catalog in explorer table",
-    description="**Для чего:** навигация по вложенным каталогам в проводнике — папки открываются прямо из общего списка, как на компьютере.\n\n**Какие проблемы решает:** документы и подкаталоги живут в едином списке — привычная навигация без обучения; панель сведений показывает всё о выбранном каталоге, а цепочка пути не даёт заблудиться.\n\n**Результат:** вы уверенно перемещаетесь по иерархии любой глубины.",
-    description_en="**Purpose:** navigate nested catalogs in the explorer — folders open right from the common list, like on a computer.\n\n**Problems solved:** documents and subcatalogs live in a single list — familiar navigation with no training; the details panel shows everything about the selected catalog, and the breadcrumb path keeps you oriented.\n\n**Result:** you confidently move through hierarchies of any depth.",
+    description=(
+        "**Для чего:** Посмотрите сведения о вложенной папке и откройте её из таблицы файлов.\n\n"
+        "**Какие проблемы решает:** документы и подкаталоги живут в едином списке — привычная "
+        "навигация без обучения; панель сведений показывает всё о выбранном каталоге, а цепочка пути "
+        "не даёт заблудиться.\n\n"
+        "**Результат:** вы уверенно перемещаетесь по иерархии любой глубины."
+    ),
+    description_en=(
+        "**Purpose:** Inspect a subfolder and open it from the file table.\n\n"
+        "**Problems solved:** documents and subcatalogs live in a single list — familiar navigation "
+        "with no training; the details panel shows everything about the selected catalog, and the "
+        "breadcrumb path keeps you oriented.\n\n"
+        "**Result:** you confidently move through hierarchies of any depth."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

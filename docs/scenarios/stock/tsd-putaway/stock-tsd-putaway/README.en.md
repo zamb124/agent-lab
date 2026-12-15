@@ -1,6 +1,6 @@
 # Putaway after receiving: goods to their place
 
-**Purpose:** move received goods from the receiving zone into storage bins — the final step of a delivery.
+**Purpose:** Put received goods into a storage bin and check its balance.
 
 **Problems solved:** the destination bin is confirmed by scan — putting away to the wrong place is impossible; the terminal shows what awaits putaway, nothing is forgotten in receiving.
 

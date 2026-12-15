@@ -1,6 +1,6 @@
 # Open an HITL task from CRM in Tasks
 
-**What for:** this guide shows how to leave a CRM task card and open the full operator dialog in Tasks.
+**What for:** Open a task awaiting a human decision from CRM.
 
 **Problems it solves:** CRM has no customer chat — a comment there never reaches the buyer.
 

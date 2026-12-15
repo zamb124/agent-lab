@@ -1,6 +1,6 @@
 # Connect a public memory bank to an agent
 
-**Purpose:** Give an HR assistant access to a reference collection with official sources.
+**Purpose:** Connect a memory bank and check which records the agent can use.
 
 **Problems solved:** Search by topic when you do not know a bank’s name. Conversations cannot change public material.
 

@@ -1,6 +1,6 @@
 # What triggers are and how to start configuring them
 
-**What for:** this guide shows where an agent keeps automatic runs and which five trigger types exist.
+**What for:** Choose the event that should start a workflow automatically.
 
 **Problems it solves:** beginners do not know how a webhook differs from a schedule or where to start — first you need the agent and the triggers list.
 

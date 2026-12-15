@@ -1,6 +1,6 @@
 # AI suggestions: apply a note breakdown in one click
 
-**Purpose:** the platform breaks notes into records and catches duplicates on its own — you only confirm.
+**Purpose:** Review an AI suggestion and decide what to add to your records.
 
 **Problems solved:** after a note analysis its draft may stay unapplied — records never reach the card index. The AI suggestions queue surfaces these cases and lets you apply or dismiss each.
 

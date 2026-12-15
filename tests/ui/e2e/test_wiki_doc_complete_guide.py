@@ -27,26 +27,24 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title_en="Complete route: from empty tree to published page",
     description=(
         (
-            "**Для чего:** завести корпоративную базу знаний — пройти весь путь от пустого дерева до "
-            "страницы, видимой всей компании.\n"
-            "\n"
-            "**Какие проблемы решает:** регламенты и инструкции лежат в чатах и файлах. Здесь вы увидите, "
-            "как появляется аккуратная страница с заголовками, списками и общим доступом.\n"
-            "\n"
-            "**Результат:** страница написана, автосохранена и открыта для всей компании — коллеги уже "
-            "могут её читать."
+            (
+                "**Для чего:** Напишите первую инструкцию в Wiki и откройте её для коллег.\n\n"
+                "**Какие проблемы решает:** регламенты и инструкции лежат в чатах и файлах. Здесь вы увидите, "
+                "как появляется аккуратная страница с заголовками, списками и общим доступом.\n\n"
+                "**Результат:** страница написана, автосохранена и открыта для всей компании — коллеги уже "
+                "могут её читать."
+            )
         )
     ),
     description_en=(
         (
-            "**Purpose:** build a company knowledge base — walk the full route from an empty tree to a "
-            "page visible to the whole company.\n"
-            "\n"
-            "**Problems solved:** rules and instructions scattered in chats and files. Here you will see "
-            "a tidy page with headings, lists and shared access appear.\n"
-            "\n"
-            "**Result:** the page is written, autosaved and opened to the whole company — colleagues can "
-            "already read it."
+            (
+                "**Purpose:** Write your first Wiki guide and share it with colleagues.\n\n"
+                "**Problems solved:** rules and instructions scattered in chats and files. Here you will see "
+                "a tidy page with headings, lists and shared access appear.\n\n"
+                "**Result:** the page is written, autosaved and opened to the whole company — colleagues can "
+                "already read it."
+            )
         )
     ),
 )
@@ -146,18 +144,12 @@ async def test_wiki_complete_guide(
         focus=None,
         label_en="Open access for the company",
         details=(
-            (
-                "**Демонстрация результата.** Проверьте, что в настройках доступа к странице выбрана ваша "
-                "компания.\n"
-                "\n"
-                "**Итог.** Коллеги могут открыть страницу по ссылке."
-            )
+            "**Демонстрация результата.** Проверьте, что в настройках доступа к странице выбрана ваша "
+            "компания.\n\n"
+            "**Итог.** Коллеги могут открыть страницу по ссылке."
         ),
         details_en=(
-            (
-                "**Result demonstration.** Check that page access includes your company.\n"
-                "\n"
-                "**Summary.** Colleagues can now open the page using its link."
-            )
+            "**Result demonstration.** Check that page access includes your company.\n\n"
+            "**Summary.** Colleagues can now open the page using its link."
         ),
     )

@@ -19,9 +19,20 @@ os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
     tag="namespaces",
     doc_slug="console-namespaces",
     title="Как посмотреть и создать пространство компании",
-    description="**Для чего:** эта инструкция поможет администратору открыть список пространств компании в консоли и создать новое рабочее пространство.\n\n**Какие проблемы решает:** вы узнаете, где в консоли лежат пространства сотрудников и отделов, как отфильтровать личные каталоги и как добавить лёгкое пространство без CRM-шаблона.\n\n**Результат:** новое пространство видно в списке с именем, которое вы задали.",
+    description=(
+        "**Для чего:** Отфильтруйте личные пространства и добавьте новое пространство компании.\n\n"
+        "**Какие проблемы решает:** вы узнаете, где в консоли лежат пространства сотрудников и "
+        "отделов, как отфильтровать личные каталоги и как добавить лёгкое пространство без "
+        "CRM-шаблона.\n\n"
+        "**Результат:** новое пространство видно в списке с именем, которое вы задали."
+    ),
     title_en="How to view and create a company namespace",
-    description_en="**Purpose:** company namespaces — areas that separate documents, knowledge bases and data by teams and projects.\n\n**Problems solved:** the filter shows personal or shared namespaces — quick lookup; creation takes one form, and the new namespace is ready at once.\n\n**Result:** you can browse and create company namespaces.",
+    description_en=(
+        "**Purpose:** Filter your personal spaces and add a company space.\n\n"
+        "**Problems solved:** the filter shows personal or shared namespaces — quick lookup; creation "
+        "takes one form, and the new namespace is ready at once.\n\n"
+        "**Result:** you can browse and create company namespaces."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -112,14 +123,12 @@ async def test_console_namespaces_list_filter_and_create(
         ui_page_system,
         screenshot_name="namespace-created-in-list",
         details=(
-            "**Демонстрация результата.** Найдите новое пространство по имени в общем списке.\n"
-            "\n"
+            "**Демонстрация результата.** Найдите новое пространство по имени в общем списке.\n\n"
             "**Итог.** Чтобы начать работу в этом пространстве, откройте его карточку."
         ),
         label_en="Confirm the new workspace in the list",
         details_en=(
-            "**Result demonstration.** Find your new space by name in the full list.\n"
-            "\n"
+            "**Result demonstration.** Find your new space by name in the full list.\n\n"
             "**Summary.** Open its card to start working in the space."
         ),
         focus=None,

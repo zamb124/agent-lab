@@ -1,6 +1,6 @@
 # Shape agent answers: prompt and model
 
-**What for:** this guide helps you set the agent's behavior and answer model, then change the setting and save it.
+**What for:** Choose a model and write instructions for customer replies.
 
 **Problems it solves:** the agent answers differently than the shop needs, and it's unclear where to change the instruction and the model.
 

@@ -184,20 +184,18 @@ async def test_adhoc_call_channel_is_visible_and_survives_channel_switch(
     title="Sync: встреча по расписанию с гостевой ссылкой",
     title_en="Sync: scheduled meeting with a guest link",
     description=(
-        "**Для чего:** эта инструкция покажет, как запланировать встречу заранее "
-        "и получить ссылку, по которой подключатся участники.\n\n"
-        "**Какие проблемы решает:** без ссылки гости не знают, куда заходить, "
-        "а список встреч помогает не потерять запланированный звонок.\n\n"
-        "**Результат:** встреча создана и видна в списке «Запланированные "
-        "встречи», её можно открыть и изменить."
+        "**Для чего:** Назначьте время встречи в Sync и создайте ссылку для гостя.\n\n"
+        "**Какие проблемы решает:** без ссылки гости не знают, куда заходить, а список встреч "
+        "помогает не потерять запланированный звонок.\n\n"
+        "**Результат:** встреча создана и видна в списке «Запланированные встречи», её можно открыть "
+        "и изменить."
     ),
     description_en=(
-        "**What for:** this guide shows how to schedule a meeting in advance "
-        "and get a link your guests will use to join.\n\n"
-        "**Problems it solves:** without a link guests don't know where to go, "
-        "and the meetings list keeps your scheduled calls in one place.\n\n"
-        "**Result:** the meeting is created, visible in Scheduled meetings, "
-        "and can be opened for editing."
+        "**What for:** Schedule a meeting in Sync and create a guest link.\n\n"
+        "**Problems it solves:** without a link guests don't know where to go, and the meetings list "
+        "keeps your scheduled calls in one place.\n\n"
+        "**Result:** the meeting is created, visible in Scheduled meetings, and can be opened for "
+        "editing."
     ),
 )
 @pytest.mark.asyncio

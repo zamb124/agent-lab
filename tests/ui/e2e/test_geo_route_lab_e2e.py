@@ -97,16 +97,16 @@ async def _project(page: Page, lng: float, lat: float) -> tuple[float, float]:
     timeout_seconds=90,
     title="Geo: маршрутная лаборатория",
     description=(
-        "**Для чего:** построить маршрут между двумя точками и сравнить режимы движения.\n\n"
-        "**Какие проблемы решает:** карта рассчитывает дистанцию и время без "
-        "ручных измерений и пересчитывает путь для автомобиля или пешехода.\n\n"
+        "**Для чего:** Укажите начальную и конечную точки и постройте маршрут между ними.\n\n"
+        "**Какие проблемы решает:** карта рассчитывает дистанцию и время без ручных измерений и "
+        "пересчитывает путь для автомобиля или пешехода.\n\n"
         "**Результат:** маршрут A→B построен, а пеший режим показывает обновлённые метрики."
     ),
     title_en="Geo: route lab",
     description_en=(
-        "**Purpose:** build a route between two points and compare travel modes.\n\n"
-        "**Problems solved:** the map calculates distance and duration without "
-        "manual measurements and recalculates for driving or walking.\n\n"
+        "**Purpose:** Set the start and destination and calculate a route between them.\n\n"
+        "**Problems solved:** the map calculates distance and duration without manual measurements "
+        "and recalculates for driving or walking.\n\n"
         "**Result:** the A→B route is built and walking mode shows updated metrics."
     ),
 )
@@ -240,16 +240,16 @@ async def test_route_lab_builds_route_and_switches_mode(
     timeout_seconds=90,
     title="Geo: матрица времени и оптимальный объезд",
     description=(
-        "**Для чего:** сравнить время между точками и получить порядок объезда.\n\n"
-        "**Какие проблемы решает:** инструменты автоматически строят матрицу "
-        "длительностей и последовательность остановок для доставки.\n\n"
+        "**Для чего:** Сравните расстояния между несколькими точками в таблице маршрутов.\n\n"
+        "**Какие проблемы решает:** инструменты автоматически строят матрицу длительностей и "
+        "последовательность остановок для доставки.\n\n"
         "**Результат:** показаны матрица 2×2 и оптимальный порядок двух точек."
     ),
     title_en="Geo: time matrix and optimal order",
     description_en=(
-        "**Purpose:** compare travel times and obtain a stop order.\n\n"
-        "**Problems solved:** the tools automatically build a duration matrix "
-        "and a delivery stop sequence.\n\n"
+        "**Purpose:** Compare distances between several locations in the route matrix.\n\n"
+        "**Problems solved:** the tools automatically build a duration matrix and a delivery stop "
+        "sequence.\n\n"
         "**Result:** a 2×2 matrix and an optimal two-point order are displayed."
     ),
 )

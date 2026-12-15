@@ -2,8 +2,6 @@
 
 Панель позволяет вставить эмодзи в сообщение.
 
-
-
 ![Step 1](platform-emoji-picker--01-default-visible.png)
 
 ## Найдите нужный символ

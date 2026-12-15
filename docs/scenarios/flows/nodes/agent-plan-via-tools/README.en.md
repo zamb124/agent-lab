@@ -1,6 +1,6 @@
 # Agent step plan via tools
 
-**What for:** this guide shows how to attach plan tools by hand when a Skill is not needed or not available.
+**What for:** Configure the tools an agent uses to create and update a plan.
 
 **Problems it solves:** you only need a chat checklist without a Skill procedure — write and read plan tools are enough.
 

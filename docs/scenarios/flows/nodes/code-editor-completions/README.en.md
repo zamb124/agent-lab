@@ -1,6 +1,6 @@
 # How the code editor suggests methods like an IDE
 
-**What for:** this guide shows how to write node code with standard-library and platform method suggestions, like in a regular IDE.
+**What for:** Start typing a method name and choose a completion from the editor.
 
 **Problems it solves:** you do not need to memorize `json.loads` or `files.create` — the editor lists matching names and a short hint.
 

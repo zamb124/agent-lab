@@ -1,8 +1,8 @@
 # Studio and canvas: two editor modes
 
-**What for:** this guide shows how Studio differs from the canvas graph and how to switch between them.
+**What for:** Compare the studio and graph views and switch between them.
 
-**Problems it solves:** after creating an agent it is unclear where the canvas went or why there are two screens for one node.
+**Problems it solves:** Use the studio to change instructions and models. The graph shows how steps connect.
 
 **Result:** one prompt change is visible both in Studio and on the canvas.
 

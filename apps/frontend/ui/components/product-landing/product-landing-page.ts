@@ -431,7 +431,7 @@ export class ProductLandingPage extends PlatformPage {
         `;
     }
 
-    _renderCta(action = this._t('cta_button'), back = { href: '/', title: this._t('back_home') }) {
+    _renderCta(action = this._t('cta_button'), back = { href: this._localeSel.value === 'en' ? '/en' : '/', title: this._t('back_home') }) {
         const docs = this._localeSel.value === 'en' ? '/documentation/en/' : '/documentation/';
         return html`
             <section class="marketing-cta" data-cosmic-chapter data-cosmic-hue="186" data-cosmic-label=${this._t('cta_title')}>

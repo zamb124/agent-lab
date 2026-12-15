@@ -2,8 +2,6 @@
 
 A panel groups related items on a page.
 
-
-
 ![Step 1](platform-island--01-default-visible.png)
 
 ## Identify the group boundaries

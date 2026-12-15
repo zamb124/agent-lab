@@ -1,6 +1,6 @@
 # Sync: reach platform support from chat
 
-**Purpose:** ask the platform team a question right from the working chat.
+**Purpose:** Post to the support channel and locate the platform team’s reply.
 
 **Problems solved:** no searching for a support mailbox — the conversation happens in the familiar messaging interface, the reply arrives in the same channel.
 

@@ -54,8 +54,19 @@ async def _rag_upload(page: Page, tmp_path, filename: str = "reglament.txt") -> 
     doc_slug="upload-and-index-documents",
     title="Загружаем документ и ждём, пока он проиндексируется",
     title_en="Upload a document and wait for it to be indexed",
-    description="**Для чего:** добавить файл в пространство знаний и понять, когда поиск по нему уже работает.\n\n**Какие проблемы решает:** после загрузки непонятно, готов ли документ к умному поиску. Здесь показано, где смотреть статус.\n\n**Результат:** карточка документа показывает статус «Проиндексирован» — файл участвует в поиске.",
-    description_en="**Purpose:** add a file to a knowledge space and see when search over it is ready.\n\n**Problems solved:** after upload it is unclear whether the document is indexed. Here is where to check the status.\n\n**Result:** the document card shows «Indexed» status — the file is searchable.",
+    description=(
+        "**Для чего:** Проверьте по статусу файла, закончилась ли индексация и готов ли он к поиску.\n\n"
+        "**Какие проблемы решает:** Загрузка и индексация заканчиваются в разное время. Для поиска "
+        "важен статус обработки файла.\n\n"
+        "**Результат:** карточка документа показывает статус «Проиндексирован» — файл участвует в "
+        "поиске."
+    ),
+    description_en=(
+        "**Purpose:** Check whether indexing has finished and the file is ready to search.\n\n"
+        "**Problems solved:** Uploading and indexing finish at different times. Check processing "
+        "status before searching.\n\n"
+        "**Result:** the document card shows «Indexed» status — the file is searchable."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -116,15 +127,13 @@ async def test_rag_upload_and_index(
         label_en="Delete the document if needed",
         details=(
             "**Демонстрация результата.** У каждой карточки есть кнопка корзины справа: она убирает "
-            "документ из пространства и из поиска. Нажимать её сейчас не нужно — просто знайте, где она.\n"
-            "\n"
+            "документ из пространства и из поиска. Нажимать её сейчас не нужно — просто знайте, где она.\n\n"
             "**Итог.** Вы умеете загружать файлы и понимать по статусу «Проиндексирован», что документ "
             "готов к поиску."
         ),
         details_en=(
             "**Result demonstration.** Each card has a trash button on the right: it removes the document "
-            "from the space and from search. No need to click it now — just know where it is.\n"
-            "\n"
+            "from the space and from search. No need to click it now — just know where it is.\n\n"
             "**Summary.** You can upload files and tell from the «Indexed» status that a document is "
             "ready for search."
         ),
@@ -140,15 +149,17 @@ async def test_rag_upload_and_index(
     title="Ищем документ по смыслу: оценка совпадения и фрагмент",
     title_en="Find a document by meaning: match score and excerpt",
     description=(
-        "**Для чего:** найти нужное в документах обычной фразой и понять, насколько результат "
-        "подходит.\n"
-        "\n"
+        "**Для чего:** Сравните найденный отрывок с вопросом и научитесь читать процент совпадения.\n\n"
         "**Какие проблемы решает:** точные слова из документа не вспомнить. Поиск по смыслу находит "
-        "нужный фрагмент и показывает процент совпадения.\n"
-        "\n"
+        "нужный фрагмент и показывает процент совпадения.\n\n"
         "**Результат:** карточка результата с процентом совпадения и фрагментом текста документа."
     ),
-    description_en="**Purpose:** find things in documents with a plain phrase and see how well each result fits.\n\n**Problems solved:** you rarely remember the exact wording. Semantic search finds the right passage and honestly shows a match percentage.\n\n**Result:** a result card with a match percentage and the document excerpt.",
+    description_en=(
+        "**Purpose:** Compare a passage with your question and interpret the similarity score.\n\n"
+        "**Problems solved:** you rarely remember the exact wording. Semantic search finds the right "
+        "passage and shows a match percentage.\n\n"
+        "**Result:** a result card with a match percentage and the document excerpt."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -182,27 +193,6 @@ async def test_rag_semantic_search(
         details_en="Open «Search» in the left menu, pick the space and type the question as you would ask a colleague — e.g. «how do they pack fragile goods». The exact words «bubble wrap» are not in the query — semantic search works by meaning.",
         focus=page.locator("rag-search-page .query-field").first,
     )
-    await scenario.step(
-        "Найдите источник ответа",
-        page,
-        label_en="Identify the source",
-        screenshot_name="starting-screen",
-        details="Посмотрите, из какого документа взят каждый фрагмент.",
-        details_en="Check which document supplied each passage.",
-        focus=None,
-    )
-    await scenario.step(
-        "Сравните найденные отрывки",
-        page,
-        label_en="Compare the passages",
-        screenshot_name="main-controls",
-        details=(
-            "Ищите отрывок, который отвечает на вопрос целиком. Совпадения отдельных слов может быть "
-            "недостаточно."
-        ),
-        details_en="Look for a passage that addresses the whole question. Matching a few words may be misleading.",
-        focus=None,
-    )
     result_card = page.locator("rag-search-page .result-card").first
     for _ in range(30):
         await page.locator("rag-search-page .search-btn").click()
@@ -212,24 +202,41 @@ async def test_rag_semantic_search(
         except AssertionError:
             continue
     await expect(result_card).to_be_visible(timeout=10000)
-    await expect(result_card.locator(".result-score")).to_contain_text("%")
-    await expect(result_card.locator(".result-content")).to_contain_text("пупырчатой")
+    await scenario.step(
+        "Запустите поиск и откройте результаты",
+        page,
+        label_en="Run the search and review the results",
+        screenshot_name="matching-passage",
+        details="Нажмите кнопку поиска. В списке найдите карточку с отрывком из регламента доставки.",
+        details_en="Select Search and look for the card with a passage from the delivery policy.",
+        focus=result_card,
+    )
+    score = result_card.locator(".result-score")
+    await expect(score).to_contain_text("%")
+    await scenario.step(
+        "Посмотрите процент совпадения",
+        page,
+        label_en="Read the similarity score",
+        screenshot_name="similarity-score",
+        details="Чем ближе текст к вопросу по смыслу, тем выше оценка. Прочитайте сам отрывок перед ответом покупателю.",
+        details_en="A higher score means a closer match. Read the passage before replying to the customer.",
+        focus=score,
+    )
+    await expect(result_card.locator(".result-content")).to_contain_text("пупырчатой плёнкой")
     await scenario.step(
         "Проверьте, что написано об упаковке",
         page,
         screenshot_name="search-result",
         label_en="Check the packing instructions",
         details=(
-            "**Демонстрация результата.** Найдите в отрывке слова «пупырчатой плёнки» и сравните их с "
-            "вопросом об упаковке хрупкого товара.\n"
-            "\n"
+            "**Демонстрация результата.** Найдите в отрывке слова «пупырчатой плёнкой» и сравните их с "
+            "вопросом об упаковке хрупкого товара.\n\n"
             "**Итог.** Процент показывает сходство текста с вопросом. Чтобы проверить ответ, откройте "
             "исходную инструкцию."
         ),
         details_en=(
             "**Result demonstration.** Look for the reference to bubble wrap in the passage about packing "
-            "fragile goods.\n"
-            "\n"
+            "fragile goods.\n\n"
             "**Summary.** The percentage measures similarity to your question. Open the source document "
             "to verify the answer."
         ),

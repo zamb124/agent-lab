@@ -1,6 +1,6 @@
 # Switching between tasks: exit returns the line to the queue
 
-**Purpose:** the operator knows the physical walk order best — claimed a task, reached the bin and realised another line is closer. The terminal must release the first one cleanly.
+**Purpose:** Switch to a different shift task and return to the work you started.
 
 **Problems solved:** leaving a run returns the line claim to the shared queue instantly — colleagues do not wait for GC, the operator hand-picks the nearest work.
 

@@ -1,6 +1,6 @@
 # Chat settings for customers
 
-**What for:** this guide helps you control whether customers see Skill activations in chat.
+**What for:** Choose whether customers can see when an agent uses a skill.
 
 **Problems it solves:** procedure chips distract customers or, conversely, are needed for transparency — the toggle lives in chat settings.
 

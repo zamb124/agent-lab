@@ -1,6 +1,6 @@
 # Duplicate and edit a Skill
 
-**What for:** this guide helps you copy a Skill and adjust the procedure for another store case.
+**What for:** Copy a skill and edit the instructions while keeping the original version.
 
 **Problems it solves:** a similar scenario already exists, but you must not change the original — you need a copy with a new id.
 

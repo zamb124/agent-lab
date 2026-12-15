@@ -1,6 +1,6 @@
 # Check an agent’s reply in a website widget
 
-**Purpose:** Check a supplier’s delivery day without leaving the website.
+**Purpose:** Check what the agent remembers in an embedded chat.
 
 **Problems solved:** An agent may search several banks and find a match in just one of them. Which record supports the reply?
 

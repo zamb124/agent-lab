@@ -1,6 +1,6 @@
 # Space integrations: connecting amoCRM
 
-**Purpose:** link a space to an external CRM — records and fields sync automatically, and notes can be analysed by AI on a schedule.
+**Purpose:** Find the amoCRM integration and verify its callback URL.
 
 **Problems solved:** data already lives in amoCRM and typing it by hand is slow. The integration pulls customers and deals into the space and keeps them up to date.
 

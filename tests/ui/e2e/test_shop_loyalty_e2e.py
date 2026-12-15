@@ -244,22 +244,18 @@ async def test_loyalty_feature_disabled_hides_ui(
     title="Награды лояльности у покупателя",
     title_en="Customer loyalty rewards",
     description=(
-        "**Для чего:** покупатель видит, что за заказы ему начисляют "
-        "награду — и тратит её на следующий заказ прямо в чекауте.\n\n"
-        "**Какие проблемы решает:** программа лояльности работает сама: "
-        "прогресс виден во вкладке «Заказы», а награда применяется одной "
-        "кнопкой — без промокодов и бумажных карт.\n\n"
-        "**Результат:** награда списалась скидкой на заказ — в деталях "
-        "заказа видна строка «Награда лояльности»."
+        "**Для чего:** Проследите, как меняется баланс бонусных баллов покупателя.\n\n"
+        "**Какие проблемы решает:** программа лояльности работает сама: прогресс виден во вкладке "
+        "«Заказы», а награда применяется одной кнопкой — без промокодов и бумажных карт.\n\n"
+        "**Результат:** награда списалась скидкой на заказ — в деталях заказа видна строка «Награда "
+        "лояльности»."
     ),
     description_en=(
-        "**Purpose:** the customer sees rewards accruing for orders — "
-        "and spends them on the next order right at checkout.\n\n"
-        "**Problems solved:** the loyalty program works by itself: "
-        "progress is visible on the Orders tab, and the reward applies "
-        "with one tap — no promo codes or paper cards.\n\n"
-        "**Result:** the reward was spent as a discount — the order "
-        "details show a «Loyalty reward» line."
+        "**Purpose:** Track changes to a customer’s loyalty point balance.\n\n"
+        "**Problems solved:** the loyalty program works by itself: progress is visible on the Orders "
+        "tab, and the reward applies with one tap — no promo codes or paper cards.\n\n"
+        "**Result:** the reward was spent as a discount — the order details show a «Loyalty reward» "
+        "line."
     ),
 )
 @pytest.mark.asyncio

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 from pathlib import Path
@@ -22,6 +23,8 @@ _FILLER = re.compile(
     r"|откройте вариант default|проверьте визуальный результат|здесь компонент показан так"
     r"|check the starting screen|review the current screen before|the completed result is visible"
     r"|the outcome of this stage|open the default variant|verify the visual result"
+    r"|эта инструкция поможет|this guide helps you|эволюция вашего|за 1 день|обновления без простоя"
+    r"|все данные хранятся в вашей базе|интеграция с любыми системами|zero downtime"
     r"|amoNetWorkle|StockMove|platform_office|editor-config|jwt_secret|document_server_public_url|леджер|пять продуктов в одном|five products in one",
     re.I,
 )
@@ -39,8 +42,95 @@ def copy_errors(path: Path) -> list[str]:
     return errors
 
 
-def check() -> list[str]:
+def _literal(node: ast.expr | None) -> str:
+    return node.value.strip() if isinstance(node, ast.Constant) and isinstance(node.value, str) else ""
+
+
+def _guide_errors(path: Path, function: ast.AsyncFunctionDef | ast.FunctionDef, marker: ast.Call) -> list[str]:
+    """Сравнить литературные части теста с обеими публикациями, не исполняя Playwright."""
+    fields = {item.arg: _literal(item.value) for item in marker.keywords}
+    if not all(fields.get(key) for key in ("doc_slug", "service", "tag")):
+        return []
+    guide = _DOCS / fields["service"] / fields["tag"] / fields["doc_slug"]
     errors: list[str] = []
+    calls = sorted(
+        (
+            call for call in ast.walk(function)
+            if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+            and call.func.attr == "step" and isinstance(call.func.value, ast.Name)
+            and call.func.value.id in {"scenario", "component_doc"}
+        ),
+        key=lambda call: call.lineno,
+    )
+    for suffix, filename in (("", "README.md"), ("_en", "README.en.md")):
+        readme = guide / filename
+        if not readme.is_file():
+            errors.append(f"{path}:{marker.lineno}: нет {readme}")
+            continue
+        text = readme.read_text(encoding="utf-8")
+        for key in ("title", "description"):
+            value = fields.get(key + suffix)
+            if not value or value not in text:
+                errors.append(f"{path}:{marker.lineno}: {key}{suffix} не соответствует {readme}")
+        # У некоторых тестов есть дополнительные кадры из общего helper.
+        # Проверяем порядок и содержимое явно заданных шагов, пропускаем динамические значения.
+        offset = 0
+        for call in calls:
+            values = {item.arg: _literal(item.value) for item in call.keywords}
+            label = values.get("label_en") if suffix else _literal(call.args[0]) if call.args else None
+            for value in (label, values.get("details" + suffix)):
+                if not value:
+                    continue
+                pos = text.find(value, offset)
+                if pos < 0:
+                    errors.append(f"{path}:{call.lineno}: текст шага расходится с {readme}. Перезапустите UI-тест")
+                    break
+                offset = pos + len(value)
+    return errors
+
+
+def _source_errors() -> list[str]:
+    # Проверяем и маркеры до обновления README. AST собирает литералы, разбитые на строки.
+    errors: list[str] = []
+    ui_tests = REPO_ROOT / "tests/ui"
+    for pattern in ("e2e/**/test*.py", "design-system/components/*/playwright.spec.py"):
+        for path in ui_tests.glob(pattern):
+            text = path.read_text(encoding="utf-8")
+            if "mark.scenario(" not in text and "mark.ui_component(" not in text:
+                continue
+            tree = ast.parse(text)
+            for function in tree.body:
+                if not isinstance(function, (ast.AsyncFunctionDef, ast.FunctionDef)):
+                    continue
+                for marker in function.decorator_list:
+                    if isinstance(marker, ast.Call) and ast.unparse(marker.func) in {
+                        "pytest.mark.scenario", "pytest.mark.ui_component",
+                    }:
+                        errors.extend(_guide_errors(path, function, marker))
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+                    continue
+                if node.func.attr not in {"step", "scenario", "ui_component"}:
+                    continue
+                for value in [*node.args, *(item.value for item in node.keywords)]:
+                    if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                        if match := _FILLER.search(value.value):
+                            errors.append(f"{path}:{value.lineno}: {match[0]!r}")
+    for source in (REPO_ROOT / "docs/api").glob("*/*.md"):
+        if source.name.endswith(".en.md"):
+            continue
+        translation = source.with_name(source.stem.removesuffix(".ru") + ".en.md")
+        if not translation.exists():
+            errors.append(f"Отсутствует перевод {translation}")
+        else:
+            prose = re.sub(r"```.*?```", "", translation.read_text(encoding="utf-8"), flags=re.S)
+            if re.search("[а-яё]", prose, re.I):
+                errors.append(f"Нужен перевод текста {translation}")
+    return errors
+
+
+def check() -> list[str]:
+    errors = _source_errors()
     settings = get_frontend_settings()
     brand = settings.platform_brands[settings.primary_platform_domain]
     base = seo_base_url()

@@ -103,26 +103,24 @@ async def _tsd_product_create(
     title_en="Full warehouse cycle: admin setup → operator shift on the handheld",
     description=(
         (
-            "**Для чего:** единая инструкция «с нуля до результата» — от регистрации склада до "
-            "проведённых операций на терминале.\n"
-            "\n"
-            "**Какие проблемы решает:** показывает, что администратору не нужен программист — все "
-            "справочники заводятся формами; оператору не нужен компьютер — вся работа идёт сканами.\n"
-            "\n"
-            "**Результат:** склад с топологией, справочниками и правилами; принятый, перемещённый, "
-            "пересчитанный и отгруженный товар — всё записано в журнале движений."
+            (
+                "**Для чего:** Проследите путь товара от настройки склада и приёмки до сборки и отгрузки.\n\n"
+                "**Какие проблемы решает:** показывает, что администратору не нужен программист — все "
+                "справочники заводятся формами; оператору не нужен компьютер — вся работа идёт сканами.\n\n"
+                "**Результат:** склад с топологией, справочниками и правилами; принятый, перемещённый, "
+                "пересчитанный и отгруженный товар — всё записано в журнале движений."
+            )
         )
     ),
     description_en=(
         (
-            "**Purpose:** a single zero-to-result instruction — from warehouse registration to posted "
-            "handheld operations.\n"
-            "\n"
-            "**Problems solved:** shows the admin needs no programmer — every directory is filled through "
-            "forms; the operator needs no desktop — all work is done by scans.\n"
-            "\n"
-            "**Result:** a warehouse with topology, directories and rules; product received, moved, "
-            "counted and shipped — all posted to the movement log."
+            (
+                "**Purpose:** Follow goods from warehouse setup and receiving through picking and shipping.\n\n"
+                "**Problems solved:** shows the admin needs no programmer — every directory is filled through "
+                "forms; the operator needs no desktop — all work is done by scans.\n\n"
+                "**Result:** a warehouse with topology, directories and rules; product received, moved, "
+                "counted and shipped — all posted to the movement log."
+            )
         )
     ),
 )
@@ -705,20 +703,16 @@ async def test_stock_full_lifecycle(
                 (
                     "**Демонстрация результата.** Принято два товара, проведён пересчёт, перемещение между "
                     "ячейками, сборка двух позиций накладной и переезд паллеты — всё одними сканами и свайпами, "
-                    "на сущностях, которые администратор создал формами.\n"
-                    "\n"
+                    "на сущностях, которые администратор создал формами.\n\n"
                     "**Итог.** Сверьте остатки после смены с записями о приёмке, перемещении и отгрузке."
                 )
             )
         ),
         details_en=(
-            (
-                "**Result demonstration.** Two products received, a count posted, a bin-to-bin move, a "
-                "two-line order pick and a pallet move — all with scans and slides, on entities the admin "
-                "created through forms.\n"
-                "\n"
-                "**Summary.** «Set up the warehouse → hand over the terminal → the warehouse runs» — "
-                "registration to ledger with no code and no paper."
-            )
+            "**Result demonstration.** Two products received, a count posted, a bin-to-bin move, a "
+            "two-line order pick and a pallet move — all with scans and slides, on entities the admin "
+            "created through forms.\n\n"
+            "**Summary.** «Set up the warehouse → hand over the terminal → the warehouse runs» — "
+            "registration to ledger with no code and no paper."
         ),
     )

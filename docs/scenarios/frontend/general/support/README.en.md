@@ -1,6 +1,6 @@
 # Contact support
 
-**Purpose:** contact support right from the platform — the request form on one page.
+**Purpose:** Collect the error details and complete a support request.
 
 **Problems solved:** no need to look for a support email or chat — the form is always at hand; the request goes with your account context, so answers come faster.
 

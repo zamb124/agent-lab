@@ -1,6 +1,6 @@
 # Create working memory and lock the bank
 
-**Purpose:** Let an agent collect agreements, then preserve those records unchanged.
+**Purpose:** Define what the agent remembers during a conversation and which details to exclude.
 
 **Problems solved:** Disabling automatic capture for one agent still allows other agents and users to edit the bank.
 

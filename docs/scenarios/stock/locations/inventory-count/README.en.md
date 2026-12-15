@@ -1,6 +1,6 @@
 # Inventory count: reconcile actual vs recorded
 
-**Purpose:** periodic bin counts keep stock honest: enter the actual quantity, the system shows the gap and posts an adjustment.
+**Purpose:** Count the items in a bin and record the difference from the system balance.
 
 **Problems solved:** goods get lost, broken or mixed up — without counts the records drift from the shelf. The screen shows which bins are due for counting.
 

@@ -2,8 +2,6 @@
 
 Each card describes a single schema parameter.
 
-
-
 ![Step 1](platform-schema-parameter-card--01-default-visible.png)
 
 ## Check the parameter name and type

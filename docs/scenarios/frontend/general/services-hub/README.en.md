@@ -1,6 +1,6 @@
 # Services hub: open another product
 
-**Purpose:** the catalog of all platform services — quick access to any product from one screen.
+**Purpose:** Find a product in the service catalog and open it.
 
 **Problems solved:** no need to remember addresses — all products are shown as a showcase with icons and names; jumping to the needed service takes one click.
 

@@ -1169,6 +1169,7 @@ export class LandingHeader extends PlatformElement {
 
     override render(): TemplateResult {
         const uiLocale = this._localeSel.value;
+        const prefix = uiLocale === 'en' ? '/en' : '';
         const h = (sub: string) => this._lt(`header.${sub}`);
         const brand = getPlatformBrandBootstrap();
         if (!brand) {
@@ -1176,7 +1177,7 @@ export class LandingHeader extends PlatformElement {
         }
         return html`
             <header class="header-container" @click=${this._onHeaderBarClick}>
-                <a href="/" class="logo" @click=${this._closeMobileMenu}>
+                <a href=${prefix || '/'} class="logo" @click=${this._closeMobileMenu}>
                     <img class="logo-wordmark" src="/static/core/assets/service_logos/linnex_test.png" alt="${brand.platformName}" />
                 </a>
                 
@@ -1200,10 +1201,10 @@ export class LandingHeader extends PlatformElement {
                         </div>
                     </div>
                     <a href=${this._localeSel.value === 'en' ? '/documentation/en/' : '/documentation/'} class="nav-link">${h('docs')}</a>
-                    <a href="/support" class="nav-link" @click=${this._handleNavClick}>${h('support')}</a>
-                    <a href="/blog" class="nav-link" @click=${this._handleNavClick}>${h('blog')}</a>
-                    <a href="/about" class="nav-link" @click=${this._handleNavClick}>${h('company_page')}</a>
-                    <a href="/roadmap" class="nav-link" @click=${this._handleNavClick}>${h('roadmap')}</a>
+                    <a href=${prefix + '/support'} class="nav-link" @click=${this._handleNavClick}>${h('support')}</a>
+                    <a href=${prefix + '/blog'} class="nav-link" @click=${this._handleNavClick}>${h('blog')}</a>
+                    <a href=${prefix + '/about'} class="nav-link" @click=${this._handleNavClick}>${h('company_page')}</a>
+                    <a href=${prefix + '/roadmap'} class="nav-link" @click=${this._handleNavClick}>${h('roadmap')}</a>
                 </nav>
                 
                 <div class="header-actions">
@@ -1280,10 +1281,10 @@ export class LandingHeader extends PlatformElement {
                         </div>
                         <div class="mobile-secondary-grid">
                             <a href=${this._localeSel.value === 'en' ? '/documentation/en/' : '/documentation/'} class="mobile-secondary-link" @click=${this._handleNavClick}>${h('docs')}</a>
-                            <a href="/support" class="mobile-secondary-link" @click=${this._handleNavClick}>${h('support')}</a>
-                            <a href="/blog" class="mobile-secondary-link" @click=${this._handleNavClick}>${h('blog')}</a>
-                            <a href="/about" class="mobile-secondary-link" @click=${this._handleNavClick}>${h('company_page')}</a>
-                            <a href="/roadmap" class="mobile-secondary-link" @click=${this._handleNavClick}>${h('roadmap')}</a>
+                            <a href=${prefix + '/support'} class="mobile-secondary-link" @click=${this._handleNavClick}>${h('support')}</a>
+                            <a href=${prefix + '/blog'} class="mobile-secondary-link" @click=${this._handleNavClick}>${h('blog')}</a>
+                            <a href=${prefix + '/about'} class="mobile-secondary-link" @click=${this._handleNavClick}>${h('company_page')}</a>
+                            <a href=${prefix + '/roadmap'} class="mobile-secondary-link" @click=${this._handleNavClick}>${h('roadmap')}</a>
                         </div>
                     </nav>
 

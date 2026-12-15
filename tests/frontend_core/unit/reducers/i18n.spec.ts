@@ -77,3 +77,20 @@ describe('локаль оболочки и Flow UI', () => {
         }
     });
 });
+
+describe('Public route language', () => {
+    it('uses the Russian alternate even for an English browser, without changing private routes', () => {
+        vi.stubGlobal('document', { head: { querySelector: () => ({ href: 'https://example.test/products/wiki' }) } });
+        vi.stubGlobal('localStorage', { getItem: () => 'en' });
+        try {
+            vi.stubGlobal('location', { pathname: '/products/wiki' });
+            expect(resolveInitialUiLocale()).toBe('ru');
+            vi.stubGlobal('location', { pathname: '/en/products/wiki' });
+            expect(resolveInitialUiLocale()).toBe('en');
+            vi.stubGlobal('location', { pathname: '/dashboard' });
+            expect(resolveInitialUiLocale()).toBe('en');
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+});

@@ -1,6 +1,6 @@
 # Keep a large graph readable
 
-**What for:** this guide helps keep a complex Green Garden agent readable and find data wiring issues quickly.
+**What for:** Arrange the workflow blocks so you can check their connections.
 
 **Problems it solves:** the graph grows, data links get lost, and warnings appear about missing inputs.
 

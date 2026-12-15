@@ -1,6 +1,6 @@
 # Office: recent, starred, and trash
 
-**Purpose:** quick access to working documents and safe deletion — the Recents, Favorites and trash sections.
+**Purpose:** Switch file views and find deleted documents in the trash.
 
 **Problems solved:** Recents return you to this morning's file in one click; deleted items don't vanish — the trash keeps files until the final decision, restoration takes one click.
 

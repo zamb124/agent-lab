@@ -1,6 +1,6 @@
 # Sync: create a channel in a space
 
-**Purpose:** create a separate channel for a team discussion.
+**Purpose:** Create a project channel in your team’s space.
 
 **Problems solved:** the guide shows where to open the form, how to enter a clear name, and how to verify that the channel is available in the chat list.
 

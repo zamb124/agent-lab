@@ -15,8 +15,8 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     doc_slug="platform-cron-field",
     title="Расписание автоматики",
     title_en="Recurring schedule",
-    description="Выражение cron задаёт время и частоту повторного запуска.",
-    description_en="A cron expression sets the time and frequency of recurring runs.",
+    description="Например, расписание `0 9 * * 1` означает запуск по понедельникам в 09:00. Сверьте часовой пояс задания с рабочим временем команды.",
+    description_en="For example, `0 9 * * 1` runs every Monday at 09:00. Check the job’s time zone against your team’s working hours.",
 )
 @pytest.mark.asyncio
 async def test_platform_cron_field_default_gallery(

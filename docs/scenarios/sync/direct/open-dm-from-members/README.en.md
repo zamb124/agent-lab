@@ -1,6 +1,6 @@
 # Sync: open a chat with a company member
 
-**Purpose:** this guide helps you find a colleague in Sync and open a direct conversation.
+**Purpose:** Find a colleague and open a direct conversation in Sync.
 
 **Problems it solves:** you will learn where to search for company members, how to narrow the list by name, and how to confirm that the correct conversation is open.
 

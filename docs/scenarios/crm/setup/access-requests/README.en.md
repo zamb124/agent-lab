@@ -1,6 +1,6 @@
 # Access requests to records
 
-**Purpose:** handle colleagues' requests to open a restricted record — approve or reject in one click.
+**Purpose:** Check who requested access and why before approving or declining it.
 
 **Problems solved:** an employee sees a link to a record but has no access to it. They send a request with a note, and the owner decides — grant access or not. No chat threads needed.
 

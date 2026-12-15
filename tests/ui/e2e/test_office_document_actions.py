@@ -27,8 +27,19 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="document-actions-move-rename-delete",
     title="Office: действия с документами",
     title_en="Office: document actions",
-    description="**Для чего:** ежедневные операции над документами — переименование, перемещение и удаление через меню действий файла.\n\n**Какие проблемы решает:** все действия собраны в одном меню у документа — не нужно искать их по разным экранам; удаление отправляет файл в корзину, откуда его можно вернуть.\n\n**Результат:** документы переименованы и упорядочены, ненужное лежит в корзине.",
-    description_en="**Purpose:** daily operations on documents — renaming, moving and deleting through the file actions menu.\n\n**Problems solved:** all actions are collected in one menu on the document — no need to hunt across screens; deletion sends the file to the trash from where it can be restored.\n\n**Result:** documents renamed and organized, unneeded ones lie in the trash.",
+    description=(
+        "**Для чего:** Переименуйте документ, переместите его в другой каталог и удалите ненужную "
+        "копию.\n\n"
+        "**Какие проблемы решает:** все действия собраны в одном меню у документа — не нужно искать "
+        "их по разным экранам; удаление отправляет файл в корзину, откуда его можно вернуть.\n\n"
+        "**Результат:** документы переименованы и упорядочены, ненужное лежит в корзине."
+    ),
+    description_en=(
+        "**Purpose:** Rename a document, move it to another folder and delete an unwanted copy.\n\n"
+        "**Problems solved:** all actions are collected in one menu on the document — no need to hunt "
+        "across screens; deletion sends the file to the trash from where it can be restored.\n\n"
+        "**Result:** documents renamed and organized, unneeded ones lie in the trash."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

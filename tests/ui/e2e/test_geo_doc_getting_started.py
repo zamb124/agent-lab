@@ -66,14 +66,14 @@ async def _geo_graph_imported(geo_worker: None) -> None:
     timeout_seconds=90,
     title="Находим адрес на карте",
     description=(
-        "**Для чего:** быстро найти нужный адрес на карте Geo.\n\n"
-        "**Какие проблемы решает:** вместо ручного перемещения по карте можно "
-        "использовать подсказки адресного справочника.\n\n"
+        "**Для чего:** Найдите дом по адресу и проверьте его положение на карте.\n\n"
+        "**Какие проблемы решает:** вместо ручного перемещения по карте можно использовать подсказки "
+        "адресного справочника.\n\n"
         "**Результат:** карта перемещена к выбранному адресу и отмечает его пином."
     ),
     title_en="Find an address on the map",
     description_en=(
-        "**Purpose:** quickly find the required address on the Geo map.\n\n"
+        "**Purpose:** Look up a street address and verify its position on the map.\n\n"
         "**Problems solved:** directory suggestions replace manual map panning.\n\n"
         "**Result:** the map moves to the selected address and marks it with a pin."
     ),
@@ -168,24 +168,18 @@ async def test_geo_address_lookup_on_map(
         screenshot_name="address-found-pin",
         label_en="Type an address and pick a suggestion",
         details=(
-            (
-                "**Демонстрация результата.** Начните печатать название улицы — например, «Тверская». Под "
-                "строкой появятся подсказки из справочника: выберите нужную — карта сама перелетит к точке и "
-                "поставит пин.\n"
-                "\n"
-                "**Итог.** Адрес найден: не нужно листать карту вручную — поиск знает справочник и приводит "
-                "вас прямо к дому."
-            )
+            "**Демонстрация результата.** Начните печатать название улицы — например, «Тверская». Под "
+            "строкой появятся подсказки из справочника: выберите нужную — карта сама перелетит к точке и "
+            "поставит пин.\n\n"
+            "**Итог.** Адрес найден: не нужно листать карту вручную — поиск знает справочник и приводит "
+            "вас прямо к дому."
         ),
         details_en=(
-            (
-                "**Result demonstration.** Start typing the address — the first letters of the street are "
-                "enough. Suggestions from the directory appear under the box: pick one — the map flies to the "
-                "point and drops a pin.\n"
-                "\n"
-                "**Summary.** The address is found: no manual map scrolling — search knows the directory and "
-                "takes you straight to the building."
-            )
+            "**Result demonstration.** Start typing the address — the first letters of the street are "
+            "enough. Suggestions from the directory appear under the box: pick one — the map flies to the "
+            "point and drops a pin.\n\n"
+            "**Summary.** The address is found: no manual map scrolling — search knows the directory and "
+            "takes you straight to the building."
         ),
         focus=page.locator("platform-map").first,
     )
@@ -204,17 +198,16 @@ async def _geo_nav(page: Page, index: int, *, page_selector: str) -> None:
     timeout_seconds=120,
     title="Знакомимся с Geo: карта, адреса, источники, лаборатории",
     description=(
-        "**Для чего:** познакомиться с основными разделами Geo.\n\n"
-        "**Какие проблемы решает:** обзор показывает, где искать адреса, "
-        "проверять источники и работать с маршрутами и картой.\n\n"
-        "**Результат:** вы ориентируетесь в навигации Geo и знаете назначение "
-        "каждого раздела."
+        "**Для чего:** Посмотрите, какие территории и данные доступны в Geo.\n\n"
+        "**Какие проблемы решает:** обзор показывает, где искать адреса, проверять источники и "
+        "работать с маршрутами и картой.\n\n"
+        "**Результат:** вы ориентируетесь в навигации Geo и знаете назначение каждого раздела."
     ),
     title_en="Meet Geo: map, addresses, sources, labs",
     description_en=(
-        "**Purpose:** become familiar with the main Geo sections.\n\n"
-        "**Problems solved:** the tour shows where to search addresses, inspect "
-        "sources, and work with routes and maps.\n\n"
+        "**Purpose:** Check the areas and data available in Geo.\n\n"
+        "**Problems solved:** the tour shows where to search addresses, inspect sources, and work "
+        "with routes and maps.\n\n"
         "**Result:** you can navigate Geo and understand each section."
     ),
 )

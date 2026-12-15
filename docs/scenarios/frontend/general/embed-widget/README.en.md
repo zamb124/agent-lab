@@ -1,6 +1,6 @@
 # Agent chat on your site
 
-**Purpose:** the «Embed widgets» page creates a chat window with a company agent that goes onto any site with one line of code.
+**Purpose:** Choose a widget agent and get the code to add to your website.
 
 **Problems solved:** site visitors ask the agent right away — no signup, nothing to install.
 

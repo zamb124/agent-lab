@@ -1,8 +1,8 @@
 # Manage company MCP servers
 
-**What for:** this guide helps you add an MCP server to the company and verify its tools.
+**What for:** Add a company MCP server and review the available tools.
 
-**Problems it solves:** it is unclear where shared MCP servers live and how to install one from the catalog.
+**Problems it solves:** Before installing, check whether a colleague has already added this server to the company catalog.
 
 **Result:** the MCP server is installed, synced, and ready for agents.
 

@@ -1,6 +1,6 @@
 # Run the agent from an HTTP webhook
 
-**What for:** an external store system can start the agent with a plain HTTP POST.
+**What for:** Create a webhook and send a test request to start the agent.
 
 **Problems it solves:** warehouse or CRM events arrive neither from Telegram nor on a schedule — you need a protected URL with a secret.
 

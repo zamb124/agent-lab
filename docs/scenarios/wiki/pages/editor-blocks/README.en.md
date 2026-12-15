@@ -1,6 +1,6 @@
 # Block editor: headings, lists, quotes and code
 
-**Purpose:** format pages cleanly — headings, lists, quotes and code blocks without the mouse, right while typing.
+**Purpose:** Use shortcuts to turn plain text into headings and lists.
 
 **Problems solved:** a wall of text is hard to read. Short commands ('# ', '- ', '> ', '```') instantly turn a line into the right block.
 

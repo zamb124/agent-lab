@@ -1,6 +1,6 @@
 # Office: document actions
 
-**Purpose:** daily operations on documents — renaming, moving and deleting through the file actions menu.
+**Purpose:** Rename a document, move it to another folder and delete an unwanted copy.
 
 **Problems solved:** all actions are collected in one menu on the document — no need to hunt across screens; deletion sends the file to the trash from where it can be restored.
 

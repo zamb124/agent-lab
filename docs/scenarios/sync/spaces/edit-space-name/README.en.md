@@ -1,6 +1,6 @@
 # Sync: transcription defaults
 
-**Purpose:** this guide helps you enable automatic transcription for voice messages in Sync.
+**Purpose:** Locate the transcription settings in Sync and review your choices.
 
 **Problems it solves:** members can understand voice messages without listening to each recording because Sync prepares the text.
 

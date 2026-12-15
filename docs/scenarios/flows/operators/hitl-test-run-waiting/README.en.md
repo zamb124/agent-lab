@@ -1,6 +1,6 @@
 # Operator wait in Test Run
 
-**What for:** this guide shows how to verify operator handoff inside the agent editor without opening the public chat.
+**What for:** Run a test conversation and check when the agent waits for an operator.
 
 **Problems it solves:** it is easy to debug HITL on the canvas and miss that the customer is already waiting — Test Run must show the same banner and locked input.
 

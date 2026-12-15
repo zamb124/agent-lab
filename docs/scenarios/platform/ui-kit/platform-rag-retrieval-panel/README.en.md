@@ -2,8 +2,6 @@
 
 Search retrieves document passages for the agent’s reply.
 
-
-
 ![Step 1](platform-rag-retrieval-panel--01-default-visible.png)
 
 ## Match a passage to its source

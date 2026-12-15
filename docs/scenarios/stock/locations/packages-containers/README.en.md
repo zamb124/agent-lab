@@ -1,6 +1,6 @@
 # Containers and packages: contents and moves
 
-**Purpose:** pallets, boxes and carts are warehouse «bins» of their own. The Packages screen shows what is inside each container and where it stands.
+**Purpose:** Inspect a pallet and move it with its contents.
 
 **Problems solved:** no need to hunt goods across bins — pick a pallet and see its contents, and «Move» relocates it whole, contents included.
 

@@ -2,8 +2,6 @@
 
 Point to an item to see more information beside it.
 
-
-
 ![Step 1](platform-hover-card--01-default-visible.png)
 
 ## Match the card to its source

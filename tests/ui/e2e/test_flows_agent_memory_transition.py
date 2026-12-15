@@ -48,13 +48,16 @@ async def _seed_memory_chain(origin: str, auth_token: str, *, namespace: str) ->
     title="Как подключить банк компании и проверить его записи",
     title_en="Connect a company bank and inspect its records",
     description=(
-        "**Для чего:** Дать агенту доступ к договорённостям с клиентом и проверить срок сдачи отчёта.\n\n"
-        "**Какие проблемы решает:** Нужно использовать записи коллег и при этом управлять сохранением новых фактов из чата.\n\n"
-        "**Результат:** Вы подключите существующий банк, уточните одну запись и проверите, что найдёт агент."
+        "**Для чего:** Проследите, как сведения из разговора попадают в память агента.\n\n"
+        "**Какие проблемы решает:** Нужно использовать записи коллег и при этом управлять сохранением "
+        "новых фактов из чата.\n\n"
+        "**Результат:** Вы подключите существующий банк, уточните одну запись и проверите, что найдёт "
+        "агент."
     ),
     description_en=(
-        "**Purpose:** Help an agent look up an agreement with a customer about a reporting deadline.\n\n"
-        "**Problems solved:** Use records your colleagues already maintain and control whether conversations add new facts.\n\n"
+        "**Purpose:** Follow a detail from a conversation into agent memory.\n\n"
+        "**Problems solved:** Use records your colleagues already maintain and control whether "
+        "conversations add new facts.\n\n"
         "**Result:** Connect an existing bank, update a record and check what the agent can retrieve."
     ),
 )

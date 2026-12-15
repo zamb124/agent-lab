@@ -1,6 +1,6 @@
 # Connect a Telegram bot to the agent
 
-**What for:** inbound Telegram bot messages will start the agent and get a reply.
+**What for:** Connect a Telegram bot and test its automatic reply.
 
 **Problems it solves:** customers message the store bot, and the assistant must answer — without copying chats by hand.
 

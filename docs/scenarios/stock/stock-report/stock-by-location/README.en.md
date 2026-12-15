@@ -1,6 +1,6 @@
 # Stock by location: what sits where
 
-**Purpose:** the Stock by location report answers «where does stock sit and how much is free»: rows are grouped by warehouse addresses with per-location subtotals.
+**Purpose:** Expand bin balances and compare available quantities with total stock.
 
 **Problems solved:** no need to open each bin separately — the report shows the whole warehouse at once, and the grouping switch pivots the same selection by product.
 

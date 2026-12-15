@@ -1,6 +1,6 @@
 # Office: workspace and catalogs
 
-**Purpose:** build the storage structure from scratch — workspace, root and nested catalogs of any depth.
+**Purpose:** Choose a workspace and set up folders for project documents.
 
 **Problems solved:** the workspace separates a project's or team's documents from the rest; the catalog tree and breadcrumb path give an overview of the whole structure — you see where you are and what belongs where.
 

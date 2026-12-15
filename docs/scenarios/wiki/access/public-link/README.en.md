@@ -1,6 +1,6 @@
 # Wiki: public link to a section
 
-**Purpose:** share a Wiki section with someone who has no account.
+**Purpose:** Open a section through a public link and check what a reader can see.
 
 **Problems solved:** an external participant receives one address and reads the section and its subpages without signing in.
 

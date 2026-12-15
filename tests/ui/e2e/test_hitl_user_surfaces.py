@@ -50,22 +50,19 @@ _ = os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
     doc_slug="hitl-customer-writes-during-takeover",
     title="Покупатель пишет, пока оператор ведёт диалог",
     description=(
-        "**Для чего:** эта инструкция покажет, что в режиме перехвата диалога "
-        "покупатель может продолжать писать в чат агента, не дожидаясь закрытия задачи.\n\n"
-        "**Какие проблемы решает:** спорный возврат требует уточнений с обеих сторон — "
-        "если поле ввода у покупателя блокируется, оператор не получает номер заказа "
-        "и фото вовремя.\n\n"
-        "**Результат:** после передачи оператору покупатель отправляет сообщение, "
-        "оно появляется в ленте, задача остаётся открытой."
+        "**Для чего:** Проверьте, как новые сообщения покупателя появляются в чате оператора.\n\n"
+        "**Какие проблемы решает:** спорный возврат требует уточнений с обеих сторон — если поле "
+        "ввода у покупателя блокируется, оператор не получает номер заказа и фото вовремя.\n\n"
+        "**Результат:** после передачи оператору покупатель отправляет сообщение, оно появляется в "
+        "ленте, задача остаётся открытой."
     ),
     title_en="Customer writes during dialog takeover",
     description_en=(
-        "**What for:** this guide shows that in dialog takeover the customer can keep "
-        "writing in the agent chat without waiting for the task to close.\n\n"
-        "**Problems it solves:** a disputed return needs details from both sides — if "
-        "the customer input is locked, the operator never gets the order number in time.\n\n"
-        "**Result:** after handoff the customer sends a message, it appears in the "
-        "thread, and the task stays open."
+        "**What for:** Check how new customer messages appear in the operator chat.\n\n"
+        "**Problems it solves:** a disputed return needs details from both sides — if the customer "
+        "input is locked, the operator never gets the order number in time.\n\n"
+        "**Result:** after handoff the customer sends a message, it appears in the thread, and the "
+        "task stays open."
     ),
 )
 @pytest.mark.asyncio
@@ -168,21 +165,16 @@ async def test_hitl_user_takeover_append(
     doc_slug="hitl-embed-waiting-banner",
     title="Ожидание оператора в виджете на сайте",
     description=(
-        "**Для чего:** эта инструкция покажет, как покупатель на сайте магазина видит "
-        "ожидание оператора в том же виджете, что и обычный чат агента.\n\n"
-        "**Какие проблемы решает:** спорный возврат с внешнего сайта не должен "
-        "выглядеть как «чат сломался» — нужна понятная плашка и заблокированный ввод "
-        "в режиме одного ответа.\n\n"
-        "**Результат:** в embed-виджете видна плашка ожидания, поле ввода только "
-        "для чтения."
+        "**Для чего:** Посмотрите, что показывает виджет сайта, пока покупатель ждёт сотрудника.\n\n"
+        "**Какие проблемы решает:** спорный возврат с внешнего сайта не должен выглядеть как «чат "
+        "сломался» — нужна понятная плашка и заблокированный ввод в режиме одного ответа.\n\n"
+        "**Результат:** в embed-виджете видна плашка ожидания, поле ввода только для чтения."
     ),
     title_en="Operator wait in the on-site widget",
     description_en=(
-        "**What for:** this guide shows how a customer on the store site sees operator "
-        "wait in the same widget as regular agent chat.\n\n"
-        "**Problems it solves:** a disputed return from an external site must not look "
-        "like a broken chat — they need a clear banner and a locked input in "
-        "single-reply mode.\n\n"
+        "**What for:** See what the website widget displays while a customer waits for support.\n\n"
+        "**Problems it solves:** a disputed return from an external site must not look like a broken "
+        "chat — they need a clear banner and a locked input in single-reply mode.\n\n"
         "**Result:** the embed widget shows the waiting banner and a read-only composer."
     ),
 )
@@ -378,21 +370,16 @@ async def test_hitl_embed_takeover_user_and_operator(
     doc_slug="hitl-test-run-waiting",
     title="Ожидание оператора в тестовом запуске",
     description=(
-        "**Для чего:** эта инструкция покажет, как проверить передачу оператору прямо "
-        "в редакторе агента, не выходя на публичный чат.\n\n"
-        "**Какие проблемы решает:** легко отладить HITL на канве и не понять, что "
-        "покупатель уже ждёт — Test Run должен показать ту же плашку и тот же "
-        "заблокированный ввод.\n\n"
-        "**Результат:** в панели запуска видна плашка ожидания, поле ввода только "
-        "для чтения."
+        "**Для чего:** Запустите тестовый диалог и проверьте, когда агент начинает ждать оператора.\n\n"
+        "**Какие проблемы решает:** легко отладить HITL на канве и не понять, что покупатель уже ждёт "
+        "— Test Run должен показать ту же плашку и тот же заблокированный ввод.\n\n"
+        "**Результат:** в панели запуска видна плашка ожидания, поле ввода только для чтения."
     ),
     title_en="Operator wait in Test Run",
     description_en=(
-        "**What for:** this guide shows how to verify operator handoff inside the "
-        "agent editor without opening the public chat.\n\n"
-        "**Problems it solves:** it is easy to debug HITL on the canvas and miss that "
-        "the customer is already waiting — Test Run must show the same banner and "
-        "locked input.\n\n"
+        "**What for:** Run a test conversation and check when the agent waits for an operator.\n\n"
+        "**Problems it solves:** it is easy to debug HITL on the canvas and miss that the customer is "
+        "already waiting — Test Run must show the same banner and locked input.\n\n"
         "**Result:** the run panel shows the waiting banner and a read-only composer."
     ),
 )

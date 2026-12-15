@@ -1,6 +1,6 @@
 # Office: edit in OnlyOffice
 
-**Purpose:** edit Word documents, spreadsheets and presentations right in the browser — a full office editor without installing software.
+**Purpose:** Open a document in ONLYOFFICE and check how edits are saved.
 
 **Problems solved:** the editor opens with a double click and saves everything automatically — losing edits is impossible; reopening shows changes in place.
 

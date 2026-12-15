@@ -28,24 +28,18 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Номенклатура: товары склада",
     title_en="Catalog: warehouse products",
     description=(
-        "**Для чего:** «Номенклатура» — справочник товаров склада: "
-        "артикул, название, метод оценки стоимости и правило учёта "
-        "партий.\n\n"
-        "**Какие проблемы решает:** вы поймёте, что видно по каждому "
-        "товару — как склад считает стоимость остатка (FIFO или "
-        "стандартная цена) и ведёт ли товар серии или сроки годности.\n\n"
-        "**Результат:** товар виден в номенклатуре с артикулом, ценой "
-        "и методом оценки."
+        "**Для чего:** Найдите товар в номенклатуре и проверьте, как склад рассчитывает его "
+        "стоимость.\n\n"
+        "**Какие проблемы решает:** вы поймёте, что видно по каждому товару — как склад считает "
+        "стоимость остатка (FIFO или стандартная цена) и ведёт ли товар серии или сроки годности.\n\n"
+        "**Результат:** товар виден в номенклатуре с артикулом, ценой и методом оценки."
     ),
     description_en=(
-        "**Purpose:** the Catalog is the warehouse product book: "
-        "SKU, name, valuation method and the lot-tracking rule.\n\n"
-        "**Problems solved:** you will understand what each product "
-        "shows — how the warehouse costs the on-hand value (FIFO or "
-        "standard price) and whether the product tracks lots or "
-        "expiry dates.\n\n"
-        "**Result:** the product is listed in the catalog with its "
-        "SKU, price and valuation method."
+        "**Purpose:** Find a product in the catalog and check its valuation method.\n\n"
+        "**Problems solved:** you will understand what each product shows — how the warehouse costs "
+        "the on-hand value (FIFO or standard price) and whether the product tracks lots or expiry "
+        "dates.\n\n"
+        "**Result:** the product is listed in the catalog with its SKU, price and valuation method."
     ),
 )
 @pytest.mark.asyncio
@@ -129,18 +123,14 @@ async def test_products_catalog(
         screenshot_name="products-columns",
         label_en="What the columns mean",
         details=(
-            (
-                "«Метод оценки» решает, как считать стоимость остатка: FIFO списывает партии от старой к "
-                "новой, стандартная цена фиксирует стоимость карточкой. «Учёт» показывает, ведётся ли товар "
-                "по партиям или сериям — для сроков годности и гарантий."
-            )
+            "«Метод оценки» решает, как считать стоимость остатка: FIFO списывает партии от старой к "
+            "новой, стандартная цена фиксирует стоимость карточкой. «Учёт» показывает, ведётся ли товар "
+            "по партиям или сериям — для сроков годности и гарантий."
         ),
         details_en=(
-            (
-                "Valuation method decides how on-hand cost is computed: FIFO consumes batches oldest to "
-                "newest, standard price fixes the cost on the card. Tracking shows whether the product is "
-                "kept by lots or serials — for expiry dates and warranties."
-            )
+            "Valuation method decides how on-hand cost is computed: FIFO consumes batches oldest to "
+            "newest, standard price fixes the cost on the card. Tracking shows whether the product is "
+            "kept by lots or serials — for expiry dates and warranties."
         ),
     )
 

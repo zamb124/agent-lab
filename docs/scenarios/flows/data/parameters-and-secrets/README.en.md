@@ -1,6 +1,6 @@
 # Agent parameters and secrets
 
-**What for:** this guide moves greeting and contacts into variables and secrets into protected storage.
+**What for:** Move the greeting to a variable and store access keys separately from the workflow text.
 
 **Problems it solves:** editing support email in every prompt is tedious — variables and @var: simplify maintenance.
 

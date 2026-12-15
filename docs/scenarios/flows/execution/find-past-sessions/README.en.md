@@ -1,8 +1,8 @@
 # Find and resume past sessions
 
-**What for:** this guide helps you find a past customer dialog and return to it from the editor.
+**What for:** Find a past customer conversation and continue where it ended.
 
-**Problems it solves:** after several test runs the needed conversation is lost and it is unclear where to look.
+**Problems it solves:** For an agent with several test chats, compare the last messages and start times.
 
 **Result:** the sessions list is open from the editor and shows a recent dialog.
 

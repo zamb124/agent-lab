@@ -28,23 +28,17 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Граф связей: кто с кем связан",
     title_en="Relation graph: who is linked to whom",
     description=(
-        "**Для чего:** увидеть всю картину связей картотеки сразу — "
-        "кто в какой компании работает, какая сделка к кому относится.\n\n"
-        "**Какие проблемы решает:** по одной карточке не видно окружения "
-        "клиента. Граф показывает записи узлами, а связи — линиями: "
-        "3D-обзор для общей картины и «mind map» для чтения дерева.\n\n"
-        "**Результат:** вы нашли нужную запись на графе и открыли её "
-        "карточку прямо из картинки."
+        "**Для чего:** Откройте карточку клиента прямо из графа связей.\n\n"
+        "**Какие проблемы решает:** по одной карточке не видно окружения клиента. Граф показывает "
+        "записи узлами, а связи — линиями: 3D-обзор для общей картины и «mind map» для чтения дерева.\n\n"
+        "**Результат:** вы нашли нужную запись на графе и открыли её карточку прямо из картинки."
     ),
     description_en=(
-        "**Purpose:** see the whole web of record links at once — who "
-        "works at which company, which deal belongs to whom.\n\n"
-        "**Problems solved:** a single card does not show the customer "
-        "neighbourhood. The graph draws records as nodes and links as "
-        "edges: a 3D overview for the big picture and a mind map for "
+        "**Purpose:** Open a customer record from the relationship graph.\n\n"
+        "**Problems solved:** a single card does not show the customer neighbourhood. The graph draws "
+        "records as nodes and links as edges: a 3D overview for the big picture and a mind map for "
         "reading the tree.\n\n"
-        "**Result:** you found the record on the graph and opened its "
-        "card right from the picture."
+        "**Result:** you found the record on the graph and opened its card right from the picture."
     ),
 )
 @pytest.mark.asyncio
@@ -242,21 +236,15 @@ async def test_crm_graph_explore_scenario(
         focus=None,
         label_en="Record card from the graph",
         details=(
-            (
-                "**Демонстрация результата.** «Открыть карточку» ведёт на страницу записи: поля, связи, "
-                "заметки и задачи клиента.\n"
-                "\n"
-                "**Итог.** Граф — это живая карта картотеки: нашли узел — и сразу в карточке."
-            )
+            "**Демонстрация результата.** «Открыть карточку» ведёт на страницу записи: поля, связи, "
+            "заметки и задачи клиента.\n\n"
+            "**Итог.** Граф — это живая карта картотеки: нашли узел — и сразу в карточке."
         ),
         details_en=(
-            (
-                "**Result demonstration.** Open card takes you to the record page: fields, links, notes and "
-                "customer tasks.\n"
-                "\n"
-                "**Summary.** The graph is a live map of the card index: find a node — and you are already in "
-                "the card."
-            )
+            "**Result demonstration.** Open card takes you to the record page: fields, links, notes and "
+            "customer tasks.\n\n"
+            "**Summary.** The graph is a live map of the card index: find a node — and you are already in "
+            "the card."
         ),
     )
 

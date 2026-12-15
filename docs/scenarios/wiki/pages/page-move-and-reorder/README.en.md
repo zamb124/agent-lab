@@ -1,6 +1,6 @@
 # Wiki: move a page to another section
 
-**Purpose:** move a page into the appropriate knowledge-base section.
+**Purpose:** Move a page to another section and reorder pages in the tree.
 
 **Problems solved:** when the structure changes, the material must move without copying text or losing its hierarchy.
 

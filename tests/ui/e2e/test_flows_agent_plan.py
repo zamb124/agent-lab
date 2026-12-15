@@ -91,22 +91,28 @@ async def _create_agent_wizard_steps(
     doc_slug="agent-plan-via-skill",
     title="План шагов агента через Skill",
     description=(
-        "**Для чего:** эта инструкция научит подключить Skill планирования, чтобы "
-        "в чате был видимый checklist шагов работы агента.\n\n"
-        "**Какие проблемы решает:** длинные задачи агента непрозрачны — непонятно, "
-        "на каком шаге он сейчас и как включить checklist без ручной настройки "
-        "инструментов.\n\n"
-        "**Результат:** у «Помощника Зелёного сада» в чате появляется план шагов; "
-        "готовые шаги зачёркнуты, текущий выделен."
+        (
+            (
+                "**Для чего:** Подключите навык планирования и посмотрите, как агент разбивает задачу на "
+                "шаги.\n\n"
+                "**Какие проблемы решает:** Для длинного запроса полезно видеть, что агент уже сделал и какие "
+                "шаги остались.\n\n"
+                "**Результат:** у «Помощника Зелёного сада» в чате появляется план шагов; готовые шаги "
+                "зачёркнуты, текущий выделен."
+            )
+        )
     ),
     title_en="Agent step plan via Skill",
     description_en=(
-        "**What for:** this guide shows how to attach the planning Skill so chat shows "
-        "a visible checklist of the agent's steps.\n\n"
-        "**Problems it solves:** long agent tasks are opaque — you cannot see the "
-        "current step or enable a checklist without wiring tools by hand.\n\n"
-        "**Result:** the Green Garden Assistant chat shows a step plan; completed "
-        "steps are struck through and the current one is highlighted."
+        (
+            (
+                "**What for:** Enable the planning skill and inspect the steps the agent proposes.\n\n"
+                "**Problems it solves:** On a long request, the plan shows what the agent has done and what "
+                "remains.\n\n"
+                "**Result:** the Green Garden Assistant chat shows a step plan; completed steps are struck "
+                "through and the current one is highlighted."
+            )
+        )
     ),
     timeout_seconds=120,
 )
@@ -254,21 +260,19 @@ async def test_flows_agent_plan_via_skill(
     doc_slug="agent-plan-via-tools",
     title="План шагов агента через инструменты",
     description=(
-        "**Для чего:** эта инструкция научит вручную подключить инструменты плана "
-        "шагов, если Skill не нужен или недоступен.\n\n"
-        "**Какие проблемы решает:** нужен только checklist в чате без процедуры "
-        "Skill — достаточно инструментов записи и чтения плана.\n\n"
-        "**Результат:** у «Помощника Зелёного сада» в чате тот же checklist с "
-        "зачёркиванием готовых шагов."
+        "**Для чего:** Настройте инструменты, с помощью которых агент составляет и обновляет план.\n\n"
+        "**Какие проблемы решает:** нужен только checklist в чате без процедуры Skill — достаточно "
+        "инструментов записи и чтения плана.\n\n"
+        "**Результат:** у «Помощника Зелёного сада» в чате тот же checklist с зачёркиванием готовых "
+        "шагов."
     ),
     title_en="Agent step plan via tools",
     description_en=(
-        "**What for:** this guide shows how to attach plan tools by hand when a Skill "
-        "is not needed or not available.\n\n"
-        "**Problems it solves:** you only need a chat checklist without a Skill "
-        "procedure — write and read plan tools are enough.\n\n"
-        "**Result:** the Green Garden Assistant chat shows the same checklist with "
-        "completed steps struck through."
+        "**What for:** Configure the tools an agent uses to create and update a plan.\n\n"
+        "**Problems it solves:** you only need a chat checklist without a Skill procedure — write and "
+        "read plan tools are enough.\n\n"
+        "**Result:** the Green Garden Assistant chat shows the same checklist with completed steps "
+        "struck through."
     ),
     timeout_seconds=120,
 )

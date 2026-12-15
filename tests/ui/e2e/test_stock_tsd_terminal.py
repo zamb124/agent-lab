@@ -50,23 +50,16 @@ _MIN_PNG = (
     title="Приёмка на терминале: скан товара, ячейки и проводка",
     title_en="Receiving on the handheld: product scan, bin scan, commit",
     description=(
-        "**Для чего:** повседневная работа оператора склада — принять "
-        "поставку на ТСД/телефоне без компьютера и бумажных накладных.\n\n"
-        "**Какие проблемы решает:** терминал сам ведёт по шагам — что "
-        "сканировать дальше подсказывает экран; скан любого товара "
-        "показывает его карточку с остатками и действиями.\n\n"
-        "**Результат:** два товара приняты в ячейки склада, остатки "
-        "видны прямо на терминале."
+        "**Для чего:** Отсканируйте товар и ячейку, затем подтвердите принятое количество.\n\n"
+        "**Какие проблемы решает:** терминал сам ведёт по шагам — что сканировать дальше подсказывает "
+        "экран; скан любого товара показывает его карточку с остатками и действиями.\n\n"
+        "**Результат:** два товара приняты в ячейки склада, остатки видны прямо на терминале."
     ),
     description_en=(
-        "**Purpose:** daily warehouse operator work — receive a "
-        "delivery on a handheld or phone without a desktop or paper "
-        "documents.\n\n"
-        "**Problems solved:** the terminal guides the operator — the "
-        "screen tells what to scan next; scanning any product opens "
-        "its card with stock and actions.\n\n"
-        "**Result:** two products received into warehouse bins, "
-        "stock visible right on the terminal."
+        "**Purpose:** Scan the product and bin, then confirm the quantity received.\n\n"
+        "**Problems solved:** the terminal guides the operator — the screen tells what to scan next; "
+        "scanning any product opens its card with stock and actions.\n\n"
+        "**Result:** two products received into warehouse bins, stock visible right on the terminal."
     ),
 )
 @pytest.mark.asyncio
@@ -262,14 +255,18 @@ async def test_stock_tsd_receive(
     title="Перемещение на терминале: товар из ячейки в ячейку",
     title_en="Moving stock on the handheld: bin to bin",
     description=(
-        "**Для чего:** переложить товар внутри склада — ближе к зоне сборки или на верхний ярус — прямо с терминала, без компьютера.\n\n"
-        "**Какие проблемы решает:** скан товара сразу показывает, где он лежит; терминал ведёт по шагам «источник → приёмник → количество», поэтому перемещение нельзя провести «не туда».\n\n"
-        "**Результат:** товар числится в новой ячейке, остатки видны на терминале сразу после проводки."
+        "**Для чего:** Перенесите товар в другую ячейку и подтвердите адрес назначения сканированием.\n\n"
+        "**Какие проблемы решает:** скан товара сразу показывает, где он лежит; терминал ведёт по "
+        "шагам «источник → приёмник → количество», поэтому перемещение нельзя провести «не туда».\n\n"
+        "**Результат:** товар числится в новой ячейке, остатки видны на терминале сразу после "
+        "проводки."
     ),
     description_en=(
-        "**Purpose:** move goods inside the warehouse — closer to the picking zone or up a tier — right from the handheld, no desktop needed.\n\n"
-        "**Problems solved:** scanning a product shows where it sits; the terminal walks through 'source → destination → quantity', so a move cannot go to the wrong bin.\n\n"
-        "**Result:** the product is registered in the new bin, stock visible on the terminal right after posting."
+        "**Purpose:** Move stock to another bin and scan the destination to confirm it.\n\n"
+        "**Problems solved:** scanning a product shows where it sits; the terminal walks through "
+        "'source → destination → quantity', so a move cannot go to the wrong bin.\n\n"
+        "**Result:** the product is registered in the new bin, stock visible on the terminal right "
+        "after posting."
     ),
 )
 @pytest.mark.asyncio
@@ -404,22 +401,16 @@ async def test_stock_tsd_move(
         screenshot_name="tsd-move-bin-b",
         label_en="Scan the destination bin — stock is there",
         details=(
-            (
-                "**Демонстрация результата.** Ячейка Б показывает оба перенесённых товара с новыми остатками "
-                "— перемещение прошло и отражено в журнале движений.\n"
-                "\n"
-                "**Итог.** Перенос на терминале: скан товара → «Переместить» → источник → приёмник → "
-                "количество → проводка."
-            )
+            "**Демонстрация результата.** Ячейка Б показывает оба перенесённых товара с новыми остатками "
+            "— перемещение прошло и отражено в журнале движений.\n\n"
+            "**Итог.** Перенос на терминале: скан товара → «Переместить» → источник → приёмник → "
+            "количество → проводка."
         ),
         details_en=(
-            (
-                "**Result demonstration.** Bin B shows both moved products with new quantities — the move hit "
-                "the movement log, not just the screen.\n"
-                "\n"
-                "**Summary.** Moving on the handheld: scan product → «Move» → source → destination → quantity "
-                "→ commit."
-            )
+            "**Result demonstration.** Bin B shows both moved products with new quantities — the move hit "
+            "the movement log, not just the screen.\n\n"
+            "**Summary.** Moving on the handheld: scan product → «Move» → source → destination → quantity "
+            "→ commit."
         ),
     )
 
@@ -458,13 +449,15 @@ async def test_stock_tsd_move(
     title="Пересчёт ячейки на терминале: факт против учёта",
     title_en="Bin counting on the handheld: fact vs records",
     description=(
-        "**Для чего:** сверить содержимое ячейки с учётом — точечная инвентаризация без остановки склада.\n\n"
-        "**Какие проблемы решает:** скан ячейки показывает учётное содержимое — считаете факт, а не угадываете номенклатуру; несколько товаров подряд ложатся в одну проводку.\n\n"
+        "**Для чего:** Введите фактическое количество на терминале и сравните его с учётным остатком.\n\n"
+        "**Какие проблемы решает:** скан ячейки показывает учётное содержимое — считаете факт, а не "
+        "угадываете номенклатуру; несколько товаров подряд ложатся в одну проводку.\n\n"
         "**Результат:** расхождения зафиксированы одной проводкой, остатки соответствуют факту."
     ),
     description_en=(
-        "**Purpose:** reconcile a bin's contents with the records — spot inventory without stopping the warehouse.\n\n"
-        "**Problems solved:** scanning the bin shows the expected contents — you count facts instead of guessing items; several products in a row post as a single document.\n\n"
+        "**Purpose:** Enter a physical count on the handheld and compare it with recorded stock.\n\n"
+        "**Problems solved:** scanning the bin shows the expected contents — you count facts instead "
+        "of guessing items; several products in a row post as a single document.\n\n"
         "**Result:** discrepancies are posted in one go, stock matches reality."
     ),
 )
@@ -616,13 +609,15 @@ async def test_stock_tsd_count(
     title="Перемещение паллеты целиком: тара как единица",
     title_en="Moving a whole pallet: container as a unit",
     description=(
-        "**Для чего:** переместить паллету или короб со всем содержимым одним действием — не пересканируя каждый товар внутри.\n\n"
-        "**Какие проблемы решает:** скан паллеты показывает её груз — видно, что именно переедет; содержимое перемещается вместе с тарой автоматически.\n\n"
+        "**Для чего:** Переместите тару с содержимым по штрихкоду, не сканируя каждый товар отдельно.\n\n"
+        "**Какие проблемы решает:** скан паллеты показывает её груз — видно, что именно переедет; "
+        "содержимое перемещается вместе с тарой автоматически.\n\n"
         "**Результат:** паллета числится под новой ячейкой, весь груз на месте."
     ),
     description_en=(
-        "**Purpose:** move a pallet or box with all its contents in one action — no rescanning of every item inside.\n\n"
-        "**Problems solved:** scanning the pallet shows its load — you see exactly what will move; contents travel with the container automatically.\n\n"
+        "**Purpose:** Move a container and its contents by scanning the container code.\n\n"
+        "**Problems solved:** scanning the pallet shows its load — you see exactly what will move; "
+        "contents travel with the container automatically.\n\n"
         "**Result:** the pallet is registered under the new bin with all its goods."
     ),
 )
@@ -793,13 +788,18 @@ async def test_stock_tsd_container_move(
     title="Сборка по накладной: терминал ведёт позиция за позицией",
     title_en="Picking by document: the terminal guides line by line",
     description=(
-        "**Для чего:** собрать заказ или перемещение по накладной — терминал сам подсказывает, что брать и откуда.\n\n"
-        "**Какие проблемы решает:** задание можно взять из очереди или отсканировать номер накладной; после перезагрузки терминала сессия и подсказка на месте — сборка не начинается заново; частичный коммит предлагает добрать остаток.\n\n"
+        "**Для чего:** Соберите заказ по накладной и проверьте, сколько осталось отобрать по каждой "
+        "позиции.\n\n"
+        "**Какие проблемы решает:** задание можно взять из очереди или отсканировать номер накладной; "
+        "после перезагрузки терминала сессия и подсказка на месте — сборка не начинается заново; "
+        "частичный коммит предлагает добрать остаток.\n\n"
         "**Результат:** накладная собрана позиция за позицией, документ готов к следующему этапу."
     ),
     description_en=(
-        "**Purpose:** pick an order or transfer by document — the terminal itself suggests what to take and from where.\n\n"
-        "**Problems solved:** a task can be taken from the queue or scanned by document number; after a terminal restart the session and hint survive — picking never restarts; partial commits prompt to pick the remainder.\n\n"
+        "**Purpose:** Pick an order from a delivery note and check the quantity left on each line.\n\n"
+        "**Problems solved:** a task can be taken from the queue or scanned by document number; after "
+        "a terminal restart the session and hint survive — picking never restarts; partial commits "
+        "prompt to pick the remainder.\n\n"
         "**Result:** the document is picked line by line, ready for the next stage."
     ),
 )
@@ -1059,22 +1059,16 @@ async def test_stock_tsd_document_pick(
         screenshot_name="tsd-document-done",
         label_en="Order closed — stock matches the document",
         details=(
-            (
-                "**Демонстрация результата.** Обе позиции накладной проведены: кофе 5 → 0, чай 8 → 2 — ровно "
-                "по спецификациям документа.\n"
-                "\n"
-                "**Итог.** Работа по документу: скан накладной → «Начать» → подсказка позиции → ячейка → "
-                "товар → количество → проводка."
-            )
+            "**Демонстрация результата.** Обе позиции накладной проведены: кофе 5 → 0, чай 8 → 2 — ровно "
+            "по спецификациям документа.\n\n"
+            "**Итог.** Работа по документу: скан накладной → «Начать» → подсказка позиции → ячейка → "
+            "товар → количество → проводка."
         ),
         details_en=(
-            (
-                "**Result demonstration.** Both order lines were posted to the movement log: coffee 5 → 0, "
-                "tea 8 → 2 — exactly per the document specs.\n"
-                "\n"
-                "**Summary.** Document work: scan the order → «Start» → line hint → bin → product → qty → "
-                "commit."
-            )
+            "**Result demonstration.** Both order lines were posted to the movement log: coffee 5 → 0, "
+            "tea 8 → 2 — exactly per the document specs.\n\n"
+            "**Summary.** Document work: scan the order → «Start» → line hint → bin → product → qty → "
+            "commit."
         ),
     )
 
@@ -1122,13 +1116,15 @@ async def test_stock_tsd_document_pick(
     title="Упаковка на терминале: товар в тару одним сканом",
     title_en="Packing on the handheld: goods into a container",
     description=(
-        "**Для чего:** упаковать собранный товар в короб или паллету — чтобы груз ехал и числился как единое место.\n\n"
-        "**Какие проблемы решает:** терминал сам ждёт тару после скана товара — порядок действий не перепутаешь; содержимое короба видно при скане в любой момент.\n\n"
+        "**Для чего:** Упакуйте товар по накладной и проверьте содержимое короба.\n\n"
+        "**Какие проблемы решает:** терминал сам ждёт тару после скана товара — порядок действий не "
+        "перепутаешь; содержимое короба видно при скане в любой момент.\n\n"
         "**Результат:** товар упакован в тару, место готово к отгрузке."
     ),
     description_en=(
-        "**Purpose:** pack picked goods into a box or pallet — so the load travels and is tracked as a single unit.\n\n"
-        "**Problems solved:** after scanning a product the terminal itself waits for the container — the order of actions cannot be mixed up; box contents are visible on scan at any time.\n\n"
+        "**Purpose:** Pack items against a delivery note and check the box contents.\n\n"
+        "**Problems solved:** after scanning a product the terminal itself waits for the container — "
+        "the order of actions cannot be mixed up; box contents are visible on scan at any time.\n\n"
         "**Result:** goods packed into the container, the unit is ready for shipping."
     ),
 )
@@ -1267,20 +1263,14 @@ async def test_stock_tsd_document_pack(
         screenshot_name="tsd-pack-box",
         label_en="Scan the box — the product is inside",
         details=(
-            (
-                "**Демонстрация результата.** Карточка короба показывает уложенный кофе — упаковка отражена в "
-                "журнале, остаток числится на таре.\n"
-                "\n"
-                "**Итог.** Упаковка по накладной: скан документа → товар → короб → количество → проводка."
-            )
+            "**Демонстрация результата.** Карточка короба показывает уложенный кофе — упаковка отражена в "
+            "журнале, остаток числится на таре.\n\n"
+            "**Итог.** Упаковка по накладной: скан документа → товар → короб → количество → проводка."
         ),
         details_en=(
-            (
-                "**Result demonstration.** The box card shows the packed coffee — packing hit the movement "
-                "log; the quant sits on the container.\n"
-                "\n"
-                "**Summary.** Packing against an order: scan document → product → box → qty → commit."
-            )
+            "**Result demonstration.** The box card shows the packed coffee — packing hit the movement "
+            "log; the quant sits on the container.\n\n"
+            "**Summary.** Packing against an order: scan document → product → box → qty → commit."
         ),
     )
 
@@ -1319,13 +1309,15 @@ async def test_stock_tsd_document_pack(
     title="Отгрузка со склада: скан зоны и проводка",
     title_en="Shipping from the warehouse: zone scan and posting",
     description=(
-        "**Для чего:** отгрузить собранную накладную — зафиксировать уход товара со склада без бумажной отметки.\n\n"
-        "**Какие проблемы решает:** скан отгрузочной зоны подготавливает плечо проводки — отгрузка оформляется одним действием; терминал сверяет позиции, расхождений нет.\n\n"
+        "**Для чего:** Подтвердите отгрузку на терминале и проверьте состояние накладной.\n\n"
+        "**Какие проблемы решает:** скан отгрузочной зоны подготавливает плечо проводки — отгрузка "
+        "оформляется одним действием; терминал сверяет позиции, расхождений нет.\n\n"
         "**Результат:** накладная отгружена, остатки склада уменьшены по факту."
     ),
     description_en=(
-        "**Purpose:** ship a picked document — register goods leaving the warehouse without paper marks.\n\n"
-        "**Problems solved:** scanning the shipping zone prepares the posting — shipping is one action; the terminal reconciles lines, no discrepancies.\n\n"
+        "**Purpose:** Confirm a shipment on the handheld and check the delivery note status.\n\n"
+        "**Problems solved:** scanning the shipping zone prepares the posting — shipping is one "
+        "action; the terminal reconciles lines, no discrepancies.\n\n"
         "**Result:** the document is shipped, warehouse stock reduced by fact."
     ),
 )
@@ -1505,13 +1497,17 @@ async def test_stock_tsd_document_ship(
     title="Размещение после приёмки: товар на своё место",
     title_en="Putaway after receiving: goods to their place",
     description=(
-        "**Для чего:** убрать принятый товар из зоны приёмки в ячейку хранения — финальный шаг поставки.\n\n"
-        "**Какие проблемы решает:** ячейка-приёмник подтверждается сканом — положить «не туда» невозможно; терминал показывает, что ожидает размещения, ничего не забывается в приёмной зоне.\n\n"
+        "**Для чего:** Разместите принятый товар в ячейке хранения и проверьте остаток.\n\n"
+        "**Какие проблемы решает:** ячейка-приёмник подтверждается сканом — положить «не туда» "
+        "невозможно; терминал показывает, что ожидает размещения, ничего не забывается в приёмной "
+        "зоне.\n\n"
         "**Результат:** товар размещён в ячейке хранения и доступен для заказов."
     ),
     description_en=(
-        "**Purpose:** move received goods from the receiving zone into storage bins — the final step of a delivery.\n\n"
-        "**Problems solved:** the destination bin is confirmed by scan — putting away to the wrong place is impossible; the terminal shows what awaits putaway, nothing is forgotten in receiving.\n\n"
+        "**Purpose:** Put received goods into a storage bin and check its balance.\n\n"
+        "**Problems solved:** the destination bin is confirmed by scan — putting away to the wrong "
+        "place is impossible; the terminal shows what awaits putaway, nothing is forgotten in "
+        "receiving.\n\n"
         "**Result:** goods stored in their bin and available for orders."
     ),
 )
@@ -1617,22 +1613,16 @@ async def test_stock_tsd_putaway(
         screenshot_name="tsd-putaway-done",
         label_en="Scan the storage bin — the product is put away",
         details=(
-            (
-                "**Демонстрация результата.** Карточка ячейки показывает уложенный кофе — размещение отражено "
-                "в журнале, зона приёмки свободна.\n"
-                "\n"
-                "**Итог.** Размещение по накладной: скан документа → товар → стейдж → ячейка → количество → "
-                "проводка."
-            )
+            "**Демонстрация результата.** Карточка ячейки показывает уложенный кофе — размещение отражено "
+            "в журнале, зона приёмки свободна.\n\n"
+            "**Итог.** Размещение по накладной: скан документа → товар → стейдж → ячейка → количество → "
+            "проводка."
         ),
         details_en=(
-            (
-                "**Result demonstration.** The bin card shows the stored coffee — putaway hit the movement "
-                "log; staging is cleared.\n"
-                "\n"
-                "**Summary.** Putaway against an order: scan document → product → staging → bin → qty → "
-                "commit."
-            )
+            "**Result demonstration.** The bin card shows the stored coffee — putaway hit the movement "
+            "log; staging is cleared.\n\n"
+            "**Summary.** Putaway against an order: scan document → product → staging → bin → qty → "
+            "commit."
         ),
     )
 
@@ -1644,28 +1634,24 @@ async def test_stock_tsd_putaway(
     title="Проблема на линии: недостача репортится прямо из исполнения",
     title_en="Line problem: shortage reported right from execution",
     description=(
-        "**Для чего:** оператор пришёл за товаром по заданию — "
-        "а полка пуста или товар битый. Исполнение останавливать "
-        "нельзя, но факт надо зафиксировать честно.\n\n"
-        "**Какие проблемы решает:** кнопка проблемы на экране "
-        "исполнения открывает лист: причина, недостача, фото. "
-        "Backend укорачивает строку, отпускает резерв пустого места "
-        "и ставит ячейке задание пересчёта — книжный остаток "
-        "исправит инвентаризация, а не «не нашли».\n\n"
-        "**Результат:** недостача записана, резерв снят, сессия "
-        "закрыта — следующую работу даст очередь."
+        "**Для чего:** Отметьте расхождение при работе с накладной и проверьте, как оно отражено в "
+        "документе.\n\n"
+        "**Какие проблемы решает:** кнопка проблемы на экране исполнения открывает лист: причина, "
+        "недостача, фото. Backend укорачивает строку, отпускает резерв пустого места и ставит ячейке "
+        "задание пересчёта — книжный остаток исправит инвентаризация, а не «не нашли».\n\n"
+        "**Результат:** недостача записана, резерв снят, сессия закрыта — следующую работу даст "
+        "очередь."
     ),
     description_en=(
         (
-            "**Purpose:** the operator reached the assigned bin — the shelf is empty or goods are "
-            "damaged. Execution shouldn't stop silently, the fact must be recorded honestly.\n"
-            "\n"
-            "**Problems solved:** the problem button on the run screen opens a sheet: reason, shortage, "
-            "photos. The backend shortens the line, releases the empty spot's reservation and schedules a "
-            "recount — the movement log is fixed by inventory, not by «not found».\n"
-            "\n"
-            "**Result:** shortage recorded, reserve freed, session closed — the queue gives the next "
-            "work."
+            (
+                "**Purpose:** Report a discrepancy and check how it appears on the delivery note.\n\n"
+                "**Problems solved:** the problem button on the run screen opens a sheet: reason, shortage, "
+                "photos. The backend shortens the line, releases the empty spot's reservation and schedules a "
+                "recount — the movement log is fixed by inventory, not by «not found».\n\n"
+                "**Result:** shortage recorded, reserve freed, session closed — the queue gives the next "
+                "work."
+            )
         )
     ),
 )
@@ -1873,31 +1859,21 @@ async def test_stock_tsd_document_exception(
     title="Контекст смены: зона, волна и техника сужают работу",
     title_en="Shift context: zone, wave and equipment narrow the work",
     description=(
-        "**Для чего:** оператор физически стоит в своей зоне со "
-        "своей тележкой — показывать ему задания с другого конца "
-        "склада бессмысленно. Чипы контекста переводят терминал "
-        "в режим «моя зона / моя волна / моя техника».\n\n"
-        "**Какие проблемы решает:** привязка — один тап и один "
-        "скан: чип зоны взводится и баркод зоны сужает очередь до "
-        "поддерева ячеек; волна выбирается из списка отпущенных "
-        "диспетчером; тележка привязывается её баркодом и участвует "
-        "в выдаче работы (ресурс фильтрует задания по возможностям).\n\n"
-        "**Результат:** «дайте работу» выдаёт именно то задание, "
-        "которое оператор способен и должен сделать первым."
+        "**Для чего:** Выберите зону, волну и технику, чтобы увидеть задания для своей смены.\n\n"
+        "**Какие проблемы решает:** привязка — один тап и один скан: чип зоны взводится и баркод зоны "
+        "сужает очередь до поддерева ячеек; волна выбирается из списка отпущенных диспетчером; "
+        "тележка привязывается её баркодом и участвует в выдаче работы (ресурс фильтрует задания по "
+        "возможностям).\n\n"
+        "**Результат:** «дайте работу» выдаёт именно то задание, которое оператор способен и должен "
+        "сделать первым."
     ),
     description_en=(
-        "**Purpose:** the operator physically stands in their zone "
-        "with their cart — showing tasks from the far end of the "
-        "warehouse is pointless. Context chips switch the terminal "
-        "to «my zone / my wave / my equipment» mode.\n\n"
-        "**Problems solved:** binding is one tap and one scan: the "
-        "zone chip arms and a zone barcode narrows the queue to "
-        "that bin subtree; the wave is picked from the dispatcher-"
-        "released list; the cart binds via its barcode and takes "
-        "part in work assignment (the resource filters tasks by "
-        "capability).\n\n"
-        "**Result:** «give me work» issues exactly the task the "
-        "operator can and should do first."
+        "**Purpose:** Choose a zone, wave and equipment to narrow the task list for your shift.\n\n"
+        "**Problems solved:** binding is one tap and one scan: the zone chip arms and a zone barcode "
+        "narrows the queue to that bin subtree; the wave is picked from the dispatcher-released list; "
+        "the cart binds via its barcode and takes part in work assignment (the resource filters tasks "
+        "by capability).\n\n"
+        "**Result:** «give me work» issues exactly the task the operator can and should do first."
     ),
 )
 @pytest.mark.asyncio
@@ -2164,13 +2140,17 @@ async def test_stock_tsd_context_chips(
     title="Справка по скану: товар, ячейка и техника",
     title_en="Scan inquiry: product, bin and equipment",
     description=(
-        "**Для чего:** узнать всё о любом объекте склада одним сканом — где товар, что в ячейке, чья техника.\n\n"
-        "**Какие проблемы решает:** скан товара открывает карточку с остатками по ячейкам; повторный скан ячейки переключает карточку на её содержимое — не нужно искать в меню; скан терминала привязывает технику к смене прямо из карточки.\n\n"
+        "**Для чего:** Считайте код товара, ячейки или техники, чтобы открыть сведения на терминале.\n\n"
+        "**Какие проблемы решает:** скан товара открывает карточку с остатками по ячейкам; повторный "
+        "скан ячейки переключает карточку на её содержимое — не нужно искать в меню; скан терминала "
+        "привязывает технику к смене прямо из карточки.\n\n"
         "**Результат:** любой вопрос «что это и где лежит» решается одним сканом."
     ),
     description_en=(
-        "**Purpose:** learn everything about any warehouse object with one scan — where the product is, what the bin holds, whose equipment it is.\n\n"
-        "**Problems solved:** scanning a product opens its card with per-bin stock; rescanning a bin switches the card to its contents — no menu diving; scanning a terminal assigns it to the shift right from the card.\n\n"
+        "**Purpose:** Scan an item, bin or equipment code to view its details.\n\n"
+        "**Problems solved:** scanning a product opens its card with per-bin stock; rescanning a bin "
+        "switches the card to its contents — no menu diving; scanning a terminal assigns it to the "
+        "shift right from the card.\n\n"
         "**Result:** any 'what is this and where' question is answered by one scan."
     ),
 )
@@ -2348,13 +2328,15 @@ async def test_stock_tsd_inquiry_rescan(
     title="Приёмка нескольких позиций: одна проводка на всё",
     title_en="Multi-line receiving: one posting for everything",
     description=(
-        "**Для чего:** принять поставку из нескольких позиций подряд — без оформления документа на каждую строку.\n\n"
-        "**Какие проблемы решает:** все принятые строки собираются в один экран проверки — видно весь объём до проводки; одна проводка на всю поставку вместо пачки документов.\n\n"
+        "**Для чего:** Примите несколько товаров в одну ячейку и сверьте количество по каждой строке.\n\n"
+        "**Какие проблемы решает:** все принятые строки собираются в один экран проверки — видно весь "
+        "объём до проводки; одна проводка на всю поставку вместо пачки документов.\n\n"
         "**Результат:** три позиции лежат на одной ячейке, остатки обновлены одной проводкой."
     ),
     description_en=(
-        "**Purpose:** receive a multi-line delivery in sequence — no paperwork per line.\n\n"
-        "**Problems solved:** all received lines collect into one review screen — the whole volume is visible before posting; one posting for the entire delivery instead of a stack of documents.\n\n"
+        "**Purpose:** Receive multiple products into one bin and verify each line.\n\n"
+        "**Problems solved:** all received lines collect into one review screen — the whole volume is "
+        "visible before posting; one posting for the entire delivery instead of a stack of documents.\n\n"
         "**Result:** three items rest in one bin, stock updated in a single posting."
     ),
 )
@@ -2475,20 +2457,14 @@ async def test_stock_tsd_receive_multiline(
         screenshot_name="tsd-receive-multiline-done",
         label_en="Stock: three items on one bin",
         details=(
-            (
-                "**Демонстрация результата.** В остатках ячейки видно, что кофе 5 + чай 7 + какао 3 лежат на "
-                "ячейке А — все пришли единственной проводкой.\n"
-                "\n"
-                "**Итог.** Приёмка пачкой: товар → ячейка → количество → следующий товар → … → один commit."
-            )
+            "**Демонстрация результата.** В остатках ячейки видно, что кофе 5 + чай 7 + какао 3 лежат на "
+            "ячейке А — все пришли единственной проводкой.\n\n"
+            "**Итог.** Приёмка пачкой: товар → ячейка → количество → следующий товар → … → один commit."
         ),
         details_en=(
-            (
-                "**Result demonstration.** The movement log confirms: coffee 5 + tea 7 + cocoa 3 sit on bin A "
-                "— all posted by a single commit.\n"
-                "\n"
-                "**Summary.** Batch receiving: product → bin → qty → next product → … → one commit."
-            )
+            "**Result demonstration.** The movement log confirms: coffee 5 + tea 7 + cocoa 3 sit on bin A "
+            "— all posted by a single commit.\n\n"
+            "**Summary.** Batch receiving: product → bin → qty → next product → … → one commit."
         ),
     )
 
@@ -2529,13 +2505,15 @@ async def test_stock_tsd_receive_multiline(
     title="Пересчёт с нулевым фактом: ячейка пуста",
     title_en="Counting with zero fact: the bin is empty",
     description=(
-        "**Для чего:** зафиксировать, что ячейка пуста, хотя по учёту там числится товар — частая история после недовложений.\n\n"
-        "**Какие проблемы решает:** факт 0 вводится явно и виден в проверке как расхождение — ноль не «забытая строка», а результат пересчёта; проводка нуля честно снимает остаток.\n\n"
+        "**Для чего:** Подтвердите нулевой остаток, если при пересчёте ячейка оказалась пустой.\n\n"
+        "**Какие проблемы решает:** факт 0 вводится явно и виден в проверке как расхождение — ноль не "
+        "«забытая строка», а результат пересчёта; проводка нуля честно снимает остаток.\n\n"
         "**Результат:** учётный остаток обнулён, расхождение зафиксировано для разбора."
     ),
     description_en=(
-        "**Purpose:** record that a bin is empty although the records show stock — a common story after short-picking.\n\n"
-        "**Problems solved:** zero fact is entered explicitly and shows as a discrepancy in review — zero is a count result, not a forgotten line; posting zero honestly clears the stock.\n\n"
+        "**Purpose:** Record a zero count when you find an empty bin.\n\n"
+        "**Problems solved:** zero fact is entered explicitly and shows as a discrepancy in review — "
+        "zero is a count result, not a forgotten line; posting zero honestly clears the stock.\n\n"
         "**Result:** the recorded stock is zeroed, the discrepancy logged for investigation."
     ),
 )
@@ -2681,13 +2659,15 @@ async def test_stock_tsd_count_zero(
     title="HID-сканер: терминал понимает ввод как скан",
     title_en="HID scanner: the terminal reads input as a scan",
     description=(
-        "**Для чего:** работать с аппаратным сканером или кольцом — они шлют штрихкод как клавиатурный ввод.\n\n"
-        "**Какие проблемы решает:** терминал сам отличает быстрый ввод сканера от ручного набора — не нужно переключать режимы; скан сразу открывает карточку объекта.\n\n"
+        "**Для чего:** Проверьте, как терминал принимает штрихкод от внешнего сканера.\n\n"
+        "**Какие проблемы решает:** терминал сам отличает быстрый ввод сканера от ручного набора — не "
+        "нужно переключать режимы; скан сразу открывает карточку объекта.\n\n"
         "**Результат:** HID-ввод распознан, карточка открылась без касаний экрана."
     ),
     description_en=(
-        "**Purpose:** work with a hardware scanner or ring scanner — they send barcodes as keyboard input.\n\n"
-        "**Problems solved:** the terminal itself tells fast scanner input from manual typing — no mode switching; a scan opens the object card immediately.\n\n"
+        "**Purpose:** Test how the terminal reads a barcode from an external scanner.\n\n"
+        "**Problems solved:** the terminal itself tells fast scanner input from manual typing — no "
+        "mode switching; a scan opens the object card immediately.\n\n"
         "**Result:** HID input recognised, the card opened without touching the screen."
     ),
 )
@@ -2793,13 +2773,15 @@ async def test_stock_tsd_hid_scan(
     title="Работа без связи: outbox и доставка один раз",
     title_en="Working offline: outbox and exactly-once delivery",
     description=(
-        "**Для чего:** продолжать работу в дальнем углу склада или металлическом стеллаже, где связь пропадает.\n\n"
-        "**Какие проблемы решает:** без связи проводки складываются в outbox терминала — работа не встаёт; при возвращении связи документы доезжают ровно один раз — без дублей в остатках.\n\n"
+        "**Для чего:** Найдите операции, которые ждут отправки после работы без сети.\n\n"
+        "**Какие проблемы решает:** без связи проводки складываются в outbox терминала — работа не "
+        "встаёт; при возвращении связи документы доезжают ровно один раз — без дублей в остатках.\n\n"
         "**Результат:** все офлайн-действия дошли до сервера, остатки корректны."
     ),
     description_en=(
-        "**Purpose:** keep working in a far corner or inside metal racking where connectivity drops.\n\n"
-        "**Problems solved:** without connectivity postings queue in the terminal outbox — work never stops; when the network returns documents arrive exactly once — no duplicates in stock.\n\n"
+        "**Purpose:** Find operations waiting to sync after working offline.\n\n"
+        "**Problems solved:** without connectivity postings queue in the terminal outbox — work never "
+        "stops; when the network returns documents arrive exactly once — no duplicates in stock.\n\n"
         "**Result:** all offline actions reached the server, stock is correct."
     ),
 )
@@ -2973,13 +2955,16 @@ async def test_stock_tsd_offline_outbox(
     title="Перемещение по накладной с тарой: паллета внутри строки",
     title_en="Document move with containers: pallet inside a line",
     description=(
-        "**Для чего:** переместить товар по накладной, когда он лежит в таре, — паллетой, не разбирая груз.\n\n"
-        "**Какие проблемы решает:** накладная резервирует паллету целиком — содержимое едет вместе с ней; терминал сначала просит тару, затем ячейку-приёмник — порядок шагов исключает ошибку.\n\n"
+        "**Для чего:** Переместите тару по накладной и проверьте её новое расположение.\n\n"
+        "**Какие проблемы решает:** накладная резервирует паллету целиком — содержимое едет вместе с "
+        "ней; терминал сначала просит тару, затем ячейку-приёмник — порядок шагов исключает ошибку.\n\n"
         "**Результат:** паллета перемещена под новую ячейку, весь товар внутри неё."
     ),
     description_en=(
-        "**Purpose:** move goods by document when they sit in a container — by the pallet, without breaking down the load.\n\n"
-        "**Problems solved:** the document reserves the whole pallet — contents travel with it; the terminal asks for the container first, then the destination bin — the step order prevents mistakes.\n\n"
+        "**Purpose:** Move a container against a transfer document and verify its new location.\n\n"
+        "**Problems solved:** the document reserves the whole pallet — contents travel with it; the "
+        "terminal asks for the container first, then the destination bin — the step order prevents "
+        "mistakes.\n\n"
         "**Result:** the pallet moved under the new bin with all goods inside."
     ),
 )
@@ -3164,25 +3149,16 @@ async def test_stock_tsd_document_container_move(
     title="Переключение между заданиями: вышел — строка вернулась в очередь",
     title_en="Switching between tasks: exit returns the line to the queue",
     description=(
-        "**Для чего:** оператор физически лучше знает порядок обхода — "
-        "взял задание, дошёл до ячейки и понял, что другая строка "
-        "лижет рядом. Терминал должен отпустить первую без конфликтов.\n\n"
-        "**Какие проблемы решает:** выход из прогона возвращает "
-        "захват строки в общую очередь мгновенно — коллега не ждёт "
-        "GC, оператор берёт ближнюю работу руками.\n\n"
-        "**Результат:** обе строки накладной проведены в удобном "
-        "оператору порядке — документ закрыт."
+        "**Для чего:** Переключитесь на другое задание смены и вернитесь к начатой работе.\n\n"
+        "**Какие проблемы решает:** выход из прогона возвращает захват строки в общую очередь "
+        "мгновенно — коллега не ждёт GC, оператор берёт ближнюю работу руками.\n\n"
+        "**Результат:** обе строки накладной проведены в удобном оператору порядке — документ закрыт."
     ),
     description_en=(
-        "**Purpose:** the operator knows the physical walk order "
-        "best — claimed a task, reached the bin and realised another "
-        "line is closer. The terminal must release the first one "
-        "cleanly.\n\n"
-        "**Problems solved:** leaving a run returns the line claim "
-        "to the shared queue instantly — colleagues do not wait for "
-        "GC, the operator hand-picks the nearest work.\n\n"
-        "**Result:** both order lines posted in the operator's "
-        "preferred order — the document closed."
+        "**Purpose:** Switch to a different shift task and return to the work you started.\n\n"
+        "**Problems solved:** leaving a run returns the line claim to the shared queue instantly — "
+        "colleagues do not wait for GC, the operator hand-picks the nearest work.\n\n"
+        "**Result:** both order lines posted in the operator's preferred order — the document closed."
     ),
 )
 @pytest.mark.asyncio

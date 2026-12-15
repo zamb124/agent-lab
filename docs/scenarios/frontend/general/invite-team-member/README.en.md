@@ -1,6 +1,6 @@
 # Invite a colleague with a link
 
-**Purpose:** add a colleague to the company with no technical setup: generate an invite link and send it any way you like (mail, chat, SMS).
+**Purpose:** Choose a colleague’s role and send a link to join the company.
 
 **Problems solved:** the new hire has no account yet; with the link they sign up on their own and join with the role you picked.
 

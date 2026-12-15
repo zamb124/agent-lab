@@ -1,6 +1,6 @@
 # Moving stock on the handheld: bin to bin
 
-**Purpose:** move goods inside the warehouse — closer to the picking zone or up a tier — right from the handheld, no desktop needed.
+**Purpose:** Move stock to another bin and scan the destination to confirm it.
 
 **Problems solved:** scanning a product shows where it sits; the terminal walks through 'source → destination → quantity', so a move cannot go to the wrong bin.
 

@@ -24,8 +24,19 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="share-catalog-and-document",
     title="Office: доступ и публичная ссылка",
     title_en="Office: access and public link",
-    description="**Для чего:** делиться документами — выдать доступ коллегам внутри компании или отправить публичную ссылку внешнему человеку.\n\n**Какие проблемы решает:** публичная ссылка открывает документ даже без аккаунта — удобно для клиентов и партнёров; перевыпуск ссылки мгновенно отзывает доступ, если она попала не туда.\n\n**Результат:** доступ выдан точечно, ссылка скопирована и готова к отправке.",
-    description_en="**Purpose:** share documents — grant access to colleagues inside the company or send a public link to an external person.\n\n**Problems solved:** the public link opens the document even without an account — convenient for clients and partners; reissuing the link instantly revokes access if it leaked.\n\n**Result:** access granted pointwise, link copied and ready to send.",
+    description=(
+        "**Для чего:** Настройте доступ к каталогу или поделитесь отдельным документом.\n\n"
+        "**Какие проблемы решает:** публичная ссылка открывает документ даже без аккаунта — удобно "
+        "для клиентов и партнёров; перевыпуск ссылки мгновенно отзывает доступ, если она попала не "
+        "туда.\n\n"
+        "**Результат:** доступ выдан точечно, ссылка скопирована и готова к отправке."
+    ),
+    description_en=(
+        "**Purpose:** Share a folder or grant access to one document.\n\n"
+        "**Problems solved:** the public link opens the document even without an account — convenient "
+        "for clients and partners; reissuing the link instantly revokes access if it leaked.\n\n"
+        "**Result:** access granted pointwise, link copied and ready to send."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

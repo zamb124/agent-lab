@@ -50,18 +50,17 @@ _REMOTE_AGENT_URL = "https://partner.example.com/a2a/green-garden-returns"
     doc_slug="process-with-code",
     title="Обрабатываем данные кодом",
     description=(
-        "**Для чего:** эта инструкция покажет, как посчитать или преобразовать данные "
-        "внутри агента с помощью ноды кода.\n\n"
-        "**Какие проблемы решает:** не всё можно описать промптом — иногда нужен точный "
-        "расчёт или преобразование полей заказа.\n\n"
+        "**Для чего:** Обработайте входные данные в блоке кода и проверьте результат на следующем "
+        "шаге.\n\n"
+        "**Какие проблемы решает:** не всё можно описать промптом — иногда нужен точный расчёт или "
+        "преобразование полей заказа.\n\n"
         "**Результат:** нода кода эхо-обрабатывает вход и готова к запуску в графе."
     ),
     title_en="Process data with a code node",
     description_en=(
-        "**What for:** this guide shows how to compute or transform data inside an agent "
-        "with a code node.\n\n"
-        "**Problems it solves:** not everything fits a prompt — sometimes you need exact "
-        "calculations or order field transforms.\n\n"
+        "**What for:** Transform input in a code block and inspect the result at the next step.\n\n"
+        "**Problems it solves:** not everything fits a prompt — sometimes you need exact calculations "
+        "or order field transforms.\n\n"
         "**Result:** a code echo node is ready to run in the graph."
     ),
 )
@@ -179,16 +178,17 @@ async def test_flows_process_with_code(
     doc_slug="call-order-tracking-api",
     title="Подключаем сервис отслеживания заказов",
     description=(
-        "**Для чего:** эта инструкция поможет получать статус заказа из внешнего HTTP-сервиса.\n\n"
-        "**Какие проблемы решает:** покупатель спрашивает «где мой заказ», а ответ нужно "
-        "взять из API службы доставки.\n\n"
+        "**Для чего:** Запросите статус заказа во внешнем сервисе и используйте его в ответе "
+        "покупателю.\n\n"
+        "**Какие проблемы решает:** покупатель спрашивает «где мой заказ», а ответ нужно взять из API "
+        "службы доставки.\n\n"
         "**Результат:** нода внешнего API настроена на запрос статуса заказа."
     ),
     title_en="Connect an order tracking service",
     description_en=(
-        "**What for:** this guide helps you fetch order status from an external HTTP service.\n\n"
-        "**Problems it solves:** the customer asks where the order is and the answer must "
-        "come from a delivery API.\n\n"
+        "**What for:** Request an order status from another service and use it in the customer reply.\n\n"
+        "**Problems it solves:** the customer asks where the order is and the answer must come from a "
+        "delivery API.\n\n"
         "**Result:** an external API node is configured for order status requests."
     ),
 )
@@ -306,16 +306,16 @@ async def test_flows_call_order_tracking_api(
     doc_slug="connect-mcp-tool",
     title="Подключаем MCP-инструмент",
     description=(
-        "**Для чего:** эта инструкция расширит агента инструментами MCP-сервера.\n\n"
-        "**Какие проблемы решает:** готовых встроенных tools не хватает, а внешний MCP "
-        "даёт новые операции без переписывания графа.\n\n"
+        "**Для чего:** Выберите инструмент на MCP-сервере и настройте его вызов из сценария.\n\n"
+        "**Какие проблемы решает:** готовых встроенных tools не хватает, а внешний MCP даёт новые "
+        "операции без переписывания графа.\n\n"
         "**Результат:** MCP-сервер установлен, tool добавлен в агента и на канву."
     ),
     title_en="Connect an MCP tool",
     description_en=(
-        "**What for:** this guide extends the agent with tools from an MCP server.\n\n"
-        "**Problems it solves:** built-in tools are not enough and external MCP adds "
-        "new operations without rewriting the graph.\n\n"
+        "**What for:** Choose a tool on an MCP server and configure the workflow to call it.\n\n"
+        "**Problems it solves:** built-in tools are not enough and external MCP adds new operations "
+        "without rewriting the graph.\n\n"
         "**Result:** the MCP server is installed, the tool is added to the agent and canvas."
     ),
     timeout_seconds=120,
@@ -471,16 +471,16 @@ async def test_flows_connect_mcp_tool(
     doc_slug="notify-in-telegram",
     title="Отправляем ответ в Telegram",
     description=(
-        "**Для чего:** эта инструкция настроит доставку сообщения покупателю в Telegram.\n\n"
-        "**Какие проблемы решает:** ответ агента нужно продублировать в бот магазина, "
-        "а не только показать в тестовом чате.\n\n"
+        "**Для чего:** Настройте отправку ответа агента в Telegram и проверьте сообщение в чате.\n\n"
+        "**Какие проблемы решает:** ответ агента нужно продублировать в бот магазина, а не только "
+        "показать в тестовом чате.\n\n"
         "**Результат:** нода канала Telegram с демо-настройками бота."
     ),
     title_en="Send the answer to Telegram",
     description_en=(
-        "**What for:** this guide configures delivering a message to the customer in Telegram.\n\n"
-        "**Problems it solves:** the agent reply must also reach the store bot, "
-        "not only the test chat.\n\n"
+        "**What for:** Send the agent’s reply to Telegram and verify it in chat.\n\n"
+        "**Problems it solves:** the agent reply must also reach the store bot, not only the test "
+        "chat.\n\n"
         "**Result:** a Telegram channel node with demo bot settings."
     ),
 )
@@ -605,16 +605,16 @@ async def test_flows_notify_in_telegram(
     doc_slug="call-remote-agent",
     title="Вызываем внешнего агента",
     description=(
-        "**Для чего:** эта инструкция подключит агента-партнёра по протоколу A2A.\n\n"
-        "**Какие проблемы решает:** часть сценариев живёт у другого поставщика, "
-        "и нужно вызвать его удалённого агента из своего графа.\n\n"
+        "**Для чего:** Подключите удалённого агента и передайте ему часть задачи.\n\n"
+        "**Какие проблемы решает:** часть сценариев живёт у другого поставщика, и нужно вызвать его "
+        "удалённого агента из своего графа.\n\n"
         "**Результат:** нода внешнего агента с адресом и веткой."
     ),
     title_en="Call a remote agent",
     description_en=(
-        "**What for:** this guide connects a partner agent over the A2A protocol.\n\n"
-        "**Problems it solves:** some scenarios live with another provider and you need "
-        "to call their remote agent from your graph.\n\n"
+        "**What for:** Connect a remote agent and delegate part of the task.\n\n"
+        "**Problems it solves:** some scenarios live with another provider and you need to call their "
+        "remote agent from your graph.\n\n"
         "**Result:** a remote agent node with URL and branch."
     ),
 )

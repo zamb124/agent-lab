@@ -37,14 +37,17 @@ from tests.ui.scenario_doc import ScenarioRecorder
     title="Как проверить ответ агента в виджете на сайте",
     title_en="Check an agent’s reply in a website widget",
     description=(
-        "**Для чего:** Узнать, в какой день поставщик привозит заказ, и проверить ответ прямо на сайте.\n\n"
-        "**Какие проблемы решает:** Если агент обращается к нескольким банкам, один из них может ничего не найти. Как понять, откуда взялся ответ?\n\n"
+        "**Для чего:** Проверьте, какие сведения из диалога доступны агенту во встроенном чате.\n\n"
+        "**Какие проблемы решает:** Если агент обращается к нескольким банкам, один из них может "
+        "ничего не найти. Как понять, откуда взялся ответ?\n\n"
         "**Результат:** Вы откроете запись о поставщике и увидите историю поиска в этом разговоре."
     ),
     description_en=(
-        "**Purpose:** Check a supplier’s delivery day without leaving the website.\n\n"
-        "**Problems solved:** An agent may search several banks and find a match in just one of them. Which record supports the reply?\n\n"
-        "**Result:** You will inspect the supplier record and the search history for the conversation."
+        "**Purpose:** Check what the agent remembers in an embedded chat.\n\n"
+        "**Problems solved:** An agent may search several banks and find a match in just one of them. "
+        "Which record supports the reply?\n\n"
+        "**Result:** You will inspect the supplier record and the search history for the "
+        "conversation."
     ),
 )
 @pytest.mark.asyncio

@@ -1,6 +1,6 @@
 # Tasks inside NetWorkle
 
-**Purpose:** assignments about customers and deals should not live apart from the card index — space tasks are visible right in the Tasks section.
+**Purpose:** Review a customer’s tasks and add a reminder for your next call.
 
 **Problems solved:** a manager sees the company task list in one place: status, priority and creator — without switching to a separate tracker.
 

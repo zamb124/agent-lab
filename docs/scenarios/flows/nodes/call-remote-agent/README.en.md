@@ -1,6 +1,6 @@
 # Call a remote agent
 
-**What for:** this guide connects a partner agent over the A2A protocol.
+**What for:** Connect a remote agent and delegate part of the task.
 
 **Problems it solves:** some scenarios live with another provider and you need to call their remote agent from your graph.
 

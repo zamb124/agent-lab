@@ -260,24 +260,16 @@ async def test_second_checkout_reuses_customer_session(
     title="Вход покупателя по номеру телефона",
     title_en="Customer sign-in by phone number",
     description=(
-        "**Для чего:** покупателю не нужны пароли и регистрация — "
-        "номер телефона и код из SMS открывают заказы, адреса и "
-        "лояльность.\n\n"
-        "**Какие проблемы решает:** вход всплывает только там, где он "
-        "нужен — при оформлении заказа или в личном кабинете. Покупатель "
-        "не заполняет анкету и ничего не запоминает.\n\n"
-        "**Результат:** покупатель вошёл — заказ оформлен и привязан "
-        "к его номеру."
+        "**Для чего:** Войдите в магазин по номеру телефона со стороны покупателя.\n\n"
+        "**Какие проблемы решает:** вход всплывает только там, где он нужен — при оформлении заказа "
+        "или в личном кабинете. Покупатель не заполняет анкету и ничего не запоминает.\n\n"
+        "**Результат:** покупатель вошёл — заказ оформлен и привязан к его номеру."
     ),
     description_en=(
-        "**Purpose:** customers need no passwords or registration — a "
-        "phone number and an SMS code unlock orders, addresses and "
-        "loyalty.\n\n"
-        "**Problems solved:** sign-in pops up only where needed — at "
-        "checkout or in the account. The customer fills no forms and "
-        "memorizes nothing.\n\n"
-        "**Result:** the customer is signed in — the order is placed "
-        "and bound to their number."
+        "**Purpose:** Sign in to the store as a customer using a phone number.\n\n"
+        "**Problems solved:** sign-in pops up only where needed — at checkout or in the account. The "
+        "customer fills no forms and memorizes nothing.\n\n"
+        "**Result:** the customer is signed in — the order is placed and bound to their number."
     ),
 )
 @pytest.mark.asyncio

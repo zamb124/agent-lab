@@ -1,6 +1,6 @@
 # Get a strict JSON answer
 
-**What for:** this guide helps you get agent replies in a fixed JSON shape for downstream processing in the graph.
+**What for:** Define the response structure so your app receives JSON with the expected fields.
 
 **Problems it solves:** free text is hard to pass to the next node — you need predictable order fields.
 

@@ -1,6 +1,6 @@
 # Receiving lot-tracked stock: lot number and expiry date
 
-**Purpose:** food, pharma and cosmetics are managed in lots — each delivery has its own number and «best before» date. Without this you cannot tell what expired or ship oldest first.
+**Purpose:** Receive goods on a handheld terminal and record the lot.
 
 **Problems solved:** the terminal asks for the lot number and expiry exactly when needed — after the bin scan, before quantity. With only a paper label, data is typed into two short fields.
 

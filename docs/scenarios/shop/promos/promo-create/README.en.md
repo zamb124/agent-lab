@@ -1,6 +1,6 @@
 # A discount promo: create it and check the storefront
 
-**Purpose:** promos bring customers and raise the average ticket — a discount takes a minute, no developer needed.
+**Purpose:** Set up a discount and compare the price before and after the promotion starts.
 
 **Problems solved:** no manual price edits — the promo computes the discount in the cart itself and shows it to the customer as a separate Savings line.
 

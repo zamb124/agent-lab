@@ -44,19 +44,26 @@ os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
     doc_slug="api-first-request",
     title="Первый запрос к агенту через API Console",
     description=(
-        "**Для чего:** эта инструкция поможет отправить первый рабочий запрос к агенту "
-        "из редактора Flows и увидеть реальный ответ API.\n\n"
-        "**Какие проблемы решает:** разработчику непонятно, куда слать запрос, какой JSON "
-        "нужен и как проверить ответ без отдельного клиента.\n\n"
-        "**Результат:** вы отправите потоковый запрос из API Console и увидите ответ агента."
+        (
+            (
+                "**Для чего:** Отправьте агенту сообщение из консоли API и найдите ответ в результате "
+                "запроса.\n\n"
+                "**Какие проблемы решает:** Консоль показывает адрес, тело запроса и ответ сервера рядом. Так "
+                "можно проверить интеграцию до написания клиента.\n\n"
+                "**Результат:** вы отправите потоковый запрос из API Console и увидите ответ агента."
+            )
+        )
     ),
     title_en="First agent request through API Console",
     description_en=(
-        "**What for:** this guide helps you send the first working request to an agent "
-        "from the Flows editor and see a real API response.\n\n"
-        "**Problems it solves:** developers are unsure where to send the request, which JSON "
-        "body is required, and how to verify the response without a separate client.\n\n"
-        "**Result:** you will send a streaming request from API Console and see the agent reply."
+        (
+            (
+                "**What for:** Send a message from the API console and locate the agent’s reply.\n\n"
+                "**Problems it solves:** The console shows the URL, request body and server response "
+                "together. Test the integration before writing a client.\n\n"
+                "**Result:** you will send a streaming request from API Console and see the agent reply."
+            )
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -178,19 +185,26 @@ async def test_flows_api_first_request(
     doc_slug="api-sync-async",
     title="Синхронный и асинхронный вызов через API Console",
     description=(
-        "**Для чего:** эта инструкция покажет, как вызывать агента одним HTTP-ответом "
-        "или в фоновом режиме.\n\n"
-        "**Какие проблемы решает:** неочевидно, когда нужен Sync вместо Streaming и как "
-        "дождаться результата длинной задачи.\n\n"
-        "**Результат:** вы проверите оба режима SendMessage в одной модалке API Console."
+        (
+            (
+                "**Для чего:** Сравните вызов с ожиданием ответа и запуск, за которым можно следить по "
+                "идентификатору задачи.\n\n"
+                "**Какие проблемы решает:** Для коротких запросов можно дождаться ответа. Если обработка "
+                "занимает время, следите за ходом выполнения по событиям.\n\n"
+                "**Результат:** вы проверите оба режима SendMessage в одной модалке API Console."
+            )
+        )
     ),
     title_en="Sync and async calls through API Console",
     description_en=(
-        "**What for:** this guide shows how to call an agent with one HTTP response or in "
-        "the background.\n\n"
-        "**Problems it solves:** it is unclear when Sync is better than Streaming and how to "
-        "wait for a long-running task result.\n\n"
-        "**Result:** you will verify both SendMessage modes in the same API Console modal."
+        (
+            (
+                "**What for:** Compare waiting for a reply with starting a task and checking it later by ID.\n\n"
+                "**Problems it solves:** Wait for a short request to finish. For longer runs, follow progress "
+                "through events.\n\n"
+                "**Result:** you will verify both SendMessage modes in the same API Console modal."
+            )
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -317,19 +331,24 @@ async def test_flows_api_sync_async(
     doc_slug="share-demo-link",
     title="Делимся демо агента по ссылке",
     description=(
-        "**Для чего:** эта инструкция поможет показать агента коллеге или заказчику без "
-        "доступа в аккаунт.\n\n"
-        "**Какие проблемы решает:** непонятно, как быстро выдать гостевой доступ к чату "
-        "и ограничить число сообщений.\n\n"
-        "**Результат:** создана гостевая ссылка на демо-чат текущего агента."
+        (
+            (
+                "**Для чего:** Создайте ссылку на демо и проверьте, что увидит коллега при открытии.\n\n"
+                "**Какие проблемы решает:** Перед отправкой ссылки проверьте, сколько сообщений сможет "
+                "отправить гость.\n\n"
+                "**Результат:** создана гостевая ссылка на демо-чат текущего агента."
+            )
+        )
     ),
     title_en="Share an agent demo link",
     description_en=(
-        "**What for:** this guide helps you show an agent to a colleague or stakeholder "
-        "without account access.\n\n"
-        "**Problems it solves:** it is unclear how to quickly grant guest chat access and "
-        "limit the number of messages.\n\n"
-        "**Result:** a guest link to the current agent demo chat is created."
+        (
+            (
+                "**What for:** Create a demo link and check what a colleague will see.\n\n"
+                "**Problems it solves:** Check how many messages a guest can send before sharing the link.\n\n"
+                "**Result:** a guest link to the current agent demo chat is created."
+            )
+        )
     ),
 )
 @pytest.mark.asyncio

@@ -2,8 +2,6 @@
 
 Dictation turns speech into editable text.
 
-
-
 ![Step 1](platform-voice-dictation--01-default-visible.png)
 
 ## Review the transcription

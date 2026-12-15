@@ -1,6 +1,6 @@
 # Office: mobile documents workflow
 
-**Purpose:** working with documents from a phone — the whole service adapted to mobile screens and one-handed control.
+**Purpose:** Find a document on your phone and view its available actions.
 
 **Problems solved:** bottom navigation keeps sections under your thumb; Files/Recent tabs switch with a swipe; when the editor opens, navigation hides, giving the screen to the document.
 

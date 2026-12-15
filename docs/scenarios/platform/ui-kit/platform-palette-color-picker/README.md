@@ -2,8 +2,6 @@
 
 Палитра предлагает цвета для оформления элемента.
 
-
-
 ![Step 1](platform-palette-color-picker--01-default-visible.png)
 
 ## Сравните образцы цветов

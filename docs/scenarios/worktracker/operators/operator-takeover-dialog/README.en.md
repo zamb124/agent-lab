@@ -1,6 +1,6 @@
 # Operator takes over the live dialog
 
-**What for:** this guide shows dialog takeover mode when operator Marina needs a conversation, not a single reply.
+**What for:** Take over a conversation with a customer and then hand it back to the agent.
 
 **Problems it solves:** for a disputed return one message is not enough; details must be clarified in a live dialog.
 

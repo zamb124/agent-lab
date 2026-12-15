@@ -116,7 +116,7 @@ alwaysApply: false
 
 - `scripts/gates/backend/ratchet_counts.py` (`make lint`) — `tests_monkeypatch_internal`, `tests_asyncmock`, `tests_skip_markers` в `tests/` не растут относительно `scripts/gates/backend/ratchet_baseline.json`.
 - `make test-static` (`mk/test.mk`) — первый шаг `make test`: `_lint-py`, `scripts/generate/a2a_fixtures.py --check`, `tests/core/ai/test_platform_model_scoring_fixtures.py`; warning basedpyright — fail.
-- `scripts/gates/repo/scenario_docs_quality.py` (`make doc`) — шаги и PNG инструкции, `tag` из taxonomy, `README.en.md`, `title_en`, `description_en`, `label_en` на маркерах.
+- `scripts/gates/repo/scenario_docs_quality.py` (`make lint`, `make doc`) — шаги и PNG инструкции, `tag` из taxonomy, `README.en.md`, `title_en`, `description_en`, `label_en` на маркерах.
 - `enforce_no_test_doubles` (`tests/conftest.py`) — тест `no_test_doubles` падает при запросе фикстур-двойников.
 - `setup_database_before_tests` (`tests/conftest.py`) — `pytest.fail` с подсказкой `make test-up`, если файл цепочки миграций не применён.
 - `tests/core/di/test_service_kit.py`, `tests/core/di/test_service_kit_boundary.py` — DI процесса, override recipe подкласса, boundary FastAPI/TaskIQ/WS.

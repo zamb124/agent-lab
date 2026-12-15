@@ -36,9 +36,23 @@ async def _open_user_menu(page: Page):
     tag="onboarding",
     doc_slug="main-dashboard-user-menu",
     title="Основные инструкции: вход, Dashboard и меню пользователя",
-    description="**Для чего:** первые шаги в платформе — вход, главный экран Dashboard и меню пользователя со всеми личными настройками.\n\n**Какие проблемы решает:** Dashboard собирает сервисы компании в одном окне — не нужно запоминать адреса; меню пользователя держит профиль, компании, язык, тему и выход в одном месте.\n\n**Результат:** вы уверенно входите в платформу, ориентируетесь на главном экране и управляете личными настройками.",
+    description=(
+        "**Для чего:** Откройте меню пользователя на главной странице и найдите нужный раздел.\n\n"
+        "**Какие проблемы решает:** Dashboard собирает сервисы компании в одном окне — не нужно "
+        "запоминать адреса; меню пользователя держит профиль, компании, язык, тему и выход в одном "
+        "месте.\n\n"
+        "**Результат:** вы уверенно входите в платформу, ориентируетесь на главном экране и "
+        "управляете личными настройками."
+    ),
     title_en="Platform basics: entry, Dashboard, and user menu",
-    description_en="**Purpose:** first steps in the platform — sign-in, the main Dashboard screen and the user menu with all personal settings.\n\n**Problems solved:** the Dashboard collects company services in one window — no need to remember addresses; the user menu keeps profile, companies, language, theme and sign-out in one place.\n\n**Result:** you confidently enter the platform, navigate the main screen and manage personal settings.",
+    description_en=(
+        "**Purpose:** Open the dashboard user menu and locate a section.\n\n"
+        "**Problems solved:** the Dashboard collects company services in one window — no need to "
+        "remember addresses; the user menu keeps profile, companies, language, theme and sign-out in "
+        "one place.\n\n"
+        "**Result:** you confidently enter the platform, navigate the main screen and manage personal "
+        "settings."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

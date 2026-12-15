@@ -1,6 +1,6 @@
 # Run the agent from inbound email
 
-**What for:** messages to a platform mailbox can start the agent by subject or sender.
+**What for:** Configure incoming order emails and check which messages start the workflow.
 
 **Problems it solves:** orders and invoices arrive by mail — you do not want to read the inbox by hand and start the assistant separately.
 

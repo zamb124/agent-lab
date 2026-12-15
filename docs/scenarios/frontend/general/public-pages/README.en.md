@@ -1,6 +1,6 @@
 # Public pages: products, blog, about
 
-**Purpose:** the public part of the platform — product pages, blog and company information, available without signing in.
+**Purpose:** Find product information, articles and documents on the public site.
 
 **Problems solved:** you can explore platform capabilities before registration; the blog tells about new features and work practices.
 

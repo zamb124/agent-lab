@@ -2,8 +2,6 @@
 
 Поиск подбирает фрагменты документов для ответа агента.
 
-
-
 ![Step 1](platform-rag-retrieval-panel--01-default-visible.png)
 
 ## Сверьте отрывок с источником

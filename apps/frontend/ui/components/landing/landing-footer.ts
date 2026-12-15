@@ -240,10 +240,10 @@ export class LandingFooter extends PlatformElement {
     _legalUrl(pathname: string) {
         const lang = this._localeSel.value;
         if (lang === 'ru') {
-            return `${pathname}?lang=ru`;
+            return pathname;
         }
         if (lang === 'en') {
-            return `${pathname}?lang=en`;
+            return `/en${pathname}`;
         }
         throw new Error('landing-footer: i18n.locale must be ru or en');
     }

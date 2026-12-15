@@ -1,8 +1,8 @@
 # How to insert a ready-made code example into a node
 
-**What for:** this guide shows how to insert a ready-made verified example into node code — no need to memorize platform methods.
+**What for:** Insert a sample into a code block and review the settings before running it.
 
-**Problems it solves:** an empty editor is intimidating and reading docs is slow. The examples library shows working scenarios — HTTP requests, files, tool calls — with descriptions and previews, and inserts the code right into the editor.
+**Problems it solves:** Pick an example close to your task and replace the sample input with your own.
 
 **Result:** the example is inserted at the editor cursor and is ready to run.
 

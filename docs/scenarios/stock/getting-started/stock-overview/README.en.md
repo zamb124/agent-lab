@@ -1,6 +1,6 @@
 # Meet the warehouse: overview, products, bins, documents
 
-**Purpose:** your first visit to the Warehouse section — learn in five minutes where everything lives.
+**Purpose:** Locate the warehouse map, product list and valuation report.
 
 **Problems solved:** you will know where to see stock and its value, where the product catalog is, where the bin map lives, and where the journal of all warehouse documents is.
 

@@ -23,14 +23,20 @@ from tests.ui.scenario_doc import ScenarioRecorder
     title="Как создать рабочую память и запретить запись в банк",
     title_en="Create working memory and lock the bank",
     description=(
-        "**Для чего:** Сначала дать агенту возможность запоминать договорённости, затем сохранить собранные сведения без изменений.\n\n"
-        "**Какие проблемы решает:** Отключение автозаписи у одного агента не защищает банк от правок других пользователей и агентов.\n\n"
-        "**Результат:** Вы создадите банк и включите режим «Только чтение» для всей компании. Для этого нужны права управления банками."
+        "**Для чего:** Настройте, что агент запоминает во время разговора и какие сведения сохранять "
+        "нельзя.\n\n"
+        "**Какие проблемы решает:** Отключение автозаписи у одного агента не защищает банк от правок "
+        "других пользователей и агентов.\n\n"
+        "**Результат:** Вы создадите банк и включите режим «Только чтение» для всей компании. Для "
+        "этого нужны права управления банками."
     ),
     description_en=(
-        "**Purpose:** Let an agent collect agreements, then preserve those records unchanged.\n\n"
-        "**Problems solved:** Disabling automatic capture for one agent still allows other agents and users to edit the bank.\n\n"
-        "**Result:** Create a bank and set it to read-only for the whole company. You need permission to manage banks."
+        "**Purpose:** Define what the agent remembers during a conversation and which details to "
+        "exclude.\n\n"
+        "**Problems solved:** Disabling automatic capture for one agent still allows other agents and "
+        "users to edit the bank.\n\n"
+        "**Result:** Create a bank and set it to read-only for the whole company. You need permission "
+        "to manage banks."
     ),
 )
 @pytest.mark.asyncio

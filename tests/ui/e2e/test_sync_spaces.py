@@ -22,21 +22,17 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="edit-space-name",
     title="Sync: настройки транскрипции",
     description=(
-        "**Для чего:** эта инструкция поможет включить автоматическую транскрипцию "
-        "голосовых сообщений в Sync.\n\n"
-        "**Какие проблемы решает:** участникам не придётся прослушивать каждое "
-        "голосовое сообщение, чтобы понять его содержание; Sync подготовит текст.\n\n"
-        "**Результат:** настройка будет сохранена и останется включённой при "
-        "повторном открытии окна."
+        "**Для чего:** Найдите настройки расшифровки речи в Sync и проверьте выбранные параметры.\n\n"
+        "**Какие проблемы решает:** участникам не придётся прослушивать каждое голосовое сообщение, "
+        "чтобы понять его содержание; Sync подготовит текст.\n\n"
+        "**Результат:** настройка будет сохранена и останется включённой при повторном открытии окна."
     ),
     title_en="Sync: transcription defaults",
     description_en=(
-        "**Purpose:** this guide helps you enable automatic transcription for "
-        "voice messages in Sync.\n\n"
-        "**Problems it solves:** members can understand voice messages without "
-        "listening to each recording because Sync prepares the text.\n\n"
-        "**Result:** the setting is saved and remains enabled when the window is "
-        "opened again."
+        "**Purpose:** Locate the transcription settings in Sync and review your choices.\n\n"
+        "**Problems it solves:** members can understand voice messages without listening to each "
+        "recording because Sync prepares the text.\n\n"
+        "**Result:** the setting is saved and remains enabled when the window is opened again."
     ),
 )
 @pytest.mark.asyncio

@@ -1,6 +1,6 @@
 # Find an address on the map
 
-**Purpose:** quickly find the required address on the Geo map.
+**Purpose:** Look up a street address and verify its position on the map.
 
 **Problems solved:** directory suggestions replace manual map panning.
 

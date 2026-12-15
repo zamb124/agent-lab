@@ -1,6 +1,6 @@
 # Create an API key
 
-**Purpose:** an API key lets an external program (ERP, website, script) talk to the platform on the company's behalf.
+**Purpose:** Create an API key with the required permissions and save its secret when it appears.
 
 **Problems solved:** the tech office or the supplier asks for «the key» to connect their software: here you generate and hand it over once.
 

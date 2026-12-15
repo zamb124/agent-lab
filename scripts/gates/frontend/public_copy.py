@@ -69,6 +69,10 @@ def _check_namespace(namespace: str, errors: list[str]) -> None:
     en_values = _flatten(en_bundle)
     ru_keys = set(ru_values)
     en_keys = set(en_values)
+    for key in sorted(ru_keys & en_keys):
+        pattern = r"\{[a-zA-Z_][\w.]*\}"
+        if sorted(re.findall(pattern, ru_values[key])) != sorted(re.findall(pattern, en_values[key])):
+            errors.append(f"{en_path}:{key}: переменные перевода не совпадают с русским текстом")
     for key in sorted(ru_keys - en_keys):
         errors.append(f"{en_path}: отсутствует ключ {key!r}")
     for key in sorted(en_keys - ru_keys):

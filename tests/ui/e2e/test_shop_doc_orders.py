@@ -26,23 +26,18 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Входящие заказы: доска и принятие в работу",
     title_en="Incoming orders: the board and taking an order",
     description=(
-        "**Для чего:** не потерять ни один заказ — все они летят на одну "
-        "доску со статусами, без телефонных звонков и чатов.\n\n"
-        "**Какие проблемы решает:** заказ из витрины легко пропустить. "
-        "Доска показывает каждый заказ карточкой: состав, адрес, контакт "
-        "— и кнопку «принять в работу».\n\n"
-        "**Результат:** новый заказ принят и переехал в колонку «В "
-        "работе» — покупатель видит статус у себя в кабинете."
+        "**Для чего:** Найдите новый заказ на доске и проверьте его состав перед обработкой.\n\n"
+        "**Какие проблемы решает:** заказ из витрины легко пропустить. Доска показывает каждый заказ "
+        "карточкой: состав, адрес, контакт — и кнопку «принять в работу».\n\n"
+        "**Результат:** новый заказ принят и переехал в колонку «В работе» — покупатель видит статус "
+        "у себя в кабинете."
     ),
     description_en=(
-        "**Purpose:** never lose an order — they all land on one board "
-        "with statuses, no phone calls or chats needed.\n\n"
-        "**Problems solved:** a storefront order is easy to miss. The "
-        "board shows every order as a card: items, address, contact — "
-        "and a take-to-work button.\n\n"
-        "**Result:** the new order is accepted and moved to the In "
-        "progress column — the customer sees the status in their "
-        "account."
+        "**Purpose:** Find an incoming order on the board and check the items before processing it.\n\n"
+        "**Problems solved:** a storefront order is easy to miss. The board shows every order as a "
+        "card: items, address, contact — and a take-to-work button.\n\n"
+        "**Result:** the new order is accepted and moved to the In progress column — the customer "
+        "sees the status in their account."
     ),
 )
 @pytest.mark.asyncio
@@ -173,22 +168,18 @@ async def test_incoming_orders_board(
     title="Статусы заказа: от принятия до выдачи",
     title_en="Order statuses: from acceptance to handout",
     description=(
-        "**Для чего:** вся кухня и курьер видят одну и ту же ленту "
-        "статусов — заказ нельзя «потерять» между этапами.\n\n"
-        "**Какие проблемы решает:** без статусов покупатель звонит "
-        "«а где мой заказ?», а кухня не знает, что готовить первым. "
-        "Карточка сама ведёт заказ по цепочке.\n\n"
-        "**Результат:** заказ прошёл «Принят» → «Готовится» → "
-        "«Доставляется» → «Готов» — покупатель видел каждый шаг."
+        "**Для чего:** Измените статус заказа и проверьте, что видит покупатель на каждом этапе.\n\n"
+        "**Какие проблемы решает:** без статусов покупатель звонит «а где мой заказ?», а кухня не "
+        "знает, что готовить первым. Карточка сама ведёт заказ по цепочке.\n\n"
+        "**Результат:** заказ прошёл «Принят» → «Готовится» → «Доставляется» → «Готов» — покупатель "
+        "видел каждый шаг."
     ),
     description_en=(
-        "**Purpose:** kitchen and courier see the same status feed — "
-        "an order can't be lost between stages.\n\n"
-        "**Problems solved:** without statuses the customer calls "
-        "\"where is my order?\" and the kitchen doesn't know what to "
-        "cook first. The card walks the order along the chain.\n\n"
-        "**Result:** the order went Accepted → Preparing → Delivering "
-        "→ Done — the customer saw every step."
+        "**Purpose:** Update an order status and check what the customer sees at each stage.\n\n"
+        "**Problems solved:** without statuses the customer calls \"where is my order?\" and the "
+        "kitchen doesn't know what to cook first. The card walks the order along the chain.\n\n"
+        "**Result:** the order went Accepted → Preparing → Delivering → Done — the customer saw every "
+        "step."
     ),
 )
 @pytest.mark.asyncio

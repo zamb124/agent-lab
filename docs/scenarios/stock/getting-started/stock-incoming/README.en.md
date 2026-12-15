@@ -1,6 +1,6 @@
 # Process a goods receipt into the warehouse
 
-**Purpose:** this guide helps you receive a delivery: open the receipt document and process it until the stock appears on hand.
+**Purpose:** Post a receipt and compare the price and quantity with the delivery document.
 
 **Problems solved:** you will learn where warehouse documents live, what the states «draft → confirmed → reserved → done» mean, and how to verify the goods are counted in stock.
 

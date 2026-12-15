@@ -2,8 +2,6 @@
 
 Documents open in the embedded ONLYOFFICE editor.
 
-
-
 ![Step 1](platform-onlyoffice-host--01-default-visible.png)
 
 ## Locate the editing toolbar

@@ -1,8 +1,8 @@
 # Score an answer with an LLM judge
 
-**What for:** this guide helps you create a rubric, a judge node, and run a case with LLM judge scoring.
+**What for:** Define what makes a good reply and have a model evaluate a conversation against those criteria.
 
-**Problems it solves:** it is unclear where criteria live and how to see the score after a run.
+**Problems it solves:** Use the same criteria to compare replies before and after an instruction change.
 
 **Result:** an LLM judge case is saved (ids only) and the run shows a score.
 

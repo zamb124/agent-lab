@@ -1,6 +1,6 @@
 # Geo: time matrix and optimal order
 
-**Purpose:** compare travel times and obtain a stop order.
+**Purpose:** Compare distances between several locations in the route matrix.
 
 **Problems solved:** the tools automatically build a duration matrix and a delivery stop sequence.
 

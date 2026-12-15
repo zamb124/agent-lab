@@ -1,6 +1,6 @@
 # How to view and create a company namespace
 
-**Purpose:** company namespaces — areas that separate documents, knowledge bases and data by teams and projects.
+**Purpose:** Filter your personal spaces and add a company space.
 
 **Problems solved:** the filter shows personal or shared namespaces — quick lookup; creation takes one form, and the new namespace is ready at once.
 

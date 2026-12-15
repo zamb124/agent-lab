@@ -2,8 +2,6 @@
 
 The toggle represents one of two possible values.
 
-
-
 ![Step 1](platform-field-boolean--01-default-visible.png)
 
 ## Identify the current setting

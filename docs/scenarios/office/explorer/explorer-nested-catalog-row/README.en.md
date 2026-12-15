@@ -1,6 +1,6 @@
 # Office: nested catalog in explorer table
 
-**Purpose:** navigate nested catalogs in the explorer — folders open right from the common list, like on a computer.
+**Purpose:** Inspect a subfolder and open it from the file table.
 
 **Problems solved:** documents and subcatalogs live in a single list — familiar navigation with no training; the details panel shows everything about the selected catalog, and the breadcrumb path keeps you oriented.
 

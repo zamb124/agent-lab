@@ -1,6 +1,6 @@
 # Moves journal: every stock line under control
 
-**Purpose:** «Moves» is the feed of every stock line: where it arrived, where it left from and in which state.
+**Purpose:** Filter stock movements and open the document behind a balance change.
 
 **Problems solved:** the documents journal shows a whole document, here each line stands alone — the quickest answer to «where is this product now».
 

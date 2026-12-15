@@ -1,8 +1,8 @@
 # Monitor quality in production
 
-**What for:** this guide shows where to review quality monitoring and gate policies.
+**What for:** Review scores from live conversations and find replies worth investigating.
 
-**Problems it solves:** after launching an agent, it is unclear how to track answer degradation on real conversations.
+**Problems it solves:** If scores fall after an update, open the low-scoring conversations and compare replies.
 
 **Result:** the monitoring panel with baselines and gate policies is open.
 

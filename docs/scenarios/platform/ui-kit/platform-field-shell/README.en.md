@@ -2,8 +2,6 @@
 
 The label and hint explain what the field expects.
 
-
-
 ![Step 1](platform-field-shell--01-default-visible.png)
 
 ## Find the field hint

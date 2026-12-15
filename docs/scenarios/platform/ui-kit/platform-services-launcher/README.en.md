@@ -2,8 +2,6 @@
 
 Each tile opens a service.
 
-
-
 ![Step 1](platform-services-launcher--01-default-visible.png)
 
 ## Match the icon to its service

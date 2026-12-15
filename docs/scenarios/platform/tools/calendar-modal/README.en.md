@@ -1,6 +1,6 @@
 # The calendar from the user menu
 
-**Purpose:** check appointments and deadlines without switching apps: the calendar opens from the user menu in one click.
+**Purpose:** Open the calendar from your account menu and check a meeting time.
 
 **Problems solved:** while working you need a quick glance at the day or week without losing the page you are on.
 

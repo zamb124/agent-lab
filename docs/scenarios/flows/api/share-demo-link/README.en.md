@@ -1,8 +1,8 @@
 # Share an agent demo link
 
-**What for:** this guide helps you show an agent to a colleague or stakeholder without account access.
+**What for:** Create a demo link and check what a colleague will see.
 
-**Problems it solves:** it is unclear how to quickly grant guest chat access and limit the number of messages.
+**Problems it solves:** Check how many messages a guest can send before sharing the link.
 
 **Result:** a guest link to the current agent demo chat is created.
 

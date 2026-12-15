@@ -6,11 +6,12 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Literal
+
+from pydantic import TypeAdapter
 
 PublicPageKind = Literal[
     "landing", "product", "solution", "legal", "support", "demo", "blog", "about", "search"
@@ -189,7 +190,7 @@ def page_url(seo_base_url: str, path: str, locale: SeoLocale) -> str:
     return f"{seo_base_url}/{localized}" if localized else f"{seo_base_url}/"
 
 
-_PAGE_IMAGES: dict[str, str] = json.loads(Path(__file__).with_name("previews.json").read_text(encoding="utf-8"))
+_PAGE_IMAGES = TypeAdapter(dict[str, str]).validate_json(Path(__file__).with_name("previews.json").read_bytes())
 
 
 def preview_path(path: str, locale: SeoLocale) -> str:

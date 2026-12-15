@@ -25,23 +25,17 @@ from tests.ui.scenario_doc import ScenarioRecorder
     title="Office: RAG-индексация и семантический поиск",
     title_en="Office: RAG indexing and semantic search",
     description=(
-        "**Для чего:** включить умный поиск по содержимому документов — файлы находятся по смыслу, "
-        "даже если вы не помните точные слова.\n"
-        "\n"
+        "**Для чего:** Включите индексацию каталога и найдите документ по смыслу вопроса.\n\n"
         "**Какие проблемы решает:** индексация привязывает каталог к поисковому пространству один раз "
         "— дальше всё автоматически; семантический поиск понимает формулировки своими словами: "
-        "«договор с поставщиком» найдёт и «соглашение о поставках».\n"
-        "\n"
+        "«договор с поставщиком» найдёт и «соглашение о поставках».\n\n"
         "**Результат:** документы находятся по смыслу, нужный открывается прямо из результатов."
     ),
     description_en=(
-        "**Purpose:** enable smart search over document content — files are found by meaning even if "
-        "you don't remember exact words.\n"
-        "\n"
+        "**Purpose:** Enable folder indexing and find a document by asking a question.\n\n"
         "**Problems solved:** indexing binds the catalog to a search namespace once — everything else "
         "is automatic; semantic search understands phrasing in your own words: 'supplier contract' "
-        "also finds 'supply agreement'.\n"
-        "\n"
+        "also finds 'supply agreement'.\n\n"
         "**Result:** documents are found by meaning, the right one opens straight from results."
     ),
 )

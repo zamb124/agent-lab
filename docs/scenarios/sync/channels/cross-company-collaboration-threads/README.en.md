@@ -1,6 +1,6 @@
 # Sync: threads and message edits in a two-company shared channel
 
-**Purpose:** discuss details with the partner company in threads and edit messages without losing context.
+**Purpose:** Discuss a message with an external partner in a separate thread.
 
 **Problems solved:** detailed discussions do not clutter the main feed, and edits are visible to both sides instantly.
 

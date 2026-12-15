@@ -1,6 +1,6 @@
 # Run the agent on a schedule (cron)
 
-**What for:** configure a daily automatic agent run without manual starts.
+**What for:** Schedule a daily run and check when the next one is due.
 
 **Problems it solves:** an order summary is needed every morning — the schedule starts the assistant at the right hour and timezone.
 

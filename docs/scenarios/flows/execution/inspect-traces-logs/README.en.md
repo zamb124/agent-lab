@@ -1,8 +1,8 @@
 # Inspect traces and logs
 
-**What for:** this guide helps you find why an agent reply was wrong after a run.
+**What for:** Find a failed run and match workflow steps to log entries.
 
-**Problems it solves:** after a dialog it is unclear which step went wrong and what the system logged.
+**Problems it solves:** Match the error time with the log and find the first step with incorrect data.
 
 **Result:** the trace and logs for the last Green Garden Assistant reply are open.
 

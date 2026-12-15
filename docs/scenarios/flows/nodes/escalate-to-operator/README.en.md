@@ -1,6 +1,6 @@
 # Escalate a hard case to an operator
 
-**What for:** this guide helps you route a complex customer request to a live operator through the Customer Support queue.
+**What for:** Choose when a colleague should join a customer conversation.
 
 **Problems it solves:** the agent cannot always resolve a disputed issue alone; you need to know where in the graph to pause and wait for a human reply.
 

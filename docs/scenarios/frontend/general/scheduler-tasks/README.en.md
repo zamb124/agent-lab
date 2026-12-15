@@ -1,6 +1,6 @@
 # Scheduled operations
 
-**Purpose:** the «Schedules» page shows the jobs the platform runs by itself at fixed times (syncs, cleanups, checks).
+**Purpose:** Find a scheduled job and review its run status.
 
 **Problems solved:** know whether an automatic operation ran, is paused or was cancelled without calling support.
 

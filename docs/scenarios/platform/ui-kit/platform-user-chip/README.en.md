@@ -2,8 +2,6 @@
 
 A compact label identifies a person in a row or list.
 
-
-
 ![Step 1](platform-user-chip--01-default-visible.png)
 
 ## Check the member label

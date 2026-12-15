@@ -1,8 +1,8 @@
 # Enable the agent as an AI employee
 
-**What for:** this guide shows how an agent appears on the company team as an AI employee.
+**What for:** Add an agent to your team and find its entry in the member list.
 
-**Problems it solves:** it is unclear where to see that a flow is a team member, not only a chat bot.
+**Problems it solves:** When a workflow acts as a team member, you can find it on the team list.
 
 **Result:** the team page shows an AI employee badge for the Green Garden assistant.
 

@@ -1,8 +1,8 @@
 # A Skill unlocks in chat
 
-**What for:** this guide shows how chat reveals that the agent loaded a Skill and used its tools.
+**What for:** Ask about a return in chat and check which skill the agent selected.
 
-**Problems it solves:** it is unclear whether the procedure ran and where the calculator in the reply came from.
+**Problems it solves:** Compare the available tools before and after the question that activates the skill.
 
 **Result:** the chat shows a Skill load chip and a reply with the calculation.
 

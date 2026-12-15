@@ -70,9 +70,9 @@ def _sync_component_readmes() -> None:
 
 
 def main() -> None:
+    _sync_component_readmes()
     _write_hub(lang="ru")
     _write_hub(lang="en")
-    _sync_component_readmes()
     print(f"generate_ui_kit_docs: hub at {DOCS_HUB}")
 
 

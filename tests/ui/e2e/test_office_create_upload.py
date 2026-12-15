@@ -29,21 +29,15 @@ from tests.ui.scenario_doc import ScenarioRecorder
     title="Office: создание и загрузка документов",
     title_en="Office: create and upload documents",
     description=(
-        "**Для чего:** два способа наполнить каталог — создать документ с нуля прямо в сервисе или "
-        "загрузить готовые файлы с компьютера.\n"
-        "\n"
+        "**Для чего:** Создайте пустой документ или перенесите в каталог файлы с компьютера.\n\n"
         "**Какие проблемы решает:** документы Word, Sheet и Slide создаются одной формой без "
-        "установки программ; загрузка принимает файлы перетаскиванием — целую папку переносят.\n"
-        "\n"
+        "установки программ; загрузка принимает файлы перетаскиванием — целую папку переносят.\n\n"
         "**Результат:** в каталоге лежат и созданные внутри документы, и загруженные файлы."
     ),
     description_en=(
-        "**Purpose:** two ways to fill a catalog — create a document from scratch right in the "
-        "service or upload ready files from your computer.\n"
-        "\n"
+        "**Purpose:** Create a blank document or upload files from your computer.\n\n"
         "**Problems solved:** Word, Sheet and Slide documents are created with one form without "
-        "installing software; upload accepts drag-and-drop — a whole folder moves.\n"
-        "\n"
+        "installing software; upload accepts drag-and-drop — a whole folder moves.\n\n"
         "**Result:** the catalog holds both internally created documents and uploaded files."
     ),
 )

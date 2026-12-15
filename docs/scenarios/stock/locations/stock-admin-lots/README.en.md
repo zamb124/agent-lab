@@ -1,6 +1,6 @@
 # Lots and expiry dates: FEFO under control
 
-**Purpose:** see all lots with expiry dates — what to sell first, what expires soon.
+**Purpose:** Find lots approaching expiry and register a new lot.
 
 **Problems solved:** FEFO statuses are highlighted right in the list — no mental date math; a new lot is created with a form, no manual stock editing.
 

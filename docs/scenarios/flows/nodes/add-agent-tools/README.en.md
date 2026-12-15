@@ -1,6 +1,6 @@
 # Give the agent tools
 
-**What for:** this guide shows how to attach tools to an agent so it can take actions, not only reply in text.
+**What for:** Choose the tools an agent can call during a conversation.
 
 **Problems it solves:** without tools the agent is limited to words and cannot call store services or internal operations.
 

@@ -256,7 +256,10 @@ export class LandingAbout extends PlatformElement {
         super.disconnectedCallback();
     }
 
+    private readonly _marketingLocale = this.select((state) => state.i18n.locale);
+
     override render(): TemplateResult {
+        const prefix = this._marketingLocale.value === 'en' ? '/en' : '';
         const t = (key: string) => (this.t(key) || key);
         return html`
             <div class="about-container">
@@ -295,18 +298,18 @@ export class LandingAbout extends PlatformElement {
                     <h3 class="integrations-title">${t('about.integrations_title')}</h3>
                     
                     <div class="integrations-cloud">
-                        <a href="/products/agents" class="integration-badge product">${t('about.integ_ai_studio')}</a>
+                        <a href=${prefix + '/products/agents'} class="integration-badge product">${t('about.integ_ai_studio')}</a>
                         <span class="integration-badge">${t('about.integ_telegram')}</span>
                         <span class="integration-badge highlight">${t('about.integ_speech')}</span>
-                        <a href="/products/documents" class="integration-badge product">${t('about.integ_kb')}</a>
+                        <a href=${prefix + '/products/documents'} class="integration-badge product">${t('about.integ_kb')}</a>
                         <span class="integration-badge">${t('about.integ_whatsapp')}</span>
                         <span class="integration-badge">${t('about.integ_rest')}</span>
                         <span class="integration-badge highlight">${t('about.integ_pdf')}</span>
-                        <a href="/products/crm" class="integration-badge product">${t('about.integ_networkle')}</a>
-                        <a href="/products/documents" class="integration-badge product">${t('about.integ_documents')}</a>
-                        <a href="/products/sync" class="integration-badge product">${t('about.integ_sync')}</a>
-                        <a href="/products/sync" class="integration-badge product">${t('about.integ_chat')}</a>
-                        <a href="/products/sync" class="integration-badge highlight">${t('about.integ_video')}</a>
+                        <a href=${prefix + '/products/crm'} class="integration-badge product">${t('about.integ_networkle')}</a>
+                        <a href=${prefix + '/products/documents'} class="integration-badge product">${t('about.integ_documents')}</a>
+                        <a href=${prefix + '/products/sync'} class="integration-badge product">${t('about.integ_sync')}</a>
+                        <a href=${prefix + '/products/sync'} class="integration-badge product">${t('about.integ_chat')}</a>
+                        <a href=${prefix + '/products/sync'} class="integration-badge highlight">${t('about.integ_video')}</a>
                         <span class="integration-badge">${t('about.integ_email')}</span>
                         <span class="integration-badge highlight">${t('about.integ_graph')}</span>
                         <span class="integration-badge">${t('about.integ_amocrm')}</span>

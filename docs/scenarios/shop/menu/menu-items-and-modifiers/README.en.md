@@ -1,6 +1,6 @@
 # Menu: items, prices and modifiers
 
-**Purpose:** the menu is everything the customer sees on the storefront: sections, items, prices and extras (size, add-ons).
+**Purpose:** Add a menu item and let customers choose a size or an extra.
 
 **Problems solved:** the item card keeps everything in one place — name, price, portion, photo and badges; modifiers give size/add-on choice without duplicate items.
 

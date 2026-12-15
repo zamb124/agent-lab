@@ -1,6 +1,6 @@
 # Connect an MCP tool
 
-**What for:** this guide extends the agent with tools from an MCP server.
+**What for:** Choose a tool on an MCP server and configure the workflow to call it.
 
 **Problems it solves:** built-in tools are not enough and external MCP adds new operations without rewriting the graph.
 

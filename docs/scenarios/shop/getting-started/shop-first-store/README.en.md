@@ -1,6 +1,6 @@
 # Create your first store and open the storefront
 
-**Purpose:** this guide helps you create your first store, add a menu section with an item, and open the storefront to customers.
+**Purpose:** Create a store and preview the storefront before publishing.
 
 **Problems solved:** you will learn where stores are created, how to fill the menu, and how to verify customers see the storefront.
 

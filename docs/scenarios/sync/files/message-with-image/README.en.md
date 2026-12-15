@@ -1,6 +1,6 @@
 # Sync: send a message with an image
 
-**Purpose:** this guide helps you send an image with a caption in a Sync channel.
+**Purpose:** Attach an image to a message and check it after sending.
 
 **Problems it solves:** you will learn how to select a file, check the attachment before sending, and confirm that colleagues can see it in the feed.
 

@@ -1,6 +1,6 @@
 # Operator claims a task and replies once
 
-**What for:** this guide shows the basic loop: the agent handed off — operator Marina replied — the customer dialog continued.
+**What for:** Claim a request from the queue and complete it with a customer reply.
 
 **Problems it solves:** operators are unsure where agent tasks come from and how to return an answer to the customer chat.
 

@@ -1,6 +1,6 @@
 # Process data with a code node
 
-**What for:** this guide shows how to compute or transform data inside an agent with a code node.
+**What for:** Transform input in a code block and inspect the result at the next step.
 
 **Problems it solves:** not everything fits a prompt — sometimes you need exact calculations or order field transforms.
 

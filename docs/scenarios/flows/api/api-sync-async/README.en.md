@@ -1,8 +1,8 @@
 # Sync and async calls through API Console
 
-**What for:** this guide shows how to call an agent with one HTTP response or in the background.
+**What for:** Compare waiting for a reply with starting a task and checking it later by ID.
 
-**Problems it solves:** it is unclear when Sync is better than Streaming and how to wait for a long-running task result.
+**Problems it solves:** Wait for a short request to finish. For longer runs, follow progress through events.
 
 **Result:** you will verify both SendMessage modes in the same API Console modal.
 

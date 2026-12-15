@@ -1,8 +1,8 @@
 # Create your first agent from a template
 
-**What for:** this guide helps you create your own agent without building a graph from scratch.
+**What for:** Create a shop assistant from a template and open its workflow in the editor.
 
-**Problems it solves:** beginners aren't sure which template to start from and which fields to fill in when creating an agent.
+**Problems it solves:** The template includes a reply block. Name the assistant, choose a model and add instructions.
 
 **Result:** the Green Garden Assistant is created and opened in the editor with ready-made nodes.
 

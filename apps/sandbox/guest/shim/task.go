@@ -105,7 +105,7 @@ func runTask(parent context.Context, source string, in io.Reader, out io.Writer)
 	case "build":
 		stage = "build"
 	case "cli":
-		if spec.CPUSeconds > 0 {
+		if !spec.Bootstrap && spec.CPUSeconds > 0 {
 			limit := min(spec.CPUSeconds, 120)
 			if err := syscall.Setrlimit(syscall.RLIMIT_CPU, &syscall.Rlimit{Cur: limit, Max: limit + 1}); err != nil {
 				return err
@@ -121,7 +121,7 @@ func runTask(parent context.Context, source string, in io.Reader, out io.Writer)
 	default:
 		return errors.New("unknown task kind")
 	}
-	channel := &taskChannel{in: bufio.NewReaderSize(in, maxOutputBytes+128), out: out, bootstrap: spec.Bootstrap, outputBytes: spec.OutputBytes}
+	channel := &taskChannel{in: bufio.NewReaderSize(in, maxOutputBytes+128), out: out, bootstrap: spec.Bootstrap, outputBytes: spec.OutputBytes, cpuSeconds: spec.CPUSeconds}
 	request := &invocation{Env: map[string]any{}}
 	if spec.Bootstrap {
 		if spec.Kind != "cli" || spec.Input != "stdin_json" || spec.Output != "json" {

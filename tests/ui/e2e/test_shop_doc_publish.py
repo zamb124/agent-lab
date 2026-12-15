@@ -27,22 +27,17 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Публикация витрины и публичная ссылка",
     title_en="Publishing the storefront and the public link",
     description=(
-        "**Для чего:** пока витрина не опубликована, её видите только "
-        "вы. Одна кнопка делает её живой по постоянной ссылке.\n\n"
-        "**Какие проблемы решает:** не нужен сайт и программист — "
-        "ссылку на витрину можно сразу отправить покупателям, поставить "
-        "в соцсети или в QR-код на столе.\n\n"
-        "**Результат:** карточка магазина помечена «Опубликован», "
-        "ссылка открывает меню для покупателей."
+        "**Для чего:** Опубликуйте витрину и проверьте ссылку, которую отправите покупателям.\n\n"
+        "**Какие проблемы решает:** не нужен сайт и программист — ссылку на витрину можно сразу "
+        "отправить покупателям, поставить в соцсети или в QR-код на столе.\n\n"
+        "**Результат:** карточка магазина помечена «Опубликован», ссылка открывает меню для "
+        "покупателей."
     ),
     description_en=(
-        "**Purpose:** while unpublished, only you see the storefront. "
-        "One button makes it live at a permanent link.\n\n"
-        "**Problems solved:** no website or developer needed — send "
-        "the link to customers, post it on socials, print it as a QR "
-        "code on tables.\n\n"
-        "**Result:** the shop card is marked Published and the link "
-        "opens the menu for customers."
+        "**Purpose:** Publish your storefront and test the link you plan to share with customers.\n\n"
+        "**Problems solved:** no website or developer needed — send the link to customers, post it on "
+        "socials, print it as a QR code on tables.\n\n"
+        "**Result:** the shop card is marked Published and the link opens the menu for customers."
     ),
 )
 @pytest.mark.asyncio

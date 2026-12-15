@@ -1,6 +1,6 @@
 # Experiment in a branch
 
-**What for:** this guide helps you try an idea in a separate branch without changing the main agent version.
+**What for:** Create a branch to test changes before updating the main workflow.
 
 **Problems it solves:** you may hesitate to edit a live assistant when testing a promotion or a new instruction.
 

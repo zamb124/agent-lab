@@ -1,6 +1,6 @@
 # Set up a support queue for the agent
 
-**What for:** this guide helps you build a queue where agents route complex customer requests.
+**What for:** Create a support queue and open its inbox for requests from an agent.
 
 **Problems it solves:** without a queue and assigned people, there's no one to handle the agent's tasks.
 

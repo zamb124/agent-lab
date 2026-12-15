@@ -1,8 +1,8 @@
 # What lives inside a space: sections tour
 
-**Purpose:** understand where things live in NetWorkle — notes, records, the relation graph and AI suggestions.
+**Purpose:** Follow a meeting note through to the linked records in NetWorkle.
 
-**Problems solved:** after creating a space it is unclear where to go next. This tour shows every section and what it gives you.
+**Problems solved:** In a new space, start with a note. Use the graph to see how customers and deals connect.
 
 **Result:** you know the space section map and can consciously pick where to do your work.
 

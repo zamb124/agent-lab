@@ -2,8 +2,6 @@
 
 The menu beside an item lists its available actions.
 
-
-
 ![Step 1](platform-menu--01-default-visible.png)
 
 ## Locate a menu command

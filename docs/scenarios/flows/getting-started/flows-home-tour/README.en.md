@@ -1,6 +1,6 @@
 # Getting to know Flows: home and agent catalog
 
-**What for:** this guide helps you get comfortable on the Flows home page and learn how to find an agent and open a chat with it.
+**What for:** Find an agent in the catalog and open its settings.
 
 **Problems it solves:** new users often can't tell where the agent list is, how to open a dialog or the editor, and what to click first.
 

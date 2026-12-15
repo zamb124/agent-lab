@@ -1,6 +1,6 @@
 # Subscription, usage and invoices
 
-**Purpose:** check the company plan, this month's usage, and invoice history from the «Billing» page.
+**Purpose:** Compare the balance with monthly spending and find your invoices.
 
 **Problems solved:** understand how much is being spent and download invoices without writing to support.
 

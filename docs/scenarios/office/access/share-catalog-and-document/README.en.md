@@ -1,6 +1,6 @@
 # Office: access and public link
 
-**Purpose:** share documents — grant access to colleagues inside the company or send a public link to an external person.
+**Purpose:** Share a folder or grant access to one document.
 
 **Problems solved:** the public link opens the document even without an account — convenient for clients and partners; reissuing the link instantly revokes access if it leaked.
 

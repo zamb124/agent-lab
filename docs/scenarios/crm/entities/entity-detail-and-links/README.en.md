@@ -1,6 +1,6 @@
 # Record card: fields and links to other records
 
-**Purpose:** keep everything about a customer in one place — record fields and links to other records.
+**Purpose:** Link a customer to a deal and open either record from the other.
 
 **Problems solved:** without links a card is just a table row. Linked records show the neighbourhood: a contact works at a company, a deal belongs to a project.
 

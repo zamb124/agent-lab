@@ -2,8 +2,6 @@
 
 Боковая панель даёт доступ к письмам и встречам.
 
-
-
 ![Step 1](platform-mail-calendar-rail--01-default-visible.png)
 
 ## Найдите значок календаря

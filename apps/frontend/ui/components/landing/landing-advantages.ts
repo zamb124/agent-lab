@@ -236,7 +236,10 @@ export class LandingAdvantages extends PlatformElement {
         super.disconnectedCallback();
     }
 
+    private readonly _marketingLocale = this.select((state) => state.i18n.locale);
+
     override render(): TemplateResult {
+        const prefix = this._marketingLocale.value === 'en' ? '/en' : '';
         const t = (key: string) => this.t(key);
         return html`
             <div class="blur-bg-primary"></div>
@@ -248,27 +251,27 @@ export class LandingAdvantages extends PlatformElement {
                 </h2>
                 
                 <div class="advantages-grid">
-                    <a href="/products/linnex-agent" class="advantage-badge advantage-link">
+                    <a href=${prefix + '/products/linnex-agent'} class="advantage-badge advantage-link">
                         ${t('advantages.badge_linnex_agent')}
                     </a>
                     
-                    <a href="/products/agents" class="advantage-badge advantage-link">
+                    <a href=${prefix + '/products/agents'} class="advantage-badge advantage-link">
                         ${t('advantages.badge_agents')}
                     </a>
                     
-                    <a href="/products/worktracker" class="advantage-badge advantage-link">
+                    <a href=${prefix + '/products/worktracker'} class="advantage-badge advantage-link">
                         ${t('advantages.badge_worktracker')}
                     </a>
                     
-                    <a href="/products/crm" class="advantage-badge advantage-badge--featured advantage-link">
+                    <a href=${prefix + '/products/crm'} class="advantage-badge advantage-badge--featured advantage-link">
                         ${t('advantages.badge_crm')}
                     </a>
                     
-                    <a href="/products/sync" class="advantage-badge advantage-link">
+                    <a href=${prefix + '/products/sync'} class="advantage-badge advantage-link">
                         ${t('advantages.badge_sync')}
                     </a>
                     
-                    <a href="/products/documents" class="advantage-badge advantage-link">
+                    <a href=${prefix + '/products/documents'} class="advantage-badge advantage-link">
                         ${t('advantages.badge_documents')}
                     </a>
                     

@@ -2,7 +2,6 @@
 
 Increase the quantity from 15 to 16 using the button on the right. You can also type a number directly.
 
-
 ## Step 1. Find the buttons to the right of the quantity
 
 The quantity is 15. Press + to add one item. Press − to subtract one.

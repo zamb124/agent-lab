@@ -1,6 +1,6 @@
 # Embedded operator chat in an HITL task
 
-**What for:** this guide shows how an operator in Tasks sees the same customer dialog as in the agent chat and replies from the task card using the same chat UI as in Flows.
+**What for:** Reply from a task and verify the message in the customer’s chat.
 
 **Problems it solves:** without an embedded chat, operators switch between services and cannot see the full customer–agent conversation in one place.
 

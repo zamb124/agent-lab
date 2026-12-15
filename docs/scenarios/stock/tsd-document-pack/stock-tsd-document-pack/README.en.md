@@ -1,6 +1,6 @@
 # Packing on the handheld: goods into a container
 
-**Purpose:** pack picked goods into a box or pallet — so the load travels and is tracked as a single unit.
+**Purpose:** Pack items against a delivery note and check the box contents.
 
 **Problems solved:** after scanning a product the terminal itself waits for the container — the order of actions cannot be mixed up; box contents are visible on scan at any time.
 

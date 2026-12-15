@@ -57,20 +57,17 @@ async def tour_storefront(
     title="Создаём первый магазин и открываем витрину",
     title_en="Create your first store and open the storefront",
     description=(
-        "**Для чего:** эта инструкция поможет завести первый магазин, "
-        "добавить раздел меню с позицией и открыть витрину покупателям.\n\n"
-        "**Какие проблемы решает:** вы узнаете, где создаётся магазин, как "
-        "заполнить меню и как убедиться, что покупатели видят витрину.\n\n"
-        "**Результат:** магазин опубликован, а позиция видна на витрине по "
-        "публичной ссылке."
+        "**Для чего:** Создайте магазин и откройте витрину, чтобы проверить её перед публикацией.\n\n"
+        "**Какие проблемы решает:** вы узнаете, где создаётся магазин, как заполнить меню и как "
+        "убедиться, что покупатели видят витрину.\n\n"
+        "**Результат:** магазин опубликован, а позиция видна на витрине по публичной ссылке."
     ),
     description_en=(
-        "**Purpose:** this guide helps you create your first store, add a "
-        "menu section with an item, and open the storefront to customers.\n\n"
-        "**Problems solved:** you will learn where stores are created, how to "
-        "fill the menu, and how to verify customers see the storefront.\n\n"
-        "**Result:** the store is published and the item is visible on the "
-        "storefront via the public link."
+        "**Purpose:** Create a store and preview the storefront before publishing.\n\n"
+        "**Problems solved:** you will learn where stores are created, how to fill the menu, and how "
+        "to verify customers see the storefront.\n\n"
+        "**Result:** the store is published and the item is visible on the storefront via the public "
+        "link."
     ),
 )
 @pytest.mark.asyncio
@@ -249,22 +246,16 @@ async def test_shop_first_store(
     title="Витрина глазами покупателя",
     title_en="The storefront through a customer's eyes",
     description=(
-        "**Для чего:** посмотреть, что видит человек, который открыл "
-        "ссылку на вашу витрину, — каталог, карточку блюда с опциями и "
-        "корзину.\n\n"
-        "**Какие проблемы решает:** прежде чем делиться ссылкой, полезно "
-        "пройти путь покупателя самим — и убедиться, что меню читается, "
-        "опции выбираются, а корзина считает сумму.\n\n"
+        "**Для чего:** Посмотрите, как покупатель выбирает товары и находит корзину на витрине.\n\n"
+        "**Какие проблемы решает:** прежде чем делиться ссылкой, полезно пройти путь покупателя самим "
+        "— и убедиться, что меню читается, опции выбираются, а корзина считает сумму.\n\n"
         "**Результат:** вы знаете, как выглядит заказ со стороны клиента."
     ),
     description_en=(
-        "**Purpose:** see what a person opening your storefront link "
-        "sees — the catalog, a dish card with options, and the cart.\n\n"
-        "**Problems solved:** before sharing the link it is worth "
-        "walking the customer's path yourself — making sure the menu "
-        "reads well, options select, and the cart counts the total.\n\n"
-        "**Result:** you know what ordering looks like from the "
-        "customer's side."
+        "**Purpose:** Explore how customers find products and reach their cart.\n\n"
+        "**Problems solved:** before sharing the link it is worth walking the customer's path "
+        "yourself — making sure the menu reads well, options select, and the cart counts the total.\n\n"
+        "**Result:** you know what ordering looks like from the customer's side."
     ),
 )
 @pytest.mark.asyncio

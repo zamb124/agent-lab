@@ -1,6 +1,6 @@
 # Add a note to a memory bank
 
-**Purpose:** Record a customer’s reporting preferences while they are fresh in your mind.
+**Purpose:** Save a customer detail and check how it appears in agent memory.
 
 **Problems solved:** Colleagues can find the agreement even if they were not part of the conversation.
 

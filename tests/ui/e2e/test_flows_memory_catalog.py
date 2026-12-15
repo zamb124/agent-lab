@@ -25,13 +25,15 @@ from tests.ui.scenario_doc import ScenarioRecorder
     title="Как подключить публичный банк памяти к агенту",
     title_en="Connect a public memory bank to an agent",
     description=(
-        "**Для чего:** Дать помощнику кадровика доступ к справочнику с официальными источниками.\n\n"
-        "**Какие проблемы решает:** Можно искать по теме, даже если вы не помните название банка. Диалоги с агентом не изменят справочник.\n\n"
+        "**Для чего:** Подключите хранилище памяти и проверьте, какие записи доступны агенту.\n\n"
+        "**Какие проблемы решает:** Можно искать по теме, даже если вы не помните название банка. "
+        "Диалоги с агентом не изменят справочник.\n\n"
         "**Результат:** Вы подключите банк «Трудовое право РФ» и проверите ссылку на публикацию."
     ),
     description_en=(
-        "**Purpose:** Give an HR assistant access to a reference collection with official sources.\n\n"
-        "**Problems solved:** Search by topic when you do not know a bank’s name. Conversations cannot change public material.\n\n"
+        "**Purpose:** Connect a memory bank and check which records the agent can use.\n\n"
+        "**Problems solved:** Search by topic when you do not know a bank’s name. Conversations "
+        "cannot change public material.\n\n"
         "**Result:** Connect the Russian labour law bank and verify the link it returns."
     ),
 )

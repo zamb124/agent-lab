@@ -1,6 +1,6 @@
 # The storefront on the customer's phone
 
-**Purpose:** most orders come from phones — this shows how your storefront looks and works in a hand.
+**Purpose:** Browse the storefront on a phone and add a product to the cart.
 
 **Problems solved:** menu, cart and checkout are made for a thumb: large cards, a bottom cart sheet, an account in tabs. Nothing to install.
 

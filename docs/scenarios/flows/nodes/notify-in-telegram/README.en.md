@@ -1,6 +1,6 @@
 # Send the answer to Telegram
 
-**What for:** this guide configures delivering a message to the customer in Telegram.
+**What for:** Send the agent’s reply to Telegram and verify it in chat.
 
 **Problems it solves:** the agent reply must also reach the store bot, not only the test chat.
 

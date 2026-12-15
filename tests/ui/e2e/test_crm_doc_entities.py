@@ -27,22 +27,18 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Карточка записи: поля и связи с другими записями",
     title_en="Record card: fields and links to other records",
     description=(
-        "**Для чего:** держать всю информацию о клиенте в одном месте — "
-        "поля записи и связи с другими записями.\n\n"
-        "**Какие проблемы решает:** без связей карточка — просто строка "
-        "в таблице. Связанные записи показывают окружение: контакт "
-        "работает в компании, сделка относится к проекту.\n\n"
-        "**Результат:** в карточке записи виден список связанных "
-        "объектов, а новую связь можно добавить за полминуты."
+        "**Для чего:** Свяжите карточку клиента со сделкой, чтобы переходить между ними из любой "
+        "записи.\n\n"
+        "**Какие проблемы решает:** без связей карточка — просто строка в таблице. Связанные записи "
+        "показывают окружение: контакт работает в компании, сделка относится к проекту.\n\n"
+        "**Результат:** в карточке записи виден список связанных объектов, а новую связь можно "
+        "добавить за полминуты."
     ),
     description_en=(
-        "**Purpose:** keep everything about a customer in one place — "
-        "record fields and links to other records.\n\n"
-        "**Problems solved:** without links a card is just a table row. "
-        "Linked records show the neighbourhood: a contact works at a "
-        "company, a deal belongs to a project.\n\n"
-        "**Result:** the record card lists linked objects, and a new "
-        "link takes half a minute to add."
+        "**Purpose:** Link a customer to a deal and open either record from the other.\n\n"
+        "**Problems solved:** without links a card is just a table row. Linked records show the "
+        "neighbourhood: a contact works at a company, a deal belongs to a project.\n\n"
+        "**Result:** the record card lists linked objects, and a new link takes half a minute to add."
     ),
 )
 @pytest.mark.asyncio
@@ -179,19 +175,13 @@ async def test_crm_entity_detail_and_links_scenario(
         focus=None,
         label_en="Record linked",
         details=(
-            (
-                "**Демонстрация результата.** Откройте список связей. В нём есть выбранная запись с нужным "
-                "типом связи.\n"
-                "\n"
-                "**Итог.** Из карточки можно перейти к связанной записи."
-            )
+            "**Демонстрация результата.** Откройте список связей. В нём есть выбранная запись с нужным "
+            "типом связи.\n\n"
+            "**Итог.** Из карточки можно перейти к связанной записи."
         ),
         details_en=(
-            (
-                "**Result demonstration.** Check the linked record and relationship type in the list.\n"
-                "\n"
-                "**Summary.** You can now open the related record from this card."
-            )
+            "**Result demonstration.** Check the linked record and relationship type in the list.\n\n"
+            "**Summary.** You can now open the related record from this card."
         ),
     )
 
@@ -203,23 +193,17 @@ async def test_crm_entity_detail_and_links_scenario(
     title="Свои типы связей",
     title_en="Custom link types",
     description=(
-        "**Для чего:** описать связи компании своими словами — «Поставщик», "
-        "«Партнёр», «Рекомендатель» — когда встроенных типов не хватает.\n\n"
-        "**Какие проблемы решает:** без своего типа связь записывается "
-        "как «прочее» и теряет смысл. Свой тип виден в карточке, на "
-        "графе и в подписях связей.\n\n"
-        "**Результат:** в каталоге связей появился ваш тип, и его можно "
-        "выбирать при связывании записей."
+        "**Для чего:** Задайте тип связи, чтобы отличать партнёра компании от её сотрудника.\n\n"
+        "**Какие проблемы решает:** без своего типа связь записывается как «прочее» и теряет смысл. "
+        "Свой тип виден в карточке, на графе и в подписях связей.\n\n"
+        "**Результат:** в каталоге связей появился ваш тип, и его можно выбирать при связывании "
+        "записей."
     ),
     description_en=(
-        "**Purpose:** describe company links in your own words — "
-        "Supplier, Partner, Referrer — when built-in types are not "
-        "enough.\n\n"
-        "**Problems solved:** without a custom type a link is saved as "
-        "miscellaneous and loses meaning. A custom type is visible on "
-        "the card, the graph and link labels.\n\n"
-        "**Result:** your type appears in the link catalogue, ready to "
-        "pick when linking records."
+        "**Purpose:** Define a relationship type to distinguish a business partner from an employee.\n\n"
+        "**Problems solved:** without a custom type a link is saved as miscellaneous and loses "
+        "meaning. A custom type is visible on the card, the graph and link labels.\n\n"
+        "**Result:** your type appears in the link catalogue, ready to pick when linking records."
     ),
 )
 @pytest.mark.asyncio
@@ -312,17 +296,11 @@ async def test_crm_relationship_types_scenario(
         focus=None,
         label_en="Type created",
         details=(
-            (
-                "**Демонстрация результата.** В каталоге найдите созданный тип по названию.\n"
-                "\n"
-                "**Итог.** Его можно выбрать при добавлении связи между записями."
-            )
+            "**Демонстрация результата.** В каталоге найдите созданный тип по названию.\n\n"
+            "**Итог.** Его можно выбрать при добавлении связи между записями."
         ),
         details_en=(
-            (
-                "**Result demonstration.** Find the new type by name in the catalog.\n"
-                "\n"
-                "**Summary.** You can select it when linking records."
-            )
+            "**Result demonstration.** Find the new type by name in the catalog.\n\n"
+            "**Summary.** You can select it when linking records."
         ),
     )

@@ -1,6 +1,6 @@
 # Company settings: name, budget and connections
 
-**Purpose:** configure the company — name, AI budget, connected providers and integrations in one place.
+**Purpose:** Locate your company’s model and integration settings.
 
 **Problems solved:** all settings are organized in tabs — no need to hunt across services; AI provider state is visible at once: what is connected and ready.
 

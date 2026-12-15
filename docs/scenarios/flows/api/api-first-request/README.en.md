@@ -1,8 +1,8 @@
 # First agent request through API Console
 
-**What for:** this guide helps you send the first working request to an agent from the Flows editor and see a real API response.
+**What for:** Send a message from the API console and locate the agent’s reply.
 
-**Problems it solves:** developers are unsure where to send the request, which JSON body is required, and how to verify the response without a separate client.
+**Problems it solves:** The console shows the URL, request body and server response together. Test the integration before writing a client.
 
 **Result:** you will send a streaming request from API Console and see the agent reply.
 

@@ -1,6 +1,6 @@
 # Join a company via an invite link
 
-**Purpose:** accept a company invitation by link — from the first click to the company appearing in your list.
+**Purpose:** Review an invitation and check that the company appears after you accept.
 
 **Problems solved:** no separate registration needed — the invitation link leads through a clear acceptance screen; before joining you see which company invites you and who invited you.
 

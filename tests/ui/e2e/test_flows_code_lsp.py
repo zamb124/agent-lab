@@ -97,17 +97,15 @@ async def _open_code_workbench(
     title="Как редактор кода подсказывает методы как IDE",
     title_en="How the code editor suggests methods like an IDE",
     description=(
-        "**Для чего:** эта инструкция поможет писать код ноды с подсказками "
-        "стандартной библиотеки и платформенных методов, как в обычной IDE.\n\n"
-        "**Какие проблемы решает:** не нужно помнить наизусть `json.loads` или "
-        "`files.create` — редактор сам показывает подходящие имена и краткую справку.\n\n"
+        "**Для чего:** Начните вводить имя метода и выберите подходящую подсказку редактора.\n\n"
+        "**Какие проблемы решает:** не нужно помнить наизусть `json.loads` или `files.create` — "
+        "редактор сам показывает подходящие имена и краткую справку.\n\n"
         "**Результат:** в редакторе кода агента видны автодополнение и подсказка по наведению."
     ),
     description_en=(
-        "**What for:** this guide shows how to write node code with standard-library "
-        "and platform method suggestions, like in a regular IDE.\n\n"
-        "**Problems it solves:** you do not need to memorize `json.loads` or "
-        "`files.create` — the editor lists matching names and a short hint.\n\n"
+        "**What for:** Start typing a method name and choose a completion from the editor.\n\n"
+        "**Problems it solves:** you do not need to memorize `json.loads` or `files.create` — the "
+        "editor lists matching names and a short hint.\n\n"
         "**Result:** the agent code editor shows completions and a hover tooltip."
     ),
 )

@@ -1,6 +1,6 @@
 # Company variables
 
-**Purpose:** company variables are shared settings used by agents and automations (service names, hours, standard replies).
+**Purpose:** Create a variable to reuse a value across workflows.
 
 **Problems solved:** a value used in many places changes: fix it once and every agent uses the new one.
 

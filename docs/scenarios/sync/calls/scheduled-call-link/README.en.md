@@ -1,6 +1,6 @@
 # Sync: scheduled meeting with a guest link
 
-**What for:** this guide shows how to schedule a meeting in advance and get a link your guests will use to join.
+**What for:** Schedule a meeting in Sync and create a guest link.
 
 **Problems it solves:** without a link guests don't know where to go, and the meetings list keeps your scheduled calls in one place.
 

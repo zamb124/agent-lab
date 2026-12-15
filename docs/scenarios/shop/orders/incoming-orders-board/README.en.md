@@ -1,6 +1,6 @@
 # Incoming orders: the board and taking an order
 
-**Purpose:** never lose an order — they all land on one board with statuses, no phone calls or chats needed.
+**Purpose:** Find an incoming order on the board and check the items before processing it.
 
 **Problems solved:** a storefront order is easy to miss. The board shows every order as a card: items, address, contact — and a take-to-work button.
 

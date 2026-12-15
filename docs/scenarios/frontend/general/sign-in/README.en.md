@@ -1,6 +1,6 @@
 # Sign in to the platform
 
-**Purpose:** signing in to the company console — the page offers a familiar service, no separate platform password needed.
+**Purpose:** Sign in using the method you chose when you registered.
 
 **Problems solved:** no extra password to remember; signing in via Yandex, Google or GitHub takes a couple of clicks.
 

@@ -1,6 +1,6 @@
 # Storefront builder: the loyalty program
 
-**Purpose:** the builder assembles the storefront — enabled features appear to customers at once. The loyalty program brings guests back with a discount reward for repeat orders.
+**Purpose:** Arrange storefront sections and check their order from the customer’s perspective.
 
 **Problems solved:** the regular gets the reward by themselves — the storefront counts orders and shows the condition right in the cart, while the owner configures it with one switch.
 

@@ -1,6 +1,6 @@
 # Run tests and compare versions
 
-**What for:** this guide helps you run checks and compare two execution runs.
+**What for:** Run the same conversations against two agent versions and compare replies.
 
 **Problems it solves:** after changing an agent, it is unclear whether quality improved and how to set a baseline.
 

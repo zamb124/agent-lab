@@ -1,6 +1,6 @@
 # Account menu: theme, language and sign-out
 
-**Purpose:** personalize the interface — dark or light theme, language, sign-out.
+**Purpose:** Change the theme and language for your account.
 
 **Problems solved:** everything personal is collected in one menu — no need to hunt settings across services; theme and language apply instantly, no reload.
 

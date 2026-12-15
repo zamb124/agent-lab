@@ -2,8 +2,6 @@
 
 Каждая плитка открывает отдельный сервис.
 
-
-
 ![Step 1](platform-services-launcher--01-default-visible.png)
 
 ## Сопоставьте значок с названием сервиса

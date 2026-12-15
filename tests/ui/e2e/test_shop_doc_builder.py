@@ -29,26 +29,20 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Конструктор витрины: программа лояльности",
     title_en="Storefront builder: the loyalty program",
     description=(
-        "**Для чего:** конструктор собирает витрину — включённые "
-        "функции сразу появляются у покупателя. Программа лояльности "
-        "возвращает гостей подарком-скидкой за повторные заказы.\n\n"
-        "**Какие проблемы решает:** постоянный покупатель получает "
-        "награду сам — витрина считает заказы и показывает условие "
-        "прямо в корзине, а владелец настраивает всё одним тумблером.\n\n"
-        "**Результат:** программа сохранена; в корзине витрины "
-        "покупатель видит «Каждый N-й заказ — скидка»."
+        "**Для чего:** Настройте разделы витрины и проверьте порядок, в котором их увидит покупатель.\n\n"
+        "**Какие проблемы решает:** постоянный покупатель получает награду сам — витрина считает "
+        "заказы и показывает условие прямо в корзине, а владелец настраивает всё одним тумблером.\n\n"
+        "**Результат:** программа сохранена; в корзине витрины покупатель видит «Каждый N-й заказ — "
+        "скидка»."
     ),
     description_en=(
-        "**Purpose:** the builder assembles the storefront — enabled "
-        "features appear to customers at once. The loyalty program "
-        "brings guests back with a discount reward for repeat "
-        "orders.\n\n"
-        "**Problems solved:** the regular gets the reward by "
-        "themselves — the storefront counts orders and shows the "
-        "condition right in the cart, while the owner configures it "
-        "with one switch.\n\n"
-        "**Result:** the program is saved; the storefront cart tells "
-        "the customer \"Every Nth order — a discount\"."
+        "**Purpose:** Arrange storefront sections and check their order from the customer’s "
+        "perspective.\n\n"
+        "**Problems solved:** the regular gets the reward by themselves — the storefront counts "
+        "orders and shows the condition right in the cart, while the owner configures it with one "
+        "switch.\n\n"
+        "**Result:** the program is saved; the storefront cart tells the customer \"Every Nth order — "
+        "a discount\"."
     ),
 )
 @pytest.mark.asyncio

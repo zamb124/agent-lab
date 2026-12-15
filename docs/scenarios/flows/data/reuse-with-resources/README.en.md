@@ -1,6 +1,6 @@
 # Reuse settings and files with resources
 
-**What for:** this guide attaches a shared files resource to the agent so you do not duplicate the catalog in every node.
+**What for:** Connect a shared file collection to use it in multiple workflow steps.
 
 **Problems it solves:** the same PDF catalog is needed in several graph steps — storing it as a resource is cleaner.
 

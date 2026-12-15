@@ -1,6 +1,6 @@
 # Operator wait in the on-site widget
 
-**What for:** this guide shows how a customer on the store site sees operator wait in the same widget as regular agent chat.
+**What for:** See what the website widget displays while a customer waits for support.
 
 **Problems it solves:** a disputed return from an external site must not look like a broken chat — they need a clear banner and a locked input in single-reply mode.
 

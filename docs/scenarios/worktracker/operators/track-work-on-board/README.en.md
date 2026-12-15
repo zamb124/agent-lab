@@ -1,6 +1,6 @@
 # Track operator work on a board
 
-**What for:** this guide helps you keep the request flow under control on a kanban board, not only as an inbox list.
+**What for:** Find a task on the Kanban board and check its current stage.
 
 **Problems it solves:** the inbox list does not show the overall status of all agent and operator tasks.
 

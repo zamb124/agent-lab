@@ -80,19 +80,16 @@ async def _sync_open_dm_via_bus(page: Page, peer_uid: str) -> None:
     timeout_seconds=60,
     title="Sync: открытие чата с участником компании",
     description=(
-        "**Для чего:** эта инструкция поможет найти коллегу в Sync и открыть "
-        "личный диалог.\n\n"
-        "**Какие проблемы решает:** вы узнаете, где искать участников компании, "
-        "как сузить список по имени и убедиться, что открыт чат с нужным человеком.\n\n"
+        "**Для чего:** Найдите участника компании и откройте личный чат в Sync.\n\n"
+        "**Какие проблемы решает:** вы узнаете, где искать участников компании, как сузить список по "
+        "имени и убедиться, что открыт чат с нужным человеком.\n\n"
         "**Результат:** на экране появится личный чат с выбранным коллегой."
     ),
     title_en="Sync: open a chat with a company member",
     description_en=(
-        "**Purpose:** this guide helps you find a colleague in Sync and open a "
-        "direct conversation.\n\n"
-        "**Problems it solves:** you will learn where to search for company "
-        "members, how to narrow the list by name, and how to confirm that the "
-        "correct conversation is open.\n\n"
+        "**Purpose:** Find a colleague and open a direct conversation in Sync.\n\n"
+        "**Problems it solves:** you will learn where to search for company members, how to narrow "
+        "the list by name, and how to confirm that the correct conversation is open.\n\n"
         "**Result:** a direct chat with the selected colleague appears on screen."
     ),
 )

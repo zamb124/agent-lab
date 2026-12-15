@@ -26,22 +26,18 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="История версий: посмотреть и откатить страницу",
     title_en="Version history: review and restore a page",
     description=(
-        "**Для чего:** эта инструкция покажет, где лежат все прошлые версии "
-        "страницы и как вернуть любую из них одним действием.\n\n"
-        "**Какие проблемы решает:** случайно удалили абзац или коллега "
-        "переписал раздел — текст не потерян, всегда можно посмотреть, что "
-        "было, и откатиться.\n\n"
-        "**Результат:** вы открываете историю, сравниваете ревизию с "
-        "текущим текстом и восстанавливаете нужную версию."
+        "**Для чего:** Сравните версии страницы и восстановите нужный вариант из истории.\n\n"
+        "**Какие проблемы решает:** случайно удалили абзац или коллега переписал раздел — текст не "
+        "потерян, всегда можно посмотреть, что было, и откатиться.\n\n"
+        "**Результат:** вы открываете историю, сравниваете ревизию с текущим текстом и "
+        "восстанавливаете нужную версию."
     ),
     description_en=(
-        "**What for:** this guide shows where all previous versions of a "
-        "page live and how to bring any of them back in one action.\n\n"
-        "**Problems it solves:** if a paragraph is deleted by accident or a "
-        "colleague rewrote a section, nothing is lost — you can see what "
-        "changed and roll back.\n\n"
-        "**Result:** you open history, compare a revision with the current "
-        "text, and restore the version you need."
+        "**What for:** Compare page revisions and restore an earlier version.\n\n"
+        "**Problems it solves:** if a paragraph is deleted by accident or a colleague rewrote a "
+        "section, nothing is lost — you can see what changed and roll back.\n\n"
+        "**Result:** you open history, compare a revision with the current text, and restore the "
+        "version you need."
     ),
 )
 @pytest.mark.asyncio
@@ -153,17 +149,11 @@ async def test_wiki_page_version_history(
         focus=None,
         label_en="Press Restore — the page rolls back",
         details=(
-            (
-                "**Демонстрация результата.** Сравните текст на странице с выбранной версией в истории.\n"
-                "\n"
-                "**Итог.** На странице снова опубликован выбранный текст."
-            )
+            "**Демонстрация результата.** Сравните текст на странице с выбранной версией в истории.\n\n"
+            "**Итог.** На странице снова опубликован выбранный текст."
         ),
         details_en=(
-            (
-                "**Result demonstration.** Compare the current text with the revision you selected.\n"
-                "\n"
-                "**Summary.** The page now shows the restored text."
-            )
+            "**Result demonstration.** Compare the current text with the revision you selected.\n\n"
+            "**Summary.** The page now shows the restored text."
         ),
     )

@@ -2,8 +2,6 @@
 
 Use the map to check a location.
 
-
-
 ![Step 1](platform-map--01-default-visible.png)
 
 ## Check the position on the map

@@ -1,8 +1,8 @@
 # Configure quality review and see the verdict in chat
 
-**What for:** this guide helps you configure agent answer self-review and understand what the quality-check chip means in the test chat.
+**What for:** Turn on answer review and find the verdict in the test chat.
 
-**Problems it solves:** it is unclear what each review-node field does, where to show the result to customers, and how the chip tells you the reply was approved, needs revision, or was blocked.
+**Problems it solves:** Check whether customers can see the verdict or only your team can.
 
 **Result:** you enabled quality-check chips and read the verdict with a rationale under the agent reply.
 

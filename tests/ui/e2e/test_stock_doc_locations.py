@@ -28,24 +28,18 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Структура склада: зоны и ячейки",
     title_en="Warehouse structure: zones and bins",
     description=(
-        "**Для чего:** «Карта склада» — это дерево склада: зоны, ячейки и "
-        "тара, где реально лежит товар, плюс служебные локации "
-        "приёмки и отгрузки.\n\n"
-        "**Какие проблемы решает:** вы увидите, как склад разбит на "
-        "адреса хранения, что означают типы локаций и что лежит в "
-        "каждой ячейке.\n\n"
-        "**Результат:** структура «склад → зона → ячейка» раскрывается "
-        "в дереве, а карточка локации показывает её тип и остатки."
+        "**Для чего:** Раскройте дерево склада и найдите ячейку внутри зоны хранения.\n\n"
+        "**Какие проблемы решает:** вы увидите, как склад разбит на адреса хранения, что означают "
+        "типы локаций и что лежит в каждой ячейке.\n\n"
+        "**Результат:** структура «склад → зона → ячейка» раскрывается в дереве, а карточка локации "
+        "показывает её тип и остатки."
     ),
     description_en=(
-        "**Purpose:** the warehouse map is a tree of zones, bins "
-        "and containers where goods actually sit, plus the system's "
-        "receiving and shipping locations.\n\n"
-        "**Problems solved:** you will see how the warehouse is "
-        "split into storage addresses, what the location types "
-        "mean and what each bin holds.\n\n"
-        "**Result:** the warehouse → zone → bin structure expands "
-        "in the tree and the location card shows its type and stock."
+        "**Purpose:** Expand the warehouse tree to find a bin in a storage zone.\n\n"
+        "**Problems solved:** you will see how the warehouse is split into storage addresses, what "
+        "the location types mean and what each bin holds.\n\n"
+        "**Result:** the warehouse → zone → bin structure expands in the tree and the location card "
+        "shows its type and stock."
     ),
 )
 @pytest.mark.asyncio
@@ -186,29 +180,23 @@ async def test_locations_tree(
         screenshot_name="locations-detail",
         label_en="Pick a bin in the tree",
         details=(
-            (
-                "**Демонстрация результата.** Клик по ячейке открывает её карточку справа: полный путь от "
-                "склада, бейдж типа «ячейка», блокировки и KPI — позиции, количество, резерв и число SKU. Тип "
-                "показывает роль локации: «зона» группирует ячейки (сама товар не хранит), «ячейка» — "
-                "реальный адрес запаса с порядком обхода при сборке, «тара» — короб внутри паллеты. Служебные "
-                "«поставщик», «покупатель» и «перераспределение» система создаёт сама и показывает отдельной "
-                "веткой.\n"
-                "\n"
-                "**Итог.** Теперь вы видите, из каких адресов состоит склад, куда попадёт принятый товар и "
-                "что лежит в каждой ячейке."
-            )
+            "**Демонстрация результата.** Клик по ячейке открывает её карточку справа: полный путь от "
+            "склада, бейдж типа «ячейка», блокировки и KPI — позиции, количество, резерв и число SKU. Тип "
+            "показывает роль локации: «зона» группирует ячейки (сама товар не хранит), «ячейка» — "
+            "реальный адрес запаса с порядком обхода при сборке, «тара» — короб внутри паллеты. Служебные "
+            "«поставщик», «покупатель» и «перераспределение» система создаёт сама и показывает отдельной "
+            "веткой.\n\n"
+            "**Итог.** Теперь вы видите, из каких адресов состоит склад, куда попадёт принятый товар и "
+            "что лежит в каждой ячейке."
         ),
         details_en=(
-            (
-                "**Result demonstration.** Clicking a bin opens its card on the right: the full path from the "
-                "warehouse, the «bin» type badge, blocking flags and KPIs — positions, quantity, reserved and "
-                "SKU count. The type shows the location's role: a view groups bins (it holds no stock "
-                "itself), a bin is the real stock address with a picking order, a container is a box inside a "
-                "pallet. The service supplier, customer and adjustment locations are created by the system "
-                "and shown in their own branch.\n"
-                "\n"
-                "**Summary.** You can now see which addresses the warehouse consists of, where received goods "
-                "land and what each bin holds."
-            )
+            "**Result demonstration.** Clicking a bin opens its card on the right: the full path from the "
+            "warehouse, the «bin» type badge, blocking flags and KPIs — positions, quantity, reserved and "
+            "SKU count. The type shows the location's role: a view groups bins (it holds no stock "
+            "itself), a bin is the real stock address with a picking order, a container is a box inside a "
+            "pallet. The service supplier, customer and adjustment locations are created by the system "
+            "and shown in their own branch.\n\n"
+            "**Summary.** You can now see which addresses the warehouse consists of, where received goods "
+            "land and what each bin holds."
         ),
     )

@@ -39,21 +39,19 @@ _ORDER_SCHEMA_SNIPPET = '"order_id"'
     doc_slug="add-agent-tools",
     title="Даём агенту инструменты",
     description=(
-        "**Для чего:** эта инструкция научит подключать к агенту инструменты, "
-        "чтобы он мог выполнять действия, а не только отвечать текстом.\n\n"
-        "**Какие проблемы решает:** без инструментов агент ограничен словами и не может "
-        "обращаться к внешним сервисам или внутренним операциям магазина.\n\n"
-        "**Результат:** у «Помощника Зелёного сада» появится калькулятор из библиотеки, "
-        "и в тестовом запуске будет виден вызов инструмента."
+        "**Для чего:** Выберите, какие инструменты агент сможет вызвать во время диалога.\n\n"
+        "**Какие проблемы решает:** без инструментов агент ограничен словами и не может обращаться к "
+        "внешним сервисам или внутренним операциям магазина.\n\n"
+        "**Результат:** у «Помощника Зелёного сада» появится калькулятор из библиотеки, и в тестовом "
+        "запуске будет виден вызов инструмента."
     ),
     title_en="Give the agent tools",
     description_en=(
-        "**What for:** this guide shows how to attach tools to an agent so it can take "
-        "actions, not only reply in text.\n\n"
-        "**Problems it solves:** without tools the agent is limited to words and cannot "
-        "call store services or internal operations.\n\n"
-        "**Result:** the Green Garden Assistant gets a calculator from the library, and "
-        "a test run shows the tool call."
+        "**What for:** Choose the tools an agent can call during a conversation.\n\n"
+        "**Problems it solves:** without tools the agent is limited to words and cannot call store "
+        "services or internal operations.\n\n"
+        "**Result:** the Green Garden Assistant gets a calculator from the library, and a test run "
+        "shows the tool call."
     ),
     timeout_seconds=120,
 )
@@ -196,18 +194,17 @@ async def test_flows_add_agent_tools(
     doc_slug="structured-answer",
     title="Строгий JSON-ответ агента",
     description=(
-        "**Для чего:** эта инструкция поможет получать ответ агента в заданной JSON-структуре "
-        "для дальнейшей обработки в графе.\n\n"
-        "**Какие проблемы решает:** свободный текст сложно передать следующей ноде — "
-        "нужен предсказуемый формат полей заказа.\n\n"
+        "**Для чего:** Задайте структуру ответа, чтобы приложение получало JSON с ожидаемыми полями.\n\n"
+        "**Какие проблемы решает:** свободный текст сложно передать следующей ноде — нужен "
+        "предсказуемый формат полей заказа.\n\n"
         "**Результат:** агент настроен на структурированный вывод со схемой JSON."
     ),
     title_en="Get a strict JSON answer",
     description_en=(
-        "**What for:** this guide helps you get agent replies in a fixed JSON shape "
-        "for downstream processing in the graph.\n\n"
-        "**Problems it solves:** free text is hard to pass to the next node — you need "
-        "predictable order fields.\n\n"
+        "**What for:** Define the response structure so your app receives JSON with the expected "
+        "fields.\n\n"
+        "**Problems it solves:** free text is hard to pass to the next node — you need predictable "
+        "order fields.\n\n"
         "**Result:** the agent is configured for structured output with a JSON schema."
     ),
 )

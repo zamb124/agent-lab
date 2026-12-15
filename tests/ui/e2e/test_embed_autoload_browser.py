@@ -673,18 +673,16 @@ async def test_embed_autoload_script_mounts_chat_and_streams_reply(
     doc_slug="embed-agent-on-site",
     title="Встраиваем агента на сайт",
     description=(
-        "**Для чего:** эта инструкция покажет, как разместить чат агента на внешнем "
-        "сайте магазина через embed-виджет.\n\n"
-        "**Какие проблемы решает:** гостевая ссылка открывает отдельную страницу, а "
-        "нужен чат прямо на витрине «Зелёного сада».\n\n"
+        "**Для чего:** Настройте чат на сайте и получите код для вставки на страницу.\n\n"
+        "**Какие проблемы решает:** гостевая ссылка открывает отдельную страницу, а нужен чат прямо "
+        "на витрине «Зелёного сада».\n\n"
         "**Результат:** на странице сайта открыт виджет чата и получен ответ агента."
     ),
     title_en="Embed the agent on a site",
     description_en=(
-        "**What for:** this guide shows how to place the agent chat on an external store "
-        "site via an embed widget.\n\n"
-        "**Problems it solves:** a guest link opens a separate page, but you need chat "
-        "on the Green Garden storefront itself.\n\n"
+        "**What for:** Set up a website chat and get the code to embed it on a page.\n\n"
+        "**Problems it solves:** a guest link opens a separate page, but you need chat on the Green "
+        "Garden storefront itself.\n\n"
         "**Result:** the site page shows the chat widget and receives an agent reply."
     ),
 )

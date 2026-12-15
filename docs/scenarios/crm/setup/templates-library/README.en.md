@@ -1,6 +1,6 @@
 # Template library: what a space is made of
 
-**Purpose:** see what a ready-made template brings to a new space — which record types and fields appear inside.
+**Purpose:** Inspect the record fields before choosing a space template.
 
 **Problems solved:** templates look like a black box. The library opens each one: the record-type list and their fields — so you can check the fit before creating a space.
 

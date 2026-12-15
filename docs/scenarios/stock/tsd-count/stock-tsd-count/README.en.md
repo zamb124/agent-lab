@@ -1,6 +1,6 @@
 # Bin counting on the handheld: fact vs records
 
-**Purpose:** reconcile a bin's contents with the records — spot inventory without stopping the warehouse.
+**Purpose:** Enter a physical count on the handheld and compare it with recorded stock.
 
 **Problems solved:** scanning the bin shows the expected contents — you count facts instead of guessing items; several products in a row post as a single document.
 

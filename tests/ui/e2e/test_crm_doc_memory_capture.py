@@ -25,13 +25,15 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Как добавить заметку в банк памяти",
     title_en="Add a note to a memory bank",
     description=(
-        "**Для чего:** Сохранить пожелания клиента к отчётам, пока они свежи в памяти.\n\n"
-        "**Какие проблемы решает:** Коллеги смогут найти договорённость, даже если не участвовали в переписке с клиентом.\n\n"
+        "**Для чего:** Сохраните первый факт о клиенте и проверьте, как он выглядит в памяти агента.\n\n"
+        "**Какие проблемы решает:** Коллеги смогут найти договорённость, даже если не участвовали в "
+        "переписке с клиентом.\n\n"
         "**Результат:** В банке компании появится заметка с заголовком, текстом и датой."
     ),
     description_en=(
-        "**Purpose:** Record a customer’s reporting preferences while they are fresh in your mind.\n\n"
-        "**Problems solved:** Colleagues can find the agreement even if they were not part of the conversation.\n\n"
+        "**Purpose:** Save a customer detail and check how it appears in agent memory.\n\n"
+        "**Problems solved:** Colleagues can find the agreement even if they were not part of the "
+        "conversation.\n\n"
         "**Result:** Your team will have a dated note with a clear title and the customer’s request."
     ),
 )

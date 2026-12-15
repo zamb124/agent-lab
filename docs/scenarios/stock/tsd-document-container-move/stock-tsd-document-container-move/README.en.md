@@ -1,6 +1,6 @@
 # Document move with containers: pallet inside a line
 
-**Purpose:** move goods by document when they sit in a container — by the pallet, without breaking down the load.
+**Purpose:** Move a container against a transfer document and verify its new location.
 
 **Problems solved:** the document reserves the whole pallet — contents travel with it; the terminal asks for the container first, then the destination bin — the step order prevents mistakes.
 

@@ -1,6 +1,6 @@
 # Geo map: markers, zones and ruler
 
-**Purpose:** learn the working Geo map tools.
+**Purpose:** Explore map features and the controls for inspecting them.
 
 **Problems solved:** you learn to read markers, zones, and routes, measure distance, and expand dense point groups.
 

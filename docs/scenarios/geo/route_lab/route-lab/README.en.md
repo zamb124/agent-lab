@@ -1,6 +1,6 @@
 # Geo: route lab
 
-**Purpose:** build a route between two points and compare travel modes.
+**Purpose:** Set the start and destination and calculate a route between them.
 
 **Problems solved:** the map calculates distance and duration without manual measurements and recalculates for driving or walking.
 

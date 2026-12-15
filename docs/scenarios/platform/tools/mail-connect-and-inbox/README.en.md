@@ -1,6 +1,6 @@
 # Company mail from the user menu
 
-**Purpose:** read company mail without opening another program: the «Mail» window shows folders, messages, and lets you reply.
+**Purpose:** Connect a mailbox and read an incoming message.
 
 **Problems solved:** work mail arrives on a company address; from the user menu you read it where you already work.
 

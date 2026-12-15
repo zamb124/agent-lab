@@ -25,8 +25,19 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="views-and-trash",
     title="Office: недавние, избранное и корзина",
     title_en="Office: recent, starred, and trash",
-    description="**Для чего:** быстрый доступ к рабочим документам и безопасное удаление — разделы «Недавние», «Избранное» и корзина.\n\n**Какие проблемы решает:** «Недавние» возвращают к утреннему файлу в один клик; удалённое не исчезает бесследно — корзина хранит файлы до окончательного решения, восстановление занимает одно нажатие.\n\n**Результат:** вы умеете находить рабочие файлы мгновенно и не боитесь случайных удалений.",
-    description_en="**Purpose:** quick access to working documents and safe deletion — the Recents, Favorites and trash sections.\n\n**Problems solved:** Recents return you to this morning's file in one click; deleted items don't vanish — the trash keeps files until the final decision, restoration takes one click.\n\n**Result:** you can find working files instantly and don't fear accidental deletions.",
+    description=(
+        "**Для чего:** Переключите вид списка и найдите удалённые документы в корзине.\n\n"
+        "**Какие проблемы решает:** «Недавние» возвращают к утреннему файлу в один клик; удалённое не "
+        "исчезает бесследно — корзина хранит файлы до окончательного решения, восстановление занимает "
+        "одно нажатие.\n\n"
+        "**Результат:** вы умеете находить рабочие файлы мгновенно и не боитесь случайных удалений."
+    ),
+    description_en=(
+        "**Purpose:** Switch file views and find deleted documents in the trash.\n\n"
+        "**Problems solved:** Recents return you to this morning's file in one click; deleted items "
+        "don't vanish — the trash keeps files until the final decision, restoration takes one click.\n\n"
+        "**Result:** you can find working files instantly and don't fear accidental deletions."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

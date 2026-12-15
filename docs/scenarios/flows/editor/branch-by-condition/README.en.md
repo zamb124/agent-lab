@@ -1,6 +1,6 @@
 # Branch the dialog with edge conditions
 
-**What for:** this guide helps route Green Garden customers down different branches, such as order handling versus returns.
+**What for:** Route order questions and returns to separate conversation branches.
 
 **Problems it solves:** the agent treats every request the same even though order and return scenarios need different answers.
 

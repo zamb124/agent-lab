@@ -1,6 +1,6 @@
 # First knowledge space: upload and smart search
 
-**Purpose:** teach the platform to answer from your documents — create a knowledge space, upload a file, and find it by meaning rather than exact words.
+**Purpose:** Create a knowledge space and ask a question about your first upload.
 
 **Problems solved:** scattered documents are hard to find. Here you will see how to build a knowledge base in minutes and ask it a question in plain words.
 

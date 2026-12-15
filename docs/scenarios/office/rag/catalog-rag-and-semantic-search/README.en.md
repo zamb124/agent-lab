@@ -1,6 +1,6 @@
 # Office: RAG indexing and semantic search
 
-**Purpose:** enable smart search over document content — files are found by meaning even if you don't remember exact words.
+**Purpose:** Enable folder indexing and find a document by asking a question.
 
 **Problems solved:** indexing binds the catalog to a search namespace once — everything else is automatic; semantic search understands phrasing in your own words: 'supplier contract' also finds 'supply agreement'.
 

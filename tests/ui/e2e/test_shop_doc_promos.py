@@ -27,23 +27,20 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title_en="A discount promo: create it and check the storefront",
     description=(
         (
-            "**Для чего:** акции приводят покупателей и поднимают средний чек — скидка создаётся без "
-            "программиста.\n"
-            "\n"
-            "**Какие проблемы решает:** не нужно вручную менять цены — акция сама считает скидку в "
-            "корзине и показывает её покупателю отдельной строкой «Выгода».\n"
-            "\n"
-            "**Результат:** акция в списке и активна; в корзине витрины видна скидка с её названием."
+            (
+                "**Для чего:** Настройте скидку и сравните цену товара до и после запуска акции.\n\n"
+                "**Какие проблемы решает:** не нужно вручную менять цены — акция сама считает скидку в "
+                "корзине и показывает её покупателю отдельной строкой «Выгода».\n\n"
+                "**Результат:** акция в списке и активна; в корзине витрины видна скидка с её названием."
+            )
         )
     ),
     description_en=(
-        "**Purpose:** promos bring customers and raise the average "
-        "ticket — a discount takes a minute, no developer needed.\n\n"
-        "**Problems solved:** no manual price edits — the promo "
-        "computes the discount in the cart itself and shows it to the "
-        "customer as a separate Savings line.\n\n"
-        "**Result:** the promo is listed and active; the storefront "
-        "cart shows the discount with its name."
+        "**Purpose:** Set up a discount and compare the price before and after the promotion starts.\n\n"
+        "**Problems solved:** no manual price edits — the promo computes the discount in the cart "
+        "itself and shows it to the customer as a separate Savings line.\n\n"
+        "**Result:** the promo is listed and active; the storefront cart shows the discount with its "
+        "name."
     ),
 )
 @pytest.mark.asyncio

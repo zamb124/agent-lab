@@ -2,8 +2,6 @@
 
 Выберите документ из доступных файлов.
 
-
-
 ![Step 1](platform-file-picker-modal--01-default-visible.png)
 
 ## Сверьте выбранный файл

@@ -1,6 +1,6 @@
 # Wiki: create and edit a page
 
-**Purpose:** create a working knowledge-base page and fill in its title and body.
+**Purpose:** Create a Wiki page, add text and verify your changes were saved.
 
 **Problems solved:** you will see where to add a page and how to confirm that autosave preserved the material.
 

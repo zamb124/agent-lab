@@ -2,8 +2,6 @@
 
 Notifications report events and action outcomes.
 
-
-
 ![Step 1](platform-notification-manager--01-default-visible.png)
 
 ## Read the latest notification

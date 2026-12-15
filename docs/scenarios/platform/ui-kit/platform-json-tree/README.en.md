@@ -2,8 +2,6 @@
 
 Expand nested JSON objects one at a time.
 
-
-
 ![Step 1](platform-json-tree--01-default-visible.png)
 
 ## Trace the path to a value

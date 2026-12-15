@@ -2,8 +2,6 @@
 
 Available modes appear side by side.
 
-
-
 ![Step 1](platform-segmented-control--01-default-visible.png)
 
 ## Identify the selected mode

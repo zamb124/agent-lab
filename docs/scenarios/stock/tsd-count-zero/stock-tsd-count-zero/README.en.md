@@ -1,6 +1,6 @@
 # Counting with zero fact: the bin is empty
 
-**Purpose:** record that a bin is empty although the records show stock — a common story after short-picking.
+**Purpose:** Record a zero count when you find an empty bin.
 
 **Problems solved:** zero fact is entered explicitly and shows as a discrepancy in review — zero is a count result, not a forgotten line; posting zero honestly clears the stock.
 

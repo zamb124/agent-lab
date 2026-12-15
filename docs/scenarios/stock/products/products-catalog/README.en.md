@@ -1,6 +1,6 @@
 # Catalog: warehouse products
 
-**Purpose:** the Catalog is the warehouse product book: SKU, name, valuation method and the lot-tracking rule.
+**Purpose:** Find a product in the catalog and check its valuation method.
 
 **Problems solved:** you will understand what each product shows — how the warehouse costs the on-hand value (FIFO or standard price) and whether the product tracks lots or expiry dates.
 

@@ -35,21 +35,18 @@ os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
     doc_slug="flows-home-tour",
     title="Знакомство с Flows: главная и каталог агентов",
     description=(
-        "**Для чего:** эта инструкция поможет освоиться на главной странице Flows "
-        "и научиться находить нужного агента и открывать с ним чат.\n\n"
-        "**Какие проблемы решает:** новый пользователь часто не понимает, где список "
-        "агентов, как открыть диалог или редактор и куда нажимать в первую очередь.\n\n"
-        "**Результат:** вы найдёте «Помощника Зелёного сада» в каталоге и откроете с ним "
-        "рабочий чат."
+        "**Для чего:** Найдите нужного агента в каталоге и откройте его настройки.\n\n"
+        "**Какие проблемы решает:** новый пользователь часто не понимает, где список агентов, как "
+        "открыть диалог или редактор и куда нажимать в первую очередь.\n\n"
+        "**Результат:** вы найдёте «Помощника Зелёного сада» в каталоге и откроете с ним рабочий чат."
     ),
     title_en="Getting to know Flows: home and agent catalog",
     description_en=(
-        "**What for:** this guide helps you get comfortable on the Flows home page "
-        "and learn how to find an agent and open a chat with it.\n\n"
-        "**Problems it solves:** new users often can't tell where the agent list is, "
-        "how to open a dialog or the editor, and what to click first.\n\n"
-        "**Result:** you will find the Green Garden Assistant in the catalog and open a "
-        "working chat with it."
+        "**What for:** Find an agent in the catalog and open its settings.\n\n"
+        "**Problems it solves:** new users often can't tell where the agent list is, how to open a "
+        "dialog or the editor, and what to click first.\n\n"
+        "**Result:** you will find the Green Garden Assistant in the catalog and open a working chat "
+        "with it."
     ),
 )
 @pytest.mark.asyncio
@@ -244,21 +241,26 @@ async def test_flows_home_tour(
     doc_slug="create-first-agent",
     title="Создаём первого агента из шаблона",
     description=(
-        "**Для чего:** эта инструкция поможет создать собственного агента, не собирая "
-        "граф с нуля.\n\n"
-        "**Какие проблемы решает:** новичку непонятно, с какого шаблона начать и какие "
-        "поля нужно заполнить при создании.\n\n"
-        "**Результат:** «Помощник Зелёного сада» создан и открыт в редакторе с готовыми "
-        "нодами."
+        (
+            (
+                "**Для чего:** Создайте помощника магазина из шаблона и откройте готовую схему в редакторе.\n\n"
+                "**Какие проблемы решает:** В шаблоне уже есть блок ответа. Вам нужно назвать помощника, "
+                "выбрать модель и написать инструкцию.\n\n"
+                "**Результат:** «Помощник Зелёного сада» создан и открыт в редакторе с готовыми нодами."
+            )
+        )
     ),
     title_en="Create your first agent from a template",
     description_en=(
-        "**What for:** this guide helps you create your own agent without building a "
-        "graph from scratch.\n\n"
-        "**Problems it solves:** beginners aren't sure which template to start from and "
-        "which fields to fill in when creating an agent.\n\n"
-        "**Result:** the Green Garden Assistant is created and opened in the editor with "
-        "ready-made nodes."
+        (
+            (
+                "**What for:** Create a shop assistant from a template and open its workflow in the editor.\n\n"
+                "**Problems it solves:** The template includes a reply block. Name the assistant, choose a "
+                "model and add instructions.\n\n"
+                "**Result:** the Green Garden Assistant is created and opened in the editor with ready-made "
+                "nodes."
+            )
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -279,12 +281,10 @@ async def test_flows_create_first_agent(
         screenshot_name="catalog-before-create",
         label_en="Open the agent catalog",
         details=(
-            "На главной Flows слева находится каталог агентов. Здесь можно не только "
-            "искать готовых помощников, но и создать нового."
+            "На главной странице Flows откройте каталог слева и найдите кнопку создания агента."
         ),
         details_en=(
-            "On the Flows home, the agent catalog is on the left. Here you can not only "
-            "search existing assistants but also create a new one."
+            "Open the catalog on the left of the Flows home page and find the button to create an agent."
         ),
         focus=page.locator("flows-home-page .catalog-actions"),
     )
@@ -365,18 +365,15 @@ async def test_flows_create_first_agent(
     timeout_seconds=120,
     title="Чат с Lara — помощником платформы",
     description=(
-        "**Для чего:** эта инструкция поможет спросить у Lara, как устроена платформа, "
-        "не настраивая своего агента.\n\n"
-        "**Какие проблемы решает:** новичок не знает, куда обратиться за подсказкой по "
-        "Flows и сервисам.\n\n"
+        "**Для чего:** Спросите Lara о функциях платформы и уточните ответ в том же чате.\n\n"
+        "**Какие проблемы решает:** новичок не знает, куда обратиться за подсказкой по Flows и "
+        "сервисам.\n\n"
         "**Результат:** вы получите ответ Lara в чате."
     ),
     title_en="Chat with Lara — the platform assistant",
     description_en=(
-        "**What for:** this guide helps you ask Lara how the platform works without "
-        "configuring your own agent.\n\n"
-        "**Problems it solves:** a beginner does not know where to get help about Flows "
-        "and services.\n\n"
+        "**What for:** Ask Lara about a feature and follow up in the same chat.\n\n"
+        "**Problems it solves:** a beginner does not know where to get help about Flows and services.\n\n"
         "**Result:** you get a Lara reply in chat."
     ),
 )

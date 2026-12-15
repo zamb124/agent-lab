@@ -1,8 +1,8 @@
 # Ordering on the storefront as a customer
 
-**Purpose:** see what your customer experiences — from opening the menu to the order number, no setup needed.
+**Purpose:** Add an item to the cart and complete checkout.
 
-**Problems solved:** it is unclear whether ordering from you is convenient. Here is the whole path: cart, address suggestions, delivery zone, phone sign-in and a ready order.
+**Problems solved:** Try the cart, address field and fulfillment options with a single product.
 
 **Result:** the order is placed and sits in the customer's account — the Orders tab signals with an active dot.
 

@@ -1,6 +1,6 @@
 # Scan inquiry: product, bin and equipment
 
-**Purpose:** learn everything about any warehouse object with one scan — where the product is, what the bin holds, whose equipment it is.
+**Purpose:** Scan an item, bin or equipment code to view its details.
 
 **Problems solved:** scanning a product opens its card with per-bin stock; rescanning a bin switches the card to its contents — no menu diving; scanning a terminal assigns it to the shift right from the card.
 

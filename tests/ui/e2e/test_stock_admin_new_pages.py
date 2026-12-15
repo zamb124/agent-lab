@@ -68,13 +68,15 @@ def _expiry(days: int) -> str:
     title="Волны сборки: группируем заказы в рейс",
     title_en="Picking waves: grouping orders into a run",
     description=(
-        "**Для чего:** собрать несколько заказов в одну волну — оператор проходит склад один раз вместо десяти.\n\n"
-        "**Какие проблемы решает:** свободные строки накладных видны списком — отмечаете нужные, и волна готова; выпуск в работу одним действием раздаёт задания на терминалы.\n\n"
+        "**Для чего:** Объедините складские задания в волну, чтобы организовать работу смены.\n\n"
+        "**Какие проблемы решает:** свободные строки накладных видны списком — отмечаете нужные, и "
+        "волна готова; выпуск в работу одним действием раздаёт задания на терминалы.\n\n"
         "**Результат:** волна выпущена, сборщики видят задания на терминалах."
     ),
     description_en=(
-        "**Purpose:** group several orders into one wave — the operator walks the warehouse once instead of ten times.\n\n"
-        "**Problems solved:** open document lines are listed — tick the ones needed and the wave is ready; releasing it hands tasks to terminals in one action.\n\n"
+        "**Purpose:** Group warehouse tasks into a wave to plan a shift.\n\n"
+        "**Problems solved:** open document lines are listed — tick the ones needed and the wave is "
+        "ready; releasing it hands tasks to terminals in one action.\n\n"
         "**Result:** the wave is released, pickers see tasks on their terminals."
     ),
 )
@@ -273,23 +275,22 @@ async def test_stock_admin_waves(
     title_en="Lots and expiry dates: FEFO under control",
     description=(
         (
-            "**Для чего:** видеть все партии со сроками годности — что продать первым, что скоро "
-            "просрочится.\n"
-            "\n"
-            "**Какие проблемы решает:** статусы FEFO подсвечены прямо в списке — не нужно считать даты в "
-            "уме; новая партия заводится формой, без ручного редактирования остатков.\n"
-            "\n"
-            "**Результат:** партия создана и видна в реестре со сроком и статусом."
+            (
+                "**Для чего:** Найдите партии с ближайшим сроком годности и добавьте новую партию товара.\n\n"
+                "**Какие проблемы решает:** статусы FEFO подсвечены прямо в списке — не нужно считать даты в "
+                "уме; новая партия заводится формой, без ручного редактирования остатков.\n\n"
+                "**Результат:** партия создана и видна в реестре со сроком и статусом."
+            )
         )
     ),
     description_en=(
         (
-            "**Purpose:** see all lots with expiry dates — what to sell first, what expires soon.\n"
-            "\n"
-            "**Problems solved:** FEFO statuses are highlighted right in the list — no mental date math; "
-            "a new lot is created with a form, no manual stock editing.\n"
-            "\n"
-            "**Result:** the lot is created and visible in the registry with expiry and status."
+            (
+                "**Purpose:** Find lots approaching expiry and register a new lot.\n\n"
+                "**Problems solved:** FEFO statuses are highlighted right in the list — no mental date math; "
+                "a new lot is created with a form, no manual stock editing.\n\n"
+                "**Result:** the lot is created and visible in the registry with expiry and status."
+            )
         )
     ),
 )
@@ -467,13 +468,15 @@ async def test_stock_admin_lots(
     title="Типы складских операций: политики под процесс",
     title_en="Warehouse operation types: policies per process",
     description=(
-        "**Для чего:** настроить, как работает каждая операция склада — приёмка, перемещение, отгрузка подстраиваются под ваш процесс.\n\n"
-        "**Какие проблемы решает:** политики типа собраны в одной карточке — видно, какие шаги требует операция; изменение применяется сразу, без перезапуска и программиста.\n\n"
+        "**Для чего:** Проверьте, как тип складской операции влияет на обработку документа.\n\n"
+        "**Какие проблемы решает:** политики типа собраны в одной карточке — видно, какие шаги "
+        "требует операция; изменение применяется сразу, без перезапуска и программиста.\n\n"
         "**Результат:** политики типа «Receipts» обновлены, операции идут по вашим правилам."
     ),
     description_en=(
-        "**Purpose:** configure how each warehouse operation works — receiving, moving, shipping adapt to your process.\n\n"
-        "**Problems solved:** a type's policies are collected in one card — you see which steps the operation requires; changes apply immediately, no restart or programmer needed.\n\n"
+        "**Purpose:** Check how an operation type affects warehouse document processing.\n\n"
+        "**Problems solved:** a type's policies are collected in one card — you see which steps the "
+        "operation requires; changes apply immediately, no restart or programmer needed.\n\n"
         "**Result:** the Receipts type policies updated, operations follow your rules."
     ),
 )
@@ -627,13 +630,16 @@ async def test_stock_admin_operation_types(
     title="Журнал рефлекс-решений: что автоматика делала и почему",
     title_en="Reflex decision log: what the automation did and why",
     description=(
-        "**Для чего:** прозрачность автоматики склада — каждое решение рефлекса записано: что, где и почему.\n\n"
-        "**Какие проблемы решает:** фильтр по статусу показывает только ошибки или только применённые — разбор инцидента занимает минуты вместо часов; каждое решение ведёт к связанным документам.\n\n"
+        "**Для чего:** Откройте журнал автоматических решений и выясните, почему сработало правило.\n\n"
+        "**Какие проблемы решает:** фильтр по статусу показывает только ошибки или только применённые "
+        "— разбор инцидента занимает минуты вместо часов; каждое решение ведёт к связанным "
+        "документам.\n\n"
         "**Результат:** журнал отфильтрован, картина работы автоматики ясна."
     ),
     description_en=(
-        "**Purpose:** transparency of warehouse automation — every reflex decision is recorded: what, where and why.\n\n"
-        "**Problems solved:** the status filter shows only errors or only applied decisions — incident review takes minutes instead of hours; each decision links to related documents.\n\n"
+        "**Purpose:** Open the decision log to see why a warehouse rule ran.\n\n"
+        "**Problems solved:** the status filter shows only errors or only applied decisions — "
+        "incident review takes minutes instead of hours; each decision links to related documents.\n\n"
         "**Result:** the log is filtered, the automation's behavior is clear."
     ),
 )
@@ -749,13 +755,10 @@ async def test_stock_admin_decisions(
         screenshot_name="decisions-filtered",
         label_en="Filter decisions by status",
         details=(
-            (
-                "**Демонстрация результата.** Фильтр статуса оставляет применённые решения — журнал "
-                "показывает, что выбор ячейки А записан и исполнен.\n"
-                "\n"
-                "**Итог.** «Решения» — аудит размещений: кто и почему выбрал ячейку виден из журнала, а не из "
-                "опроса персонала."
-            )
+            "**Демонстрация результата.** Фильтр статуса оставляет применённые решения — журнал "
+            "показывает, что выбор ячейки А записан и исполнен.\n\n"
+            "**Итог.** «Решения» — аудит размещений: кто и почему выбрал ячейку виден из журнала, а не из "
+            "опроса персонала."
         ),
         details_en=(
             "**Result demonstration.** The status filter keeps "

@@ -29,23 +29,20 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Библиотека шаблонов: из чего собрано пространство",
     title_en="Template library: what a space is made of",
     description=(
-        "**Для чего:** понять, что даёт готовый шаблон при создании "
-        "пространства — какие типы записей и поля появятся внутри.\n\n"
-        "**Какие проблемы решает:** шаблоны выглядят как «чёрный ящик». "
-        "Библиотека показывает каждый шаблон изнутри: список типов "
-        "записей и их поля — можно заранее убедиться, что шаблон "
+        "**Для чего:** Посмотрите поля карточек до создания пространства, чтобы выбрать подходящий "
+        "шаблон.\n\n"
+        "**Какие проблемы решает:** шаблоны выглядят как «чёрный ящик». Библиотека показывает каждый "
+        "шаблон изнутри: список типов записей и их поля — можно заранее убедиться, что шаблон "
         "подходит под свои задачи.\n\n"
-        "**Результат:** вы знаете, где посмотреть состав шаблона и как "
-        "проверить поля типа записи до создания пространства."
+        "**Результат:** вы знаете, где посмотреть состав шаблона и как проверить поля типа записи до "
+        "создания пространства."
     ),
     description_en=(
-        "**Purpose:** see what a ready-made template brings to a new "
-        "space — which record types and fields appear inside.\n\n"
-        "**Problems solved:** templates look like a black box. The "
-        "library opens each one: the record-type list and their "
-        "fields — so you can check the fit before creating a space.\n\n"
-        "**Result:** you know where to inspect a template's contents "
-        "and how to verify a record type's fields beforehand."
+        "**Purpose:** Inspect the record fields before choosing a space template.\n\n"
+        "**Problems solved:** templates look like a black box. The library opens each one: the "
+        "record-type list and their fields — so you can check the fit before creating a space.\n\n"
+        "**Result:** you know where to inspect a template's contents and how to verify a record "
+        "type's fields beforehand."
     ),
 )
 @pytest.mark.asyncio
@@ -127,24 +124,18 @@ async def test_crm_templates_library_scenario(
         focus=None,
         label_en="Record type fields",
         details=(
-            (
-                "**Демонстрация результата.** Кнопка «Редактировать» на карточке типа открывает его схему: "
-                "имя, иконку и набор полей записи. Отсюда видно, какие данные пространство будет собирать по "
-                "каждому клиенту или сделке.\n"
-                "\n"
-                "**Итог.** Шаблон — это не «магия», а прозрачный набор типов и полей: проверили заранее — не "
-                "будет сюрпризов после создания пространства."
-            )
+            "**Демонстрация результата.** Кнопка «Редактировать» на карточке типа открывает его схему: "
+            "имя, иконку и набор полей записи. Отсюда видно, какие данные пространство будет собирать по "
+            "каждому клиенту или сделке.\n\n"
+            "**Итог.** Шаблон — это не «магия», а прозрачный набор типов и полей: проверили заранее — не "
+            "будет сюрпризов после создания пространства."
         ),
         details_en=(
-            (
-                "**Result demonstration.** The Edit button on a type card opens its schema: name, icon and "
-                "the record field set. This shows exactly what data the space will collect for each customer "
-                "or deal.\n"
-                "\n"
-                "**Summary.** A template is not magic — it is a transparent set of types and fields: check it "
-                "upfront and there will be no surprises after creating the space."
-            )
+            "**Result demonstration.** The Edit button on a type card opens its schema: name, icon and "
+            "the record field set. This shows exactly what data the space will collect for each customer "
+            "or deal.\n\n"
+            "**Summary.** A template is not magic — it is a transparent set of types and fields: check it "
+            "upfront and there will be no surprises after creating the space."
         ),
     )
 
@@ -156,23 +147,18 @@ async def test_crm_templates_library_scenario(
     title="Заявки на доступ к записям",
     title_en="Access requests to records",
     description=(
-        "**Для чего:** разбирать просьбы коллег открыть им закрытую "
-        "запись — одобрить или отклонить в один клик.\n\n"
-        "**Какие проблемы решает:** сотрудник видит ссылку на запись, "
-        "но не имеет к ней доступа. Он отправляет заявку с пояснением, "
-        "а владелец решает — дать доступ или нет. Всё без переписки "
-        "в чатах.\n\n"
-        "**Результат:** вы знаете, где лежат входящие заявки и как "
-        "быстро их обработать."
+        "**Для чего:** Проверьте, кому нужен доступ к пространству и зачем, затем примите решение по "
+        "заявке.\n\n"
+        "**Какие проблемы решает:** сотрудник видит ссылку на запись, но не имеет к ней доступа. Он "
+        "отправляет заявку с пояснением, а владелец решает — дать доступ или нет. Всё без переписки в "
+        "чатах.\n\n"
+        "**Результат:** вы знаете, где лежат входящие заявки и как быстро их обработать."
     ),
     description_en=(
-        "**Purpose:** handle colleagues' requests to open a restricted "
-        "record — approve or reject in one click.\n\n"
-        "**Problems solved:** an employee sees a link to a record but "
-        "has no access to it. They send a request with a note, and the "
-        "owner decides — grant access or not. No chat threads needed.\n\n"
-        "**Result:** you know where incoming requests live and how to "
-        "process them quickly."
+        "**Purpose:** Check who requested access and why before approving or declining it.\n\n"
+        "**Problems solved:** an employee sees a link to a record but has no access to it. They send "
+        "a request with a note, and the owner decides — grant access or not. No chat threads needed.\n\n"
+        "**Result:** you know where incoming requests live and how to process them quickly."
     ),
 )
 @pytest.mark.asyncio
@@ -264,24 +250,18 @@ async def test_crm_access_requests_scenario(
         focus=None,
         label_en="Request approved",
         details=(
-            (
-                "**Демонстрация результата.** «Одобрить» сразу открывает коллеге доступ к записи — заявка "
-                "уходит из списка ожидания и появляется на вкладке «Одобренные» со статусом. «Отклонить» "
-                "работает так же — заявка попадает в «Отклонённые».\n"
-                "\n"
-                "**Итог.** Заявки — это аккуратная очередь доступа: проситель пишет зачем ему запись, вы "
-                "решаете в один клик."
-            )
+            "**Демонстрация результата.** «Одобрить» сразу открывает коллеге доступ к записи — заявка "
+            "уходит из списка ожидания и появляется на вкладке «Одобренные» со статусом. «Отклонить» "
+            "работает так же — заявка попадает в «Отклонённые».\n\n"
+            "**Итог.** Заявки — это аккуратная очередь доступа: проситель пишет зачем ему запись, вы "
+            "решаете в один клик."
         ),
         details_en=(
-            (
-                "**Result demonstration.** Approve immediately opens the record to the colleague — the "
-                "request leaves the pending list and appears under the Approved tab with its status. Reject "
-                "works the same way — the request lands in Rejected.\n"
-                "\n"
-                "**Summary.** Access requests are a tidy access queue: the requester explains why they need "
-                "the record, you decide in one click."
-            )
+            "**Result demonstration.** Approve immediately opens the record to the colleague — the "
+            "request leaves the pending list and appears under the Approved tab with its status. Reject "
+            "works the same way — the request lands in Rejected.\n\n"
+            "**Summary.** Access requests are a tidy access queue: the requester explains why they need "
+            "the record, you decide in one click."
         ),
     )
 
@@ -293,24 +273,16 @@ async def test_crm_access_requests_scenario(
     title="Интеграции пространства: подключение amoCRM",
     title_en="Space integrations: connecting amoCRM",
     description=(
-        "**Для чего:** связать пространство с внешней CRM — записи и "
-        "поля подтянутся автоматически, а заметки смогут разбираться "
-        "AI по расписанию.\n\n"
-        "**Какие проблемы решает:** данные уже живут в amoCRM и "
-        "заводить их руками долго. Интеграция забирает клиентов и "
-        "сделки в пространство и держит их в актуальном состоянии.\n\n"
-        "**Результат:** вы знаете, где подключить amoCRM и какие "
-        "настройки синхронизации доступны."
+        "**Для чего:** Найдите настройки amoCRM и проверьте адрес возврата для подключения.\n\n"
+        "**Какие проблемы решает:** данные уже живут в amoCRM и заводить их руками долго. Интеграция "
+        "забирает клиентов и сделки в пространство и держит их в актуальном состоянии.\n\n"
+        "**Результат:** вы знаете, где подключить amoCRM и какие настройки синхронизации доступны."
     ),
     description_en=(
-        "**Purpose:** link a space to an external CRM — records and "
-        "fields sync automatically, and notes can be analysed by AI "
-        "on a schedule.\n\n"
-        "**Problems solved:** data already lives in amoCRM and typing "
-        "it by hand is slow. The integration pulls customers and "
-        "deals into the space and keeps them up to date.\n\n"
-        "**Result:** you know where to connect amoCRM and which sync "
-        "settings are available."
+        "**Purpose:** Find the amoCRM integration and verify its callback URL.\n\n"
+        "**Problems solved:** data already lives in amoCRM and typing it by hand is slow. The "
+        "integration pulls customers and deals into the space and keeps them up to date.\n\n"
+        "**Result:** you know where to connect amoCRM and which sync settings are available."
     ),
 )
 @pytest.mark.asyncio
@@ -386,23 +358,17 @@ async def test_crm_namespace_integrations_scenario(
         focus=None,
         label_en="Connect by subdomain",
         details=(
-            (
-                "**Демонстрация результата.** Введите поддомен amoCRM — например, `mycompany` из адреса "
-                "`mycompany.amocrm.ru`. Ниже показан адрес возврата (OAuth callback) — он уже заполнен, его "
-                "нужно указать в настройках интеграции на стороне amoCRM.\n"
-                "\n"
-                "**Итог.** После подключения записи и поля приезжают в пространство автоматически; расписание "
-                "и AI-разбор заметок включаются здесь же переключателями."
-            )
+            "**Демонстрация результата.** Введите поддомен amoCRM — например, `mycompany` из адреса "
+            "`mycompany.amocrm.ru`. Ниже показан адрес возврата (OAuth callback) — он уже заполнен, его "
+            "нужно указать в настройках интеграции на стороне amoCRM.\n\n"
+            "**Итог.** После подключения записи и поля приезжают в пространство автоматически; расписание "
+            "и AI-разбор заметок включаются здесь же переключателями."
         ),
         details_en=(
-            (
-                "**Result demonstration.** Enter your amoCRM subdomain — for example, `mycompany` from "
-                "`mycompany.amocrm.ru`. Below is the return address (OAuth callback) — already filled in; "
-                "copy it into the integration settings on the amoCRM side.\n"
-                "\n"
-                "**Summary.** Once connected, records and fields arrive in the space automatically; the sync "
-                "schedule and AI note analysis are enabled by toggles on the same page."
-            )
+            "**Result demonstration.** Enter your amoCRM subdomain — for example, `mycompany` from "
+            "`mycompany.amocrm.ru`. Below is the return address (OAuth callback) — already filled in; "
+            "copy it into the integration settings on the amoCRM side.\n\n"
+            "**Summary.** Once connected, records and fields arrive in the space automatically; the sync "
+            "schedule and AI note analysis are enabled by toggles on the same page."
         ),
     )

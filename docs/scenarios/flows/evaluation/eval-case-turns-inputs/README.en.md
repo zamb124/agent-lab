@@ -1,8 +1,8 @@
 # Build a multi-turn evaluation case
 
-**What for:** this guide helps you build a test case with several turns and different input kinds.
+**What for:** Test how the agent handles several related messages in a row.
 
-**Problems it solves:** it is unclear how to add a second dialog turn and switch input from text to code or an LLM node.
+**Problems it solves:** The second message tests whether the agent uses details from the first.
 
 **Result:** the case is saved with two turns and survives reload.
 

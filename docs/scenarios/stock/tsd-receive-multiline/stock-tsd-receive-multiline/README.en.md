@@ -1,6 +1,6 @@
 # Multi-line receiving: one posting for everything
 
-**Purpose:** receive a multi-line delivery in sequence — no paperwork per line.
+**Purpose:** Receive multiple products into one bin and verify each line.
 
 **Problems solved:** all received lines collect into one review screen — the whole volume is visible before posting; one posting for the entire delivery instead of a stack of documents.
 

@@ -1,6 +1,6 @@
 # Geo: admin edits an address
 
-**Purpose:** correct an inaccurate address in the company directory.
+**Purpose:** Correct a directory address and verify the saved entry.
 
 **Problems solved:** an administrator can find a record, make a reasoned edit, inspect the audit trail, and safely undo the change.
 

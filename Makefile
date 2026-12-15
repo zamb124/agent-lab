@@ -646,7 +646,7 @@ desktop-verify: desktop-ui-verify
 		tests/flows/integration/test_memory_capture_scopes.py \
 		tests/scripts/test_desktop_coverage.py \
 		tests/flows/core/test_effective_llm_config_company.py \
-		tests/capabilities/test_sandbox_executor_unit.py::TestPythonExecutorInProcess \
+		tests/sandbox/test_kata_publication.py::test_sdk_program \
 		-q --junitxml=reports/desktop/backend.xml
 	uv run pytest tests/ui/e2e/test_embed_autoload_browser.py tests/ui/e2e/test_embed_memory_brain.py \
 		tests/ui/e2e/test_landing_demo_chat_drawer.py -q --junitxml=reports/desktop/embed.xml

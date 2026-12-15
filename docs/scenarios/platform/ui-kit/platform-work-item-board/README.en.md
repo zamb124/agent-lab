@@ -2,8 +2,6 @@
 
 Board columns group tasks by stage.
 
-
-
 ![Step 1](platform-work-item-board--01-default-visible.png)
 
 ## Identify a stage by its column heading

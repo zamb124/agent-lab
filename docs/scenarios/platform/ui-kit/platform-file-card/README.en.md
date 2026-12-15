@@ -2,8 +2,6 @@
 
 The card shows the file name, type and size.
 
-
-
 ![Step 1](platform-file-card--01-default-visible.png)
 
 ## Compare the icon and extension

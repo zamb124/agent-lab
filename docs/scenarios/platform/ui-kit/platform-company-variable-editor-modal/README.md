@@ -2,8 +2,6 @@
 
 Имя переменной связывает настройку компании со сценариями, которые её используют.
 
-
-
 ![Step 1](platform-company-variable-editor-modal--01-default-visible.png)
 
 ## Сверьте имя и значение

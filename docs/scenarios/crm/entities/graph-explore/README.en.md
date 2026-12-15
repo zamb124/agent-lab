@@ -1,6 +1,6 @@
 # Relation graph: who is linked to whom
 
-**Purpose:** see the whole web of record links at once — who works at which company, which deal belongs to whom.
+**Purpose:** Open a customer record from the relationship graph.
 
 **Problems solved:** a single card does not show the customer neighbourhood. The graph draws records as nodes and links as edges: a 3D overview for the big picture and a mind map for reading the tree.
 

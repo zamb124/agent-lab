@@ -1,6 +1,6 @@
 # HID scanner: the terminal reads input as a scan
 
-**Purpose:** work with a hardware scanner or ring scanner — they send barcodes as keyboard input.
+**Purpose:** Test how the terminal reads a barcode from an external scanner.
 
 **Problems solved:** the terminal itself tells fast scanner input from manual typing — no mode switching; a scan opens the object card immediately.
 

@@ -48,19 +48,18 @@ async def _open_map_lab(page: Page) -> None:
     timeout_seconds=90,
     title="Geo: хаб источников и регионов",
     description=(
-        "**Для чего:** проверить источники геоданных и настроить регион импорта.\n\n"
-        "**Какие проблемы решает:** администратор видит состояние конвейера, "
-        "может запустить источник и поддерживать актуальный список регионов.\n\n"
-        "**Результат:** источник запущен, а тестовый регион создан, изменён и "
-        "удалён из списка."
+        "**Для чего:** Найдите источники геоданных и проверьте состояние загрузки.\n\n"
+        "**Какие проблемы решает:** администратор видит состояние конвейера, может запустить источник "
+        "и поддерживать актуальный список регионов.\n\n"
+        "**Результат:** источник запущен, а тестовый регион создан, изменён и удалён из списка."
     ),
     title_en="Geo: sources and regions hub",
     description_en=(
-        "**Purpose:** inspect geodata sources and configure an import region.\n\n"
-        "**Problems solved:** an administrator can see pipeline health, run a "
-        "source, and keep the region list current.\n\n"
-        "**Result:** the source is started and a test region is created, edited, "
-        "and removed from the list."
+        "**Purpose:** Find geographic data sources and check their import status.\n\n"
+        "**Problems solved:** an administrator can see pipeline health, run a source, and keep the "
+        "region list current.\n\n"
+        "**Result:** the source is started and a test region is created, edited, and removed from the "
+        "list."
     ),
 )
 @pytest.mark.asyncio

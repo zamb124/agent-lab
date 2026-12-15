@@ -25,8 +25,20 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="catalog-access-and-members",
     title="Office: доступ и участники каталога",
     title_en="Office: catalog access and members",
-    description="**Для чего:** управлять, кто видит документы каталога — от полностью приватного до общего на всю компанию.\n\n**Какие проблемы решает:** доступ выдаётся на весь каталог сразу — не нужно приглашать коллег в каждый документ отдельно; переключение в общий режим открывает каталог всей компании одним действием.\n\n**Результат:** участники добавлены, коллега видит каталог со всем содержимым у себя.",
-    description_en="**Purpose:** manage who sees a catalog's documents — from fully private to shared with the whole company.\n\n**Problems solved:** access is granted to the whole catalog at once — no need to invite colleagues to each document separately; switching to shared mode opens the catalog to the entire company in one action.\n\n**Result:** members added, the colleague sees the catalog with all its content.",
+    description=(
+        "**Для чего:** Выберите сотрудников, которым нужен доступ к каталогу документов.\n\n"
+        "**Какие проблемы решает:** доступ выдаётся на весь каталог сразу — не нужно приглашать "
+        "коллег в каждый документ отдельно; переключение в общий режим открывает каталог всей "
+        "компании одним действием.\n\n"
+        "**Результат:** участники добавлены, коллега видит каталог со всем содержимым у себя."
+    ),
+    description_en=(
+        "**Purpose:** Choose who can access a document folder.\n\n"
+        "**Problems solved:** access is granted to the whole catalog at once — no need to invite "
+        "colleagues to each document separately; switching to shared mode opens the catalog to the "
+        "entire company in one action.\n\n"
+        "**Result:** members added, the colleague sees the catalog with all its content."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

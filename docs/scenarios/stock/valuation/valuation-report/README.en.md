@@ -1,6 +1,6 @@
 # Stock valuation: what the warehouse is worth
 
-**Purpose:** «Valuation» shows stock in money terms: every receipt writes a layer with quantity and price, and issues consume layers in the product's valuation order.
+**Purpose:** Verify the value of cocoa inventory using two deliveries at different prices.
 
 **Problems solved:** you will learn where to find the value of on-hand stock, where the accounting price comes from and why two receipts at different prices are two separate layers.
 

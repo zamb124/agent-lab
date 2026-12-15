@@ -1,8 +1,8 @@
 # Connect external accounts
 
-**What for:** this guide shows where to review company OAuth integrations.
+**What for:** Connect an external account for the agent to use.
 
-**Problems it solves:** it is unclear whether an external service is connected and where to manage credentials.
+**Problems it solves:** If a service has several connected accounts, check which account the agent will use.
 
 **Result:** the integrations list with search and connection table is open.
 

@@ -21,8 +21,18 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     doc_slug="rag-settings",
     title="Настройки RAG: провайдеры поиска",
     title_en="RAG settings: search providers",
-    description="**Для чего:** посмотреть, какой движок хранит векторы документов и используется для умного поиска.\n\n**Какие проблемы решает:** когда поиск работает не так, первым делом проверяют активный провайдер — он показан на странице настроек.\n\n**Результат:** карточки провайдеров с отметками «активен» и «по умолчанию».",
-    description_en="**Purpose:** see which engine stores document vectors and powers semantic search.\n\n**Problems solved:** when search behaves unexpectedly, the active provider is the first thing to check — it is shown on the settings page.\n\n**Result:** provider cards with «active» and «default» badges.",
+    description=(
+        "**Для чего:** Проверьте, какой провайдер обрабатывает документы для поиска по смыслу.\n\n"
+        "**Какие проблемы решает:** когда поиск работает не так, первым делом проверяют активный "
+        "провайдер — он показан на странице настроек.\n\n"
+        "**Результат:** карточки провайдеров с отметками «активен» и «по умолчанию»."
+    ),
+    description_en=(
+        "**Purpose:** Check which provider processes documents for semantic search.\n\n"
+        "**Problems solved:** when search behaves unexpectedly, the active provider is the first "
+        "thing to check — it is shown on the settings page.\n\n"
+        "**Result:** provider cards with «active» and «default» badges."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -86,16 +96,14 @@ async def test_rag_settings_providers(
         details=(
             "**Демонстрация результата.** Ниже — блок «О RAG Service»: он коротко объясняет устройство "
             "умного поиска. Документы разбиваются на фрагменты, превращаются в векторы и сохраняются — "
-            "поэтому поиск находит по смыслу, а не по точным словам.\n"
-            "\n"
+            "поэтому поиск находит по смыслу, а не по точным словам.\n\n"
             "**Итог.** На странице настроек видно, какой провайдер обслуживает поиск, и как устроена "
             "индексация документов."
         ),
         details_en=(
             "**Result demonstration.** Below is the «About RAG Service» box: it briefly explains how "
             "semantic search works. Documents are split into chunks, turned into vectors and stored — "
-            "that is why search works by meaning, not exact words.\n"
-            "\n"
+            "that is why search works by meaning, not exact words.\n\n"
             "**Summary.** The settings page shows which provider serves search and how document indexing "
             "works."
         ),

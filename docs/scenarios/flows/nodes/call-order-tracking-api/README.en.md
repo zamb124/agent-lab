@@ -1,6 +1,6 @@
 # Connect an order tracking service
 
-**What for:** this guide helps you fetch order status from an external HTTP service.
+**What for:** Request an order status from another service and use it in the customer reply.
 
 **Problems it solves:** the customer asks where the order is and the answer must come from a delivery API.
 

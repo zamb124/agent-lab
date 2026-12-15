@@ -1,6 +1,6 @@
 # Set up voice providers and pronunciation
 
-**Purpose:** the «Voice providers» page picks which services the company uses for speech recognition and synthesis, and the «Pronunciation» tab teaches the agent how to say your words — abbreviations, names, terms.
+**Purpose:** Add a pronunciation rule and test it on a short sentence.
 
 **Problems solved:** the agent misreads «LLC» or your company name; a region needs a different voice service.
 

@@ -2,8 +2,6 @@
 
 Context supplies information alongside the prompt.
 
-
-
 ![Step 1](platform-llm-context-editor--01-default-visible.png)
 
 ## Review the context entries

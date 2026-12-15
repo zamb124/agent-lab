@@ -1,6 +1,6 @@
 # Check who has access and why
 
-**Purpose:** the «Access» page answers «who can do what in the company» in plain language, employee by employee.
+**Purpose:** Trace a colleague’s permission back to its source.
 
 **Problems solved:** a colleague cannot see a project — or sees too much; here you see all their grants and the reason for each one.
 

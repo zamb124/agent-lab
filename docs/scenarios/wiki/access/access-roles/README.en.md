@@ -1,6 +1,6 @@
 # Wiki: page access and member roles
 
-**Purpose:** any page can be closed from the whole company and opened only to selected people — with «Viewer» or «Editor» role.
+**Purpose:** Choose a member role and check who can edit Wiki pages.
 
 **Problems solved:** an internal policy or draft should not be visible to the whole office — show it only to those who need it.
 

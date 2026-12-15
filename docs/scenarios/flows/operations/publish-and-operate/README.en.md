@@ -1,6 +1,6 @@
 # Publish and operate the agent
 
-**What for:** this guide helps you release an agent and manage its card and sessions.
+**What for:** Publish an agent version and locate it among the available runs.
 
 **Problems it solves:** after editing, it is unclear how to save the live version, update the description, and review conversations.
 

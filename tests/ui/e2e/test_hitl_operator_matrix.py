@@ -188,20 +188,18 @@ async def test_hitl_inbox_panel_takeover_send(
     doc_slug="hitl-attach-file-in-chat",
     title="Оператор прикрепляет файл в ответ покупателю",
     description=(
-        "**Для чего:** эта инструкция покажет, как отправить покупателю вложение "
-        "из встроенного чата задачи, а не через внутренние комментарии.\n\n"
-        "**Какие проблемы решает:** фото товара или бланк возврата легко положить "
-        "в «Активность», и покупатель его не увидит.\n\n"
+        "**Для чего:** Прикрепите файл к ответу оператора и проверьте его в чате покупателя.\n\n"
+        "**Какие проблемы решает:** фото товара или бланк возврата легко положить в «Активность», и "
+        "покупатель его не увидит.\n\n"
         "**Результат:** файл уходит в диалог HITL, покупатель видит вложение в своём чате."
     ),
     title_en="Operator attaches a file in the customer reply",
     description_en=(
-        "**What for:** this guide shows how to send the customer an attachment from "
-        "the embedded task chat, not via internal comments.\n\n"
-        "**Problems it solves:** a product photo is easy to drop into Activity, and "
-        "the customer never sees it.\n\n"
-        "**Result:** the file goes into the HITL dialog and the customer sees the "
-        "attachment in their chat."
+        "**What for:** Attach a file to an operator reply and verify it in the customer chat.\n\n"
+        "**Problems it solves:** a product photo is easy to drop into Activity, and the customer "
+        "never sees it.\n\n"
+        "**Result:** the file goes into the HITL dialog and the customer sees the attachment in their "
+        "chat."
     ),
 )
 @pytest.mark.asyncio
@@ -268,10 +266,8 @@ async def test_hitl_operator_attach_file(
             screenshot_name="file-sent",
             label_en="Attach the photo and send the reply",
             details=(
-                (
-                    "Выберите файл в поле ответае чата и напишите подпись. Сообщение с вложением уходит "
-                    "покупателю, не в ленту активности."
-                )
+                "Выберите файл в поле ответае чата и напишите подпись. Сообщение с вложением уходит "
+                "покупателю, не в ленту активности."
             ),
             details_en=(
                 "Pick a file in the chat composer and add a caption. The message with "
@@ -342,19 +338,15 @@ async def test_hitl_composer_readonly_after_done(
     doc_slug="hitl-open-from-crm",
     title="Открыть HITL-задачу из CRM в разделе задач",
     description=(
-        "**Для чего:** эта инструкция покажет, как из карточки задачи в CRM перейти "
-        "в полноценный диалог оператора в разделе задач.\n\n"
-        "**Какие проблемы решает:** в CRM нет чата с покупателем — если ответить "
-        "там комментарием, покупатель ничего не увидит.\n\n"
-        "**Результат:** кнопка «Открыть в задачах» ведёт на карточку HITL со "
-        "встроенным чатом."
+        "**Для чего:** Перейдите из CRM к задаче, в которой агент ждёт решения сотрудника.\n\n"
+        "**Какие проблемы решает:** в CRM нет чата с покупателем — если ответить там комментарием, "
+        "покупатель ничего не увидит.\n\n"
+        "**Результат:** кнопка «Открыть в задачах» ведёт на карточку HITL со встроенным чатом."
     ),
     title_en="Open an HITL task from CRM in Tasks",
     description_en=(
-        "**What for:** this guide shows how to leave a CRM task card and open the "
-        "full operator dialog in Tasks.\n\n"
-        "**Problems it solves:** CRM has no customer chat — a comment there never "
-        "reaches the buyer.\n\n"
+        "**What for:** Open a task awaiting a human decision from CRM.\n\n"
+        "**Problems it solves:** CRM has no customer chat — a comment there never reaches the buyer.\n\n"
         "**Result:** Open in Tasks takes you to the HITL card with the embedded chat."
     ),
 )
@@ -418,10 +410,8 @@ async def test_hitl_crm_open_in_tasks(
             screenshot_name="crm-open-in-tasks-click",
             label_en="Click Open in Tasks",
             details=(
-                (
-                    "Кнопка ведёт в раздел задач, где живёт диалог с покупателем. В CRM поле ответаа HITL нет — "
-                    "отвечать нужно там."
-                )
+                "Кнопка ведёт в раздел задач, где живёт диалог с покупателем. В CRM поле ответаа HITL нет — "
+                "отвечать нужно там."
             ),
             details_en=(
                 "The button takes you to Tasks, where the customer dialog lives. "

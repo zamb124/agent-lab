@@ -33,8 +33,21 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="documents-complete-guide",
     title="Office: полная инструкция по сервису",
     title_en="Office: complete service guide",
-    description="**Для чего:** полный маршрут по сервису «Документы» от первого входа до редактирования — пройдя его, вы освоите всю ежедневную работу с файлами.\n\n**Какие проблемы решает:** рабочее пространство, каталоги, создание и загрузка документов, редактирование в браузере — каждый шаг показан на живом экране с пояснениями; не нужно искать кнопки методом тыка.\n\n**Результат:** вы умеете создавать структуру хранения, наполнять её документами и редактировать их онлайн.",
-    description_en="**Purpose:** the complete Documents service walkthrough from first login to editing — after it you will master all daily file work.\n\n**Problems solved:** workspace, catalogs, document creation and upload, browser editing — every step shown on live screens with explanations; no need to hunt for buttons.\n\n**Result:** you can build the storage structure, fill it with documents and edit them online.",
+    description=(
+        "**Для чего:** Создайте каталог, добавьте документы и откройте файл для совместной работы.\n\n"
+        "**Какие проблемы решает:** рабочее пространство, каталоги, создание и загрузка документов, "
+        "редактирование в браузере — каждый шаг показан на живом экране с пояснениями; не нужно "
+        "искать кнопки методом тыка.\n\n"
+        "**Результат:** вы умеете создавать структуру хранения, наполнять её документами и "
+        "редактировать их онлайн."
+    ),
+    description_en=(
+        "**Purpose:** Create a folder, add documents and open a file for collaboration.\n\n"
+        "**Problems solved:** workspace, catalogs, document creation and upload, browser editing — "
+        "every step shown on live screens with explanations; no need to hunt for buttons.\n\n"
+        "**Result:** you can build the storage structure, fill it with documents and edit them "
+        "online."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

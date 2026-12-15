@@ -1,6 +1,6 @@
 # First space and first record
 
-**Purpose:** build your own base of contacts and deals — create a space from a ready-made template and add the first record.
+**Purpose:** Create a space from a template and add your first customer record.
 
 **Problems solved:** customers scattered across spreadsheets and notes. Here you will see a structured card index with the right record types appear.
 

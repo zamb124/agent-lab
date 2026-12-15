@@ -1,6 +1,6 @@
 # Search with the platform engine
 
-**Purpose:** use the console's «Search» page to find information on the web with the built-in engine.
+**Purpose:** Ask a question in your own words to find related company resources.
 
 **Problems solved:** you need a quick answer without opening another site: search shows the sources used and the results.
 

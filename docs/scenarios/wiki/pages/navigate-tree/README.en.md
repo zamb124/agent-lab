@@ -1,6 +1,6 @@
 # Wiki: navigating the page tree
 
-**Purpose:** open a nested page through the Wiki tree.
+**Purpose:** Follow the knowledge base hierarchy to find a nested page.
 
 **Problems solved:** in a large knowledge base, materials sit inside sections and their hierarchy must be easy to follow.
 

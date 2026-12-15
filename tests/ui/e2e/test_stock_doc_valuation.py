@@ -30,24 +30,18 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Оценка запасов: во сколько обходится склад",
     title_en="Stock valuation: what the warehouse is worth",
     description=(
-        "**Для чего:** «Оценка» показывает запасы в деньгах: каждый приход "
-        "записывает слой с количеством и ценой, списания забирают слои по "
-        "методу оценки товара.\n\n"
-        "**Какие проблемы решает:** вы увидите, где искать стоимость "
-        "остатков, откуда берётся цена в учёте и почему два прихода по "
-        "разной цене — это два разных слоя.\n\n"
-        "**Результат:** в журнале оценки видны слои прихода с ценами — "
-        "стоимость склада прозрачна."
+        "**Для чего:** Проверьте стоимость остатка какао по двум поставкам с разными ценами.\n\n"
+        "**Какие проблемы решает:** вы увидите, где искать стоимость остатков, откуда берётся цена в "
+        "учёте и почему два прихода по разной цене — это два разных слоя.\n\n"
+        "**Результат:** в журнале оценки видны слои прихода с ценами — стоимость склада прозрачна."
     ),
     description_en=(
-        "**Purpose:** «Valuation» shows stock in money terms: every "
-        "receipt writes a layer with quantity and price, and issues "
-        "consume layers in the product's valuation order.\n\n"
-        "**Problems solved:** you will learn where to find the value of "
-        "on-hand stock, where the accounting price comes from and why two "
-        "receipts at different prices are two separate layers.\n\n"
-        "**Result:** the valuation journal shows inbound layers with "
-        "prices — the warehouse's value is transparent."
+        "**Purpose:** Verify the value of cocoa inventory using two deliveries at different prices.\n\n"
+        "**Problems solved:** you will learn where to find the value of on-hand stock, where the "
+        "accounting price comes from and why two receipts at different prices are two separate "
+        "layers.\n\n"
+        "**Result:** the valuation journal shows inbound layers with prices — the warehouse's value "
+        "is transparent."
     ),
 )
 @pytest.mark.asyncio
@@ -130,14 +124,12 @@ async def test_valuation_report(
     await scenario.step(
         "Откройте отчёт об оценке",
         page,
-        focus=report_row,
-        screenshot_name="valued-product-found",
+        focus=None,
+        screenshot_name="valuation-report",
         label_en="Open the valuation report",
         details=(
-            (
-                "В меню «Оценка» выберите «Отчёт». В таблице указаны количество и стоимость остатка по "
-                "каждому товару."
-            )
+            "В меню «Оценка» выберите «Отчёт». В таблице указаны количество и стоимость остатка по "
+            "каждому товару."
         ),
         details_en=(
             "Choose Valuation and then Report. Each row shows the quantity on hand and its value."
@@ -146,20 +138,16 @@ async def test_valuation_report(
     await scenario.step(
         "Найдите какао в отчёте",
         page,
-        focus=None,
-        screenshot_name="valuation-report",
+        focus=report_row,
+        screenshot_name="valued-product-found",
         label_en="Find cocoa in the report",
         details=(
-            (
-                "В строке «Какао» должно быть 16 единиц на сумму 3 560. Чтобы проверить расчёт, посмотрите "
-                "цены обеих поставок."
-            )
+            "В строке «Какао» должно быть 16 единиц на сумму 3 560. Чтобы проверить расчёт, посмотрите "
+            "цены обеих поставок."
         ),
         details_en=(
-            (
-                "The Cocoa row should show 16 units worth 3,560. Compare the two receipt prices to verify the "
-                "total."
-            )
+            "The Cocoa row should show 16 units worth 3,560. Compare the two receipt prices to verify the "
+            "total."
         ),
     )
 
@@ -192,8 +180,7 @@ async def test_valuation_report(
             (
                 (
                     "**Демонстрация результата.** В журнале две записи о поступлении какао. Десять единиц по 200 "
-                    "стоят 2 000, ещё шесть по 260 стоят 1 560.\n"
-                    "\n"
+                    "стоят 2 000, ещё шесть по 260 стоят 1 560.\n\n"
                     "**Итог.** Сумма поставок равна 3 560. Сравните её с суммой в строке «Какао» в отчёте."
                 )
             )
@@ -202,8 +189,7 @@ async def test_valuation_report(
             (
                 (
                     "**Result demonstration.** The journal lists two cocoa receipts. Ten units at 200 cost 2,000 "
-                    "and six at 260 cost 1,560.\n"
-                    "\n"
+                    "and six at 260 cost 1,560.\n\n"
                     "**Summary.** The two receipts add up to 3,560. Compare this with the Cocoa row in the "
                     "report."
                 )

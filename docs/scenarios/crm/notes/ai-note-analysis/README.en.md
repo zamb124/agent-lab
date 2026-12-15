@@ -1,8 +1,8 @@
 # AI note analysis: records and links from text
 
-**Purpose:** write a note in free text and get ready-made card-index records — AI finds people, companies and links between them.
+**Purpose:** Analyze a meeting note and check the contacts and links AI found.
 
-**Problems solved:** after a meeting nobody wants to file cards by hand — agreements sink into text and get lost. AI analysis proposes a ready record list: review it, apply in one click.
+**Problems solved:** One note may mention several people and companies. Check which people AI matched to each company.
 
 **Result:** records and links were created from the note, and the note got an AI summary.
 

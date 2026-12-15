@@ -1,6 +1,6 @@
 /**
  * Локаль UI до первого ответа GET /api/i18n/{locale} (экран загрузки, первый paint).
- * Порядок: URL-префикс /en → localStorage → cookie language → navigator → ru.
+ * Порядок: язык публичного URL → localStorage → cookie language → navigator → ru.
  * URL-префикс — канонический сигнал (публичные /en/* страницы индексируются отдельно).
  * Допустимые значения для запроса бандла: ru | en.
  */
@@ -24,6 +24,10 @@ function resolvePathLocale(): string | null {
     if (path === '/en' || path.startsWith('/en/')) {
         return 'en';
     }
+    // У маркетинговых страниц без префикса тоже есть явный язык.
+    // У личного кабинета и встроенных приложений hreflang отсутствует.
+    const ru = globalThis.document?.head?.querySelector<HTMLLinkElement>('link[rel="alternate"][hreflang="ru"]');
+    if (ru?.href && new URL(ru.href).pathname === path) return 'ru';
     return null;
 }
 

@@ -1,6 +1,6 @@
 # Full warehouse cycle: admin setup → operator shift on the handheld
 
-**Purpose:** a single zero-to-result instruction — from warehouse registration to posted handheld operations.
+**Purpose:** Follow goods from warehouse setup and receiving through picking and shipping.
 
 **Problems solved:** shows the admin needs no programmer — every directory is filled through forms; the operator needs no desktop — all work is done by scans.
 

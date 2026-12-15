@@ -2,8 +2,6 @@
 
 A panel slides up over the current page.
 
-
-
 ![Step 1](platform-bottom-sheet--01-default-visible.png)
 
 ## Review the sheet actions

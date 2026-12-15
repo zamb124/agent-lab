@@ -200,7 +200,7 @@ class ComponentDocRecorder:
             intro = self.description or f"Компонент UI Kit `{self.component}`, variant `{self.variant}`."
             step_heading = "## Шаг"
 
-        lines = [f"# {title}", "", intro, "", ""]
+        lines = [f"# {title}", "", intro, ""]
         details_present = any(step.details for step in self.steps)
         for index, step in enumerate(self.steps, start=1):
             label = step.label_en if lang == "en" and step.label_en else step.label
@@ -213,7 +213,8 @@ class ComponentDocRecorder:
                 lines.append("")
                 lines.append(details)
             if step.image_rel:
-                lines.append("")
+                if lines[-1]:
+                    lines.append("")
                 lines.append(f"![Step {index}]({step.image_rel})")
             lines.append("")
         return "\n".join(lines).rstrip() + "\n"

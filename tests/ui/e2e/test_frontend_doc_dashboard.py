@@ -22,8 +22,18 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     doc_slug="dashboard-tour",
     title="Первый взгляд на консоль: дашборд, команда, приложения",
     title_en="First look at the console: dashboard, team, apps",
-    description="**Для чего:** первый вход в рабочее место компании — за пять минут понять, где что находится и с чего начать работу.\n\n**Какие проблемы решает:** вы узнаете, что показывает дашборд, где список коллег и где каталог приложений компании — магазин, склад, чаты, документы и другие.\n\n**Результат:** вы ориентируетесь в консоли и знаете, как открыть нужное приложение.",
-    description_en="**Purpose:** your first sign-in to the company workspace — learn in five minutes where things are and where to start.\n\n**Problems solved:** you will know what the dashboard shows, where the colleagues list lives, and where the company app catalog is — shop, warehouse, chats, documents and more.\n\n**Result:** you can navigate the console and open the app you need.",
+    description=(
+        "**Для чего:** Разберитесь, где на главной странице находятся продукты и настройки аккаунта.\n\n"
+        "**Какие проблемы решает:** вы узнаете, что показывает дашборд, где список коллег и где "
+        "каталог приложений компании — магазин, склад, чаты, документы и другие.\n\n"
+        "**Результат:** вы ориентируетесь в консоли и знаете, как открыть нужное приложение."
+    ),
+    description_en=(
+        "**Purpose:** Locate products and account settings on the dashboard.\n\n"
+        "**Problems solved:** you will know what the dashboard shows, where the colleagues list "
+        "lives, and where the company app catalog is — shop, warehouse, chats, documents and more.\n\n"
+        "**Result:** you can navigate the console and open the app you need."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

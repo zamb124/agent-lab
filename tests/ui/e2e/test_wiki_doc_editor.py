@@ -26,22 +26,18 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Блочный редактор: заголовки, списки, цитаты и код",
     title_en="Block editor: headings, lists, quotes and code",
     description=(
-        "**Для чего:** оформлять страницы аккуратно — заголовки, списки, "
-        "цитаты и блоки кода без мыши, прямо при наборе.\n\n"
-        "**Какие проблемы решает:** сплошной текст читается плохо. "
-        "Короткие команды («# », «- », «> », «```») мгновенно превращают "
-        "строку в нужный блок.\n\n"
-        "**Результат:** страница с заголовком, списком дел, цитатой и "
-        "блоком кода — набранная без единого клика по панели форматов."
+        "**Для чего:** Превратите строки текста в заголовки и списки с помощью коротких команд.\n\n"
+        "**Какие проблемы решает:** сплошной текст читается плохо. Короткие команды («# », «- », «> "
+        "», «```») мгновенно превращают строку в нужный блок.\n\n"
+        "**Результат:** страница с заголовком, списком дел, цитатой и блоком кода — набранная без "
+        "единого клика по панели форматов."
     ),
     description_en=(
-        "**Purpose:** format pages cleanly — headings, lists, quotes and "
-        "code blocks without the mouse, right while typing.\n\n"
-        "**Problems solved:** a wall of text is hard to read. Short "
-        "commands ('# ', '- ', '> ', '```') instantly turn a line into "
-        "the right block.\n\n"
-        "**Result:** a page with a heading, to-do list, quote and code "
-        "block — typed without a single toolbar click."
+        "**Purpose:** Use shortcuts to turn plain text into headings and lists.\n\n"
+        "**Problems solved:** a wall of text is hard to read. Short commands ('# ', '- ', '> ', "
+        "'```') instantly turn a line into the right block.\n\n"
+        "**Result:** a page with a heading, to-do list, quote and code block — typed without a single "
+        "toolbar click."
     ),
 )
 @pytest.mark.asyncio
@@ -131,18 +127,12 @@ async def test_wiki_editor_blocks(
         focus=None,
         label_en="Everything became blocks",
         details=(
-            (
-                "**Демонстрация результата.** Проверьте, что заголовки и пункты списка отображаются "
-                "отдельными блоками.\n"
-                "\n"
-                "**Итог.** Каждый блок можно редактировать отдельно."
-            )
+            "**Демонстрация результата.** Проверьте, что заголовки и пункты списка отображаются "
+            "отдельными блоками.\n\n"
+            "**Итог.** Каждый блок можно редактировать отдельно."
         ),
         details_en=(
-            (
-                "**Result demonstration.** Check that headings and list items appear as separate blocks.\n"
-                "\n"
-                "**Summary.** You can edit each block independently."
-            )
+            "**Result demonstration.** Check that headings and list items appear as separate blocks.\n\n"
+            "**Summary.** You can edit each block independently."
         ),
     )

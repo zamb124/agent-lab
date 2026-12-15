@@ -1,6 +1,6 @@
 # Working offline: outbox and exactly-once delivery
 
-**Purpose:** keep working in a far corner or inside metal racking where connectivity drops.
+**Purpose:** Find operations waiting to sync after working offline.
 
 **Problems solved:** without connectivity postings queue in the terminal outbox — work never stops; when the network returns documents arrive exactly once — no duplicates in stock.
 

@@ -26,18 +26,16 @@ _MIN_PNG = (
     doc_slug="message-with-image",
     title="Sync: отправка сообщения с изображением",
     description=(
-        "**Для чего:** эта инструкция поможет отправить изображение с подписью "
-        "в канале Sync.\n\n"
-        "**Какие проблемы решает:** вы узнаете, как выбрать файл, проверить "
-        "вложение до отправки и убедиться, что коллеги увидят изображение в ленте.\n\n"
+        "**Для чего:** Прикрепите изображение к сообщению и проверьте его после отправки.\n\n"
+        "**Какие проблемы решает:** вы узнаете, как выбрать файл, проверить вложение до отправки и "
+        "убедиться, что коллеги увидят изображение в ленте.\n\n"
         "**Результат:** в канале появится сообщение с подписью и превью изображения."
     ),
     title_en="Sync: send a message with an image",
     description_en=(
-        "**Purpose:** this guide helps you send an image with a caption in a Sync "
-        "channel.\n\n"
-        "**Problems it solves:** you will learn how to select a file, check the "
-        "attachment before sending, and confirm that colleagues can see it in the feed.\n\n"
+        "**Purpose:** Attach an image to a message and check it after sending.\n\n"
+        "**Problems it solves:** you will learn how to select a file, check the attachment before "
+        "sending, and confirm that colleagues can see it in the feed.\n\n"
         "**Result:** the channel shows a message with the caption and an image preview."
     ),
 )

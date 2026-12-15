@@ -1,6 +1,6 @@
 # Platform basics: entry, Dashboard, and user menu
 
-**Purpose:** first steps in the platform — sign-in, the main Dashboard screen and the user menu with all personal settings.
+**Purpose:** Open the dashboard user menu and locate a section.
 
 **Problems solved:** the Dashboard collects company services in one window — no need to remember addresses; the user menu keeps profile, companies, language, theme and sign-out in one place.
 

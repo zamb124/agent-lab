@@ -1,8 +1,8 @@
 # First agent quality test
 
-**What for:** this guide helps you create the first check suite and test case for an agent.
+**What for:** Save a customer question and expected answer as your first agent test.
 
-**Problems it solves:** it is unclear how to start controlling answer quality and which template to pick.
+**Problems it solves:** Start with a question for which the team has an agreed answer.
 
 **Result:** the first test case is saved in a new Evaluation Lab suite.
 

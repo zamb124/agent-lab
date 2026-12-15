@@ -1,6 +1,6 @@
 # Customer writes during dialog takeover
 
-**What for:** this guide shows that in dialog takeover the customer can keep writing in the agent chat without waiting for the task to close.
+**What for:** Check how new customer messages appear in the operator chat.
 
 **Problems it solves:** a disputed return needs details from both sides — if the customer input is locked, the operator never gets the order number in time.
 

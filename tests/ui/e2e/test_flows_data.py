@@ -35,18 +35,17 @@ os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
     doc_slug="reuse-with-resources",
     title="Переиспользуем настройки и файлы",
     description=(
-        "**Для чего:** эта инструкция подключит общий ресурс файлов к агенту, "
-        "чтобы не дублировать каталог в каждой ноде.\n\n"
-        "**Какие проблемы решает:** один и тот же PDF-каталог нужен нескольким шагам графа — "
-        "удобнее хранить его как resource.\n\n"
+        "**Для чего:** Подключите общий набор файлов, чтобы использовать его в нескольких шагах "
+        "сценария.\n\n"
+        "**Какие проблемы решает:** один и тот же PDF-каталог нужен нескольким шагам графа — удобнее "
+        "хранить его как resource.\n\n"
         "**Результат:** ресурс files создан на канве и привязан к агенту."
     ),
     title_en="Reuse settings and files with resources",
     description_en=(
-        "**What for:** this guide attaches a shared files resource to the agent "
-        "so you do not duplicate the catalog in every node.\n\n"
-        "**Problems it solves:** the same PDF catalog is needed in several graph steps — "
-        "storing it as a resource is cleaner.\n\n"
+        "**What for:** Connect a shared file collection to use it in multiple workflow steps.\n\n"
+        "**Problems it solves:** the same PDF catalog is needed in several graph steps — storing it "
+        "as a resource is cleaner.\n\n"
         "**Result:** a files resource is on the canvas and linked to the agent."
     ),
     timeout_seconds=45,
@@ -179,18 +178,18 @@ async def test_flows_reuse_with_resources(
     doc_slug="parameters-and-secrets",
     title="Параметры и секреты агента",
     description=(
-        "**Для чего:** эта инструкция вынесет приветствие и контакты в переменные, "
-        "а секреты — в защищённое хранилище.\n\n"
-        "**Какие проблемы решает:** менять email поддержки в каждом промпте неудобно — "
-        "переменные и @var: упрощают сопровождение.\n\n"
+        "**Для чего:** Вынесите приветствие в переменную, а ключи доступа сохраните отдельно от "
+        "текста сценария.\n\n"
+        "**Какие проблемы решает:** менять email поддержки в каждом промпте неудобно — переменные и "
+        "@var: упрощают сопровождение.\n\n"
         "**Результат:** переменные заданы и подставляются в инструкцию агента."
     ),
     title_en="Agent parameters and secrets",
     description_en=(
-        "**What for:** this guide moves greeting and contacts into variables "
-        "and secrets into protected storage.\n\n"
-        "**Problems it solves:** editing support email in every prompt is tedious — "
-        "variables and @var: simplify maintenance.\n\n"
+        "**What for:** Move the greeting to a variable and store access keys separately from the "
+        "workflow text.\n\n"
+        "**Problems it solves:** editing support email in every prompt is tedious — variables and "
+        "@var: simplify maintenance.\n\n"
         "**Result:** variables are set and referenced in the agent instruction."
     ),
 )
@@ -331,18 +330,16 @@ async def test_flows_parameters_and_secrets(
     doc_slug="llm-context-resource",
     title="Подключаем ресурс контекста модели",
     description=(
-        "**Для чего:** эта инструкция поможет задать общий ресурс контекста модели "
-        "и привязать его к ноде ответа.\n\n"
-        "**Какие проблемы решает:** лимиты окна и политики контекста копируют в каждую "
-        "ноду — удобнее один ресурс на ветке.\n\n"
+        "**Для чего:** Подключите общий контекст модели и проверьте, каким шагам он доступен.\n\n"
+        "**Какие проблемы решает:** лимиты окна и политики контекста копируют в каждую ноду — удобнее "
+        "один ресурс на ветке.\n\n"
         "**Результат:** у агента выбран ресурс контекста «Зелёного сада»."
     ),
     title_en="Attach a model context resource",
     description_en=(
-        "**What for:** this guide helps you define a shared model context resource and "
-        "attach it to the answer node.\n\n"
-        "**Problems it solves:** window limits and context policies get copied into every "
-        "node — one branch resource is cleaner.\n\n"
+        "**What for:** Connect a shared model context and check which steps use it.\n\n"
+        "**Problems it solves:** window limits and context policies get copied into every node — one "
+        "branch resource is cleaner.\n\n"
         "**Result:** the agent uses the Green Garden context resource."
     ),
     timeout_seconds=45,

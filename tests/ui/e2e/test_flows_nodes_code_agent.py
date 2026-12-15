@@ -159,12 +159,12 @@ async def test_flows_code_agent_inspector(
     title="Запуск своего кода в агенте",
     title_en="Running your own code in an agent",
     description=(
-        "**Для чего:** запустить агента из репозитория GitHub или ZIP-архива.\n\n"
+        "**Для чего:** Опубликуйте программу по ссылке на код и сверьте её идентификатор в журнале.\n\n"
         "**Какие проблемы решает:** до сборки можно проверить язык и команду запуска.\n\n"
         "**Результат:** в журнале сборки видно, удалось ли создать образ агента."
     ),
     description_en=(
-        "**Purpose:** run an agent from a GitHub repository or ZIP archive.\n\n"
+        "**Purpose:** Publish a program from its source link and verify the program ID in the log.\n\n"
         "**Problems solved:** check the detected language and startup command before building.\n\n"
         "**Result:** the build log shows whether the agent image was created."
     ),
@@ -302,14 +302,12 @@ async def test_flows_code_agent_scenario(
         label_en="Open the publication log",
         details=(
             "**Демонстрация результата.** Сравните идентификатор программы в журнале и в карточке "
-            "публикации.\n"
-            "\n"
+            "публикации.\n\n"
             "**Итог.** Если идентификаторы совпадают, узел запустит именно эту версию программы."
         ),
         details_en=(
             "**Result demonstration.** Compare the program ID in the log with the ID on the publication "
-            "card.\n"
-            "\n"
+            "card.\n\n"
             "**Summary.** Matching IDs confirm which version the node will run."
         ),
         focus=logs_modal,

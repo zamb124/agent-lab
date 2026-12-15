@@ -1,6 +1,6 @@
 # Shop settings: storefront link and working hours
 
-**Purpose:** shop settings hold the storefront link, profile, working hours and order handover — everything the customer sees on the storefront.
+**Purpose:** Review store settings before accepting orders.
 
 **Problems solved:** the storefront link is copied with one button, and working hours are set with a ready preset — the storefront itself shows Open or Opens later and blocks ordering outside working time.
 

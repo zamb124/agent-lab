@@ -1,6 +1,6 @@
 # Single operator reply and HITL complete
 
-**What for:** this guide shows single-reply mode: the operator answers the customer via Reply and complete, not via Activity comments.
+**What for:** Send a single customer reply when completing an operator task.
 
 **Problems it solves:** internal team notes are easy to confuse with a customer reply — then the message never appears in the agent chat.
 

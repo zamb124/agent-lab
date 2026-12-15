@@ -1,6 +1,6 @@
 # Office: create and upload documents
 
-**Purpose:** two ways to fill a catalog — create a document from scratch right in the service or upload ready files from your computer.
+**Purpose:** Create a blank document or upload files from your computer.
 
 **Problems solved:** Word, Sheet and Slide documents are created with one form without installing software; upload accepts drag-and-drop — a whole folder moves.
 

@@ -35,24 +35,17 @@ from tests.ui.scenario_doc import ScenarioRecorder
     title="Отзывы покупателей: оценка и публичная лента",
     title_en="Customer feedback: rating and the public feed",
     description=(
-        "**Для чего:** после выполненного заказа покупатель ставит "
-        "оценку — отзывы собираются в ленту «Отзывы» на витрине и "
-        "работают на репутацию.\n\n"
-        "**Какие проблемы решает:** не нужно просить отзыв в мессенджере "
-        "— карточка оценки появляется сама в кабинете покупателя; "
-        "быстрые чипы («вкусно», «быстро») заменяют длинный текст.\n\n"
-        "**Результат:** оценка и комментарий видны всем посетителям "
-        "витрины со сводным рейтингом."
+        "**Для чего:** Посмотрите, как покупатель оставляет отзыв о заказе.\n\n"
+        "**Какие проблемы решает:** не нужно просить отзыв в мессенджере — карточка оценки появляется "
+        "сама в кабинете покупателя; быстрые чипы («вкусно», «быстро») заменяют длинный текст.\n\n"
+        "**Результат:** оценка и комментарий видны всем посетителям витрины со сводным рейтингом."
     ),
     description_en=(
-        "**Purpose:** after a completed order the customer leaves a "
-        "rating — reviews collect into the Reviews feed on the "
-        "storefront and build reputation.\n\n"
-        "**Problems solved:** no need to ask for a review in a "
-        "messenger — the rating card appears in the customer's account "
-        "by itself; quick chips replace long text.\n\n"
-        "**Result:** rating and comment are visible to all storefront "
-        "visitors with an aggregate score."
+        "**Purpose:** See how a customer leaves feedback on an order.\n\n"
+        "**Problems solved:** no need to ask for a review in a messenger — the rating card appears in "
+        "the customer's account by itself; quick chips replace long text.\n\n"
+        "**Result:** rating and comment are visible to all storefront visitors with an aggregate "
+        "score."
     ),
 )
 @pytest.mark.asyncio

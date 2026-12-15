@@ -1,8 +1,8 @@
 # Upload a document and wait for it to be indexed
 
-**Purpose:** add a file to a knowledge space and see when search over it is ready.
+**Purpose:** Check whether indexing has finished and the file is ready to search.
 
-**Problems solved:** after upload it is unclear whether the document is indexed. Here is where to check the status.
+**Problems solved:** Uploading and indexing finish at different times. Check processing status before searching.
 
 **Result:** the document card shows «Indexed» status — the file is searchable.
 

@@ -1,6 +1,6 @@
 # Custom link types
 
-**Purpose:** describe company links in your own words — Supplier, Partner, Referrer — when built-in types are not enough.
+**Purpose:** Define a relationship type to distinguish a business partner from an employee.
 
 **Problems solved:** without a custom type a link is saved as miscellaneous and loses meaning. A custom type is visible on the card, the graph and link labels.
 

@@ -30,8 +30,20 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="public-link-preview",
     title="Office: просмотр документа по публичной ссылке",
     title_en="Office: view a document via public link",
-    description="**Для чего:** эта инструкция покажет, как гость без аккаунта открывает документ по публичной ссылке.\n\n**Какие проблемы решает:** вы делитесь файлом с человеком вне компании и хотите знать, что он увидит и что произойдёт при неверной ссылке.\n\n**Результат:** документ открывается в браузере без входа, а нерабочая ссылка показывает понятную ошибку.",
-    description_en="**Purpose:** complete “Office: view a document via public link” confidently in the interface.\n\n**Problems solved:** this guide explains the action sequence, what each control does, and which visible state confirms success.\n\n**Result:** “Office: view a document via public link” is complete and confirmed on the final screen.",
+    description=(
+        "**Для чего:** Откройте ссылку на документ и проверьте, что увидит получатель.\n\n"
+        "**Какие проблемы решает:** вы делитесь файлом с человеком вне компании и хотите знать, что "
+        "он увидит и что произойдёт при неверной ссылке.\n\n"
+        "**Результат:** документ открывается в браузере без входа, а нерабочая ссылка показывает "
+        "понятную ошибку."
+    ),
+    description_en=(
+        "**Purpose:** Open a shared document link to check the recipient’s view.\n\n"
+        "**Problems solved:** this guide explains the action sequence, what each control does, and "
+        "which visible state confirms success.\n\n"
+        "**Result:** “Office: view a document via public link” is complete and confirmed on the final "
+        "screen."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e

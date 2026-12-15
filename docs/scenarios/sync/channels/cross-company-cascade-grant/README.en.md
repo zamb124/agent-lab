@@ -1,6 +1,6 @@
 # Sync: shared channel of two companies via access grant
 
-**Purpose:** a permanent shared channel with a partner company — no per-member invite distribution.
+**Purpose:** Check what access an external team member receives after joining.
 
 **Problems solved:** every member of the partner company sees the channel in their chat list automatically — no link joining needed.
 

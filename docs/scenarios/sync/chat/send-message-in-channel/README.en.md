@@ -1,6 +1,6 @@
 # Sync: send a message in a channel
 
-**Purpose:** send a message to colleagues in a selected channel.
+**Purpose:** Post to a channel and find the message in its history.
 
 **Problems solved:** the guide helps verify the active chat, find the composer, and confirm that the message was posted to the feed.
 

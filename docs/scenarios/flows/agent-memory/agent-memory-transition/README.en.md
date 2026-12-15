@@ -1,6 +1,6 @@
 # Connect a company bank and inspect its records
 
-**Purpose:** Help an agent look up an agreement with a customer about a reporting deadline.
+**Purpose:** Follow a detail from a conversation into agent memory.
 
 **Problems solved:** Use records your colleagues already maintain and control whether conversations add new facts.
 

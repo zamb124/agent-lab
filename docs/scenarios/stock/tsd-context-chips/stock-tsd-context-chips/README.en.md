@@ -1,6 +1,6 @@
 # Shift context: zone, wave and equipment narrow the work
 
-**Purpose:** the operator physically stands in their zone with their cart — showing tasks from the far end of the warehouse is pointless. Context chips switch the terminal to «my zone / my wave / my equipment» mode.
+**Purpose:** Choose a zone, wave and equipment to narrow the task list for your shift.
 
 **Problems solved:** binding is one tap and one scan: the zone chip arms and a zone barcode narrows the queue to that bin subtree; the wave is picked from the dispatcher-released list; the cart binds via its barcode and takes part in work assignment (the resource filters tasks by capability).
 

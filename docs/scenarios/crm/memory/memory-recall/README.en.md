@@ -1,6 +1,6 @@
 # Find a note in a memory bank on your phone
 
-**Purpose:** Check what kind of reports a customer requested.
+**Purpose:** See which records the agent retrieves before answering a question.
 
 **Problems solved:** A few words are enough to start a search when you have forgotten the title or the date.
 

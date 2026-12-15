@@ -111,6 +111,16 @@ def _write_index_md_from_readme(readme: Path, out: Path) -> None:
     purpose = re.sub(r"^\*\*[^*]+\*\*\s*", "", body.split("\n\n", 1)[0])
     description = _plain_text_excerpt(purpose.replace("**", "").replace("`", ""), limit=165)
     description = description[:1].upper() + description[1:]
+    # Учебные маркеры нужны для проверки структуры исходника. На сайте оставляем
+    # само действие и способ проверить его результат.
+    body = re.sub(
+        r"^\*\*(?:Для чего:|Какие проблемы решает:|Purpose:|What for:|Problems it solves:|Problems solved:|"
+        r"Демонстрация результата\.|Result demonstration\.)\*\* +(.)",
+        lambda match: match[1].upper(),
+        body,
+        flags=re.MULTILINE,
+    )
+    body = re.sub(r"\n{3,}", "\n\n", body)
     out.write_text(
         f"---\ntitle: {title_json}\ndescription: {json.dumps(description, ensure_ascii=False)}\n---\n\n{body}",
         encoding="utf-8",

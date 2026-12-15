@@ -40,17 +40,16 @@ os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
     doc_slug="compose-orchestrator",
     title="Собираем агента из под-агентов",
     description=(
-        "**Для чего:** эта инструкция поможет разделить сложную задачу между "
-        "специализированными под-агентами.\n\n"
-        "**Какие проблемы решает:** один универсальный агент путается в темах — "
-        "доставку и возвраты лучше поручить отдельным помощникам.\n\n"
+        "**Для чего:** Разделите работу между несколькими агентами и соедините их в одном сценарии.\n\n"
+        "**Какие проблемы решает:** один универсальный агент путается в темах — доставку и возвраты "
+        "лучше поручить отдельным помощникам.\n\n"
         "**Результат:** оркестратор с подключённым агентом возвратов как инструментом."
     ),
     title_en="Compose an orchestrator from sub-agents",
     description_en=(
-        "**What for:** this guide helps split a complex task across specialized sub-agents.\n\n"
-        "**Problems it solves:** one general agent mixes topics — delivery and returns "
-        "are better handled by dedicated assistants.\n\n"
+        "**What for:** Divide a task among several agents and connect them in one workflow.\n\n"
+        "**Problems it solves:** one general agent mixes topics — delivery and returns are better "
+        "handled by dedicated assistants.\n\n"
         "**Result:** an orchestrator with the returns agent attached as a tool."
     ),
 )
@@ -180,16 +179,16 @@ async def test_flows_compose_orchestrator(
     doc_slug="add-answer-review",
     title="Добавляем самопроверку ответа",
     description=(
-        "**Для чего:** эта инструкция не даст отдать покупателю ответ, не прошедший проверку.\n\n"
-        "**Какие проблемы решает:** агент иногда отвечает слишком общо — нужен блок "
-        "самопроверки перед выдачей текста.\n\n"
+        "**Для чего:** Добавьте проверку, чтобы агент мог оценить свой ответ до отправки.\n\n"
+        "**Какие проблемы решает:** агент иногда отвечает слишком общо — нужен блок самопроверки "
+        "перед выдачей текста.\n\n"
         "**Результат:** нода проверки (reflection) подключена после основного агента."
     ),
     title_en="Add an answer self-review",
     description_en=(
-        "**What for:** this guide blocks giving the customer an answer that failed quality checks.\n\n"
-        "**Problems it solves:** the agent sometimes replies too vaguely — you need a "
-        "self-review step before sending text.\n\n"
+        "**What for:** Add a review step so the agent can check its reply before sending.\n\n"
+        "**Problems it solves:** the agent sometimes replies too vaguely — you need a self-review "
+        "step before sending text.\n\n"
         "**Result:** a reflection review node is wired after the main agent."
     ),
 )
@@ -314,21 +313,21 @@ async def test_flows_add_answer_review(
     timeout_seconds=240,
     title="Передаём диалог между агентами",
     description=(
-        "**Для чего:** эта инструкция покажет полный цикл взаимодействия агентов: "
-        "передачу покупателя профильному агенту и возврат управления назад.\n\n"
-        "**Какие проблемы решает:** основной помощник не должен вести весь диалог "
-        "сам, а пользователь должен всегда видеть, кто именно ему отвечает.\n\n"
-        "**Результат:** в реальном чате видны передача, ответ «Агента возвратов», "
-        "возврат управления и следующий ответ главного агента."
+        "**Для чего:** Передайте разговор другому агенту вместе с данными, которые уже сообщил "
+        "клиент.\n\n"
+        "**Какие проблемы решает:** основной помощник не должен вести весь диалог сам, а пользователь "
+        "должен всегда видеть, кто именно ему отвечает.\n\n"
+        "**Результат:** в реальном чате видны передача, ответ «Агента возвратов», возврат управления "
+        "и следующий ответ главного агента."
     ),
     title_en="Hand off the dialog between agents",
     description_en=(
-        "**What for:** this guide demonstrates the complete agent collaboration cycle: "
-        "handoff to a specialist and control returned to the parent.\n\n"
-        "**Problems it solves:** the main assistant should not handle every topic, and "
-        "the user must always see who is replying.\n\n"
-        "**Result:** the real chat shows the transfer, a Returns Agent reply, handback, "
-        "and the next reply from the main agent."
+        "**What for:** Hand a conversation to another agent with the details the customer already "
+        "provided.\n\n"
+        "**Problems it solves:** the main assistant should not handle every topic, and the user must "
+        "always see who is replying.\n\n"
+        "**Result:** the real chat shows the transfer, a Returns Agent reply, handback, and the next "
+        "reply from the main agent."
     ),
 )
 @pytest.mark.asyncio

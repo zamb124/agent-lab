@@ -2,8 +2,6 @@
 
 Рядом показаны все доступные режимы работы.
 
-
-
 ![Step 1](platform-segmented-control--01-default-visible.png)
 
 ## Определите выбранный режим

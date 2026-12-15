@@ -25,13 +25,15 @@ _PHONE = ViewportSize(width=390, height=844)
     title="Как найти заметку в банке памяти с телефона",
     title_en="Find a note in a memory bank on your phone",
     description=(
-        "**Для чего:** Вспомнить, какие отчёты просил присылать клиент.\n\n"
-        "**Какие проблемы решает:** Необязательно листать все заметки или помнить точный заголовок. Можно начать с нескольких слов.\n\n"
+        "**Для чего:** Узнайте, какие записи агент находит перед ответом на вопрос.\n\n"
+        "**Какие проблемы решает:** Необязательно листать все заметки или помнить точный заголовок. "
+        "Можно начать с нескольких слов.\n\n"
         "**Результат:** Вы найдёте просьбу Ивана и вернётесь к списку записей."
     ),
     description_en=(
-        "**Purpose:** Check what kind of reports a customer requested.\n\n"
-        "**Problems solved:** A few words are enough to start a search when you have forgotten the title or the date.\n\n"
+        "**Purpose:** See which records the agent retrieves before answering a question.\n\n"
+        "**Problems solved:** A few words are enough to start a search when you have forgotten the "
+        "title or the date.\n\n"
         "**Result:** You will find Ivan’s request and return to the full list of notes."
     ),
 )

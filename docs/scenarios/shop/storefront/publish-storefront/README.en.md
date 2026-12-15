@@ -1,6 +1,6 @@
 # Publishing the storefront and the public link
 
-**Purpose:** while unpublished, only you see the storefront. One button makes it live at a permanent link.
+**Purpose:** Publish your storefront and test the link you plan to share with customers.
 
 **Problems solved:** no website or developer needed — send the link to customers, post it on socials, print it as a QR code on tables.
 

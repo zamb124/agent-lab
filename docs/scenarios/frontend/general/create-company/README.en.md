@@ -1,6 +1,6 @@
 # Create another company
 
-**Purpose:** create another company — for a second business, project or testing, without leaving your account.
+**Purpose:** Create a company and switch to it from the account menu.
 
 **Problems solved:** creation takes one field — just the name; the new company appears in the switcher at once, and you enter it with one click.
 

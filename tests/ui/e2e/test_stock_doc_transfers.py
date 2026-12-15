@@ -92,22 +92,17 @@ async def _create_incoming(
     title="Журнал переводов: статусы документов",
     title_en="Transfers journal: document states",
     description=(
-        "**Для чего:** «Переводы» — журнал всех складских документов: "
-        "поступления, отгрузки и внутренние перемещения.\n\n"
-        "**Какие проблемы решает:** вы увидите, как читать статусы документа "
-        "«черновик → зарезервирован → проведён», где найти нужный документ "
-        "и что показывает его карточка.\n\n"
-        "**Результат:** вы ориентируетесь в журнале и открываете карточку "
-        "любого складского документа."
+        "**Для чего:** Найдите черновик в журнале переводов и проверьте статус документа.\n\n"
+        "**Какие проблемы решает:** вы увидите, как читать статусы документа «черновик → "
+        "зарезервирован → проведён», где найти нужный документ и что показывает его карточка.\n\n"
+        "**Результат:** вы ориентируетесь в журнале и открываете карточку любого складского "
+        "документа."
     ),
     description_en=(
-        "**Purpose:** «Transfers» is the journal of all warehouse documents: "
-        "receipts, deliveries and internal moves.\n\n"
-        "**Problems solved:** you will learn to read document states "
-        "«draft → reserved → done», find the document you need and open "
-        "its card.\n\n"
-        "**Result:** you can navigate the journal and open any warehouse "
-        "document's card."
+        "**Purpose:** Find a draft transfer in the journal and check its status.\n\n"
+        "**Problems solved:** you will learn to read document states «draft → reserved → done», find "
+        "the document you need and open its card.\n\n"
+        "**Result:** you can navigate the journal and open any warehouse document's card."
     ),
 )
 @pytest.mark.asyncio
@@ -188,25 +183,19 @@ async def test_transfers_journal(
         screenshot_name="journal-open-card",
         label_en="Open the document card",
         details=(
-            (
-                "**Демонстрация результата.** Клик по строке открывает карточку: шапка со статусом и кнопки "
-                "действий, ниже — строки документа с товаром и количеством. Кнопки сверху ведут документ по "
-                "жизненному циклу: «Подтвердить» резервирует задание, «Провести» списывает или зачисляет "
-                "остатки.\n"
-                "\n"
-                "**Итог.** Журнал — это контрольная лента склада: любое движение товара вы найдёте здесь и "
-                "проверите по карточке."
-            )
+            "**Демонстрация результата.** Клик по строке открывает карточку: шапка со статусом и кнопки "
+            "действий, ниже — строки документа с товаром и количеством. Кнопки сверху ведут документ по "
+            "жизненному циклу: «Подтвердить» резервирует задание, «Провести» списывает или зачисляет "
+            "остатки.\n\n"
+            "**Итог.** Журнал — это контрольная лента склада: любое движение товара вы найдёте здесь и "
+            "проверите по карточке."
         ),
         details_en=(
-            (
-                "**Result demonstration.** Click the row to open the card: a header with the state and action "
-                "buttons, and document lines with product and quantity below. The buttons move the document "
-                "through its lifecycle: «Confirm» reserves the task, «Validate» posts the stock.\n"
-                "\n"
-                "**Summary.** The journal is the warehouse's control feed: every goods movement is listed "
-                "here and verifiable in its card."
-            )
+            "**Result demonstration.** Click the row to open the card: a header with the state and action "
+            "buttons, and document lines with product and quantity below. The buttons move the document "
+            "through its lifecycle: «Confirm» reserves the task, «Validate» posts the stock.\n\n"
+            "**Summary.** The journal is the warehouse's control feed: every goods movement is listed "
+            "here and verifiable in its card."
         ),
     )
 
@@ -218,22 +207,17 @@ async def test_transfers_journal(
     title="Перемещение товара между ячейками склада",
     title_en="Moving stock between warehouse bins",
     description=(
-        "**Для чего:** внутреннее перемещение перекладывает остаток товара "
-        "из одной ячейки в другую — например, из зоны приёмки на место "
-        "хранения.\n\n"
-        "**Какие проблемы решает:** вы узнаете, как оформить перемещение, "
-        "провести его по статусам и убедиться, что товар сменил ячейку.\n\n"
-        "**Результат:** перемещение проведено — остаток ушёл из исходной "
-        "ячейки и появился в целевой."
+        "**Для чего:** Проведите перемещение и сверьте остатки в обеих ячейках.\n\n"
+        "**Какие проблемы решает:** вы узнаете, как оформить перемещение, провести его по статусам и "
+        "убедиться, что товар сменил ячейку.\n\n"
+        "**Результат:** перемещение проведено — остаток ушёл из исходной ячейки и появился в целевой."
     ),
     description_en=(
-        "**Purpose:** an internal transfer moves a product's stock from "
-        "one bin to another — e.g. from the receiving zone to its storage "
-        "slot.\n\n"
-        "**Problems solved:** you will learn how to register a move, push "
-        "it through the states and verify the goods changed bins.\n\n"
-        "**Result:** the move is validated — the stock left the source "
-        "bin and appeared in the destination."
+        "**Purpose:** Post a transfer and verify the balances in both bins.\n\n"
+        "**Problems solved:** you will learn how to register a move, push it through the states and "
+        "verify the goods changed bins.\n\n"
+        "**Result:** the move is validated — the stock left the source bin and appeared in the "
+        "destination."
     ),
 )
 @pytest.mark.asyncio
@@ -391,21 +375,15 @@ async def test_transfer_between_locations(
         screenshot_name="internal-transfer-done",
         label_en="Validate the move",
         details=(
-            (
-                "**Демонстрация результата.** Когда товар физически переложен, нажмите «Провести». Статус "
-                "«проведён» — остаток снят с ячейки A и зачислен в ячейку B.\n"
-                "\n"
-                "**Итог.** Любая перестановка на складе оформляется документом: журнал показывает, что и "
-                "откуда куда переехало, а остатки остаются точными."
-            )
+            "**Демонстрация результата.** Когда товар физически переложен, нажмите «Провести». Статус "
+            "«проведён» — остаток снят с ячейки A и зачислен в ячейку B.\n\n"
+            "**Итог.** Любая перестановка на складе оформляется документом: журнал показывает, что и "
+            "откуда куда переехало, а остатки остаются точными."
         ),
         details_en=(
-            (
-                "**Result demonstration.** Once the goods are physically moved, click «Validate». The «done» "
-                "state means the stock left bin A and was posted to bin B.\n"
-                "\n"
-                "**Summary.** Every rearrangement in the warehouse is a document: the journal shows what "
-                "moved where, and the stock figures stay exact."
-            )
+            "**Result demonstration.** Once the goods are physically moved, click «Validate». The «done» "
+            "state means the stock left bin A and was posted to bin B.\n\n"
+            "**Summary.** Every rearrangement in the warehouse is a document: the journal shows what "
+            "moved where, and the stock figures stay exact."
         ),
     )

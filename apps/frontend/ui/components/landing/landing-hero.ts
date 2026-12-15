@@ -542,7 +542,10 @@ export class LandingHero extends PlatformElement {
         });
     }
 
+    private readonly _marketingLocale = this.select((state) => state.i18n.locale);
+
     override render(): TemplateResult {
+        const prefix = this._marketingLocale.value === 'en' ? '/en' : '';
         const t = (key: string) => this.t(key);
         const brand = getPlatformBrandBootstrap();
         const heroWordmark = (brand === undefined || brand === null || typeof brand.platformName !== 'string' ? '' : brand.platformName).toUpperCase();
@@ -558,7 +561,7 @@ export class LandingHero extends PlatformElement {
                     <button type="button" class="hero-cta" @click=${this._handleCTA}>
                         ${t('hero.start_button')}
                     </button>
-                    <a href="/products/linnex-agent" class="hero-cta hero-cta-secondary">
+                    <a href=${prefix + '/products/linnex-agent'} class="hero-cta hero-cta-secondary">
                         ${t('hero.download_agent')}
                     </a>
                 </div>

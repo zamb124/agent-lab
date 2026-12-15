@@ -1,6 +1,6 @@
 # Moving stock between warehouse bins
 
-**Purpose:** an internal transfer moves a product's stock from one bin to another — e.g. from the receiving zone to its storage slot.
+**Purpose:** Post a transfer and verify the balances in both bins.
 
 **Problems solved:** you will learn how to register a move, push it through the states and verify the goods changed bins.
 

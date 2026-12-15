@@ -2,8 +2,6 @@
 
 Type a few letters to find an option in a long list.
 
-
-
 ![Step 1](platform-searchable-combobox--01-default-visible.png)
 
 ## Review matching options
