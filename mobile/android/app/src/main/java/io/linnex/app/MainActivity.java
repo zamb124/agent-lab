@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
+import android.webkit.CookieManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -95,6 +96,8 @@ public final class MainActivity extends BridgeActivity {
             if (navigation == panel.navigation && org.json.JSONObject.quote(documentId).equals(value)) {
                 panel.ready();
                 updateBack(modal);
+                // Persist the session even if Android reclaims the process after login.
+                bridge.execute(CookieManager.getInstance()::flush);
             }
         });
     }
