@@ -1,3 +1,4 @@
+import { associations, linkPatterns, mobileProducts, validateLinks } from '../../scripts/build/mobile-links.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -7,9 +8,8 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 const prepare = join(import.meta.dirname, 'prepare.ts');
-type Profile = { name: string; ios: string; android: string; entry: string };
-const products: Record<string, Profile> = JSON.parse(readFileSync(join(import.meta.dirname, '../config/products.json'), 'utf8'));
-for (const [product, { name, ios, android, entry }] of Object.entries(products)) {
+const products = mobileProducts();
+for (const [product, { name, ios, android, entry, links }] of Object.entries(products)) {
     for (const platform of ['ios', 'android']) {
         test(product + ' ' + platform, async (t) => {
             const temp = mkdtempSync(join(tmpdir(), 'mobile-test-'));
@@ -48,14 +48,15 @@ for (const [product, { name, ios, android, entry }] of Object.entries(products))
             assert.deepEqual(config.server.allowNavigation.filter((host: string) => host.includes('google')), []);
             assert.equal(start.pathname, '/login');
             const script = read('www/index.html').split('<script>')[1].split('</script>')[0];
-            for (const url of [undefined, 'https://demo.linnex.io/flows/', 'https://linnex.io.example.org/', 'http://linnex.io/']) {
+            for (const url of [undefined, 'https://demo.linnex.io/flows/', 'https://demo.linnex.io/crm/', 'https://linnex.io/auth/callback/google', 'https://linnex.io/flows-alt', 'https://linnex.io.example.org/', 'http://linnex.io/']) {
                 const navigations: string[] = [];
                 const App = { getLaunchUrl: async () => url ? { url } : undefined };
                 await runInNewContext(script, {
                     URL, window: { Capacitor: { Plugins: { App } } },
                     location: { replace: (value: string) => navigations.push(value) },
                 });
-                assert.deepEqual(navigations, [url === 'https://demo.linnex.io/flows/' ? url : start.href]);
+                const owned = url?.startsWith('https://demo.linnex.io/') && links.includes('/' + new URL(url).pathname.split('/')[1]);
+                assert.deepEqual(navigations, [owned ? url : start.href]);
             }
             assert.equal(start.searchParams.get('redirect_uri'), entry !== '/' ? start.origin + entry : null);
             assert.equal(existsSync(join(work, 'android/app/google-services.json')), false);
@@ -67,6 +68,8 @@ for (const [product, { name, ios, android, entry }] of Object.entries(products))
             const assets = existsSync(join(overlay, icon)) ? overlay : mobile;
             assert.deepEqual(readFileSync(join(work, icon)), readFileSync(join(assets, icon)));
             if (platform === 'ios') {
+                const entitlements = read('ios/App/App/App.entitlements');
+                for (const host of config.server.allowNavigation) assert.ok(entitlements.includes('applinks:' + host + '<'));
                 const project = read('ios/App/App.xcodeproj/project.pbxproj');
                 assert.equal(project.split('PRODUCT_BUNDLE_IDENTIFIER = ' + ios + ';').length, 3);
                 assert.ok(project.includes('MARKETING_VERSION = 1.2.3;'));
@@ -78,7 +81,12 @@ for (const [product, { name, ios, android, entry }] of Object.entries(products))
                 assert.ok(gradle.includes('versionName "1.2.3"'));
                 assert.ok(gradle.includes('versionCode 42'));
                 assert.ok(read('android/app/src/main/res/values/strings.xml').includes('>' + name + '</string>'));
-                assert.equal(read('android/app/src/main/AndroidManifest.xml').includes('android:pathPrefix="/"'), entry === '/');
+                const manifest = read('android/app/src/main/AndroidManifest.xml');
+                assert.doesNotMatch(manifest, /pathPrefix="\/"|PRODUCT_LINKS/);
+                const paths = Array.from(manifest.matchAll(/android:path(Prefix)?="([^"]+)"/g),
+                    ([, prefix, path]) => prefix ? path + '*' : path);
+                const details = associations()['apple-app-site-association'].applinks.details;
+                assert.deepEqual(paths, details.find(d => d.appIDs[0].endsWith('.' + ios)).components.map(c => c['/']));
             }
         });
     }
@@ -100,4 +108,17 @@ test('FCM enabled only for the package in google-services.json', (t) => {
     assert.deepEqual(JSON.parse(readFileSync(join(work, 'android/app/google-services.json'), 'utf8')), services);
     assert.match(JSON.parse(readFileSync(join(work, 'capacitor.config.json'), 'utf8')).android.appendUserAgent, /LinnexFCM\/1/);
     assert.throws(() => build('linnex'), /no Firebase client for io.linnex.app/);
+});
+
+test('joint installation has exactly one owner per link and none for login or APIs', () => {
+    const owners = (path: string) => Object.keys(products).filter(key => linkPatterns(products[key]).some(rule =>
+        rule.endsWith('*') ? path.startsWith(rule.slice(0, -1)) : path === rule));
+    for (const path of ['/flows', '/flows/', '/flows/chat/123']) assert.deepEqual(owners(path), ['agents']);
+    for (const path of ['/', '/worktracker/task', '/crm', '/join/a']) assert.deepEqual(owners(path), ['linnex']);
+    for (const path of ['/login', '/frontend/api/auth/login/mobile/complete', '/auth/callback/apple', '/flows-other']) {
+        assert.deepEqual(owners(path), []);
+    }
+    const conflicting = structuredClone(products);
+    conflicting.linnex.links.push('/flows');
+    assert.throws(() => validateLinks(conflicting), /Duplicate link owner/);
 });

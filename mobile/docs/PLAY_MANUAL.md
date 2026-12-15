@@ -56,8 +56,8 @@
 | Шаг | Где | Что сделать |
 |-----|-----|-------------|
 | 5.1 | **Release → Setup → App signing** | По умолчанию активирован Play App Signing — Google управляет release-ключом. Согласиться. |
-| 5.2 | **App signing key certificate (SHA-256)** | После первой загрузки AAB здесь появится **SHA-256 release-сертификата** — это значение нужно прописать в `core/frontend/pwa/assetlinks.json` (см. ниже). |
-| 5.3 | **Upload key certificate (SHA-256)** | Тот же экран показывает SHA-256 upload-ключа, тоже добавить в `assetlinks.json` рядом с release-fingerprint. |
+| 5.2 | **App signing key certificate (SHA-256)** | Записать публичный отпечаток в `playSha256` профиля в [products.json](../config/products.json). |
+| 5.3 | **Upload key certificate (SHA-256)** | Используется при отправке AAB. Привязка домена сверяется с подписью приложения из Play. |
 
 Локальный keystore (upload key) хранится в виде секрета (`*.jks`), пароли — в ENV `ANDROID_KEYSTORE_*` (см. [`mobile/android/README.md`](../android/README.md)).
 
@@ -68,7 +68,7 @@
 | Шаг | Где | Что сделать |
 |-----|-----|-------------|
 | 6.1 | На сервере | На каждом **апексном** домене (`linnex.io`, `humanetic.ru`, `agents-lab.ru`) должен отдаваться `GET https://<host>/.well-known/assetlinks.json` с `Content-Type: application/json`. Этого достаточно: для wildcard-хостов из [`AndroidManifest.xml`](../android/app/src/main/AndroidManifest.xml) (`*.linnex.io` и т.д.) Android (API 31+) берёт `assetlinks.json` с апекса, отдельный файл на каждом slug-поддомене **не нужен**. Бэкенд платформы делает это через [`core/app/pwa_routes.py`](../../core/app/pwa_routes.py) условно — если файл `core/frontend/pwa/assetlinks.json` присутствует. |
-| 6.2 | `core/frontend/pwa/assetlinks.json` | По шаблону [`assetlinks.json.example`](../../core/frontend/pwa/assetlinks.json.example): `package_name = io.linnex.app`, в `sha256_cert_fingerprints` — **оба** fingerprint из п. 5.2 (upload + app signing). На каждом из трёх апексов нужен свой `/.well-known/assetlinks.json` с тем же содержимым. |
+| 6.2 | Сборка UI | [Генератор](../../scripts/build/mobile-links.ts) выпускает `assetlinks.json` для всех продуктов. |
 | 6.3 | **Release → Setup → Deep links** | После релиза Play Console сам проверяет статус verification по каждому хосту, включая wildcard-домены. Если статус `Failed`, проблема обычно в недоступности `assetlinks.json` на апексе или в опечатке fingerprint. Проверка вручную: [Statement List Generator](https://developers.google.com/digital-asset-links/tools/generator). |
 
 ---
@@ -99,7 +99,7 @@
 2. Create app (п. 2).
 3. Загрузить **первый AAB** в **Internal testing** (без Play App Signing fingerprint в Console работа невозможна).
 4. Получить SHA-256 (Play App Signing + Upload key) из **Release → Setup → App signing** (п. 5.2).
-5. Сформировать `core/frontend/pwa/assetlinks.json` (п. 6.2), задеплоить на все домены.
+5. Проверить публичный `assetlinks.json` и привязку устройства.
 6. Заполнить App content (п. 3), Main store listing (п. 4), Data safety, Content rating.
 7. Production release → Send for review (п. 8).
 

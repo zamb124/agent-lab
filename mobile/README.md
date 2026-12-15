@@ -45,8 +45,7 @@
 |-----------|-----|
 | Манифест, SW, offline | [`core/frontend/pwa/`](../core/frontend/pwa/) |
 | Маршруты `/manifest.json`, `/sw.js`, `/.well-known/assetlinks.json`, `/.well-known/apple-app-site-association` | [`core/app/pwa_routes.py`](../core/app/pwa_routes.py) |
-| Digital Asset Links (Android App Links) | `core/frontend/pwa/assetlinks.json`, шаблон [`assetlinks.json.example`](../core/frontend/pwa/assetlinks.json.example) |
-| Universal Links (iOS) | `core/frontend/pwa/apple-app-site-association`; префиксы — [`platform-deeplink-paths.js`](../core/frontend/static/lib/utils/platform-deeplink-paths.js) |
+| App Links и Universal Links | [Профили](config/products.json) и [генератор](../scripts/build/mobile-links.ts). `npm run build:ui` создаёт оба файла в `core/frontend/embed-dist/pwa`. |
 | Мост Capacitor | [Сигналы приложения и вход](../core/frontend/static/lib/utils/mobile-shell.ts) |
 | Регистрация push (web/iOS/Android) | [`core/frontend/static/lib/events/effects/pwa.effect.ts`](../core/frontend/static/lib/events/effects/pwa.effect.ts) |
 | Доставка push (Web Push / APNs / FCM) | [`core/push/`](../core/push/) |
@@ -94,7 +93,7 @@ mobile/
     init-android.sh, build-android.sh
     check-pwa-manifest-url.sh, run-lighthouse-ci.sh
   screens/                          # Скриншоты + Play feature graphic + Play 512 icon
-  config/                           # env.example, assetlinks.json.template
+  config/                           # env.example, products.json
   www/                              # Локальный старт и выбор первого URL
 ```
 
@@ -105,4 +104,4 @@ mobile/
 - Android: `*.jks`, `*.keystore`, `mobile/android/app/google-services.json`, локальные `local.properties`, `*.aab`/`*.apk`.
 - Общее: `mobile/.env`.
 
-Шаблоны: [`config/env.example`](config/env.example), [`config/assetlinks.json.template`](config/assetlinks.json.template).
+[Пример настроек окружения](config/env.example).

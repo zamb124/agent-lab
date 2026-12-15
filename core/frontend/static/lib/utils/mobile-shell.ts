@@ -39,28 +39,13 @@ export async function prepareMobileLogin() {
     return { appId: app.id, challenge: hex(new Uint8Array(digest)), verifier };
 }
 
-export async function openMobileLogin(authUrl: string, base: string, login: Awaited<ReturnType<typeof prepareMobileLogin>>) {
+export async function openMobileLogin(authUrl: string, login: Awaited<ReturnType<typeof prepareMobileLogin>>) {
     if (!mobileShell) throw new Error('Missing mobile shell');
     const result = await mobileShell.authenticate({ url: authUrl });
-    if ('cancelled' in result) return false;
+    if ('cancelled' in result) return null;
     const callback = new URL(result.url);
     const ticket = callback.searchParams.get('ticket');
     if (callback.protocol !== login.appId + ':' || callback.hostname !== 'login'
         || !ticket || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) throw new Error('Invalid login callback');
-    const destination = new URL(base + '/api/auth/login/mobile/complete', location.origin);
-    if (destination.origin !== location.origin) throw new Error('Invalid login origin');
-    const form = document.createElement('form');
-    form.method = 'post';
-    form.action = destination.href;
-    for (const [key, value] of Object.entries({ ticket, verifier: login.verifier })) {
-        const input = document.createElement('input');
-        input.type = 'hidden';
-        input.name = key;
-        input.value = value;
-        form.appendChild(input);
-    }
-    document.body.appendChild(form);
-    form.submit();
-    form.remove();
-    return true;
+    return { ticket, verifier: login.verifier };
 }

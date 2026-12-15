@@ -4,13 +4,11 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFi
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
+import { linkPatterns, mobileProducts } from '../../scripts/build/mobile-links.ts';
+
 const root = resolve(import.meta.dirname, '..');
 const [product, platform, version, build] = process.argv.slice(2);
-type Product = {
-    name: string; entry: string; ios: string; android: string;
-    push: { routes: string[]; provider: string };
-};
-const products: Record<string, Product> = JSON.parse(readFileSync(join(root, 'config/products.json'), 'utf8'));
+const products = mobileProducts();
 for (const [key, profile] of Object.entries(products)) {
     const push = profile.push;
     if (!/^[a-z][a-z0-9_-]*$/.test(key) || key === 'web'
@@ -18,10 +16,6 @@ for (const [key, profile] of Object.entries(products)) {
         || !push.routes.every(route => /^(?:\*|[a-z][a-z0-9_]*\/(?:\*|[a-z][a-z0-9_]*))$/.test(route))) {
         throw new Error('Invalid push profile for ' + key);
     }
-}
-for (const os of ['ios', 'android'] as const) {
-    const ids = Object.values(products).map(profile => profile[os]);
-    if (new Set(ids).size !== ids.length) throw new Error('Duplicate app ID for ' + os);
 }
 const spec = product && Object.hasOwn(products, product) ? products[product] : undefined;
 if (!spec || (platform !== 'ios' && platform !== 'android')) {
@@ -61,6 +55,7 @@ const start = new URL('/login', target);
 if (spec.entry !== '/') start.searchParams.set('redirect_uri', target.href);
 const bootstrap = join(out, 'www/index.html');
 writeFileSync(bootstrap, readFileSync(bootstrap, 'utf8').replace('__START_URL__', start.href).replace('__PRODUCT__', spec.name)
+    .replace('__LINK_ROOTS__', JSON.stringify(spec.links))
     .replace('__HOSTS__', JSON.stringify(config.server.allowNavigation.filter((host: string) => !host.startsWith('*.')))));
 config.plugins.LinnexShell.entry = start.href;
 // A native shell without Firebase must never call FirebaseMessaging.getInstance().
@@ -88,7 +83,10 @@ function replace(file: string, pattern: RegExp, value: string, count = 1) {
     writeFileSync(path, text.replace(pattern, value));
 }
 if (platform === 'ios') {
+    const domains = config.server.allowNavigation.map((host: string) => '<string>applinks:' + host + '</string>');
+    replace('ios/App/App/App.entitlements', /<!-- PRODUCT_DOMAINS -->/g, domains.join('\n\t\t'));
     const project = 'ios/App/App.xcodeproj/project.pbxproj';
+    replace(project, /DEVELOPMENT_TEAM = [^;]+;/g, 'DEVELOPMENT_TEAM = ' + spec.appleTeam + ';', 2);
     replace(project, /PRODUCT_BUNDLE_IDENTIFIER = [^;]+;/g, 'PRODUCT_BUNDLE_IDENTIFIER = ' + id + ';', 2);
     if (versioned) {
         replace(project, /MARKETING_VERSION = [^;]+;/g, 'MARKETING_VERSION = ' + version + ';', 2);
@@ -106,10 +104,12 @@ if (platform === 'ios') {
     const strings = 'android/app/src/main/res/values/strings.xml';
     replace(strings, /(<string name="(?:app_name|title_activity_main)">)[^<]+/g, '$1' + spec.name, 2);
     replace(strings, /(<string name="(?:package_name|custom_url_scheme)">)[^<]+/g, '$1' + id, 2);
-    if (spec.entry !== '/') {
-        replace('android/app/src/main/AndroidManifest.xml', /(<data android:pathPrefix="[^"]+" \/>\s*)+(?=<\/intent-filter>)/g,
-            '<data android:pathPrefix="' + spec.entry + '" />\n            ');
-    }
+    const paths = linkPatterns(spec).map(path => path.endsWith('/*')
+        ? '<data android:pathPrefix="' + path.slice(0, -1) + '" />'
+        : '<data android:path="' + path + '" />');
+    const hosts = config.server.allowNavigation.map((host: string) => '<data android:host="' + host + '" />');
+    replace('android/app/src/main/AndroidManifest.xml', /<!-- PRODUCT_LINKS -->/g,
+        [...hosts, ...paths].join('\n                '));
 }
 const overlay = 'config/' + product + '/' + platform + '/';
 for (const file of projectFiles(overlay, true)) {

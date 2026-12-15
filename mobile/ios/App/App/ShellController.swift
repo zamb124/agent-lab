@@ -201,6 +201,18 @@ final class ShellPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
 
+    // A user tap can activate another app's Universal Link before WebKit commits it.
+    // Reissue trusted top-level links as WebView loads. Programmatic loads are .other.
+    override func shouldOverrideLoad(_ action: WKNavigationAction) -> NSNumber? {
+        guard action.navigationType == .linkActivated, action.sourceFrame.isMainFrame,
+              action.targetFrame?.isMainFrame != false, !action.shouldPerformDownload,
+              action.request.httpMethod == "GET", let url = action.request.url,
+              url.scheme == "https", let host = url.host, let bridge, let webView = bridge.webView,
+              bridge.config.shouldAllowNavigation(to: host) else { return nil }
+        webView.load(action.request)
+        return true
+    }
+
     @objc func frame(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             guard let controller = self.bridge?.viewController as? ShellController, let id = call.getString("id") else {

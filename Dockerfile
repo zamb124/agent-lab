@@ -88,6 +88,7 @@ RUN n=0; until npm ci --registry "${NPM_REGISTRY}" --replace-registry-host=npmjs
     done
 COPY tsconfig.json tsconfig.base.json ./
 COPY scripts/build/*.ts ./scripts/build/
+COPY mobile/config/products.json ./mobile/config/products.json
 COPY core/frontend/static ./core/frontend/static
 COPY core/i18n/translations ./core/i18n/translations
 COPY tests/ ./tests/
