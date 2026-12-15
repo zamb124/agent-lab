@@ -570,6 +570,8 @@ async def test_runners_validate_code_without_user_execution(sandbox_services) ->
             response.raise_for_status()
             body = response.json()
             assert body["valid"] is True, {language: body}
+            assert len(body["program_id"]) == 64
+            assert body["error"] is None
 
         response = await client.post(
             f"{sandbox_services['sandbox']}{SANDBOX_VALIDATE_PATH}",
@@ -580,7 +582,8 @@ async def test_runners_validate_code_without_user_execution(sandbox_services) ->
         body = response.json()
         assert body["valid"] is False
         assert body["error"]["service"] == "sandbox"
-        assert body["error"]["stage"] == "compile"
+        assert body["error"]["stage"] == "build"
+        assert body["program_id"] is None
 
 
 @pytest.mark.asyncio
