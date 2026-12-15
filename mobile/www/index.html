@@ -22,10 +22,15 @@
                 const root = '/' + link.pathname.split('/')[1];
                 if (link.protocol === 'https:' && !link.username && !link.password && !link.port
                     && __LINK_ROOTS__.includes(root) && (root !== '/' || link.pathname === '/')
-                    && __HOSTS__.some(host =>
-                    link.hostname === host || link.hostname.endsWith('.' + host))) {
-                    location.replace(link.href);
-                    return;
+                    && __HOSTS__.some(host => link.hostname === host || link.hostname.endsWith('.' + host))) {
+                    // A dedicated product restores its session before opening a private route.
+                    if (start.searchParams.has('redirect_uri')) {
+                        start.host = link.host;
+                        start.searchParams.set('redirect_uri', link.href);
+                    } else {
+                        location.replace(link.href);
+                        return;
+                    }
                 }
             }
             location.replace(start.href);

@@ -201,14 +201,22 @@ final class ShellPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
 
-    // A user tap can activate another app's Universal Link before WebKit commits it.
-    // Reissue trusted top-level links as WebView loads. Programmatic loads are .other.
+    // WebKit may hand an internal GET (including location.replace) to a sibling
+    // app. Issue it in this WebView and allow its policy callback exactly once.
+    private var pendingLoad: URL?
+
     override func shouldOverrideLoad(_ action: WKNavigationAction) -> NSNumber? {
-        guard action.navigationType == .linkActivated, action.sourceFrame.isMainFrame,
-              action.targetFrame?.isMainFrame != false, !action.shouldPerformDownload,
-              action.request.httpMethod == "GET", let url = action.request.url,
-              url.scheme == "https", let host = url.host, let bridge, let webView = bridge.webView,
-              bridge.config.shouldAllowNavigation(to: host) else { return nil }
+        guard action.targetFrame?.isMainFrame != false, action.sourceFrame.isMainFrame,
+              action.navigationType == .linkActivated || action.navigationType == .other,
+              !action.shouldPerformDownload, action.request.httpMethod == "GET",
+              let url = action.request.url, url.scheme == "https", let host = url.host,
+              let bridge, let webView = bridge.webView, bridge.config.shouldAllowNavigation(to: host)
+        else { return nil }
+        if action.navigationType == .other && pendingLoad == url {
+            pendingLoad = nil
+            return nil
+        }
+        pendingLoad = url
         webView.load(action.request)
         return true
     }
