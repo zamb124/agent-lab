@@ -67,19 +67,9 @@ npm run cap:android:build   # mobile/scripts/build-android.sh: cap sync android 
 
 ## App Links (Digital Asset Links)
 
-`intent-filter` с `android:autoVerify="true"` для апексов и wildcard-поддоменов (синхронизировано с [`mobile/ios/App/App/App.entitlements`](../ios/App/App/App.entitlements)):
+Сборка берёт хосты из `server.allowNavigation`, пути и сертификаты из [каталога](../config/products.json). В манифесте `/` совпадает только с корнем. Для каждого раздела используются точный путь и префикс с завершающим слешем. Например, `/flows` и `/flows/…` открываются только в Agents.
 
-- `linnex.io` + `*.linnex.io`
-- `humanetic.ru` + `*.humanetic.ru`
-- `agents-lab.ru` + `*.agents-lab.ru`
-
-Wildcard покрывает tenant slug-поддомены каждой компании (`artflash.linnex.io`, `mycompany.linnex.io`, …) — пользователь нажимает `https://artflash.linnex.io/sync/c/...` в любом приложении и попадает прямо в Linnex. Префиксы путей синхронизированы с [`DEEPLINK_PATH_PREFIXES`](../../core/frontend/static/lib/utils/platform-deeplink-paths.js).
-
-**Верификация:** wildcard-хосты требуют Android 12+ (API 31+). Android берёт `assetlinks.json` с **апексного** домена (`https://linnex.io/.well-known/assetlinks.json`) — этот один файл покрывает и сам апекс, и все его поддомены. То есть монтировать отдельный JSON на каждый slug **не нужно**, достаточно по одному файлу на корневой домен (`linnex.io`, `humanetic.ru`, `agents-lab.ru`).
-
-Шаблон содержимого — [`../config/assetlinks.json.template`](../config/assetlinks.json.template). В `sha256_cert_fingerprints` нужны **оба** fingerprint: upload key и Play App Signing key — оба берутся в **Play Console → Release → Setup → App signing** после первой загрузки AAB.
-
-`Content-Type: application/json` обязателен. Бэкенд платформы регистрирует маршрут условно (если `core/frontend/pwa/assetlinks.json` существует, см. [`core/app/pwa_routes.py`](../../core/app/pwa_routes.py)).
+Проверьте `/.well-known/assetlinks.json` на каждом основном домене и сравните `playSha256` с сертификатом **App signing key** в Google Play. Файл публикуется вместе с UI. Проверка на устройстве — `adb shell pm get-app-links <applicationId>`.
 
 ## Push (FCM)
 

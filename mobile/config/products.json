@@ -4,6 +4,9 @@
     "entry": "/",
     "ios": "io.linnex.app",
     "android": "io.linnex.app",
+    "links": ["/", "/l", "/join", "/dashboard", "/sync", "/crm", "/rag", "/documents", "/documentation", "/scheduler", "/worktracker"],
+    "appleTeam": "MLL2V8KTV4",
+    "playSha256": "8D:B6:50:AC:7F:97:2C:CA:4C:38:33:75:44:23:10:F9:BB:7D:97:D0:ED:96:D4:EF:A0:67:09:F5:16:A0:A7:7B",
     "push": { "routes": ["*"], "provider": "default" }
   },
   "agents": {
@@ -11,6 +14,9 @@
     "entry": "/flows/",
     "ios": "io.linnex-agents.app",
     "android": "io.linnex.agents.app",
+    "links": ["/flows"],
+    "appleTeam": "MLL2V8KTV4",
+    "playSha256": "68:CC:18:65:12:08:91:45:17:8B:7A:47:5F:F2:67:E0:62:AF:1F:F9:D3:8B:FA:B4:10:D1:AC:7D:E8:84:5A:8A",
     "push": { "routes": ["flows/*"], "provider": "default" }
   }
 }

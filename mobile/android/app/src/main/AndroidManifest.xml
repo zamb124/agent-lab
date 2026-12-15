@@ -48,20 +48,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!--
-                App Links (аналог Universal Links на iOS).
-                Хосты — те же, что в mobile/ios/App/App/App.entitlements:
-                апексы + wildcard-поддомены для tenant slug'ов
-                (artflash.linnex.io и т.п. — каждый клиент компании).
-                Префиксы путей синхронизированы с DEEPLINK_PATH_PREFIXES в
-                core/frontend/static/lib/utils/platform-deeplink-paths.js.
-
-                autoVerify=true (требует Android 12+ / API 31+ для wildcard-хостов):
-                верификация идёт по /.well-known/assetlinks.json на апексе
-                (linnex.io / humanetic.ru / agents-lab.ru) с правильным
-                sha256_cert_fingerprints — отдельный JSON на каждом поддомене
-                не требуется.
-            -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -69,23 +55,7 @@
 
                 <data android:scheme="https" />
 
-                <data android:host="linnex.io" />
-                <data android:host="*.linnex.io" />
-                <data android:host="humanetic.ru" />
-                <data android:host="*.humanetic.ru" />
-                <data android:host="agents-lab.ru" />
-                <data android:host="*.agents-lab.ru" />
-
-                <data android:pathPrefix="/" />
-                <data android:pathPrefix="/join" />
-                <data android:pathPrefix="/frontend" />
-                <data android:pathPrefix="/sync" />
-                <data android:pathPrefix="/crm" />
-                <data android:pathPrefix="/rag" />
-                <data android:pathPrefix="/flows" />
-                <data android:pathPrefix="/documents" />
-                <data android:pathPrefix="/documentation" />
-                <data android:pathPrefix="/scheduler" />
+                <!-- PRODUCT_LINKS -->
             </intent-filter>
 
         </activity>

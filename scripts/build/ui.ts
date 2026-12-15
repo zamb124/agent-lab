@@ -29,8 +29,9 @@
  */
 /// <reference types="node" />
 import * as esbuild from 'esbuild';
+import { associations } from './mobile-links.ts';
 import { flowTheme } from './flow-theme.ts';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -249,6 +250,9 @@ async function buildEmbed() {
             plugins: [urlExternalPlugin],
         });
         console.log(`[build-ui] embed: ${rel}`);
+    }
+    for (const [name, file] of Object.entries(associations())) {
+        writeFileSync(path.join(EMBED_DIST, 'pwa', name), JSON.stringify(file));
     }
     // /static/core/lib целиком отдаётся из embed-dist: туда же ложатся не-TS ассеты lib/ (css, AudioWorklet).
     const assets = copyUnbundledAssets(LIB_DIR, EMBED_DIST, new Set());

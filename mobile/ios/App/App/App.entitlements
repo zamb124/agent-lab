@@ -6,15 +6,7 @@
 	<string>development</string>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
-		<string>applinks:linnex.io</string>
-		<string>applinks:www.linnex.io</string>
-		<string>applinks:*.linnex.io</string>
-		<string>applinks:humanetic.ru</string>
-		<string>applinks:www.humanetic.ru</string>
-		<string>applinks:*.humanetic.ru</string>
-		<string>applinks:agents-lab.ru</string>
-		<string>applinks:www.agents-lab.ru</string>
-		<string>applinks:*.agents-lab.ru</string>
+		<!-- PRODUCT_DOMAINS -->
 	</array>
 </dict>
 </plist>

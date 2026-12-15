@@ -3,31 +3,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import {
-    DEEPLINK_PATH_PREFIXES,
-    getAasaPathPatterns,
-    hrefForDeepLinkNavigation,
-} from '@platform/lib/utils/platform-deeplink-paths.js';
-
-describe('DEEPLINK_PATH_PREFIXES', () => {
-    it('содержит / и продуктовые префиксы', () => {
-        expect(DEEPLINK_PATH_PREFIXES).toContain('/');
-        expect(DEEPLINK_PATH_PREFIXES).toContain('/l');
-        expect(DEEPLINK_PATH_PREFIXES).toContain('/join');
-        expect(DEEPLINK_PATH_PREFIXES).toContain('/sync');
-        expect(DEEPLINK_PATH_PREFIXES).toContain('/crm');
-    });
-});
-
-describe('getAasaPathPatterns', () => {
-    it('/ остаётся /, остальные получают /*', () => {
-        const patterns = getAasaPathPatterns();
-        expect(patterns).toContain('/');
-        expect(patterns).toContain('/l/*');
-        expect(patterns).toContain('/sync/*');
-        expect(patterns).toContain('/crm/*');
-    });
-});
+import { hrefForDeepLinkNavigation } from '@platform/lib/utils/platform-deeplink-paths.js';
 
 describe('hrefForDeepLinkNavigation', () => {
     it('тот же origin — pathname + search + hash', () => {
@@ -38,6 +14,11 @@ describe('hrefForDeepLinkNavigation', () => {
     it('короткая ссылка /l/ обрабатывается как внутренний path', () => {
         const opened = new URL('https://linnex.io/l/PFOGc35jDs7b3SkH');
         expect(hrefForDeepLinkNavigation(opened, 'https://linnex.io')).toBe('/l/PFOGc35jDs7b3SkH');
+    });
+
+    it('двойной слеш не превращает путь в посторонний домен', () => {
+        const url = new URL('https://linnex.io//example.com/x');
+        expect(hrefForDeepLinkNavigation(url, url.origin)).toBe(url.href);
     });
 
     it('другой origin — полный href', () => {

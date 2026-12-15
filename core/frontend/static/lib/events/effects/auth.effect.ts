@@ -1,3 +1,4 @@
+import { isInternalProductNavigationUrl } from '../../utils/native-app-shell.js';
 import { clearMobileDrafts } from '../../utils/mobile-drafts.js';
 import { mobileShell, openMobileLogin, prepareMobileLogin } from '../../utils/mobile-shell.js';
 /**
@@ -213,9 +214,19 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                         + new URLSearchParams({ mobile_app: login.appId, challenge: login.challenge }).toString() : path;
                     const authUrl = requireAuthUrl(await httpRequest({ method: 'GET', url }), 'auth_url');
                     if (login) {
-                        if (!await openMobileLogin(authUrl, base, login)) {
+                        const proof = await openMobileLogin(authUrl, login);
+                        if (!proof) {
                             ctx.dispatch(CoreAuthEvents.OAUTH_CANCELLED, null, { causation_id: event.id, source: 'system' });
+                            return;
                         }
+                        const endpoint = new URL(base + '/api/auth/login/mobile/complete', location.origin);
+                        if (endpoint.origin !== location.origin) throw new Error('Invalid login origin');
+                        const result = await httpRequest({ method: 'POST', url: endpoint.href, body: proof });
+                        const target = new URL(requireAuthUrl(result, 'redirect_url'));
+                        if (target.protocol !== location.protocol || !isInternalProductNavigationUrl(target)) {
+                            throw new Error('Invalid login destination');
+                        }
+                        window.location.replace(target.href);
                         return;
                     }
                     ctx.dispatch(CoreAuthEvents.OAUTH_REDIRECTED, { provider, auth_url: authUrl }, { causation_id: event.id, source: 'http' });

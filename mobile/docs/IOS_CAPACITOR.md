@@ -45,12 +45,9 @@ npx cap open ios
 
 ## Universal Links (ссылка из Mail / Notes открывает приложение)
 
-1. На сервере: **`GET https://<домен>/.well-known/apple-app-site-association`** — JSON без расширения (в репозитории: **`core/frontend/pwa/apple-app-site-association`**, отдаёт **`pwa_routes.py`**). Префиксы **`paths`** в файле должны совпадать с **`DEEPLINK_PATH_PREFIXES`** в **`core/frontend/static/lib/utils/platform-deeplink-paths.js`**.
-2. В приложении: **`App.entitlements`** — **`com.apple.developer.associated-domains`**, значения **`applinks:linnex.io`**, **`applinks:www.linnex.io`** и **`applinks:*.linnex.io`** (wildcard для tenant-поддоменов вида **`artflash.linnex.io`**); аналогично для **`humanetic.ru`** и **`agents-lab.ru`**. Файл в репо: **`mobile/ios/App/App/App.entitlements`**. Apple для wildcard-записей подтягивает **AASA** с каждого поддомена при первом открытии — наш бэкенд отдаёт **`/.well-known/apple-app-site-association`** через **`core/app/pwa_routes.py`** на любом хосте, который ходит в тот же образ, поэтому отдельный файл для каждого slug не нужен.
-3. Плагин **`@capacitor/app`**: **`npm install`** в **`mobile/`**, **`npx cap sync ios`**. В веб-странице: **`platform-deeplink-init.js`** (подключение из **`app-loader.js`**) подписывается на **`appUrlOpen`** и делает **`location.assign`** на внутренний маршрут; фильтр URL — **`isInternalProductNavigationUrl`** в **`native-app-shell.js`**.
-4. Проверка: [Apple App Search API Validation](https://search.developer.apple.com/appsearch-validation-tool/) или открытие ссылки из Notes на устройстве с установленной сборкой.
-
-Ручной чеклист: сохранить ссылку **`https://linnex.io/join`** (или другой согласованный path) в Notes → по нажатию открывается приложение → в WebView загружается ожидаемый path.
+1. `npm run build:ui` создаёт `apple-app-site-association` из [профилей продуктов](../config/products.json). Адрес на сервере — `/.well-known/apple-app-site-association`. Каждый маршрут принадлежит одному продукту.
+2. `prepare.ts` формирует Associated Domains из тех же хостов, что и Android. Для входа системная сессия использует Bundle ID вызывающего приложения. Завершение входа идёт запросом внутри WebView.
+3. Установите оба приложения. Откройте из Notes `https://linnex.io/flows/` и `https://linnex.io/join`. Первую ссылку должен принять Agents, вторую — Linnex. Проверьте холодный и повторный старт, вход и отмену. Отдельно сверяйте [кэш Apple](https://app-site-association.cdn-apple.com/a/v1/linnex.io).
 
 ## Пуши
 

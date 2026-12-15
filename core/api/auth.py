@@ -52,6 +52,11 @@ class SwitchCompanyRequest(BaseModel):
     company_id: str
 
 
+class MobileCompletion(BaseModel, extra="forbid"):
+    ticket: str = PydanticField(pattern=r"^[A-Za-z0-9_-]{43}$")
+    verifier: str = PydanticField(pattern=r"^[0-9a-f]{64}$")
+
+
 class DemoLoginRequest(BaseModel):
     email: str
     password: str
@@ -327,7 +332,7 @@ async def _complete_oauth_callback(
     error: str | None = None,
     oauth_first_login_user_json: str | None = None,
     mobile_completion: bool = False,
-) -> RedirectResponse:
+) -> Response:
     """Общая логика GET/POST callback (Apple form_post передаёт поля в теле формы)."""
     settings = get_settings()
 
@@ -422,7 +427,12 @@ async def _complete_oauth_callback(
         else:
             redirect_url = build_url(target_host, "/select-company")
 
-    response = RedirectResponse(url=redirect_url, status_code=303)
+    # Keep the credential exchange off the navigation stack. Only the initiating
+    # WebView receives the cookies and chooses when to display the destination.
+    response: Response = (
+        JSONResponse({"redirect_url": redirect_url}, headers={"Cache-Control": "no-store"})
+        if mobile_completion else RedirectResponse(url=redirect_url, status_code=303)
+    )
 
     logger.info(
         "auth.cookies.set",
@@ -441,10 +451,9 @@ async def _complete_oauth_callback(
 async def complete_mobile_login(
     request: Request,
     di: Di,
-    ticket: Annotated[str, Form(pattern=r"^[A-Za-z0-9_-]{43}$")],
-    verifier: Annotated[str, Form(pattern=r"^[0-9a-f]{64}$")],
-) -> RedirectResponse:
-    pending = await di.auth_service.consume_mobile_login(ticket, verifier)
+    body: MobileCompletion,
+) -> Response:
+    pending = await di.auth_service.consume_mobile_login(body.ticket, body.verifier)
     if pending is None:
         raise HTTPException(status_code=400, detail="Mobile login expired")
     return await _complete_oauth_callback(
