@@ -63,6 +63,7 @@ ALLOWED_LOCAL_ROOT_FILES: frozenset[str] = frozenset(
         ".coverage",
         ".env",
         ".env.test-compose-images",
+        ".git",  # Git worktree хранит здесь указатель на служебный каталог.
         "build-zensical.en.toml",
         "build-zensical.ru.toml",
         "conf.local.json",

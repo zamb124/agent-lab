@@ -44,7 +44,6 @@ UI_REFLECTION_CONTRACTS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("../nodes/flows-reflection-node-editor.js", "case 'reflection':"),
     ),
     ("apps/flows/ui/pages/flow-editor-page.ts", ("../components/editor/flows-property-panel.js",)),
-    ("apps/flows/ui/_helpers/lara-node-helper.ts", ("reflection: 'reflection_node_helper'",)),
     ("core/i18n/translations/en/flows.json", ('"reflection_node_editor"',)),
     ("core/i18n/translations/ru/flows.json", ('"reflection_node_editor"',)),
 )
@@ -57,7 +56,6 @@ UI_CODE_AGENT_CONTRACTS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("../nodes/flows-code-agent-editor.js", "case 'code_agent':"),
     ),
     ("apps/flows/ui/pages/flow-editor-page.ts", ("../components/editor/flows-property-panel.js",)),
-    ("apps/flows/ui/_helpers/lara-node-helper.ts", ("code_agent: 'code_agent_node_helper'",)),
     ("core/i18n/translations/en/flows.json", ('"code_agent_editor"', '"section_source"', '"invoke_listen_port"')),
     ("core/i18n/translations/ru/flows.json", ('"code_agent_editor"', '"section_source"', '"invoke_listen_port"')),
     (
@@ -439,6 +437,28 @@ def _scan_observability_ui_contracts() -> list[Violation]:
     return violations
 
 
+def _scan_node_assistant_contracts() -> list[Violation]:
+    enums = REPO_ROOT / "apps/flows/src/models/enums.py"
+    tree = ast.parse(enums.read_text(encoding="utf-8"), filename=str(enums))
+    node_type = next(item for item in tree.body if isinstance(item, ast.ClassDef) and item.name == "NodeType")
+    kinds = {
+        item.value.value for item in node_type.body
+        if isinstance(item, ast.Assign) and isinstance(item.value, ast.Constant) and isinstance(item.value.value, str)
+    }
+    helper = REPO_ROOT / "apps/flows/ui/_helpers/lara-node-helper.ts"
+    source = helper.read_text(encoding="utf-8")
+    cases = set(re.findall(r"^\s*case '([a-z_]+)':", source, re.MULTILINE))
+    bundle = json.loads((REPO_ROOT / JSON_BUNDLE_ROOT / "lara/flow.json").read_text(encoding="utf-8"))
+    branches = {key for key in bundle["branches"] if key.endswith("_helper")}
+    targets = set(re.findall(r"return '([a-z_]+_helper)'", source))
+    violations: list[Violation] = []
+    if cases != kinds:
+        violations.append(Violation(helper, 1, f"Lara node types differ from NodeType: {sorted(kinds ^ cases)}"))
+    if targets != branches:
+        violations.append(Violation(helper, 1, f"Lara branches differ from the bundle: {sorted(branches ^ targets)}"))
+    return violations
+
+
 def _scan_reflection_ui_contracts() -> list[Violation]:
     return _scan_required_text_contracts(
         UI_REFLECTION_CONTRACTS,
@@ -531,6 +551,7 @@ def collect_violations() -> list[Violation]:
     violations.extend(_scan_in_process_code_execution())
     violations.extend(_scan_raw_agent_trace_attribute_literals())
     violations.extend(_scan_bundle_edge_contracts())
+    violations.extend(_scan_node_assistant_contracts())
     violations.extend(_scan_reflection_ui_contracts())
     violations.extend(_scan_code_agent_ui_contracts())
     violations.extend(_scan_observability_ui_contracts())
