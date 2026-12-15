@@ -104,6 +104,10 @@ class ProgramPool:
     ) -> None:
         key = program.program_id
         try:
+            # Отмена прогрева не освобождает физический слот мгновенно.
+            # Пока узел завершает предыдущие попытки, резерв можно вытеснить без старта VM.
+            if self._idle.get(key) is slot and self._closing:
+                _ = await asyncio.wait(tuple(self._closing))
             await deliver_image(store, worker, program.manifest_digest, program.architecture)
             async with worker.reserve(program.manifest_digest, build=False, timeout=600) as attempt:
                 slot.attempt = attempt
