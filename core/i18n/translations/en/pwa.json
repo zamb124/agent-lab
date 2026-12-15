@@ -1,9 +1,10 @@
 {
     "install_title": "Install {platformName}",
-    "ios_description": "Add to your home screen for quick access",
+    "ios_description": "Tap Share, then Add to Home Screen.",
     "ios_tap": "Tap",
     "ios_home": "then \"Add to Home Screen\"",
     "later": "Later",
-    "install_description": "Work offline and receive notifications",
-    "install": "Install"
+    "install_description": "Launch the site from your home screen.",
+    "install": "Install",
+    "open": "Open"
 }

@@ -6,11 +6,10 @@ import re
 from collections.abc import Iterator
 from typing import Literal, TypeAlias, TypedDict
 
-from core.files.writer.exceptions import FileWriteError
+from markdown_it.token import Token
 
-_MD_IMG = re.compile(
-    r"!\[([^\]]*)\]\(\s*<?([^>\s)]+)>?\s*(?:\s+[\"'][^\"']*[\"'])?\s*\)",
-)
+from core.files.markdown import markdown_parser
+from core.files.writer.exceptions import FileWriteError
 
 
 class MarkdownTextSegment(TypedDict):
@@ -20,7 +19,7 @@ class MarkdownTextSegment(TypedDict):
 
 class MarkdownTableSegment(TypedDict):
     kind: Literal["table"]
-    raw: str
+    rows: list[list[str]]
 
 
 class MarkdownImageSegment(TypedDict):
@@ -31,46 +30,70 @@ class MarkdownImageSegment(TypedDict):
 MarkdownSegment: TypeAlias = MarkdownTextSegment | MarkdownTableSegment | MarkdownImageSegment
 
 
-def split_text_and_tables(text: str) -> list[MarkdownTextSegment | MarkdownTableSegment]:
-    """Делит фрагмент markdown на блоки text и table (GFM-строки с |)."""
-    lines = text.split("\n")
-    out: list[MarkdownTextSegment | MarkdownTableSegment] = []
-    i = 0
-    n = len(lines)
-    while i < n:
-        if lines[i].strip().startswith("|"):
-            block: list[str] = []
-            while i < n and lines[i].strip().startswith("|"):
-                block.append(lines[i])
-                i += 1
-            out.append({"kind": "table", "raw": "\n".join(block)})
-        else:
-            block = []
-            while i < n and not lines[i].strip().startswith("|"):
-                block.append(lines[i])
-                i += 1
-            joined = "\n".join(block)
-            if joined.strip():
-                out.append({"kind": "text", "raw": joined})
-    return out
+def image_tokens(tokens: list[Token]) -> Iterator[Token]:
+    for token in tokens:
+        if token.type == "image":
+            yield token
+        elif token.children:
+            yield from image_tokens(token.children)
+
+
+def image_source(token: Token) -> str:
+    src = token.attrGet("src")
+    if not isinstance(src, str) or not src:
+        raise FileWriteError("Image has no source")
+    return src
 
 
 def flatten_markdown_segments(md: str) -> list[MarkdownSegment]:
-    """
-    Порядок как в исходном markdown: чередование текста (с таблицами) и картинок ![]().
-    """
+    """Preserve original editable paragraphs and use CommonMark boundaries for media and tables."""
+    tokens = markdown_parser().parse(md)
+    lines = md.splitlines(keepends=True)
     segments: list[MarkdownSegment] = []
-    pos = 0
-    for m in _MD_IMG.finditer(md):
-        before = md[pos : m.start()]
-        if before.strip():
-            segments.extend(split_text_and_tables(before))
-        url = m.group(2).strip().strip("<>")
-        segments.append({"kind": "image", "url": url})
-        pos = m.end()
-    tail = md[pos:]
-    if tail.strip():
-        segments.extend(split_text_and_tables(tail))
+    cursor = 0
+    table: MarkdownTableSegment | None = None
+
+    def text(raw: str) -> None:
+        if raw.strip():
+            segments.append({"kind": "text", "raw": raw.strip("\r\n")})
+
+    for token in tokens:
+        if token.type == "table_open" and token.map:
+            begin, end = token.map
+            text("".join(lines[cursor:begin]))
+            cursor = end
+            table = {"kind": "table", "rows": []}
+            segments.append(table)
+        elif token.type == "table_close":
+            table = None
+        elif table is not None:
+            if token.type == "tr_open":
+                table["rows"].append([])
+            elif token.type == "inline":
+                table["rows"][-1].append(token.content)
+                for image in image_tokens([token]):
+                    segments.append({"kind": "image", "url": image_source(image)})
+        elif (
+            token.type == "inline"
+            and token.map
+            and token.children
+            and any(t.type == "image" for t in token.children)
+        ):
+            begin, end = token.map
+            text("".join(lines[cursor:begin]))
+            cursor = end
+            fragment = ""
+            for child in token.children:
+                if child.type == "image":
+                    text(fragment)
+                    segments.append({"kind": "image", "url": image_source(child)})
+                    fragment = ""
+                elif child.type in ("hardbreak", "softbreak"):
+                    fragment += "\n"
+                else:
+                    fragment += child.content
+            text(fragment)
+    text("".join(lines[cursor:]))
     return segments
 
 
@@ -103,29 +126,3 @@ def word_paragraphs(text: str) -> Iterator[tuple[str, str]]:
             yield bullet[1], "List Bullet"
     if paragraph:
         yield "\n".join(paragraph).strip(), "Normal"
-
-
-def parse_gfm_table(raw: str) -> list[list[str]]:
-    """Парсит GFM-таблицу в матрицу ячеек; строку-разделитель |---| пропускает."""
-    rows: list[list[str]] = []
-    for line in raw.strip().split("\n"):
-        line_st = line.strip()
-        if not line_st.startswith("|"):
-            continue
-        inner = line_st.strip("|")
-        cells = [c.strip() for c in inner.split("|")]
-        if not cells:
-            continue
-        if all(_is_separator_cell(c) for c in cells):
-            continue
-        rows.append(cells)
-    if not rows:
-        raise FileWriteError("Failed to parse markdown table (no data rows)")
-    return rows
-
-
-def _is_separator_cell(cell: str) -> bool:
-    s = cell.strip()
-    if not s:
-        return False
-    return bool(re.fullmatch(r":?-{3,}:?", s))

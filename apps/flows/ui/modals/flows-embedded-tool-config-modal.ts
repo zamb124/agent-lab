@@ -292,6 +292,9 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
                 const merged: Record<string, unknown> = { ...base };
                 const raw = isPlainObject(this.toolRef) ? this.toolRef : null;
                 if (raw !== null) {
+                    if (isPlainObject(raw.params)) {
+                        merged.params = { ...raw.params };
+                    }
                     if (isPlainObject(raw.input_mapping)) {
                         merged.input_mapping = raw.input_mapping;
                     }

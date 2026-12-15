@@ -29,6 +29,7 @@ from core.context import reset_context, set_context
 from core.context.job_context import resolve_user_roles_in_company
 from core.di.boundary import require_di
 from core.di.platform import PlatformDi
+from core.frontend.mobile_discovery import guest_destination
 from core.identity.runtime_users import ensure_persisted_runtime_user
 from core.internal_context_headers import parse_internal_context_headers
 from core.logging import bind_log_context, get_logger
@@ -177,7 +178,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         except HTTPException as e:
             accept = request.headers.get("accept", "")
             if e.status_code == 401 and "text/html" in accept:
-                return RedirectResponse(url="/", status_code=302)  # На главную для авторизации
+                return RedirectResponse(url=guest_destination(request), status_code=302)
             if e.status_code in (403, 404) and browser_request_accepts_company_access_error_html(
                 request
             ):

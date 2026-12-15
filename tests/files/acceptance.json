@@ -1,0 +1,308 @@
+{
+  "A01": [],
+  "A02": [
+    "tests.core.files.test_file_windows::test_resume_inside_page_restores_both_complete_versions[docx]"
+  ],
+  "A03": [
+    "tests.core.files.test_file_windows::test_resume_inside_page_restores_both_complete_versions[txt]"
+  ],
+  "A04": [
+    "tests.core.files.test_file_operations::test_same_archive_paths_distinct_identity_and_empty_file"
+  ],
+  "A05": [
+    "tests.core.files.test_file_operations::test_markdown_roundtrip_keeps_structure_and_escaping"
+  ],
+  "A06": [
+    "tests.core.files.live.test_file_reader_vision_live::test_live_mixed_photo_print_scan_and_native_pdf",
+    "tests.core.files.live.test_file_reader_vision_live::test_live_vision_png_prints_marker[random]",
+    "tests.core.files.live.test_file_reader_vision_live::test_live_vision_png_prints_marker[small-print]",
+    "tests.core.files.live.test_file_reader_vision_live::test_live_vision_scanned_pdf_prints_marker"
+  ],
+  "A07": [
+    "tests.core.files.test_file_operations::test_locked_corrupt_misnamed_and_blank_pdf"
+  ],
+  "A08": [
+    "tests.core.files.test_file_operations::test_email_with_same_named_archives_honors_recursive_budget",
+    "tests.core.files.test_file_operations::test_archive_shared_budget",
+    "tests.core.files.test_file_operations::test_gzip_respects_shared_expansion_limit"
+  ],
+  "A09": [],
+  "A10": [],
+  "B01": [],
+  "B02": [
+    "tests.capabilities.test_files_read_capability::test_folder_assembly_and_complete_search_export_without_model"
+  ],
+  "B03": [],
+  "B04": [
+    "tests.core.files.test_file_writer::test_table_export_roundtrip[True]",
+    "tests.core.files.test_file_writer::test_table_export_roundtrip[False]"
+  ],
+  "B05": [],
+  "B06": [],
+  "B07": [
+    "tests.office.test_document_mutations::test_reject_word_review_layers_before_rewriting"
+  ],
+  "B08": [
+    "tests.office.test_document_mutations::test_xlsx_update_and_replace_preserve_formulas_other_sheets_and_types"
+  ],
+  "B09": [
+    "tests.core.files.test_file_operations::test_addressed_edit_preserves_whitespace_and_first_image",
+    "tests.capabilities.test_files_read_capability::test_file_operations_preserve_session_and_versions"
+  ],
+  "B10": [],
+  "C01": [],
+  "C02": [
+    "tests.core.files.test_file_operations::test_grep_targets_separate_name_visible_text_and_markup"
+  ],
+  "C03": [
+    "tests.capabilities.test_files_read_capability::test_folder_assembly_and_complete_search_export_without_model"
+  ],
+  "C04": [
+    "tests.capabilities.test_files_read_capability::test_export_one_comparison_from_word_and_pdf"
+  ],
+  "C05": [
+    "tests.capabilities.test_files_read_capability::test_exact_changes_and_section_moves",
+    "tests.core.files.test_file_operations::test_ambiguous_or_changed_sections_are_not_moves"
+  ],
+  "C06": [
+    "tests.core.files.live.test_file_reader_vision_live::test_live_definition_change_references_dependent_clause",
+    "tests.capabilities.test_files_read_capability::test_file_model_instructions_reach_vision_and_comparison"
+  ],
+  "C07": [
+    "tests.core.files.test_file_operations::test_image_reference_assembly_and_binary_change",
+    "tests.capabilities.test_files_read_capability::test_comparison_distinguishes_bytes_images_and_review_layers"
+  ],
+  "C08": [
+    "tests.capabilities.test_files_read_capability::test_word_and_unreadable_signature_scan_are_incomplete"
+  ],
+  "C09": [
+    "tests.capabilities.test_files_read_capability::test_comparison_distinguishes_bytes_images_and_review_layers"
+  ],
+  "D01": [],
+  "D02": [],
+  "D03": [],
+  "D04": [],
+  "D05": [
+    "tests.crm.test_memory_publications::test_publication_lifecycle",
+    "tests.crm.test_memory_publications::test_policy_blocks_retain",
+    "tests.flows.unit.test_agent_memory_resource::test_published_memory_cannot_define_local_writes",
+    "tests.flows.integration.test_agent_memory_reflect_tool::test_read_only_publication_does_not_enable_reflect"
+  ],
+  "D06": [],
+  "E01": [],
+  "E02": [
+    "tests.capabilities.test_files_read_capability::test_no_models_on_native_and_scanned_sources"
+  ],
+  "E03": [],
+  "E04": [],
+  "E05": [
+    "tests.capabilities.test_files_read_capability::test_private_session_denies_other_users_and_tenants_across_file_operations"
+  ],
+  "E06": [],
+  "E07": [],
+  "E08": [],
+  "E09": [],
+  "F01": [
+    "tests.core.files.test_file_writer::test_word_internal_picture_preserves_order_and_relationship",
+    "tests.capabilities.test_files_read_capability::test_nested_image_export_by_reference"
+  ],
+  "F02": [],
+  "F03": [],
+  "F04": [
+    "tests.capabilities.test_files_read_capability::test_embedded_picture_in_permanent_word_survives_session_purge"
+  ],
+  "F05": [],
+  "F06": [],
+  "F07": [],
+  "F08": [],
+  "F09": [],
+  "F10": [
+    "tests.files.test_concurrent_replace::test_duplicate_write_preserves_winning_object",
+    "tests.files.test_files_service::test_missing_catalog_compensates_uploaded_object_and_retry"
+  ],
+  "F11": [],
+  "F12": [
+    "tests.core.files.test_file_operations::test_inline_mail_part_by_content_id_without_external_fetch"
+  ],
+  "F13": [],
+  "F14": [],
+  "G01": [
+    "tests.capabilities.test_files_read_capability::test_search_report_preserves_all_locations_without_returning_text"
+  ],
+  "G02": [
+    "tests.core.files.test_file_operations::test_search_explicit_text_pdf_and_nested_word_in_order"
+  ],
+  "G03": [
+    "tests.capabilities.test_files_read_capability::test_search_report_preserves_all_locations_without_returning_text",
+    "tests.core.files.test_file_operations::test_grep_excludes_partial_negatives_and_empty_selection"
+  ],
+  "G04": [
+    "tests.capabilities.test_files_read_capability::test_catalog_search_beyond_one_thousand_candidates"
+  ],
+  "G05": [
+    "tests.core.files.test_file_operations::test_grep_regex_and_literal_boundaries[[abc]-literal-expected0]",
+    "tests.core.files.test_file_operations::test_grep_regex_and_literal_boundaries[[abc]-regex-expected1]",
+    "tests.core.files.test_file_operations::test_grep_regex_and_literal_boundaries[\\u0401\\u0436-literal-expected2]",
+    "tests.core.files.test_file_operations::test_search_requires_explicit_scope_and_safe_pattern"
+  ],
+  "G06": [
+    "tests.core.files.test_file_operations::test_grep_regex_and_literal_boundaries[[abc]-literal-expected0]",
+    "tests.core.files.test_file_operations::test_grep_regex_and_literal_boundaries[[abc]-regex-expected1]",
+    "tests.core.files.test_file_operations::test_grep_regex_and_literal_boundaries[\\u0401\\u0436-literal-expected2]",
+    "tests.core.files.test_file_operations::test_whole_line_and_file_boundaries"
+  ],
+  "G07": [
+    "tests.core.files.test_file_operations::test_grep_line_count_occurrences_and_overlapping_context"
+  ],
+  "G08": [
+    "tests.core.files.test_file_operations::test_grep_line_count_occurrences_and_overlapping_context"
+  ],
+  "G09": [
+    "tests.core.files.test_file_operations::test_grep_excludes_partial_negatives_and_empty_selection"
+  ],
+  "G10": [
+    "tests.core.files.test_file_operations::test_grep_line_count_occurrences_and_overlapping_context"
+  ],
+  "G11": [
+    "tests.core.files.test_file_operations::test_search_archive_masks_and_reopen_hit"
+  ],
+  "G12": [
+    "tests.core.files.test_file_operations::test_whole_line_and_file_boundaries",
+    "tests.core.files.test_file_operations::test_search_crosses_virtual_boundary_and_diff_keeps_tail"
+  ],
+  "G13": [
+    "tests.capabilities.test_files_read_capability::test_search_report_preserves_all_locations_without_returning_text"
+  ],
+  "G14": [],
+  "H01": [
+    "tests.core.files.test_file_operations::test_word_only_selected_image_reaches_vision"
+  ],
+  "H02": [
+    "tests.core.files.test_file_operations::test_word_only_selected_image_reaches_vision"
+  ],
+  "H03": [
+    "tests.core.files.test_file_operations::test_archive_word_duplicate_picture_references_and_expansion"
+  ],
+  "H04": [
+    "tests.core.files.test_file_operations::test_archive_word_duplicate_picture_references_and_expansion"
+  ],
+  "H05": [
+    "tests.core.files.test_file_operations::test_email_archive_pdf_embedded_file_uses_one_address_chain"
+  ],
+  "H06": [
+    "tests.core.files.test_file_operations::test_container_directory_and_open_member[.zip]",
+    "tests.core.files.test_file_operations::test_container_directory_and_open_member[.tar]",
+    "tests.core.files.test_file_operations::test_container_directory_and_open_member[.tar.gz]",
+    "tests.core.files.test_file_operations::test_container_directory_and_open_member[.txt.gz]",
+    "tests.core.files.test_file_operations::test_container_unreadable_is_not_empty[sample-7z]",
+    "tests.core.files.test_file_operations::test_container_unreadable_is_not_empty[sample-rar]"
+  ],
+  "H07": [
+    "tests.core.files.test_file_operations::test_archive_word_duplicate_picture_references_and_expansion",
+    "tests.core.files.test_file_operations::test_same_archive_paths_distinct_identity_and_empty_file"
+  ],
+  "H08": [
+    "tests.capabilities.test_files_read_capability::test_read_cursor_and_link_survive_short_budget_in_picture_description"
+  ],
+  "H09": [
+    "tests.core.files.test_file_operations::test_archive_directory_pages_keep_every_link_without_expansion"
+  ],
+  "H10": [
+    "tests.capabilities.test_files_read_capability::test_table_and_archive_cursors_resume_separately"
+  ],
+  "H11": [
+    "tests.capabilities.test_files_read_capability::test_file_operations_preserve_session_and_versions"
+  ],
+  "H12": [
+    "tests.core.files.test_file_operations::test_archive_shared_budget",
+    "tests.core.files.test_file_operations::test_archive_paths_and_depth",
+    "tests.core.files.test_file_operations::test_gzip_respects_shared_expansion_limit",
+    "tests.core.files.test_file_operations::test_email_with_same_named_archives_honors_recursive_budget"
+  ],
+  "H13": [
+    "tests.core.files.test_file_operations::test_mixed_archive_errors_are_local_and_search_is_partial"
+  ],
+  "H14": [],
+  "H15": [],
+  "H16": [
+    "tests.capabilities.test_files_read_capability::test_nested_archive_comparison_preserves_picture_address"
+  ],
+  "H17": [
+    "tests.capabilities.test_files_read_capability::test_mixed_read_preserves_order_and_redacts_inaccessible_files",
+    "tests.core.files.test_file_writer::test_auto_never_decodes_ordinary_text_as_binary"
+  ],
+  "H18": [
+    "tests.capabilities.test_files_read_capability::test_read_cursor_and_link_survive_short_budget_in_picture_description",
+    "tests.core.files.test_file_windows::test_file_link_is_not_split_and_small_budget_preserves_offset"
+  ],
+  "J01": [],
+  "J02": [],
+  "J03": [],
+  "J04": [
+    "tests.capabilities.test_files_read_capability::test_search_spreadsheet_keeps_literal_text_and_reopens_version"
+  ],
+  "J05": [],
+  "J06": [],
+  "K01": [],
+  "K02": [],
+  "K03": [
+    "tests.capabilities.test_files_read_capability::test_template_and_comparison_stay_in_the_originating_documents_session",
+    "tests.capabilities.test_files_read_capability::test_file_operations_preserve_session_and_versions"
+  ],
+  "K04": [],
+  "K05": [],
+  "K06": [
+    "tests.capabilities.test_files_read_capability::test_embedded_picture_in_permanent_word_survives_session_purge"
+  ],
+  "K07": [],
+  "K08": [
+    "tests.capabilities.test_files_read_capability::test_private_session_denies_other_users_and_tenants_across_file_operations"
+  ],
+  "K09": [
+    "tests.files.test_files_service::test_missing_catalog_compensates_uploaded_object_and_retry"
+  ],
+  "K10": [],
+  "P01": [
+    "tests.core.files.test_file_windows::test_pdf_overview_and_zero_budget"
+  ],
+  "P02": [
+    "tests.core.files.test_file_windows::test_pdf_overview_and_zero_budget"
+  ],
+  "P03": [
+    "tests.core.files.test_file_windows::test_pdf_direct_first_middle_and_last"
+  ],
+  "P04": [
+    "tests.core.files.test_file_windows::test_pdf_resume_through_page_43_without_leaving_range"
+  ],
+  "P05": [
+    "tests.core.files.test_file_operations::test_scan_blank_and_outside_are_distinct"
+  ],
+  "P06": [
+    "tests.core.files.test_file_windows::test_pdf_open_end_outside_and_clamped"
+  ],
+  "P07": [
+    "tests.core.files.test_file_windows::test_resume_inside_page_restores_both_complete_versions[txt]",
+    "tests.core.files.test_file_windows::test_resume_inside_page_restores_both_complete_versions[docx]"
+  ],
+  "P08": [],
+  "P09": [
+    "tests.core.files.test_file_windows::test_nested_page_coordinate_independent_of_archive_position"
+  ],
+  "P10": [
+    "tests.core.files.test_file_windows::test_independent_file_windows_in_small_budget"
+  ],
+  "P11": [
+    "tests.core.files.test_file_windows::test_unknown_overview_and_stale_snapshot"
+  ],
+  "P12": [
+    "tests.core.files.test_file_windows::test_unknown_overview_and_stale_snapshot",
+    "tests.core.files.test_file_windows::test_selection_conflicts"
+  ],
+  "Q01": [
+    "tests.scripts.test_file_acceptance::test_missing_or_skipped_evidence_blocks_acceptance",
+    "tests.scripts.test_file_acceptance::test_plan_and_matrix_agree"
+  ],
+  "Q02": [
+    "tests.scripts.test_file_acceptance::test_stale_tree_and_unrelated_failures_block_acceptance"
+  ]
+}

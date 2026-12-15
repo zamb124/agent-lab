@@ -121,13 +121,13 @@ class CompanyStorageService:
 
     async def delete(self, company_id: str, storage_id: str) -> None:
         row = await self._owned(company_id, storage_id)
-        alive = await FileRecord.count_for_storage(storage_id)
+        alive = await FileRecord.count_for_storage(storage_id, company_id=company_id)
         if alive > 0:
             raise PlatformConflictError("object storage still has files")
         routes = await StorageRoute.list_unordered_for_storage(storage_id)
         if routes:
             raise PlatformConflictError("object storage still has routes")
-        running = await StorageMigration.running_for_source(storage_id)
+        running = await StorageMigration.running_for_source(storage_id, company_id=company_id)
         if running is not None:
             raise PlatformConflictError("object storage has a running migration")
         if row.state == ObjectStorageState.ACTIVE.value:
@@ -169,26 +169,30 @@ class CompanyStorageService:
     ) -> StorageMigration:
         if source_storage_id == target_storage_id:
             raise PlatformConflictError("migration source and target are the same storage")
-        source = await self._owned(company_id, source_storage_id)
+        source = (
+            None if source_storage_id == PLATFORM_STORAGE_ID
+            else await self._owned(company_id, source_storage_id)
+        )
         if target_storage_id != PLATFORM_STORAGE_ID:
             target = await self._owned(company_id, target_storage_id)
             if target.state != ObjectStorageState.ACTIVE.value:
                 raise PlatformConflictError(f"object storage {target_storage_id} is {target.state}")
-        if source.state not in (ObjectStorageState.ACTIVE.value, ObjectStorageState.DRAINING.value):
+        if source is not None and source.state not in (ObjectStorageState.ACTIVE.value, ObjectStorageState.DRAINING.value):
             raise PlatformConflictError(f"object storage {source_storage_id} is {source.state}")
-        existing = await StorageMigration.running_for_source(source_storage_id)
+        existing = await StorageMigration.running_for_source(source_storage_id, company_id=company_id)
         if existing is not None:
             raise PlatformConflictError("a migration from this storage is already running")
-        source.state = ObjectStorageState.DRAINING.value
-        source.updated_at = datetime.now(timezone.utc)
-        _ = await ObjectStorage.set(source)
+        if source is not None:
+            source.state = ObjectStorageState.DRAINING.value
+            source.updated_at = datetime.now(timezone.utc)
+            _ = await ObjectStorage.set(source)
         migration = StorageMigration(
             storage_migration_id=f"mig_{uuid.uuid4().hex[:16]}",
             company_id=company_id,
             source_storage_id=source_storage_id,
             target_storage_id=target_storage_id,
             state=StorageMigrationState.RUNNING.value,
-            files_total=await FileRecord.count_for_storage(source_storage_id),
+            files_total=await FileRecord.count_for_storage(source_storage_id, company_id=company_id),
             created_at=datetime.now(timezone.utc),
             updated_at=datetime.now(timezone.utc),
         )

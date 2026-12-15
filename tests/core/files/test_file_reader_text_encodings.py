@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.files.reader import FileReader
+from core.files.reader import FileReader, ReadFileArgs
 from core.files.reader.models import FileReadKind
 from tests.core.files.corpus.manifest import CORPUS_DIR
 
@@ -47,9 +47,9 @@ async def test_text_decoded_correctly_for_encoding(
     """
     raw = extra_bom + _MARKER.encode(codec)
     reader = FileReader()
-    result = await reader.read_raw(raw, file_name="test_encoding.txt")
-    assert result.detected_kind == FileReadKind.TEXT
-    assert result.page_count == 1
+    result = await reader.read(raw, ReadFileArgs(), file_name="test_encoding.txt")
+    assert result.kind == FileReadKind.TEXT
+    assert len(result.pages) == 1
     assert _MARKER in result.pages[0].text, (
         f"Кодировка {codec!r}: маркер не найден. "
         f"Первые байты: {raw[:10].hex()!r}. "
@@ -68,8 +68,8 @@ async def test_real_corpus_utf16_txt_readable() -> None:
     if not path.exists():
         pytest.skip("Файл отсутствует в корпусе")
     reader = FileReader()
-    result = await reader.read_raw(path)
-    assert result.detected_kind == FileReadKind.TEXT
+    result = await reader.read(path, ReadFileArgs())
+    assert result.kind == FileReadKind.TEXT
     assert "test document" in result.pages[0].text
 
 
@@ -78,16 +78,16 @@ async def test_real_corpus_utf16_be_txt_no_bom_does_not_crash() -> None:
     """fake-text-utf-16-be.txt хранится БЕЗ BOM в unstructured/example-docs.
 
     charset_normalizer не детектирует bare UTF-16 BE надёжно — возвращает latin-1.
-    Важно: reader.read_raw() НЕ должен падать; detected_kind=TEXT.
+    Важно: reader.read() НЕ должен падать; detected_kind=TEXT.
     Содержимое может быть garbled (это documented limitation).
     """
     path = CORPUS_DIR / "fake-text-utf-16-be.txt"
     if not path.exists():
         pytest.skip("Файл отсутствует в корпусе")
     reader = FileReader()
-    result = await reader.read_raw(path)
-    assert result.detected_kind == FileReadKind.TEXT
-    assert result.page_count == 1
+    result = await reader.read(path, ReadFileArgs())
+    assert result.kind == FileReadKind.TEXT
+    assert len(result.pages) == 1
 
 
 @pytest.mark.asyncio
@@ -95,16 +95,16 @@ async def test_real_corpus_utf16_le_txt_no_bom_does_not_crash() -> None:
     """fake-text-utf-16-le.txt хранится БЕЗ BOM в unstructured/example-docs.
 
     charset_normalizer не детектирует bare UTF-16 LE надёжно — возвращает latin-1.
-    Важно: reader.read_raw() НЕ должен падать; detected_kind=TEXT.
+    Важно: reader.read() НЕ должен падать; detected_kind=TEXT.
     Содержимое может быть garbled (это documented limitation).
     """
     path = CORPUS_DIR / "fake-text-utf-16-le.txt"
     if not path.exists():
         pytest.skip("Файл отсутствует в корпусе")
     reader = FileReader()
-    result = await reader.read_raw(path)
-    assert result.detected_kind == FileReadKind.TEXT
-    assert result.page_count == 1
+    result = await reader.read(path, ReadFileArgs())
+    assert result.kind == FileReadKind.TEXT
+    assert len(result.pages) == 1
 
 
 @pytest.mark.asyncio
@@ -114,8 +114,8 @@ async def test_real_corpus_utf32_txt_readable() -> None:
     if not path.exists():
         pytest.skip("Файл отсутствует в корпусе")
     reader = FileReader()
-    result = await reader.read_raw(path)
-    assert result.detected_kind == FileReadKind.TEXT
+    result = await reader.read(path, ReadFileArgs())
+    assert result.kind == FileReadKind.TEXT
     assert "test document" in result.pages[0].text
 
 
@@ -126,6 +126,6 @@ async def test_real_corpus_utf16_csv_readable() -> None:
     if not path.exists():
         pytest.skip("Файл отсутствует в корпусе")
     reader = FileReader()
-    result = await reader.read_raw(path)
-    assert result.detected_kind == FileReadKind.TEXT
+    result = await reader.read(path, ReadFileArgs())
+    assert result.kind == FileReadKind.TEXT
     assert "Stanley" in result.pages[0].text

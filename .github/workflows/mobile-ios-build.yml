@@ -1,0 +1,53 @@
+name: mobile-ios-build
+on:
+  workflow_dispatch:
+    inputs:
+      product:
+        description: Product key from mobile/config/products.json
+        type: string
+        required: true
+      version:
+        description: Version x.y.z
+        type: string
+        required: true
+      build:
+        description: New build number
+        type: string
+        required: true
+      mode:
+        description: Choose internal to upload to TestFlight
+        type: choice
+        options: [build, internal]
+        default: build
+
+permissions:
+  contents: read
+jobs:
+  archive:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: macos-26
+    environment: mobile-${{ inputs.product }}-ios
+    concurrency: mobile-${{ inputs.product }}-ios
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - run: make mobile-test
+      - name: Archive with automatic signing
+        env:
+          PRODUCT: ${{ inputs.product }}
+          VERSION: ${{ inputs.version }}
+          BUILD: ${{ inputs.build }}
+          MODE: ${{ inputs.mode }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_P8_BASE64: ${{ secrets.ASC_P8_BASE64 }}
+        run: |
+          umask 077
+          export ASC_P8="$RUNNER_TEMP/AuthKey.p8"
+          trap 'rm -f "$ASC_P8"' EXIT
+          printf '%s' "$ASC_P8_BASE64" | base64 -D > "$ASC_P8"
+          unset ASC_P8_BASE64
+          bash mobile/scripts/internal.sh "$PRODUCT" ios "$VERSION" "$BUILD" "$MODE"

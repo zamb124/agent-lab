@@ -362,8 +362,9 @@ entries:
     expected_kind: text
     expected_text_substring: deer
   simple.zip:
-    expected_kind: unknown
-    is_unsupported: true
+    expected_kind: archive
+    expected_min_pages: 2
+    expected_text_substring: ideas-page.html
   single-column.csv:
     expected_kind: text
   spring-weather.html.json:

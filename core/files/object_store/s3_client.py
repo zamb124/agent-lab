@@ -2,7 +2,7 @@
 S3 клиент для работы с объектным хранилищем.
 Поддерживает AWS S3 и совместимые сервисы (Yandex Object Storage, SeaweedFS, MinIO, VK Cloud).
 
-ВАЖНО: БЕЗ try-except блоков - fail-fast подход.
+Проверка наличия объекта возвращает False для отсутствующего ключа. Остальные ошибки передаются вызывающему коду.
 """
 
 from __future__ import annotations
@@ -24,6 +24,12 @@ from core.files.s3_sigv4_clock import ensure_sigv4_clock_aligned_with_endpoint
 from core.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+def is_missing_object(exc: ClientError) -> bool:
+    code = exc.response.get("Error", {}).get("Code", "")
+    status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
+    return code in ("404", "NoSuchKey", "NotFound") or (status == 404 and not code)
 
 
 @dataclass(frozen=True, slots=True)
@@ -546,7 +552,12 @@ class S3Client:
 
         client = await self._get_client()
 
-        _ = await client.head_object(Bucket=target_bucket, Key=key)
+        try:
+            _ = await client.head_object(Bucket=target_bucket, Key=key)
+        except ClientError as exc:
+            if is_missing_object(exc):
+                return False
+            raise
         return True
 
     async def get_object_metadata(

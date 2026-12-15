@@ -20,7 +20,7 @@ export const sidebarHostStyles = css`
         transition: width var(--motion-duration-layout) ease,
                     min-width var(--motion-duration-layout) ease;
         /* iOS Safe Area - учитываем notch и статус-бар */
-        padding-top: env(safe-area-inset-top, 0);
+        padding-top: var(--platform-safe-top);
     }
 
     /* ========== COLLAPSED MODE ========== */

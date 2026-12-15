@@ -22,6 +22,8 @@ export class OfficeFileToolbar extends PlatformElement {
         pageTitle: { type: String, attribute: 'page-title' },
         searchQuery: { type: String, attribute: 'search-query' },
         searchMode: { type: String, attribute: 'search-mode' },
+        selectionSearch: { type: Boolean, attribute: "selection-search" },
+        contentSearchAvailable: { type: Boolean, attribute: 'content-search-available' },
         semanticSearchAvailable: { type: Boolean, attribute: 'semantic-search-available' },
         viewMode: { type: String, attribute: 'view-mode' },
         actionsDisabled: { type: Boolean, attribute: 'actions-disabled' },
@@ -31,6 +33,8 @@ export class OfficeFileToolbar extends PlatformElement {
     declare pageTitle: string;
     declare searchQuery: string;
     declare searchMode: string;
+    declare selectionSearch: boolean;
+    declare contentSearchAvailable: boolean;
     declare semanticSearchAvailable: boolean;
     declare viewMode: string;
     declare actionsDisabled: boolean;
@@ -85,6 +89,9 @@ export class OfficeFileToolbar extends PlatformElement {
             }
             .overflow-item { ${menuItem} }
             .command platform-icon { display: none; }
+            @container (max-width: 21rem) {
+                .search-wrap .search-mode-btn { padding-inline: var(--space-1); }
+            }
             @container (max-width: 767px) {
                 .search-wrap { max-width: none; }
                 .command span { display: none; }
@@ -105,6 +112,7 @@ export class OfficeFileToolbar extends PlatformElement {
         this.pageTitle = '';
         this.searchQuery = '';
         this.searchMode = 'files';
+        this.contentSearchAvailable = false;
         this.semanticSearchAvailable = false;
         this.viewMode = 'list';
         this.actionsDisabled = false;
@@ -124,7 +132,7 @@ export class OfficeFileToolbar extends PlatformElement {
     }
 
     private _setSearchMode(mode: string) {
-        if (mode !== 'files' && mode !== 'semantic') return;
+        if (mode !== 'files' && mode !== 'literal' && mode !== 'semantic') return;
         if (mode === 'semantic' && this.semanticSearchAvailable !== true) return;
         this.emit('search-mode-change', { searchMode: mode });
     }
@@ -170,11 +178,12 @@ export class OfficeFileToolbar extends PlatformElement {
                         input-type="search"
                         pill-density="dense"
                         mode="edit"
-                        .placeholder=${this.t('toolbar.searchPlaceholder')}
+                        .placeholder=${this.searchMode === 'files' ? this.t('toolbar.searchPlaceholder') :
+                            this.searchMode === 'literal' ? this.t(this.selectionSearch ? 'toolbar.selectionPlaceholder' : 'toolbar.literalPlaceholder') : this.t('toolbar.semanticPlaceholder')}
                         .value=${this.searchQuery}
                         @change=${this._onSearchChange}
                     >
-                        ${this.semanticSearchAvailable ? html`
+                        ${this.contentSearchAvailable ? html`
                             <div
                                 slot="suffix"
                                 class="search-mode-segment"
@@ -185,17 +194,29 @@ export class OfficeFileToolbar extends PlatformElement {
                                 <button
                                     type="button"
                                     class="search-mode-btn ${this.searchMode === 'files' ? 'active' : ''}"
+                                    aria-pressed="${this.searchMode === 'files'}"
                                     @click=${() => this._setSearchMode('files')}
                                 >
                                     ${this.t('toolbar.searchModeFiles')}
                                 </button>
                                 <button
                                     type="button"
+                                    class="search-mode-btn ${this.searchMode === 'literal' ? 'active' : ''}"
+                                    aria-pressed="${this.searchMode === 'literal'}"
+                                    @click=${() => this._setSearchMode('literal')}
+                                >
+                                    ${this.t('toolbar.searchModeLiteral')}
+                                </button>
+                                ${this.semanticSearchAvailable ? html`
+                                <button
+                                    type="button"
                                     class="search-mode-btn ${this.searchMode === 'semantic' ? 'active' : ''}"
+                                    aria-pressed="${this.searchMode === 'semantic'}"
                                     @click=${() => this._setSearchMode('semantic')}
                                 >
                                     ${this.t('toolbar.searchModeSemantic')}
                                 </button>
+                                ` : nothing}
                             </div>
                         ` : nothing}
                     </platform-field>

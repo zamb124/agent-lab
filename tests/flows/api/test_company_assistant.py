@@ -209,7 +209,7 @@ async def test_member_can_create_independent_assistants(
                 assert require_json_object(result, "skill result")["success"] is True
         enabled = {ref.tool_id for ref in host.pending_tool_refs}
         assert {
-            "local_read", "local_upload_file", "documents_read", "work_item_create",
+            "local_read", "local_upload_file", "read_file", "work_item_create",
             "mail_save_draft", "gdocs_read_document", "stock_quants_list", "db_schema",
             "list_files", "images_generate", "pravo_catalog_search", "runet_search",
         } <= enabled

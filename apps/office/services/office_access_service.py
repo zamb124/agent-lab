@@ -16,8 +16,7 @@ from apps.office.models.api import (
     OfficeResourceAccessRotateLinkResponse,
 )
 from apps.office.models.link import DocumentLink
-from apps.office.services.document_lifecycle import document_title
-from apps.office.services.file_binding_metadata import resolve_binding_metadata
+from apps.office.services.file_binding_metadata import document_title, resolve_binding_metadata
 from apps.office.services.public_link_tokens import create_share_token
 from core.auth.utils import hash_token
 from core.authz.models import AuthzCheckItem, AuthzObject, AuthzSubject, AuthzTuple

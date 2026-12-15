@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import mimetypes
+from contextlib import suppress
 from pathlib import Path
 
 from platform_sdk.errors import parse
@@ -19,8 +21,8 @@ async def upload_file(
     segment: str,
     spec: JsonObject,
 ) -> JsonObject:
-    data = path.read_bytes()
-    if len(data) == 0:
+    size = path.stat().st_size
+    if size == 0:
         raise ValueError(f"{path} is empty")
     content_type = mimetypes.guess_type(path.name)[0]
     if content_type is None:
@@ -31,7 +33,8 @@ async def upload_file(
         await client.request("GET", f"{prefix}/upload-config", retry=True),
         "upload-config",
     )
-    digest = hashlib.sha256(data).hexdigest()
+    with path.open("rb") as source:
+        digest = (await asyncio.to_thread(hashlib.file_digest, source, "sha256")).hexdigest()
     initiated = parse(
         UploadInit,
         await client.request(
@@ -41,7 +44,7 @@ async def upload_file(
                 "spec": spec,
                 "original_name": path.name,
                 "content_type": content_type,
-                "file_size": len(data),
+                "file_size": size,
                 "content_sha256_hex": digest,
             },
         ),
@@ -49,21 +52,31 @@ async def upload_file(
     )
     upload_id = initiated.upload_id
     chunk_size = config.chunk_size_bytes
-    part = 1
-    offset = 0
-    while offset < len(data):
-        piece = data[offset : offset + chunk_size]
-        await client.request(
-            "PUT",
-            f"{prefix}/uploads/{upload_id}/parts/{part}",
-            content=piece,
-            headers={"Content-Type": "application/octet-stream"},
-        )
-        offset += len(piece)
-        part += 1
+    resource = f"{prefix}/uploads/{upload_id}"
+    sent = hashlib.sha256()
+    try:
+        with path.open("rb") as source:
+            for part, offset in enumerate(range(0, size, chunk_size), start=1):
+                expected = min(chunk_size, size - offset)
+                piece = await asyncio.to_thread(source.read, expected)
+                if len(piece) != expected:
+                    raise ValueError(f"{path} changed during upload")
+                sent.update(piece)
+                await client.request(
+                    "PUT",
+                    f"{resource}/parts/{part}",
+                    content=piece,
+                    headers={"Content-Type": "application/octet-stream"},
+                )
+            if source.read(1) or sent.hexdigest() != digest:
+                raise ValueError(f"{path} changed during upload")
+    except (Exception, asyncio.CancelledError):
+        with suppress(Exception):
+            await client.request("DELETE", resource)
+        raise
     completed = parse(
         FileRef,
-        await client.request("POST", f"{prefix}/uploads/{upload_id}/complete"),
+        await client.request("POST", f"{resource}/complete"),
         "upload-complete",
     )
     return dump(completed)

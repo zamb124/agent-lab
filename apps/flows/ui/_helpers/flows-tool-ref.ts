@@ -373,6 +373,10 @@ export function nodeConfigToToolRef(node: unknown): Record<string, unknown> {
     }
     const nodeType = asString(node.node_type);
     if (nodeType === 'builtin' || node.builtin === true) {
+        const params = node.params;
+        if (isPlainObject(params) && Object.keys(params).length > 0) {
+            return { tool_id: nid, params: { ...params } };
+        }
         return { tool_id: nid };
     }
     if (nodeType === 'code' || (typeof node.code === 'string' && node.code.length > 0 && nodeType.length === 0)) {

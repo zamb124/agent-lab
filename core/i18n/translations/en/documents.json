@@ -129,8 +129,12 @@
         "refresh": "Refresh",
         "moreActions": "More actions",
         "searchModeAria": "Search mode",
-        "searchModeFiles": "Files",
-        "searchModeSemantic": "Semantic"
+        "searchModeFiles": "Name",
+        "searchModeLiteral": "Text",
+        "searchModeSemantic": "Meaning",
+        "selectionPlaceholder": "Phrase in selected files",
+        "literalPlaceholder": "Phrase in files in this folder",
+        "semanticPlaceholder": "What are you looking for?"
     },
     "tree": {
         "newSubcatalog": "Subcatalog",
@@ -166,6 +170,10 @@
         "close": "Close"
     },
     "semantic_search": {
+        "failed": "Search failed. Select Refresh to try again.",
+        "counts": "Files checked {{files}} · Matches {{hits}}",
+        "partial": "Some files or lines could not be shown. Results are incomplete.",
+        "location": "Page {{page}} · line {{line}}",
         "loading": "Searching…",
         "empty_query": "Enter a query for semantic search",
         "no_results": "No results found"
@@ -204,6 +212,9 @@
         "absent": "Not in index"
     },
     "bulk": {
+        "scope": "Searching selected files · {{count}}",
+        "search": "Search selection",
+        "wholeFolder": "Search entire folder",
         "selected": "{{count}} selected"
     },
     "trash": {

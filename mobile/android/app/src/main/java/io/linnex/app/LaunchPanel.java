@@ -102,7 +102,16 @@ final class LaunchPanel extends LinearLayout {
             message.setText("Загрузка занимает больше времени, чем обычно");
             retry.setVisibility(VISIBLE);
         }, config.getInt("retryMs", 0));
-        timer.postDelayed(this::failed, config.getInt("timeoutMs", 0));
+        // A slow first load may still be fetching the UI or translations.
+        // Main-frame errors and renderer failures are reported by Navigation.
+        timer.postDelayed(() -> {
+            if (offline) {
+                failed();
+                return;
+            }
+            progress.setVisibility(GONE);
+            message.setText("Приложение пока не открылось. Проверьте подключение к интернету и повторите попытку.");
+        }, config.getInt("timeoutMs", 0));
     }
 
     void ready() {

@@ -206,3 +206,55 @@ spec:
                 {{- include "agentlab.confVolumeMount" . | nindent 16 }}
           volumes:
             {{- include "agentlab.confVolume" . | nindent 12 }}
+---
+# У статуса каждой карточки свой срок жизни в Redis. Сайт не обращается в магазины.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: mobile-stores
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: mobile-stores
+spec:
+  schedule: "17 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # Час на отладку живого пода, дальше GC — Error-поды не копятся
+      # и не держат pod-phase-failed; логи остаются в Loki.
+      ttlSecondsAfterFinished: 3600
+      activeDeadlineSeconds: 300
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            app: mobile-stores
+        spec:
+          restartPolicy: Never
+          {{- include "agentlab.podImagePullSecrets" . | nindent 10 }}
+          {{- include "agentlab.nodeSchedule" (list . "master") | nindent 10 }}
+          containers:
+            - name: mobile-stores
+              image: {{ include "agentlab.image" . }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command:
+                - python
+                - -m
+                - scripts.seo.mobile_stores
+                - --publish
+              env:
+                - name: PYTHONUNBUFFERED
+                  value: "1"
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  cpu: 200m
+                  memory: 256Mi
+              volumeMounts:
+                {{- include "agentlab.confVolumeMount" . | nindent 16 }}
+          volumes:
+            {{- include "agentlab.confVolume" . | nindent 12 }}

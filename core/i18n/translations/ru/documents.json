@@ -129,8 +129,12 @@
         "refresh": "Обновить",
         "moreActions": "Ещё",
         "searchModeAria": "Режим поиска",
-        "searchModeFiles": "Файлы",
-        "searchModeSemantic": "Семантика"
+        "searchModeFiles": "Имя",
+        "searchModeLiteral": "Текст",
+        "searchModeSemantic": "Смысл",
+        "selectionPlaceholder": "Фраза в выбранных файлах",
+        "literalPlaceholder": "Фраза в файлах этой папки",
+        "semanticPlaceholder": "Что вы хотите найти?"
     },
     "tree": {
         "newSubcatalog": "Подкаталог",
@@ -166,6 +170,10 @@
         "close": "Закрыть"
     },
     "semantic_search": {
+        "failed": "Не удалось выполнить поиск. Нажмите «Обновить», чтобы повторить.",
+        "counts": "Проверено файлов {{files}} · Совпадений {{hits}}",
+        "partial": "Показаны доступные совпадения. Часть файлов или строк не вошла в результаты.",
+        "location": "Стр. {{page}} · строка {{line}}",
         "loading": "Ищем…",
         "empty_query": "Введите запрос для семантического поиска",
         "no_results": "Ничего не найдено"
@@ -204,6 +212,9 @@
         "absent": "Не в индексе"
     },
     "bulk": {
+        "scope": "Поиск в выбранных файлах · {{count}}",
+        "search": "Искать в выбранных",
+        "wholeFolder": "Во всей папке",
         "selected": "Выбрано: {{count}}"
     },
     "trash": {

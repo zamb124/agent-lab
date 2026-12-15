@@ -87,6 +87,8 @@ _helpers/           чистые функции сервиса, резолвер
 
 ### PWA
 
+- За установку отвечает общий `pwa-install-banner`. В Safari при подтверждённом App Store показом управляет системный баннер. Выбор продукта, правила для магазинов и проверка устройств → `mobile/docs/DISCOVERY.md`. `[make mobile-test]`
+
 - `/static/core/**`, `/static/frontend/**` и UI-static сервисов — mutable ES-модули по стабильным URL: Service Worker `core/frontend/static/lib/pwa/sw.ts` (esbuild → `embed-dist/pwa/sw.js`) отдаёт их только network-first, Cache Storage — offline fallback; cache-first и stale-while-revalidate запрещены. `[без гейта]`
 - Версия релиза — `server.deployment_version` (`SERVER__DEPLOYMENT_VERSION`) в `/health`; клиент хранит её под `platformStorageKey('core', 'deployment_version')` и при расхождении удаляет кэши `humanitec-*`, обновляет SW и перезагружает окно; `state.pwa.deploymentVersion` — только показ. `[без гейта]`
 - `/sw.js` отдаётся с `Cache-Control: no-cache, no-store, must-revalidate` и `Service-Worker-Allowed: /`; смена стратегии кэша поднимает `CACHE_SCHEMA_VERSION`. `[без гейта]`

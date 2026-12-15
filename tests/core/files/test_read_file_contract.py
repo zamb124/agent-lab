@@ -53,11 +53,14 @@ async def test_corpus_extract_pipeline_invariants(
         entry, unique_id=unique_id, mock_llm_with_queue=mock_llm_with_queue
     )
     raw_result = None
-    if extract.kind not in (FileReadKind.PDF, FileReadKind.SPREADSHEET, FileReadKind.IMAGE):
-        raw_result = await read_corpus_raw(
-            entry, unique_id=unique_id, mock_llm_with_queue=mock_llm_with_queue
-        )
+    if extract.kind not in (FileReadKind.PDF, FileReadKind.SPREADSHEET, FileReadKind.IMAGE, FileReadKind.ARCHIVE):
+        raw_result = await read_corpus_raw(entry, unique_id=unique_id)
 
+    if entry.relative_path == "simple.zip":
+        assert extract.page_layout.unit == "entry"
+        assert [page.label for page in extract.pages] == ["ideas-page.html", "stanley-cups.csv"]
+        assert [page.nested[0].path for page in extract.pages] == [["entry-0"],["entry-1"]]
+        assert all(page.nested[0].bytes_b64 is None for page in extract.pages)
     assert extract.kind == entry.expected_kind
     assert_extract_read_lane(entry, extract)
     assert extract.page_layout.kind == expected_layout_kind(extract, raw_result)

@@ -3,6 +3,7 @@
 import pytest
 from playwright.async_api import Page, expect
 
+from tests.fixtures.test_database_env import TEST_CRM_PORT
 from tests.ui.e2e.shop_e2e_helpers import shop_e2e_create_shop, shop_e2e_open_home
 from tests.ui.e2e.ui_gallery import CO, OUT, capture_screen
 from tests.ui.harness import AppUI
@@ -13,7 +14,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.e2e, pytest.mark.timeout(90)]
 @pytest.mark.timeout(240)
 @pytest.mark.parametrize(("service", "path"), [
     ("frontend", "9004/dashboard"),
-    ("crm", "9003/crm/notes"),
+    ("crm", f"{TEST_CRM_PORT}/crm/notes"),
     ("office", "9008/documents/"),
     ("wiki", "9023/wiki/"),
 ])
@@ -39,7 +40,7 @@ async def test_mobile_header_overflow(ui_mobile_page: Page) -> None:
     """На узком экране действия остаются доступны в меню и возвращаются в ряд после поворота."""
     page = ui_mobile_page
     await page.set_viewport_size({"width": 320, "height": 640})
-    await page.goto(f"{CO}:9003/crm/notes", wait_until="domcontentloaded")
+    await page.goto(f"{CO}:{TEST_CRM_PORT}/crm/notes", wait_until="domcontentloaded")
     header = page.locator("crm-daily-notes-page page-header")
     more = header.locator(".more")
     await expect(more).to_be_visible(timeout=20_000)
@@ -133,7 +134,7 @@ async def test_mobile_flow_palette(ui_mobile_page: Page) -> None:
 async def test_mobile_suggestions_workspace(ui_mobile_page: Page) -> None:
     """Из пустой очереди можно выбрать пространство без доступа к боковой панели."""
     page = ui_mobile_page
-    await page.goto(f"{CO}:9003/crm/suggests", wait_until="domcontentloaded")
+    await page.goto(f"{CO}:{TEST_CRM_PORT}/crm/suggests", wait_until="domcontentloaded")
     queue = page.locator("crm-suggests-page")
     choose = queue.locator("platform-empty-state[icon=folder] platform-button")
     await expect(choose).to_be_visible(timeout=20_000)

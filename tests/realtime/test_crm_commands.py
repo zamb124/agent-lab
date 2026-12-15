@@ -26,11 +26,12 @@ from tests.crm.e2e.attachment_upload_helpers import (
     crm_entity_upload_spec_json,
 )
 from tests.files.chunked_upload_helpers import chunked_upload_file
+from tests.fixtures.test_database_env import TEST_CRM_PORT
 from tests.realtime.centrifugo_ws import connect_centrifugo, rpc_platform_event
 
 _API = "/crm/api/v1"
 _NAMESPACE = "default"
-_ORIGIN = "http://localhost:9003"
+_ORIGIN = f"http://localhost:{TEST_CRM_PORT}"
 _PATH_PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
 _TRANSPORT_MARKER = re.compile(r"-(?:ws|rest)(?=$|\W)")
 _VOLATILE_KEYS = frozenset(
@@ -904,7 +905,7 @@ async def _setup_integration_authorize(ctx: LiveCtx) -> JsonObject:
         "return_path": "/crm/namespaces",
         "return_origin": _ORIGIN,
         "accept_language": "ru",
-        "brand_host": "localhost:9003",
+        "brand_host": f"localhost:{TEST_CRM_PORT}",
     }
 
 

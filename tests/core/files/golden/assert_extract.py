@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.file_ref import FileRef
+from core.files.reader.markdown import extract_markdown
 from core.files.reader.models import (
     ExtractBlock,
     ExtractBlockKind,
@@ -60,7 +61,7 @@ async def assert_file_extract(
     assert extract.page_layout.pages_total == len(extract.pages)
     assert len(extract.pages) >= min_pages
     assert extract.source_checksum == compute_content_checksum_sha256(raw)
-    canonical = extract.canonical_text()
+    canonical = extract_markdown(extract)
     if expect_mock_vision:
         assert _MOCK_VISION in canonical
     else:

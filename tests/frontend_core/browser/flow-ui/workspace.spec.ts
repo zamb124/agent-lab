@@ -255,7 +255,7 @@ describe('общая навигация по личным диалогам', () 
                 urls.push(url.href);
                 return Response.json({ skill_catalog: { desktop_online: false, missing: 1, skills: [
                     { name: 'desktop-workspace', actions: ['local_read', 'local_edit'], restricted: 0, unresolved: 0 },
-                    { name: 'documents', actions: ['documents_read'], restricted: 2, unresolved: 1 },
+                    { name: 'documents', actions: ['read_file'], restricted: 2, unresolved: 1 },
                 ] } });
             }
             const response = await original(input, init);
@@ -282,7 +282,7 @@ describe('общая навигация по личным диалогам', () 
         expect(dialog.scrollWidth).to.equal(dialog.clientWidth);
         qs<HTMLDetailsElement>(root, 'details').open = true;
         await elementUpdated(control);
-        qs(root, 'platform-field').dispatchEvent(new CustomEvent('change', { detail: { value: 'DOCUMENTS_READ' } }));
+        qs(root, 'platform-field').dispatchEvent(new CustomEvent('change', { detail: { value: 'READ_FILE' } }));
         await elementUpdated(control);
         expect(root.querySelectorAll('details')).to.have.length(1);
         expect(root.textContent).not.to.include('local_read');

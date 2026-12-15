@@ -91,7 +91,7 @@ jobs:
           BUILD: ${{ inputs.build }}
           ANDROID_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          node --test mobile/scripts/prepare.test.ts
+          node --test mobile/scripts/prepare.test.ts mobile/scripts/discovery.test.ts
           sdkmanager "platforms;android-36" "build-tools;35.0.0"
           work=$(REQUIRE_PUSH=1 node mobile/scripts/prepare.ts "$PRODUCT" android "$VERSION" "$BUILD")
           cd "$work"

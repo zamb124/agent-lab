@@ -58,6 +58,7 @@ docs/video/*.mov
 /logs/app.log.5
 /logs/
 /tmp/
+/reports/files-acceptance/
 /reports/db_test_profile/
 /reports/postgres-test-logs/
 /reports/coverage/

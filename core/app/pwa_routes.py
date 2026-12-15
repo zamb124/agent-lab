@@ -5,8 +5,11 @@
 
 from pathlib import Path
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
+
+from core.frontend.mobile_discovery import set_related_app
+from core.types import parse_json_object
 
 
 def platform_pwa_assets_dir(project_root: Path) -> Path:
@@ -39,7 +42,11 @@ def register_platform_pwa_routes(app: FastAPI, project_root: Path) -> None:
             raise FileNotFoundError(f"Mobile association not found: {association}")
 
     @app.get("/manifest.json")
-    async def serve_manifest() -> FileResponse:
+    async def serve_manifest(request: Request) -> Response:
+        if "package" in request.query_params:
+            payload = parse_json_object(manifest_path.read_text(), "PWA manifest template")
+            set_related_app(payload, request)
+            return JSONResponse(payload, media_type="application/manifest+json")
         return FileResponse(
             manifest_path,
             media_type="application/manifest+json",

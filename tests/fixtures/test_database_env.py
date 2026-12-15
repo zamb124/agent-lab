@@ -17,6 +17,22 @@ URL PostgreSQL для pytest и дочерних процессов (uvicorn, Ta
 import os
 from pathlib import Path
 
+
+def _service_port(name: str, default: int) -> int:
+    key = f"TEST_{name}_PORT"
+    port = int(os.environ.get(key, default))
+    if not 1 <= port <= 65535:
+        raise ValueError(f"{key} must be between 1 and 65535")
+    return port
+
+
+TEST_RAG_PORT = _service_port("RAG", 9002)
+TEST_CRM_PORT = _service_port("CRM", 9003)
+TEST_SANDBOX_PORT = _service_port("SANDBOX", 9029)
+if len({TEST_RAG_PORT, TEST_CRM_PORT, TEST_SANDBOX_PORT}) != 3:
+    raise ValueError("TEST_RAG_PORT, TEST_CRM_PORT and TEST_SANDBOX_PORT must differ")
+
+
 _POSTGRES_TEST = "postgresql+asyncpg://platform_user:admin@localhost:54322"
 _ROOT = Path(__file__).resolve().parents[2]
 _OPENFGA_TEST_ENV_PATH = _ROOT / "reports" / "openfga-test.env"
@@ -51,13 +67,13 @@ _TEST_SERVICE_ENV: dict[str, str] = {
     "TRANSFORMERS_OFFLINE": "1",
     "SERVER__DEFAULT_TENANT_ID": "test_tenant",
     "SERVER__FLOWS_SERVICE_URL": "http://localhost:9001",
-    "SERVER__RAG_SERVICE_URL": "http://localhost:9002",
-    "SERVER__CRM_SERVICE_URL": "http://localhost:9003",
+    "SERVER__RAG_SERVICE_URL": f"http://localhost:{TEST_RAG_PORT}",
+    "SERVER__CRM_SERVICE_URL": f"http://localhost:{TEST_CRM_PORT}",
     "SERVER__FRONTEND_SERVICE_URL": "http://localhost:9004",
     "SERVER__SYNC_SERVICE_URL": "http://localhost:9005",
     "SERVER__OFFICE_SERVICE_URL": "http://localhost:9008",
     "SERVER__VOICE_SERVICE_URL": "http://localhost:9015",
-    "SERVER__SANDBOX_SERVICE_URL": "http://127.0.0.1:9029",
+    "SERVER__SANDBOX_SERVICE_URL": f"http://127.0.0.1:{TEST_SANDBOX_PORT}",
     "SERVER__WORKTRACKER_SERVICE_URL": "http://localhost:9021",
     "SERVER__SECRETS_SERVICE_URL": "http://localhost:9022",
     "SERVER__SCHEDULER_SERVICE_URL": "http://localhost:9006",

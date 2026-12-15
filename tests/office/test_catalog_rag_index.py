@@ -496,6 +496,61 @@ async def test_upload_indexes_document_to_completed_and_searchable(
 
 
 @pytest.mark.asyncio
+async def test_literal_search_without_index_stays_in_catalog(
+    office_client,
+    auth_headers_system,
+    unique_id,
+):
+    catalog_id = await _create_catalog(office_client, auth_headers_system, f"text-{unique_id}")
+    another = await _create_catalog(office_client, auth_headers_system, f"other-{unique_id}")
+    file_id, needle = await _upload_searchable_csv(
+        office_client, auth_headers_system, catalog_id, unique_id, title_suffix="literal"
+    )
+    _ = await _upload_searchable_csv(
+        office_client, auth_headers_system, another, unique_id, title_suffix="literal"
+    )
+    response = await office_client.post(
+        f"/documents/api/v1/catalogs/{catalog_id}/rag-index/search",
+        headers=auth_headers_system,
+        json={"query": needle.upper(), "match_mode": "literal"},
+    )
+    assert response.status_code == 200, response.text
+    result = OfficeCatalogSemanticSearchResponse.model_validate(response.json())
+    assert result.complete
+    assert result.catalog_ids == [catalog_id]
+    assert [hit.file_id for hit in result.items] == [file_id]
+    assert needle in result.items[0].snippet
+    assert result.items[0].page == 1 and result.items[0].line == 2
+    assert result.items[0].score is None
+    assert result.searched == 1
+    selected_id, selected_needle = await _upload_searchable_csv(
+        office_client, auth_headers_system, catalog_id, unique_id, title_suffix="selected"
+    )
+    for ids, expected, complete in [
+        ([selected_id, selected_id], [selected_id], True),
+        ([selected_id, "missing"], [selected_id], False),
+        (["missing"], [], False),
+    ]:
+        filtered = await office_client.post(
+            f"/documents/api/v1/catalogs/{catalog_id}/rag-index/search",
+            headers=auth_headers_system,
+            json={"query": selected_needle, "match_mode": "literal", "file_ids": ids},
+        )
+        assert filtered.status_code == 200, filtered.text
+        scoped = OfficeCatalogSemanticSearchResponse.model_validate(filtered.json())
+        assert [hit.file_id for hit in scoped.items] == expected
+        assert scoped.complete is complete
+        assert scoped.searched == len(expected)
+    for mode, invalid in [("literal", []), ("literal", [" "]), ("semantic", [file_id])]:
+        rejected = await office_client.post(
+            f"/documents/api/v1/catalogs/{catalog_id}/rag-index/search",
+            headers=auth_headers_system,
+            json={"query": needle, "match_mode": mode, "file_ids": invalid},
+        )
+        assert rejected.status_code in (400, 422)
+
+
+@pytest.mark.asyncio
 async def test_upload_skips_index_when_catalog_rag_disabled(
     office_client,
     rag_client,

@@ -7,15 +7,15 @@ import json
 import pytest
 from playwright.async_api import Page, Request, expect
 
+from apps.flows.src.models.enums import NodeType
+from tests.flows.fixtures.editor_nodes import editor_scenario
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
     flows_api_delete_flow,
     flows_api_get_flow,
     flows_chat_send_message,
-    flows_code_echo_payload,
     flows_code_editor_content,
     flows_e2e_ensure_canvas_layout,
-    flows_llm_payload,
     flows_open_editor,
     flows_open_node_editor,
     flows_seed_mock_llm,
@@ -34,32 +34,28 @@ def _is_lara_message(request: Request) -> bool:
 @pytest.mark.e2e
 @pytest.mark.asyncio
 @pytest.mark.timeout(160)
-@pytest.mark.parametrize("kind", ["code", "llm_node"])
+@pytest.mark.parametrize("kind", [node.value for node in NodeType])
 async def test_lara_node_change_requires_review(
     flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str,
     sandbox_services, taskiq_worker, kind: str,
 ) -> None:
     page = ui_page_system
     flow_id = f"review_{unique_id}"
-    if kind == "code":
-        payload = flows_code_echo_payload(flow_id, name=flow_id)
-        branch = "code_helper"
-        question = "Верни ответ ready."
-        patch = {"code": "async def run(args, state):\n    state['response'] = 'ready'\n    return state\n"}
-    else:
-        payload = flows_llm_payload(flow_id, name=flow_id, prompt="Answer")
-        branch = "node_helper"
-        question = "Попроси агента отвечать на русском."
-        patch = {"prompt": "Отвечай на русском языке."}
-    node_id = payload["entry"]
+    graphs, patch = editor_scenario(kind, flow_id)
+    branch = "code_helper" if kind in {"code", "map"} else "node_helper"
+    question = f"Измени настройки ноды {json.dumps(patch, ensure_ascii=False)}"
+    node_id = "step"
     target = {"flow_id": flow_id, "node_id": node_id, "branch_id": "base"}
 
-    async def saved_node() -> dict:
+    async def saved_node() -> dict[str, object]:
         saved = await flows_api_get_flow(flows_ui.origin, auth_token_system, flow_id)
         return saved["nodes"][node_id]
 
-    await flows_api_create_flow(flows_ui.origin, auth_token_system, payload)
+    created: list[str] = []
     try:
+        for graph in graphs:
+            await flows_api_create_flow(flows_ui.origin, auth_token_system, graph)
+            created.append(graph["flow_id"])
         await flows_open_editor(page, flows_ui, flow_id)
         await flows_e2e_ensure_canvas_layout(page)
         panel = await flows_open_node_editor(page, node_id)
@@ -76,7 +72,9 @@ async def test_lara_node_change_requires_review(
         chat = "flows-node-ai-helper platform-flow-ui"
         async with page.expect_request(_is_lara_message) as event:
             await flows_chat_send_message(page, question, chat_selector=chat)
-        metadata = (await event.value).post_data_json["params"]["metadata"]
+        request_body = (await event.value).post_data_json
+        assert isinstance(request_body, dict)
+        metadata = request_body["params"]["metadata"]
         assert metadata["branch"] == branch
         variables = metadata["variables"]
         assert variables["node_type"] == kind
@@ -97,4 +95,5 @@ async def test_lara_node_change_requires_review(
             await flows_open_node_editor(page, node_id)
             await expect(await flows_code_editor_content(page)).to_contain_text("ready")
     finally:
-        await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
+        for graph_id in reversed(created):
+            await flows_api_delete_flow(flows_ui.origin, auth_token_system, graph_id)

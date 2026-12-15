@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from io import BytesIO
 
 import pytest
 from PIL import Image
 
 from apps.flows.src.state import ExecutionState
+from apps.frontend.di import FrontendDi
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
 from core.files.reader.exceptions import FileReadError
-from core.files.reader.models import CompressionMode
+from core.files.reader.models import CompressionMode, ReadFileEnvelope, ReadLane
 from core.files.reader.vision import (
-    _cairosvg,
+    SVG_TRANSCODE_AVAILABLE,
     compress_image,
     needs_transcode,
     prepare_visual_payload,
@@ -36,11 +38,8 @@ _MINIMAL_SVG = b"""<?xml version="1.0" encoding="UTF-8"?>
 
 
 def _make_avif_bytes() -> bytes:
-    import pillow_heif
-
     image = Image.new("RGB", (16, 16), color=(200, 40, 40))
     buffer = BytesIO()
-    pillow_heif.register_heif_opener()
     image.save(buffer, format="AVIF")
     return buffer.getvalue()
 
@@ -59,9 +58,9 @@ def test_transcode_avif_to_jpeg() -> None:
 
 
 def test_transcode_svg_behavior() -> None:
-    if _cairosvg is None:
+    if not SVG_TRANSCODE_AVAILABLE:
         with pytest.raises(FileReadError, match="SVG transcode is unavailable"):
-            transcode_to_jpeg(_MINIMAL_SVG, file_name="icon.svg", mime="image/svg+xml")
+            _ = transcode_to_jpeg(_MINIMAL_SVG, file_name="icon.svg", mime="image/svg+xml")
         return
     payload, mime = transcode_to_jpeg(_MINIMAL_SVG, file_name="icon.svg", mime="image/svg+xml")
     assert mime == "image/jpeg"
@@ -99,9 +98,9 @@ def test_prepare_visual_payload_compression_modes(compression: CompressionMode) 
 @pytest.mark.timeout(300)
 @pytest.mark.usefixtures("file_reader_billing_service")
 async def test_read_image_vision_heic_from_corpus(
-    frontend_di,
+    frontend_di: FrontendDi,
     unique_id: str,
-    mock_llm_redis,
+    mock_llm_redis: Callable[[list[dict[str, str]]], Awaitable[None]],
 ) -> None:
     require_s3_configured()
 
@@ -122,23 +121,27 @@ async def test_read_image_vision_heic_from_corpus(
         await read_file.with_dependencies(_PEER_CLIENTS).run(
             {
                 "names": [file_ref.original_name],
+                "image_mode": "ocr",
                 "compression": "before_llm",
             },
             state,
         ),
         "read_file.heic",
     )
-    assert payload["files"][0]["success"] is True
-    assert payload["files"][0]["read_lane"] == "hybrid"
+    image = ReadFileEnvelope.model_validate(payload).files[0]
+    assert image.success
+    assert image.read_lane == ReadLane.VISION
+    assert not image.nested
+    assert "MOCK_VISION" in image.results[0].result
 
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
 @pytest.mark.usefixtures("file_reader_billing_service")
 async def test_read_image_vision_shrink_on_error_flag_accepted(
-    frontend_di,
+    frontend_di: FrontendDi,
     unique_id: str,
-    mock_llm_redis,
+    mock_llm_redis: Callable[[list[dict[str, str]]], Awaitable[None]],
 ) -> None:
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == "img/example.jpg")
@@ -158,10 +161,11 @@ async def test_read_image_vision_shrink_on_error_flag_accepted(
             await read_file.with_dependencies(_PEER_CLIENTS).run(
                 {
                     "names": [file_ref.original_name],
+                    "image_mode": "ocr",
                     "compression": "never",
                 },
                 state,
             ),
             f"read_file.shrink_{shrink}",
         )
-        assert payload["files"][0]["success"] is True
+        assert ReadFileEnvelope.model_validate(payload).files[0].success

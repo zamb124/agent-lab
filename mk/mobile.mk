@@ -14,7 +14,7 @@ mobile:
 	@echo "Для RuStore укажи существующий versionCode из Google Play. Публикации нет."
 
 mobile-test:
-	@node --test mobile/scripts/prepare.test.ts
+	@node --test mobile/scripts/prepare.test.ts mobile/scripts/discovery.test.ts
 
 mobile-push-check:
 	@uv run python -m mobile.scripts.check_push

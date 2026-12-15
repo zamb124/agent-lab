@@ -11,6 +11,7 @@ import pytest
 from core.clients.llm.mock import MockLLM
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.file_ref import FileRef
+from core.files.reader import FileReader
 from core.files.reader.models import (
     MAX_READ_BUDGET,
     FileExtract,
@@ -19,8 +20,8 @@ from core.files.reader.models import (
     PageLayoutKind,
     ReadFileArgs,
     ReadLane,
+    ReadOptions,
 )
-from core.files.reader.service import FileReader
 from core.files.reader.universal import page_layout_kind_for_result, read_lane_for_kind
 from core.files.service import FilesService
 from core.types import JsonObject, JsonValue
@@ -74,7 +75,7 @@ def assert_extract_read_lane(entry: CorpusFile, extract: FileExtract) -> None:
 
 def expected_layout_kind(extract: FileExtract, raw_result: FileReadResult | None) -> PageLayoutKind:
     """PDF/лист/картинка — native units. Остальное совпадает с keep_reader_pages сырого parse."""
-    if extract.kind in (FileReadKind.PDF, FileReadKind.SPREADSHEET, FileReadKind.IMAGE):
+    if extract.kind in (FileReadKind.PDF, FileReadKind.SPREADSHEET, FileReadKind.IMAGE, FileReadKind.ARCHIVE):
         return PageLayoutKind.NATIVE
     if raw_result is None:
         raise ValueError(f"layout для kind={extract.kind.value} требует FileReadResult")
@@ -100,6 +101,7 @@ async def read_corpus_extract(
     read_args = ReadFileArgs(
         page_end=-1,
         vision_prompt=vision_prompt or "",
+        image_mode="ocr",
         transcription_company_id=transcription_company_id,
     )
     return await FileReader().read(
@@ -109,29 +111,12 @@ async def read_corpus_extract(
     )
 
 
-async def read_corpus_raw(
-    entry: CorpusFile,
-    *,
-    unique_id: str,
-    mock_llm_with_queue: _MockLlmQueue,
-    vision_prompt: str | None = None,
-) -> FileReadResult:
-    """Low-level parse без extract engine (unit-тесты парсера)."""
-    if entry.skip_reason:
-        pytest.skip(entry.skip_reason)
-    require_heic_entry_supported(entry.relative_path)
-    raw = require_corpus_bytes(entry)
-    if entry.uses_vision_llm:
-        _ = mock_llm_with_queue([_MOCK_VISION_TEXT])
-    transcription_company_id: str | None = None
-    if entry.uses_mock_stt_tier:
-        transcription_company_id = corpus_stt_company_id(unique_id)
-    return await FileReader().read_raw(
-        raw,
-        file_name=entry.path.name,
-        transcription_company_id=transcription_company_id,
-        vision_prompt=vision_prompt,
+async def read_corpus_raw(entry: CorpusFile, *, unique_id: str) -> FileReadResult:
+    """Независимая проверка границы декодера на тех же байтах."""
+    opts = ReadOptions(
+        transcription_company_id=corpus_stt_company_id(unique_id) if entry.uses_mock_stt_tier else None,
     )
+    return await FileReader().read_raw_bytes(require_corpus_bytes(entry), entry.path.name, opts)
 
 
 async def build_corpus_extract(

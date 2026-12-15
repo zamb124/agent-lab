@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from tests.fixtures.test_database_env import TEST_CRM_PORT, TEST_RAG_PORT
+
 
 @dataclass(frozen=True, slots=True)
 class ServiceUiSpec:
@@ -28,7 +30,7 @@ SERVICE_UI_REGISTRY: dict[str, ServiceUiSpec] = {
     ),
     "rag": ServiceUiSpec(
         key="rag",
-        port=9002,
+        port=TEST_RAG_PORT,
         spa_path="/rag/",
         shell_selector="rag-app",
         title="RAG Service",
@@ -36,7 +38,7 @@ SERVICE_UI_REGISTRY: dict[str, ServiceUiSpec] = {
     ),
     "crm": ServiceUiSpec(
         key="crm",
-        port=9003,
+        port=TEST_CRM_PORT,
         spa_path="/crm/",
         shell_selector="crm-app",
         title="NetWorkle - Умная Записная Книжка",

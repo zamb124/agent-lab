@@ -5,6 +5,7 @@
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { formatJsonPretty } from '@platform/lib/utils/json-format.js';
+import '@platform/lib/components/fields/platform-field.js';
 import './flows-base-node-editor.js';
 import { asString, isPlainObject } from '../../_helpers/flows-resolvers.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
@@ -48,6 +49,22 @@ export class FlowsBuiltinToolEditor extends PlatformElement {
                 flex-direction: column;
                 gap: var(--space-3);
                 padding: var(--space-1) 0;
+            }
+            .builtin-defaults {
+                display: grid;
+                gap: var(--space-3);
+                padding: var(--space-3);
+                border-radius: var(--radius-md);
+                background: var(--glass-tint-medium);
+                overflow-wrap: anywhere;
+            }
+            .builtin-defaults platform-field {
+                min-width: 0;
+            }
+            .builtin-contract summary {
+                color: var(--text-secondary);
+                font-size: var(--text-sm);
+                cursor: pointer;
             }
             .builtin-desc {
                 margin: 0;
@@ -124,6 +141,48 @@ export class FlowsBuiltinToolEditor extends PlatformElement {
         return this.t('builtin_tool_editor.confirmation_none');
     }
 
+    _changeSetting(key: string, event: CustomEvent) {
+        event.stopPropagation();
+        const current = this.nodeConfig?.params;
+        const params: Record<string, unknown> = isPlainObject(current) ? { ...current } : {};
+        const value = asString(event.detail?.value).trim();
+        if (value) params[key] = value;
+        else delete params[key];
+        this.emit('change', { patch: { params } });
+    }
+
+    _renderDefaults(schema: Record<string, unknown>) {
+        if (!this.embedded || !isPlainObject(schema.properties)) return nothing;
+        const current = this.nodeConfig?.params;
+        const params = isPlainObject(current) ? current : {};
+        const controls = Object.entries(schema.properties).flatMap(([key, field]) => {
+            if (!isPlainObject(field)) return [];
+            const setting = asString(field['x-tool-setting']);
+            if (!setting) return [];
+            const prompt = setting.endsWith('_prompt');
+            return [html`
+                <platform-field
+                    type=${prompt ? 'text' : 'string'}
+                    mode="edit"
+                    .label=${this.t(`builtin_tool_editor.settings.${setting}`)}
+                    .placeholder=${prompt
+                        ? this.t('builtin_tool_editor.prompt_placeholder')
+                        : this.t('builtin_tool_editor.model_placeholder')}
+                    .value=${asString(params[key])}
+                    @change=${(event: CustomEvent) => this._changeSetting(key, event)}
+                ></platform-field>
+            `];
+        });
+        if (!controls.length) return nothing;
+        return html`
+            <section class="builtin-defaults">
+                <h4 class="builtin-section-title">${this.t('builtin_tool_editor.defaults')}</h4>
+                <p class="builtin-desc">${this.t('builtin_tool_editor.defaults_hint')}</p>
+                ${controls}
+            </section>
+        `;
+    }
+
     override render(): TemplateResult {
         const cfg = isPlainObject(this.nodeConfig) ? this.nodeConfig : {};
         const description = typeof cfg.description! === 'string' ? cfg.description! : '';
@@ -157,9 +216,6 @@ export class FlowsBuiltinToolEditor extends PlatformElement {
                 @duplicate-node=${(event: CustomEvent) => this.emit('duplicate-node', event.detail)}
             >
                 <div slot="settings" class="builtin-contract">
-                    ${description.length > 0
-                        ? html`<p class="builtin-desc">${description}</p>`
-                        : nothing}
                     <div class="builtin-meta">
                         ${effects.map(
                             (effect) => html`
@@ -170,8 +226,17 @@ export class FlowsBuiltinToolEditor extends PlatformElement {
                             ${this._confirmationLabel(confirmationFloor)}
                         </span>
                     </div>
-                    <h4 class="builtin-section-title">${this.t('builtin_tool_editor.parameters')}</h4>
-                    <pre class="builtin-schema">${schemaText}</pre>
+                    ${this._renderDefaults(parametersSchema)}
+                    ${description.length > 0
+                        ? html`<details>
+                            <summary>${this.t('builtin_tool_editor.instructions')}</summary>
+                            <p class="builtin-desc">${description}</p>
+                        </details>`
+                        : nothing}
+                    <details>
+                        <summary>${this.t('builtin_tool_editor.parameters')}</summary>
+                        <pre class="builtin-schema">${schemaText}</pre>
+                    </details>
                 </div>
             </flows-base-node-editor>
         `;

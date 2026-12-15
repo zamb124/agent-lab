@@ -1,169 +1,144 @@
-/**
- * Баннер установки PWA — показ инструкции установки на iOS и кнопки установки
- * на Android/Десктоп. Полностью event-driven: PWA state приходит из state.pwa,
- * установка инициируется через dispatch('pwa/install/prompt_requested').
- */
+/** Один вариант установки на документ. Системным баннером Safari управляет iOS. */
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
+import { isI18nBundleReady } from '../events/effects/i18n.effect.js';
 import { PWA_EVENTS } from '../events/effects/pwa.effect.js';
-import { isPlainRecord } from '../events/payload.js';
-import type { SelectController } from '../events/select-controller.js';
 import { buttonStyles } from '../styles/shared/button.styles.js';
+import { mobileBrowser, mobilePage, storeLink } from '../utils/mobile-product.js';
+import { isStandaloneOrNativeAppShell } from '../utils/native-app-shell.js';
 import { platformStorageKey } from '../utils/storage-keys.js';
 import { storageGet, storageSet } from '../utils/platform-storage.js';
 import './platform-icon.js';
 
+declare global {
+    interface Navigator {
+        getInstalledRelatedApps?: () => Promise<Array<{ platform: string; id?: string }>>;
+    }
+}
+
 const DISMISS_KEY = platformStorageKey('core', 'pwa_banner_dismissed');
-
-function iosUserAgent(ua: string): boolean {
-    if (!/iPad|iPhone|iPod/.test(ua)) return false;
-    const host: unknown = window;
-    if (!isPlainRecord(host)) return true;
-    return !host.MSStream;
-}
-
-function _detectPlatform(): 'ios' | 'android' | 'desktop' {
-    const ua = navigator.userAgent;
-    if (iosUserAgent(ua)) return 'ios';
-    if (/android/i.test(ua)) return 'android';
-    return 'desktop';
-}
-
-function _isIOSSafari(): boolean {
-    const ua = navigator.userAgent;
-    return /Safari/.test(ua) && /iPad|iPhone|iPod/.test(ua) && !/CriOS|FxiOS/.test(ua);
-}
-
-function navigatorStandalone(): boolean {
-    const nav: unknown = window.navigator;
-    if (!isPlainRecord(nav)) return false;
-    return nav.standalone === true;
-}
-
-function _isInstalled(): boolean {
-    if (window.matchMedia('(display-mode: standalone)').matches) return true;
-    return navigatorStandalone();
-}
+const MONTH = 30 * 24 * 60 * 60 * 1000;
 
 export class PWAInstallBanner extends PlatformElement {
     static override properties: PropertyDeclarations = {
         _dismissed: { state: true },
+        _installed: { state: true },
     };
 
-    declare _dismissed: boolean;
-    declare platform: 'ios' | 'android' | 'desktop';
-
-    private _pwaSelect: SelectController<{ installAvailable: boolean; installed: boolean }>;
+    declare _dismissed: string;
+    declare _installed: string;
+    private readonly browser = mobileBrowser(navigator.userAgent, navigator.maxTouchPoints);
+    private readonly route = this.select(s => s.router.pathname);
+    private readonly localeReady = this.select(s => isI18nBundleReady(s.i18n));
+    private readonly pwa = this.select(s => s.pwa);
+    private readonly meta = document.querySelector<HTMLMetaElement>('meta[name="linnex-stores"]');
+    private readonly hints = this.meta?.content.split(' ');
+    private readonly channels = this.hints?.[1]?.split(',') ?? [];
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         buttonStyles,
         css`
-            :host { display: block; position: fixed; bottom: 0; left: 0; right: 0; z-index: 9999; pointer-events: none; }
-            :host([visible]) .banner { transform: translateY(0); pointer-events: auto; }
+            :host { display: none; position: fixed; inset-inline: 0; bottom: 0; z-index: var(--z-fixed); }
+            :host([visible]) { display: block; }
+            :host([mobile]) { position: static; flex: none; }
+            :host([mobile]) .banner { padding-bottom: var(--space-2); border-bottom: 1px solid var(--border-default); }
             .banner {
-                background: rgba(26, 26, 46, 0.98);
-                backdrop-filter: blur(20px);
-                border-top: 1px solid rgba(87, 104, 254, 0.3);
-                padding: 1rem;
-                transform: translateY(100%);
-                transition: transform 0.3s ease;
+                background: var(--bg-secondary);
+                color: var(--text-primary);
+                border-top: 1px solid var(--border-default);
+                padding: var(--space-2) var(--space-3) calc(var(--space-2) + env(safe-area-inset-bottom));
             }
-            .content { max-width: 600px; margin: 0 auto; display: flex; align-items: center; gap: 1rem; }
-            .icon {
-                width: 48px; height: 48px;
-                background: rgba(87, 104, 254, 0.15);
-                border-radius: 12px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+            .content {
+                display: flex;
+                align-items: center;
+                gap: var(--space-2);
+                max-width: 38rem;
+                margin: auto;
             }
-            .icon platform-icon { color: #5768fe; }
-            .text { flex: 1; }
-            .title { font-size: 0.9375rem; font-weight: 600; color: rgba(255, 255, 255, 0.95); margin-bottom: 0.25rem; }
-            .description { font-size: 0.8125rem; color: rgba(255, 255, 255, 0.6); line-height: 1.4; }
-            .ios-steps { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; color: rgba(255, 255, 255, 0.7); font-size: 0.75rem; }
-            .actions { display: flex; gap: 0.5rem; flex-shrink: 0; }
-            @media (max-width: 480px) { .content { flex-direction: column; text-align: center; } .actions { width: 100%; justify-content: center; } }
+            .text { flex: 1; min-width: 0; font-size: var(--text-sm); font-weight: 600; }
+            .description { margin-top: var(--space-1); font-weight: 400; color: var(--text-secondary); }
+            img { border-radius: var(--radius-md); }
+            .btn { min-height: 44px; padding-inline: var(--space-3); text-decoration: none; white-space: nowrap; }
+            .close { min-width: 44px; padding: 0; }
+            @media (max-width: 360px) {
+                .content { gap: var(--space-1); }
+                .btn { padding-inline: var(--space-2); }
+                .banner { padding-inline: var(--space-1); }
+            }
         `,
     ];
 
-    constructor() {
-        super();
-        this.platform = _detectPlatform();
-        this._dismissed = !!storageGet(DISMISS_KEY);
-        this._pwaSelect = this.select((s) => {
-            return { installAvailable: s.pwa.installAvailable, installed: s.pwa.installed };
+    override connectedCallback(): void {
+        super.connectedCallback();
+        const product = mobilePage(new URL(location.href));
+        if (this.browser !== 'android' || !product || product.android !== this.hints?.[0]
+            || isStandaloneOrNativeAppShell() || window.top !== window.self
+            || !navigator.getInstalledRelatedApps || !this.channels.some(store => store !== 'apple')) return;
+        void navigator.getInstalledRelatedApps().then(apps => {
+            if (this.isConnected && mobilePage(new URL(location.href)) === product
+                && apps.some(app => app.platform === 'play' && app.id === product.android)) {
+                this._installed = product.android;
+            }
+        }).catch(() => {
+            // Chrome может запретить проверку. Оставляем обычную ссылку в магазин.
+            this._installed = '';
         });
-    }
-
-    _shouldShow(): boolean {
-        if (this._dismissed) return false;
-        if (_isInstalled()) return false;
-        const pwa = this._pwaSelect.value || { installAvailable: false, installed: false };
-        if (pwa.installed) return false;
-        if (this.platform === 'ios') return _isIOSSafari();
-        return pwa.installAvailable;
     }
 
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
-        if (this._shouldShow()) this.setAttribute('visible', '');
-        else this.removeAttribute('visible');
+        this.toggleAttribute('mobile', this.browser !== 'desktop');
+        this.toggleAttribute('visible', !!this.shadowRoot?.querySelector('.banner'));
     }
 
-    _install(): void {
-        this.dispatch(PWA_EVENTS.INSTALL_PROMPT_REQUESTED, null);
+    private dismissed(key: string): boolean {
+        if (this._dismissed === key) return true;
+        const value = storageGet(key);
+        return key === DISMISS_KEY ? !!value : Number(value) > Date.now();
     }
 
-    _dismiss(): void {
-        this._dismissed = true;
-        storageSet(DISMISS_KEY, 'true');
+    private dismiss(key: string): void {
+        this._dismissed = key;
+        storageSet(key, key === DISMISS_KEY ? 'true' : String(Date.now() + MONTH));
     }
 
     override render(): TemplateResult {
-        if (this.platform === 'ios') return this._renderIosBanner();
-        return this._renderInstallBanner();
-    }
-
-    _renderIosBanner(): TemplateResult {
-        const t = (k: string, fallback: string) => this.t(k) || fallback;
-        return html`
-            <div class="banner">
-                <div class="content">
-                    <div class="icon"><platform-icon name="share" size="24"></platform-icon></div>
-                    <div class="text">
-                        <div class="title">${t('pwa.install_title', 'Add to Home Screen')}</div>
-                        <div class="description">${t('pwa.ios_description', 'Tap the share icon and choose "Add to Home Screen".')}</div>
-                        <div class="ios-steps">
-                            <span>${t('pwa.ios_tap', 'Tap')}</span>
-                            <platform-icon name="share" size="20"></platform-icon>
-                            <span>${t('pwa.ios_home', 'Add to Home Screen')}</span>
-                        </div>
-                    </div>
-                    <div class="actions">
-                        <button class="btn btn-secondary" @click=${this._dismiss}>${t('pwa.later', 'Later')}</button>
-                    </div>
-                </div>
+        if (!this.localeReady.value || window.self !== window.top || isStandaloneOrNativeAppShell() || this.browser === 'shell') return html``;
+        const product = mobilePage(new URL(location.href));
+        if (this.browser !== 'desktop' && (!this.route.value || !product)) return html``;
+        if (product && product.android === this.hints?.[0]) {
+            if (this.browser === 'safari' && this.channels.includes('apple')) return html``;
+            const installed = this._installed === product.android;
+            const href = storeLink(product, this.browser, this.channels, installed);
+            if (href) {
+                const key = platformStorageKey('core', 'install.' + this.browser + '.app' + product.appStoreId);
+                if (this.dismissed(key)) return html``;
+                const label = installed ? this.t('pwa.open') : this.browser === 'ios' ? 'App Store'
+                    : this.channels.includes('play') ? 'Google Play' : 'RuStore';
+                return html`<div class="banner"><div class="content">
+                    <img src=${'/static/core/assets/service_logos/' + product.icon + '.svg'} width="40" height="40" alt="">
+                    <span class="text">${this.meta?.dataset.name}</span>
+                    <a class="btn btn-primary" href=${href} referrerpolicy="no-referrer">${label}</a>
+                    <button class="btn btn-secondary close" aria-label=${this.t('common.close')} @click=${() => this.dismiss(key)}>
+                        <platform-icon name="close" size="18"></platform-icon>
+                    </button>
+                </div></div>`;
+            }
+        }
+        const safari = this.browser === 'safari';
+        if (this.pwa.value?.installed || (!safari && !this.pwa.value?.installAvailable) || this.dismissed(DISMISS_KEY)) return html``;
+        return html`<div class="banner"><div class="content">
+            <platform-icon name=${safari ? 'share' : 'cloud'} size="24"></platform-icon>
+            <div class="text">
+                ${this.t('pwa.install_title')}
+                <div class="description">${safari ? this.t('pwa.ios_description') : this.t('pwa.install_description')}</div>
             </div>
-        `;
-    }
-
-    _renderInstallBanner(): TemplateResult {
-        const t = (k: string, fallback: string) => this.t(k) || fallback;
-        return html`
-            <div class="banner">
-                <div class="content">
-                    <div class="icon"><platform-icon name="cloud" size="24"></platform-icon></div>
-                    <div class="text">
-                        <div class="title">${t('pwa.install_title', 'Install app')}</div>
-                        <div class="description">${t('pwa.install_description', 'Install for quicker access and offline support.')}</div>
-                    </div>
-                    <div class="actions">
-                        <button class="btn btn-secondary" @click=${this._dismiss}>${t('pwa.later', 'Later')}</button>
-                        <button class="btn btn-primary" @click=${this._install}>${t('pwa.install', 'Install')}</button>
-                    </div>
-                </div>
-            </div>
-        `;
+            <button class="btn btn-secondary" @click=${() => this.dismiss(DISMISS_KEY)}>${this.t('pwa.later')}</button>
+            ${safari ? '' : html`<button class="btn btn-primary"
+                @click=${() => this.dispatch(PWA_EVENTS.INSTALL_PROMPT_REQUESTED, null)}>${this.t('pwa.install')}</button>`}
+        </div></div>`;
     }
 }
 

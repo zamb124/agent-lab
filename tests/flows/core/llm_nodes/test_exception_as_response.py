@@ -177,7 +177,7 @@ async def test_llm_runner_absorbs_arg_validation_error_when_policy_off(
 
 def test_read_agent_skill_reference_description_excludes_documents() -> None:
     description = read_agent_skill_reference.description
-    assert "documents_read" in description
+    assert "read_file" in description
     assert "Documents library" in description or "SPA UI" in description
 
 

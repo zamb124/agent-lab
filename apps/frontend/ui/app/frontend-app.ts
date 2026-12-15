@@ -46,6 +46,8 @@ function companyListEntries(list: readonly CompanyRecord[]): CompanyListEntry[] 
     return entries;
 }
 import { PlatformApp } from '@platform/lib/base/PlatformApp.js';
+import { mobileBrowser, mobilePage } from '@platform/lib/utils/mobile-product.js';
+import { isStandaloneOrNativeAppShell } from '@platform/lib/utils/native-app-shell.js';
 import { createRouterEffect } from '@platform/lib/events/effects/router.effect.js';
 import { CoreAuthEvents } from '@platform/lib/events/effects/auth.effect.js';
 import type { CompanyRecord } from '@platform/lib/events/reducers/companies.js';
@@ -260,6 +262,7 @@ const FRONTEND_BOTTOM_NAV_ITEMS = [
 
 
 export class FrontendApp extends PlatformApp {
+    private readonly documentProduct = mobilePage(new URL(location.href));
     static defaultI18nNamespace = 'frontend';
     static bottomNavItems = FRONTEND_BOTTOM_NAV_ITEMS;
     static bottomNavHideOnRoutes = [...PUBLIC_ROUTE_KEYS];
@@ -427,16 +430,8 @@ export class FrontendApp extends PlatformApp {
             landing-page:has(~ cookie-consent-banner[visible]) {
                 --landing-consent-space: min(15rem, 46dvh);
             }
-            @media (max-width: 767px) {
-                /* Предложение установки идёт после страницы и не заслоняет навигацию. */
-                .route-frame:has(cookie-consent-banner) ~ pwa-install-banner {
-                    position: relative;
-                    z-index: auto;
-                }
-                .route-frame:has(cookie-consent-banner[visible]) ~ pwa-install-banner,
-                .route-frame:has(cookie-consent-banner) ~ pwa-install-banner:not([visible]) {
-                    display: none;
-                }
+            .route-frame:has(cookie-consent-banner[visible]) > pwa-install-banner {
+                display: none;
             }
             .console {
                 display: flex;
@@ -557,6 +552,13 @@ export class FrontendApp extends PlatformApp {
         }
 
         if (typeof window !== 'undefined' && routeKey && PUBLIC_ROUTE_KEYS.has(routeKey)) {
+            // Safari читает apple-itunes-app только при загрузке документа.
+            const browser = mobileBrowser(navigator.userAgent, navigator.maxTouchPoints);
+            if (browser !== 'desktop' && browser !== 'shell' && !isStandaloneOrNativeAppShell()
+                && window.top === window.self && mobilePage(new URL(location.href)) !== this.documentProduct) {
+                location.reload();
+                return;
+            }
             this._syncPublicHtmlMeta(routeKey);
             this._maybeBootstrapPublicAnalytics();
             trackPublicHit(window.location.href);

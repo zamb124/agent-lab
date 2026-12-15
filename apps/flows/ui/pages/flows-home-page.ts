@@ -290,7 +290,17 @@ export class FlowsHomePage extends PlatformPage {
                     display: grid;
                     grid-template-columns: repeat(2, minmax(0, 1fr));
                 }
-                .catalog-actions platform-button { justify-self: center; }
+                .flow-grid { gap: var(--space-2); }
+                .flow-card {
+                    display: grid;
+                    grid-template-columns: minmax(0, 1fr) auto;
+                    align-items: center;
+                    padding: var(--space-3);
+                    gap: var(--space-2);
+                }
+                .flow-card .card-actions { grid-area: 1 / 2; margin: 0; gap: 0; }
+                .flow-card .card-desc { grid-column: 1 / -1; }
+                .flow-card .card-heading { gap: var(--space-2); }
                 .catalog-actions platform-button:first-child {
                     grid-column: 1 / -1;
                 }
@@ -493,15 +503,15 @@ export class FlowsHomePage extends PlatformPage {
     _renderCatalogActions() {
         return html`
             <div class="catalog-actions">
-                <platform-button variant="primary" density="compact" @click=${() => this.openModal('flows.flow_create', {})}>
+                <platform-button variant="primary" density=${this._isMobile ? 'touch' : 'compact'} ?block=${this._isMobile} @click=${() => this.openModal('flows.flow_create', {})}>
                     <platform-icon name="plus" size="16"></platform-icon>
                     <span>${this.t('flows_home.action_create')}</span>
                 </platform-button>
-                <platform-button variant="ghost" density="compact" @click=${() => this.openModal('flows.sessions', {})}>
+                <platform-button variant="ghost" density=${this._isMobile ? 'touch' : 'compact'} ?block=${this._isMobile} @click=${() => this.openModal('flows.sessions', {})}>
                     <platform-icon name="chat" size="16"></platform-icon>
                     <span>${this.t('flows_home.action_sessions')}</span>
                 </platform-button>
-                <platform-button variant="ghost" data-action="operator" density="compact" @click=${() => this._openOperatorInbox()}>
+                <platform-button variant="ghost" data-action="operator" density=${this._isMobile ? 'touch' : 'compact'} ?block=${this._isMobile} @click=${() => this._openOperatorInbox()}>
                     <platform-icon name="inbox" size="16"></platform-icon>
                     <span>${this.t('flows_home.action_operator')}</span>
                 </platform-button>
@@ -562,22 +572,22 @@ export class FlowsHomePage extends PlatformPage {
                     ${renderCatalogCover({ name: flow.name, background: resolveFlowCoverGradient(id), imageUrl })}
                     <div class="card-info">
                         <div class="card-title card-summary" title=${flow.name}>${flow.name}</div>
-                        <div class="card-meta" title=${id}>${id}</div>
+                        ${this._isMobile ? nothing : html`<div class="card-meta" title=${id}>${id}</div>`}
                     </div>
                 </div>
                 ${flow.description ? html`<div class="card-desc card-summary">${flow.description}</div>` : nothing}
                 <div class="card-actions">
-                    <platform-button variant="secondary" density="compact" data-action="open-chat"
+                    <platform-button variant="secondary" density=${this._isMobile ? 'touch' : 'compact'} ?icon-only=${this._isMobile} data-action="open-chat"
                         aria-label=${this.t('flows_home.chat_with', { name: flow.name })}
                         @click=${() => this._openFlowChat(id)}>
                         <platform-icon name="chat" size="16"></platform-icon>
-                        ${this.t('flows_home.flow_chat')}
+                        ${this._isMobile ? nothing : this.t('flows_home.flow_chat')}
                     </platform-button>
-                    <platform-button variant="ghost" density="compact" data-action="edit-flow"
+                    <platform-button variant="ghost" density=${this._isMobile ? 'touch' : 'compact'} ?icon-only=${this._isMobile} data-action="edit-flow"
                         aria-label=${this.t('flows_home.edit_agent', { name: flow.name })}
                         @click=${() => this._openFlowEditor(id)}>
                         <platform-icon name="edit" size="16"></platform-icon>
-                        ${this.t('flows_home.flow_edit')}
+                        ${this._isMobile ? nothing : this.t('flows_home.flow_edit')}
                     </platform-button>
                 </div>
             </article>
@@ -615,7 +625,7 @@ export class FlowsHomePage extends PlatformPage {
                     </platform-empty-state>
                 ` : nothing}
                 ${flows.length > 0 ? html`
-                    ${this._renderSectionHead('flows_home.flows_title', 'flows_home.flows_subtitle', 'flows_home.flows_help')}
+                    ${this._isMobile ? nothing : this._renderSectionHead('flows_home.flows_title', 'flows_home.flows_subtitle', 'flows_home.flows_help')}
                     ${this._renderCatalogActions()}
                     ${status === 'refreshing' ? html`<div role="status">${this.t('flows_sidebar.refreshing')}</div>` : nothing}
                     <div class="flow-grid catalog-grid">
@@ -711,7 +721,7 @@ export class FlowsHomePage extends PlatformPage {
                         <platform-icon name="chat" size="16"></platform-icon>
                     </span>
                     <span class="row-copy">
-                        <span class="row-title">${flowId}</span>
+                        <span class="row-title">${this._flows.items.find(flow => flow.flow_id === flowId)?.name ?? flowId}</span>
                         <span class="row-subtitle">${route ? this._formatDateTime(session.last_activity) : this.t('sessions_modal.incomplete')}</span>
                     </span>
                 </span>
@@ -719,7 +729,7 @@ export class FlowsHomePage extends PlatformPage {
                 <platform-button
                     variant="ghost"
                     icon-only
-                    density="dense"
+                    density=${this._isMobile ? 'touch' : 'dense'}
                     aria-label=${this.t('flows_home.flow_chat')}
                     ?disabled=${!route}
                     title=${this.t(route ? 'flows_home.flow_chat' : 'sessions_modal.incomplete')}
@@ -824,7 +834,8 @@ export class FlowsHomePage extends PlatformPage {
         const stats = this._flowStats();
         const status = catalogStatus(this._flows, stats.flowCount);
         return html`
-            <page-header full-bleed title=${this.t('flows_home.page_title')}>
+            <page-header full-bleed title=${this.t(this._isMobile ? 'bottom_nav.flows' : 'flows_home.page_title')}>
+                ${this._isMobile ? html`<span slot="breadcrumbs" hidden></span>` : nothing}
                 ${this._renderHeaderActions()}
             </page-header>
             <div class="home-scroll">

@@ -29,7 +29,7 @@
  */
 /// <reference types="node" />
 import * as esbuild from 'esbuild';
-import { associations } from './mobile-links.ts';
+import { associations, mobileProducts } from './mobile-links.ts';
 import { flowTheme } from './flow-theme.ts';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -91,6 +91,15 @@ const DESIGN_SYSTEM_IMPORT_PREFIX = '@platform/lib/';
 const urlExternalPlugin: esbuild.Plugin = {
     name: 'platform-url-external',
     setup(build) {
+        // Only routing and store identifiers belong in browser bundles. The server
+        // supplies the display name with the confirmed listing.
+        build.onLoad({ filter: /mobile[\\/]config[\\/]products\.json$/ }, (args) => {
+            const profiles = Object.entries(mobileProducts()).map(([key, profile]) => {
+                const { android, appStoreId, entry, domains, landing, services, links, icon } = profile;
+                return [key, { android, appStoreId, entry, domains, landing, services, links, icon }];
+            });
+            return { contents: JSON.stringify(Object.fromEntries(profiles)), loader: 'json', watchFiles: [args.path] };
+        });
         build.onLoad({ filter: /flow-ui\/shell\/tokens\.css$/ }, () => {
             const { css, watchFiles } = flowTheme(ROOT);
             return { contents: css, loader: 'text', watchFiles };

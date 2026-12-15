@@ -14,14 +14,30 @@ class ContentKind(str, Enum):
     """Распознанный вид входного содержимого (для режима auto)."""
 
     MARKDOWN = "markdown"
-    BASE64 = "base64"
     RAW = "raw"
 
 
 ContentMode = Literal["auto", "markdown", "base64", "raw"]
 
 
-class WriteOptions(BaseModel):
+class DocumentLayout(BaseModel):
+    """Публичные настройки оформления документа."""
+
+    pdf_max_image_width_pt: float = Field(
+        default=400.0, gt=0, le=1440, description="Макс. ширина картинки в PDF (pt)"
+    )
+    docx_language: Language | None = Field(
+        default=None, description="Язык текста и проверки орфографии DOCX"
+    )
+    docx_image_width_inches: float = Field(
+        default=5.0, gt=0, le=20, description="Ширина вставки в DOCX (дюймы)"
+    )
+
+
+DEFAULT_LAYOUT = DocumentLayout()
+
+
+class WriteOptions(DocumentLayout):
     """Параметры записи и загрузки вложений по URL из markdown."""
 
     text_encoding: str = Field(default="utf-8", description="Кодировка для str в режиме raw")
@@ -31,13 +47,6 @@ class WriteOptions(BaseModel):
         description="Максимальный размер одного изображения по HTTP",
     )
     http_timeout_seconds: float = Field(default=30.0, gt=0, description="Таймаут HTTP для картинок")
-    pdf_max_image_width_pt: float = Field(
-        default=400.0, gt=0, description="Макс. ширина картинки в PDF (pt)"
-    )
-    docx_language: Language | None = Field(default=None, description="Язык текста и проверки орфографии DOCX")
-    docx_image_width_inches: float = Field(
-        default=5.0, gt=0, description="Ширина вставки в DOCX (дюймы)"
-    )
 
 
 class FileWriteResult(BaseModel):

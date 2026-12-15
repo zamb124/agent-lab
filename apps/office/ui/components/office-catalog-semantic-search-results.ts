@@ -15,12 +15,17 @@ export class OfficeCatalogSemanticSearchResults extends PlatformElement {
     static override properties: PropertyDeclarations = {
         items: { type: Array },
         loading: { type: Boolean },
+        partial: { type: Boolean },
+        failed: { type: Boolean },
+        searched: { type: Number },
         query: { type: String },
     }
     declare items: Record<string, unknown>[];
     declare loading: boolean;
+    declare partial: boolean;
     declare query: string;
-;
+    declare failed: boolean;
+    declare searched: number | null;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -28,6 +33,7 @@ export class OfficeCatalogSemanticSearchResults extends PlatformElement {
         css`
             :host {
                 display: block;
+                container-type: inline-size;
             }
             .results {
                 display: flex;
@@ -45,6 +51,16 @@ export class OfficeCatalogSemanticSearchResults extends PlatformElement {
                 align-items: start;
                 gap: var(--space-3);
                 margin-bottom: var(--space-2);
+            }
+            .result-header > div {
+                min-width: 0;
+                overflow-wrap: anywhere;
+            }
+            @container (max-width: 28rem) {
+                .result-header {
+                    flex-direction: column;
+                    gap: var(--space-2);
+                }
             }
             .result-title {
                 border: none;
@@ -72,7 +88,14 @@ export class OfficeCatalogSemanticSearchResults extends PlatformElement {
                 font-size: var(--text-xs);
                 font-weight: var(--font-semibold);
             }
+            mark {
+                color: var(--accent);
+                background: var(--accent-subtle);
+                border-radius: var(--radius-sm);
+                font-weight: var(--font-semibold);
+            }
             .result-snippet {
+                overflow-wrap: anywhere;
                 font-size: var(--text-sm);
                 color: var(--text-secondary);
                 line-height: 1.6;
@@ -84,6 +107,7 @@ export class OfficeCatalogSemanticSearchResults extends PlatformElement {
         super();
         this.items = [];
         this.loading = false;
+        this.partial = false;
         this.query = '';
     }
 
@@ -105,20 +129,34 @@ export class OfficeCatalogSemanticSearchResults extends PlatformElement {
         return score.toFixed(3);
     }
 
+    private _snippet(item: Record<string, unknown>, query: string) {
+        const text = typeof item.snippet === 'string' ? item.snippet : '';
+        if (typeof item.line !== 'number') return text;
+        const start = text.toLowerCase().indexOf(query.toLowerCase());
+        if (start < 0) return text;
+        const end = start + query.length;
+        return html`${text.slice(0, start)}<mark>${text.slice(start, end)}</mark>${text.slice(end)}`;
+    }
+
     override render(): TemplateResult {
         if (this.loading) {
             return html`<platform-empty-state loading></platform-empty-state>`;
+        }
+        if (this.failed) {
+            return html`<platform-empty-state icon="search" title=${this.t('semantic_search.failed')}></platform-empty-state>`;
         }
         const items = Array.isArray(this.items) ? this.items : [];
         const query = typeof this.query === 'string' ? this.query.trim() : '';
         if (query.length === 0) {
             return html`<platform-empty-state icon="search" title=${this.t('semantic_search.empty_query')}></platform-empty-state>`;
         }
-        if (items.length === 0) {
+        if (items.length === 0 && !this.partial) {
             return html`<platform-empty-state icon="search" title=${this.t('semantic_search.no_results')}></platform-empty-state>`;
         }
         return html`
             <div class="results">
+                ${typeof this.searched === 'number' ? html`<div class="result-meta" role="status">${this.t('semantic_search.counts', { files: this.searched, hits: items.length })}</div>` : ''}
+                ${this.partial ? html`<div class="result-meta" role="status">${this.t('semantic_search.partial')}</div>` : ''}
                 ${items.map((item: Record<string, unknown>) => html`
                     <article class="result-card">
                         <div class="result-header">
@@ -134,9 +172,11 @@ export class OfficeCatalogSemanticSearchResults extends PlatformElement {
                                     ${item.catalog_title}
                                 </div>
                             </div>
-                            <span class="result-score">${this._formatScore(item.score)}</span>
+                            <span class="result-score">${typeof item.line === 'number'
+                                ? this.t('semantic_search.location', {page: String(item.page), line: String(item.line)})
+                                : this._formatScore(item.score)}</span>
                         </div>
-                        <div class="result-snippet">${item.snippet}</div>
+                        <div class="result-snippet">${this._snippet(item, query)}</div>
                     </article>
                 `)}
             </div>

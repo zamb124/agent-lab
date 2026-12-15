@@ -84,6 +84,7 @@ from core.clients.tts_pronunciation.models import (
 from core.config import get_settings
 from core.config.testing import is_testing
 from core.di import recipe
+from core.frontend.mobile_discovery import set_related_app
 from core.geoip import get_geoip_resolver
 from core.identity.demo_bootstrap import ensure_demo_company_and_user
 from core.identity.flow_preview_handoff import (
@@ -537,6 +538,7 @@ async def get_pwa_manifest(request: Request, di: Di) -> JSONResponse:
     manifest_payload["description"] = (
         f"Business automation platform: AI agents, knowledge base and CRM — {brand.platform_name}"
     )
+    set_related_app(manifest_payload, request)
     return JSONResponse(content=manifest_payload)
 
 

@@ -20,12 +20,11 @@ from core.files.object_store.pool import client_for
 from core.files.object_store.resolver import resolve_storage_id
 from core.files.object_store.s3_client import S3Client
 from core.files.service import FilesService, RagIndexHook
-from core.files.storage import original_name_with_extension, to_ascii_s3_metadata
+from core.files.storage import object_metadata, original_name_with_extension
 from core.files.urls import normalize_files_route_segment
 from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.sandbox.guest.source_budget import assert_code_agent_source_upload_fits
-from core.types import JsonObject
 
 logger = get_logger(__name__)
 
@@ -70,10 +69,6 @@ class ChunkedUploadInitResult(StrictBaseModel):
 
 def _session_redis_key(upload_id: str) -> str:
     return f"{_UPLOAD_SESSION_KEY_PREFIX}{upload_id}"
-
-
-def _source_kind_wire(source_kind: FileSourceKind | str) -> str:
-    return FileSourceKind(source_kind).value
 
 
 class ChunkedUploadService:
@@ -178,16 +173,12 @@ class ChunkedUploadService:
         )
         s3_key = object_key(company_id, file_id, uuid.uuid4().hex[:16], effective_name)
 
-        metadata: JsonObject = dict(spec.metadata) if spec.metadata else {}
-        metadata["source_kind"] = _source_kind_wire(spec.source_kind)
-        s3_metadata = to_ascii_s3_metadata(metadata)
-
         source_kind = FileSourceKind(spec.source_kind)
         resolved, s3_client = await FileGate().client_for_write(company_id, source_kind)
         s3_upload_id = await s3_client.create_multipart_upload(
             s3_key,
             content_type=content_type,
-            metadata=s3_metadata,
+            metadata=object_metadata(source_kind),
         )
 
         session = ChunkedUploadSession(
@@ -207,7 +198,7 @@ class ChunkedUploadService:
             spec_json=spec.model_dump_json(),
             content_sha256_hex=content_sha256_hex,
             files_route_segment=files_route_segment,
-            source_kind=_source_kind_wire(source_kind),
+            source_kind=source_kind.value,
         )
         await self._save_session(session)
         return ChunkedUploadInitResult(

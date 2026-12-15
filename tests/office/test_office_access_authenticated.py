@@ -1012,3 +1012,28 @@ async def test_permanent_delete_clears_document_fga_access(
         headers=auth_headers_system,
     )
     assert owner_access.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_private_catalog_protects_text_search_and_versioned_metadata(
+    office_client, auth_headers_system, auth_headers_system_user2, unique_id,
+):
+    catalog_id = await create_private_catalog(office_client, auth_headers_system, unique_id)
+    file_id = await upload_txt_document(
+        office_client, auth_headers_system, catalog_id=catalog_id, title=f"secret-{unique_id}", content=b"confidential clause",
+    )
+    url = f"/documents/api/v1/documents/{file_id}/metadata"
+    owner = await office_client.get(url, headers=auth_headers_system)
+    assert owner.status_code == 200, owner.text
+    ref = owner.json()["file"]
+    assert ref["file_id"] == file_id and ref["checksum"]
+    assert "s3_key" not in ref
+    denied = await office_client.get(url, headers=auth_headers_system_user2)
+    assert denied.status_code == 403, denied.text
+    result = await office_client.post(
+        f"/documents/api/v1/catalogs/{catalog_id}/rag-index/search",
+        headers=auth_headers_system_user2,
+        json={"match_mode":"literal","query":"confidential"},
+    )
+    assert result.status_code == 403, result.text
+    assert "confidential clause" not in result.text

@@ -2,7 +2,7 @@
 description: "Мобильные оболочки Linnex и Linnex Agents на Capacitor. Читать при правке mobile/ и сборок для сторов"
 globs:
   - "mobile/**"
-  - ".github/workflows/mobile-android-build.yml"
+  - ".github/workflows/mobile-*.yml"
 alwaysApply: false
 ---
 
@@ -23,3 +23,5 @@ alwaysApply: false
 4. Внешний OAuth идёт в системной сессии. Схема возврата равна идентификатору из каталога продуктов. Веб-клиент завершает вход у своего сервиса через одноразовое подтверждение с привязкой к попытке. Провайдеры не входят в `allowNavigation`. `[tests/frontend/api/test_mobile_login.py]`
 5. Нативные клиенты используют фактический user agent WebView, маркер FCM добавляется только сборкой с Firebase. Пакеты Capacitor в клиенте и сборщике должны быть одной основной версии. `[make mobile-test]`
 6. Внешние ссылки принадлежат одному профилю в `products.json`. Корень совпадает только с `/`. Из каталога `scripts/build/mobile-links.ts` формирует AASA, Digital Asset Links и пути Android. Системные адреса входа в них не входят. Подтверждение входа передаётся JSON-запросом из WebView, сервер возвращает сессионные cookies и адрес рабочей страницы без HTTP-редиректа. `[make mobile-test]`
+7. Для Universal Links и App Links используются только проверенные `domains`. Список переходов WebView остаётся отдельным. Публичные страницы `landing` совпадают целиком, рабочие `services` задаются корнями из `links`. `[make mobile-test]`
+8. Сайт предлагает только каналы `stores` с действующим подтверждением из Redis. Проверки магазинов и порядок отключения описаны в `mobile/docs/DISCOVERY.md`. `[make lint]`

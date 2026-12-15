@@ -20,6 +20,7 @@ for (const [product, { name, ios, android, entry, links }] of Object.entries(pro
             }).trim();
             const read = (file: string) => readFileSync(join(work, file), 'utf8');
             const config = JSON.parse(read('capacitor.config.json'));
+            assert.ok(config[platform].appendUserAgent.includes('LinnexProduct/' + product));
             // A route can update before i18n renders the dialog. Both shells must keep
             // the recovery controls available if the brand request failed.
             const controller = read(platform === 'ios'
@@ -76,7 +77,8 @@ for (const [product, { name, ios, android, entry, links }] of Object.entries(pro
             assert.deepEqual(readFileSync(join(work, icon)), readFileSync(join(assets, icon)));
             if (platform === 'ios') {
                 const entitlements = read('ios/App/App/App.entitlements');
-                for (const host of config.server.allowNavigation) assert.ok(entitlements.includes('applinks:' + host + '<'));
+                assert.doesNotMatch(entitlements, /humanetic|agents-lab/);
+                for (const host of products[product].domains.flatMap(domain => [domain, '*.' + domain])) assert.ok(entitlements.includes('applinks:' + host + '<'));
                 const project = read('ios/App/App.xcodeproj/project.pbxproj');
                 assert.equal(project.split('PRODUCT_BUNDLE_IDENTIFIER = ' + ios + ';').length, 3);
                 assert.ok(project.includes('MARKETING_VERSION = 1.2.3;'));
@@ -90,6 +92,9 @@ for (const [product, { name, ios, android, entry, links }] of Object.entries(pro
                 assert.ok(read('android/app/src/main/res/values/strings.xml').includes('>' + name + '</string>'));
                 const manifest = read('android/app/src/main/AndroidManifest.xml');
                 assert.doesNotMatch(manifest, /pathPrefix="\/"|PRODUCT_LINKS/);
+                assert.doesNotMatch(manifest, /humanetic|agents-lab/);
+                assert.match(manifest, /@string\/asset_statements/);
+                assert.ok(read('android/app/src/main/res/values/strings.xml').includes('https://linnex.io'));
                 const paths = Array.from(manifest.matchAll(/android:path(Prefix)?="([^"]+)"/g),
                     ([, prefix, path]) => prefix ? path + '*' : path);
                 const details = associations()['apple-app-site-association'].applinks.details;
@@ -128,4 +133,29 @@ test('joint installation has exactly one owner per link and none for login or AP
     const conflicting = structuredClone(products);
     conflicting.linnex.links.push('/flows');
     assert.throws(() => validateLinks(conflicting), /Duplicate link owner/);
+});
+
+test('catalog validates future products, landing routes, service roots and artwork', () => {
+    const example = structuredClone(products);
+    example.calendar = {
+        ...products.agents, name: 'Calendar', entry: '/calendar/', links: ['/calendar'], services: ['/calendar'],
+        landing: ['/products/calendar'], ios: 'io.example.calendar', android: 'io.example.calendar', appStoreId: '123456789',
+    };
+    validateLinks(example);
+    example.calendar.landing = ['/products/agents'];
+    assert.throws(() => validateLinks(example), /Invalid landing/);
+    example.calendar.landing = [];
+    example.calendar.services = ['/flows'];
+    assert.throws(() => validateLinks(example), /Invalid service/);
+    example.calendar.services = [];
+    example.calendar.appStoreId = products.linnex.appStoreId;
+    assert.throws(() => validateLinks(example), /Duplicate app ID/);
+    const root = join(import.meta.dirname, '../..');
+    const routes = readFileSync(join(root, 'apps/frontend/ui/app/frontend-routes.ts'), 'utf8');
+    for (const profile of Object.values(products)) {
+        for (const page of profile.landing) {
+            assert.ok(routes.includes("path: '" + page.slice(1) + "'"), page);
+        }
+        assert.ok(existsSync(join(root, 'core/frontend/static/assets/service_logos', profile.icon + '.svg')));
+    }
 });

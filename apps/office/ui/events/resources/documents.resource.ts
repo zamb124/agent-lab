@@ -52,7 +52,7 @@ const RECENT_LIMIT = 20;
 
 function _readStoredSearchMode() {
     const raw = storageGet(platformStorageKey('office', SEARCH_MODE_STORAGE_KEY));
-    if (raw === 'files' || raw === 'semantic') {
+    if (raw === 'files' || raw === 'literal' || raw === 'semantic') {
         return raw;
     }
     return 'files';
@@ -453,8 +453,8 @@ export const documentsOp = createAsyncOp<'office/documents/list_requested', Docu
         }
         if (event.type === events.SET_SEARCH_MODE) {
             const searchMode = payload && payload.searchMode;
-            if (searchMode !== 'files' && searchMode !== 'semantic') {
-                throw new Error('office/documents: searchMode must be files|semantic');
+            if (searchMode !== 'files' && searchMode !== 'literal' && searchMode !== 'semantic') {
+                throw new Error('office/documents: searchMode must be files|literal|semantic');
             }
             storageSet(platformStorageKey('office', SEARCH_MODE_STORAGE_KEY), searchMode);
             return { ...state, searchMode };

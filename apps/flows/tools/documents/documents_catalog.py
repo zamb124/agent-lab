@@ -22,10 +22,8 @@ from core.clients.documents_models import (
     DocumentsGetLinkArgs,
     DocumentsListCatalogArgs,
     DocumentsPatchAccessArgs,
-    DocumentsReadArgs,
     DocumentsUpdateCatalogArgs,
 )
-from core.files.reader.models import MAX_READ_BUDGET
 from core.types import JsonObject
 
 _TAGS = ["documents"]
@@ -76,36 +74,6 @@ async def documents_find(
         catalog_id=catalog_id,
         mode=mode,
         limit=limit,
-    )
-
-
-@tool(
-    name="documents_read",
-    description=(
-        "Read content of a Documents library / catalog file by file_id "
-        "(from UI context, documents_find, or documents_list_catalog; "
-        "page_start/page_end slice the document pages). Not limited to state.files. "
-        "Do not use read_agent_skill_reference for catalog or SPA UI file_id."
-    ),
-    tags=_TAGS,
-    parameters_model=DocumentsReadArgs,
-    permission=_PERM,
-)
-async def documents_read(
-    file_id: str,
-    page_start: int = 0,
-    page_end: int = -1,
-    budget: int = MAX_READ_BUDGET,
-    *,
-    state: ExecutionState,
-    documents_client: DocumentsClient,
-) -> JsonObject:
-    _ = state
-    return await documents_client.read(
-        file_id=file_id,
-        page_start=page_start,
-        page_end=page_end,
-        budget=budget,
     )
 
 

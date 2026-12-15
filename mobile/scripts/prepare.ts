@@ -49,6 +49,9 @@ for (const file of ['package.json', 'package-lock.json', ...projectFiles('www'),
 const config = JSON.parse(readFileSync(join(root, 'capacitor.config.json'), 'utf8'));
 config.appId = id;
 config.appName = spec.name;
+config[platform].appendUserAgent += ' LinnexProduct/' + product;
+const verified = spec.domains.flatMap(host => [host, '*.' + host]);
+if (verified.some(host => !config.server.allowNavigation.includes(host))) throw new Error('Domain outside shell');
 const target = new URL(spec.entry, config.plugins.LinnexShell.origin);
 // A cold request to a private page redirects to the public home and loses the path.
 const start = new URL('/login', target);
@@ -56,7 +59,7 @@ if (spec.entry !== '/') start.searchParams.set('redirect_uri', target.href);
 const bootstrap = join(out, 'www/index.html');
 writeFileSync(bootstrap, readFileSync(bootstrap, 'utf8').replace('__START_URL__', start.href).replace('__PRODUCT__', spec.name)
     .replace('__LINK_ROOTS__', JSON.stringify(spec.links))
-    .replace('__HOSTS__', JSON.stringify(config.server.allowNavigation.filter((host: string) => !host.startsWith('*.')))));
+    .replace('__HOSTS__', JSON.stringify(spec.domains)));
 config.plugins.LinnexShell.entry = start.href;
 // A native shell without Firebase must never call FirebaseMessaging.getInstance().
 const firebase = process.env.ANDROID_GOOGLE_SERVICES_JSON_BASE64;
@@ -83,7 +86,7 @@ function replace(file: string, pattern: RegExp, value: string, count = 1) {
     writeFileSync(path, text.replace(pattern, value));
 }
 if (platform === 'ios') {
-    const domains = config.server.allowNavigation.map((host: string) => '<string>applinks:' + host + '</string>');
+    const domains = verified.map((host: string) => '<string>applinks:' + host + '</string>');
     replace('ios/App/App/App.entitlements', /<!-- PRODUCT_DOMAINS -->/g, domains.join('\n\t\t'));
     const project = 'ios/App/App.xcodeproj/project.pbxproj';
     replace(project, /DEVELOPMENT_TEAM = [^;]+;/g, 'DEVELOPMENT_TEAM = ' + spec.appleTeam + ';', 2);
@@ -104,10 +107,16 @@ if (platform === 'ios') {
     const strings = 'android/app/src/main/res/values/strings.xml';
     replace(strings, /(<string name="(?:app_name|title_activity_main)">)[^<]+/g, '$1' + spec.name, 2);
     replace(strings, /(<string name="(?:package_name|custom_url_scheme)">)[^<]+/g, '$1' + id, 2);
+    const statements = spec.domains.map(host => ({
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: { namespace: 'web', site: 'https://' + host },
+    }));
+    replace(strings, /<\/resources>/g, '    <string name="asset_statements" translatable="false">'
+        + JSON.stringify(statements).replaceAll('"', '\\"') + '</string>\n</resources>');
     const paths = linkPatterns(spec).map(path => path.endsWith('/*')
         ? '<data android:pathPrefix="' + path.slice(0, -1) + '" />'
         : '<data android:path="' + path + '" />');
-    const hosts = config.server.allowNavigation.map((host: string) => '<data android:host="' + host + '" />');
+    const hosts = verified.map((host: string) => '<data android:host="' + host + '" />');
     replace('android/app/src/main/AndroidManifest.xml', /<!-- PRODUCT_LINKS -->/g,
         [...hosts, ...paths].join('\n                '));
 }

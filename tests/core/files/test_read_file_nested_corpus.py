@@ -119,7 +119,7 @@ async def test_corpus_refs_keeps_nested_without_parts(
         ReadFileArgs(
             names=[file_ref.original_name],
             nested_mode=NestedMode.REFS,
-            recursive=False,
+            max_depth=0,
         ),
         tool_name="read_file",
     )

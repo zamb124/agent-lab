@@ -96,8 +96,8 @@ _STRUCTURED_SUMMARY_INSTRUCTION = (
 
 class TextTransformService:
     """
-    Суммаризация резолвит company capability override и поддерживает явные
-    provider/model аргументы только если override не задан.
+    Выбор через resolve_ai_model. Явная пара provider/model, затем настройка
+    компании для capability, затем значение платформы.
 
     Текст — ``AICapability.LLM_SUMMARIZE``; при ``media_parts`` (картинки) —
     ``AICapability.LLM_VISION``, чтобы модель видела Part(raw).
@@ -423,32 +423,14 @@ class TextTransformService:
         model: str | None,
     ) -> ResolvedAIModel:
         rp, rm = split_provider_prefixed_model(provider, model)
-        resolved = resolve_ai_model(capability, include_platform_default=False)
-        if resolved is not None:
-            return resolved
-        if rp is None and rm is None:
-            resolved = resolve_ai_model(capability, include_platform_default=True)
-            if resolved is None:
-                raise ValueError(
-                    f"TextTransformService: platform default for capability={capability.value} "
-                    + 'is not configured'
-                )
-            return resolved
-        if rp is None:
-            raise ValueError(
-                f"TextTransformService: for capability={capability.value} provider and model "
-                + 'must be set together'
-            )
-        resolved = resolve_ai_model(
-            capability,
-            selection=AISelection(provider=rp, model=rm),
-            include_platform_default=False,
-        )
+        if rm and not rp:
+            raise ValueError(f"Use provider:model for {capability.value}")
+        if rp and not rm and not rp.startswith("custom:"):
+            raise ValueError(f"Missing model for {capability.value}")
+        selection = AISelection(provider=rp, model=rm) if rp else None
+        resolved = resolve_ai_model(capability, selection=selection)
         if resolved is None:
-            raise ValueError(
-                f"TextTransformService: explicit provider/model for capability={capability.value} "
-                + 'failed to resolve'
-            )
+            raise ValueError(f"No model configured for {capability.value}")
         return resolved
 
 

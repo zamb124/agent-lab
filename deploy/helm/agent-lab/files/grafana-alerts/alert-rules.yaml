@@ -942,6 +942,47 @@ groups:
     labels:
       severity: warning
       service: seo-synth
+  - uid: mobile-stores-failures
+    title: Mobile store or app link check failed
+    condition: C
+    data:
+    - refId: A
+      queryType: instant
+      relativeTimeRange:
+        from: 5400
+        to: 0
+      datasourceUid: loki
+      model:
+        expr: sum(count_over_time({namespace="platform", service="mobile-stores"} | json | message=~"mobile[.]stores_failed" [90m])) or sum(absent_over_time({namespace="platform", service="mobile-stores"} | json | message=~"mobile[.]stores_(ok|failed)" [90m]))
+        refId: A
+    - refId: B
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        expression: A
+        reducer: last
+        refId: B
+        type: reduce
+    - refId: C
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        expression: $B >= 1
+        refId: C
+        type: math
+    noDataState: OK
+    execErrState: Error
+    for: 5m
+    annotations:
+      summary: Mobile store or domain verification failed
+      description: Inspect mobile-stores logs for a removed listing, an inconclusive probe or invalid domain associations. Cached availability expires after six hours.
+    labels:
+      severity: warning
+      service: mobile-stores
   - uid: seo-indexnow-failures
     title: SEO IndexNow Submission Failing
     condition: C

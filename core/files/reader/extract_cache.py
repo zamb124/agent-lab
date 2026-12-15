@@ -10,13 +10,14 @@ from __future__ import annotations
 
 from core.clients.process_store import ProcessStore
 from core.clients.redis_client import RedisClient
+from core.context import get_context
 from core.files.reader.models import FileExtract
 from core.logging import get_logger
 
 logger = get_logger(__name__)
 
 _EXTRACT_CACHE_TTL_SECONDS: int = 24 * 60 * 60
-_KEY_PREFIX: str = "file_extract:v3"
+_KEY_PREFIX: str = "file_extract:v6"
 
 _installed: ProcessStore[FileExtractCache] = ProcessStore("FileExtractCache")
 
@@ -125,11 +126,13 @@ def require_file_extract_cache() -> FileExtractCache:
 
 
 def extract_cache_key(*, file_id: str | None, checksum: str | None) -> str | None:
-    if not checksum:
+    if not checksum or not file_id:
         return None
-    if file_id:
-        return f"{_KEY_PREFIX}:{file_id}:sha:{checksum}"
-    return f"{_KEY_PREFIX}:sha:{checksum}"
+    context = get_context()
+    tenant = context.active_company.company_id if context and context.active_company else None
+    if not tenant:
+        return None
+    return f"{_KEY_PREFIX}:{tenant}:{file_id}:sha:{checksum}"
 
 
 def _vision_page_key(*, file_id: str | None, checksum: str | None, page: int) -> str | None:

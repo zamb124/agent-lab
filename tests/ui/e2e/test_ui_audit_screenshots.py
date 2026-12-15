@@ -21,6 +21,7 @@ import pytest
 from playwright.async_api import Page, Route, expect
 
 from tests.fixtures import auth
+from tests.fixtures.test_database_env import TEST_CRM_PORT, TEST_RAG_PORT
 from tests.ui.apps import SERVICE_UI_REGISTRY
 from tests.ui.e2e.ui_gallery import (
     APEX,
@@ -44,19 +45,19 @@ ROUTES: list[tuple[str, str, str]] = [
     ("frontend", f"{CO}:9004/team", "frontend-app"),
     ("frontend", f"{CO}:9004/billing", "frontend-app"),
     ("frontend", f"{CO}:9004/settings", "frontend-app"),
-    ("crm", f"{CO}:9003/crm/notes", "crm-app"),
-    ("crm", f"{CO}:9003/crm/entities", "crm-app"),
-    ("crm", f"{CO}:9003/crm/graph", "crm-app"),
-    ("crm", f"{CO}:9003/crm/tasks", "crm-app"),
-    ("crm", f"{CO}:9003/crm/namespaces", "crm-app"),
-    ("crm", f"{CO}:9003/crm/settings", "crm-app"),
+    ("crm", f"{CO}:{TEST_CRM_PORT}/crm/notes", "crm-app"),
+    ("crm", f"{CO}:{TEST_CRM_PORT}/crm/entities", "crm-app"),
+    ("crm", f"{CO}:{TEST_CRM_PORT}/crm/graph", "crm-app"),
+    ("crm", f"{CO}:{TEST_CRM_PORT}/crm/tasks", "crm-app"),
+    ("crm", f"{CO}:{TEST_CRM_PORT}/crm/namespaces", "crm-app"),
+    ("crm", f"{CO}:{TEST_CRM_PORT}/crm/settings", "crm-app"),
     ("flows", f"{CO}:9001/flows/example_react", "flows-app"),
     ("flows", f"{CO}:9001/flows/example_react/editor", "flows-app"),
     ("flows", f"{CO}:9001/flows/skills", "flows-app"),
     ("flows", f"{CO}:9001/flows/services", "flows-app"),
-    ("rag", f"{CO}:9002/rag/search", "rag-app"),
-    ("rag", f"{CO}:9002/rag/settings", "rag-app"),
-    ("rag", f"{CO}:9002/rag/namespaces/default", "rag-app"),
+    ("rag", f"{CO}:{TEST_RAG_PORT}/rag/search", "rag-app"),
+    ("rag", f"{CO}:{TEST_RAG_PORT}/rag/settings", "rag-app"),
+    ("rag", f"{CO}:{TEST_RAG_PORT}/rag/namespaces/default", "rag-app"),
     ("sync", f"{CO}:9005/sync/", "sync-app"),
     ("sync", f"{CO}:9005/sync/calls/scheduled", "sync-app"),
     ("office", f"{CO}:9008/documents/recent", "office-app"),
@@ -77,12 +78,12 @@ ROUTES: list[tuple[str, str, str]] = [
     *[("frontend", f"{CO}:9004/{path}", "frontend-app") for path in (
         "access", "api-keys", "company-variables", "company-voice-providers", "embed-configs", "scheduler-tasks",
     )],
-    *[("crm", f"{CO}:9003/crm/{path}", "crm-app") for path in (
+    *[("crm", f"{CO}:{TEST_CRM_PORT}/crm/{path}", "crm-app") for path in (
         "entities/new", "suggests", "access-requests", "templates", "relationship_types", "namespace_imports", "services",
     )],
     ("flows", f"{CO}:9001/flows/", "flows-app"),
-    ("rag", f"{CO}:9002/rag/", "rag-app"),
-    ("rag", f"{CO}:9002/rag/services", "rag-app"),
+    ("rag", f"{CO}:{TEST_RAG_PORT}/rag/", "rag-app"),
+    ("rag", f"{CO}:{TEST_RAG_PORT}/rag/services", "rag-app"),
     ("sync", f"{CO}:9005/sync/services", "sync-app"),
     ("office", f"{CO}:9008/documents/services", "office-app"),
     ("worktracker", f"{CO}:9021/worktracker/", "worktracker-app"),
@@ -104,7 +105,7 @@ PUBLIC_ROUTES: list[tuple[str, str, str]] = [
 
 DARK_SPOT_CHECK = [
     ("frontend", f"{CO}:9004/dashboard", "frontend-app"),
-    ("crm", f"{CO}:9003/crm/notes", "crm-app"),
+    ("crm", f"{CO}:{TEST_CRM_PORT}/crm/notes", "crm-app"),
     ("flows", f"{CO}:9001/flows/example_react/editor", "flows-app"),
     ("sync", f"{CO}:9005/sync/", "sync-app"),
 ]

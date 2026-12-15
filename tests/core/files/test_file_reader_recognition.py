@@ -23,9 +23,7 @@ _CATEGORY_TO_KIND: dict[FileCategory, FileReadKind] = {
     FileCategory.IMAGE: FileReadKind.IMAGE,
     FileCategory.AUDIO: FileReadKind.AUDIO,
     FileCategory.VIDEO: FileReadKind.VIDEO,
-    # ARCHIVE и EMAIL: в _kind_from_extension нет прямой ветки → UNKNOWN,
-    # но OFFICE ветка Unstructured переопределит при фактическом чтении.
-    # recognize_file_type по одному имени файла без head вернёт UNKNOWN для ARCHIVE.
+    # ZIP поддерживает разбор каталога. Прочие контейнеры пока не поддержаны.
     FileCategory.ARCHIVE: FileReadKind.UNKNOWN,
     FileCategory.EMAIL: FileReadKind.OFFICE,
     FileCategory.EBOOK: FileReadKind.OFFICE,
@@ -49,7 +47,9 @@ def test_every_registry_extension_recognizes_to_correct_kind(entry: FileTypeEntr
     reader = FileReader()
     info = reader.recognize_file_type(file_name=f"sample{entry.extension}")
 
-    if entry.extension in _HTML_EXTENSIONS:
+    if entry.extension == ".zip":
+        expected_kind = FileReadKind.ARCHIVE
+    elif entry.extension in _HTML_EXTENSIONS:
         expected_kind = FileReadKind.HTML
     else:
         expected_kind = _CATEGORY_TO_KIND[entry.category]

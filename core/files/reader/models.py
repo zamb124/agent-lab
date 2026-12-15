@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import base64
 from enum import StrEnum
 from typing import ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from core.files.checksum import compute_content_checksum_sha256
 from core.files.file_ref import FileRef, file_id_from_download_url
 from core.types import (
     JsonArray,
@@ -14,7 +16,6 @@ from core.types import (
     JsonValue,
     parse_json_value,
     require_json_array,
-    require_json_object,
 )
 
 # ---------------------------------------------------------------------------
@@ -28,7 +29,7 @@ DEFAULT_VIRTUAL_PAGE_SIZE: int = 4_000
 """Размер виртуальной страницы для сплошных форматов (txt/csv/json/html/docx без нативных страниц)."""
 
 MAX_NESTED_DEFAULT: int = 32
-"""Максимум вложенных content на один read-вызов (Parts / recursive)."""
+"""Максимум вложенных content на один read-вызов (Parts и раскрытие)."""
 
 NESTED_OMITTED_STUB: str = "(omitted:budget)"
 """Заглушка якоря nested, не влезшего в budget / max_nested."""
@@ -49,9 +50,6 @@ def resolved_page_label(index: int, label: str | None) -> str:
             return stripped
     return default_page_label(index)
 
-
-VISION_FULL_READ_MAX_PAGES: int = 20
-"""Порог native-единиц, выше которого vision применяется только к запрошенному окну."""
 
 # ---------------------------------------------------------------------------
 # Enums: режимы контента, layout, лейн чтения, причина остановки, сжатие
@@ -123,7 +121,6 @@ class PageLayout(BaseModel):
     unit: Literal["page", "slide", "sheet", "image", "entry", "segment"] = "page"
     page_size: int = Field(ge=0, description="Размер виртуальной страницы; 0 для нативных.")
 
-
     @property
     def count(self) -> int:
         if self.pages_total is None:
@@ -149,6 +146,7 @@ class ExtractBlock(BaseModel):
     text: str = ""
     level: int | None = Field(default=None, ge=1)
     files: list[FileRef] = Field(default_factory=list)
+    asset_index: int | None = Field(default=None, ge=0)
 
 
 class UniversalPage(BaseModel):
@@ -180,6 +178,9 @@ class Continuation(BaseModel):
 
     file_id: str | None = None
     cursor: str | None = None
+    minimum_budget: int | None = Field(
+        default=None, ge=1, description="Минимальный бюджет для следующей неделимой ссылки."
+    )
     next_offset: int = Field(default=0, ge=0)
     next_page_start: int = Field(default=0, ge=0)
     has_more: bool = False
@@ -200,17 +201,45 @@ class FileSelection(BaseModel):
     def valid_window(self) -> Self:
         if 0 <= self.page_end < self.page_start:
             raise ValueError("page_end must be >= page_start")
+        if any(not part or len(part) > 48 for part in self.path):
+            raise ValueError("Invalid path")
         return self
 
 
-class ReadFileArgs(BaseModel):
-    """Единые аргументы канонического FileReader.read (extract + render)."""
+class RecognitionOptions(BaseModel):
+    """Анализ изображений включается явно. В режиме refs модель не вызывается."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    mode: Literal["content","overview"] = "content"
-    refs: list[FileSelection] = Field(default_factory=list)
-    cursors: list[str] = Field(default_factory=list)
+    image_mode: Literal["refs", "ocr", "describe"] = Field(
+        default="refs", description="refs без анализа, ocr для текста, describe для описания."
+    )
+    vision_prompt: str = Field(
+        json_schema_extra={"x-tool-setting": "vision_prompt"},
+        default="",
+        description="Промпт vision-линии (OCR/описание страницы); пустое — дефолтный.",
+    )
+    vision_model: str | None = Field(
+        json_schema_extra={"x-tool-setting": "vision_model"},
+        default=None,
+        description="Модель для vision-линии; None — дефолт платформы.",
+    )
+    compression: CompressionMode = Field(
+        default=CompressionMode.NEVER,
+        description="Режим сжатия текста перед отдачей: never | before_llm | on_error.",
+    )
+
+
+class ReadFileInput(RecognitionOptions):
+    """Единые аргументы канонического FileReader.read (extract + render)."""
+
+    allow_models: bool = Field(
+        default=True,
+        description="При false запрещены OCR, описание, транскрибация и сводки. Остаются текст и ссылки на вложения.",
+    )
+    mode: Literal["content", "overview"] = "content"
+    refs: list[FileSelection] = Field(default_factory=list, max_length=1000)
+    cursors: list[str] = Field(default_factory=list, max_length=1000)
     page_offset: int = Field(default=0, ge=0)
     page_start: int = Field(default=0, ge=0, description="Индекс первой страницы (0-based).")
     page_end: int = Field(default=-1, description="-1 = до конца.")
@@ -222,10 +251,11 @@ class ReadFileArgs(BaseModel):
         ),
     )
     summarization_prompt: str = Field(
+        json_schema_extra={"x-tool-setting": "summarization_prompt"},
         default="",
         description=(
-            "Доп. фокус суммаризации страниц (поверх сегментной инструкции); "
-            "пустое — только дефолт. При nested images модель видит и картинки."
+            "Задание для каждой страницы. Включает модель и для таблиц, JSON и кода. "
+            "Без задания используется стандартная инструкция. В сводку могут войти изображения."
         ),
     )
     summarization_schema: JsonObject | None = Field(
@@ -238,24 +268,9 @@ class ReadFileArgs(BaseModel):
         ),
     )
     summarization_model: str = Field(
+        json_schema_extra={"x-tool-setting": "summarization_model"},
         default="",
-        description="Модель LLM для суммаризации; пустое — дефолт платформы.",
-    )
-    vision_prompt: str = Field(
-        default="",
-        description="Промпт vision-линии (OCR/описание страницы); пустое — дефолтный.",
-    )
-    vision_model: str | None = Field(
-        default=None,
-        description="Модель для vision-линии; None — дефолт платформы.",
-    )
-    compression: CompressionMode = Field(
-        default=CompressionMode.NEVER,
-        description="Режим сжатия текста перед отдачей: never | before_llm | on_error.",
-    )
-    transcription_company_id: str | None = Field(
-        default=None,
-        description="company_id для транскрипции audio/video; None — компания из контекста.",
+        description="Модель для сводки в формате provider:model. Если не указана, используется настройка компании или платформы.",
     )
     forced_lane: ReadLane | None = Field(
         default=None,
@@ -263,14 +278,6 @@ class ReadFileArgs(BaseModel):
             "Принудительная линия чтения text | vision | stt | hybrid; None — авто. "
             "vision — страница как фото: PDF force_raster (kind=page_raster) + OCR/описание, "
             "nested с bytes для crop; text — только текст, без nested."
-        ),
-    )
-    persist_assets_namespace: str | None = Field(
-        default=None,
-        min_length=1,
-        description=(
-            "Namespace RAG: сохранить ассеты страниц как FileRecord "
-            "(FileSourceKind.RAG_DOCUMENT). Без значения ассеты в extract не persist'ятся."
         ),
     )
     names: list[str] = Field(
@@ -291,44 +298,36 @@ class ReadFileArgs(BaseModel):
             "refs — якоря + FileRef в state.files; parts — якоря + A2A Part(raw) в tool-result."
         ),
     )
-    recursive: bool = Field(
-        default=True,
-        description=(
-            "True (default) — один уровень авто-read вложенного content в окне страниц "
-            "(только с nested_mode=refs; при parts принудительно false)."
-        ),
+    max_depth: int = Field(
+        default=0, ge=0, le=8, description="Глубина раскрытия вложений. 0 — только ссылки."
     )
     max_nested: int = Field(
         default=MAX_NESTED_DEFAULT,
         ge=0,
-        description="Лимит вложенных content на вызов (Parts и recursive).",
+        description="Лимит вложенных content на вызов (Parts и раскрытие).",
     )
-
-    @model_validator(mode="before")
-    @classmethod
-    def parts_disables_recursive(cls, data: JsonValue) -> JsonValue:
-        if not isinstance(data, dict):
-            return data
-        payload = require_json_object(data, "ReadFileArgs")
-        mode = payload.get("nested_mode", NestedMode.REFS.value)
-        if isinstance(mode, NestedMode):
-            mode_value = mode.value
-        elif isinstance(mode, str):
-            mode_value = mode
-        else:
-            return payload
-        if mode_value == NestedMode.PARTS.value:
-            patched: JsonObject = {**payload, "recursive": False}
-            return patched
-        return payload
 
     @model_validator(mode="after")
     def validate_selection(self) -> Self:
+        if not self.allow_models and (
+            self.page_summarizations or self.image_mode != "refs"
+            or self.forced_lane not in (None, ReadLane.TEXT)
+            or self.nested_mode == NestedMode.PARTS
+        ):
+            raise ValueError("Model calls and forwarding attachments require allow_models=true")
+        if self.nested_mode == NestedMode.PARTS:
+            self.max_depth = 0
+        if any(len(ref.path) + self.max_depth > 8 for ref in self.refs):
+            raise ValueError("File depth exceeds 8")
+        if self.page_end < -1:
+            raise ValueError("Invalid page_end")
         if self.page_end >= 0 and self.page_end < self.page_start:
             raise ValueError("page_end must be >= page_start")
-        if self.refs and (self.page_start or self.page_end != -1 or self.page_offset):
+        if self.refs and (self.names or self.page_start or self.page_end != -1 or self.page_offset):
             raise ValueError("Specify page bounds on each ref")
-        if self.cursors and (self.refs or self.names or self.page_start or self.page_end != -1 or self.page_offset):
+        if self.cursors and (
+            self.refs or self.names or self.page_start or self.page_end != -1 or self.page_offset
+        ):
             raise ValueError("Pass cursors without a new selection")
         return self
 
@@ -389,6 +388,23 @@ class ReadFileArgs(BaseModel):
         return names
 
 
+class ReadFileArgs(ReadFileInput):
+    """Внутренний контекст чтения. Компания и место хранения задаются только сервисом."""
+
+    transcription_company_id: str | None = Field(
+        default=None,
+        description="company_id для транскрипции audio/video; None — компания из контекста.",
+    )
+    persist_assets_namespace: str | None = Field(
+        default=None,
+        min_length=1,
+        description=(
+            "Namespace RAG: сохранить ассеты страниц как FileRecord "
+            "(FileSourceKind.RAG_DOCUMENT). Без значения ассеты в extract не persist'ятся."
+        ),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Основные модели extract и result
 # ---------------------------------------------------------------------------
@@ -408,9 +424,12 @@ class FileExtract(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     source_checksum: str | None = None
 
-    def canonical_text(self) -> str:
-        parts = [page.text.strip() for page in self.pages if page.text.strip()]
-        return "\n\n".join(parts)
+
+class ReadCoverage(BaseModel):
+    scope_complete: bool = False
+    tree_complete: bool = False
+    unexpanded: int | None = None
+    failed: int = 0
 
 
 class FileResult(BaseModel):
@@ -418,6 +437,9 @@ class FileResult(BaseModel):
 
     file_name: str
     file_id: str | None = None
+    ref: FileSelection | None = None
+    status: Literal["complete", "more", "partial", "failed"] = "failed"
+    coverage: ReadCoverage = Field(default_factory=ReadCoverage)
     success: bool
     error: str = ""
     warnings: list[str] = Field(default_factory=list)
@@ -427,7 +449,7 @@ class FileResult(BaseModel):
     page_layout: PageLayout
     pages_total: int | None = Field(default=None, ge=0)
     content_chars_total: int = Field(default=0, ge=0)
-    mode: Literal["content","overview"] = "content"
+    mode: Literal["content", "overview"] = "content"
     page_start: int = Field(default=0, ge=0)
     pages_read: list[int] = Field(default_factory=list)
     source_checksum: str | None = None
@@ -439,7 +461,9 @@ class FileResult(BaseModel):
     results: list[PageResult] = Field(default_factory=list)
     continuation: Continuation
     nested_mode: NestedMode = NestedMode.REFS
-    recursive: bool = False
+    max_depth: int = 0
+    image_mode: Literal["refs", "ocr", "describe"] = "refs"
+    path: list[str] = Field(default_factory=list)
     nested: list["NestedContent"] = Field(default_factory=list)
 
 
@@ -472,6 +496,7 @@ class FileReadKind(StrEnum):
     VIDEO = "video"
     UNKNOWN = "unknown"
     DATA_TABLE = "data_table"
+    ARCHIVE = "archive"
 
 
 class ReadAssetKind(StrEnum):
@@ -482,6 +507,8 @@ class ReadAssetKind(StrEnum):
 
 
 class ReadAsset(BaseModel):
+    original_name: str | None = None
+    content_id: str | None = Field(default=None, description="Content-ID MIME-части без угловых скобок")
     kind: ReadAssetKind
     content_type: str | None = None
     checksum: str = Field(description="SHA-256 hex сырых байт фрагмента")
@@ -493,15 +520,38 @@ class ReadAsset(BaseModel):
         description="Base64 только при ReadOptions.include_asset_bytes=True",
     )
 
+    @classmethod
+    def from_bytes(
+        cls,
+        data: bytes,
+        *,
+        content_type: str,
+        kind: ReadAssetKind,
+        include_bytes: bool,
+    ) -> Self:
+        bytes_b64 = base64.b64encode(data).decode("utf-8") if include_bytes else None
+        return cls(
+            kind=kind,
+            content_type=content_type,
+            checksum=compute_content_checksum_sha256(data),
+            bytes_b64=bytes_b64,
+        )
+
 
 class NestedContent(BaseModel):
     """Вложенный content внутри контейнера (image/*, вложения, будущие бинари)."""
 
     anchor: str = Field(min_length=1)
+    status: Literal["ref", "expanded", "omitted", "failed"] = "ref"
+    error: str | None = None
+    children: list["NestedContent"] = Field(default_factory=list)
+    ref: FileSelection | None = None
+    path: list[str] = Field(default_factory=list)
     original_name: str = Field(min_length=1)
     content_type: str = Field(min_length=1)
+    content_id: str | None = Field(default=None, description="Content-ID MIME-части без угловых скобок")
     kind: ReadAssetKind
-    checksum: str = Field(description="SHA-256 hex сырых байт")
+    checksum: str | None = Field(default=None, description="SHA-256 после раскрытия вложения")
     page_index: int = Field(ge=0)
     file_id: str | None = None
     width: int | None = None
@@ -521,6 +571,7 @@ class ReadPage(BaseModel):
 
 
 class FileReadResult(BaseModel):
+    layout_kind: PageLayoutKind | None = None
     file_name: str
     content_type: str | None = None
     detected_kind: FileReadKind
@@ -537,12 +588,6 @@ class FileReadResult(BaseModel):
 class ReadOptions(BaseModel):
     include_asset_bytes: bool = False
     source_file_id: str | None = None
-    source_checksum: str | None = None
-    vision_model: str | None = None
-    vision_prompt: str | None = Field(
-        default=None,
-        description="Текст инструкции для vision-модели при разборе изображений; иначе встроенный промпт извлечения текста.",
-    )
     transcription_company_id: str | None = Field(
         default=None,
         description=(

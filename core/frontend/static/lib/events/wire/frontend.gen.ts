@@ -1224,6 +1224,7 @@ export interface LLMContextBudgetPatch {
  */
 export interface LLMContextPatch {
     "profile"?: string | null | undefined;
+    "source_links_only"?: boolean | null | undefined;
     "mode"?: "off" | "window" | "smart" | "agent" | null | undefined;
     "budget"?: LLMContextBudgetPatch | "tiny" | "small" | "medium" | "large" | "max" | null | undefined;
     "retrieval"?: LLMContextRetrievalPatch | "off" | "semantic" | "lexical" | "hybrid" | null | undefined;

@@ -229,7 +229,7 @@ async def test_migration_resumes_and_delete_follows_remaining_files(frontend_di)
         )
         first = await run_storage_migration_batch(migration.storage_migration_id)
         assert first.state == "running"
-        assert await FileRecord.count_for_storage(source.storage_id) > 0
+        assert await FileRecord.count_for_storage(source.storage_id, company_id=company_id) > 0
         done = await run_storage_migration_batch(migration.storage_migration_id)
         assert done.state == "completed"
         moved = await FileRecord.get(watched)
@@ -237,7 +237,7 @@ async def test_migration_resumes_and_delete_follows_remaining_files(frontend_di)
         assert moved.storage_id == target.storage_id
         handle = await FileGate().open_record(moved, SystemPrincipal(company_id))
         assert hashlib.sha256(await handle.read_bytes()).hexdigest() == digest
-        assert await FileRecord.count_for_storage(source.storage_id) == 0
+        assert await FileRecord.count_for_storage(source.storage_id, company_id=company_id) == 0
         _ = await service.set_route(company_id, source_kind=None, storage_id=target.storage_id)
         await service.delete(company_id, source.storage_id)
         assert await ObjectStorage.get(source.storage_id) is None

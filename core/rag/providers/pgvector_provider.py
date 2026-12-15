@@ -71,6 +71,7 @@ FRESHNESS_EVERGREEN_HALF_LIFE_FACTOR = 4.0
 
 _SqlParam = str | int | float | bool | datetime | None
 
+
 def _kept_by_score_desc(entries: list[RAGSearchResult]) -> list[RAGSearchResult]:
     """Кандидаты поиска, score DESC."""
     entries.sort(key=lambda entry: entry.score, reverse=True)
@@ -162,7 +163,9 @@ def _metadata_operator_sql(binder: _Binder, key: str, operator: str, op_value: J
         return _metadata_compare(binder, key, op_value, "<>")
     if operator in {"$in", "$nin"}:
         if not isinstance(op_value, list) or len(op_value) == 0:
-            raise ValueError(f"RAG filters: {operator} requires a non-empty value list for key {key!r}")
+            raise ValueError(
+                f"RAG filters: {operator} requires a non-empty value list for key {key!r}"
+            )
         joiner = " OR " if operator == "$in" else " AND "
         comparator = "=" if operator == "$in" else "<>"
         return (
@@ -237,7 +240,7 @@ def _optional_int(value: JsonValue | None) -> int | None:
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError('page_index in chunk metadata must be int or null')
+        raise ValueError("page_index in chunk metadata must be int or null")
     return value
 
 
@@ -245,7 +248,7 @@ def _optional_label(value: JsonValue | None) -> str | None:
     if value is None:
         return None
     if not isinstance(value, str):
-        raise ValueError('page_label in chunk metadata must be str or null')
+        raise ValueError("page_label in chunk metadata must be str or null")
     stripped = value.strip()
     if not stripped:
         return None
@@ -256,11 +259,11 @@ def _heading_trail_from_metadata(value: JsonValue | None) -> list[str]:
     if value is None:
         return []
     if not isinstance(value, list):
-        raise ValueError('heading_trail in chunk metadata must be a list of strings')
+        raise ValueError("heading_trail in chunk metadata must be a list of strings")
     trail: list[str] = []
     for item in value:
         if not isinstance(item, str):
-            raise ValueError('heading_trail in chunk metadata must be a list of strings')
+            raise ValueError("heading_trail in chunk metadata must be a list of strings")
         trail.append(item)
     return trail
 
@@ -269,7 +272,7 @@ def _files_from_metadata(value: JsonValue | None) -> list[FileRef]:
     if value is None:
         return []
     if not isinstance(value, list):
-        raise ValueError('files in chunk metadata must be a list of FileRef')
+        raise ValueError("files in chunk metadata must be a list of FileRef")
     return [FileRef.model_validate(item) for item in value]
 
 
@@ -416,7 +419,7 @@ class PgVectorProvider(BaseRAGProvider):
             raise ValueError("DATABASE__RAG_URL is not configured")
 
         if embedding_runtime is None:
-            raise ValueError('embedding runtime is required for pgvector')
+            raise ValueError("embedding runtime is required for pgvector")
         api_key = _normalize_embedding_api_key(config.embedding_api_key) or None
 
         timeout = config.timeout
@@ -427,17 +430,20 @@ class PgVectorProvider(BaseRAGProvider):
         mrl_output_dimension = embedding_runtime.mrl_output_dimension
 
         if not model:
-            raise ValueError('embedding.model is required in configuration')
+            raise ValueError("embedding.model is required in configuration")
         if not dimension:
-            raise ValueError('embedding.dimension is required in configuration')
+            raise ValueError("embedding.dimension is required in configuration")
 
         embedding_extra_headers = dict(embedding_runtime.extra_request_headers or {})
         root_for_yandex_check = (embedding_base_url or "").strip()
-        if embedding_runtime.provider == "yandex" or "llm.api.cloud.yandex.net" in root_for_yandex_check:
+        if (
+            embedding_runtime.provider == "yandex"
+            or "llm.api.cloud.yandex.net" in root_for_yandex_check
+        ):
             yc_raw = llm_provider_block(get_settings().llm, "yandex")
             if not isinstance(yc_raw, YandexLLMProviderConfig):
                 raise ValueError(
-                    'Embedding provider/base_url points to Yandex: set the llm.yandex block '
+                    "Embedding provider/base_url points to Yandex: set the llm.yandex block "
                     + "(api_key, folder_id)."
                 )
             embedding_extra_headers = {
@@ -505,9 +511,7 @@ class PgVectorProvider(BaseRAGProvider):
     # — Пространства имён —
 
     @override
-    async def create_namespace(
-        self, name: str, description: str | None = None
-    ) -> RAGNamespace:
+    async def create_namespace(self, name: str, description: str | None = None) -> RAGNamespace:
         """Namespace -- логическое понятие, фильтр по namespace_id."""
         count = await VectorDocument.count_rows_for_namespace(name)
         return RAGNamespace(
@@ -567,7 +571,7 @@ class PgVectorProvider(BaseRAGProvider):
         doc_metadata = dict(metadata) if metadata is not None else {}
         document_id = _resolve_index_document_id(doc_metadata)
         doc_metadata["document_id"] = document_id
-        read_args = ReadFileArgs(page_end=-1, persist_assets_namespace=namespace_id)
+        read_args = ReadFileArgs(image_mode="ocr", persist_assets_namespace=namespace_id)
         extract = await self._file_reader.read(
             file_path,
             read_args,
@@ -600,7 +604,7 @@ class PgVectorProvider(BaseRAGProvider):
         doc_metadata = dict(metadata) if metadata is not None else {}
         bucket_key = doc_metadata.get("storage_id")
         if bucket_key is not None and not isinstance(bucket_key, str):
-            raise ValueError('metadata.storage_id must be a string')
+            raise ValueError("metadata.storage_id must be a string")
         file_data, bucket_name, original_filename = await self._download_file_from_s3(
             s3_key, bucket_config_key=bucket_key
         )
@@ -610,7 +614,7 @@ class PgVectorProvider(BaseRAGProvider):
         doc_metadata = dict(metadata) if metadata is not None else {}
         document_id = _resolve_index_document_id(doc_metadata)
         doc_metadata["document_id"] = document_id
-        read_args = ReadFileArgs(page_end=-1, persist_assets_namespace=namespace_id)
+        read_args = ReadFileArgs(image_mode="ocr", persist_assets_namespace=namespace_id)
         extract = await self._file_reader.read(
             file_data,
             read_args,
@@ -682,7 +686,7 @@ class PgVectorProvider(BaseRAGProvider):
             metadata["index_profile_config"] = index_profile_config
 
         if index_profile_config is not None and not isinstance(index_profile_config, dict):
-            raise ValueError('index_profile_config must be an object')
+            raise ValueError("index_profile_config must be an object")
         if index_profile_config is None:
             profile = get_settings().rag.document_indexing
         else:
@@ -722,7 +726,7 @@ class PgVectorProvider(BaseRAGProvider):
 
         company_id_value = metadata.get("company_id")
         if company_id_value is not None and not isinstance(company_id_value, str):
-            raise ValueError('metadata.company_id must be a string')
+            raise ValueError("metadata.company_id must be a string")
 
         now = datetime.now(timezone.utc)
         rows: list[VectorDocument] = []
@@ -761,7 +765,12 @@ class PgVectorProvider(BaseRAGProvider):
                 deleted_count=deleted_count,
             )
 
-        logger.info("rag.pgvector.document_uploaded", document_name=document_name, namespace_id=namespace_id, chunk_count=len(chunks))
+        logger.info(
+            "rag.pgvector.document_uploaded",
+            document_name=document_name,
+            namespace_id=namespace_id,
+            chunk_count=len(chunks),
+        )
         merged_doc_meta = {
             **metadata,
             "indexing_runtime": indexing_runtime,
@@ -811,7 +820,9 @@ class PgVectorProvider(BaseRAGProvider):
 
     @override
     async def get_document(self, namespace_id: str, document_id: str) -> RAGDocument | None:
-        loaded = await VectorDocument.list_for_namespace_and_document_by_chunk_index_asc(namespace_id, document_id, limit=1)
+        loaded = await VectorDocument.list_for_namespace_and_document_by_chunk_index_asc(
+            namespace_id, document_id, limit=1
+        )
         if len(loaded) == 0:
             return None
         row = loaded[0]
@@ -829,7 +840,9 @@ class PgVectorProvider(BaseRAGProvider):
         namespace_id: str,
         document_id: str,
     ) -> RAGDocumentContent | None:
-        rows = await VectorDocument.list_for_namespace_and_document_by_chunk_index_asc(namespace_id, document_id)
+        rows = await VectorDocument.list_for_namespace_and_document_by_chunk_index_asc(
+            namespace_id, document_id
+        )
         if not rows:
             return None
         first_row = rows[0]
@@ -908,7 +921,8 @@ class PgVectorProvider(BaseRAGProvider):
                     metadata={
                         key: value
                         for key, value in meta.items()
-                        if key not in ("document_id", "document_name", "chunk_index", "total_chunks")
+                        if key
+                        not in ("document_id", "document_name", "chunk_index", "total_chunks")
                     },
                 )
             )
@@ -917,7 +931,9 @@ class PgVectorProvider(BaseRAGProvider):
 
     @override
     async def delete_document(self, namespace_id: str, document_id: str) -> bool:
-        deleted = await VectorDocument.delete_by_namespace_and_document_id(namespace_id, document_id)
+        deleted = await VectorDocument.delete_by_namespace_and_document_id(
+            namespace_id, document_id
+        )
         if deleted:
             logger.info("rag.pgvector.document_deleted", document_id=document_id, deleted=deleted)
         return deleted > 0
@@ -985,11 +1001,7 @@ class PgVectorProvider(BaseRAGProvider):
     ) -> list[RAGSearchResult]:
         embedding_model = self.embedding_model_name()
         channels = search_options.channels if search_options is not None else None
-        use_hybrid_rrf = (
-            channels is not None
-            and channels.semantic
-            and channels.lexical
-        )
+        use_hybrid_rrf = channels is not None and channels.semantic and channels.lexical
 
         if use_hybrid_rrf:
             if search_options is None:
@@ -1099,7 +1111,10 @@ class PgVectorProvider(BaseRAGProvider):
         if filters is not None:
             lexical_filter = " AND " + _metadata_filter_sql(lexical_binder, filters)
         lexical_limit = lexical_binder.next_index()
-        semantic_ids, lexical_ids = await VectorDocument.semantic_by_distance_and_lexical_by_ts_rank_desc_chunk_ids(
+        (
+            semantic_ids,
+            lexical_ids,
+        ) = await VectorDocument.semantic_by_distance_and_lexical_by_ts_rank_desc_chunk_ids(
             namespace_id=namespace_id,
             embedding_model=embedding_model,
             query_embedding=query_embedding,
@@ -1127,7 +1142,11 @@ class PgVectorProvider(BaseRAGProvider):
             if doc is None:
                 continue
             final_score = float(rrf_score)
-            if freshness_enabled and freshness_weight is not None and freshness_half_life_days is not None:
+            if (
+                freshness_enabled
+                and freshness_weight is not None
+                and freshness_half_life_days is not None
+            ):
                 final_score, freshness_provenance[doc_id] = _freshness_score_and_provenance(
                     doc,
                     final_score,

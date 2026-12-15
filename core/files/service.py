@@ -283,6 +283,8 @@ class FilesService:
         claimed = await FileRecord.claim_content_replace(
             record.file_id,
             expected_checksum=record.checksum,
+            expected_storage_id=record.storage_id,
+            expected_s3_key=record.s3_key,
             s3_key=replacement_key,
             file_size=len(data),
             checksum=digest,

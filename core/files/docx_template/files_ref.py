@@ -6,8 +6,8 @@ from __future__ import annotations
 
 from core.files.docx_template.exceptions import DocxTemplateSourceError
 from core.files.file_ref import FileRef
+from core.files.reader import FileReader
 from core.files.reader.models import ReadOptions, merge_file_ref_read_options
-from core.files.reader.service import FileReader
 
 
 async def read_template_bytes_from_file_ref(ref: FileRef) -> bytes:

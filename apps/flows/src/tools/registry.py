@@ -219,7 +219,12 @@ class ToolRegistry:
         if tid and tid in builtin_tool_ids() and (
             not has_inline_code or self._is_generated_platform_tool_template(ref)
         ):
-            return self._registered_builtin_tool(tid)
+            tool = self._registered_builtin_tool(tid)
+            if not ref.params:
+                return tool
+            if not isinstance(tool, FunctionTool):
+                raise ValueError(f"Builtin {tid} does not accept settings")
+            return tool.with_defaults(ref.params)
 
         if tid and not has_inline_code and not tid.startswith("mcp:"):
             stored = await ToolReference.get(ToolReference.row_id_for_active_company(tid))

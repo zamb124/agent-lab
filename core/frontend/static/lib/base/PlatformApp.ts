@@ -209,7 +209,6 @@ export function renderPlatformAppShell(app: PlatformApp): TemplateResult | null 
     if (app._fatalShell === 'server-error') {
         return html`
             <platform-shell-page kind="server-error"></platform-shell-page>
-            <pwa-install-banner></pwa-install-banner>
         `;
     }
     if (app._routeNotFound) {
@@ -218,7 +217,6 @@ export function renderPlatformAppShell(app: PlatformApp): TemplateResult | null 
                 kind="not-found"
                 .homeHref=${app._notFoundHomeHref}
             ></platform-shell-page>
-            <pwa-install-banner></pwa-install-banner>
         `;
     }
     return null;
@@ -249,25 +247,37 @@ export class PlatformApp extends PlatformElement {
             .route-frame, .route-body {
                 display: contents;
             }
+            /* The frame owns system insets even when a full-screen route hides both bars. */
+            @media (max-width: 767px), (pointer: coarse) {
+                .route-frame[data-workspace] {
+                    box-sizing: border-box;
+                    display: flex;
+                    flex-direction: column;
+                    width: 100%;
+                    height: 100%;
+                    min-width: 0;
+                    min-height: 0;
+                    padding: var(--platform-safe-top) var(--platform-safe-right) 0 var(--platform-safe-left);
+                }
+                .route-frame[data-workspace] > .route-body {
+                    --app-vh: 100%;
+                    --platform-safe-top: 0px;
+                    --platform-mobile-sticky-header-padding-top: var(--space-2);
+                    --platform-mobile-sticky-header-padding-left: var(--island-page-inset);
+                    --platform-mobile-sticky-header-padding-right: var(--island-page-inset);
+                    display: flex;
+                    flex: 1;
+                    min-width: 0;
+                    min-height: 0;
+                }
+            }
             @media (max-width: 767px) {
                 /* Safari после фокуса может оставить layout viewport больше visualViewport.
                    Вкладки и закрытый launcher привязаны к размерам одной оболочки. */
                 :host { position: relative; background: var(--bg-primary); }
                 platform-bottom-nav { position: absolute; }
-                .route-frame:has(~ platform-bottom-nav:not([hidden])) {
-                    display: flex;
-                    flex-direction: column;
-                    width: 100%;
-                    height: calc(var(--app-vh, 100dvh) - var(--app-content-bottom-padding-mobile));
-                    min-height: 0;
-                    min-width: 0;
-                }
-                .route-frame:has(~ platform-bottom-nav:not([hidden])) > .route-body {
-                    --app-vh: 100%;
-                    display: flex;
-                    flex: 1;
-                    min-height: 0;
-                    min-width: 0;
+                .route-frame[data-workspace]:has(~ platform-bottom-nav:not([hidden])) {
+                    height: calc(100% - var(--app-content-bottom-padding-mobile));
                 }
                 .route-frame > platform-top-bar {
                     flex-shrink: 0;
@@ -696,8 +706,9 @@ export class PlatformApp extends PlatformElement {
             : [];
         const hideTopBar = routeKey !== null && topBarHideOnRoutes.includes(routeKey);
         return html`
-            <div class="route-frame">
+            <div class="route-frame" ?data-workspace=${auth.status === 'authenticated' && bottomNavItems.length > 0}>
                 ${topBarEnabled && !hideTopBar ? html`<platform-top-bar></platform-top-bar>` : nothing}
+                <pwa-install-banner></pwa-install-banner>
                 <div class="route-body">${this.renderRoute(routeKey, params)}</div>
             </div>
             ${this._renderPlatformAssistant(auth, routeKey, params)}
@@ -709,7 +720,6 @@ export class PlatformApp extends PlatformElement {
                     ></platform-bottom-nav>
                 `
                 : ''}
-            <pwa-install-banner></pwa-install-banner>
             <platform-modal-stack></platform-modal-stack>
             <platform-bottom-sheet-stack></platform-bottom-sheet-stack>
         `;

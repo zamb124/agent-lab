@@ -9,6 +9,7 @@ import pytest
 from playwright.async_api import Page, expect
 
 from tests.fixtures import auth
+from tests.fixtures.test_database_env import TEST_CRM_PORT
 from tests.ui.e2e.ui_gallery import (
     APEX,
     CO,
@@ -40,8 +41,8 @@ ADMIN = {
     "platform-billing": "frontend-billing-admin-page",
 }
 SERVICE = {
-    "crm/namespace_imports": (9003, "crm-namespace-tasks-page"),
-    "crm/namespaces/default": (9003, "crm-namespace-detail-page"),
+    "crm/namespace_imports": (TEST_CRM_PORT, "crm-namespace-tasks-page"),
+    "crm/namespaces/default": (TEST_CRM_PORT, "crm-namespace-detail-page"),
     "stock/settings/container-types": (9026, "stock-container-types-page"),
     "sync/join/invalid-token-e2e": (9005, "sync-call-join-page"),
 }

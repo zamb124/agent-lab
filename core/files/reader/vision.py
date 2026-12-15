@@ -46,6 +46,8 @@ if _cairosvg_raw is None:
 else:
     _cairosvg = module_sdk(_cairosvg_raw, _CairoSvgModule)
 
+SVG_TRANSCODE_AVAILABLE = _cairosvg is not None
+
 _TRANSCODE_EXTENSIONS: frozenset[str] = frozenset({".heic", ".heif", ".avif", ".svg"})
 _TRANSCODE_MIME_TYPES: frozenset[str] = frozenset(
     {"image/heic", "image/heif", "image/avif", "image/svg+xml"}

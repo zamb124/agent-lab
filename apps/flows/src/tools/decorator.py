@@ -9,6 +9,7 @@ from __future__ import annotations
 import inspect
 import re
 from collections.abc import Callable, Mapping, Sequence
+from copy import copy
 from types import FunctionType
 from typing import TYPE_CHECKING, TypeAlias, TypeVar, get_type_hints, override
 
@@ -73,6 +74,7 @@ class FunctionTool(BaseTool):
         argument_sources: dict[str, str] | None = None,
         clients: Sequence[BuiltinToolClient] = (),
     ):
+        self._defaults: dict[str, str] = {}
         self._func: ToolFunction = func
         self._clients: tuple[BuiltinToolClient, ...] = tuple(clients)
         self.name: str = name
@@ -100,13 +102,37 @@ class FunctionTool(BaseTool):
             raise RuntimeError(f"Tool '{self.name}' requires parameters_model")
         return pydantic_model_to_parameters_schema(self.parameters_model)
 
+    def with_defaults(self, params: JsonObject) -> FunctionTool:
+        """Bind editor settings to this reference without mutating the shared tool."""
+        properties = require_json_object(self.parameters.get("properties"), "tool.properties")
+        defaults: dict[str, str] = {}
+        for key, value in params.items():
+            schema = properties.get(key)
+            if not isinstance(schema, dict) or not schema.get("x-tool-setting"):
+                raise ValueError(f"{self.name}: {key} is not a configurable tool setting")
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{self.name}: {key} requires non-empty text")
+            defaults[key] = value.strip()
+        bound = copy(self)
+        bound._defaults = defaults
+        return bound
+
+    def effective_arguments(self, args: ToolArguments) -> ToolArguments:
+        if not self._defaults:
+            return args
+        merged = args.copy()
+        for key, value in self._defaults.items():
+            if merged.get(key) in (None, ""):
+                merged[key] = value
+        return merged
+
     @override
     async def _run_impl(self, args: ToolArguments, state: "ExecutionState") -> ToolResult:
         """Выполняет функцию. State передается как ExecutionState."""
         sig = inspect.signature(self._func)
         if self.parameters_model is None:
             raise RuntimeError(f"Tool '{self.name}' requires parameters_model")
-        validated = self.parameters_model.model_validate(args)
+        validated = self.parameters_model.model_validate(self.effective_arguments(args))
         call_kw = require_json_object(
             validated.model_dump(mode="json"),
             f"tool.{self.name}.validated_args",
@@ -159,7 +185,7 @@ class FunctionTool(BaseTool):
         }
         for client in clients:
             by_type[type(client)] = client
-        return type(self)(
+        bound = type(self)(
             func=self._func,
             name=self.name,
             description=self.description,
@@ -178,6 +204,8 @@ class FunctionTool(BaseTool):
             argument_sources=dict(self.argument_sources),
             clients=tuple(by_type.values()),
         )
+        bound._defaults = self._defaults.copy()
+        return bound
 
     @property
     def source_function(self) -> FunctionType:

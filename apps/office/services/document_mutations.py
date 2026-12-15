@@ -5,13 +5,33 @@ from __future__ import annotations
 import csv
 from io import BytesIO, StringIO
 from pathlib import Path
+from typing import Protocol
 
 from docx import Document
-from openpyxl import load_workbook
+from docx.document import Document as WordDocument
+from openpyxl import Workbook, load_workbook
 from openpyxl.cell.cell import Cell
 from openpyxl.utils.cell import coordinate_to_tuple
+from openpyxl.workbook.properties import CalcProperties
 
 from apps.office.models.api import SpreadsheetCellValue
+from core.files.reader.exceptions import FileReadError
+from core.files.reader.word import require_editable_word
+from core.imports import typed_view
+
+
+class _WorkbookSettings(Protocol):
+    calculation: CalcProperties | None
+
+
+def _save_workbook(wb: Workbook) -> bytes:
+    settings = typed_view(wb, Workbook, _WorkbookSettings)
+    if settings.calculation is None:
+        settings.calculation = CalcProperties()
+    settings.calculation.fullCalcOnLoad = True
+    out = BytesIO()
+    wb.save(out)
+    return out.getvalue()
 
 
 class DocumentMutationError(ValueError):
@@ -46,8 +66,16 @@ def _replace_text(value: str, find: str, replace: str, *, match_case: bool) -> t
     return "".join(out), count
 
 
+def _editable_document(data: bytes) -> WordDocument:
+    try:
+        require_editable_word(data)
+    except FileReadError as exc:
+        raise DocumentMutationError(str(exc)) from exc
+    return Document(BytesIO(data))
+
+
 def _mutate_docx_replace(data: bytes, find: str, replace: str, *, match_case: bool) -> tuple[bytes, int]:
-    doc = Document(BytesIO(data))
+    doc = _editable_document(data)
     count = 0
     for paragraph in doc.paragraphs:
         for run in paragraph.runs:
@@ -70,7 +98,7 @@ def _mutate_docx_replace(data: bytes, find: str, replace: str, *, match_case: bo
 
 
 def _mutate_docx_append(data: bytes, text: str) -> bytes:
-    doc = Document(BytesIO(data))
+    doc = _editable_document(data)
     for line in text.splitlines() or [""]:
         _ = doc.add_paragraph(line)
     out = BytesIO()
@@ -86,14 +114,12 @@ def _mutate_xlsx_replace(data: bytes, find: str, replace: str, *, match_case: bo
             for cell in row:
                 if not isinstance(cell, Cell):
                     continue
-                if isinstance(cell.value, str):
+                if cell.data_type != "f" and isinstance(cell.value, str):
                     next_text, changed = _replace_text(cell.value, find, replace, match_case=match_case)
                     if changed:
                         cell.value = next_text
                         count += changed
-    out = BytesIO()
-    wb.save(out)
-    return out.getvalue(), count
+    return _save_workbook(wb), count
 
 
 def replace_text_in_document(
@@ -149,9 +175,7 @@ def update_spreadsheet_cells(
                 raise DocumentMutationError("active sheet not found")
         for coord, value in cells.items():
             ws[str(coord).upper()] = value
-        out = BytesIO()
-        wb.save(out)
-        return out.getvalue()
+        return _save_workbook(wb)
     if ext == ".csv":
         text = data.decode("utf-8-sig")
         rows = list(csv.reader(StringIO(text)))

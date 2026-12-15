@@ -25,7 +25,6 @@ from core.clients.documents_models import (
     DocumentsListCatalogArgs,
     DocumentsMoveArgs,
     DocumentsPatchAccessArgs,
-    DocumentsReadArgs,
     DocumentsRenameArgs,
     DocumentsReplaceTextMutationArgs,
     DocumentsUpdateCatalogArgs,
@@ -150,12 +149,6 @@ DOCUMENTS_CAPABILITY_SPECS: tuple[tuple[str, str, str, DocumentsArgsModel], ...]
         "Find documents",
         "Lexical/semantic/auto search in Documents catalogs.",
         DocumentsFindArgs,
-    ),
-    (
-        "read",
-        "Read document content",
-        "Reads Documents file content via FileReader (page_start/page_end/budget).",
-        DocumentsReadArgs,
     ),
     (
         "get_link",
@@ -284,8 +277,6 @@ def _documents_method_call(
         return client.list_catalog(args)
     if method == "find" and isinstance(args, DocumentsFindArgs):
         return client.find(args)
-    if method == "read" and isinstance(args, DocumentsReadArgs):
-        return client.read(args)
     if method == "get_link" and isinstance(args, DocumentsGetLinkArgs):
         return client.get_link(args)
     if method == "create_catalog" and isinstance(args, DocumentsCreateCatalogArgs):

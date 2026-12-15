@@ -17,12 +17,16 @@ from apps.office.models.api import (
     OfficeCatalogSemanticSearchResponse,
 )
 from apps.office.services.file_binding_metadata import resolve_binding_metadata
+from apps.office.services.office_access_service import OfficeAccessService
 from core.ai.platform_config import require_ai_platform
 from core.clients.rag_client import RagClient
 from core.clients.service_client import ServiceClientError
 from core.context import get_context
 from core.documents.catalog import DocumentCatalog
+from core.files.file_ref import stored_file_ref
 from core.files.models import FileRecord
+from core.files.operations import GrepFilesArgs, MarkdownSearch
+from core.files.reader.models import FileSelection
 from core.logging import get_logger
 from core.rag.indexable import effective_rag_file_category, is_rag_indexable_file_category
 from core.rag.models import RAGMetadata, RAGSearchOptions, RAGSearchResult
@@ -42,7 +46,9 @@ class OfficeCatalogRagIndexService:
     def __init__(
         self,
         rag_client: RagClient,
+        office_access_service: OfficeAccessService,
     ) -> None:
+        self._access: OfficeAccessService = office_access_service
         self._rag_client: RagClient = rag_client
 
     @staticmethod
@@ -535,6 +541,56 @@ class OfficeCatalogRagIndexService:
         deduped.sort(key=lambda item: item.score, reverse=True)
         return deduped
 
+    async def _literal_search(
+        self, catalog: DocumentCatalog, query: str, limit: int, *, company_id: str, user_id: str, file_ids: list[str] | None
+    ) -> OfficeCatalogSemanticSearchResponse:
+        if len(query) > 512:
+            raise ValueError("Expected a query up to 512 characters")
+        search = MarkdownSearch(
+            GrepFilesArgs(
+                pattern=query, catalog_id=catalog.catalog_id, limit=limit, ignore_case=True
+            )
+        )
+        async for record in FileRecord.iter_alive(company_id, catalog_id=catalog.catalog_id, file_ids=file_ids):
+            if not await self._access.user_can_view_document(
+                record, company_id=company_id, user_id=user_id
+            ):
+                continue
+            await search.scan(
+                stored_file_ref(record),
+                FileSelection(file_id=record.file_id, checksum=record.checksum),
+            )
+            if search.result.next_offset is not None:
+                break
+        hits: list[OfficeCatalogSemanticSearchHit] = []
+        for match in search.result.matches:
+            begin = max(0, match.column - 1 - 100)
+            end = match.column - 1 + len(query) + 160
+            snippet = (
+                ("…" if begin else "")
+                + match.text[begin:end]
+                + ("…" if end < len(match.text) else "")
+            )
+            hits.append(
+                OfficeCatalogSemanticSearchHit(
+                    file_id=match.file_id,
+                    catalog_id=catalog.catalog_id,
+                    catalog_title=catalog.title,
+                    title=match.original_name,
+                    snippet=snippet,
+                    page=match.page + 1,
+                    line=match.line,
+                )
+            )
+        return OfficeCatalogSemanticSearchResponse(
+            query=query,
+            include_subcatalogs=False,
+            catalog_ids=[catalog.catalog_id],
+            items=hits,
+            searched=search.result.searched,
+            complete=search.result.complete and (file_ids is None or len(set(file_ids)) == search.result.searched),
+        )
+
     async def search_catalog(
         self,
         catalog_id: str,
@@ -550,6 +606,10 @@ class OfficeCatalogRagIndexService:
         if normalized_query == "":
             raise ValueError("query is required")
         limit = request.limit
+        if request.match_mode == "literal":
+            return await self._literal_search(
+                catalog, normalized_query, limit, company_id=company_id, user_id=_user_id, file_ids=request.file_ids
+            )
 
         searchable_catalog_ids = await self._searchable_catalog_ids_in_scope(
             catalog,
@@ -642,7 +702,7 @@ class OfficeCatalogRagIndexService:
             if hit_catalog_id is None:
                 continue
             binding = binding_by_file_and_catalog.get((hit.document_id, hit_catalog_id))
-            if binding is None:
+            if binding is None or not await self._access.user_can_view_document(binding,company_id=company_id,user_id=_user_id):
                 continue
             catalog_title = catalog_titles.get(hit_catalog_id)
             if catalog_title is None:

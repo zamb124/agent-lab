@@ -82,7 +82,7 @@ async def test_seed_platform_assistant_skills_idempotent(di, unique_id: str) -> 
         assert catalog_tool_ids == {
             "documents_list_catalog",
             "documents_find",
-            "documents_read",
+            "read_file",
             "documents_get_link",
             "documents_create_catalog",
             "documents_update_catalog",

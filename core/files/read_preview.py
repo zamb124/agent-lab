@@ -4,16 +4,14 @@
 
 from __future__ import annotations
 
+from core.files.checksum import compute_content_checksum_sha256
 from core.files.models import FileReadPreviewResponse
-from core.files.reader.models import FileReadKind, ReadFileArgs
-from core.files.reader.service import FileReader, read_stored_file_by_id
+from core.files.reader import FileReader
+from core.files.reader.markdown import extract_markdown, file_uri
+from core.files.reader.models import FileReadKind, FileSelection, ReadFileArgs
+from core.files.reader.service import read_stored_file_by_id
 
 _PREVIEW_MAX_CHARS = 12_000
-
-_IMAGE_PREVIEW_NOTE = (
-    "Изображение: при прикреплении текст не извлекается. "
-    "Во время выполнения ноды используйте reader.read или vision."
-)
 
 
 async def build_stored_file_text_preview(
@@ -25,15 +23,15 @@ async def build_stored_file_text_preview(
     reader = FileReader()
     info = reader.recognize_file_type(file_name=name, head=raw[:8192])
 
-    if info.detected_kind == FileReadKind.IMAGE:
+    if info.detected_kind in (FileReadKind.AUDIO, FileReadKind.VIDEO):
+        ref = FileSelection(file_id=file_id, checksum=compute_content_checksum_sha256(raw))
         return FileReadPreviewResponse(
-            text="",
+            text=f"[{info.detected_kind.value}]({file_uri(ref)})",
             truncated=False,
             page_count=0,
             detected_kind=info.detected_kind.value,
             content_type=info.content_type,
-            warnings=[],
-            preview_note=_IMAGE_PREVIEW_NOTE,
+            preview_note="Для расшифровки откройте файл с помощью read_file.",
         )
 
     extract = await reader.read(
@@ -43,19 +41,7 @@ async def build_stored_file_text_preview(
         file_id=file_id,
     )
 
-    parts: list[str] = []
-    for page in extract.pages:
-        chunk = (page.text or "").strip()
-        if chunk:
-            parts.append(chunk)
-
-    if len(parts) > 1:
-        full = "\n\n---\n\n".join(parts)
-    elif len(parts) == 1:
-        full = parts[0]
-    else:
-        full = ""
-
+    full = extract_markdown(extract)
     truncated = len(full) > _PREVIEW_MAX_CHARS
     text = full[:_PREVIEW_MAX_CHARS] if truncated else full
 
@@ -66,5 +52,6 @@ async def build_stored_file_text_preview(
         detected_kind=extract.kind.value,
         content_type=extract.mime_type,
         warnings=list(extract.warnings),
-        preview_note=None,
+        preview_note="Для извлечения текста выберите распознавание изображения."
+        if extract.kind == FileReadKind.IMAGE else None,
     )

@@ -10,11 +10,14 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from core.config.loader import get_project_root
+from core.di.boundary import require_di
+from core.di.platform import PlatformDi
+from core.frontend.mobile_discovery import install_html, page_profile, public_stores
 from core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -102,10 +105,15 @@ def mount_service_spa(
     @app.get(f"/{public_segment}", include_in_schema=False)
     @app.get(f"/{public_segment}/", include_in_schema=False)
     @app.get(f"/{public_segment}/{{path:path}}", include_in_schema=False)
-    async def serve_service_spa(path: str = "") -> FileResponse:
+    async def serve_service_spa(request: Request, path: str = "") -> Response:
         if path.startswith(excluded):
             raise HTTPException(status_code=404, detail="Not found")
         page_file = pages.get(path.partition("/")[0])
+        profile = page_profile(request.url.hostname or "", request.url.path)
+        if page_file is None and profile is not None:
+            stores = await public_stores(require_di(request, PlatformDi).redis_client, profile)
+            if stores:
+                return HTMLResponse(install_html(index_file.read_text(), profile, stores), headers={"Cache-Control": "no-cache"})
         return FileResponse(page_file if page_file is not None else index_file)
 
     _ = serve_service_spa

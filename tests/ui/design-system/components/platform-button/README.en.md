@@ -20,6 +20,7 @@ The component provides the shared platform interface for button. The implementat
 ## Public contract
 
 - Public reactive properties: `variant`, `disabled`, `loading`, `type`, `density`, `iconOnly`, `block`, `ariaLabel`, `expandedState`, `primary`, `accent`, `secondary`, `danger`, `ghost`.
+- Use `density="touch"` for a minimum button height and icon button size of `--platform-bottom-nav-tap-target`.
 - The implementation emits no component-specific DOM events.
 - Significant rendered elements: `button`, `platform-spinner`.
 

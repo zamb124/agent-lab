@@ -353,21 +353,10 @@ export class SyncApp extends PlatformApp {
     static override styles: CSSResultGroup = [
         PlatformApp.styles,
         css`
-            :host {
+            /* Only the full-screen conversation lacks space reserved by the tab bar. */
+            .route-frame:has(~ platform-bottom-nav[hidden]) .main {
                 box-sizing: border-box;
-                display: flex;
-                flex-direction: row;
-                width: var(--app-vw, 100vw);
-                min-height: 100vh;
-                min-height: 100dvh;
-                height: 100vh;
-                height: 100dvh;
-                max-height: 100vh;
-                max-height: 100dvh;
-                overflow: hidden;
-                background: var(--bg-gradient);
-                padding-top: env(safe-area-inset-top, 0);
-                padding-bottom: env(safe-area-inset-bottom, 0);
+                padding-bottom: var(--platform-safe-bottom);
             }
             .sidebar {
                 flex-shrink: 0;
@@ -390,6 +379,8 @@ export class SyncApp extends PlatformApp {
                 min-width: 0;
             }
             .call-join-only {
+                box-sizing: border-box;
+                padding-block: var(--platform-safe-top) var(--platform-safe-bottom);
                 flex: 1;
                 min-width: 0;
                 min-height: 0;

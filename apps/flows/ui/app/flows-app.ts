@@ -1,3 +1,5 @@
+import { catalogStatus, visibleFlows } from '../_helpers/flow-catalog.js';
+import { mobileShell } from '@platform/lib/utils/mobile-shell.js';
 import { routeModule } from '@platform/lib/utils/route-module.js';
 const editorPage = routeModule(() => import('../pages/flow-editor-page.js'));
 const evaluationPage = routeModule(() => import('../pages/flows-evaluation-page.js'));
@@ -190,6 +192,7 @@ registerNodeTestRunHandler(ragSearchTestRunHandler);
 
 const FLOWS_ROUTES = [
     { key: 'list',                 path: '',                              titleKey: 'routes.list' },
+    { key: 'agent_picker',         path: 'catalog/agents',                titleKey: 'routes.agent_picker' },
     { key: 'platform_services',    path: 'services', parent: 'list',      titleKey: 'routes.platform_services' },
     { key: 'agent_skills',         path: 'skills', parent: 'list',        titleKey: 'routes.agent_skills' },
     { key: 'flow_canvas',          path: 'drafts/:draftId/editor',      parent: 'list', titleKey: 'flow_create_modal.blank' },
@@ -208,10 +211,11 @@ const FLOWS_ROUTES = [
 ];
 
 /**
- * Нижняя навигация (mobile shell 2026): список, Профиль.
+ * Нижняя навигация (mobile shell 2026): агенты, обзор, профиль.
  * На маршруте чата или редактора капсула скрыта; из чата возврат — кнопка в шапке.
  */
 const FLOWS_BOTTOM_NAV_ITEMS = [
+    { key: 'agents',   routeKey: 'agent_picker', icon: 'chat', labelKey: 'bottom_nav.agents' },
     { key: 'flows',    routeKey: 'list',     icon: 'workflow',  labelKey: 'bottom_nav.flows' },
     { key: 'profile',  sheet: 'platform.service_switcher', icon: 'user', labelKey: 'bottom_nav.profile' },
 ];
@@ -488,6 +492,7 @@ export class FlowsApp extends PlatformApp {
     private _companiesListSel: SelectController<readonly CompanyRecord[]>;
     private _companiesLoadingSel: SelectController<boolean>;
     private _flowsMobile: boolean;
+    protected launchAgent: string | null = mobileShell && !location.search && !location.hash ? 'lara' : null;
 
     constructor() {
         super();
@@ -520,6 +525,22 @@ export class FlowsApp extends PlatformApp {
         if (auth.status === 'authenticated' && auth.activeCompanyId && this._flows.state.lastListQuery === null) {
             this._flows.load();
         }
+        // Only the first route can consume the launch intent. The catalog is already ACL-filtered.
+        const route = this._routerSelect.value.routeKey;
+        if (route && route !== 'list') this.launchAgent = null;
+        if (route === 'list' && auth.status === 'authenticated' && this.launchAgent) {
+            const flows = visibleFlows(this._flows);
+            const status = catalogStatus(this._flows, flows.length);
+            if (status !== 'loading' && status !== 'refreshing') {
+                const flowId = this.launchAgent;
+                this.launchAgent = null;
+                if (status === 'ready' && flows.some(flow => flow.flow_id === flowId)) {
+                    this.navigate('flow_chat', { flowId }, { replace: true });
+                } else {
+                    this.navigate('agent_picker', {}, { replace: true });
+                }
+            }
+        }
         applyCompanyHostRedirectIfNeeded(
             auth,
             companyListEntries(this._companiesListSel.value),
@@ -546,7 +567,19 @@ export class FlowsApp extends PlatformApp {
     }
 
     override renderRoute(routeKey: string, params: Record<string, string>) {
+        if (routeKey === 'list' && this.launchAgent) {
+            return html`<platform-empty-state class="loading-container" loading></platform-empty-state>`;
+        }
         switch (routeKey) {
+            case 'agent_picker':
+                return html`
+                    ${this._flowsDesktopSidebarColumn()}
+                    <div class="main">
+                        <platform-island padding="none" content-no-scroll>
+                            <flows-catalog-list mode="picker"></flows-catalog-list>
+                        </platform-island>
+                    </div>
+                `;
             case 'platform_services':
                 return html`
                     ${this._flowsDesktopSidebarColumn()}
@@ -631,7 +664,7 @@ export class FlowsApp extends PlatformApp {
 
     override shouldRenderPlatformAssistant(routeKey: string | null) {
         // В полноэкранном чате плавающая кнопка перекрывает отправку и остановку.
-        return routeKey === null || !FLOW_CHAT_ROUTES.includes(routeKey);
+        return !this.launchAgent && routeKey !== 'agent_picker' && (routeKey === null || !FLOW_CHAT_ROUTES.includes(routeKey));
     }
 
     override async getPlatformAssistantContextVariables() {

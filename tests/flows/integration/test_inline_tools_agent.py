@@ -8,6 +8,7 @@ import pytest
 
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.code_tool import CodeTool
+from apps.flows.src.tools.decorator import FunctionTool
 
 pytestmark = [pytest.mark.usefixtures("sandbox_services")]
 
@@ -16,6 +17,24 @@ EMPTY_PARAMETERS_SCHEMA = {"type": "object", "properties": {}, "required": []}
 
 class TestToolRegistryInlineConfig:
     """Тесты ToolRegistry с inline tool конфигами."""
+
+    @pytest.mark.asyncio
+    async def test_builtin_defaults_are_local_and_allow_explicit_arguments(self, di) -> None:
+        settings = {"vision_model": "test:scan", "summarization_prompt": "Сохрани суммы"}
+        registry = di.tool_registry
+        configured = await registry.materialize({"tool_id": "read_file", "params": settings})
+        plain = await registry.materialize({"tool_id": "read_file"})
+        assert isinstance(configured, FunctionTool) and isinstance(plain, FunctionTool)
+        assert not plain.effective_arguments({})
+        assert configured.effective_arguments({"vision_model": None}) == settings
+        assert configured.effective_arguments({"vision_model": "test:other"}) == {
+            **settings, "vision_model": "test:other"
+        }
+        assert configured.with_dependencies(()).effective_arguments({}) == settings
+        assert "x-tool-setting" not in str(configured.to_openai_schema())
+        for forbidden in ["transcription_company_id", "persist_assets_namespace", "file_ids"]:
+            with pytest.raises(ValueError, match="not a configurable tool setting"):
+                await registry.materialize({"tool_id": "read_file", "params": {forbidden: "x"}})
 
     @pytest.mark.asyncio
     async def test_get_tool_from_dict_config(self, di, unique_id):

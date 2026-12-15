@@ -1,7 +1,7 @@
 """Preflight cleanup for local pytest runs.
 
 Kills stale local processes created by pytest fixtures and test_stack before a
-new test run. The matcher is intentionally narrow: HTTP ports and app modules
+new test run. The matcher is intentionally narrow: app modules
 of the test stack (derived from ``scripts.testing.stack`` catalogs), pytest/
 xdist from this repository, repo-cwd multiprocessing children, and Python
 sandbox workers from ``/tmp/sandbox-py-*``.
@@ -21,6 +21,7 @@ from pathlib import Path
 import psutil
 
 from scripts.testing.stack import build_granian_services, build_taskiq_worker_services
+from tests.fixtures.workers import require_idle_pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MARKER_DIR = Path("/tmp")
@@ -114,23 +115,21 @@ def _runtime_dir_from_command(command: str) -> Path | None:
 _DOCKER_COMMAND_MARKERS: tuple[str, ...] = ("Docker.app", "com.docker.", "docker-proxy")
 
 
-def _candidate_reason(process: psutil.Process, ports_by_pid: dict[int, set[int]]) -> str | None:
+def _candidate_reason(process: psutil.Process) -> str | None:
     command = _command(process)
     if not command:
         return None
     if any(marker in command for marker in _DOCKER_COMMAND_MARKERS):
         return None
-
-    ports = ports_by_pid.get(process.pid)
-    if ports:
-        return "test-http-port:" + ",".join(str(port) for port in sorted(ports))
+    if not _cwd_is_repo(process):
+        return None
 
     if "sandbox-py-" in command and "python_sandbox_entry.py" in command:
         return "sandbox-py"
 
     # Осиротевшие multiprocessing-дети (litserve spawn-воркеры, resource_tracker):
     # cmdline без pytest/портов — узнаём только по cwd внутри репозитория.
-    if "multiprocessing" in command and _cwd_is_repo(process):
+    if "multiprocessing" in command:
         return "repo-multiprocessing-child"
 
     if "granian" in command:
@@ -143,14 +142,13 @@ def _candidate_reason(process: psutil.Process, ports_by_pid: dict[int, set[int]]
             if app_path in command:
                 return f"test-taskiq:{app_path}"
 
-    if _cwd_is_repo(process) and "pytest" in command and "tests" in command:
+    if "pytest" in command and "tests" in command:
         return "repo-pytest"
 
     return None
 
 
 def _collect_candidates() -> dict[int, Candidate]:
-    ports_by_pid = _listening_test_ports_by_pid()
     protected = _protected_pids()
     candidates: dict[int, Candidate] = {}
 
@@ -158,7 +156,7 @@ def _collect_candidates() -> dict[int, Candidate]:
         pid = process.pid
         if pid in protected:
             continue
-        reason = _candidate_reason(process, ports_by_pid)
+        reason = _candidate_reason(process)
         if reason is None:
             continue
         candidates[pid] = Candidate(pid=pid, reason=reason, command=_command(process))
@@ -253,7 +251,17 @@ def main() -> int:
     parser.add_argument("--grace-seconds", type=float, default=3.0)
     args = parser.parse_args()
 
+    if not args.dry_run:
+        require_idle_pytest()
     candidates = _collect_candidates()
+    if not args.dry_run:
+        # A port is evidence of a conflict, never of ownership. Do not reset
+        # shared databases or remove markers while another checkout is running.
+        conflicts = set(_ports_still_listening()).difference(candidates)
+        if conflicts:
+            print(f"test_process_preflight_cleanup: порты заняты сторонними процессами {sorted(conflicts)}", file=sys.stderr)
+            return 1
+        require_idle_pytest()
     if not candidates:
         marker_count = 0 if args.dry_run else _cleanup_markers()
         print(f"test_process_preflight_cleanup: процессов нет, markers_removed={marker_count}")

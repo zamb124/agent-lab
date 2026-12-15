@@ -7,7 +7,7 @@ images_edit — capability images.edit (prompt + references → file_ids).
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from apps.flows.config import get_settings as get_flows_settings
 from apps.flows.src.files.state_file_refs import upsert_state_file
@@ -17,75 +17,10 @@ from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.decorator import tool
 from apps.flows.tools.tool_access import STANDARD_USER_TOOL_GROUPS
 from core.capabilities import CapabilityCallRequest
-from core.clients.image_gen import ImageGenReference
+from core.clients.image_gen import ImageGenReference, ImagesEditArgs, ImagesGenerateArgs
 from core.clients.sandbox_client import SandboxClient
 from core.files.file_ref import FileRef
-from core.models.base import StrictBaseModel
 from core.types import JsonObject, require_json_object
-
-
-class _ImageGenBaseArgs(StrictBaseModel):
-    prompt: str = Field(
-        ...,
-        min_length=1,
-        description="Текстовый промпт / инструкция редактирования.",
-    )
-    count: int = Field(
-        default=1,
-        ge=1,
-        le=4,
-        description="Число изображений 1..4.",
-    )
-    aspect_ratio: str | None = Field(
-        default=None,
-        description="Соотношение сторон 'W:H' (например '1:1', '3:2', '16:9'); null — по умолчанию модели.",
-    )
-    image_size: Literal["1K", "2K", "4K"] | None = Field(
-        default=None,
-        description="Размер выхода; null — по умолчанию модели.",
-    )
-    output_format: Literal["png", "jpeg", "webp"] | None = Field(
-        default=None,
-        description="Формат выходного файла; null — формат провайдера.",
-    )
-    include_bytes_b64: bool = Field(
-        default=False,
-        description="True — в files[] добавить bytes_b64 для превью в JSON tree.",
-    )
-
-
-class ImagesGenerateArgs(_ImageGenBaseArgs):
-    seed: int | None = Field(
-        default=None,
-        description="Seed генерации; unsupported_parameter, если модель не умеет.",
-    )
-    negative_prompt: str | None = Field(
-        default=None,
-        description="Негативный промпт; unsupported_parameter, если модель не умеет.",
-    )
-
-
-class ImagesEditArgs(_ImageGenBaseArgs):
-    references: list[ImageGenReference] = Field(
-        ...,
-        min_length=1,
-        description=(
-            "Референс-изображения: [{file_id}] или [{file_id, page}] — "
-            "page (0-based) растризует страницу PDF в картинку до редактирования."
-        ),
-    )
-    mask_file_id: str | None = Field(
-        default=None,
-        description="file_id маски; unsupported_parameter, если модель не умеет mask.",
-    )
-    seed: int | None = Field(
-        default=None,
-        description="Seed генерации; unsupported_parameter, если модель не умеет.",
-    )
-    negative_prompt: str | None = Field(
-        default=None,
-        description="Негативный промпт; unsupported_parameter, если модель не умеет.",
-    )
 
 
 def _image_gen_kwargs(args: BaseModel) -> JsonObject:
@@ -132,6 +67,7 @@ async def images_generate(
     *,
     state: ExecutionState,
     prompt: str,
+    model: str | None = None,
     count: int = 1,
     aspect_ratio: str | None = None,
     image_size: Literal["1K", "2K", "4K"] | None = None,
@@ -143,6 +79,7 @@ async def images_generate(
 ) -> JsonObject:
     args = ImagesGenerateArgs(
         prompt=prompt,
+        model=model,
         count=count,
         aspect_ratio=aspect_ratio,
         image_size=image_size,
@@ -187,6 +124,7 @@ async def images_edit(
     *,
     state: ExecutionState,
     prompt: str,
+    model: str | None = None,
     references: list[ImageGenReference],
     mask_file_id: str | None = None,
     count: int = 1,
@@ -200,6 +138,7 @@ async def images_edit(
 ) -> JsonObject:
     args = ImagesEditArgs(
         prompt=prompt,
+        model=model,
         references=references,
         mask_file_id=mask_file_id,
         count=count,

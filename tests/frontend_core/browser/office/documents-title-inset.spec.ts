@@ -15,6 +15,7 @@ import { documentsExplorerStyles } from '../../../../apps/office/ui/styles/docum
 import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '../../../../apps/office/ui/components/office-file-toolbar.js';
+import '../../../../apps/office/ui/components/office-catalog-semantic-search-results.js';
 import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/documents-title-inset.png';
@@ -83,6 +84,42 @@ describe('documents explorer title', function () {
 
     afterEach(() => {
         fixtureCleanup();
+    });
+
+    it('поиск по тексту работает без индекса и показывает адрес результата', async () => {
+        seedDocuments('ru');
+        const stage = await fixture<TestEl>(html`
+            <div style="padding:12px">
+                <office-file-toolbar page-title="Договоры" selection-search content-search-available search-mode="literal" search-query="порядок оплаты"></office-file-toolbar>
+                <office-catalog-semantic-search-results
+                    searched="2" query="порядок оплаты"
+                    .items=${[{file_id:'doc', title:'Договор поставки № 47.docx', catalog_title:'Договоры', page:12, line:48, snippet:'4.2. Порядок оплаты согласован сторонами в приложении № 2.'}]}
+                ></office-catalog-semantic-search-results>
+            </div>
+        `);
+        const toolbar = qs(stage, 'office-file-toolbar');
+        const root = shadow(toolbar);
+        const results = shadow(qs(stage, 'office-catalog-semantic-search-results'));
+        expect(qsa(root, '.search-mode-btn').length).to.equal(2);
+        expect(qs(root, '.search-mode-btn.active').textContent.trim()).to.equal(documentsRu.toolbar.searchModeLiteral);
+        expect(qs(results, '.result-score').textContent).to.include('12');
+        expect(qs(results, '.result-score').textContent).to.include('48');
+        expect(qs(results, 'mark').textContent).to.equal('Порядок оплаты');
+        expect(qs(results, '[role="status"]').textContent).to.include('2');
+        expect(Reflect.get(qs(root, '.search-field'), 'placeholder')).to.equal(documentsRu.toolbar.selectionPlaceholder);
+        toolbar.setAttribute('semantic-search-available', '');
+        await waitUntil(() => qsa(root, '.search-mode-btn').length === 3, 'semantic search available');
+        for (const width of [1200, 390, 320]) {
+            await setViewport({width, height: 480});
+            await new Promise(requestAnimationFrame);
+            await executeServerCommand('review-screenshot', {path: '/tmp/documents-search-' + width + '.png'});
+            const box = qs(root, '.search-mode-segment').getBoundingClientRect();
+            expect(box.right).to.be.at.most(width);
+            expect(qs(results, '.result-card').getBoundingClientRect().right).to.be.at.most(width);
+        }
+        qs(stage, 'office-catalog-semantic-search-results').setAttribute('failed', '');
+        await waitUntil(() => !results.querySelector('mark'), 'failed search must clear previous hits');
+        expect(qs(results, 'platform-empty-state').getAttribute('title')).to.equal(documentsRu.semantic_search.failed);
     });
 
     it('переключатель вида и все действия помещаются в один ряд на телефоне', async () => {

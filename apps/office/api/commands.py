@@ -365,20 +365,7 @@ async def search_catalog_rag_index(
     body: OfficeCatalogSemanticSearchRequest,
 ) -> OfficeCatalogSemanticSearchResponse:
     return await op_catalogs_rag_search(
-        OfficeCatalogRagSearchPayload(
-            catalog_id=catalog_id,
-            query=body.query,
-            limit=body.limit,
-            filters=body.filters,
-            channels=body.channels,
-            rrf_k=body.rrf_k,
-            per_channel_top_k=body.per_channel_top_k,
-            rerank=body.rerank,
-            rerank_max_candidates=body.rerank_max_candidates,
-            retrieval=body.retrieval,
-            freshness_weight=body.freshness_weight,
-            freshness_half_life_days=body.freshness_half_life_days,
-        ),
+        OfficeCatalogRagSearchPayload.model_validate({**body.model_dump(), "catalog_id": catalog_id}),
         user=require_context().user,
         di=di,
     )

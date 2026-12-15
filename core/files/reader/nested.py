@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 
-from core.files.checksum import compute_content_checksum_sha256
 from core.files.create_spec import FileSourceKind, FileSourceRef
 from core.files.file_ref import FileRef
 from core.files.reader.asset_persist import persist_extract_asset
@@ -12,12 +11,10 @@ from core.files.reader.markdown import nested_anchor, nested_original_name
 from core.files.reader.models import (
     FileExtract,
     NestedContent,
-    ReadAsset,
     ReadAssetKind,
     ReadPage,
 )
-from core.files.reader.service import FileReader
-from core.files.reader.vision import compress_image
+from core.files.reader.service import FileDecoder
 from core.files.registry import build_file_create_spec
 
 
@@ -37,7 +34,8 @@ def nested_from_page_assets(
         items.append(
             NestedContent(
                 anchor=anchor,
-                original_name=nested_original_name(parent_name=parent_name, anchor=anchor),
+                content_id=asset.content_id,
+                original_name=asset.original_name or nested_original_name(parent_name=parent_name, anchor=anchor),
                 content_type=content_type,
                 kind=asset.kind,
                 checksum=asset.checksum,
@@ -89,24 +87,6 @@ def read_page_raster_bytes(page: ReadPage) -> bytes:
     raise ValueError(f"page {page.index} has no raster asset bytes")
 
 
-def compress_nested_image(item: NestedContent) -> NestedContent:
-    if not item.content_type.startswith("image/"):
-        return item
-    raw = nested_bytes(item)
-    try:
-        compressed, mime = compress_image(raw)
-    except OSError:
-        # WMF/EMF и прочий office-media без PIL-loader — оставляем as-is.
-        return item
-    return item.model_copy(
-        update={
-            "bytes_b64": base64.b64encode(compressed).decode("utf-8"),
-            "content_type": mime,
-            "checksum": compute_content_checksum_sha256(compressed),
-        }
-    )
-
-
 async def persist_nested_content(
     item: NestedContent,
     *,
@@ -115,7 +95,7 @@ async def persist_nested_content(
     keep_bytes: bool = False,
 ) -> NestedContent:
     """Persist nested blob → FileRef; RAG namespace если задан, иначе GENERATED_EPHEMERAL."""
-    files_service = FileReader.require_files_service()
+    files_service = FileDecoder.require_files_service()
     data = nested_bytes(item)
     if namespace_id is not None and namespace_id.strip():
         if source_file_id is None or not source_file_id.strip():
@@ -155,21 +135,7 @@ async def persist_nested_content(
     )
 
 
-def asset_from_nested(item: NestedContent) -> ReadAsset:
-    return ReadAsset(
-        kind=item.kind,
-        content_type=item.content_type,
-        checksum=item.checksum,
-        file_id=item.file_id,
-        width=item.width,
-        height=item.height,
-        bytes_b64=item.bytes_b64,
-    )
-
-
 __all__ = [
-    "asset_from_nested",
-    "compress_nested_image",
     "nested_bytes",
     "nested_from_page_assets",
     "page_raster_bytes_from_extract",

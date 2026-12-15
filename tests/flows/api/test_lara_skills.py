@@ -245,7 +245,7 @@ async def test_lara_cross_domain_skill_loads_from_any_root(
                 {
                     "documents_list_catalog",
                     "documents_find",
-                    "documents_read",
+                    "read_file",
                     "documents_get_link",
                 },
             )

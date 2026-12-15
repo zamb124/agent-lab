@@ -4,6 +4,7 @@
  * Маршрут `/documents`. Дерево каталогов + toolbar + list/grid + details panel.
  */
 
+import { deepFindFocusable } from '@platform/lib/components/fields/platform-field-shell.js';
 import { html, nothing } from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
@@ -98,11 +99,9 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
     static override properties: PropertyDeclarations = {
         initialExplorerView: { type: String, attribute: false },
         _dragOver: { state: true },
-        _searchDebounceTimer: { state: false },
     }
     declare initialExplorerView: string;
     declare _dragOver: boolean;
-    declare _searchDebounceTimer: ReturnType<typeof setTimeout> | false;
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
@@ -114,7 +113,6 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         super();
         this.initialExplorerView = 'catalog';
         this._dragOver = false;
-        this._searchDebounceTimer = false;
         this._integration = this.useOp('office/integration_status');
         this._catalogs = this.useResource('office/catalogs', { autoload: true });
         this._documents = this.useOp('office/documents');
@@ -127,7 +125,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         this._catalogRagSearch = this.useOp('office/catalog_rag_search');
         this._move = this.useOp('office/document_move');
         this._lastLoadKey = '';
-        this._lastSemanticSearchKey = '';
+        this._lastContentSearchKey = '';
         this._localeSel = this.select((s) => s.i18n.locale);
         this._routerSearchSel = this.select((s) => s.router.search);
         this._authSel = this.select((s) => s.auth.user);
@@ -147,7 +145,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
     private _catalogRagSearch: OpController;
     private _move: OpController;
     private _lastLoadKey: string;
-    private _lastSemanticSearchKey: string;
+    private _lastContentSearchKey: string;
     private _localeSel: SelectController<unknown>;
     private _routerSearchSel: SelectController<unknown>;
     private _authSel: SelectController<unknown>;
@@ -169,6 +167,12 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         this.useEvent(CoreEvents.UI_DOCUMENTS_RELOAD_REQUESTED, () => this._onNamespaceReload());
     }
 
+    override disconnectedCallback(): void {
+        window.clearTimeout(this._searchTimer);
+        this._searchTimer = undefined;
+        super.disconnectedCallback();
+    }
+
     private _restoreViewMode() {
         const raw = storageGet(platformStorageKey('office', VIEW_MODE_STORAGE_KEY));
         if (raw === 'list' || raw === 'grid') {
@@ -183,6 +187,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
 
     private _onNamespaceReload() {
         this._lastLoadKey = '';
+        this._lastContentSearchKey = '';
         this._documents.clearFilter(null);
         this._documents.setSearchQuery({ searchQuery: '' });
         this._documents.clearFileSelection(null);
@@ -194,7 +199,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         this._ensureSearchMode();
         this._applyExplorerQuery();
         this._maybeReloadDocs();
-        this._maybeRunSemanticSearch();
+        this._maybeRunContentSearch();
         this._ensureActiveCatalog();
         this._maybeOpenAccessFromQuery();
     }
@@ -293,8 +298,8 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
 
     private _ensureSearchMode() {
         const state = this._documents.state;
-        if (state.explorerView !== 'catalog') {
-            if (state.searchMode === 'semantic') {
+        if (state.explorerView !== 'catalog' || !this._activeCatalogId()) {
+            if (state.searchMode !== 'files') {
                 this._documents.setSearchMode({ searchMode: 'files' });
             }
             return;
@@ -304,17 +309,21 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         }
     }
 
-    private _maybeRunSemanticSearch() {
+    private _maybeRunContentSearch() {
         const state = this._documents.state;
         if (state.explorerView !== 'catalog') return;
-        if (state.searchMode !== 'semantic') return;
+        if (state.searchMode === 'files') return;
         const catalogId = this._activeCatalogId();
         const query = typeof state.searchQuery === 'string' ? state.searchQuery.trim() : '';
         if (!catalogId || query.length === 0) return;
-        const catalogOptions = this._activeCatalogSearchOptions();
+        if (this._searchTimer !== undefined) return;
+        const selected = stringList(state.selectedFileIds);
+        const catalogOptions = state.searchMode === 'literal'
+            ? { match_mode: 'literal', ...(selected.length ? { file_ids: selected } : {}) }
+            : this._activeCatalogSearchOptions();
         const key = `${catalogId}|${query}|${JSON.stringify(catalogOptions)}`;
-        if (key === this._lastSemanticSearchKey) return;
-        this._lastSemanticSearchKey = key;
+        if (key === this._lastContentSearchKey) return;
+        this._lastContentSearchKey = key;
         this._catalogRagSearch.run({
             catalog_id: catalogId,
             query,
@@ -336,14 +345,14 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         return options;
     }
 
-    private _semanticSearchItems(): OfficeDocumentItem[] {
+    private _contentSearchItems(): OfficeDocumentItem[] {
         return officeDocumentList(this._catalogRagSearch.lastResult);
     }
 
-    private _showSemanticResults() {
+    private _showContentResults() {
         const state = this._documents.state;
         if (state.explorerView !== 'catalog') return false;
-        if (state.searchMode !== 'semantic') return false;
+        if (state.searchMode === 'files') return false;
         return typeof state.searchQuery === 'string' && state.searchQuery.trim().length > 0;
     }
 
@@ -526,7 +535,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
 
     private _maybeReloadDocs() {
         const state = this._documents.state;
-        if (state.searchMode === 'semantic' && state.explorerView === 'catalog') {
+        if (this._showContentResults()) {
             return;
         }
         const explorerView = state.explorerView;
@@ -687,10 +696,11 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         this._documents.setSearchQuery({ searchQuery });
         window.clearTimeout(this._searchTimer);
         this._searchTimer = window.setTimeout(() => {
+            this._searchTimer = undefined;
             const state = this._documents.state;
-            if (state.searchMode === 'semantic' && state.explorerView === 'catalog') {
-                this._lastSemanticSearchKey = '';
-                this._maybeRunSemanticSearch();
+            if (state.searchMode !== 'files' && state.explorerView === 'catalog') {
+                this._lastContentSearchKey = '';
+                this._maybeRunContentSearch();
                 return;
             }
             this._lastLoadKey = '';
@@ -700,19 +710,19 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
 
     private _onSearchModeChange(e: CustomEvent<{ searchMode?: unknown }>) {
         const searchMode = e.detail && e.detail.searchMode;
-        if (searchMode !== 'files' && searchMode !== 'semantic') return;
+        if (searchMode !== 'files' && searchMode !== 'literal' && searchMode !== 'semantic') return;
         if (searchMode === 'semantic' && !this._semanticSearchAvailable()) return;
         this._documents.setSearchMode({ searchMode });
         this._lastLoadKey = '';
-        this._lastSemanticSearchKey = '';
-        if (searchMode === 'semantic') {
-            this._maybeRunSemanticSearch();
+        this._lastContentSearchKey = '';
+        if (searchMode !== 'files') {
+            this._maybeRunContentSearch();
             return;
         }
         this._maybeReloadDocs();
     }
 
-    private _onSemanticResultOpen(e: CustomEvent<{ fileId?: unknown }>) {
+    private _onContentResultOpen(e: CustomEvent<{ fileId?: unknown }>) {
         const fileId = e.detail && typeof e.detail.fileId === 'string' ? e.detail.fileId : '';
         if (fileId.length === 0) return;
         this._onOpenDocument(fileId);
@@ -1278,15 +1288,39 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         `;
     }
 
+    private async _searchInSelection() {
+        this._documents.setSearchQuery({ searchQuery: '' });
+        this._documents.setSearchMode({ searchMode: 'literal' });
+        this._lastContentSearchKey = '';
+        await this.updateComplete;
+        const field = this.renderRoot.querySelector('office-file-toolbar')?.shadowRoot?.querySelector('.search-field');
+        if (field?.shadowRoot) deepFindFocusable(field.shadowRoot)?.focus();
+    }
+
     private _renderBulkBar(selectedCount: number) {
         if (selectedCount === 0) return '';
+        const state = this._documents.state;
+        const inCatalog = state.explorerView === 'catalog' && this._activeCatalogId();
+        const scoped = inCatalog && state.searchMode === 'literal';
+        if (this._showContentResults() && !scoped) return '';
         return html`
             <div class="bulk-bar">
-                <span>${this.t('bulk.selected', { count: selectedCount })}</span>
+                <span>${this.t(scoped ? 'bulk.scope' : 'bulk.selected', { count: selectedCount })}</span>
                 <div class="bulk-actions">
-                    <button class="btn btn-danger" type="button" @click=${() => this._bulkDelete()}>
-                        ${this.t('list.delete')}
-                    </button>
+                    ${scoped ? html`
+                        <button class="btn btn-secondary" type="button" @click=${() => this._documents.clearFileSelection(null)}>
+                            ${this.t('bulk.wholeFolder')}
+                        </button>
+                    ` : html`
+                        ${inCatalog ? html`
+                            <button class="btn btn-secondary" type="button" @click=${this._searchInSelection}>
+                                ${this.t('bulk.search')}
+                            </button>
+                        ` : nothing}
+                        <button class="btn btn-danger" type="button" @click=${() => this._bulkDelete()}>
+                            ${this.t('list.delete')}
+                        </button>
+                    `}
                 </div>
             </div>
         `;
@@ -1319,12 +1353,12 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         const breadcrumbs = this._buildBreadcrumbs();
         const childCatalogs = this._visibleChildCatalogs();
         const atRoot = this._isNamespaceRoot();
-        const showSemanticResults = this._showSemanticResults();
+        const showContentResults = this._showContentResults();
         const semanticSearchAvailable = this._semanticSearchAvailable();
         const docsLoading = state.explorerView === 'deleted'
             ? (this._deleted.busy && docs.length === 0)
             : (this._documents.busy && docs.length === 0 && childCatalogs.length === 0);
-        const showEmpty = !showSemanticResults && !docsLoading && docs.length === 0 && childCatalogs.length === 0;
+        const showEmpty = !showContentResults && !docsLoading && docs.length === 0 && childCatalogs.length === 0;
         const subcatalogCount = detailsCatalog ? this._subcatalogCount(detailsCatalog.catalog_id as string) : 0;
 
         return html`
@@ -1352,6 +1386,8 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                                 page-title=${this._pageTitle()}
                                 search-query=${state.searchQuery}
                                 search-mode=${state.searchMode}
+                                ?selection-search=${selectedCount > 0 && state.searchMode === 'literal'}
+                                ?content-search-available=${state.explorerView === 'catalog' && !atRoot}
                                 ?semantic-search-available=${semanticSearchAvailable}
                                 view-mode=${state.viewMode}
                                 ?actions-disabled=${actionsDisabled}
@@ -1362,7 +1398,12 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                                 @view-change=${this._onViewChange}
                                 @upload=${this._openUploadModal}
                                 @create-empty=${this._openCreateEmpty}
-                                @refresh=${() => { this._lastLoadKey = ''; this._maybeReloadDocs(); }}
+                                @refresh=${() => {
+                                    this._lastLoadKey = '';
+                                    this._lastContentSearchKey = '';
+                                    this._maybeReloadDocs();
+                                    this._maybeRunContentSearch();
+                                }}
                                 @breadcrumb-navigate=${this._onBreadcrumbNavigate}
                             >
                                 <button slot="catalog" class="btn mobile-catalog-btn" type="button"
@@ -1377,12 +1418,15 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                             ${this._renderBulkBar(selectedCount)}
                             <div class="content-row">
                                 <div class="files-area ${showEmpty ? 'dropzone-empty' : ''}">
-                                    ${showSemanticResults ? html`
+                                    ${showContentResults ? html`
                                         <office-catalog-semantic-search-results
-                                            .items=${this._semanticSearchItems()}
+                                            .items=${this._contentSearchItems()}
+                                            ?partial=${isPlainRecord(this._catalogRagSearch.lastResult) && this._catalogRagSearch.lastResult.complete === false}
                                             .query=${state.searchQuery}
-                                            ?loading=${this._catalogRagSearch.busy}
-                                            @result-open=${this._onSemanticResultOpen}
+                                            ?loading=${this._catalogRagSearch.busy || this._searchTimer !== undefined}
+                                            ?failed=${Boolean(this._catalogRagSearch.error)}
+                                            .searched=${isPlainRecord(this._catalogRagSearch.lastResult) ? this._catalogRagSearch.lastResult.searched : null}
+                                            @result-open=${this._onContentResultOpen}
                                         ></office-catalog-semantic-search-results>
                                     ` : html`
                                         ${docsLoading ? html`<platform-empty-state loading></platform-empty-state>` : ''}

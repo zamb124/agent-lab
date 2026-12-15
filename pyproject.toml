@@ -32,6 +32,7 @@ dependencies = [
     "remotezip>=0.12.6",
     "scipy>=1.18.1",
     "numpy>=2.5.4",
+    "regex>=2026.9.29",
 ]
 [tool.uv.workspace]
 members = ["sdk"]

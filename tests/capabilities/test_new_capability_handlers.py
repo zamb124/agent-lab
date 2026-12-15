@@ -19,7 +19,9 @@ from core.capabilities import (
     execution_token_exp,
     issue_execution_token,
 )
+from core.errors.boundary import PlatformNotFoundError
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
+from core.files.models import FileRecord
 from core.files.registry import default_retention_for_source
 from core.types import JsonObject, JsonValue, require_json_array, require_json_object
 from tests.core.files.corpus.manifest import POSITIVE
@@ -102,7 +104,7 @@ async def test_files_materialize_image_regions_rejects_non_array_sections(
     sandbox_di,
     system_user_id: str,
 ) -> None:
-    with pytest.raises(TypeError, match="sections"):
+    with pytest.raises(ValidationError, match="sections"):
         _ = await sandbox_di.capability_registry.call(
             _request(
                 "files.materialize_image_regions",
@@ -163,6 +165,9 @@ async def test_files_materialize_image_regions_crops_pdf_page(
     )
     crop_file_id = photo.get("file_id")
     assert isinstance(crop_file_id, str) and crop_file_id.strip()
+    record = await FileRecord.get(crop_file_id)
+    assert record and record.source_kind == "flow_session" and record.catalog_id
+    assert record.metadata["cropped_from"] == file_ref.file_id
 
 
 @pytest.mark.asyncio
@@ -181,7 +186,7 @@ async def test_images_edit_rejects_empty_references(
     sandbox_di,
     system_user_id: str,
 ) -> None:
-    with pytest.raises(TypeError, match="references"):
+    with pytest.raises(ValidationError, match="references"):
         _ = await sandbox_di.capability_registry.call(
             _request(
                 "images.edit",
@@ -500,3 +505,18 @@ async def test_sandbox_codegen_fails_after_max_iterations(
                 user_id=system_user_id,
             )
         )
+
+
+@pytest.mark.asyncio
+async def test_existing_crop_requires_authorized_source_before_returning_bytes(
+    sandbox_di, system_user_id: str, unique_id: str,
+) -> None:
+    with pytest.raises(PlatformNotFoundError):
+        _ = await sandbox_di.capability_registry.call(_request(
+            "files.materialize_image_regions",
+            {
+                "sections": [{"items": [{"photo": {"file_id": unique_id, "already_cropped": True}}]}],
+                "include_bytes_b64": True,
+            },
+            user_id=system_user_id,
+        ))

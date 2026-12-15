@@ -147,3 +147,32 @@ async def test_recurring_report_names_preserve_files_and_reuse_gaps(unique_id: s
     finally:
         _ = await FileRecord.objects.filter(company_id=company).delete()
         _ = await DocumentCatalog.objects.filter(company_id=company).delete()
+
+
+async def test_same_bytes_preserve_provenance_and_visibility(unique_id: str) -> None:
+    company = f"docs-{unique_id}"
+    folder, _ = await DocumentCatalog.ensure_child(
+        company_id=company, namespace=company, parent_catalog_id=None, title="Files", owner_user_id="owner"
+    )
+
+    async def place(index: int, source: str, *, public: bool = False) -> FileRecord:
+        record = _record(f"{unique_id}-{index}", "report.txt")
+        record.metadata = {"inputs": [{"file_id": source, "checksum": "a"}]}
+        record.is_public = public
+        return await DocumentCatalog.assign_file(
+            record, company_id=company, namespace=company, catalog_id=folder.catalog_id,
+            original_name=record.original_name, conflict="autorename", dedupe_identical=True,
+        )
+
+    try:
+        first = await place(0, "one")
+        repeat = await place(1, "one")
+        second = await place(2, "two")
+        shared = await place(3, "one", public=True)
+        assert first.file_id == repeat.file_id
+        assert len({first.file_id, second.file_id, shared.file_id}) == 3
+        assert second.metadata["inputs"] == [{"file_id": "two", "checksum": "a"}]
+        assert shared.is_public and not first.is_public
+    finally:
+        _ = await FileRecord.objects.filter(catalog_id=folder.catalog_id).delete()
+        _ = await DocumentCatalog.objects.filter(catalog_id=folder.catalog_id).delete()

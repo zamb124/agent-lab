@@ -49,9 +49,25 @@ export const conversationStyles = css`
     }
     .greeting .fu-glyph { flex: none; filter: var(--flow-ui-glyph-filter); }
     @container (max-width: 520px) {
-        .greeting[data-start] { gap: 16px; padding-inline: 0; }
-        .greeting[data-start] .fu-prompts { display: grid; width: min(100%, 284px); }
-        .greeting[data-start] button { border-radius: 14px; justify-content: flex-start; }
+        .greeting[data-personal] {
+            min-width: 0; padding-inline: var(--flow-ui-space-1); gap: var(--flow-ui-space-3);
+            .greeting-mark {
+                width: 68px; height: 68px; padding: var(--flow-ui-space-2);
+                box-shadow: 0 0 52px var(--flow-ui-accent-muted);
+            }
+            p { font-size: 15px; line-height: 1.45; text-wrap: balance; }
+            .fu-prompts { display: grid; grid-template-columns: minmax(0, 1fr); width: min(100%, 360px); margin-top: var(--flow-ui-space-3); }
+            button {
+                min-height: 52px; padding: var(--flow-ui-space-3) var(--flow-ui-space-4); gap: var(--flow-ui-space-3);
+                font-size: 15px; font-weight: 500; border-radius: var(--flow-ui-radius-lg); justify-content: flex-start;
+            }
+            button::after {
+                content: ''; width: 6px; height: 6px; flex: none; margin-inline-start: auto;
+                border: solid var(--flow-ui-muted); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg);
+            }
+            button:active { background: var(--flow-ui-accent-muted); border-color: var(--flow-ui-accent); }
+        }
+        .greeting[data-start] .greeting-title { font-size: clamp(24px, 7cqi, 32px); font-weight: 600; margin: var(--flow-ui-space-1) 0; }
     }
     .greeting p {
         margin: 0; max-width: 36em; text-wrap: pretty; overflow-wrap: anywhere; font-size: var(--flow-ui-font-size-body, 15px);
@@ -178,15 +194,11 @@ export const conversationStyles = css`
         box-shadow: var(--flow-ui-composer-shadow);
         transition: var(--flow-ui-transition);
     }
-    .composer:focus-within {
+    .composer:focus-within, .composer[data-drop-active] {
         border-color: color-mix(in srgb, var(--flow-ui-accent) 50%, var(--flow-ui-border));
         box-shadow: var(--flow-ui-composer-shadow), var(--flow-ui-focus-ring);
     }
-    .composer[data-drop-active] {
-        border-color: color-mix(in srgb, var(--flow-ui-accent) 55%, var(--flow-ui-border));
-        background: var(--flow-ui-accent-muted);
-        box-shadow: var(--flow-ui-composer-shadow), var(--flow-ui-focus-ring);
-    }
+    .composer[data-drop-active] { background: var(--flow-ui-accent-muted); }
     .composer-drop-hint {
         position: absolute; inset: 0; z-index: 1; pointer-events: none;
         display: grid; place-items: center; border-radius: inherit;
@@ -202,6 +214,7 @@ export const conversationStyles = css`
     @media (max-width: 520px), (pointer: coarse) {
         .composer textarea { font-size: max(16px, 1em); max-height: min(160px, calc(var(--embed-height, 100dvh) * .28)); }
         .composer .icon-btn { width: 44px; height: 44px; }
+        .composer:focus-within { border-color: var(--flow-ui-accent); }
         .composer { padding: 8px 10px 8px 14px; margin-bottom: 10px; }
         .greeting { padding: 12px 4px 20px; gap: 12px; }
     }

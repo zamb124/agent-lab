@@ -6,8 +6,6 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from core.files.reader.models import MAX_READ_BUDGET
-
 DocumentType = Literal["word", "cell", "slide"]
 SpreadsheetFormat = Literal["xlsx", "csv"]
 FindMode = Literal["auto", "semantic", "lexical"]
@@ -182,15 +180,6 @@ class DocumentsFindArgs(BaseModel):
         ),
     )
     limit: int = Field(20, ge=1, le=50, description="Лимит результатов.")
-
-
-class DocumentsReadArgs(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    file_id: str = Field(..., min_length=1, description="ID файла платформы (Documents).")
-    page_start: int = Field(0, ge=0, description="Первая страница (0-based), как у read_file.")
-    page_end: int = Field(-1, description="Последняя страница включительно; -1 — до конца.")
-    budget: int = Field(MAX_READ_BUDGET, ge=0, description="Лимит символов результата.")
 
 
 class DocumentsGetLinkArgs(BaseModel):

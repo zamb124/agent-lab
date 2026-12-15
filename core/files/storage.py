@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import mimetypes
 import uuid
-from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from urllib.parse import quote
 
 from core.files.audio_transcode import (
     resolve_ios_transcode_source,
@@ -39,26 +36,9 @@ def original_name_with_extension(original_name: str, content_type: str) -> str:
     return original_name
 
 
-def to_ascii_s3_metadata(metadata: JsonObject) -> dict[str, str]:
-    out: dict[str, str] = {}
-    for raw_key, raw_value in metadata.items():
-        key = raw_key.strip()
-        if isinstance(raw_value, Mapping) or (
-            isinstance(raw_value, Sequence) and not isinstance(raw_value, str)
-        ):
-            value = json.dumps(raw_value, ensure_ascii=False, separators=(",", ":"))
-        else:
-            value = str(raw_value)
-        out[key] = value if value.isascii() else quote(value, safe="")
-    return out
-
-
-def _to_ascii_s3_metadata(metadata: JsonObject) -> dict[str, str]:
-    return to_ascii_s3_metadata(metadata)
-
-
-def _original_name_with_extension(original_name: str, content_type: str) -> str:
-    return original_name_with_extension(original_name, content_type)
+def object_metadata(source_kind: FileSourceKind) -> dict[str, str]:
+    """Only bounded transport fields belong in object headers. FileRecord owns provenance."""
+    return {"source_kind": source_kind.value}
 
 
 class FileStorage:
@@ -91,7 +71,7 @@ class FileStorage:
         effective_name = (
             original_name
             if keep_exact_name
-            else _original_name_with_extension(original_name, content_type)
+            else original_name_with_extension(original_name, content_type)
         )
 
         needs_ios, src_suffix = resolve_ios_transcode_source(content_type, effective_name, data)
@@ -108,12 +88,11 @@ class FileStorage:
 
         resolved = await resolve_for_write(company_id, source_kind)
         s3_client = await client_for(resolved)
-        s3_metadata = _to_ascii_s3_metadata(metadata or {})
         try:
             _ = await s3_client.upload_bytes(
                 data=data,
                 key=s3_key,
-                metadata=s3_metadata,
+                metadata=object_metadata(source_kind),
                 content_type=content_type,
                 public=is_public,
             )

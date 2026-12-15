@@ -229,6 +229,10 @@ export class FlowUiWorkspace extends PlatformElement {
         if (this.isConnected && this._chat.client === client) await leave();
     }
 
+    private _reportError(error: unknown) {
+        this.dispatchEvent(new CustomEvent('flow-ui-error', { detail: { error }, bubbles: true, composed: true }));
+    }
+
     private _start(projectId: string | null, name?: string) {
         return this.leaveAfterSave(() => this._createContext(projectId, name));
     }
@@ -251,8 +255,11 @@ export class FlowUiWorkspace extends PlatformElement {
             if (request.signal.aborted || this._chat.client !== client) return;
             if (this._compact) void this._toggle(false);
             await this._chat.startNewContext(id);
-        } catch {
-            if (!request.signal.aborted) this._projectError = true;
+        } catch (error) {
+            if (!request.signal.aborted) {
+                this._projectError = true;
+                this._reportError(error);
+            }
         } finally {
             if (this._saving === request) this._saving = null;
         }
@@ -279,7 +286,7 @@ export class FlowUiWorkspace extends PlatformElement {
         } catch (error) {
             if (request.signal.aborted) return;
             this._failedAt = offset;
-            this.dispatchEvent(new CustomEvent('flow-ui-error', { detail: { error }, bubbles: true, composed: true }));
+            this._reportError(error);
         } finally {
             if (request === this._request) this._request = null;
         }
@@ -391,9 +398,10 @@ export class FlowUiWorkspace extends PlatformElement {
             this._draft = null;
             this._browse = undefined;
             this._search('');
-        } catch {
+        } catch (error) {
             if (!request.signal.aborted) {
                 this._projectError = true;
+                this._reportError(error);
                 this._actions = null;
                 this._move = null;
                 this._draft = null;
@@ -616,7 +624,7 @@ export class FlowUiWorkspace extends PlatformElement {
         const label = this.createSessionLabel === undefined ? labelFor('sessions_new') : this.createSessionLabel;
         const listed = this._projects.find(project => project.project_id === this._listedProject);
         const create = html`<platform-button data-action="reset-context" variant=${this._visible ? 'secondary' : 'ghost'}
-            ?block=${this._visible} density=${this._visible ? 'default' : 'compact'}
+            ?block=${this._visible} density="default"
             ?icon-only=${!this._visible} aria-label=${label} title=${this.createSessionHint === undefined ? label : this.createSessionHint}
             ?disabled=${!this._active || !!this._saving || this._projectId === undefined || !!listed?.archived}
             @click=${() => { if (this._listedProject !== undefined) void this._start(this._listedProject); }}>${flowUIGlyph('plus', 17)}${this._visible ? label : nothing}</platform-button>`;
@@ -639,7 +647,14 @@ export class FlowUiWorkspace extends PlatformElement {
                 <slot name="account"></slot>
             </aside>` : nothing}
             <section ?inert=${overlay || covered}>
-                <header>${this._visible ? nothing : html`${toggle}${create}`}<slot name="toolbar"></slot></header>
+                <header>
+                    ${this._visible ? nothing : toggle}
+                    <slot name="toolbar"></slot>
+                    ${this._visible ? nothing : create}
+                    <slot name="actions"></slot>
+                </header>
+                <slot name="utilities"></slot>
+                ${this._projectError && !this._visible ? html`<p role="alert">${labelFor('project_conflict')}</p>` : nothing}
                 ${(!this._visible || this._browse !== undefined) && current ? html`<button class="current-project" @click=${() => this._toggle(true)}>
                     ${flowUIGlyph('folder', 15)}<span dir="auto">${current.name}</span>${flowUIGlyph('chevron-down', 13)}
                 </button>` : nothing}

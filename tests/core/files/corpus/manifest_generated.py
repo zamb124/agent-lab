@@ -225,7 +225,7 @@ CORPUS: tuple[CorpusFile, ...] = (
     CorpusFile("simple.odt", FileReadKind.OFFICE),
     CorpusFile("simple.pptx", FileReadKind.OFFICE),
     CorpusFile("simple.yaml", FileReadKind.TEXT, 'deer'),
-    CorpusFile("simple.zip", FileReadKind.UNKNOWN, is_unsupported=True),
+    CorpusFile("simple.zip", FileReadKind.ARCHIVE, 'ideas-page.html', expected_min_pages=2),
     CorpusFile("single-column.csv", FileReadKind.TEXT),
     CorpusFile("single-line-object.json", FileReadKind.TEXT),
     CorpusFile("spring-weather.html.json", FileReadKind.TEXT),

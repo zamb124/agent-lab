@@ -421,16 +421,18 @@ class _RecordingChat:
 
 
 class _PromptClient(ImageGenClient):
-    def __init__(self, chat: _RecordingChat) -> None:
+    def __init__(self, chat: _RecordingChat, model: str | None = None) -> None:
         super().__init__(
             make_test_llm_runtime(),
             ImageGenConfig(enabled=True, model="openrouter:image-test", timeout=12),
+            model=model,
         )
+        self.routes: list[tuple[str | None, str | None]] = []
         self._chat: _RecordingChat = chat
 
     @override
     def _image_llm(self, resolved: ResolvedAIModel) -> _RecordingChat:
-        _ = resolved
+        self.routes.append((resolved.provider, resolved.model))
         return self._chat
 
     @override
@@ -508,3 +510,13 @@ def test_platform_sources_do_not_name_nano_banana() -> None:
             if any(part in lowered for part in _FORBIDDEN_NAME_PARTS):
                 offenders.append(str(path.relative_to(_REPO)))
     assert offenders == []
+
+
+@pytest.mark.asyncio
+async def test_image_tool_model_applies_to_generation_and_editing() -> None:
+    client = _PromptClient(_RecordingChat(), model="openrouter:selected-model")
+    _ = await client.generate(ImageGenSpec(prompt="a circle"))
+    _ = await client.edit(ImageGenSpec(prompt="fill it", references=("source",)))
+    assert client.routes == [("openrouter", "selected-model")] * 2
+    with pytest.raises(ValueError, match="provider:model"):
+        _ = _PromptClient(_RecordingChat(), model="invalid")

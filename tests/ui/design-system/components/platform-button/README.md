@@ -20,6 +20,7 @@
 ## Публичный контракт
 
 - Публичные реактивные свойства: `variant`, `disabled`, `loading`, `type`, `density`, `iconOnly`, `block`, `ariaLabel`, `expandedState`, `primary`, `accent`, `secondary`, `danger`, `ghost`.
+- Для действий под палец `density="touch"` задаёт минимальную высоту и размер кнопки с иконкой через `--platform-bottom-nav-tap-target`.
 - Реализация не отправляет собственных DOM-событий.
 - Значимые элементы шаблона: `button`, `platform-spinner`.
 

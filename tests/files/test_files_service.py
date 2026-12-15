@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import pytest
 
+from core.documents.placement import DocumentPlacement
+from core.errors.boundary import PlatformNotFoundError
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.models import FileRecord
 from core.files.object_storage import PLATFORM_STORAGE_ID
@@ -160,7 +162,9 @@ async def test_frontend_upload_invalid_spec_422(frontend_client, auth_headers_sy
 
 
 @pytest.mark.asyncio
-async def test_frontend_register_s3_http(frontend_client, auth_headers_system, s3_client, unique_id: str):
+async def test_frontend_register_s3_http(
+    frontend_client, auth_headers_system, s3_client, unique_id: str
+):
     from core.config import get_settings
 
     settings = get_settings()
@@ -192,3 +196,49 @@ async def test_frontend_register_s3_http(frontend_client, auth_headers_system, s
     data = r.json()
     assert data["file_id"]
     assert data["url"].startswith("/frontend/api/v1/files/download/")
+
+
+async def test_missing_catalog_compensates_uploaded_object_and_retry(
+    frontend_di, s3_client, unique_id: str
+) -> None:
+    require_s3_configured()
+    files = frontend_di.files_service
+    key = f"test/placement/{unique_id}.txt"
+    original = f"rollback-{unique_id}.txt"
+    payload = b"durable"
+    file_id = f"file_{unique_id}"
+
+    async def publish(place: DocumentPlacement) -> FileRecord:
+        _ = await s3_client.upload_bytes(payload, key, content_type="text/plain")
+        return await files.register_s3(
+            FileCreateSpec(
+                source_kind=FileSourceKind.OFFICE_DOCUMENT,
+                source_ref=FileSourceRef(),
+                retention=FileRetentionSpec(kind=FileRetentionKind.PERMANENT),
+                placement=place,
+            ),
+            original_name=original,
+            existing_file_id=file_id,
+            content_type="text/plain",
+            file_size=len(payload),
+            s3_key=key,
+            storage_id=PLATFORM_STORAGE_ID,
+        )
+
+    with pytest.raises(PlatformNotFoundError):
+        _ = await publish(DocumentPlacement(catalog_id="missing-" + unique_id))
+    assert await files.get_optional(file_id) is None
+    assert not await s3_client.file_exists(key)
+    accepted = await publish(DocumentPlacement(catalog_path=["Retry " + unique_id]))
+    try:
+        assert accepted.file_id == file_id and accepted.catalog_id and accepted.company_id
+        assert await s3_client.download_bytes(key) == payload
+        matches = [
+            row.file_id
+            async for row in FileRecord.iter_alive(
+                accepted.company_id, catalog_id=accepted.catalog_id
+            )
+        ]
+        assert matches == [file_id]
+    finally:
+        _ = await files.delete(accepted.file_id)

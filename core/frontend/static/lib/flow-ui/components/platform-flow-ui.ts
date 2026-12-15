@@ -695,7 +695,7 @@ export class PlatformFlowUI extends LitElement {
             ? flowUIText(locale, 'status_preview')
             : (this.effectiveReadonly ? flowUIText(locale, 'status_read_only') : (this.store.error ? flowUIText(locale, 'status_error') : flowUIText(locale, 'status_live')));
         return html`<div class="shell" data-chrome=${chromeMode}>
-            ${showTopbar ? html`<header class="topbar">
+            ${showTopbar ? html`<header class="topbar" part=${chromeMode === 'minimal' && !this.store.taskCancellable ? 'tools' : nothing}>
                 ${chromeMode === 'full' ? html`<div class="brand">
                     <span class="mark" aria-hidden="true"><img src=${this._identityImageUrl()} alt=""></span>
                     <span class="brand-label">${this._brandTitle(page)}</span>

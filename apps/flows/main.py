@@ -20,12 +20,13 @@ setup_logging(
     ),
 )
 
+from fastapi import Request  # noqa: E402
 from fastapi.responses import HTMLResponse, RedirectResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from starlette.middleware.sessions import SessionMiddleware  # noqa: E402
 
 from apps.flows.config import FlowSettings, get_settings  # noqa: E402
-from apps.flows.di import FlowsDi, bind_browser_preview_sessions  # noqa: E402
+from apps.flows.di import Di, FlowsDi, bind_browser_preview_sessions  # noqa: E402
 from apps.flows.realtime.command_router import FLOWS_OPERATIONS  # noqa: E402
 from apps.flows.src.api import a2a_router  # noqa: E402
 from apps.flows.src.api.v1 import api_v1_router  # noqa: E402
@@ -49,6 +50,7 @@ from core.clients.redis_client import RedisClient  # noqa: E402
 from core.config.testing import is_testing  # noqa: E402
 from core.di import recipe  # noqa: E402
 from core.files.service import FilesService  # noqa: E402
+from core.frontend.mobile_discovery import page_html  # noqa: E402
 from core.logging import get_logger  # noqa: E402
 from core.models.context_models import Context  # noqa: E402
 from core.office.ai_settings import ONLYOFFICE_AI_BROWSER_CORS_ORIGINS  # noqa: E402
@@ -228,19 +230,19 @@ async def root():
 
 @app.get("/flows", response_class=HTMLResponse)
 @app.get("/flows/", response_class=HTMLResponse)
-async def ui_spa_flows_root():
+async def ui_spa_flows_root(request: Request, di: Di):
     """SPA: корень приложения (маршрут list с path '")."""
-    return HTMLResponse(content=_INDEX_HTML)
+    return HTMLResponse(content=await page_html(request, di.redis_client, _INDEX_HTML))
 
 
 @app.get("/flows/{flow_id}", response_class=HTMLResponse)
 @app.get("/flows/{flow_id}/{rest:path}", response_class=HTMLResponse)
-async def ui_spa_flow(flow_id: str, rest: str = ""):
+async def ui_spa_flow(request: Request, di: Di, flow_id: str, rest: str = ""):
     """SPA: flow_chat / flow_editor и вложенные client-маршруты."""
     _ = rest
     if flow_id in ("api", "static", "ws"):
         raise WsCommandError("not_found", "Not Found", error_code="not_found")
-    return HTMLResponse(content=_INDEX_HTML)
+    return HTMLResponse(content=await page_html(request, di.redis_client, _INDEX_HTML))
 
 
 if __name__ == "__main__":

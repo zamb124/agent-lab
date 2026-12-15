@@ -180,6 +180,7 @@ export const documentsExplorerStyles = css`
     .upload-job.done { color: var(--success); }
     .bulk-bar {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: var(--space-3);
         padding: var(--space-2) var(--space-3);

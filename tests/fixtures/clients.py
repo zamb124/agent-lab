@@ -30,6 +30,7 @@ from apps.crm.di import CrmDi
 from core.di import require_di
 from tests.fixtures.crm_test_setup import provision_crm_test_namespace
 from tests.fixtures.service_processes import ServiceProcesses, import_service_app
+from tests.fixtures.test_database_env import TEST_CRM_PORT, TEST_RAG_PORT
 
 # ASGI-клиенты с Host: linnex.io получают 307 на apex домен; base_url должен
 # совпадать с Host, иначе httpx2 сбрасывает Authorization при cross-host redirect.
@@ -572,7 +573,7 @@ async def rag_client_http(rag_service):
     """HTTP клиент RAG API (реальный Granian :9002)."""
     _ = rag_service
     async with AsyncClient(
-        base_url="http://localhost:9002",
+        base_url=f"http://localhost:{TEST_RAG_PORT}",
         timeout=_E2E_HTTP_TIMEOUT_SECONDS,
     ) as client:
         yield client
@@ -597,7 +598,7 @@ async def crm_client_http(crm_service):
     """HTTP клиент CRM API (реальный Granian :9003)."""
     _ = crm_service
     async with AsyncClient(
-        base_url="http://localhost:9003",
+        base_url=f"http://localhost:{TEST_CRM_PORT}",
         timeout=_E2E_HTTP_TIMEOUT_SECONDS,
     ) as client:
         yield client

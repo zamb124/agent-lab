@@ -16,7 +16,7 @@ from apps.crm.services.knowledge_text_split import (
     validate_chunk_max_chars,
 )
 from core.files.checksum import compute_content_checksum_sha256
-from core.files.reader import FileReader
+from core.files.reader import FileReader, ReadFileArgs
 from core.files.reader.models import FileReadKind
 
 
@@ -64,8 +64,8 @@ def test_split_oversize_part_slices() -> None:
 async def test_file_reader_markdown_bytes() -> None:
     raw = "# Заголовок\n\nТело KN_UNIT_MD_442".encode("utf-8")
     reader = FileReader()
-    res = await reader.read_raw(raw, file_name="doc.md")
-    assert res.detected_kind == FileReadKind.TEXT
+    res = await reader.read(raw, ReadFileArgs(), file_name="doc.md")
+    assert res.kind == FileReadKind.TEXT
     joined = "\n".join(p.text for p in res.pages)
     assert "KN_UNIT_MD_442" in joined
     assert res.source_checksum == compute_content_checksum_sha256(raw)
@@ -82,8 +82,8 @@ async def test_file_reader_xlsx_bytes() -> None:
     raw = buf.getvalue()
 
     reader = FileReader()
-    res = await reader.read_raw(raw, file_name="t.xlsx")
-    assert res.detected_kind == FileReadKind.SPREADSHEET
+    res = await reader.read(raw, ReadFileArgs(), file_name="t.xlsx")
+    assert res.kind == FileReadKind.SPREADSHEET
     joined = "\n".join(p.text for p in res.pages)
     assert "KN_UNIT_XLSX_MARKER" in joined
 
@@ -97,8 +97,8 @@ async def test_file_reader_docx_bytes() -> None:
     raw = buf.getvalue()
 
     reader = FileReader()
-    res = await reader.read_raw(raw, file_name="t.docx")
-    assert res.detected_kind == FileReadKind.OFFICE
+    res = await reader.read(raw, ReadFileArgs(), file_name="t.docx")
+    assert res.kind == FileReadKind.OFFICE
     joined = "\n".join(p.text for p in res.pages)
     assert "KN_UNIT_DOCX_MARKER" in joined
 
@@ -114,7 +114,7 @@ async def test_file_reader_pdf_bytes(tmp_path: Path) -> None:
     raw = out.read_bytes()
 
     reader = FileReader()
-    res = await reader.read_raw(raw, file_name="u.pdf")
-    assert res.detected_kind == FileReadKind.PDF
+    res = await reader.read(raw, ReadFileArgs(), file_name="u.pdf")
+    assert res.kind == FileReadKind.PDF
     joined = "\n".join(p.text for p in res.pages)
     assert "KN_UNIT_PDF_MARKER" in joined

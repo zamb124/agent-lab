@@ -138,7 +138,7 @@ async def load_agent_skill(agent_skill_id: str, *, state: "ExecutionState") -> J
     description=(
         "Read a Tier-3 methodology/asset file listed in a loaded Agent Skill "
         "references/assets (from load_agent_skill). Prefer original_name. "
-        "Not for Documents library or SPA UI file_id — use documents_read after "
+        "Not for Documents library or SPA UI file_id — use read_file with refs containing file_id after "
         "loading documents-catalog."
     ),
     tags=["flows"],

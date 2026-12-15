@@ -64,14 +64,14 @@ async def test_capability_files_read_corpus_file(
     assert file_ref.file_id is not None
 
     registry = sandbox_di.capability_registry
-    read_kwargs = read_file_kwargs_for_entry(entry, unique_id=unique_id)
+    read_kwargs = read_file_kwargs_for_entry(entry)
     response = await registry.call(
         capability_files_read_request(
             user_id=system_user_id,
             file_ids=[file_ref.file_id],
             page_end=read_kwargs.page_end,
             vision_prompt=read_kwargs.vision_prompt,
-            transcription_company_id=read_kwargs.transcription_company_id,
+            extra_kwargs={"image_mode":"describe" if read_kwargs.vision_prompt else "refs"},
         )
     )
     assert response.status == "ok"
@@ -102,15 +102,14 @@ async def test_read_file_tool_corpus_file(
         unique_id=unique_id,
     )
     state = execution_state_for_files(files=[file_ref], user_id="test_user")
-    read_kwargs = read_file_kwargs_for_entry(entry, unique_id=unique_id)
+    read_kwargs = read_file_kwargs_for_entry(entry)
     tool_payload: JsonObject = {
         "names": [file_ref.original_name],
         "page_end": read_kwargs.page_end,
     }
     if read_kwargs.vision_prompt is not None:
         tool_payload["vision_prompt"] = read_kwargs.vision_prompt
-    if read_kwargs.transcription_company_id is not None:
-        tool_payload["transcription_company_id"] = read_kwargs.transcription_company_id
+        tool_payload["image_mode"] = "describe"
     payload = require_json_object(
         await read_file.with_dependencies(_PEER_CLIENTS).run(tool_payload, state),
         "read_file.result",

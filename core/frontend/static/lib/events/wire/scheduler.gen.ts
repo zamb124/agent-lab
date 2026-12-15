@@ -36,6 +36,7 @@ export interface PlatformRedisScheduleSnapshot {
     "status": ScheduledTaskStatus;
     "task_name": string;
     "cron"?: string | null | undefined;
+    "cron_offset"?: string | null | undefined;
     "interval_seconds"?: number | null | undefined;
     "run_at"?: string | null | undefined;
     "taskiq_task_id"?: string | null | undefined;

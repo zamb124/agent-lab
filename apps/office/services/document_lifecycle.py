@@ -3,28 +3,18 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from apps.office.models.api import OfficeDocumentItem, OfficeDocumentRagIndexStatus
-from apps.office.services.file_binding_metadata import resolve_binding_metadata
+from apps.office.services.file_binding_metadata import document_title, resolve_binding_metadata
 from core.context import get_context
 from core.documents.catalog import DocumentCatalog
-from core.files.create_spec import FileSourceKind
 from core.files.models import FileRecord
 from core.models.identity_models import User
 from core.rag.indexable import effective_rag_file_category, is_rag_indexable_file_category
 
 if TYPE_CHECKING:
     from apps.office.services.catalog_rag_index_service import OfficeCatalogRagIndexService
-
-
-def document_title(record: FileRecord) -> str:
-    """Отображаемое имя: для office-документов — `original_name` без расширения,
-    для управляемых файлов (code-agent, вложения) — полное имя файла."""
-    if record.source_kind == FileSourceKind.OFFICE_DOCUMENT:
-        return Path(record.original_name).stem or record.original_name
-    return record.original_name
 
 
 async def _rag_index_status_by_file_id(

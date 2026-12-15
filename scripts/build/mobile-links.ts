@@ -2,15 +2,33 @@ import { readFileSync } from 'node:fs';
 
 export type Product = {
     name: string; entry: string; ios: string; android: string;
+    icon: string; domains: string[]; appStoreId: string; landing: string[]; services: string[]; stores: string[];
     links: string[]; appleTeam: string; playSha256: string;
     push: { routes: string[]; provider: string };
 };
 
 export function validateLinks(products: Record<string, Product>): void {
+    const pages = new Set<string>();
     const owners = new Set<string>();
     for (const [key, profile] of Object.entries(products)) {
         if (!/^[A-Z0-9]{10}$/.test(profile.appleTeam) || !/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(profile.playSha256)) {
             throw new Error('Invalid signing identity for ' + key);
+        }
+        if (!/^[1-9]\d{5,15}$/.test(profile.appStoreId)
+            || !/^[a-z0-9_]+$/.test(profile.icon)
+            || !profile.domains.length || profile.domains.some(host => !/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(host))
+            || profile.stores.some(store => !['apple', 'play', 'rustore'].includes(store))
+            || new Set(profile.stores).size !== profile.stores.length) {
+            throw new Error('Invalid store configuration for ' + key);
+        }
+        for (const page of profile.landing) {
+            if (!/^\/(?:products\/[a-z0-9-]+)?$/.test(page) || pages.has(page)) throw new Error('Invalid landing: ' + page);
+            pages.add(page);
+        }
+        for (const root of profile.services) {
+            if (!profile.links.includes(root) || ['/', '/join', '/l', '/documentation'].includes(root)) {
+                throw new Error('Invalid service: ' + root);
+            }
         }
         for (const path of profile.links) {
             // Only top-level segments. A bare slash owns exactly the home page.
@@ -22,7 +40,7 @@ export function validateLinks(products: Record<string, Product>): void {
         }
         if (!profile.links.includes('/' + profile.entry.split('/')[1])) throw new Error('Unowned entry: ' + key);
     }
-    for (const os of ['ios', 'android'] as const) {
+    for (const os of ['ios', 'android', 'appStoreId'] as const) {
         const ids = Object.values(products).map(profile => profile[os]);
         if (new Set(ids).size !== ids.length) throw new Error('Duplicate app ID for ' + os);
     }

@@ -34,7 +34,6 @@ BUILTIN_TOOL_SPECS: tuple[tuple[str, str], ...] = (
     ("apps.flows.tools.documents.documents", "documents_permanent_delete"),
     ("apps.flows.tools.documents.documents_catalog", "documents_list_catalog"),
     ("apps.flows.tools.documents.documents_catalog", "documents_find"),
-    ("apps.flows.tools.documents.documents_catalog", "documents_read"),
     ("apps.flows.tools.documents.documents_catalog", "documents_get_link"),
     ("apps.flows.tools.documents.documents_catalog", "documents_create_catalog"),
     ("apps.flows.tools.documents.documents_catalog", "documents_update_catalog"),
@@ -141,6 +140,7 @@ BUILTIN_TOOL_SPECS: tuple[tuple[str, str], ...] = (
     ("apps.flows.tools.files.files", "list_files"),
     ("apps.flows.tools.files.files", "glob_files"),
     ("apps.flows.tools.files.files", "grep_files"),
+    ("apps.flows.tools.files.files", "compare_files"),
     ("apps.flows.tools.files.files", "delete_file"),
     ("apps.flows.tools.misc.agent_session_tools", "reason"),
     ("apps.flows.tools.flows.agent_plan_tools", "agent_plan_write"),
@@ -292,9 +292,7 @@ def builtin_tool_ids() -> frozenset[str]:
         module = importlib.import_module(module_name)
         named = imported_attr(module, attr_name, _NamedTool)
         if named is None:
-            raise TypeError(
-                f"Builtin tool {module_name}.{attr_name} is missing"
-            )
+            raise TypeError(f"Builtin tool {module_name}.{attr_name} is missing")
         tool_name = named.name
         if not tool_name.strip():
             raise TypeError(
@@ -307,9 +305,7 @@ def builtin_tool_ids() -> frozenset[str]:
 def require_not_builtin_tool_id(tool_id: str, *, source: str) -> None:
     """SQL/MCP не владеют id platform builtin: иначе delete tuples снимает tool из picker."""
     if tool_id in builtin_tool_ids():
-        raise ValueError(
-            f"{source} must not use platform builtin tool_id {tool_id!r}"
-        )
+        raise ValueError(f"{source} must not use platform builtin tool_id {tool_id!r}")
 
 
 __all__ = ["BUILTIN_TOOL_SPECS", "builtin_tool_ids", "require_not_builtin_tool_id"]

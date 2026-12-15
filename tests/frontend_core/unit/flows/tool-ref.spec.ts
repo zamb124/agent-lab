@@ -6,6 +6,13 @@ import {
 } from '../../../../apps/flows/ui/_helpers/flows-tool-ref.js';
 
 describe('flows tool ref helpers', () => {
+    it('stores only local overrides of a builtin and removes cleared settings', () => {
+        const params = { vision_model: 'test:scan', summarization_prompt: 'Keep dates' };
+        const node = { node_type: 'builtin', node_id: 'read_file', params, description: 'generated' };
+        expect(nodeConfigToToolRef(node)).toEqual({ tool_id: 'read_file', params });
+        expect(nodeConfigToToolRef({ ...node, params: {} })).toEqual({ tool_id: 'read_file' });
+    });
+
     it('maps MCP ToolReference fields to MCP node editor fields', () => {
         const node = toolRefToInitialNode(
             {

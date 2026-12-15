@@ -36,31 +36,10 @@ export const platformFlowUIStyles = css`
             display: grid;
             grid-template-rows: auto minmax(0, 1fr) auto;
         }
-        /*
-         * Minimal chrome: Share overlays the viewport. Absolute topbar must NOT create
-         * a grid track — auto-placement would park <main.viewport> in a 0px first row
-         * and overflow:hidden clips the entire conversation (blank SPA chat).
-         */
-        :host([data-chrome="minimal"]) .shell,
-        :host([data-chrome="none"]) .shell {
-            grid-template-rows: minmax(0, 1fr);
-        }
-        :host([data-chrome="minimal"]) .viewport,
-        :host([data-chrome="none"]) .viewport {
-            grid-row: 1;
-            min-height: 0;
-            height: 100%;
-        }
-        :host([editing]),
-        :host([editing]) .shell,
-        :host([editing]) .viewport,
-        :host([data-fit='document']),
-        :host([data-fit='document']) .shell,
-        :host([data-fit='document']) .viewport {
-            height: auto;
-            min-height: 0;
-            overflow: visible;
-            flex: none;
+        /* Overlay controls leave the viewport in the first grid row. */
+        :host(:is([data-chrome="minimal"], [data-chrome="none"])) {
+            .shell { grid-template-rows: minmax(0, 1fr); }
+            .viewport { grid-row: 1; height: 100%; }
         }
         .topbar {
             min-height: 52px; display: flex; align-items: center; justify-content: space-between; gap: var(--flow-ui-space-3);
@@ -68,16 +47,13 @@ export const platformFlowUIStyles = css`
             background: color-mix(in srgb, var(--flow-ui-page-background) 86%, transparent);
             position: sticky; top: 0; z-index: 4; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
         }
-        :host([data-chrome="minimal"]) .topbar,
-        :host([data-chrome="none"]) .topbar {
+        :host(:is([data-chrome="minimal"], [data-chrome="none"])) .topbar {
             min-height: 0; justify-content: flex-end; border-bottom: 0; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none;
             position: absolute; inset: 10px 12px auto auto; padding: 0; pointer-events: none;
             z-index: 5;
         }
-        :host([data-chrome="minimal"]) .top-actions,
-        :host([data-chrome="none"]) .top-actions { pointer-events: auto; }
-        :host([data-chrome="minimal"][display="page"]) .shell:has(> .topbar),
-        :host([data-chrome="minimal"][display="panel"]) .shell:has(> .topbar),
+        :host(:is([data-chrome="minimal"], [data-chrome="none"])) .top-actions { pointer-events: auto; }
+        :host([data-chrome="minimal"]:is([display="page"], [display="panel"])) .shell:has(> .topbar),
         :host([data-chrome="minimal"]) .shell:has(flow-ui-files-panel, flow-ui-memory-brains) {
             grid-template-rows: auto minmax(0, 1fr);
             & > .topbar { position: relative; inset: auto; padding: var(--flow-ui-space-2) var(--flow-ui-space-3); }
@@ -109,6 +85,14 @@ export const platformFlowUIStyles = css`
         nav button[aria-current="page"] { color: var(--flow-ui-text); background: var(--flow-ui-accent-muted); }
         nav button:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
         .top-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+        :host([display="page"][data-chrome="minimal"]) .top-actions {
+            flex-wrap: wrap; max-width: 100%; justify-content: center;
+        }
+        @media (max-width: 767px) {
+            :host([display="page"][data-chrome="minimal"]) .shell > .topbar {
+                justify-content: center;
+            }
+        }
         .readonly-pill { padding: 4px 10px; border: 1px solid var(--flow-ui-border); border-radius: var(--flow-ui-radius-full); color: var(--flow-ui-muted); font-size: 11.5px; font-weight: 550; white-space: nowrap; }
         .viewport {
             min-height: 0;
@@ -185,40 +169,17 @@ export const platformFlowUIStyles = css`
             overflow: visible;
             background: var(--flow-ui-page-background);
         }
-        :host([display="panel"]) .shell,
-        :host([display="drawer"]) .shell,
-        :host([display="inline"]) .shell {
+        :host(:is([display="panel"], [display="drawer"], [display="inline"])) .shell {
             border-radius: inherit;
             overflow: hidden;
         }
-        :host([data-fit='document'][display="panel"]) .shell,
-        :host([data-fit='document'][display="drawer"]) .shell,
-        :host([data-fit='document'][display="inline"]) .shell {
-            overflow: visible;
-        }
-        /*
-         * Editing canvas and interface-editor live test: chrome none/minimal otherwise
-         * forces .viewport to height 100% and clips html/form blocks. Grow with the
-         * document; the editor .canvas scrolls.
-         */
-        :host([editing][data-chrome="none"]) .shell,
-        :host([editing][data-chrome="minimal"]) .shell,
-        :host([editing][data-chrome="none"]) .viewport,
-        :host([editing][data-chrome="minimal"]) .viewport,
-        :host([data-fit='document'][data-chrome="none"]) .shell,
-        :host([data-fit='document'][data-chrome="minimal"]) .shell,
-        :host([data-fit='document'][data-chrome="none"]) .viewport,
-        :host([data-fit='document'][data-chrome="minimal"]) .viewport {
+        /* The canvas owns scrolling for documents. Grow the shell with its contents. */
+        :host(:is([editing], [data-fit='document'])),
+        :host(:is([editing], [data-fit='document'])) :is(.shell, .viewport, flow-ui-page) {
             height: auto;
             min-height: 0;
+            flex: none;
             overflow: visible;
-            flex: none;
-        }
-        :host([editing]) flow-ui-page,
-        :host([data-fit='document']) flow-ui-page {
-            flex: none;
-            height: auto;
-            min-height: 0;
         }
         @media (prefers-reduced-motion: reduce) { .shimmer { animation: none; } nav button, .hitl-host-composer, .hitl-host-send { transition: none; } }
         @media (max-width: 680px) { nav { order: 3; width: 100%; } .topbar { flex-wrap: wrap; padding-block: 6px; } .readonly-pill { display: none; } }

@@ -34,7 +34,7 @@ async def _embedding_context_for_rag_worker(
     *,
     company_id: str,
     user_id: str,
-    namespace_id: str,
+    workspace_namespace: str,
 ) -> Context:
     """Загружает полную ``Company`` (вкл. ``metadata.ai_providers``) для воркера.
 
@@ -43,13 +43,13 @@ async def _embedding_context_for_rag_worker(
     """
     cid = str(company_id).strip()
     uid = str(user_id).strip()
-    ns = str(namespace_id).strip()
+    ns = workspace_namespace.strip()
     if not cid:
         raise ValueError("company_id is required for the embeddings context in RAG worker")
     if not uid:
         raise ValueError("user_id is required for the embeddings context in RAG worker")
     if not ns:
-        raise ValueError("namespace_id is required for the embeddings context in RAG worker")
+        raise ValueError("workspace_namespace is required for the embeddings context in RAG worker")
 
     company = await Company.get(cid)
     if company is None:
@@ -65,6 +65,7 @@ async def _embedding_context_for_rag_worker(
 @platform_task(RAG_INDEX_DOCUMENT_S3)
 async def index_rag_document_s3_task(
     company_id: str,
+    workspace_namespace: str,
     namespace_id: str,
     s3_key: str,
     document_name: str,
@@ -96,7 +97,7 @@ async def index_rag_document_s3_task(
         await _embedding_context_for_rag_worker(
             company_id=str(trace_company_id).strip(),
             user_id=str(trace_user_id).strip(),
-            namespace_id=namespace_id,
+            workspace_namespace=workspace_namespace,
         )
     )
     try:

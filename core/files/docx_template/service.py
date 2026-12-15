@@ -7,8 +7,6 @@ DocxTemplater — одна ссылка на файл (FileRef): dict из state
 
 from __future__ import annotations
 
-import base64
-
 from core.files.docx_template.engine import render_docx_template_bytes
 from core.files.docx_template.files_ref import read_template_bytes_from_file_ref
 from core.files.file_ref import FileRef
@@ -48,7 +46,7 @@ class DocxTemplater:
         output_original_name: str,
         strict: bool = False,
         date_iso: bool = True,
-        public: bool = True,
+        public: bool = False,
         writer: FileWriter | None = None,
     ) -> FileRecord:
         name = (output_original_name or "").strip()
@@ -61,12 +59,11 @@ class DocxTemplater:
             strict=strict,
             date_iso=date_iso,
         )
-        b64 = base64.b64encode(rendered).decode("ascii")
         fw = writer if writer is not None else FileWriter()
         return await fw.write(
-            content=b64,
+            content=rendered,
             original_name=name,
-            content_mode="base64",
+            content_mode="raw",
             public=public,
         )
 

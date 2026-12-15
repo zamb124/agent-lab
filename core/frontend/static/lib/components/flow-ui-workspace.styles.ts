@@ -56,7 +56,13 @@ export const workspaceStyles = css`
         display: flex; align-items: center; gap: var(--space-2); min-width: 0;
     }
     header, .heading { min-height: 54px; flex-shrink: 0; }
-    header:has(.toggle) { padding-inline-start: var(--space-2); gap: var(--space-1); }
+    header:has(.toggle) { padding-inline: var(--space-2); gap: var(--space-1); }
+    header .toggle, header platform-button {
+        --platform-button-icon-size: var(--platform-bottom-nav-tap-target);
+        min-width: var(--platform-bottom-nav-tap-target);
+        min-height: var(--platform-bottom-nav-tap-target);
+        justify-content: center;
+    }
     ::slotted([slot=toolbar]) { flex: 1; min-width: 0; }
     ::slotted(platform-flow-ui) { flex: 1 1 0; min-height: 0; }
     h2, h3 { margin: 0; font-weight: var(--font-semibold); }
@@ -200,8 +206,13 @@ export const workspaceStyles = css`
     .repo-action { display: flex; align-items: center; gap: var(--space-3); border-block-start: 1px solid var(--border-subtle); margin-top: var(--space-4); padding-top: var(--space-3); }
     .folder { font-weight: var(--font-medium); color: var(--text-primary); }
     @container (max-width: 560px) {
+        .resume-session {
+            max-width: calc(100% - 2 * var(--space-4));
+            min-height: var(--platform-bottom-nav-tap-target);
+        }
+        .resume-session strong { flex-shrink: 1; }
         .context .device { display: none; }
-        .context > button, .toggle, .access-panel button { min-height: 44px; min-width: 44px; justify-content: center; }
+        .context > button, .access-panel button { min-height: 44px; min-width: 44px; justify-content: center; }
         .context span.branch, .context button.branch span { display: none; }
         .context button.branch { flex: none; margin-inline-start: 0; }
         .context .access { margin-inline-start: auto; max-width: 48%; }

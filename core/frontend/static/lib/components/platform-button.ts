@@ -59,6 +59,19 @@ export class PlatformButton extends PlatformElement {
             text-overflow: ellipsis;
         }
 
+        :host([density="touch"]) button {
+            min-height: var(--platform-bottom-nav-tap-target);
+        }
+
+        :host([density="touch"]) {
+            --platform-button-icon-size: var(--platform-bottom-nav-tap-target);
+            --btn-padding: var(--space-2) var(--space-3);
+        }
+
+        :host([density="touch"][block]) {
+            --btn-padding: var(--space-3) var(--space-1);
+        }
+
         :host([density="compact"]) {
             --button-height: var(--control-height-compact);
             --btn-radius: var(--control-radius-compact);
@@ -175,9 +188,9 @@ export class PlatformButton extends PlatformElement {
         super.willUpdate(changedProps);
         if (changedProps.has('density')) {
             const v = this.density;
-            if (v !== 'default' && v !== 'compact' && v !== 'dense') {
+            if (v !== 'default' && v !== 'compact' && v !== 'dense' && v !== 'touch') {
                 throw new Error(
-                    `platform-button: density must be "default", "compact" or "dense", got "${v}"`,
+                    `platform-button: density must be "default", "compact", "dense" or "touch", got "${v}"`,
                 );
             }
         }

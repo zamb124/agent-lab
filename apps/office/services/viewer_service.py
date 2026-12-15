@@ -6,9 +6,8 @@ from urllib.parse import urlparse
 
 from apps.office.config import get_office_settings
 from apps.office.models.link import DocumentLink
-from apps.office.services.document_lifecycle import document_title
 from apps.office.services.document_type import supports_onlyoffice_viewer
-from apps.office.services.file_binding_metadata import resolve_binding_metadata
+from apps.office.services.file_binding_metadata import document_title, resolve_binding_metadata
 from apps.office.services.office_access_service import PublicLinkTarget
 from apps.office.services.onlyoffice_sessions import OnlyOfficeSessions
 from apps.office.services.viewer_context import OfficeViewerLinkPermission, ViewerOpenContext

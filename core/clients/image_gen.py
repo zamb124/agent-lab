@@ -33,18 +33,18 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from core.ai.models import ResolvedAIModel
 from core.ai.platform_config import require_ai_platform
 from core.ai.providers import AICapability
-from core.ai.requirements import AIRequestRequirements
+from core.ai.requirements import AIRequestRequirements, AISelection
 from core.ai.resolver import resolve_ai_model
 from core.ai.runtime import LLMRuntime
 from core.clients.llm.messages import build_a2a_message
 from core.config.llm_openai_compat import resolve_provider_api_key_for_openai_compatible_calls
-from core.config.models import ImageGenConfig
-from core.files.create_spec import FileSourceKind, FileSourceRef
+from core.config.models import ImageGenConfig, parse_image_gen_model
+from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.file_ref import stored_file_ref
 from core.files.models import FileRecord
 from core.files.object_store.gate import FileGate
 from core.files.object_store.principals import SystemPrincipal
-from core.files.reader.service import FileReader
+from core.files.reader import FileReader
 from core.files.registry import build_file_create_spec
 from core.logging import get_logger
 from core.models.base import StrictBaseModel
@@ -83,6 +83,68 @@ class ImageGenReference(StrictBaseModel):
 
     file_id: str = Field(min_length=1)
     page: int | None = Field(default=None, ge=0)
+
+
+class ImageModelOptions(StrictBaseModel):
+    model: str | None = Field(
+        default=None,
+        min_length=1,
+        json_schema_extra={"x-tool-setting": "image_model"},
+        description="Модель изображения в формате provider:model. По умолчанию применяется настройка компании или платформы.",
+    )
+
+
+class ImagesGenerateArgs(ImageModelOptions):
+    prompt: str = Field(
+        ...,
+        min_length=1,
+        description="Текстовый промпт / инструкция редактирования.",
+    )
+    count: int = Field(
+        default=1,
+        ge=1,
+        le=4,
+        description="Число изображений 1..4.",
+    )
+    aspect_ratio: str | None = Field(
+        default=None,
+        description="Соотношение сторон 'W:H' (например '1:1', '3:2', '16:9'); null — по умолчанию модели.",
+    )
+    image_size: Literal["1K", "2K", "4K"] | None = Field(
+        default=None,
+        description="Размер выхода; null — по умолчанию модели.",
+    )
+    output_format: Literal["png", "jpeg", "webp"] | None = Field(
+        default=None,
+        description="Формат выходного файла; null — формат провайдера.",
+    )
+    include_bytes_b64: bool = Field(
+        default=False,
+        description="True — в files[] добавить bytes_b64 для превью в JSON tree.",
+    )
+    seed: int | None = Field(
+        default=None,
+        description="Seed генерации; unsupported_parameter, если модель не умеет.",
+    )
+    negative_prompt: str | None = Field(
+        default=None,
+        description="Негативный промпт; unsupported_parameter, если модель не умеет.",
+    )
+
+
+class ImagesEditArgs(ImagesGenerateArgs):
+    references: list[ImageGenReference] = Field(
+        ...,
+        min_length=1,
+        description=(
+            "Референс-изображения: [{file_id}] или [{file_id, page}] — "
+            "page (0-based) растризует страницу PDF в картинку до редактирования."
+        ),
+    )
+    mask_file_id: str | None = Field(
+        default=None,
+        description="file_id маски; unsupported_parameter, если модель не умеет mask.",
+    )
 
 
 class ImageGenSpec(StrictBaseModel):
@@ -207,7 +269,7 @@ class ImageGenClient:
     """Генерация (``generate``) и редактирование (``edit``) изображений.
 
     Результат — file_ids: native-путь сохраняет байты через FilesService
-    (``GENERATED_EPHEMERAL``), chat-путь читает ``file_<hex>`` из ответа модели
+    (размещение определяет вызывающий сервис), chat-путь читает ``file_<hex>`` из ответа модели
     (persist делает LLM-рантайм).
     """
 
@@ -215,13 +277,19 @@ class ImageGenClient:
         self,
         llm_runtime: LLMRuntime,
         image_gen: ImageGenConfig,
+        *,
+        model: str | None = None,
+        output_spec: FileCreateSpec | None = None,
     ) -> None:
         if image_gen.timeout <= 0:
             raise ValueError("image_gen.timeout must be greater than 0.")
         self._llm_runtime: LLMRuntime = llm_runtime
         self._image_gen: ImageGenConfig = image_gen
-        self._llm: dict[tuple[str, str], _ChatLLM] = {}
-        self._resolved: dict[AICapability, ResolvedAIModel] = {}
+        self._output_spec: FileCreateSpec | None = output_spec
+        self._selection: AISelection | None = None
+        if model is not None:
+            provider, model_id = parse_image_gen_model(model)
+            self._selection = AISelection(provider=provider, model=model_id)
 
     async def generate(
         self,
@@ -256,11 +324,9 @@ class ImageGenClient:
         )
 
     def _resolve_model(self, capability: AICapability, *, editing: bool) -> ResolvedAIModel:
-        cached = self._resolved.get(capability)
-        if cached is not None:
-            return cached
         resolved = resolve_ai_model(
             capability,
+            selection=self._selection,
             requirements=_image_gen_requirements(editing=editing),
             include_platform_default=True,
         )
@@ -268,7 +334,6 @@ class ImageGenClient:
             raise ValueError(
                 f"ImageGenClient: platform default for capability={capability.value} is not configured"
             )
-        self._resolved[capability] = resolved
         return resolved
 
     async def _run(
@@ -356,12 +421,7 @@ class ImageGenClient:
         return ImageGenResult(file_ids=file_ids, text=text or None)
 
     def _image_llm(self, resolved: ResolvedAIModel) -> _ChatLLM:
-        key = (resolved.provider or "", resolved.model or "")
-        llm = self._llm.get(key)
-        if llm is None:
-            llm = self._llm_runtime.client_from_ai_model(resolved)
-            self._llm[key] = llm
-        return llm
+        return self._llm_runtime.client_from_ai_model(resolved)
 
     async def _run_google_native(
         self,
@@ -495,15 +555,14 @@ class ImageGenClient:
             "image/webp": "webp",
         }.get(out_content_type, "png")
         original_name = f"image-gen-edit.{suffix}"
-        spec = build_file_create_spec(
+        spec = self._output_spec or build_file_create_spec(
             source_kind=FileSourceKind.GENERATED_EPHEMERAL,
             source_ref=FileSourceRef(entity_id=source_file_id or None),
-            metadata={
-                "image_gen": True,
-                "provider": "google",
-                "model": model,
-            },
         )
+        metadata: JsonObject = {**(spec.metadata or {}), "image_gen": True, "provider": "google", "model": model}
+        if source_file_id:
+            metadata["source_file_id"] = source_file_id
+        spec = spec.model_copy(update={"metadata": metadata})
         created = await files_service.create(
             spec,
             out_bytes,

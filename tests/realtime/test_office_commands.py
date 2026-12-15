@@ -24,6 +24,7 @@ from tests.files.chunked_upload_helpers import (
     chunked_upload_file,
     platform_auxiliary_upload_spec_json,
 )
+from tests.fixtures.test_database_env import TEST_CRM_PORT
 from tests.office.helpers import upload_office_file_bytes
 from tests.realtime.centrifugo_ws import connect_centrifugo, rpc_platform_event
 
@@ -705,7 +706,7 @@ async def _setup_data_table_promote(ctx: LiveCtx) -> JsonObject:
 async def _setup_templates_list(ctx: LiveCtx) -> JsonObject:
     template_id = f"tmpl-{ctx.unique_id}-{ctx.suffix}"
     response = await ctx.client.post(
-        "http://localhost:9003/crm/api/v1/namespaces/templates",
+        f"http://localhost:{TEST_CRM_PORT}/crm/api/v1/namespaces/templates",
         headers=ctx.headers,
         json={"template_id": template_id, "name": f"Live tmpl {ctx.unique_id}-{ctx.suffix}"},
     )

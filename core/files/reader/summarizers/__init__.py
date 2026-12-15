@@ -63,10 +63,10 @@ async def summarize_pages(
     compression: CompressionMode = CompressionMode.NEVER,
     schema: JsonObject | None = None,
 ) -> list[PageResult]:
-    # JSON Schema / tool_choice — только LLM-путь; structural стратегии schema не умеют.
+    # Структурные стратегии не умеют выполнять пользовательские инструкции.
     summarizer = (
         DEFAULT_SUMMARIZER
-        if schema is not None
+        if schema is not None or prompt.strip() or model.strip()
         else resolve_summarizer(kind=kind, file_name=file_name)
     )
     async with traced_operation(

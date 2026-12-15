@@ -9,7 +9,7 @@ import json
 import re
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -99,6 +99,8 @@ from core.clients.image_gen import (
     ImageGenClient,
     ImageGenReference,
     ImageGenSpec,
+    ImagesEditArgs,
+    ImagesGenerateArgs,
     require_image_gen_enabled,
 )
 from core.clients.rag_client import RagClient
@@ -113,6 +115,14 @@ from core.context import require_active_company
 from core.data_tables.service import DataTableService
 from core.errors.boundary import PlatformAccessDeniedError, PlatformNotFoundError
 from core.files.audio_probe import probe_audio_duration_seconds_from_upload
+from core.files.comparison import (
+    CompareFilesArgs,
+    ComparisonAnalysis,
+    FileComparisonResult,
+    compare_markdown,
+    comparison_changes,
+    section_moves,
+)
 from core.files.create_spec import (
     FileCreateSpec,
     FilePostCreate,
@@ -120,29 +130,58 @@ from core.files.create_spec import (
     FileSourceRef,
 )
 from core.files.docx_template import DocxTemplater
-from core.files.file_ref import stored_file_ref
+from core.files.file_ref import FileRef, stored_file_ref
 from core.files.image_region import (
+    LocateImageRegionsArgs,
+    MaterializeImageRegionsArgs,
     locate_image_regions,
     materialize_image_regions,
     persist_page_reference,
+    photo_source_ids,
 )
+from core.files.markdown import markdown_parser
 from core.files.models import FileRecord
 from core.files.object_store.gate import FileGate
-from core.files.object_store.policy import authorize_file, principal_can_view_file
+from core.files.object_store.policy import (
+    authorize_file,
+    authorize_file_mutation,
+    principal_can_view_file,
+)
 from core.files.object_store.principals import ExecutionPrincipal
-from core.files.reader import FileReadError
-from core.files.reader.engine import read_files_to_envelope
-from core.files.reader.models import FileSelection, ReadFileArgs, ReadFileEnvelope
+from core.files.operations import (
+    MAX_FILE_PARTS,
+    CatalogPart,
+    CreateFileArgs,
+    EditFileArgs,
+    FilePart,
+    GrepFilesArgs,
+    GrepResult,
+    MarkdownSearch,
+    MarkdownSource,
+    ReplaceFileArgs,
+    read_selection,
+)
+from core.files.reader import FileReader, FileReadError
+from core.files.reader.archive import ArchiveBudget
+from core.files.reader.engine import failed_file_result, read_files_to_envelope, resolve_selection
+from core.files.reader.markdown import file_uri, selection_from_uri
+from core.files.reader.models import (
+    FileSelection,
+    ReadFileArgs,
+    ReadFileEnvelope,
+    ReadFileInput,
+    RecognitionOptions,
+)
 from core.files.reader.service import read_stored_file_by_id
 from core.files.registry import default_retention_for_source
 from core.files.retention import FileRetentionKind, FileRetentionSpec
 from core.files.service import FilesService
 from core.files.writer import ContentMode, FileWriteError, FileWriter, WriteOptions
+from core.files.writer.md_parse import image_source, image_tokens
 from core.http.client import HttpRequestKwargs
 from core.http.ssrf import OutboundSsrfError, request_outbound_http
 from core.logging import get_logger
 from core.models.context_models import Context
-from core.models.i18n_models import Language
 from core.models.identity_models import Company
 from core.text_transforms import TextTransformService
 from core.tracing import attributes as tracing_attr
@@ -221,14 +260,6 @@ def _string_schema(description: str) -> JsonObject:
     return {"type": "string", "description": description}
 
 
-def _docx_language_schema() -> JsonObject:
-    return {
-        "type": "string",
-        "enum": [language.value for language in Language],
-        "description": "Язык текста при создании DOCX из Markdown",
-    }
-
-
 def _integer_schema(description: str) -> JsonObject:
     return {"type": "integer", "description": description}
 
@@ -270,13 +301,15 @@ class _ReadPosition(BaseModel):
 
 def _position_key(request: CapabilityCallRequest, cursor: str) -> str:
     context = request.context
-    scope = json.dumps([context.company_id,context.user_id,context.flow_id,context.session_id,cursor])
+    scope = json.dumps(
+        [context.company_id, context.user_id, context.flow_id, context.session_id, cursor]
+    )
     return "files:read:" + sha256(scope.encode()).hexdigest()
 
 
 def _files_read_input_schema() -> JsonObject:
     """ReadFileArgs с выборкой по ID, адресам или курсорам."""
-    raw = require_json_object(ReadFileArgs.model_json_schema(), "ReadFileArgs.json_schema")
+    raw = require_json_object(ReadFileInput.model_json_schema(), "ReadFileArgs.json_schema")
     properties = require_json_object(
         raw.get("properties") if isinstance(raw.get("properties"), dict) else {},
         "ReadFileArgs.properties",
@@ -485,8 +518,6 @@ def _fields_table(
 
 _FILES_LIST_DEFAULT_LIMIT = 50
 _FILES_LIST_MAX_LIMIT = 100
-_FILES_LIST_SCAN_LIMIT = 1000
-_FILES_GREP_MAX_BYTES = 1_000_000
 
 
 def _files_query_limit(value: JsonValue) -> int:
@@ -500,6 +531,8 @@ def _files_query_limit(value: JsonValue) -> int:
 
 
 def _glob_literal(pattern: str) -> str:
+    if "[" in pattern:
+        return ""
     best = ""
     current: list[str] = []
     for char in pattern:
@@ -599,29 +632,22 @@ def _http_query_params(params: JsonObject) -> dict[str, str]:
     return encoded
 
 
-def _session_output_spec(request: CapabilityCallRequest) -> FileCreateSpec:
+def _session_output_spec(
+    request: CapabilityCallRequest, *, inputs: tuple[FileSelection, ...] = ()
+) -> FileCreateSpec:
     """Generated documents belong to the originating session. Keep durable output permanent."""
     return FileCreateSpec(
         source_kind=FileSourceKind.FLOW_SESSION,
-        source_ref=FileSourceRef(flow_id=request.context.flow_id, session_id=request.context.session_id),
+        source_ref=FileSourceRef(
+            flow_id=request.context.flow_id, session_id=request.context.session_id
+        ),
         retention=FileRetentionSpec(kind=FileRetentionKind.PERMANENT),
+        metadata={
+            "inputs": [
+                require_json_object(item.model_dump(mode="json"), "source") for item in inputs
+            ]
+        } if inputs else None,
     )
-
-
-def _writer_options(request: CapabilityCallRequest) -> WriteOptions:
-    return WriteOptions.model_validate({"docx_language": request.kwargs.get("docx_language")})
-
-
-def _content_mode(value: str) -> ContentMode:
-    if value == "auto":
-        return "auto"
-    if value == "markdown":
-        return "markdown"
-    if value == "base64":
-        return "base64"
-    if value == "raw":
-        return "raw"
-    raise ValueError("content_mode must be one of: auto, markdown, base64, raw")
 
 
 def _active_company(context: Context) -> Company:
@@ -769,6 +795,7 @@ class CapabilityRegistry:
             "files.list": self._files_list,
             "files.glob": self._files_glob,
             "files.grep": self._files_grep,
+            "files.compare": self._files_compare,
             "files.get_bytes": self._files_get_bytes,
             "files.get_metadata": self._files_get_metadata,
             "files.read": self._files_read,
@@ -1302,6 +1329,7 @@ class CapabilityRegistry:
 
     def _execution_file_principal(self, request: CapabilityCallRequest) -> ExecutionPrincipal:
         return ExecutionPrincipal(
+            session_id=request.context.session_id,
             company_id=request.context.company_id,
             flow_id=request.context.flow_id,
             user_id=request.context.user_id,
@@ -1421,15 +1449,7 @@ class CapabilityRegistry:
                     "Создаёт файл в платформенном S3/FileRepository и возвращает file_id/url. "
                     "Поддерживает raw, markdown, base64 и auto content modes как platform tool create_file."
                 ),
-                input_schema=_schema_object(
-                    properties={
-                        "content": _string_schema("Текст, Markdown или base64 содержимое файла"),
-                        "original_name": _string_schema("Имя файла с расширением"),
-                        "content_mode": _string_schema("auto, markdown, base64 или raw"),
-                        "docx_language": _docx_language_schema(),
-                    },
-                    required=["content", "original_name"],
-                ),
+                input_schema=require_json_object(CreateFileArgs.model_json_schema(), "create"),
                 output_schema=_schema_object(
                     properties={
                         "file_id": _string_schema("ID файла в FileRepository"),
@@ -1452,15 +1472,7 @@ class CapabilityRegistry:
                     "Заменяет байты существующего файла в S3, сохраняя file_id. "
                     "Доступ есть только у компании и пользователя запуска."
                 ),
-                input_schema=_schema_object(
-                    properties={
-                        "file_id": _string_schema("ID файла в FileRepository"),
-                        "content": _string_schema("Новое содержимое: текст, Markdown или base64"),
-                        "content_mode": _string_schema("auto, markdown, base64 или raw"),
-                        "docx_language": _docx_language_schema(),
-                    },
-                    required=["file_id", "content"],
-                ),
+                input_schema=require_json_object(ReplaceFileArgs.model_json_schema(), "replace"),
                 output_schema=_schema_object(
                     properties={
                         "file_id": _string_schema("Тот же ID файла"),
@@ -1481,22 +1493,13 @@ class CapabilityRegistry:
                 title="Edit text inside a persisted file",
                 description=(
                     "Заменяет точную подстроку в UTF-8 файле и записывает байты обратно в тот же file_id. "
-                    "Несколько вхождений без replace_all — ошибка. Доступ только у компании и пользователя запуска."
+                    "Для одного совпадения из нескольких укажи occurrence и ожидаемую версию."
                 ),
-                input_schema=_schema_object(
-                    properties={
-                        "file_id": _string_schema("ID файла в FileRepository"),
-                        "search_text": _string_schema("Точный фрагмент, который нужно заменить"),
-                        "replacement_text": _string_schema("Новый фрагмент"),
-                        "replace_all": _boolean_schema(
-                            "Заменить все вхождения. Иначе требуется ровно одно"
-                        ),
-                    },
-                    required=["file_id", "search_text", "replacement_text"],
-                ),
+                input_schema=require_json_object(EditFileArgs.model_json_schema(), "files.edit"),
                 output_schema=_schema_object(
                     properties={
                         "file_id": _string_schema("Тот же ID файла"),
+                        "checksum": _string_schema("SHA-256 новой версии"),
                         "replacements": _integer_schema("Сколько вхождений заменено"),
                         "file_size": _integer_schema("Новый размер в байтах"),
                     },
@@ -1605,40 +1608,23 @@ class CapabilityRegistry:
                 sdk_namespace="files",
                 sdk_method="glob",
             ),
+            "files.compare": CapabilityDefinition(
+                name="files.compare",
+                title="Compare Markdown from two file selections",
+                description="Точное сравнение извлечённого Markdown. Отчёт сохраняется в документах сессии.",
+                input_schema=require_json_object(CompareFilesArgs.model_json_schema(), "compare"),
+                output_schema=require_json_object(FileComparisonResult.model_json_schema(), "compare"),
+                languages=_supported_languages(),
+                tags=["files"],
+                sdk_namespace="files",
+                sdk_method="compare",
+            ),
             "files.grep": CapabilityDefinition(
                 name="files.grep",
-                title="Search text in visible company files",
-                description=(
-                    "Ищет точную подстроку в UTF-8 файлах не больше 1 МБ из того же контура, что files.list. "
-                    "Бинарные и более крупные файлы не входят в результат. "
-                    "name — подстрока имени, glob — fnmatch по original_name, регистр шаблона важен."
-                ),
-                input_schema=_schema_object(
-                    properties={
-                        "pattern": _string_schema("Подстрока, которую нужно найти в тексте"),
-                        "name": _string_schema("Подстрока имени. Пустая строка не фильтрует"),
-                        "glob": _string_schema("fnmatch по original_name. Регистр важен"),
-                        "limit": _integer_schema("Сколько совпадений вернуть, от 1 до 100"),
-                    },
-                    required=["pattern"],
-                ),
-                output_schema=_schema_object(
-                    properties={
-                        "matches": _array_schema(
-                            "Строки, где найдена подстрока",
-                            _schema_object(
-                                properties={
-                                    "file_id": _string_schema("ID файла"),
-                                    "original_name": _string_schema("Имя файла"),
-                                    "line": _integer_schema("Номер строки с 1"),
-                                    "text": _string_schema("Строка, в которой найдена подстрока"),
-                                },
-                                required=["file_id", "original_name", "line", "text"],
-                            ),
-                        ),
-                    },
-                    required=["matches"],
-                ),
+                title="Search Markdown in selected files",
+                description="Ищет в Markdown выбранных файлов по refs, имени, маске glob или company=true. Укажите pattern строкой или списком.",
+                input_schema=require_json_object(GrepFilesArgs.model_json_schema(), "grep"),
+                output_schema=require_json_object(GrepResult.model_json_schema(), "grep.result"),
                 languages=_supported_languages(),
                 tags=["files", "s3", "storage"],
                 sdk_namespace="files",
@@ -1700,7 +1686,7 @@ class CapabilityRegistry:
                     "(тот же контракт, что tool read_file): forced_lane=vision — страница "
                     "как фото (page_raster + OCR); page_summarizations, "
                     "summarization_schema (forced submit_page_summary), nested_mode, "
-                    "budget, recursive, compression, vision_*. Ответ — ReadFileEnvelope "
+                    "budget, max_depth, image_mode, compression, vision_*. Ответ — ReadFileEnvelope "
                     "(files[].results, continuation, nested)."
                 ),
                 input_schema=_files_read_input_schema(),
@@ -1721,21 +1707,7 @@ class CapabilityRegistry:
                     "Returns photo={file_id, content_type, already_cropped} and optional bytes_b64. "
                     "Тот же контракт, что tool files_locate_image_regions."
                 ),
-                input_schema=_schema_object(
-                    properties={
-                        "sections": _array_schema("Секции: item.photo={file_id,page} или null"),
-                        "crop_prompt_template": _string_schema(
-                            "Шаблон промпта image edit; плейсхолдеры {name}, {page}, {ingredients}"
-                        ),
-                        "studio_prompt_template": _string_schema(
-                            "Опциональный второй проход (product-studio); пустая строка — без studio"
-                        ),
-                        "include_bytes_b64": _boolean_schema(
-                            "True — в photo добавить bytes_b64 + content_type для превью"
-                        ),
-                    },
-                    required=["sections", "crop_prompt_template"],
-                ),
+                input_schema=require_json_object(LocateImageRegionsArgs.model_json_schema(), "files.locate_image_regions"),
                 output_schema=_schema_object(
                     properties={
                         "sections": _array_schema(
@@ -1759,20 +1731,7 @@ class CapabilityRegistry:
                     "Returns sections with photo={file_id}; failed crops become photo=null. "
                     "Тот же контракт, что tool files_materialize_image_regions."
                 ),
-                input_schema=_schema_object(
-                    properties={
-                        "sections": _array_schema(
-                            "Список секций с photo-регионами: {file_id, page, x0,y0,x1,y1} в нормализованных долях кадра или null"
-                        ),
-                        "attachment_file_ids": _array_schema(
-                            "Разрешённые file_id вложений-источников; пустой список — ни один регион не материализуется"
-                        ),
-                        "include_bytes_b64": _boolean_schema(
-                            "True — в photo добавить bytes_b64 + content_type для превью"
-                        ),
-                    },
-                    required=["sections"],
-                ),
+                input_schema=require_json_object(MaterializeImageRegionsArgs.model_json_schema(), "files.materialize_image_regions"),
                 output_schema=_schema_object(
                     properties={
                         "sections": _array_schema("Секции с photo={file_id}"),
@@ -1795,25 +1754,7 @@ class CapabilityRegistry:
                     "fail with unsupported_parameter. "
                     "Тот же контракт, что tool images_generate."
                 ),
-                input_schema=_schema_object(
-                    properties={
-                        "prompt": _string_schema("Текстовый промпт генерации"),
-                        "count": _integer_schema("Число изображений 1..4 (по умолчанию 1)"),
-                        "aspect_ratio": _string_schema(
-                            "Соотношение сторон 'W:H' (например '1:1', '16:9')"
-                        ),
-                        "image_size": _string_schema("Размер выхода: '1K', '2K' или '4K'"),
-                        "output_format": _string_schema("Формат выхода: 'png', 'jpeg' или 'webp'"),
-                        "seed": _integer_schema("Seed генерации (если поддерживается моделью)"),
-                        "negative_prompt": _string_schema(
-                            "Негативный промпт (если поддерживается)"
-                        ),
-                        "include_bytes_b64": _boolean_schema(
-                            "True — в files[] добавить bytes_b64 для превью"
-                        ),
-                    },
-                    required=["prompt"],
-                ),
+                input_schema=require_json_object(ImagesGenerateArgs.model_json_schema(), "images.generate"),
                 output_schema=_schema_object(
                     properties={
                         "files": _array_schema(
@@ -1839,29 +1780,7 @@ class CapabilityRegistry:
                     "Returns files[{file_id, content_type, original_name, bytes_b64?}]. "
                     "Тот же контракт, что tool images_edit."
                 ),
-                input_schema=_schema_object(
-                    properties={
-                        "prompt": _string_schema("Инструкция редактирования/промпт"),
-                        "references": _array_schema(
-                            "Референсы: [{file_id, page?}]; page растризует страницу PDF"
-                        ),
-                        "mask_file_id": _string_schema(
-                            "file_id маски (если поддерживается моделью)"
-                        ),
-                        "count": _integer_schema("Число изображений 1..4 (по умолчанию 1)"),
-                        "aspect_ratio": _string_schema("Соотношение сторон 'W:H'"),
-                        "image_size": _string_schema("Размер выхода: '1K', '2K' или '4K'"),
-                        "output_format": _string_schema("Формат выхода: 'png', 'jpeg' или 'webp'"),
-                        "seed": _integer_schema("Seed генерации (если поддерживается моделью)"),
-                        "negative_prompt": _string_schema(
-                            "Негативный промпт (если поддерживается)"
-                        ),
-                        "include_bytes_b64": _boolean_schema(
-                            "True — в files[] добавить bytes_b64 для превью"
-                        ),
-                    },
-                    required=["prompt", "references"],
-                ),
+                input_schema=require_json_object(ImagesEditArgs.model_json_schema(), "images.edit"),
                 output_schema=_schema_object(
                     properties={
                         "files": _array_schema(
@@ -2551,21 +2470,136 @@ class CapabilityRegistry:
 
         return _handler
 
-    async def _files_create(self, request: CapabilityCallRequest) -> JsonObject:
-        content_value = request.kwargs.get("content")
-        if not isinstance(content_value, str) or not content_value.strip():
-            raise TypeError("content must be non-empty string")
-        content = content_value
-        original_name = _required_string(request.kwargs.get("original_name"), "original_name")
-        content_mode = _content_mode(
-            _optional_string(request.kwargs.get("content_mode"), "content_mode") or "auto"
-        )
+    async def _file_media(
+        self, request: CapabilityCallRequest, content: str, mode: ContentMode, options: WriteOptions
+    ) -> dict[str, tuple[bytes, str]]:
+        media: dict[str, tuple[bytes, str]] = {}
+        if mode in ("raw", "base64") or "!" not in content:
+            return media
+        total = 0
+        limits = ArchiveBudget()
+        for token in image_tokens(markdown_parser().parse(content)):
+            uri = image_source(token)
+            if uri in media:
+                continue
+            selection = selection_from_uri(uri)
+            record = await self._require_authorized_file(request, selection.file_id)
+            if selection.checksum is not None and selection.checksum != record.checksum:
+                raise ValueError("Image version changed")
+            if selection.path:
+                child, raw = await resolve_selection(
+                    FileReader(), stored_file_ref(record), selection, limits
+                )
+                if raw is None or len(raw) > options.max_image_bytes:
+                    raise ValueError("Image size limit exceeded")
+                total += len(raw)
+                if total > 64 * 1024 * 1024:
+                    raise ValueError("Image size limit exceeded")
+                media[uri] = (raw, child.content_type)
+                continue
+            total += record.file_size
+            if (
+                record.file_size > options.max_image_bytes
+                or total > 64 * 1024 * 1024
+            ):
+                raise ValueError("Image size limit exceeded")
+            if record.content_type not in {"image/png", "image/jpeg", "image/gif", "image/webp"}:
+                raise ValueError("Unsupported image MIME type")
+            handle = await FileGate(self._authz_service).open_record(
+                record, self._execution_file_principal(request)
+            )
+            media[uri] = (await handle.read_bytes(), record.content_type)
+        return media
 
+    async def _resolve_parts(
+        self, request: CapabilityCallRequest, selection: list[FilePart]
+    ) -> list[str | FileSelection]:
+        parts: list[str | FileSelection] = []
+        for part in selection:
+            if not isinstance(part, CatalogPart):
+                parts.append(part)
+            else:
+                matches: list[tuple[str, str, FileSelection]] = []
+                async for record in self._iter_visible_files(
+                    request, name_query=_glob_literal(part.glob), catalog_id=part.catalog_id
+                ):
+                    if not fnmatch.fnmatchcase(record.original_name, part.glob):
+                        continue
+                    if len(parts) + len(matches) >= MAX_FILE_PARTS:
+                        raise ValueError(f"Select at most {MAX_FILE_PARTS} parts")
+                    matches.append(
+                        (
+                            record.original_name.casefold(),
+                            record.file_id,
+                            FileSelection(file_id=record.file_id, checksum=record.checksum),
+                        )
+                    )
+                if not matches:
+                    raise ValueError("No matching files in the selected catalog")
+                parts.extend(ref for _, _, ref in sorted(matches, key=lambda row: row[:2]))
+            if len(parts) > MAX_FILE_PARTS:
+                raise ValueError(f"Select at most {MAX_FILE_PARTS} parts")
+        return parts
+
+    async def _files_create(
+        self, request: CapabilityCallRequest, *, sources: tuple[FileSelection, ...] = ()
+    ) -> JsonObject:
+        inputs = list(sources)
+        args = CreateFileArgs.model_validate(request.kwargs)
+        content_value: str | bytes | None = args.content
+        if args.search is not None:
+            report = await self._search_files(request, args.search, export=True)
+            if not report.result.complete:
+                raise FileReadError("Incomplete search. Review skipped sources with grep_files.")
+            inputs.extend(report.sources)
+            if args.original_name.lower().endswith(".xlsx"):
+                content_value = await asyncio.to_thread(
+                    FileWriter.build_spreadsheet, report.result.spreadsheet_rows(args.search.output)
+                )
+            else:
+                content_value = report.result.model_dump_json()
+        parts = args.parts
+        if parts is not None:
+            chunks: list[str] = []
+            execution = await self._context_service.build_context(request.context)
+            with self._context_service.activate(execution):
+                for part in await self._resolve_parts(request, parts):
+                    if isinstance(part, str):
+                        chunks.append(part)
+                    else:
+                        source = await self._selected_source(
+                            request, part, embed_images=True, recognition=args.recognition
+                        )
+                        if source.warnings:
+                            raise FileReadError("Incomplete input: " + " ".join(source.warnings))
+                        chunks.append(source.text)
+                        inputs.append(source.ref)
+            content_value = "\n\n".join(chunks)
+        if content_value is None or not content_value.strip():
+            raise TypeError("content must be non-empty")
+        content = content_value
+        original_name = _required_string(args.original_name, "original_name")
+        content_mode: ContentMode = "raw" if args.search else "markdown" if parts is not None else args.content_mode
         context = await self._context_service.build_context(request.context)
+        options = WriteOptions.model_validate(args, from_attributes=True)
+        media = await self._file_media(request, content, content_mode, options) if isinstance(content, str) else {}
+        if inputs:
+            verified: set[tuple[str, str]] = set()
+            for ref in inputs:
+                if not ref.checksum:
+                    raise FileReadError("Source version unavailable")
+                key = (ref.file_id, ref.checksum)
+                if key in verified:
+                    continue
+                latest = await self._require_authorized_file(request, ref.file_id)
+                if latest.checksum != ref.checksum:
+                    raise FileReadError("Source changed during assembly")
+                verified.add(key)
         writer = FileWriter.bind_for_upload(
+            media=media,
             files_service=self._files_service,
-            options=_writer_options(request),
-            default_spec=_session_output_spec(request),
+            options=options,
+            default_spec=_session_output_spec(request, inputs=tuple(inputs)),
         )
         with self._context_service.activate(context):
             try:
@@ -2587,25 +2621,26 @@ class CapabilityRegistry:
         file_id: str,
     ) -> FileRecord:
         record = await self._require_authorized_file(request, file_id)
-        if record.company_id != request.context.company_id:
-            raise PlatformAccessDeniedError("file belongs to another company")
+        await authorize_file_mutation(
+            record, self._execution_file_principal(request), self._authz_service
+        )
+        expected = request.kwargs.get("expected_checksum")
+        if expected is not None and (not isinstance(expected, str) or record.checksum != expected):
+            raise ValueError("File changed since read")
         return record
 
     async def _files_replace(self, request: CapabilityCallRequest) -> JsonObject:
-        file_id = _required_string(request.kwargs.get("file_id"), "file_id")
-        content_value = request.kwargs.get("content")
-        if not isinstance(content_value, str) or not content_value.strip():
-            raise TypeError("content must be non-empty string")
-        content = content_value
-        content_mode = _content_mode(
-            _optional_string(request.kwargs.get("content_mode"), "content_mode") or "raw"
-        )
-        record = await self._require_mutable_file(request, file_id)
+        args = ReplaceFileArgs.model_validate(request.kwargs)
+        record = await self._require_mutable_file(request, args.file_id)
+        options = WriteOptions.model_validate(args, from_attributes=True)
         try:
-            built = FileWriter(options=_writer_options(request)).build_bytes(
-                content,
+            built = FileWriter(
+                options=options,
+                media=await self._file_media(request, args.content, args.content_mode, options),
+            ).build_bytes(
+                args.content,
                 record.original_name,
-                content_mode=content_mode,
+                content_mode=args.content_mode,
             )
         except FileWriteError as exc:
             raise ValueError(str(exc)) from exc
@@ -2622,13 +2657,7 @@ class CapabilityRegistry:
 
     async def _files_edit(self, request: CapabilityCallRequest) -> JsonObject:
         file_id = _required_string(request.kwargs.get("file_id"), "file_id")
-        search_text = _required_string(request.kwargs.get("search_text"), "search_text")
-        replacement_text = request.kwargs.get("replacement_text")
-        if not isinstance(replacement_text, str):
-            raise ValueError("replacement_text is required")
-        replace_all_raw = request.kwargs.get("replace_all", False)
-        if not isinstance(replace_all_raw, bool):
-            raise ValueError("replace_all must be a boolean")
+        patch = EditFileArgs.model_validate(request.kwargs)
         record = await self._require_mutable_file(request, file_id)
         handle = await FileGate(self._authz_service).open_record(
             record,
@@ -2639,15 +2668,7 @@ class CapabilityRegistry:
             text = raw.decode("utf-8")
         except UnicodeDecodeError as exc:
             raise ValueError("files.edit supports UTF-8 text files") from exc
-        found = text.count(search_text)
-        if found == 0:
-            raise ValueError("search_text was not found in the file")
-        if found > 1 and not replace_all_raw:
-            raise ValueError(
-                f"search_text matched {found} times; pass replace_all=true to replace every match"
-            )
-        replacements = found if replace_all_raw else 1
-        edited = text.replace(search_text, replacement_text, replacements)
+        edited, replacements = patch.apply(text)
         updated = await self._files_service.replace_content(
             record,
             edited.encode("utf-8"),
@@ -2658,6 +2679,7 @@ class CapabilityRegistry:
             "file_id": updated.file_id,
             "replacements": replacements,
             "file_size": updated.file_size,
+            "checksum": updated.checksum,
         }
 
     async def _files_delete(self, request: CapabilityCallRequest) -> JsonObject:
@@ -2684,31 +2706,32 @@ class CapabilityRegistry:
             raise ValueError("name must be a string")
         return raw_name
 
+    async def _iter_visible_files(
+        self, request: CapabilityCallRequest, *, name_query: str, catalog_id: str | None = None
+    ) -> AsyncIterator[FileRecord]:
+        principal = self._execution_file_principal(request)
+        async for record in FileRecord.iter_alive(
+            request.context.company_id, name_query=name_query, catalog_id=catalog_id
+        ):
+            if await principal_can_view_file(record, principal, self._authz_service):
+                yield record
+
     async def _visible_company_files(
         self,
         request: CapabilityCallRequest,
         *,
         name_query: str,
         limit: int,
+        glob: str | None = None,
     ) -> list[FileRecord]:
-        company_id = request.context.company_id
-        if company_id == "":
-            raise ValueError("company_id is required")
-        scan_limit = min(_FILES_LIST_SCAN_LIMIT, max(limit * 20, limit))
-        rows = await FileRecord.list_alive_by_updated_at_desc(
-            company_id,
-            name_query=name_query,
-            limit=scan_limit,
-        )
-        principal = self._execution_file_principal(request)
-        visible: list[FileRecord] = []
-        for record in rows:
-            if not await principal_can_view_file(record, principal, self._authz_service):
+        result: list[FileRecord] = []
+        async for record in self._iter_visible_files(request, name_query=name_query):
+            if glob and not fnmatch.fnmatchcase(record.original_name, glob):
                 continue
-            visible.append(record)
-            if len(visible) == limit:
+            result.append(record)
+            if len(result) == limit:
                 break
-        return visible
+        return result
 
     async def _files_list(self, request: CapabilityCallRequest) -> JsonObject:
         limit = _files_query_limit(request.kwargs.get("limit"))
@@ -2725,65 +2748,158 @@ class CapabilityRegistry:
             raise ValueError("pattern must be a non-empty string")
         limit = _files_query_limit(request.kwargs.get("limit"))
         visible = await self._visible_company_files(
-            request,
-            name_query=_glob_literal(pattern),
-            limit=_FILES_LIST_SCAN_LIMIT,
+            request, name_query=_glob_literal(pattern), limit=limit, glob=pattern
         )
-        matched = [
-            record for record in visible if fnmatch.fnmatchcase(record.original_name, pattern)
-        ]
-        return {"items": [self._file_list_item(record) for record in matched[:limit]]}
+        return {"items": [self._file_list_item(record) for record in visible]}
+
+    async def _selected_source(
+        self,
+        request: CapabilityCallRequest,
+        ref: FileSelection,
+        *,
+        embed_images: bool = False,
+        archive_depth: int = 0,
+        recognition: RecognitionOptions | None = None,
+    ) -> MarkdownSource:
+        record = await self._require_authorized_file(request, ref.file_id)
+        return await read_selection(
+            stored_file_ref(record), ref, embed_images=embed_images, recognition=recognition,
+            archive_depth=archive_depth,
+        )
+
+    async def _files_compare(self, request: CapabilityCallRequest) -> JsonObject:
+        args = CompareFilesArgs.model_validate(request.kwargs)
+        context = await self._context_service.build_context(request.context)
+        with self._context_service.activate(context):
+            left = await self._selected_source(
+                request, args.left, recognition=args.recognition, archive_depth=args.archive_depth
+            )
+            right = await self._selected_source(
+                request, args.right, recognition=args.recognition, archive_depth=args.archive_depth
+            )
+            analysis = args.analysis or (ComparisonAnalysis() if args.mode != "exact" else None)
+            diff = await asyncio.to_thread(
+                compare_markdown, left, right,
+                **({"context_lines": analysis.context_lines} if analysis else {}),
+            )
+            moves = await asyncio.to_thread(section_moves, left, right) if diff else []
+            warnings = list(dict.fromkeys([*left.warnings, *right.warnings]))
+            source_changed = (
+                left.source_checksum != right.source_checksum
+                if left.source_checksum and right.source_checksum else None
+            )
+            image_changed = (
+                left.image_checksums != right.image_checksums
+                if left.image_checksums or right.image_checksums else None
+            )
+            text_available = left.text_available and right.text_available
+            if not diff and source_changed:
+                warnings.append("Байты файлов различаются. Извлечённый Markdown не отражает все изменения в оригиналах.")
+            if image_changed and any("не распознан" in warning for warning in warnings):
+                warnings.append("Изменились байты изображений. Смысл изменений без распознавания неизвестен.")
+            if not text_available:
+                warnings.append("Текст не извлечён хотя бы с одной стороны. Смысловое совпадение не установлено.")
+            explanations: list[str] = []
+            if diff and analysis and text_available:
+                changes = comparison_changes(diff)
+                if len(changes) > analysis.max_changes or any(
+                    len(change.evidence) > analysis.max_chars_per_change for change in changes
+                ):
+                    warnings.append(
+                        "Объём изменений превышает лимит смыслового анализа. Сохранён полный точный отчёт."
+                    )
+                else:
+                    for change in changes:
+                        text = await self._text_transform_service.complete(
+                            change.evidence,
+                            system=analysis.instruction,
+                            model=analysis.model,
+                            max_output_tokens=analysis.max_output_tokens,
+                        )
+                        explanations.append(f"{change.address}\n{text}")
+        body = diff if diff else "Различий в извлечённом Markdown нет."
+        if explanations:
+            explanation = "\n\n".join(explanations)
+            body = f"Смысловые изменения. Выводы модели требуют проверки по указанным строкам.\n\n{explanation}"
+            if args.mode == "both":
+                body += f"\n\nТочные изменения\n\n{diff}"
+        if moves:
+            body = (
+                "Перемещённые разделы с новой нумерацией. Текст совпадает, проверьте ссылки на номера.\n"
+                + "\n".join(moves) + "\n\n" + body
+            )
+        links = "\n".join(f"{source.name} — {file_uri(source.ref)}" for source in (left, right))
+        body = f"{links}\n\n{body}"
+        if image_changed is not None:
+            visual = "различаются" if image_changed else "совпадают"
+            body = f"Байты извлечённых изображений {visual}.\n\n{body}"
+        if warnings:
+            body = "Сравнение неполное. " + " ".join(warnings) + "\n\n" + body
+        if not args.original_name.endswith(".txt"):
+            fence = "~" * (max([2, *[len(s.group()) for s in re.finditer("~+", body)]]) + 1)
+            if not body.endswith("\n"):
+                body += "\n"
+            body = f"{fence}diff\n{body}{fence}"
+        report = await self._files_create(
+            request.model_copy(
+                update={
+                    "kwargs": {
+                        "original_name": args.original_name,
+                        "content": body,
+                        "content_mode": "raw"
+                        if args.original_name.endswith(".txt")
+                        else "markdown",
+                    }
+                }
+            ),
+            sources=(left.ref, right.ref),
+        )
+        result = FileComparisonResult(
+            file=FileRef.model_validate(report),
+            changed=bool(diff),
+            source_bytes_changed=source_changed,
+            image_bytes_changed=image_changed,
+            text_available_on_both_sides=text_available,
+            moved_sections=len(moves),
+            complete=not warnings,
+            warnings=warnings,
+            left=left.ref,
+            right=right.ref,
+        )
+        return require_json_object(result.model_dump(mode="json", exclude_unset=True), "files.compare.response")
+
+    async def _grep_inputs(
+        self, request: CapabilityCallRequest, args: GrepFilesArgs
+    ) -> AsyncIterator[tuple[FileSelection, FileRecord]]:
+        if args.refs:
+            for ref in args.refs:
+                yield ref, await self._require_authorized_file(request, ref.file_id)
+            return
+        name = "" if args.archive_depth else args.name
+        if not args.archive_depth and not name and args.glob:
+            name = _glob_literal(args.glob)
+        async for record in self._iter_visible_files(
+            request, name_query=name, catalog_id=args.catalog_id
+        ):
+            yield FileSelection(file_id=record.file_id, checksum=record.checksum), record
+
+    async def _search_files(
+        self, request: CapabilityCallRequest, args: GrepFilesArgs, *, export: bool = False
+    ) -> MarkdownSearch:
+        search = MarkdownSearch(args, export=export)
+        context = await self._context_service.build_context(request.context)
+        with self._context_service.activate(context):
+            async for ref, record in self._grep_inputs(request, args):
+                await search.scan(stored_file_ref(record), ref)
+                if search.finished:
+                    break
+        if args.output == "exists" and search.result.complete and not search.result.exists:
+            search.result.exists = False
+        return search
 
     async def _files_grep(self, request: CapabilityCallRequest) -> JsonObject:
-        pattern = request.kwargs.get("pattern")
-        if not isinstance(pattern, str) or pattern == "":
-            raise ValueError("pattern must be a non-empty string")
-        glob_raw = request.kwargs.get("glob")
-        glob_pattern: str | None = None
-        if glob_raw is not None:
-            if not isinstance(glob_raw, str) or glob_raw == "":
-                raise ValueError("glob must be a non-empty string")
-            glob_pattern = glob_raw
-        limit = _files_query_limit(request.kwargs.get("limit"))
-        name_query = self._optional_file_name(request)
-        if glob_pattern is not None and name_query == "":
-            name_query = _glob_literal(glob_pattern)
-        visible = await self._visible_company_files(
-            request,
-            name_query=name_query,
-            limit=_FILES_LIST_SCAN_LIMIT,
-        )
-        principal = self._execution_file_principal(request)
-        matches: list[JsonObject] = []
-        for record in visible:
-            if glob_pattern is not None and not fnmatch.fnmatchcase(
-                record.original_name, glob_pattern
-            ):
-                continue
-            if record.file_size > _FILES_GREP_MAX_BYTES:
-                continue
-            handle = await FileGate(self._authz_service).open_record(record, principal)
-            raw = await handle.read_bytes()
-            if len(raw) > _FILES_GREP_MAX_BYTES:
-                continue
-            try:
-                text = raw.decode("utf-8")
-            except UnicodeDecodeError:
-                continue
-            for line_number, line in enumerate(text.splitlines(), start=1):
-                if pattern not in line:
-                    continue
-                matches.append(
-                    {
-                        "file_id": record.file_id,
-                        "original_name": record.original_name,
-                        "line": line_number,
-                        "text": line,
-                    }
-                )
-                if len(matches) == limit:
-                    return {"matches": matches}
-        return {"matches": matches}
+        search = await self._search_files(request, GrepFilesArgs.model_validate(request.kwargs))
+        return require_json_object(search.result.model_dump(mode="json"), "files.grep.response")
 
     async def _files_get_bytes(self, request: CapabilityCallRequest) -> JsonObject:
         file_id = _required_string(request.kwargs.get("file_id"), "file_id")
@@ -2815,148 +2931,154 @@ class CapabilityRegistry:
         if "file_id" in payload:
             raise ValueError("files.read does not accept file_id; pass file_ids")
         file_ids_raw = payload.pop("file_ids", None)
-        args = ReadFileArgs.model_validate(payload)
+        args = ReadFileArgs.model_validate(ReadFileInput.model_validate(payload).model_dump())
         selections = list(args.refs)
         if file_ids_raw is not None:
             if selections or args.cursors or not isinstance(file_ids_raw, list):
                 raise ValueError("Select by file_ids, refs or cursors")
             for fid in file_ids_raw:
-                if not isinstance(fid,str) or not fid.strip():
+                if not isinstance(fid, str) or not fid.strip():
                     raise ValueError("file_ids items must be non-empty strings")
-                selections.append(FileSelection(file_id=fid, page_start=args.page_start, page_end=args.page_end))
+                selections.append(
+                    FileSelection(file_id=fid, page_start=args.page_start, page_end=args.page_end)
+                )
         positions: list[_ReadPosition] = []
         for cursor in args.cursors:
-            stored = await self._redis_client.get(_position_key(request,cursor))
+            stored = await self._redis_client.get(_position_key(request, cursor))
             if stored is None:
                 raise ValueError("Unknown or expired read cursor")
-            positions.append(_ReadPosition.model_validate_json(stored))
+            saved = _ReadPosition.model_validate_json(stored)
+            if not args.allow_models and saved.args.allow_models:
+                raise ValueError("Start a new read with allow_models=false")
+            positions.append(saved)
         if not positions and not selections:
             raise ValueError("file_ids, refs or cursors must be a non-empty list")
+        if 0 < args.budget < len(positions or selections):
+            raise ValueError("Provide at least one character per file or use budget=0 for overview")
         if not positions:
-            positions = [_ReadPosition(selection=ref,args=args.model_copy(update={
-                "refs":[], "page_start":ref.page_start,"page_end":ref.page_end,
-            })) for ref in selections]
+            positions = [
+                _ReadPosition(
+                    selection=ref,
+                    args=args.model_copy(
+                        update={
+                            "refs": [],
+                            "page_start": ref.page_start,
+                            "page_end": ref.page_end,
+                        }
+                    ),
+                )
+                for ref in selections
+            ]
 
         context = await self._context_service.build_context(request.context)
         with self._context_service.activate(context):
-            envelope = ReadFileEnvelope(success=True,tool="read_file",files_processed=len(positions),budget=args.budget,result_chars_returned=0)
+            envelope = ReadFileEnvelope(
+                success=True,
+                tool="read_file",
+                files_processed=len(positions),
+                budget=args.budget,
+                result_chars_returned=0,
+            )
             left = args.budget
             for index, position in enumerate(positions):
                 ref = position.selection
-                record = await self._require_authorized_file(request,ref.file_id)
+                try:
+                    record = await self._require_authorized_file(request, ref.file_id)
+                except (PlatformAccessDeniedError, PlatformNotFoundError):
+                    if len(positions) == 1:
+                        raise
+                    envelope.files.append(failed_file_result(ref.file_id, "File unavailable"))
+                    envelope.names.append("")
+                    continue
                 if ref.checksum and record.checksum != ref.checksum:
-                    raise ValueError("File changed since read")
+                    if len(positions) == 1:
+                        raise ValueError("File changed since read")
+                    envelope.files.append(failed_file_result(
+                        ref.file_id, "File changed since read", name=record.original_name
+                    ))
+                    envelope.names.append(record.original_name)
+                    continue
                 budget = left // (len(positions) - index)
-                if args.cursors and "budget" not in payload:
-                    budget = min(budget,position.args.budget)
-                options = position.args.model_copy(update={"budget":budget,"names":[record.original_name]})
+                if args.cursors:
+                    budget = min(budget, position.args.budget)
+                options = position.args.model_copy(
+                    update={"budget": budget, "names": [record.original_name]}
+                )
                 if ref.path:
-                    options = options.model_copy(update={"refs":[ref]})
-                batch = await read_files_to_envelope([stored_file_ref(record)],options,tool_name="read_file")
+                    options = options.model_copy(update={"refs": [ref]})
+                batch = await read_files_to_envelope(
+                    [stored_file_ref(record)], options, tool_name="read_file"
+                )
                 file = batch.files[0]
                 if file.continuation.has_more and file.truncated and budget:
                     cursor = uuid.uuid4().hex
                     start = file.continuation.next_page_start
                     resume = _ReadPosition(
-                        selection=ref.model_copy(update={"checksum":record.checksum,"page_start":start}),
-                        args=options.model_copy(update={"refs":[],"page_start":start,
-                            "page_offset":file.continuation.next_offset}),
+                        selection=ref.model_copy(
+                            update={"checksum": record.checksum, "page_start": start}
+                        ),
+                        args=options.model_copy(
+                            update={
+                                "refs": [],
+                                "page_start": start,
+                                "page_offset": file.continuation.next_offset,
+                                "budget": max(options.budget, file.continuation.minimum_budget or 0),
+                            }
+                        ),
                     )
-                    if not await self._redis_client.set(_position_key(request,cursor),resume.model_dump_json(),ttl=3600):
+                    if not await self._redis_client.set(
+                        _position_key(request, cursor), resume.model_dump_json(), ttl=3600
+                    ):
                         raise FileReadError("Cannot save read cursor")
                     file.continuation.cursor = cursor
-                    file.continuation.next_actions = [f'read_file(cursors=["{cursor}"])']
+                    minimum = file.continuation.minimum_budget
+                    extra = f", budget={minimum}" if minimum and minimum > budget else ""
+                    file.continuation.next_actions = [f'read_file(cursors=["{cursor}"]{extra})']
                 envelope.files.append(file)
                 envelope.names.append(record.original_name)
                 left -= batch.result_chars_returned
                 envelope.result_chars_returned += batch.result_chars_returned
             envelope.success = all(file.success for file in envelope.files)
-        return require_json_object(envelope.model_dump(mode="json"),"files.read.response")
+        return require_json_object(envelope.model_dump(mode="json"), "files.read.response")
+
+    def _session_image_client(
+        self, request: CapabilityCallRequest, model: str | None
+    ) -> ImageGenClient:
+        return ImageGenClient(
+            self._llm_runtime, self._image_gen, model=model, output_spec=_session_output_spec(request)
+        )
 
     async def _files_locate_image_regions(self, request: CapabilityCallRequest) -> JsonObject:
-        sections = request.kwargs.get("sections")
-        if not isinstance(sections, list):
-            raise TypeError("sections must be array")
-        crop_prompt_template = _required_string(
-            request.kwargs.get("crop_prompt_template"), "crop_prompt_template"
-        )
-        studio_raw = request.kwargs.get("studio_prompt_template")
-        if studio_raw is None:
-            studio_prompt_template = ""
-        elif not isinstance(studio_raw, str):
-            raise TypeError("studio_prompt_template must be string")
-        else:
-            studio_prompt_template = studio_raw.strip()
-        include_bytes_b64 = bool(request.kwargs.get("include_bytes_b64"))
+        args = LocateImageRegionsArgs.model_validate(request.kwargs)
         require_image_gen_enabled(self._image_gen, usage="files.locate_image_regions")
         context = await self._context_service.build_context(request.context)
         with self._context_service.activate(context):
+            for file_id in photo_source_ids(args.sections):
+                _ = await self._require_authorized_file(request, file_id)
             located = await locate_image_regions(
-                ImageGenClient(self._llm_runtime, self._image_gen),
-                sections=sections,
-                crop_prompt_template=crop_prompt_template,
+                self._session_image_client(request, args.model),
+                sections=args.sections,
+                crop_prompt_template=args.crop_prompt_template,
                 files_service=self._files_service,
-                studio_prompt_template=studio_prompt_template,
-                include_bytes_b64=include_bytes_b64,
+                studio_prompt_template=args.studio_prompt_template,
+                include_bytes_b64=args.include_bytes_b64,
             )
         return {"sections": located}
 
     async def _files_materialize_image_regions(self, request: CapabilityCallRequest) -> JsonObject:
-        sections = request.kwargs.get("sections")
-        if not isinstance(sections, list):
-            raise TypeError("sections must be array")
-        attachment_file_ids: list[str] = []
-        raw_ids = request.kwargs.get("attachment_file_ids")
-        if raw_ids is not None:
-            if not isinstance(raw_ids, list):
-                raise TypeError("attachment_file_ids must be array")
-            for item in raw_ids:
-                if not isinstance(item, str) or not item.strip():
-                    raise TypeError("attachment_file_ids items must be non-empty strings")
-                attachment_file_ids.append(item.strip())
-        include_bytes_b64 = bool(request.kwargs.get("include_bytes_b64"))
+        args = MaterializeImageRegionsArgs.model_validate(request.kwargs)
         context = await self._context_service.build_context(request.context)
         with self._context_service.activate(context):
-            for attachment_file_id in attachment_file_ids:
-                _ = await self._require_authorized_file(request, attachment_file_id)
+            for file_id in photo_source_ids(args.sections).union(args.attachment_file_ids):
+                _ = await self._require_authorized_file(request, file_id)
             materialized = await materialize_image_regions(
                 self._files_service,
-                sections=sections,
-                attachment_file_ids=attachment_file_ids,
-                include_bytes_b64=include_bytes_b64,
+                sections=args.sections,
+                attachment_file_ids=args.attachment_file_ids,
+                include_bytes_b64=args.include_bytes_b64,
+                output_spec=_session_output_spec(request),
             )
         return {"sections": materialized}
-
-    def _image_gen_spec_kwargs(self, request: CapabilityCallRequest) -> JsonObject:
-        """kwargs → поля ImageGenSpec (без references; их собирает caller).
-
-        Типы и границы не проверяются здесь: ``ImageGenSpec.model_validate``
-        на вызове — единственная типизированная валидация контракта.
-        """
-        kwargs = request.kwargs
-        spec_kwargs: JsonObject = {"prompt": _required_string(kwargs.get("prompt"), "prompt")}
-        for key in (
-            "aspect_ratio",
-            "image_size",
-            "output_format",
-            "negative_prompt",
-            "mask_file_id",
-            "count",
-            "seed",
-        ):
-            value = kwargs.get(key)
-            if value is not None:
-                spec_kwargs[key] = value
-        return spec_kwargs
-
-    def _parse_image_gen_references(
-        self,
-        request: CapabilityCallRequest,
-    ) -> list[ImageGenReference]:
-        raw_refs = request.kwargs.get("references")
-        if not isinstance(raw_refs, list) or not raw_refs:
-            raise TypeError("references must be a non-empty array")
-        return [ImageGenReference.model_validate(item) for item in raw_refs]
 
     async def _resolve_image_gen_reference_ids(
         self,
@@ -3008,40 +3130,30 @@ class CapabilityRegistry:
         require_image_gen_enabled(self._image_gen, usage="images.*")
 
     async def _images_generate(self, request: CapabilityCallRequest) -> JsonObject:
-        spec_kwargs = self._image_gen_spec_kwargs(request)
-        self._require_image_gen_enabled()
-        include_bytes_b64 = bool(request.kwargs.get("include_bytes_b64"))
-        context = await self._context_service.build_context(request.context)
-        with self._context_service.activate(context):
-            result = await ImageGenClient(self._llm_runtime, self._image_gen).generate(
-                ImageGenSpec.model_validate(spec_kwargs)
-            )
-            files = await self._image_gen_result_files(
-                result.file_ids, include_bytes_b64=include_bytes_b64
-            )
-        response: JsonObject = {"files": files}
-        if result.text is not None:
-            response["text"] = result.text
-        return response
+        return await self._run_image_operation(request, ImagesGenerateArgs.model_validate(request.kwargs))
 
     async def _images_edit(self, request: CapabilityCallRequest) -> JsonObject:
-        spec_kwargs = self._image_gen_spec_kwargs(request)
-        refs = self._parse_image_gen_references(request)
+        return await self._run_image_operation(request, ImagesEditArgs.model_validate(request.kwargs))
+
+    async def _run_image_operation(
+        self, request: CapabilityCallRequest, args: ImagesGenerateArgs
+    ) -> JsonObject:
         self._require_image_gen_enabled()
-        include_bytes_b64 = bool(request.kwargs.get("include_bytes_b64"))
         context = await self._context_service.build_context(request.context)
         with self._context_service.activate(context):
-            mask_file_id = spec_kwargs.get("mask_file_id")
-            if isinstance(mask_file_id, str) and mask_file_id.strip():
-                _ = await self._require_authorized_file(request, mask_file_id.strip())
-            for ref in refs:
-                _ = await self._require_authorized_file(request, ref.file_id)
-            spec_kwargs["references"] = tuple(await self._resolve_image_gen_reference_ids(refs))
-            result = await ImageGenClient(self._llm_runtime, self._image_gen).edit(
-                ImageGenSpec.model_validate(spec_kwargs)
-            )
+            client = self._session_image_client(request, args.model)
+            spec_kwargs = args.model_dump(exclude={"model", "include_bytes_b64", "references"})
+            if isinstance(args, ImagesEditArgs):
+                if args.mask_file_id:
+                    _ = await self._require_authorized_file(request, args.mask_file_id)
+                for ref in args.references:
+                    _ = await self._require_authorized_file(request, ref.file_id)
+                spec_kwargs["references"] = tuple(await self._resolve_image_gen_reference_ids(args.references))
+                result = await client.edit(ImageGenSpec.model_validate(spec_kwargs))
+            else:
+                result = await client.generate(ImageGenSpec.model_validate(spec_kwargs))
             files = await self._image_gen_result_files(
-                result.file_ids, include_bytes_b64=include_bytes_b64
+                result.file_ids, include_bytes_b64=args.include_bytes_b64
             )
         response: JsonObject = {"files": files}
         if result.text is not None:
@@ -3059,13 +3171,13 @@ class CapabilityRegistry:
         strict = bool(request.kwargs.get("strict"))
 
         context = await self._context_service.build_context(request.context)
-        writer = FileWriter.bind_for_upload(
-            files_service=self._files_service,
-            options=_writer_options(request),
-            default_spec=_session_output_spec(request),
-        )
         with self._context_service.activate(context):
             template_record = await self._require_authorized_file(request, file_id)
+            source = FileSelection(file_id=file_id, checksum=template_record.checksum)
+            writer = FileWriter.bind_for_upload(
+                files_service=self._files_service,
+                default_spec=_session_output_spec(request, inputs=(source,)),
+            )
             file_ref = stored_file_ref(template_record)
             try:
                 record = await DocxTemplater().fill_and_create(
@@ -3073,6 +3185,7 @@ class CapabilityRegistry:
                     context=variables,
                     output_original_name=output_original_name,
                     strict=strict,
+                    public=False,
                     writer=writer,
                 )
             except FileWriteError as exc:

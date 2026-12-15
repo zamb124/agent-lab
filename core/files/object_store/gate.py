@@ -17,7 +17,7 @@ from core.files.object_store.pool import client_for
 from core.files.object_store.principals import FilePrincipal
 from core.files.object_store.resolved import ResolvedStorage, resolve_platform_storage
 from core.files.object_store.resolver import resolve_for_record, resolve_for_write
-from core.files.object_store.s3_client import S3Client, S3ObjectMetadata
+from core.files.object_store.s3_client import S3Client, S3ObjectMetadata, is_missing_object
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,11 +58,7 @@ def raise_object_read_error(exc: Exception) -> NoReturn:
     контрактом, а вызывающий сервис добавляет доменный контекст.
     """
     if isinstance(exc, ClientError):
-        error = exc.response.get("Error", {})
-        metadata = exc.response.get("ResponseMetadata", {})
-        code = error.get("Code", "")
-        status = metadata.get("HTTPStatusCode", 0)
-        if code in ("404", "NoSuchKey", "NotFound") or status == 404:
+        if is_missing_object(exc):
             raise PlatformNotFoundError("object not found in object storage") from exc
         raise PlatformUnavailableError("object storage is unavailable") from exc
     raise_storage_unavailable(exc)

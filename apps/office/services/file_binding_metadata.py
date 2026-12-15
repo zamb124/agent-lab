@@ -9,6 +9,8 @@ from apps.office.services.document_type import (
     supports_onlyoffice_viewer,
 )
 from core.documents.viewer.resolver import resolve_file_category_for_upload
+from core.files.create_spec import FileSourceKind
+from core.files.models import FileRecord
 from core.files.types import FileCategory
 
 
@@ -73,3 +75,11 @@ def migration_document_type_to_file_category(document_type: str) -> tuple[str, s
     if document_type == "slide":
         return FileCategory.PRESENTATION.value, "slide"
     return document_type, None
+
+
+def document_title(record: FileRecord) -> str:
+    """Отображаемое имя: для office-документов — `original_name` без расширения,
+    для управляемых файлов (code-agent, вложения) — полное имя файла."""
+    if record.source_kind == FileSourceKind.OFFICE_DOCUMENT:
+        return Path(record.original_name).stem or record.original_name
+    return record.original_name

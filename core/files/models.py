@@ -4,6 +4,7 @@
 ВАЖНО: Это shared модели - используются всеми сервисами через shared БД.
 """
 
+from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from enum import Enum
 from typing import ClassVar, Self, override
@@ -15,6 +16,8 @@ from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_seri
 
 from core.documents.names import autorename, name_key, validate_original_name
 from core.errors.boundary import PlatformConflictError
+from core.files.create_spec import FileSourceKind
+from core.files.object_storage import PLATFORM_STORAGE_ID
 from core.files.retention import FileRetentionKind, FileRetentionSpec, resolve_retention_ttl_seconds
 from core.files.urls import files_download_url
 from core.models.platform_model import PlatformModel
@@ -195,42 +198,46 @@ class FileRecord(PlatformModel):
         )
 
     @classmethod
-    async def count_for_storage(cls, storage_id: str) -> int:
-        return await (
-            cls.objects.filter(storage_id=storage_id, deleted_at__isnull=True)
-            .exclude(status=FileStatus.DELETED)
-            .count()
-        )
+    def _alive_storage_query(cls, storage_id: str, company_id: str):
+        query = cls.objects.filter(
+            company_id=company_id, storage_id=storage_id, deleted_at__isnull=True,
+        ).exclude(status=FileStatus.DELETED)
+        if storage_id == PLATFORM_STORAGE_ID:
+            # Never transfer infrastructure artifacts or records of unknown origin.
+            allowed = [kind.value for kind in FileSourceKind if kind != FileSourceKind.PLATFORM_AUXILIARY]
+            query = query.filter(source_kind__in=allowed)
+        return query
 
     @classmethod
-    async def list_alive_for_storage_by_file_id_after_asc(
-        cls,
-        storage_id: str,
-        *,
-        after_file_id: str | None,
-        limit: int,
+    async def count_for_storage(cls, storage_id: str, *, company_id: str) -> int:
+        return await cls._alive_storage_query(storage_id, company_id).count()
+
+    @classmethod
+    async def list_alive_for_storage_by_file_id_asc(
+        cls, storage_id: str, *, company_id: str, limit: int,
     ) -> list[Self]:
-        """Живые файлы хранилища, не DELETED, ORDER BY file_id ASC, не больше limit. after_file_id is None или пустая строка не фильтрует. limit в теле не проверяется."""
-        query = cls.objects.filter(storage_id=storage_id, deleted_at__isnull=True).exclude(
-            status=FileStatus.DELETED
-        )
-        if after_file_id is not None and after_file_id != "":
-            query = query.filter(file_id__gt=after_file_id)
-        return await query.order_by("file_id").limit(limit).all()
+        """Файлы компании в исходном хранилище по file_id ASC, не больше limit."""
+        return await cls._alive_storage_query(storage_id, company_id).order_by("file_id").limit(limit).all()
 
     @classmethod
     async def claim_storage_move(
         cls,
         file_id: str,
         *,
+        company_id: str,
         source_storage_id: str,
         target_storage_id: str,
         s3_key: str,
+        checksum: str | None,
     ) -> bool:
         affected = await cls.objects.filter(
             file_id=file_id,
+            company_id=company_id,
             storage_id=source_storage_id,
-        ).update(storage_id=target_storage_id, s3_key=s3_key)
+            s3_key=s3_key,
+            checksum=checksum,
+            deleted_at__isnull=True,
+        ).exclude(status=FileStatus.DELETED).update(storage_id=target_storage_id, storage_url=None)
         return affected == 1
 
     @classmethod
@@ -239,11 +246,16 @@ class FileRecord(PlatformModel):
         file_id: str,
         *,
         expected_checksum: str | None,
+        expected_storage_id: str,
+        expected_s3_key: str,
         s3_key: str,
         file_size: int,
         checksum: str,
     ) -> bool:
-        query = cls.objects.filter(file_id=file_id, checksum=expected_checksum)
+        query = cls.objects.filter(
+            file_id=file_id, checksum=expected_checksum, storage_id=expected_storage_id,
+            s3_key=expected_s3_key, deleted_at__isnull=True,
+        ).exclude(status=FileStatus.DELETED)
         affected = await query.update(s3_key=s3_key, file_size=file_size, checksum=checksum)
         return affected == 1
 
@@ -380,12 +392,44 @@ class FileRecord(PlatformModel):
         return await rows.order_by("original_name").limit(limit).all()
 
     @classmethod
+    async def iter_alive(
+        cls, company_id: str, *, name_query: str = "", catalog_id: str | None = None, file_ids: list[str] | None = None
+    ) -> AsyncIterator[Self]:
+        boundary: datetime | None = None
+        seen_at_boundary: list[str] = []
+        batch_size = 256
+        while True:
+            rows = await cls.list_alive_by_updated_at_desc(
+                company_id,
+                name_query=name_query,
+                catalog_id=catalog_id,
+                file_ids=file_ids,
+                limit=batch_size,
+                through=boundary,
+                exclude_ids=seen_at_boundary,
+            )
+            for record in rows:
+                yield record
+            if len(rows) < batch_size:
+                return
+            # Oxyde supports range filters on timestamps but not on string IDs.
+            # Revisit just the final timestamp, excluding its already emitted IDs.
+            if boundary != rows[-1].updated_at:
+                boundary = rows[-1].updated_at
+                seen_at_boundary.clear()
+            seen_at_boundary.extend(item.file_id for item in rows if item.updated_at == boundary)
+
+    @classmethod
     async def list_alive_by_updated_at_desc(
         cls,
         company_id: str,
         *,
         name_query: str,
         limit: int,
+        through: datetime | None = None,
+        exclude_ids: list[str] | None = None,
+        catalog_id: str | None = None,
+        file_ids: list[str] | None = None,
     ) -> list[Self]:
         """Живые файлы компании, ORDER BY updated_at DESC, не больше limit.
 
@@ -401,7 +445,17 @@ class FileRecord(PlatformModel):
         )
         if name_query != "":
             rows = rows.filter(original_name__icontains=name_query)
-        return await rows.order_by("-updated_at").limit(limit).all()
+        if catalog_id is not None:
+            rows = rows.filter(catalog_id=catalog_id)
+        if file_ids is not None:
+            if not file_ids:
+                return []
+            rows = rows.filter(file_id__in=file_ids)
+        if through is not None:
+            rows = rows.filter(updated_at__lte=through)
+        if exclude_ids:
+            rows = rows.exclude(file_id__in=exclude_ids)
+        return await rows.order_by("-updated_at", "-file_id").limit(limit).all()
 
     @classmethod
     async def mark_trashed(cls, record: Self, *, user_id: str, deleted_at: datetime) -> Self:
@@ -457,30 +511,45 @@ class FileRecord(PlatformModel):
         offset = 0
         while True:
             # One indexed lookup for the common case, then bounded batches for recurring reports.
-            candidates = [checked_name] if offset == 0 else [
-                autorename(checked_name, number) for number in range(offset, offset + _NAME_BATCH_SIZE)
-            ]
+            candidates = (
+                [checked_name]
+                if offset == 0
+                else [
+                    autorename(checked_name, number)
+                    for number in range(offset, offset + _NAME_BATCH_SIZE)
+                ]
+            )
             keys = [name_key(candidate) for candidate in candidates]
             occupied = {
                 row.name_key: row
                 for row in await cls.objects.filter(
-                    catalog_id=catalog_id, name_key__in=keys, deleted_at=None,
+                    catalog_id=catalog_id,
+                    name_key__in=keys,
+                    deleted_at=None,
                 ).all()
             }
             for candidate, key in zip(candidates, keys, strict=True):
                 existing = occupied.get(key)
                 if existing is None or existing.file_id == record.file_id:
-                    stored = record.model_copy(update={
-                        "original_name": candidate,
-                        "catalog_id": catalog_id,
-                        "name_key": key,
-                        "company_id": company_id,
-                    })
+                    stored = record.model_copy(
+                        update={
+                            "original_name": candidate,
+                            "catalog_id": catalog_id,
+                            "name_key": key,
+                            "company_id": company_id,
+                        }
+                    )
                     _ = await cls.set(stored)
                     return stored
                 if (
                     dedupe_identical
                     and existing.source_kind == record.source_kind
+                    and existing.metadata == record.metadata
+                    and existing.uploaded_by == record.uploaded_by
+                    and existing.is_public == record.is_public
+                    and existing.content_type == record.content_type
+                    and existing.retention_kind == record.retention_kind
+                    and existing.tags == record.tags
                     and existing.checksum is not None
                     and existing.checksum == record.checksum
                 ):

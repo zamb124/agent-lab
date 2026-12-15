@@ -7,7 +7,7 @@ import pytest
 from core.errors.boundary import PlatformAccessDeniedError
 from core.files.models import FileRecord, FileStatus
 from core.files.object_storage import PLATFORM_STORAGE_ID
-from core.files.object_store.policy import authorize_file
+from core.files.object_store.policy import authorize_file, authorize_file_mutation
 from core.files.object_store.principals import (
     AnonymousPrincipal,
     ExecutionPrincipal,
@@ -80,3 +80,39 @@ async def test_session_without_authz_is_rejected():
             SessionPrincipal(user_id="user", company_id="co"),
             None,
         )
+
+
+async def test_flow_session_does_not_grant_other_guest_sessions() -> None:
+    record = _record(company_id="co", is_public=False)
+    record.metadata = {
+        "source_kind": "flow_session",
+        "source_ref": {"flow_id": "flow", "session_id": "a"},
+    }
+    await authorize_file(
+        record, ExecutionPrincipal(company_id="co", flow_id="flow", session_id="a"), None
+    )
+    for other in [
+        ExecutionPrincipal(company_id="co", flow_id="flow", session_id="b"),
+        ExecutionPrincipal(company_id="other", flow_id="flow", session_id="a"),
+    ]:
+        with pytest.raises(PlatformAccessDeniedError):
+            await authorize_file(record, other, None)
+
+
+async def test_public_download_is_not_a_write_grant() -> None:
+    record = _record(company_id="co", is_public=True)
+    record.metadata = {
+        "source_kind": "flow_session",
+        "source_ref": {"flow_id": "one", "session_id": "a"},
+    }
+    await authorize_file_mutation(
+        record, ExecutionPrincipal(company_id="co", flow_id="one", session_id="a"), None
+    )
+    for other in [
+        ExecutionPrincipal(company_id="co", flow_id="one", session_id="b"),
+        ExecutionPrincipal(company_id="co", flow_id="two", session_id="a"),
+        ExecutionPrincipal(company_id="other", flow_id="one", session_id="a"),
+    ]:
+        await authorize_file(record, other, None)
+        with pytest.raises(PlatformAccessDeniedError):
+            await authorize_file_mutation(record, other, None)

@@ -54,6 +54,7 @@ from apps.wiki.content.schema import (
     WikiTableAlign,
     normalize_document_in_serialization_order,
 )
+from core.files.markdown import markdown_parser
 
 _MENTION_SCHEME_TO_KIND: Final[dict[str, WikiMentionKind]] = {
     scheme: kind for kind, scheme in MENTION_LINK_SCHEME.items()
@@ -109,8 +110,7 @@ def _highlight_rule(state: StateInline, silent: bool) -> bool:
 
 
 def _build_markdown_it() -> MarkdownIt:
-    parser = MarkdownIt("commonmark", {"linkify": True, "html": True})
-    _ = parser.enable(["table", "strikethrough", "linkify"])
+    parser = markdown_parser(linkify=True, html=True)
     _ = parser.use(front_matter_plugin)
     _ = parser.use(footnote_plugin)
     # double_inline: `$$формула$$` внутри строки — так пишет GitHub.
@@ -286,9 +286,7 @@ class _MarkdownReader:
         label_parts: list[str] = []
         while nodes:
             last = nodes[-1]
-            if last.type != "text" or not any(
-                inner.type == _MENTION_MARK for inner in last.marks
-            ):
+            if last.type != "text" or not any(inner.type == _MENTION_MARK for inner in last.marks):
                 break
             label_parts.insert(0, last.text or "")
             _ = nodes.pop()
@@ -358,9 +356,7 @@ class _MarkdownReader:
             if not href:
                 self._notices.add(WikiMarkdownNoticeKind.DROPPED_HTML, "<a> без href", line)
                 return None
-            active_marks.append(
-                _mark("link", {"href": href, "title": tag.attrs.get("title", "")})
-            )
+            active_marks.append(_mark("link", {"href": href, "title": tag.attrs.get("title", "")}))
             return None
         if tag.name in INLINE_MARK_BY_TAG:
             if tag.closing:
@@ -370,9 +366,7 @@ class _MarkdownReader:
             active_marks.append(_mark(INLINE_MARK_BY_TAG[tag.name]))
             return None
 
-        self._notices.add(
-            WikiMarkdownNoticeKind.DROPPED_HTML, f"<{tag.name}> внутри текста", line
-        )
+        self._notices.add(WikiMarkdownNoticeKind.DROPPED_HTML, f"<{tag.name}> внутри текста", line)
         return None
 
     def _parse_inline(self, tokens: list[Token], line: int | None) -> list[ProseMirrorNode]:
@@ -389,16 +383,12 @@ class _MarkdownReader:
                 if text_ends_with_at:
                     text = text[:-1]
                 if text:
-                    nodes.append(
-                        ProseMirrorNode(type="text", text=text, marks=list(active_marks))
-                    )
+                    nodes.append(ProseMirrorNode(type="text", text=text, marks=list(active_marks)))
                 continue
 
             if token_type == "softbreak":
                 text_ends_with_at = False
-                nodes.append(
-                    ProseMirrorNode(type="text", text=" ", marks=list(active_marks))
-                )
+                nodes.append(ProseMirrorNode(type="text", text=" ", marks=list(active_marks)))
                 continue
 
             if token_type == "hardbreak":
@@ -483,9 +473,7 @@ class _MarkdownReader:
                     continue
                 scheme, _, target = href.partition(":")
                 if text_ends_with_at and scheme in _MENTION_SCHEME_TO_KIND:
-                    active_marks.append(
-                        _mark(_MENTION_MARK, {"scheme": scheme, "target": target})
-                    )
+                    active_marks.append(_mark(_MENTION_MARK, {"scheme": scheme, "target": target}))
                 else:
                     self._note_relative_link(href, line)
                     title = token.attrGet("title")
@@ -616,9 +604,7 @@ class _MarkdownReader:
                 content=[
                     # Маркер `[!TOGGLE]` съедает перевод строки после себя, и
                     # оставшийся от него пробел markdown обратно не прочитает.
-                    ProseMirrorNode(
-                        type="toggle_summary", content=_trim_inline_run(summary)
-                    ),
+                    ProseMirrorNode(type="toggle_summary", content=_trim_inline_run(summary)),
                     *body,
                 ],
             )
@@ -771,9 +757,7 @@ class _MarkdownReader:
 
             if token_type == "math_block":
                 self._builder.add(
-                    ProseMirrorNode(
-                        type=MATH_BLOCK_NODE, attrs={"formula": token.content.strip()}
-                    )
+                    ProseMirrorNode(type=MATH_BLOCK_NODE, attrs={"formula": token.content.strip()})
                 )
                 continue
 
@@ -799,7 +783,9 @@ class _MarkdownReader:
         if not blocks:
             blocks = [ProseMirrorNode(type="paragraph")]
         try:
-            document = normalize_document_in_serialization_order(ProseMirrorNode(type="doc", content=blocks))
+            document = normalize_document_in_serialization_order(
+                ProseMirrorNode(type="doc", content=blocks)
+            )
         except WikiSchemaError as exc:
             raise WikiMarkdownError(str(exc)) from exc
         return WikiMarkdownParseResult(document=document, notices=self._notices.result())

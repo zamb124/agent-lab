@@ -10,6 +10,7 @@ from pathlib import Path
 from PIL import Image
 from playwright.async_api import Page, ViewportSize
 
+from tests.fixtures.test_database_env import TEST_CRM_PORT
 from tests.ui.e2e_worker import ui_e2e_subdomain
 from tests.ui.harness import ui_e2e_use_lvh_me
 
@@ -87,7 +88,7 @@ async def capture_page(page: Page, svc: str, url: str, shell: str, tag: str, the
             + "document.documentElement.removeAttribute('data-platform-theme-lock'); }"
         )
     await page.wait_for_load_state("networkidle", timeout=15_000)
-    if url == f"{CO}:9003/crm/namespace_imports":
+    if url == f"{CO}:{TEST_CRM_PORT}/crm/namespace_imports":
         await app.locator("crm-namespace-tasks-page page-header .reload-btn:has(platform-icon[name=refresh]):enabled").wait_for()
     if url == f"{CO}:9004/company-variables":
         variables = app.locator("platform-company-variables-panel")

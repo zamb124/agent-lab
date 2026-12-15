@@ -247,6 +247,29 @@ export type EmptyPayload = {
 };
 
 /**
+ * Typed capabilities attached to a FileRef.
+ */
+export interface FileCapabilities {
+    "document"?: FileDocumentCapability | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * Documents library capability attached to a FileRef (keyed by file_id).
+ */
+export interface FileDocumentCapability {
+    "kind"?: "onlyoffice" | undefined;
+    "file_id": string;
+    "catalog_id": string;
+    "document_type": string;
+    "title": string;
+    "namespace": string;
+    "editor_url": string;
+    "editable"?: boolean | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * Файл. Глобальная таблица ``files`` в ``platform_shared``.
  * 
  * Доступ к байтам проверяет ``FileGate`` по принципалу, не менеджер.
@@ -380,6 +403,22 @@ export interface FileRecord {
      * Идентификатор STT-провайдера, обработавшего аудио.
      */
     "transcription_provider"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * Канонический элемент `ExecutionState.files`.
+ */
+export interface FileRef {
+    "file_id"?: string | null | undefined;
+    "original_name": string;
+    "url"?: string | null | undefined;
+    "content_type": string;
+    "file_size": number;
+    "checksum"?: string | null | undefined;
+    "is_public"?: boolean | null | undefined;
+    "created_at"?: string | null | undefined;
+    "capabilities"?: FileCapabilities | undefined;
     [key: string]: unknown;
 }
 
@@ -789,6 +828,8 @@ export interface OfficeCatalogRagSearchPayload {
     "query": string;
     "limit"?: number | undefined;
     "filters"?: Record<string, JsonValue> | null | undefined;
+    "match_mode"?: "semantic" | "literal" | undefined;
+    "file_ids"?: string[] | null | undefined;
     "catalog_id": string;
     [key: string]: unknown;
 }
@@ -826,7 +867,9 @@ export interface OfficeCatalogSemanticSearchHit {
     "catalog_title": string;
     "title": string;
     "snippet": string;
-    "score": number;
+    "score"?: number | null | undefined;
+    "page"?: number | null | undefined;
+    "line"?: number | null | undefined;
     [key: string]: unknown;
 }
 
@@ -834,6 +877,8 @@ export interface OfficeCatalogSemanticSearchHit {
  * OfficeCatalogSemanticSearchResponse
  */
 export interface OfficeCatalogSemanticSearchResponse {
+    "searched"?: number | null | undefined;
+    "complete"?: boolean | undefined;
     "query": string;
     "include_subcatalogs": boolean;
     "catalog_ids": string[];
@@ -1098,6 +1143,7 @@ export interface OfficeDocumentItem {
  */
 export interface OfficeDocumentMetadataResponse {
     "file_id": string;
+    "file": FileRef;
     "classification_label"?: string | null | undefined;
     "retention_days"?: number | null | undefined;
     [key: string]: unknown;
@@ -1121,6 +1167,10 @@ export interface OfficeDocumentMutationResponse {
     "file_size": number;
     "editor_url": string;
     "changed_count"?: number | null | undefined;
+    /**
+     * Формулы пересчитает табличный редактор при открытии.
+     */
+    "recalculation_required"?: boolean | undefined;
     [key: string]: unknown;
 }
 

@@ -40,10 +40,10 @@ class StorageMigration(PlatformModel):
     updated_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
 
     @classmethod
-    async def running_for_source(cls, source_storage_id: str) -> Self | None:
+    async def running_for_source(cls, source_storage_id: str, *, company_id: str) -> Self | None:
         rows = await (
             cls.objects.filter(
-                source_storage_id=source_storage_id,
+                source_storage_id=source_storage_id, company_id=company_id,
                 state=StorageMigrationState.RUNNING.value,
             )
             .limit(1)

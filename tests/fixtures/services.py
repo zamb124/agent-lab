@@ -19,6 +19,8 @@ from urllib.request import urlopen
 
 import pytest
 
+from tests.fixtures.test_database_env import TEST_CRM_PORT, TEST_RAG_PORT, TEST_SANDBOX_PORT
+
 # Session-фикстура на каждом xdist gw: стек уже up, но health может
 # не ответить 5 с под stampede старта. test_stack сам ждёт до 90 с.
 _READINESS_RETRY_SEC = 30.0
@@ -51,9 +53,9 @@ def flows_service(secrets_service):
 
 @pytest.fixture(scope="session")
 def sandbox_service(setup_database_before_tests, flows_service):
-    """Sandbox на 9029: exec всех языков, capabilities, guest-ферма."""
+    """Sandbox: exec всех языков, capabilities, guest-ферма."""
     _ = setup_database_before_tests, flows_service
-    require_http_service("sandbox", 9029)
+    require_http_service("sandbox", TEST_SANDBOX_PORT)
 
 
 @pytest.fixture(scope="session")
@@ -62,7 +64,7 @@ def sandbox_services(sandbox_service):
     _ = sandbox_service
     return {
         "flows": "http://127.0.0.1:9001",
-        "sandbox": "http://127.0.0.1:9029",
+        "sandbox": f"http://127.0.0.1:{TEST_SANDBOX_PORT}",
     }
 
 
@@ -76,7 +78,7 @@ def provider_litserve_service():
 def rag_service(provider_litserve_service):
     """RAG API на 9002 (pgvector, документы, namespace)."""
     _ = provider_litserve_service
-    require_http_service("rag", 9002)
+    require_http_service("rag", TEST_RAG_PORT)
 
 
 @pytest.fixture(scope="session")
@@ -100,7 +102,7 @@ def voice_service():
 def crm_service(flows_service, rag_service, voice_service, realtime_service):
     """CRM API на 9003 (entities, graph, attachments)."""
     _ = flows_service, rag_service, voice_service, realtime_service
-    require_http_service("crm", 9003)
+    require_http_service("crm", TEST_CRM_PORT)
 
 
 @pytest.fixture(scope="session")
@@ -221,13 +223,13 @@ def all_services(
     )
     return {
         "flows": "http://127.0.0.1:9001",
-        "rag": "http://127.0.0.1:9002",
-        "crm": "http://127.0.0.1:9003",
+        "rag": f"http://127.0.0.1:{TEST_RAG_PORT}",
+        "crm": f"http://127.0.0.1:{TEST_CRM_PORT}",
         "frontend": "http://127.0.0.1:9004",
         "sync": "http://127.0.0.1:9005",
         "office": "http://127.0.0.1:9008",
         "search": "http://127.0.0.1:9010",
         "provider_litserve": "http://127.0.0.1:9014",
-        "sandbox": "http://127.0.0.1:9029",
+        "sandbox": f"http://127.0.0.1:{TEST_SANDBOX_PORT}",
         "s3_endpoint": "http://127.0.0.1:19002",
     }

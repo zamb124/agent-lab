@@ -81,15 +81,17 @@ os.environ.setdefault("TRACING__TEMPO_ENABLED", "false")
 os.environ.setdefault("GEOCODING__ENABLED", "false")
 os.environ.setdefault("SERVER__DEFAULT_TENANT_ID", "test_tenant")
 os.environ["SERVER__FLOWS_SERVICE_URL"] = "http://localhost:9001"
-os.environ["SERVER__RAG_SERVICE_URL"] = "http://localhost:9002"
-os.environ["SERVER__CRM_SERVICE_URL"] = "http://localhost:9003"
+for _service_key in ("SERVER__RAG_SERVICE_URL", "SERVER__CRM_SERVICE_URL"):
+    os.environ[_service_key] = TEST_DATABASE_ENV[_service_key]
 os.environ["SERVER__FRONTEND_SERVICE_URL"] = "http://localhost:9004"
 os.environ["SERVER__SYNC_SERVICE_URL"] = "http://localhost:9005"
 os.environ["SERVER__OFFICE_SERVICE_URL"] = "http://localhost:9008"
 os.environ["SERVER__SEARCH_SERVICE_URL"] = "http://localhost:9010"
 os.environ["SERVER__SCHEDULER_SERVICE_URL"] = "http://localhost:9006"
 os.environ["SERVER__VOICE_SERVICE_URL"] = "http://localhost:9015"
-os.environ["SERVER__SANDBOX_SERVICE_URL"] = "http://127.0.0.1:9029"
+# Concurrent local builds may serve different capability schemas on the shared port.
+_SANDBOX_URL = TEST_DATABASE_ENV["SERVER__SANDBOX_SERVICE_URL"]
+os.environ["SERVER__SANDBOX_SERVICE_URL"] = _SANDBOX_URL
 os.environ["SERVER__PROVIDER_LITSERVE_SERVICE_URL"] = "http://localhost:9014"
 os.environ["SERVER__WORKTRACKER_SERVICE_URL"] = "http://localhost:9021"
 os.environ["SERVER__WIKI_SERVICE_URL"] = "http://localhost:9023"
@@ -301,7 +303,7 @@ _SANDBOX_TEST_PREFIXES = (
 
 
 def _is_sandbox_runtime_test(nodeid: str) -> bool:
-    """Тесты HTTP sandbox-контура на порту 9029.
+    """Тесты HTTP sandbox-контура.
 
     flows/integration и flows/e2e autouse-зависят от sandbox_services и RemoteSandboxRunner;
     им нужен увеличенный pytest-timeout, как capabilities и code-runner API тестам.
@@ -1293,7 +1295,7 @@ def _sandbox_available() -> bool:
 
     try:
         response = httpx2.get(
-            "http://127.0.0.1:9029/health",
+            f"{_SANDBOX_URL}/health",
             timeout=1.0,
         )
         return response.status_code == 200
@@ -1690,7 +1692,7 @@ async def rag_provider_pgvector():
     from core.config.models import RAGProviderConfig
     from core.config.openai_v1_base_url import openai_v1_base_url
     from core.di import require_di
-    from core.files.reader.service import FileReader
+    from core.files.reader import FileReader
     from core.rag.embedding_runtime import resolve_rag_embedding_runtime
     from core.rag.providers.pgvector_provider import PgVectorProvider
 

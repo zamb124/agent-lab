@@ -80,6 +80,7 @@ async def test_corpus_file_reads_correctly(
     read_args = ReadFileArgs(
         page_end=-1,
         vision_prompt=vision_prompt or "",
+        image_mode="describe" if vision_prompt else "refs",
         transcription_company_id=transcription_company_id,
     )
     extract = await reader.read(

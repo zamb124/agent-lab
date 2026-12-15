@@ -53,9 +53,10 @@ from tests.core.mail.greenmail import (
     smtp_deliver,
 )
 from tests.fixtures.auth import set_test_company_member_roles
+from tests.fixtures.test_database_env import TEST_DATABASE_ENV
 from tests.flows.durable_runtime_harness import workflow_state
 
-GATEWAY_CALL_URL = "http://127.0.0.1:9029/sandbox/api/v1/capabilities/call"
+GATEWAY_CALL_URL = TEST_DATABASE_ENV["SERVER__SANDBOX_SERVICE_URL"] + "/sandbox/api/v1/capabilities/call"
 
 
 def _mail_service(di) -> MailService:

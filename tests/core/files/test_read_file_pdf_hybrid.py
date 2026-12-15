@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import pytest
 
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.files.files import read_file
+from apps.frontend.di import FrontendDi
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
@@ -41,9 +43,9 @@ def _state_with(file_ref: FileRef) -> ExecutionState:
 @pytest.mark.timeout(300)
 @pytest.mark.usefixtures("file_reader_billing_service")
 async def test_read_file_pdf_scanned_table_uses_hybrid_ocr(
-    frontend_di,
+    frontend_di: FrontendDi,
     unique_id: str,
-    mock_llm_redis,
+    mock_llm_redis: Callable[[list[dict[str, str]]], Awaitable[None]],
 ) -> None:
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == "pdf/single_table.pdf")
@@ -52,7 +54,9 @@ async def test_read_file_pdf_scanned_table_uses_hybrid_ocr(
     state = _state_with(file_ref)
 
     payload = require_json_object(
-        await read_file.with_dependencies(_PEER_CLIENTS).run({"names": [file_ref.original_name]}, state),
+        await read_file.with_dependencies(_PEER_CLIENTS).run(
+            {"names": [file_ref.original_name], "image_mode": "ocr"}, state
+        ),
         "read_file.single_table",
     )
     files = require_json_array(payload["files"], "read_file.single_table.files")
@@ -69,17 +73,20 @@ async def test_read_file_pdf_scanned_table_uses_hybrid_ocr(
 @pytest.mark.timeout(300)
 @pytest.mark.usefixtures("file_reader_billing_service")
 async def test_read_file_pdf_text_only_stays_text_lane(
-    frontend_di,
+    frontend_di: FrontendDi,
     unique_id: str,
-    mock_llm_redis,
+    mock_llm_redis: Callable[[list[dict[str, str]]], Awaitable[None]],
 ) -> None:
     require_s3_configured()
+    await mock_llm_redis([])
     entry = next(e for e in POSITIVE if e.relative_path == "pdf/DA-1p.pdf")
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     state = _state_with(file_ref)
 
     payload = require_json_object(
-        await read_file.with_dependencies(_PEER_CLIENTS).run({"names": [file_ref.original_name]}, state),
+        await read_file.with_dependencies(_PEER_CLIENTS).run(
+            {"names": [file_ref.original_name], "image_mode": "ocr"}, state
+        ),
         "read_file.da_1p",
     )
     files = require_json_array(payload["files"], "read_file.da_1p.files")
@@ -88,8 +95,7 @@ async def test_read_file_pdf_text_only_stays_text_lane(
     assert file_result["read_lane"] == ReadLane.TEXT.value
     results = require_json_array(file_result["results"], "read_file.da_1p.results")
     merged = "\n".join(
-        str(require_json_object(item, "read_file.da_1p.result_item")["result"])
-        for item in results
+        str(require_json_object(item, "read_file.da_1p.result_item")["result"]) for item in results
     )
     assert len(merged.strip()) > 0
     assert _MOCK_VISION not in merged
@@ -99,9 +105,9 @@ async def test_read_file_pdf_text_only_stays_text_lane(
 @pytest.mark.timeout(300)
 @pytest.mark.usefixtures("file_reader_billing_service")
 async def test_read_file_pdf_text_and_embedded_image_merged(
-    frontend_di,
+    frontend_di: FrontendDi,
     unique_id: str,
-    mock_llm_redis,
+    mock_llm_redis: Callable[[list[dict[str, str]]], Awaitable[None]],
 ) -> None:
     require_s3_configured()
     spec = FileCreateSpec.model_validate(
@@ -114,7 +120,7 @@ async def test_read_file_pdf_text_and_embedded_image_merged(
     record = await frontend_di.files_service.create(
         spec,
         _TEXT_AND_IMAGE_PDF.read_bytes(),
-        original_name=_TEXT_AND_IMAGE_PDF.name,
+        original_name=unique_id + "-" + _TEXT_AND_IMAGE_PDF.name,
         content_type="application/pdf",
     )
     file_ref = FileRef.model_validate(record)
@@ -122,7 +128,9 @@ async def test_read_file_pdf_text_and_embedded_image_merged(
     state = _state_with(file_ref)
 
     payload = require_json_object(
-        await read_file.with_dependencies(_PEER_CLIENTS).run({"names": [file_ref.original_name]}, state),
+        await read_file.with_dependencies(_PEER_CLIENTS).run(
+            {"names": [file_ref.original_name], "image_mode": "ocr"}, state
+        ),
         "read_file.text_and_image",
     )
     files = require_json_array(payload["files"], "read_file.text_and_image.files")

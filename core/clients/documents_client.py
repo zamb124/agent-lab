@@ -22,19 +22,14 @@ from core.clients.documents_models import (
     DocumentsListCatalogArgs,
     DocumentsMoveArgs,
     DocumentsPatchAccessArgs,
-    DocumentsReadArgs,
     DocumentsRenameArgs,
     DocumentsReplaceTextMutationArgs,
     DocumentsUpdateCatalogArgs,
     DocumentsUpdateCellsMutationArgs,
 )
-from core.clients.files_client import FilesClient
 from core.clients.service_client import NAMESPACE_HEADER, ServiceClient
 from core.context import resolve_namespace_or_raise
 from core.documents.placement import DocumentEnsureRequest, DocumentEnsureResult
-from core.files.file_ref import FileRef
-from core.files.reader.engine import read_files_to_envelope
-from core.files.reader.models import CompressionMode, ReadFileArgs
 from core.types import JsonObject, JsonValue, require_json_array, require_json_object
 
 _API = "/documents/api/v1"
@@ -564,57 +559,6 @@ class DocumentsClient:
             "query": q,
             "catalog_id": resolved_catalog,
             "items": items,
-        }
-
-    async def read(
-        self,
-        file_id: str | DocumentsReadArgs,
-        page_start: int = 0,
-        page_end: int = -1,
-        budget: int | None = None,
-    ) -> JsonObject:
-        if isinstance(file_id, DocumentsReadArgs):
-            args = file_id
-        else:
-            kwargs: dict[str, JsonValue] = {
-                "file_id": file_id,
-                "page_start": page_start,
-                "page_end": page_end,
-            }
-            if budget is not None:
-                kwargs["budget"] = budget
-            args = DocumentsReadArgs.model_validate(kwargs)
-        resolved_file = args.file_id.strip()
-        files_client = FilesClient(self._http, service="office")
-        record = await files_client.get_record(resolved_file)
-        title = record.original_name
-        content_type = record.content_type
-        file_size = record.file_size
-
-        file_ref = FileRef(
-            file_id=resolved_file,
-            original_name=title,
-            url=record.url,
-            content_type=content_type,
-            file_size=file_size,
-        )
-        read_args = ReadFileArgs(
-            names=[title],
-            page_start=args.page_start,
-            page_end=args.page_end,
-            compression=CompressionMode.NEVER,
-            budget=args.budget,
-        )
-        envelope = await read_files_to_envelope(
-            [file_ref],
-            read_args,
-            tool_name="documents_read",
-        )
-        payload = require_json_object(envelope.model_dump(mode="json"), "documents.read.envelope")
-        return {
-            "file_id": resolved_file,
-            "title": title,
-            "envelope": payload,
         }
 
     async def get_link(

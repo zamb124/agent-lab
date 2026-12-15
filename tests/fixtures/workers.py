@@ -59,7 +59,7 @@ def _pid_cmdline(pid: int) -> str | None:
         return None
 
 
-def claim_pytest_controller_session() -> None:
+def require_idle_pytest() -> None:
     if _PLATFORM_TEST_CONTROLLER_PID.exists():
         try:
             existing_pid = int(
@@ -78,7 +78,10 @@ def claim_pytest_controller_session() -> None:
                 f"{', ' + cmdline if cmdline else ''}). "
                 "Дождитесь завершения make test или завершите процесс вручную."
             )
-        _PLATFORM_TEST_CONTROLLER_PID.unlink(missing_ok=True)
+
+
+def claim_pytest_controller_session() -> None:
+    require_idle_pytest()
     _PLATFORM_TEST_CONTROLLER_PID.write_text(str(os.getpid()), encoding="utf-8")
 
 

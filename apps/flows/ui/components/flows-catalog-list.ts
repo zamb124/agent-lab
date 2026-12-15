@@ -3,10 +3,15 @@
  *
  * Режим `sidebar`: встроен в `flows-sidebar` (десктоп), соблюдает `collapsedSidebar`
  * как прежний `sidebar-section` + тулбар.
+ * Режим `picker`: поиск и выбор собеседника без элементов управления ветками.
  * Режим `page`: полноэкранный список на мобильном корне `/flows`, тот же поиск и
  * `flow-card`, что на десктопе в сайдбаре (mobile shell 2026 — как Sync `sync-chat-list`).
  */
 
+import type { FlowResponse } from '@platform/lib/events/wire/flows.gen.js';
+import { catalogCoverStyles, renderCatalogCover } from '@platform/lib/components/catalog-cover.js';
+import { BRAND_LOGO_PATH } from '@platform/lib/flow-ui/shell/brand-logo.js';
+import { resolveFlowCoverGradient } from '../_helpers/flow-cover-gradients.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
@@ -70,6 +75,7 @@ export class FlowsCatalogList extends PlatformElement {
         sidebarNavItemStyles,
         sidebarSectionStyles,
         toolbarShellStyles,
+        catalogCoverStyles,
         css`
             :host {
                 display: flex;
@@ -81,6 +87,60 @@ export class FlowsCatalogList extends PlatformElement {
                     2px + (var(--space-2) * 2) + (var(--text-sm) * 1.25)
                 );
             }
+            :host([mode="picker"]) {
+                height: 100%;
+                width: min(100%, 44rem);
+                margin-inline: auto;
+                gap: var(--space-3);
+                padding: var(--space-2) var(--space-4) 0;
+            }
+            .picker-head {
+                display: flex;
+                gap: var(--space-3);
+                align-items: center;
+                justify-content: space-between;
+            }
+            .picker-head h1 {
+                margin: 0;
+                font-size: var(--text-2xl);
+                letter-spacing: var(--tracking-tight);
+            }
+            .agents {
+                min-height: 0;
+                overflow: auto;
+                overscroll-behavior: contain;
+                padding-bottom: var(--space-4);
+            }
+            .agent-row {
+                border-bottom: 1px solid var(--border-subtle);
+            }
+            .agent-row:active { background: var(--accent-subtle); }
+            .agent-row.featured {
+                border: 1px solid var(--border-subtle);
+                border-radius: var(--radius-xl);
+                padding-inline: var(--space-2);
+                margin-bottom: var(--space-1);
+                background: linear-gradient(110deg, var(--accent-subtle), var(--glass-tint-subtle));
+            }
+            .agent-row.featured:active { border-color: var(--accent); }
+            .agent-copy { flex: 1; min-width: 0; display: grid; gap: var(--space-1); }
+            .agent-copy strong {
+                color: var(--text-primary);
+                font-size: var(--text-lg);
+                font-weight: var(--font-semibold);
+                overflow-wrap: anywhere;
+            }
+            .agent-copy span {
+                font-weight: var(--font-normal);
+                display: -webkit-box;
+                overflow: hidden;
+                -webkit-line-clamp: 2;
+                -webkit-box-orient: vertical;
+                font-size: var(--text-sm);
+                line-height: 1.4;
+                overflow-wrap: anywhere;
+            }
+            .lara-mark { width: var(--control-height); height: var(--control-height); object-fit: contain; }
             .flows-catalog-root {
                 display: flex;
                 flex-direction: column;
@@ -289,11 +349,54 @@ export class FlowsCatalogList extends PlatformElement {
         return nothing;
     }
 
+    private _agentRow(flow: FlowResponse) {
+        const id = flow.flow_id;
+        return html`<platform-button block density="touch" variant="ghost" class="agent-row" data-action="open-chat"
+            aria-label=${this.t('flows_home.chat_with', { name: flow.name })}
+            @click=${() => this.navigate('flow_chat', { flowId: id })}>
+            ${renderCatalogCover({ name: flow.name, background: resolveFlowCoverGradient(id), imageUrl: flow.store_card_image_url })}
+            <span class="agent-copy">
+                <strong>${flow.name}</strong>
+                ${flow.description ? html`<span>${flow.description}</span>` : nothing}
+            </span>
+            <platform-icon name="chevron-right" size="18"></platform-icon>
+        </platform-button>`;
+    }
+
+    private _picker(items: FlowResponse[], status: CatalogStatus) {
+        const lara = items.some(flow => flow.flow_id === 'lara');
+        const agents = items.filter(flow => flow.flow_id !== 'lara');
+        const search = this.t('flows_sidebar.search_placeholder');
+        return html`
+            <div class="picker-head">
+                <h1>${this.t('routes.agent_picker')}</h1>
+                <platform-button variant="ghost" icon-only density="touch" aria-label=${this.t('flows_home.action_create')}
+                    data-action="create-flow" @click=${this._createFlow}>
+                    <platform-icon name="plus" size="22"></platform-icon>
+                </platform-button>
+            </div>
+            <platform-modal-search-field layout="fill" .value=${this._flowSearchQuery}
+                placeholder=${search} accessible-name=${search} @change=${this._onFlowSearchChange}>
+            </platform-modal-search-field>
+            <div class="agents">
+                ${lara ? html`<platform-button block density="touch" variant="ghost" class="agent-row featured"
+                    @click=${() => this.navigate('flow_chat', { flowId: 'lara' })}>
+                    <img class="lara-mark" src=${BRAND_LOGO_PATH} alt="">
+                    <span class="agent-copy"><strong>Lara</strong><span>${this.t('flows_home.lara_hint')}</span></span>
+                    <platform-icon name="chevron-right" size="18"></platform-icon>
+                </platform-button>` : nothing}
+                ${this._renderStatus(status, items.length === 0, false)}
+                ${repeat(agents, flow => flow.flow_id, flow => this._agentRow(flow))}
+            </div>
+        `;
+    }
+
     override render(): TemplateResult {
         const items = visibleFlows(this._flows);
         const status = catalogStatus(this._flows, items.length);
         const qNorm = this._flowSearchQuery.trim().toLowerCase();
         const filteredItems = items.filter((f) => flowMatchesSidebarSearch(f, qNorm));
+        if (this.mode === 'picker') return this._picker(filteredItems, status);
         const currentFlowId = this._currentFlowSel.value;
         const cardCollapsed = this.mode === 'sidebar' && this.collapsedSidebar;
 

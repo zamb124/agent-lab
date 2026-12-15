@@ -13,7 +13,7 @@ from core.app import create_service_app
 from core.app.spa import mount_service_spa
 from core.billing.service import BillingService
 from core.di import recipe
-from core.files.reader.service import FileReader
+from core.files.reader import FileReader
 from core.files.service import FilesService
 from core.logging import get_logger
 from core.rag.factory import get_rag_provider

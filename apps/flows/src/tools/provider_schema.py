@@ -17,6 +17,7 @@ def compile_openai_strict_parameters(canonical: JsonObject) -> JsonObject:
 def _compile(node: JsonObject) -> JsonObject:
     out = node.copy()
     _ = out.pop("default", None)
+    _ = out.pop("x-tool-setting", None)
     definitions = node.get("$defs")
     if isinstance(definitions, dict):
         out["$defs"] = {

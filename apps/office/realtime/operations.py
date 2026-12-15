@@ -68,14 +68,14 @@ from apps.office.models.api import (
 from apps.office.models.event import OfficeDocumentEvent
 from apps.office.models.link import DocumentLink
 from apps.office.models.revision import OfficeDocumentRevision
-from apps.office.services.document_lifecycle import document_title, records_to_items
+from apps.office.services.document_lifecycle import records_to_items
 from apps.office.services.document_mutations import (
     DocumentMutationError,
     append_text_to_document,
     replace_text_in_document,
     update_spreadsheet_cells,
 )
-from apps.office.services.file_binding_metadata import resolve_binding_metadata
+from apps.office.services.file_binding_metadata import document_title, resolve_binding_metadata
 from apps.office.services.minimal_ooxml import minimal_pptx_bytes, minimal_xlsx_bytes
 from apps.office.services.viewer_service import integration_configured
 from core.authz.errors import AuthzDenied
@@ -89,6 +89,7 @@ from core.context.job_context import build_job_context
 from core.documents.catalog import DocumentCatalog
 from core.documents.placement import DocumentEnsureRequest, DocumentEnsureResult, DocumentPlacement
 from core.files.create_spec import FileCreateSpec, FilePostCreate, FileSourceKind, FileSourceRef
+from core.files.file_ref import stored_file_ref
 from core.files.models import FileRecord
 from core.files.object_store.gate import FileGate
 from core.files.object_store.principals import SystemPrincipal
@@ -1734,6 +1735,7 @@ async def _apply_document_bytes_mutation(
             file_size=len(mutated_bytes),
             editor_url=editor_embed_url(row.file_id, scope.namespace),
             changed_count=changed,
+            recalculation_required=Path(meta.original_name).suffix.lower() == ".xlsx",
         )
 
 
@@ -2260,7 +2262,7 @@ async def op_documents_metadata(
     scope = await namespace_scope(di)
     row = await load_binding(scope, payload.file_id)
     await require_binding_catalog_access(di, row, scope.user_id)
-    return OfficeDocumentMetadataResponse(file_id=row.file_id)
+    return OfficeDocumentMetadataResponse(file_id=row.file_id, file=stored_file_ref(row))
 
 
 async def op_documents_ai_summary(

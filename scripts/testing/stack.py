@@ -51,12 +51,16 @@ from core.capabilities import (
 from core.test_scope import TEST_SCOPE_DEFAULT_ENV, TEST_SCOPE_STATIC_E2E
 from core.types import JsonObject, JsonValue, require_json_object, require_json_value
 from tests.fixtures.test_database_env import (
+    TEST_CRM_PORT,
     TEST_DATABASE_ENV,
     TEST_LIVEKIT_API_SECRET,
     TEST_OFFICE_JWT_SECRET,
+    TEST_RAG_PORT,
+    TEST_SANDBOX_PORT,
     ensure_local_no_proxy,
     load_openfga_test_env_overlay,
 )
+from tests.fixtures.workers import require_idle_pytest
 
 # Пробы readiness этого процесса (urlopen к 127.0.0.1) не должны идти через
 # внешний HTTP(S)_PROXY шелла — иначе прокси отвечает ошибкой и живой сервис
@@ -103,14 +107,11 @@ COMMON_TEST_ENV: dict[str, str] = {
     "IMAGE_GEN__ENABLED": "true",
     "IMAGE_GEN__MODEL": "auto",
     "SERVER__FLOWS_SERVICE_URL": "http://localhost:9001",
-    "SERVER__RAG_SERVICE_URL": "http://localhost:9002",
-    "SERVER__CRM_SERVICE_URL": "http://localhost:9003",
     "SERVER__FRONTEND_SERVICE_URL": "http://localhost:9004",
     "SERVER__SYNC_SERVICE_URL": "http://localhost:9005",
     "SERVER__SEARCH_SERVICE_URL": "http://localhost:9010",
     "SERVER__VOICE_SERVICE_URL": "http://localhost:9015",
     "SERVER__PROVIDER_LITSERVE_SERVICE_URL": "http://localhost:9014",
-    "SERVER__SANDBOX_SERVICE_URL": "http://127.0.0.1:9029",
     "SERVER__WORKTRACKER_SERVICE_URL": "http://localhost:9021",
     "SERVER__SECRETS_SERVICE_URL": "http://localhost:9022",
     "SERVER__SHOP_SERVICE_URL": "http://localhost:9027",
@@ -346,11 +347,11 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
         workers=service_worker_count("flows", 10, pytest_workers, stress_default=16),
         env={"LLM_PROXY_USE_MOCK_AUTO": "1"},
     ),
-    GranianService(name="rag", app_path="apps.rag.main:app", port=9002, readiness_timeout=STACK_READINESS_TIMEOUT_SEC),
+    GranianService(name="rag", app_path="apps.rag.main:app", port=TEST_RAG_PORT, readiness_timeout=STACK_READINESS_TIMEOUT_SEC),
     GranianService(
         name="crm",
         app_path="apps.crm.main:app",
-        port=9003,
+        port=TEST_CRM_PORT,
         readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
         workers=service_worker_count("crm", 6, pytest_workers, stress_default=8),
     ),
@@ -400,7 +401,7 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
     GranianService(
         name="sandbox",
         app_path="apps.sandbox.main:app",
-        port=9029,
+        port=TEST_SANDBOX_PORT,
         readiness_timeout=max(STACK_READINESS_TIMEOUT_SEC, 300.0),
         env=sandbox_env,
     ),
@@ -717,7 +718,7 @@ def _http_post_json(url: str, payload: JsonObject, *, timeout_seconds: float) ->
 
 
 def _probe_sandbox_capabilities_manifest() -> str | None:
-    url = "http://127.0.0.1:9029/sandbox/api/v1/capabilities/manifest"
+    url = f"http://127.0.0.1:{TEST_SANDBOX_PORT}/sandbox/api/v1/capabilities/manifest"
     try:
         payload = require_json_object(
             _http_get_json(url, timeout_seconds=10.0),
@@ -772,7 +773,7 @@ def _probe_sandbox_python_execute() -> str | None:
         ),
         capability_manifest=CapabilityManifest(version="test-stack-probe", capabilities=[]),
     )
-    url = "http://127.0.0.1:9029/sandbox/api/v1"
+    url = f"http://127.0.0.1:{TEST_SANDBOX_PORT}/sandbox/api/v1"
     try:
         publication = CodeValidationResponse.model_validate(
             _http_post_json(f"{url}/validate", request.model_dump(mode="json"), timeout_seconds=90.0)
@@ -1301,6 +1302,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Супервизор тестового стека платформы")
     parser.add_argument("command", choices=("preflight", "up", "down", "status"))
     args = parser.parse_args()
+    if args.command in {"up", "down", "preflight"}:
+        require_idle_pytest()
     if args.command == "preflight":
         _require_listen_backlog()
         return 0

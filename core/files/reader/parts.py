@@ -35,7 +35,7 @@ def parts_from_file_results(files: Sequence[FileResult]) -> list[Part]:
         if file_result.nested_mode is not NestedMode.PARTS:
             continue
         for item in file_result.nested:
-            if not item.anchor or not item.bytes_b64:
+            if not item.anchor or not item.bytes_b64 or not item.content_type.startswith("image/"):
                 continue
             parts.append(Part(text=nested_image_label(item.anchor)))
             parts.append(nested_to_raw_part(item))

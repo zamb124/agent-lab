@@ -48,11 +48,14 @@ async def read_stored_extract(
     *,
     persist_assets_namespace: str | None = None,
     transcription_company_id: str | None = None,
+    vision_model: str | None = None,
 ) -> FileExtract:
     return await FileReader().read(
         file_ref,
         ReadFileArgs(
             page_end=-1,
+            image_mode="ocr",
+            vision_model=vision_model,
             persist_assets_namespace=persist_assets_namespace,
             transcription_company_id=transcription_company_id,
         ),

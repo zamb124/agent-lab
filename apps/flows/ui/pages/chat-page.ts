@@ -33,14 +33,16 @@ export class ChatPage extends PlatformPage {
         sessionId: { type: String, attribute: 'session-id' },
         _contextId: { state: true },
         _conversation: { state: true },
-        _compactToolbar: { state: true },
+        _mobile: { state: true },
+        _toolsOpen: { state: true },
     }
     declare flowId: string;
     declare branchId: string;
     declare sessionId: string;
     declare _contextId: string;
     declare _conversation: boolean;
-    declare _compactToolbar: boolean;
+    declare _mobile: boolean;
+    declare private _toolsOpen: boolean;
 
     static override styles: CSSResultGroup = [PlatformPage.styles, css`
         :host { flex: 1; min-width: 0; min-height: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
@@ -48,12 +50,25 @@ export class ChatPage extends PlatformPage {
             padding: var(--space-1) var(--island-page-inset) 0;
             margin-bottom: var(--space-1);
         }
+        .agent-switch .label {
+            display: flex; align-items: center; justify-content: center; gap: var(--space-1);
+            font-size: var(--text-lg); font-weight: var(--font-semibold);
+            flex: 1; color: var(--text-primary); letter-spacing: var(--tracking-tight);
+        }
+        /* Balance the second trailing action. Yield this space first for long names. */
+        .label::before { content: ''; flex: 0 1 var(--platform-bottom-nav-tap-target); }
+        .label span {
+            flex: none; max-width: calc(100% - var(--space-6));
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .label platform-icon { flex: none; color: var(--text-secondary); }
+        .utilities { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--space-1); }
+        platform-flow-ui[compact-tools]::part(tools) { display: none; }
         platform-flow-ui { flex: 1 1 0; min-height: 0; }
     `];
     private _flows: ControllerFor<'flows/flows'>;
     private _companyId: SelectController<string>;
     private _userId: SelectController<string>;
-    private _resizeObserver: ResizeObserver | null = null;
 
     constructor() {
         super();
@@ -62,7 +77,8 @@ export class ChatPage extends PlatformPage {
         this.sessionId = '';
         this._contextId = '';
         this._conversation = false;
-        this._compactToolbar = false;
+        this._mobile = false;
+        this._toolsOpen = false;
         this._flows = this.useResource('flows/flows');
         this._userId = this.select((state) => {
             const id = state.auth.user?.user_id;
@@ -80,23 +96,18 @@ export class ChatPage extends PlatformPage {
 
     override connectedCallback(): void {
         super.connectedCallback();
-        this._resizeObserver = new ResizeObserver(([entry]) => {
-            if (entry) this._compactToolbar = entry.contentRect.width < 540;
-        });
-        void this.updateComplete.then(() => {
-            const toolbar = this.renderRoot.querySelector('.chat-topbar');
-            if (toolbar) this._resizeObserver?.observe(toolbar);
-        });
-    }
-
-    override disconnectedCallback(): void {
-        this._resizeObserver?.disconnect();
-        this._resizeObserver = null;
-        super.disconnectedCallback();
+        const media = window.matchMedia('(max-width: 767px)');
+        const sync = () => {
+            this._mobile = media.matches;
+            this._toolsOpen = false;
+        };
+        this.useDomEvent(media, 'change', sync);
+        sync();
     }
 
     override willUpdate(changed: PropertyValues<this>): void {
         if (changed.has('flowId') || changed.has('sessionId')) {
+            this._toolsOpen = false;
             this._contextId = contextFromSession(this.flowId, this.sessionId);
         }
     }
@@ -140,6 +151,7 @@ export class ChatPage extends PlatformPage {
     }
     _branch() { return this.branchId && this.branchId !== 'base' ? this.branchId : 'default'; }
     _flowDisplayName() {
+        if (this.flowId === 'lara') return 'Lara';
         const flow = this._flow();
         if (flow && typeof flow.name === 'string' && flow.name.trim().length > 0) {
             return flow.name.trim();
@@ -183,7 +195,6 @@ export class ChatPage extends PlatformPage {
             params: { flowId: this.flowId },
         }];
     }
-    _back() { this.navigate('list', {}); }
     _sessionId() {
         const renderer = this._renderer();
         const rendererContext = renderer === null ? undefined : renderer.contextId;
@@ -239,9 +250,9 @@ export class ChatPage extends PlatformPage {
     }
 
     /** Keep the branch in the session URL so reload and New screen stay on it. */
-    _navigateToSession(sessionId: string, flowId = this.flowId, branchId = this._branch()) {
-        if (branchId !== 'default') this.navigate('flow_chat_branch_session', { flowId, branchId, sessionId });
-        else this.navigate('flow_chat_session', { flowId, sessionId });
+    _navigateToSession(sessionId: string, flowId = this.flowId, branchId = this._branch(), replace = false) {
+        if (branchId !== 'default') this.navigate('flow_chat_branch_session', { flowId, branchId, sessionId }, { replace });
+        else this.navigate('flow_chat_session', { flowId, sessionId }, { replace });
     }
 
     _syncPageMode() {
@@ -255,7 +266,62 @@ export class ChatPage extends PlatformPage {
         if (!contextId) throw new Error('chat-page: flow-ui-ready requires contextId');
         const sessionId = `${this.flowId}:${contextId}`;
         if (this.sessionId === sessionId) return;
-        this._navigateToSession(sessionId);
+        // Replace the sessionless URL so Back does not create another empty chat.
+        this._navigateToSession(sessionId, this.flowId, this._branch(), !this.sessionId);
+    }
+
+    private _mobileToolbar() {
+        const name = this._flowDisplayName();
+        const branch = this._branchDisplayLabel();
+        return html`
+            <platform-button block density="touch" variant="ghost" class="agent-switch" slot="toolbar"
+                aria-label=${this.t('chat_page.switch_agent', { name })} title=${name}
+                @click=${(event: Event) => leaveChatWorkspace(event, () => this.navigate('agent_picker'))}>
+                <span class="label">
+                    <span>${branch ? `${name} · ${branch}` : name}</span>
+                    <platform-icon name="chevron-down" size="16"></platform-icon>
+                </span>
+            </platform-button>
+            <platform-button slot="actions" class="tools" density="touch" icon-only variant="ghost"
+                aria-label=${this.t('chat_page.tools')} aria-expanded=${String(this._toolsOpen)}
+                @click=${() => { this._toolsOpen = !this._toolsOpen; }}>
+                <platform-icon name="more-vertical" size="20"></platform-icon>
+            </platform-button>
+            ${this._toolsOpen ? html`<div class="utilities" slot="utilities">
+                <platform-button density="touch" variant="ghost" ?disabled=${!this._contextId} @click=${() => this._openHistory()}>
+                    <platform-icon name="trace-timeline" size="18"></platform-icon>${this.t('platform_chat.btn_history')}
+                </platform-button>
+                <platform-button density="touch" variant="ghost" @click=${(event: Event) => leaveChatWorkspace(event, () => this._editor())}>
+                    <platform-icon name="edit" size="18"></platform-icon>${this.t('flows_home.flow_edit')}
+                </platform-button>
+            </div>` : nothing}
+        `;
+    }
+
+    private _desktopToolbar() {
+        return html`<page-header class="chat-topbar" slot="toolbar" .title=${this._flowDisplayName()}>
+            <platform-breadcrumbs slot="breadcrumbs"
+                compact
+                current-label=${this._breadcrumbCurrentLabel()}
+                .trail=${this._breadcrumbTrail()}
+            ></platform-breadcrumbs>
+            <platform-button slot="actions"
+                variant="ghost"
+                density="compact"
+                icon-only
+                title=${this.t('platform_chat.btn_history')}
+                aria-label=${this.t('platform_chat.btn_history')}
+                ?disabled=${!this._contextId}
+                @click=${() => this._openHistory()}
+            >
+                <platform-icon name="trace-timeline" size="15"></platform-icon>
+            </platform-button>
+            <platform-button slot="actions" variant="secondary" density="compact" icon-only
+                aria-label=${this.t('chat_page.interface_editor')} title=${this.t('chat_page.interface_editor')}
+                @click=${(event: Event) => leaveChatWorkspace(event, () => this._editor())}>
+                <platform-icon name="edit" size="15"></platform-icon>
+            </platform-button>
+        </page-header>`;
     }
 
     override render(): TemplateResult {
@@ -265,30 +331,9 @@ export class ChatPage extends PlatformPage {
             <flow-ui-workspace user-id=${this._userId.value}
                 .createSessionLabel=${action} .createSessionHint=${hint}
                 @flow-ui-session-select=${(event: CustomEvent<ChatSession>) => this._navigateToSession(event.detail.session_id, event.detail.flow_id, event.detail.branch_id)}>
-                <page-header class="chat-topbar" slot="toolbar" .title=${this._flowDisplayName()}>
-                    <platform-breadcrumbs slot="breadcrumbs"
-                        compact
-                        current-label=${this._breadcrumbCurrentLabel()}
-                        .trail=${this._breadcrumbTrail()}
-                    ></platform-breadcrumbs>
-                    <platform-button slot="actions"
-                        variant="ghost"
-                        density="compact"
-                        icon-only
-                        title=${this.t('platform_chat.btn_history')}
-                        aria-label=${this.t('platform_chat.btn_history')}
-                        ?disabled=${!this._contextId}
-                        @click=${() => this._openHistory()}
-                    >
-                        <platform-icon name="trace-timeline" size="15"></platform-icon>
-                    </platform-button>
-                    <platform-button slot="actions" variant="secondary" density="compact" ?icon-only=${this._compactToolbar}
-                        aria-label=${this.t('chat_page.interface_editor')} title=${this.t('chat_page.interface_editor')}
-                        @click=${(event: Event) => leaveChatWorkspace(event, () => this._editor())}>
-                        <platform-icon name="edit" size="15"></platform-icon>${this._compactToolbar ? nothing : ` ${this.t('chat_page.interface_editor')}`}
-                    </platform-button>
-                </page-header>
+                ${this._mobile ? this._mobileToolbar() : this._desktopToolbar()}
                 <platform-flow-ui
+                    ?compact-tools=${this._mobile && !this._toolsOpen}
                     flow-id=${this.flowId}
                     branch-id=${this._branch()}
                     context-id=${this._contextId}

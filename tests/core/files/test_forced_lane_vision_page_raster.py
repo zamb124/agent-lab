@@ -49,7 +49,7 @@ async def test_forced_lane_vision_pdf_page_raster_bytes(
             page_start=0,
             page_end=0,
             forced_lane=ReadLane.VISION,
-            recursive=False,
+            max_depth=0,
             nested_mode=NestedMode.REFS,
         ),
         file_name=file_ref.original_name,

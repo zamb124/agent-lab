@@ -108,3 +108,64 @@ def test_update_csv_expands_rows_and_columns():
 def test_unsupported_extension_is_rejected():
     with pytest.raises(DocumentMutationError):
         _ = append_text_to_document(data=b"abc", original_name="archive.zip", text="x")
+
+
+def test_reject_word_review_layers_before_rewriting() -> None:
+    from zipfile import ZipFile
+
+    doc = Document()
+    para = doc.add_paragraph("Payment 7 days")
+    _ = doc.add_comment(para.runs[0], text="Check this date", author="Reviewer")
+    doc.add_table(rows=1, cols=1).cell(0, 0).text = "Value"
+    original = BytesIO()
+    doc.save(original)
+    revised = BytesIO()
+    with ZipFile(original) as source, ZipFile(revised, "w") as output:
+        for name in source.namelist():
+            content = source.read(name)
+            if name == "word/document.xml":
+                content = content.replace(
+                    b"<w:body>",
+                    b'<w:body><w:p><w:ins w:id="2" w:author="Editor"><w:r><w:t>Revision</w:t></w:r></w:ins></w:p>',
+                )
+            output.writestr(name, content)
+    with pytest.raises(DocumentMutationError, match="tracked changes"):
+        _ = replace_text_in_document(
+            data=revised.getvalue(),
+            original_name="terms.docx",
+            find="7",
+            replace="9",
+            match_case=True,
+        )
+    unchanged = Document(BytesIO(revised.getvalue()))
+    assert unchanged.tables[0].cell(0, 0).text == "Value"
+    assert len(unchanged.comments) == 1 and "7 days" in unchanged.paragraphs[-1].text
+
+
+def test_xlsx_update_and_replace_preserve_formulas_other_sheets_and_types() -> None:
+    wb = Workbook()
+    ws = wb.worksheets[0]
+    ws.title = "Terms"
+    ws["A1"] = 7
+    ws["A2"] = "Terms"
+    ws["A3"] = True
+    totals = wb.create_sheet("Totals")
+    totals["A1"] = "=Terms!A1*5"
+    wb.calculation.fullCalcOnLoad = False
+    buffer = BytesIO()
+    wb.save(buffer)
+    edited = update_spreadsheet_cells(
+        data=buffer.getvalue(), original_name="report.xlsx", sheet="Terms", cells={"A1": 9}
+    )
+    reloaded = load_workbook(BytesIO(edited))
+    assert reloaded.calculation.fullCalcOnLoad
+    assert reloaded["Terms"]["A1"].value == 9
+    assert reloaded["Terms"]["A3"].value is True
+    assert reloaded["Totals"]["A1"].value == "=Terms!A1*5"
+    text, count = replace_text_in_document(
+        data=edited, original_name="report.xlsx", find="Terms", replace="Contract", match_case=True
+    )
+    assert count == 1
+    saved = load_workbook(BytesIO(text))
+    assert saved["Terms"]["A2"].value == "Contract"
+    assert saved["Totals"]["A1"].value == "=Terms!A1*5"

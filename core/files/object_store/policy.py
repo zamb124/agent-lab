@@ -85,16 +85,52 @@ def _parent_authz_object(record: FileRecord) -> AuthzObject | None:
     return None
 
 
-def _is_own_flow_file(record: FileRecord, flow_id: str) -> bool:
+def _is_own_flow_file(record: FileRecord, principal: ExecutionPrincipal) -> bool:
+    if record.company_id != principal.company_id:
+        return False
+    flow_id = principal.flow_id
     kind = _source_kind(record)
+    if kind == FileSourceKind.FLOW_SESSION:
+        source = _source_ref(record)
+        return bool(
+            principal.session_id
+            and _ref_str(source, "session_id") == principal.session_id
+            and _ref_str(source, "flow_id") == flow_id
+        )
     if kind not in (
         FileSourceKind.FLOW_ASSET,
-        FileSourceKind.FLOW_SESSION,
         FileSourceKind.CODE_AGENT_SOURCE,
     ):
         return False
     owner_flow_id = _ref_str(_source_ref(record), "flow_id")
     return owner_flow_id in (None, RUNTIME_FLOW_ID, flow_id)
+
+
+async def authorize_file_mutation(
+    record: FileRecord,
+    principal: ExecutionPrincipal,
+    authz: AuthzService | None,
+) -> None:
+    """A public download or read grant never authorizes a write."""
+    if record.company_id != principal.company_id:
+        raise PlatformAccessDeniedError("file belongs to another company")
+    if _source_kind(record) == FileSourceKind.FLOW_SESSION and _is_own_flow_file(record, principal):
+        return
+    user_id = principal.user_id.strip() if principal.user_id else ""
+    if not user_id or user_id.startswith("flow-ui-share-"):
+        raise PlatformAccessDeniedError("file is outside the current session")
+    target = (
+        AuthzObject.document_file(record.file_id)
+        if record.catalog_id
+        else _parent_authz_object(record)
+    )
+    if target is None:
+        if record.uploaded_by == user_id:
+            return
+        raise PlatformAccessDeniedError("file is not owned by the current user")
+    if authz is None:
+        raise ValueError("File mutation requires AuthzService")
+    await authz.require_can_edit(target, user_id=user_id)
 
 
 async def principal_can_view_file(
@@ -157,7 +193,7 @@ async def authorize_file(
         if effective_user_id is not None and not effective_user_id.startswith("flow-ui-share-"):
             if authz is None:
                 raise ValueError("ExecutionPrincipal with user_id requires AuthzService")
-            if _is_own_flow_file(record, principal.flow_id):
+            if _is_own_flow_file(record, principal):
                 return
             if target is not None:
                 await authz.require_can_view(target, user_id=effective_user_id)
@@ -167,8 +203,10 @@ async def authorize_file(
                 user_id=effective_user_id,
             )
             return
-        if _is_own_flow_file(record, principal.flow_id):
+        if _is_own_flow_file(record, principal):
             return
+        if _source_kind(record) is FileSourceKind.FLOW_SESSION:
+            raise PlatformAccessDeniedError("File belongs to another session")
         if _source_kind(record) is FileSourceKind.MAIL_MESSAGE:
             raise PlatformAccessDeniedError("mail attachment requires user context")
         if target is None:

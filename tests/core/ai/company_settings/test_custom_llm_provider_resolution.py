@@ -193,3 +193,21 @@ def test_text_transform_uses_linnex_default_without_company_override():
     assert resolved.body == {}
     assert resolved.fallback_models == ()
     assert resolved.cost_origin == "platform"
+
+
+def test_explicit_transform_model_with_company_default() -> None:
+    company = Company(
+        company_id="configured", name="Configured",
+        metadata={METADATA_KEY: CompanyAIProviders(
+            llm_chat=CompanyLLMOverride(provider=LINNEX_LLM_PROVIDER)
+        ).to_metadata_dict()},
+    )
+    user = User(user_id="reader", name="Reader", active_company_id="configured")
+    set_context(Context(user=user, active_company=company, channel="test"))
+    service = TextTransformService(make_test_llm_runtime())
+    explicit = service._resolve_company_llm_args(
+        AICapability.LLM_CHAT, provider=None, model="openai:comparison-model"
+    )
+    assert (explicit.provider, explicit.model) == ("openai", "comparison-model")
+    default = service._resolve_company_llm_args(AICapability.LLM_CHAT, provider=None, model=None)
+    assert default.provider == LINNEX_LLM_PROVIDER

@@ -1,11 +1,13 @@
 """Сценарии изменения параметров в редакторе Lara."""
 
+from typing import Any
+
 from tests.flows.fixtures.dataflow_graphs import MINIMAL_NODE_CONFIGS
 from tests.ui.e2e.flows_e2e_helpers import flows_llm_with_reflection_payload
 
 
-def editor_scenario(kind: str, flow_id: str) -> tuple[list[dict], dict]:
-    changes = {
+def editor_scenario(kind: str, flow_id: str) -> tuple[list[dict[str, Any]], dict[str, object]]:
+    changes: dict[str, dict[str, object]] = {
         "llm_node": {"prompt": "Отвечай по-русски."},
         "code": {"code": "async def run(args, state):\n    return {'status': 'ready'}\n"},
         "map": {"max_concurrency": 3},
@@ -23,7 +25,7 @@ def editor_scenario(kind: str, flow_id: str) -> tuple[list[dict], dict]:
         {"node_type": "map", "language": "python", "code": "async def run(args, state):\n    return args['item']\n"}
         if kind == "map" else MINIMAL_NODE_CONFIGS[kind]
     )
-    body = {
+    body: dict[str, Any] = {
         "flow_id": flow_id, "name": flow_id, "nodes": {"step": {"name": "Original", **config}},
         "entry": "step", "edges": [{"from_node": "step", "to_node": None}],
     }
@@ -32,9 +34,9 @@ def editor_scenario(kind: str, flow_id: str) -> tuple[list[dict], dict]:
         policy = body["nodes"]["step"]["critic_policy"]
         changes[kind] = {"critic_policy": {**policy, "instruction": "Check evidence"}}
     if kind == "resource":
-        body["nodes"]["agent"] = MINIMAL_NODE_CONFIGS["llm_node"]
+        body["nodes"]["agent"] = {**MINIMAL_NODE_CONFIGS["llm_node"], "pos_x": 420, "pos_y": 120}
         body.update(entry="agent", edges=[])
-    graphs: list[dict] = []
+    graphs: list[dict[str, Any]] = []
     if kind == "flow":
         child = f"{flow_id}_child"
         nodes = {"agent": MINIMAL_NODE_CONFIGS["llm_node"]}

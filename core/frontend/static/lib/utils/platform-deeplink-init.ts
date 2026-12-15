@@ -1,6 +1,7 @@
 /**
- * Холодное открытие по ссылке (Mail / Safari): Capacitor App → тот же WebView.
+ * Повторное открытие по ссылке (Mail / Safari): Capacitor App → тот же WebView.
  */
+import { ownsMobileLink } from './mobile-product.js';
 import { hrefForDeepLinkNavigation } from './platform-deeplink-paths.js';
 import {
     isInternalProductNavigationUrl,
@@ -13,7 +14,15 @@ function _handleDeepLink(urlString: string | null | undefined): void {
     if (!urlString) {
         return;
     }
-    const parsed = new URL(urlString);
+    let parsed: URL;
+    try {
+        parsed = new URL(urlString);
+    } catch (error) {
+        if (error instanceof TypeError) return;
+        throw error;
+    }
+    const product = navigator.userAgent.match(/\bLinnexProduct\/([a-z0-9_-]+)/)?.[1];
+    if (product && !ownsMobileLink(product, parsed)) return;
     if (!isInternalProductNavigationUrl(parsed)) {
         return;
     }

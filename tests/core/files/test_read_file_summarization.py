@@ -11,6 +11,7 @@ import pytest
 from core.clients.llm.mock import MockLLM
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.reader import MAX_READ_BUDGET, ContentMode
+from core.files.reader.exceptions import FileReadError
 from core.files.reader.models import NestedContent, ReadAssetKind, ReadFileArgs, UniversalPage
 from core.files.reader.render import render_file_result
 from core.files.reader.summarizers import resolve_summarizer
@@ -287,3 +288,36 @@ def test_summarization_schema_must_be_object_root() -> None:
             page_summarizations=True,
             summarization_schema={"type": "array", "items": {"type": "string"}},
         )
+
+
+@pytest.mark.usefixtures("file_reader_billing_service")
+async def test_custom_task_replaces_default_on_structural_pages(
+    unique_id: str, mock_llm_with_queue: MockLlmQueue, mock_llm_capture: MockLlmCapture,
+) -> None:
+    entry = next(e for e in POSITIVE if e.relative_path == "csv-with-escaped-commas.csv")
+    extract = await build_corpus_extract(entry, unique_id=unique_id, mock_llm_with_queue=mock_llm_with_queue)
+    _ = mock_llm_with_queue(["===PAGE 0===\nTABLE_RESULT"])
+    task = "Find unpaid invoices only"
+    args = read_args_for(entry, page_summarizations=True, summarization_prompt=task)
+    result = await render_file_result(extract, args, tool_name="read_file", budget=MAX_READ_BUDGET)
+    assert result.results[0].result == "TABLE_RESULT"
+    calls = await mock_llm_capture()
+    assert task in str(calls)
+    assert "Summarize each page concisely" not in str(calls)
+
+
+@pytest.mark.parametrize("response", [
+    "merged and impossible to attribute",
+    "===PAGE 0===\none only",
+    "===PAGE 0===\na\n===PAGE 0===\nb\n===PAGE 1===\nc",
+    "===PAGE 0===\na\n===PAGE 2===\nb",
+    "===PAGE 0===\n\n===PAGE 1===\nb",
+])
+@pytest.mark.usefixtures("file_reader_billing_service")
+async def test_never_assigns_an_unattributed_summary_to_pages(
+    response: str, mock_llm_with_queue: MockLlmQueue,
+) -> None:
+    pages = [UniversalPage(index=i, text=f"page {i}", content_mode=ContentMode.FULL) for i in range(2)]
+    _ = mock_llm_with_queue([response])
+    with pytest.raises(FileReadError, match="page"):
+        _ = await summarize_llm_pages(pages, prompt="", model="")

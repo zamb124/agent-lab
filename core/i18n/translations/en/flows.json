@@ -375,6 +375,7 @@
     "tags": "Tags"
   },
   "bottom_nav": {
+    "agents": "Agents",
     "flows": "Overview",
     "profile": "Profile"
   },
@@ -413,10 +414,22 @@
     "title": "Browser preview"
   },
   "builtin_tool_editor": {
-    "confirmation_approval": "approval",
+    "confirmation_approval": "approval required",
     "confirmation_none": "no confirmation",
-    "confirmation_preview": "preview",
-    "parameters": "Parameters (JSON Schema)"
+    "confirmation_preview": "preview required",
+    "defaults": "Defaults for this connection",
+    "defaults_hint": "These values apply when the agent omits them. Clear a field to restore the default.",
+    "instructions": "How to use this tool",
+    "model_placeholder": "Company default · provider:model",
+    "parameters": "Parameters (JSON Schema)",
+    "prompt_placeholder": "Leave blank for the standard instruction",
+    "settings": {
+      "image_model": "Image model",
+      "summarization_model": "Page summary model",
+      "summarization_prompt": "What to include in the summary",
+      "vision_model": "Vision model",
+      "vision_prompt": "Recognition and description instructions"
+    }
   },
   "canvas": {
     "context_menu": {
@@ -653,6 +666,8 @@
     "empty_title": "Start a conversation"
   },
   "chat_page": {
+    "switch_agent": "{{name}}. Switch agent",
+    "tools": "Chat actions",
     "flow_settings": "Agent settings",
     "interface_editor": "Interface editor",
     "new_chat": "New chat",
@@ -1738,6 +1753,7 @@
     "title": "Select a flow"
   },
   "flows_home": {
+    "lara_hint": "Your assistant for everyday work",
     "activity_help": "Review recent conversations and available resources. Open tasks lists requests that need a person’s attention.",
     "activity_subtitle": "Resume a conversation or review tasks waiting for your decision.",
     "activity_title": "Conversations and tasks",
@@ -3063,6 +3079,7 @@
     "unresolved": "Could not open resource definition \"{{id}}\": missing on branch or in catalog."
   },
   "routes": {
+    "agent_picker": "Agents",
     "agent_skills": "Skills",
     "flow_chat": "Flow",
     "flow_chat_branch": "Flow",

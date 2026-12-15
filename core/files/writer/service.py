@@ -6,12 +6,11 @@ import base64
 import binascii
 import mimetypes
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from io import BytesIO
 from pathlib import Path
 from typing import ClassVar, Protocol
 
-import markdown
 from docx import Document
 from docx.enum.dml import MSO_THEME_COLOR_INDEX
 from docx.opc.constants import RELATIONSHIP_TYPE
@@ -19,6 +18,7 @@ from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Inches
 from docx.text.paragraph import Paragraph as WordParagraph
+from markdown_it.renderer import RendererHTML
 from openpyxl.drawing.image import Image as XLImage
 from openpyxl.workbook import Workbook
 from PIL import Image as PILImage
@@ -31,6 +31,7 @@ from reportlab.platypus import Image as RLImage
 
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.create_spec import FileCreateSpec, FilePostCreate
+from core.files.markdown import markdown_parser
 from core.files.models import FileRecord
 from core.files.service import FilesService
 from core.files.types import ext_to_category, ext_to_mime
@@ -41,7 +42,12 @@ from core.files.writer.content_kind import (
 )
 from core.files.writer.exceptions import FileWriteError
 from core.files.writer.image_fetch import fetch_url_bytes
-from core.files.writer.md_parse import flatten_markdown_segments, parse_gfm_table, word_paragraphs
+from core.files.writer.md_parse import (
+    flatten_markdown_segments,
+    image_source,
+    image_tokens,
+    word_paragraphs,
+)
 from core.files.writer.models import ContentKind, ContentMode, FileWriteResult, WriteOptions
 from core.files.writer.pdf_unicode_font import register_pdf_unicode_font
 
@@ -72,8 +78,10 @@ def _write_word_text(paragraph: WordParagraph, text: str, style: str) -> None:
         if match[1] is None:
             continue
         if match.start() > start:
-            _ = paragraph.add_run(text[start:match.start()])
-        relationship = paragraph.part.relate_to(match[2], RELATIONSHIP_TYPE.HYPERLINK, is_external=True)
+            _ = paragraph.add_run(text[start : match.start()])
+        relationship = paragraph.part.relate_to(
+            match[2], RELATIONSHIP_TYPE.HYPERLINK, is_external=True
+        )
         link = parse_xml(f"<w:hyperlink {nsdecls('w', 'r')}/>")
         run = paragraph.add_run(match[1])
         run.font.color.theme_color = MSO_THEME_COLOR_INDEX.HYPERLINK
@@ -123,7 +131,9 @@ class FileWriter:
         *,
         files_service: FilesService | None = None,
         default_spec: FileCreateSpec | None = None,
+        media: dict[str, tuple[bytes, str]] | None = None,
     ) -> None:
+        self._media: dict[str, tuple[bytes, str]] | None = media
         self._default_options: WriteOptions = options or WriteOptions()
         resolved_files_service: FilesService | None
         resolved_default_spec: FileCreateSpec | None
@@ -148,8 +158,10 @@ class FileWriter:
         files_service: FilesService,
         default_spec: FileCreateSpec,
         options: WriteOptions | None = None,
+        media: dict[str, tuple[bytes, str]] | None = None,
     ) -> FileWriter:
         return cls(
+            media=media,
             options=options,
             files_service=files_service,
             default_spec=default_spec,
@@ -160,6 +172,18 @@ class FileWriter:
 
     def _fetcher(self, opts: WriteOptions) -> Callable[[str], tuple[bytes, str | None]]:
         def inner(url: str) -> tuple[bytes, str | None]:
+            if self._media is not None or url.startswith("platform-file:"):
+                if self._media is None or url not in self._media:
+                    raise FileWriteError("Insert a permitted platform-file image")
+                data, mime = self._media[url]
+                if len(data) > opts.max_image_bytes or mime not in {
+                    "image/png",
+                    "image/jpeg",
+                    "image/gif",
+                    "image/webp",
+                }:
+                    raise FileWriteError("Unsupported image type or size")
+                return data, mime
             return fetch_url_bytes(
                 url,
                 max_bytes=opts.max_image_bytes,
@@ -194,7 +218,6 @@ class FileWriter:
                 kind = classify_content(content)
             resolved = {
                 ContentKind.MARKDOWN: "markdown",
-                ContentKind.BASE64: "base64",
                 ContentKind.RAW: "raw",
             }[kind]
         else:
@@ -224,12 +247,11 @@ class FileWriter:
         spec = create_spec if create_spec is not None else self._default_spec
         if spec is None:
             raise FileWriteError("write: FileCreateSpec is required")
-        post_create = spec.post_create
-        if post_create is None:
-            post_create = FilePostCreate(is_public=public)
-        elif post_create.is_public != public:
-            post_create = post_create.model_copy(update={"is_public": public})
-            spec = spec.model_copy(update={"post_create": post_create})
+        post_create = spec.post_create or FilePostCreate()
+        if post_create.is_public != public:
+            spec = spec.model_copy(
+                update={"post_create": post_create.model_copy(update={"is_public": public})}
+            )
         return await self._files_service.create(
             spec,
             built.data,
@@ -244,7 +266,7 @@ class FileWriter:
         content: SourceContent,
         original_name: str,
         content_mode: ContentMode = "auto",
-        public: bool = True,
+        public: bool = False,
         create_spec: FileCreateSpec | None = None,
         options: WriteOptions | None = None,
     ) -> FileRecord:
@@ -349,11 +371,17 @@ class FileWriter:
 
     def _md_to_html_bytes(self, md_text: str, opts: WriteOptions) -> bytes:
         fetch = self._fetcher(opts)
-        body = markdown.markdown(
-            md_text,
-            extensions=["tables", "fenced_code", "nl2br"],
-        )
-        embedded = _embed_http_images_in_html(body, fetch)
+        parser = markdown_parser(breaks=True)
+        tokens = parser.parse(md_text)
+        for token in image_tokens(tokens):
+            data, mime = fetch(image_source(token))
+            if not mime:
+                raise FileWriteError("Missing image MIME type")
+            token.attrSet("src", f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}")
+        renderer = parser.renderer
+        if not isinstance(renderer, RendererHTML):
+            raise FileWriteError("HTML renderer unavailable")
+        embedded = renderer.render(tokens, parser.options, {})
         full = (
             '<!DOCTYPE html>\n<html><head><meta charset="utf-8"></head>'
             f"<body>\n{embedded}\n</body></html>"
@@ -373,7 +401,7 @@ class FileWriter:
                 for line, style in word_paragraphs(seg["raw"]):
                     _write_word_text(doc.add_paragraph(style=style), line, style)
             elif seg["kind"] == "table":
-                grid = parse_gfm_table(seg["raw"])
+                grid = seg["rows"]
                 ncols = max(len(r) for r in grid)
                 table = doc.add_table(rows=len(grid), cols=ncols)
                 table.style = "Table Grid"
@@ -388,34 +416,47 @@ class FileWriter:
         doc.save(bio)
         return bio.getvalue()
 
-    def _md_to_xlsx_bytes(self, md_text: str, opts: WriteOptions) -> bytes:
-        fetch = self._fetcher(opts)
+    @staticmethod
+    def build_spreadsheet(rows: Iterable[list[str] | XLImage]) -> bytes:
+        """Write literal text, including formula-like input, without silent cell truncation."""
         wb = Workbook()
         ws = wb.active
         assert ws is not None
         row_idx = 1
-        for seg in flatten_markdown_segments(md_text):
-            if seg["kind"] == "text":
-                for block in seg["raw"].split("\n\n"):
-                    line = block.strip()
-                    if line:
-                        _ = ws.cell(row=row_idx, column=1, value=line)
-                        row_idx += 1
-            elif seg["kind"] == "table":
-                grid = parse_gfm_table(seg["raw"])
-                for row in grid:
-                    for c_idx, val in enumerate(row, start=1):
-                        _ = ws.cell(row=row_idx, column=c_idx, value=val)
-                    row_idx += 1
-                row_idx += 1
-            elif seg["kind"] == "image":
-                data, _mime = fetch(seg["url"])
-                img = XLImage(BytesIO(data))
-                _ = ws.add_image(img, f"A{row_idx}")
+        for row in rows:
+            if isinstance(row, XLImage):
+                ws.add_image(row, f"A{row_idx}")
                 row_idx += 20
+                continue
+            if row_idx > 1_048_576 or len(row) > 16_384:
+                raise FileWriteError("XLSX worksheet size exceeded")
+            for column, value in enumerate(row, start=1):
+                if len(value) > 32_767:
+                    raise FileWriteError("XLSX cell exceeds 32767 characters")
+                cell = ws.cell(row=row_idx, column=column, value=value)
+                cell.data_type = "s"
+            row_idx += 1
         bio = BytesIO()
         wb.save(bio)
         return bio.getvalue()
+
+    def _md_to_xlsx_bytes(self, md_text: str, opts: WriteOptions) -> bytes:
+        fetch = self._fetcher(opts)
+
+        def rows() -> Iterator[list[str] | XLImage]:
+            for seg in flatten_markdown_segments(md_text):
+                if seg["kind"] == "text":
+                    for block in seg["raw"].split("\n\n"):
+                        if line := block.strip():
+                            yield [line]
+                elif seg["kind"] == "table":
+                    yield from seg["rows"]
+                    yield []
+                elif seg["kind"] == "image":
+                    data, _mime = fetch(seg["url"])
+                    yield XLImage(BytesIO(data))
+
+        return self.build_spreadsheet(rows())
 
     def _md_to_pdf_bytes(self, md_text: str, opts: WriteOptions) -> bytes:
         fetch = self._fetcher(opts)
@@ -443,7 +484,7 @@ class FileWriter:
                         story.append(Paragraph(_escape_reportlab_text(line), normal))
                         story.append(Spacer(1, 0.15 * inch))
             elif seg["kind"] == "table":
-                raw_grid = _pad_table_rows(parse_gfm_table(seg["raw"]))
+                raw_grid = _pad_table_rows(seg["rows"])
                 grid = [
                     [Paragraph(_escape_reportlab_text(c), normal) for c in row] for row in raw_grid
                 ]
@@ -492,25 +533,3 @@ def _pad_table_rows(grid: list[list[str]]) -> list[list[str]]:
         return grid
     n = max(len(r) for r in grid)
     return [r + [""] * (n - len(r)) for r in grid]
-
-
-_IMG_SRC_RE = re.compile(
-    r'(<img\b[^>]*\bsrc=)(["\'])(https?://[^"\']+)\2',
-    re.IGNORECASE,
-)
-
-
-def _embed_http_images_in_html(
-    html: str,
-    fetch: Callable[[str], tuple[bytes, str | None]],
-) -> str:
-    def repl(m: re.Match[str]) -> str:
-        prefix, quote, src = m.group(1), m.group(2), m.group(3)
-        data, mime = fetch(src)
-        if not mime:
-            guessed, _ = mimetypes.guess_type(src)
-            mime = guessed or "application/octet-stream"
-        b64 = base64.b64encode(data).decode("ascii")
-        return f"{prefix}{quote}data:{mime};base64,{b64}{quote}"
-
-    return _IMG_SRC_RE.sub(repl, html)

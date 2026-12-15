@@ -100,9 +100,9 @@ export class PlatformBottomNav extends PlatformElement {
                 :host {
                     display: block;
                     position: fixed;
-                    left: max(var(--platform-bottom-nav-inset), env(safe-area-inset-left, 0px));
-                    right: max(var(--platform-bottom-nav-inset), env(safe-area-inset-right, 0px));
-                    bottom: calc(env(safe-area-inset-bottom, 0px) + var(--platform-bottom-nav-inset));
+                    left: max(var(--platform-bottom-nav-inset), var(--platform-safe-left));
+                    right: max(var(--platform-bottom-nav-inset), var(--platform-safe-right));
+                    bottom: calc(var(--platform-safe-bottom) + var(--platform-bottom-nav-inset));
                     z-index: var(--platform-bottom-nav-z-index);
                     pointer-events: none;
                 }

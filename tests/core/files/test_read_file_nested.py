@@ -1,15 +1,17 @@
-"""nested_mode / recursive / pagination для read_file (offline envelope)."""
+"""nested_mode / expansion / pagination для read_file (offline envelope)."""
 
 from __future__ import annotations
 
 import base64
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from a2a.types import Part
 
 from core.clients.llm.messages import extract_content_parts
+from core.clients.llm.mock import MockLLM
 from core.files.file_ref import FileRef
 from core.files.reader import NestedMode, ReadLane
 from core.files.reader.engine import read_files_to_envelope
@@ -28,7 +30,7 @@ _TEXT_MARKER = "NESTED_TEXT_MARKER"
 
 def _bytes_file_ref(raw: bytes, name: str, content_type: str) -> FileRef:
     path = Path(tempfile.mkdtemp()) / name
-    path.write_bytes(raw)
+    _ = path.write_bytes(raw)
     return FileRef(
         original_name=name,
         url=str(path),
@@ -38,21 +40,23 @@ def _bytes_file_ref(raw: bytes, name: str, content_type: str) -> FileRef:
 
 
 @pytest.mark.asyncio
-async def test_refs_pdf_text_and_image_no_vision(mock_llm_with_queue) -> None:
+async def test_refs_pdf_text_and_image_no_vision(
+    mock_llm_with_queue: Callable[[list[str]], MockLLM],
+) -> None:
     file_ref = _bytes_file_ref(
         pdf_text_and_embedded_image(_TEXT_MARKER),
         "nested_text_img.pdf",
         "application/pdf",
     )
-    mock_llm_with_queue([_MOCK_VISION])
+    _ = mock_llm_with_queue([_MOCK_VISION])
     args = ReadFileArgs(
         names=[file_ref.original_name],
         nested_mode=NestedMode.REFS,
-        recursive=False,
+        max_depth=0,
     )
     envelope = await read_files_to_envelope([file_ref], args, tool_name="read_file")
     file_result = envelope.files[0]
-    assert file_result.success is True
+    assert file_result.success is True, file_result.error
     assert file_result.read_lane is ReadLane.TEXT
     md = file_result.results[0].result
     assert _TEXT_MARKER in md
@@ -65,13 +69,15 @@ async def test_refs_pdf_text_and_image_no_vision(mock_llm_with_queue) -> None:
 
 
 @pytest.mark.asyncio
-async def test_parts_pdf_builds_raw_parts(mock_llm_with_queue) -> None:
+async def test_parts_pdf_builds_raw_parts(
+    mock_llm_with_queue: Callable[[list[str]], MockLLM],
+) -> None:
     file_ref = _bytes_file_ref(
         pdf_text_and_embedded_image(_TEXT_MARKER),
         "nested_parts.pdf",
         "application/pdf",
     )
-    mock_llm_with_queue([_MOCK_VISION])
+    _ = mock_llm_with_queue([_MOCK_VISION])
     args = ReadFileArgs(names=[file_ref.original_name], nested_mode=NestedMode.PARTS)
     envelope = await read_files_to_envelope([file_ref], args, tool_name="read_file")
     file_result = envelope.files[0]
@@ -92,10 +98,10 @@ async def test_parts_pdf_builds_raw_parts(mock_llm_with_queue) -> None:
     assert openai_parts[2]["type"] == "image_url"
 
 
-def test_parts_forces_recursive_off() -> None:
-    args = ReadFileArgs(nested_mode=NestedMode.PARTS, recursive=True)
-    assert args.recursive is False
-    assert ReadFileArgs(nested_mode=NestedMode.PARTS).recursive is False
+def test_parts_forces_expansion_off() -> None:
+    args = ReadFileArgs(nested_mode=NestedMode.PARTS, max_depth=1, image_mode="ocr")
+    assert args.max_depth == 0
+    assert ReadFileArgs(nested_mode=NestedMode.PARTS).max_depth == 0
 
 
 def test_read_file_args_null_prompt_strings_from_llm_wire() -> None:
@@ -114,17 +120,19 @@ def test_read_file_args_null_prompt_strings_from_llm_wire() -> None:
     assert args.summarization_model == ""
     assert args.vision_prompt == ""
     assert args.nested_mode is NestedMode.PARTS
-    assert args.recursive is False
+    assert args.max_depth == 0
 
 
 @pytest.mark.asyncio
-async def test_forced_lane_text_no_nested(mock_llm_with_queue) -> None:
+async def test_forced_lane_text_no_nested(
+    mock_llm_with_queue: Callable[[list[str]], MockLLM],
+) -> None:
     file_ref = _bytes_file_ref(
         pdf_text_and_embedded_image(_TEXT_MARKER),
         "text_lane.pdf",
         "application/pdf",
     )
-    mock_llm_with_queue([_MOCK_VISION])
+    _ = mock_llm_with_queue([_MOCK_VISION])
     args = ReadFileArgs(
         names=[file_ref.original_name],
         nested_mode=NestedMode.REFS,
@@ -137,14 +145,16 @@ async def test_forced_lane_text_no_nested(mock_llm_with_queue) -> None:
 
 
 @pytest.mark.asyncio
-async def test_forced_lane_text_skips_vision_on_scanned_pdf(mock_llm_with_queue) -> None:
+async def test_forced_lane_text_skips_vision_on_scanned_pdf(
+    mock_llm_with_queue: Callable[[list[str]], MockLLM],
+) -> None:
     """forced_lane=text не вызывает vision даже если текст страницы непригоден."""
     file_ref = _bytes_file_ref(
         pdf_printed_page("SCANNED_MENU_NO_SELECTABLE_TEXT"),
         "scanned_menu.pdf",
         "application/pdf",
     )
-    mock_llm_with_queue([_MOCK_VISION])
+    _ = mock_llm_with_queue([_MOCK_VISION])
     args = ReadFileArgs(
         names=[file_ref.original_name],
         nested_mode=NestedMode.REFS,
@@ -152,19 +162,21 @@ async def test_forced_lane_text_skips_vision_on_scanned_pdf(mock_llm_with_queue)
     )
     envelope = await read_files_to_envelope([file_ref], args, tool_name="read_file")
     file_result = envelope.files[0]
-    assert file_result.success is True
+    assert file_result.success is True, file_result.error
     assert file_result.read_lane is ReadLane.TEXT
     assert _MOCK_VISION not in file_result.results[0].result
 
 
 @pytest.mark.asyncio
-async def test_pagination_nested_window(mock_llm_with_queue) -> None:
+async def test_pagination_nested_window(
+    mock_llm_with_queue: Callable[[list[str]], MockLLM],
+) -> None:
     file_ref = _bytes_file_ref(
         pdf_multipage_nested("MULTI", pages=3),
         "multi.pdf",
         "application/pdf",
     )
-    mock_llm_with_queue([_MOCK_VISION])
+    _ = mock_llm_with_queue([_MOCK_VISION])
     first_env = await read_files_to_envelope(
         [file_ref],
         ReadFileArgs(
@@ -172,7 +184,7 @@ async def test_pagination_nested_window(mock_llm_with_queue) -> None:
             page_start=0,
             page_end=0,
             nested_mode=NestedMode.REFS,
-            recursive=False,
+            max_depth=0,
         ),
         tool_name="read_file",
     )
@@ -189,7 +201,7 @@ async def test_pagination_nested_window(mock_llm_with_queue) -> None:
             page_start=1,
             page_end=1,
             nested_mode=NestedMode.REFS,
-            recursive=False,
+            max_depth=0,
         ),
         tool_name="read_file",
     )
@@ -201,19 +213,19 @@ async def test_pagination_nested_window(mock_llm_with_queue) -> None:
 
 
 @pytest.mark.asyncio
-async def test_docx_media_nested_refs(mock_llm_with_queue) -> None:
+async def test_docx_media_nested_refs(mock_llm_with_queue: Callable[[list[str]], MockLLM]) -> None:
     file_ref = _bytes_file_ref(
         docx_heading_table_list_png("docxmedia"),
         "docx_media.docx",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     )
-    mock_llm_with_queue([_MOCK_VISION])
+    _ = mock_llm_with_queue([_MOCK_VISION])
     envelope = await read_files_to_envelope(
         [file_ref],
         ReadFileArgs(
             names=[file_ref.original_name],
             nested_mode=NestedMode.REFS,
-            recursive=False,
+            max_depth=0,
         ),
         tool_name="read_file",
     )
@@ -223,19 +235,21 @@ async def test_docx_media_nested_refs(mock_llm_with_queue) -> None:
 
 
 @pytest.mark.asyncio
-async def test_max_nested_zero_omitted_stubs(mock_llm_with_queue) -> None:
+async def test_max_nested_zero_omitted_stubs(
+    mock_llm_with_queue: Callable[[list[str]], MockLLM],
+) -> None:
     file_ref = _bytes_file_ref(
         pdf_text_and_embedded_image(_TEXT_MARKER),
         "max0.pdf",
         "application/pdf",
     )
-    mock_llm_with_queue([_MOCK_VISION])
+    _ = mock_llm_with_queue([_MOCK_VISION])
     envelope = await read_files_to_envelope(
         [file_ref],
         ReadFileArgs(
             names=[file_ref.original_name],
             nested_mode=NestedMode.REFS,
-            recursive=False,
+            max_depth=0,
             max_nested=0,
         ),
         tool_name="read_file",
@@ -247,27 +261,29 @@ async def test_max_nested_zero_omitted_stubs(mock_llm_with_queue) -> None:
 
 
 @pytest.mark.asyncio
-async def test_pseudo_text_page_hybrid_or_recursive(
-    mock_llm_with_queue,
+@pytest.mark.usefixtures("file_reader_billing_service")
+async def test_pseudo_text_page_hybrid_or_expansion(
+    mock_llm_with_queue: Callable[[list[str]], MockLLM],
 ) -> None:
-    """Псевдотекст: page hybrid и/или recursive дают MOCK_VISION в md."""
+    """Псевдотекст: page hybrid и/или expansion дают MOCK_VISION в md."""
     file_ref = _bytes_file_ref(
         pdf_printed_page("PSEUDO"),
         "pseudo.pdf",
         "application/pdf",
     )
-    mock_llm_with_queue([_MOCK_VISION, _MOCK_VISION, _MOCK_VISION])
+    _ = mock_llm_with_queue([_MOCK_VISION, _MOCK_VISION, _MOCK_VISION])
     envelope = await read_files_to_envelope(
         [file_ref],
         ReadFileArgs(
             names=[file_ref.original_name],
             nested_mode=NestedMode.REFS,
-            recursive=True,
+            max_depth=1,
+            image_mode="ocr",
         ),
         tool_name="read_file",
     )
     file_result = envelope.files[0]
-    assert file_result.success is True
+    assert file_result.success is True, file_result.error
     md = file_result.results[0].result
     assert md.strip()
     assert _MOCK_VISION in md

@@ -140,10 +140,12 @@ export class FlowUIConversation extends LitElement {
     private _unsubscribe: (() => void) | null = null;
     private _stickToBottom = true;
     private _observedFeed: HTMLElement | null = null;
-    private readonly _feedSize = new ResizeObserver(() => {
+    private readonly _feedSize = new ResizeObserver(() => this._followMessages());
+
+    private _followMessages() {
         const feed = this._observedFeed;
-        if (feed && this._stickToBottom) feed.scrollTop = feed.scrollHeight;
-    });
+        if (feed && !this.hasAttribute('data-empty') && this._stickToBottom) feed.scrollTop = feed.scrollHeight;
+    }
     private _dragDepth = 0;
     private _drafts?: ConversationDrafts | undefined;
     private _draftContext: string | null = null;
@@ -242,7 +244,7 @@ export class FlowUIConversation extends LitElement {
                 }
             }
         }
-        if (feed && this._stickToBottom) feed.scrollTop = feed.scrollHeight;
+        this._followMessages();
     }
 
     private _subscribe() {
@@ -252,7 +254,7 @@ export class FlowUIConversation extends LitElement {
 
     private _onFeedScroll(event: Event) {
         const feed = feedElement(event);
-        this._stickToBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 48;
+        this._stickToBottom = this.hasAttribute('data-empty') || feed.scrollHeight - feed.scrollTop - feed.clientHeight < 48;
     }
 
     private get _locale(): string {
@@ -543,7 +545,7 @@ export class FlowUIConversation extends LitElement {
             : [['letter', 'mail'], ['plan', 'list'], ['explain', 'search']];
         const canSuggest = !this._text && !this._sending && !this.host?.store.turnActive && !this.host?.store.streaming
             && !this.host?.userHandoff && !this.host?.hitlMode;
-        return html`<div class="greeting" ?data-start=${start}>
+        return html`<div class="greeting" ?data-start=${start} ?data-personal=${this.host?.sessionNavigation}>
             <img class="greeting-mark" src=${this._identitySrc()} alt="">
             ${start || title !== '' ? html`<h2 class="greeting-title">${start ? flowUIText(this._locale, attached ? 'chat_files_start' : 'chat_start') : title}</h2>` : nothing}
             ${greeting !== '' ? html`<p>${greeting}</p>` : nothing}

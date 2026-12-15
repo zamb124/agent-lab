@@ -137,7 +137,7 @@ async def test_multi_file_batch_mixed_lanes(
     pdf_ref = await store_corpus_in_files_service(frontend_di, pdf_entry, unique_id=unique_id)
     image_ref = await store_corpus_in_files_service(frontend_di, image_entry, unique_id=unique_id)
 
-    args = ReadFileArgs(names=[pdf_ref.original_name, image_ref.original_name], budget=180_000)
+    args = ReadFileArgs(names=[pdf_ref.original_name, image_ref.original_name], budget=180_000, image_mode="ocr")
     envelope = await read_files_to_envelope([pdf_ref, image_ref], args, tool_name="read_file")
 
     assert envelope.files_processed == 2

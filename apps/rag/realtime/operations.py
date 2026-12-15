@@ -312,6 +312,7 @@ async def _enqueue_s3_indexing_task(
     task = await enqueue(
         RAG_INDEX_DOCUMENT_S3,
         company_id=company_id,
+        workspace_namespace=require_context().active_namespace,
         namespace_id=namespace_id,
         s3_key=s3_key,
         document_name=document_name,

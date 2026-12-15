@@ -28,7 +28,18 @@ from apps.flows.src.tools.decorator import tool
 from apps.flows.tools.tool_access import STANDARD_USER_TOOL_GROUPS
 from core.capabilities import CapabilityCallRequest
 from core.clients.sandbox_client import SandboxClient
+from core.files.comparison import CompareFilesArgs, ComparisonAnalysis
 from core.files.file_ref import FileRef
+from core.files.image_region import LocateImageRegionsArgs, MaterializeImageRegionsArgs
+from core.files.operations import (
+    CreateFileArgs,
+    EditFileArgs,
+    FilePart,
+    GrepFilesArgs,
+    ReplaceFileArgs,
+    SearchOutput,
+    SearchTarget,
+)
 from core.files.reader.models import (
     MAX_NESTED_DEFAULT,
     MAX_READ_BUDGET,
@@ -40,13 +51,15 @@ from core.files.reader.models import (
     NestedMode,
     PageLayout,
     PageLayoutKind,
-    ReadFileArgs,
     ReadFileEnvelope,
+    ReadFileInput,
     ReadLane,
+    RecognitionOptions,
     StopReason,
 )
 from core.files.writer.exceptions import FileWriteError
-from core.models.base import StrictBaseModel
+from core.files.writer.models import DEFAULT_LAYOUT, ContentMode
+from core.models.i18n_models import Language
 from core.types import JsonArray, JsonObject, require_json_array, require_json_object
 
 _CREATE_FILE_TOOL_DESCRIPTION = """
@@ -57,11 +70,12 @@ file_size, checksum (если есть), is_public.
 Ошибки (нет компании в контексте, неверный base64, нет расширения в имени и т.д.) — исключение.
 
 Параметры вызова:
-- content (строка): всегда передаётся как текст в JSON. Содержимое зависит от content_mode.
+- Передайте один из трёх вариантов. В content поместите текст, в parts перечислите источники для сборки, а в search задайте критерии поиска для полного отчёта в JSON или XLSX.
+- Для отчёта передайте original_name с расширением .json или .xlsx. В search используйте параметры grep_files без offset, max_per_file и output=exists. Лимит предпросмотра не сокращает сохранённый отчёт.
 - original_name (строка): имя файла с расширением, например report.docx или data.xlsx.
   Расширение обязательно — по нему выбирается формат результата. Без точки и расширения вызов завершится ошибкой.
 - content_mode (строка, по умолчанию auto): как интерпретировать content.
-  • auto — для строки платформа сама определяет: markdown, base64 или обычный текст.
+  • auto — платформа распознаёт Markdown и обычный текст. Строки сохраняют свой текстовый смысл.
     Бинарник через этот tool: закодируй в base64 в content и поставь content_mode=base64.
   • markdown — content трактуется как Markdown (GFM): заголовки, списки, **жирный**, ссылки, таблицы с |.
   • base64 — content — одна строка base64 (без переносов); декодируется в байты и кладётся в файл как есть (тип по расширению).
@@ -70,70 +84,49 @@ file_size, checksum (если есть), is_public.
 Формат результата по расширению original_name (режим markdown или auto с распознанным markdown):
 - .md — текст Markdown как файл.
 - .txt — обычный текст.
-- .html — HTML с разметкой из Markdown; встроенные по URL изображения (синтаксис картинки в Markdown с https-ссылкой) подтягиваются и вставляются.
-- .pdf — PDF-документ из Markdown (таблицы |...|, абзацы, встроенные по URL картинки).
-- .docx — Word из Markdown (таблицы и картинки по URL).
-- .xlsx — таблица Excel: GFM-таблицы из Markdown становятся листами/ячейками; картинки по возможности вставляются.
-
-Картинки в Markdown: стандартный синтаксис «восклицательный знак, квадратные скобки с alt, круглые скобки с https- или http-URL».
-Пример заполнения круглых скобок: публичный URL вида `https://хост/путь/к файлу.png`. По такой ссылке файл скачивается и вставляется в html/pdf/docx/xlsx. Локальные пути без URL не подставляются.
+- .html, .docx, .xlsx и .pdf — документы с таблицами и изображениями.
+Для вставки используйте ![Подпись](platform-file:ID) с file_id доступного изображения PNG, JPEG, GIF или WebP.
+Внешние адреса не загружаются. Примеры кода помещайте в блоки кода.
 
 Примеры JSON-аргументов для вызова tool:
 1) Отчёт в Word из Markdown:
    {"content": "# Итог\\n\\n- пункт 1\\n- пункт 2\\n\\n| Кол1 | Кол2 |\\n| --- | --- |\\n| a | b |", "original_name": "otchet.docx", "content_mode": "markdown"}
 2) Простой текстовый файл:
    {"content": "Строка1\\nСтрока2", "original_name": "notes.txt", "content_mode": "raw"}
-3) То же через auto (если текст не похож на base64):
+3) Автоматическое распознавание Markdown
    {"content": "# Заголовок\\n\\nТекст", "original_name": "page.html", "content_mode": "auto"}
 4) Положить уже закодированные байты (например готовый маленький бинарник в base64):
    {"content": "UEsDBBQAAAAIA...", "original_name": "dump.bin", "content_mode": "base64"}
 
+Для сборки без передачи содержимого в диалог передай parts вместо content. Например, parts=[{"file_id":"A"},"# Приложение",{"file_id":"B","page_start":2,"page_end":3}].
 Когда выбирать этот tool: пользователь просит сформировать файл (отчёт, таблицу, PDF, HTML, docx) и получить ссылку.
 После успеха сообщи пользователю url или file_id из ответа.
 """.strip()
 
 
-class CreateFileArgs(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    content: str = Field(
-        ...,
-        description="Содержимое файла в зависимости от content_mode; подробности — в описании тула create_file.",
-    )
-    original_name: str = Field(
-        ...,
-        min_length=1,
-        description="Имя файла с расширением (например report.docx); расширение обязательно.",
-    )
-    content_mode: Literal["auto", "markdown", "base64", "raw"] = Field(
-        "auto",
-        description="auto — автоопределение; markdown — GFM; base64 — бинарные байты строкой; raw — UTF-8 текст.",
-    )
-
-
 def _resolve_file_refs_for_read(
     state: ExecutionState,
     names: list[str],
-) -> tuple[list[FileRef], list[FileResult]]:
+) -> tuple[list[FileRef], dict[int, FileResult]]:
     """Разрешает имена в FileRefs. Возвращает (найденные, ошибки для ненайденных)."""
     all_files = state.files
     file_refs: list[FileRef] = []
-    errors: list[FileResult] = []
-    for name in names:
+    errors: dict[int, FileResult] = {}
+    for index, name in enumerate(names):
+        if sum(f.original_name == name for f in all_files) > 1:
+            raise ValueError(f"Ambiguous file name {name!r}. Select refs by file_id.")
         finfo = find_file(all_files, name)
         if finfo is None:
-            errors.append(
-                FileResult(
-                    file_name=name,
-                    success=False,
-                    error=f"Файл '{name}' не найден. Доступные: {[file_ref.original_name for file_ref in all_files]}",
-                    kind=FileReadKind.UNKNOWN,
-                    read_lane=ReadLane.TEXT,
-                    page_layout=PageLayout(kind=PageLayoutKind.VIRTUAL, page_size=0, pages_total=0),
-                    pages_total=0,
-                    stop_reason=StopReason.ERROR,
-                    continuation=Continuation(),
-                )
+            errors[index] = FileResult(
+                file_name=name,
+                success=False,
+                error=f"Файл '{name}' не найден. Доступные: {[file_ref.original_name for file_ref in all_files]}",
+                kind=FileReadKind.UNKNOWN,
+                read_lane=ReadLane.TEXT,
+                page_layout=PageLayout(kind=PageLayoutKind.VIRTUAL, page_size=0, pages_total=0),
+                pages_total=0,
+                stop_reason=StopReason.ERROR,
+                continuation=Continuation(),
             )
         else:
             file_refs.append(finfo)
@@ -161,8 +154,8 @@ def _upsert_nested_refs(state: ExecutionState, files: list[FileResult]) -> None:
             )
 
 
-def _read_file_capability_kwargs(args: ReadFileArgs, file_ids: list[str]) -> JsonObject:
-    dumped = require_json_object(args.model_dump(mode="json"), "ReadFileArgs")
+def _read_file_capability_kwargs(args: ReadFileInput, file_ids: list[str]) -> JsonObject:
+    dumped = require_json_object(args.model_dump(mode="json"), "ReadFileInput")
     _ = dumped.pop("names", None)
     if not args.refs and not args.cursors:
         dumped["file_ids"] = file_ids
@@ -173,7 +166,7 @@ def _read_file_capability_kwargs(args: ReadFileArgs, file_ids: list[str]) -> Jso
     name="read_file",
     effects=["read"],
     description=(
-        "Выбери файлы по names либо refs с file_id, checksum и диапазоном page_start..page_end с нуля. "
+        "Читает Markdown. Выбери файлы по names либо refs с file_id, checksum и диапазоном page_start..page_end с нуля. "
         "mode=overview — узнать page_layout.pages_total без OCR, content — прочитать Markdown. "
         "При обрезке передай только cursors из continuation.cursor. "
         "Результат страниц — markdown с якорями вложенного content. "
@@ -182,19 +175,18 @@ def _read_file_capability_kwargs(args: ReadFileArgs, file_ids: list[str]) -> Jso
         "page_summarizations=true: LLM-суммаризация страниц (текст + nested images multimodal). "
         "summarization_schema: JSON Schema object — structured summary через forced tool "
         "submit_page_summary (page_summarizations=true обязателен); result страницы — JSON. "
-        "recursive=true (default, только refs): один уровень авто-read nested в окне; "
-        "при parts recursive выключается. "
-        "Vision/OCR страницы — если текст layout непригоден; nested OCR — recursive/parts. "
-        "Исполнение — capability files.read через Sandbox."
+        "По умолчанию возвращай ссылки на вложения без OCR. max_depth=1 раскрывает их, "
+        "image_mode=ocr извлекает текст, describe описывает изображение. "
     ),
     tags=["files"],
-    parameters_model=ReadFileArgs,
+    parameters_model=ReadFileInput,
     permission=list(STANDARD_USER_TOOL_GROUPS),
 )
 async def read_file(
     refs: list[FileSelection] | None = None,
     cursors: list[str] | None = None,
-    mode: Literal["content","overview"] = "content",
+    allow_models: bool = True,
+    mode: Literal["content", "overview"] = "content",
     page_offset: int = 0,
     names: list[str] | None = None,
     page_start: int = 0,
@@ -206,12 +198,11 @@ async def read_file(
     vision_prompt: str = "",
     vision_model: str | None = None,
     compression: CompressionMode | None = None,
-    transcription_company_id: str | None = None,
     forced_lane: ReadLane | None = None,
-    persist_assets_namespace: str | None = None,
     budget: int = MAX_READ_BUDGET,
     nested_mode: NestedMode = NestedMode.REFS,
-    recursive: bool = True,
+    max_depth: int = 0,
+    image_mode: Literal["refs", "ocr", "describe"] = "refs",
     max_nested: int = MAX_NESTED_DEFAULT,
     *,
     state: ExecutionState,
@@ -226,17 +217,18 @@ async def read_file(
         if names:
             raise ValueError("Choose names, refs or cursors")
         file_refs = []
-        errors = []
+        errors = {}
         resolved_names = []
     elif names:
         file_refs, errors = _resolve_file_refs_for_read(state, names)
         resolved_names = names
     else:
         file_refs = list(all_files)
-        errors = []
+        errors = {}
         resolved_names = [file_ref.original_name for file_ref in file_refs]
 
-    args = ReadFileArgs(
+    args = ReadFileInput(
+        allow_models=allow_models,
         names=resolved_names,
         refs=refs if refs is not None else [],
         cursors=cursors if cursors is not None else [],
@@ -251,19 +243,19 @@ async def read_file(
         vision_prompt=vision_prompt,
         vision_model=vision_model,
         compression=resolved_compression,
-        transcription_company_id=transcription_company_id,
         forced_lane=forced_lane,
-        persist_assets_namespace=persist_assets_namespace,
         budget=budget,
         nested_mode=nested_mode,
-        recursive=recursive,
+        max_depth=max_depth,
+        image_mode=image_mode,
         max_nested=max_nested,
     )
 
     if not file_refs and errors:
         raise ValueError(
             "; ".join(
-                err.error if err.error else f"File '{err.file_name}' not found" for err in errors
+                err.error if err.error else f"File '{err.file_name}' not found"
+                for err in errors.values()
             )
         )
     if not file_refs and not (refs or cursors):
@@ -296,12 +288,12 @@ async def read_file(
         raise RuntimeError("files.read returned empty result")
     envelope = ReadFileEnvelope.model_validate(response.result)
     if errors:
-        envelope = envelope.model_copy(
-            update={
-                "files": errors + envelope.files,
-                "files_processed": envelope.files_processed + len(errors),
-            }
-        )
+        found = iter(envelope.files)
+        envelope.files = [
+            errors[i] if i in errors else next(found) for i in range(len(resolved_names))
+        ]
+        envelope.names = resolved_names
+        envelope.files_processed = len(envelope.files)
 
     _upsert_nested_refs(state, envelope.files)
     # bytes nested остаются в envelope для llm_runner → Part(raw); activity JSON strip'ится там.
@@ -318,9 +310,15 @@ async def read_file(
     permission=list(STANDARD_USER_TOOL_GROUPS),
 )
 async def create_file(
-    content: str,
     original_name: str,
-    content_mode: Literal["auto", "markdown", "base64", "raw"] = "auto",
+    content: str | None = None,
+    parts: list[FilePart] | None = None,
+    search: GrepFilesArgs | None = None,
+    recognition: RecognitionOptions | None = None,
+    docx_language: Language | None = None,
+    docx_image_width_inches: float = DEFAULT_LAYOUT.docx_image_width_inches,
+    pdf_max_image_width_pt: float = DEFAULT_LAYOUT.pdf_max_image_width_pt,
+    content_mode: ContentMode = "auto",
     *,
     state: ExecutionState,
     sandbox_client: SandboxClient,
@@ -342,11 +340,20 @@ async def create_file(
         CapabilityCallRequest(
             context=execution_context,
             name="files.create",
-            kwargs={
-                "content": content,
-                "original_name": original_name,
-                "content_mode": content_mode,
-            },
+            kwargs=require_json_object(
+                CreateFileArgs(
+                    content=content,
+                    parts=parts,
+                    search=search,
+                    recognition=recognition,
+                    docx_language=docx_language,
+                    docx_image_width_inches=docx_image_width_inches,
+                    pdf_max_image_width_pt=pdf_max_image_width_pt,
+                    original_name=original_name,
+                    content_mode=content_mode,
+                ).model_dump(mode="json", exclude_none=True),
+                "files.create",
+            ),
         ),
         timeout=timeout,
     )
@@ -355,17 +362,6 @@ async def create_file(
     upsert_state_file(state, file_item)
     _ = show_files(state, [file_item])
     return payload
-
-
-class ReplaceFileArgs(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    file_id: str = Field(..., min_length=1, description="ID существующего файла.")
-    content: str = Field(..., description="Новое содержимое файла.")
-    content_mode: Literal["auto", "markdown", "base64", "raw"] = Field(
-        "raw",
-        description="auto, markdown, base64 или raw.",
-    )
 
 
 class DeleteFileArgs(BaseModel):
@@ -386,7 +382,11 @@ class DeleteFileArgs(BaseModel):
 async def replace_file(
     file_id: str,
     content: str,
-    content_mode: Literal["auto", "markdown", "base64", "raw"] = "raw",
+    content_mode: ContentMode = "raw",
+    expected_checksum: str | None = None,
+    docx_language: Language | None = None,
+    docx_image_width_inches: float = DEFAULT_LAYOUT.docx_image_width_inches,
+    pdf_max_image_width_pt: float = DEFAULT_LAYOUT.pdf_max_image_width_pt,
     *,
     state: ExecutionState,
     sandbox_client: SandboxClient,
@@ -400,11 +400,18 @@ async def replace_file(
         CapabilityCallRequest(
             context=execution_context,
             name="files.replace",
-            kwargs={
-                "file_id": file_id,
-                "content": content,
-                "content_mode": content_mode,
-            },
+            kwargs=require_json_object(
+                ReplaceFileArgs(
+                    file_id=file_id,
+                    content=content,
+                    content_mode=content_mode,
+                    expected_checksum=expected_checksum,
+                    docx_language=docx_language,
+                    docx_image_width_inches=docx_image_width_inches,
+                    pdf_max_image_width_pt=pdf_max_image_width_pt,
+                ).model_dump(mode="json", exclude_none=True),
+                "files.replace",
+            ),
         ),
         timeout=timeout,
     )
@@ -414,25 +421,13 @@ async def replace_file(
     return payload
 
 
-class EditFileArgs(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=False)
-
-    file_id: str = Field(..., min_length=1, description="ID текстового файла.")
-    search_text: str = Field(..., min_length=1, description="Точный фрагмент для замены.")
-    replacement_text: str = Field(..., description="Новый фрагмент. Может быть пустым.")
-    replace_all: bool = Field(
-        default=False,
-        description="Заменить все вхождения. Без флага требуется ровно одно.",
-    )
-
-
 @tool(
     name="edit_file",
     effects=["update"],
     confirmation_floor="preview",
     description=(
         "Заменяет точный фрагмент в UTF-8 файле и сохраняет тот же file_id. "
-        "Несколько вхождений без replace_all — ошибка."
+        "Для одного из нескольких совпадений укажи occurrence с единицы и expected_checksum. Для всех укажи replace_all."
     ),
     tags=["files"],
     parameters_model=EditFileArgs,
@@ -443,6 +438,8 @@ async def edit_file(
     search_text: str,
     replacement_text: str,
     replace_all: bool = False,
+    occurrence: int | None = None,
+    expected_checksum: str | None = None,
     *,
     state: ExecutionState,
     sandbox_client: SandboxClient,
@@ -457,17 +454,29 @@ async def edit_file(
             context=execution_context,
             name="files.edit",
             kwargs={
+                "expected_checksum": expected_checksum,
                 "file_id": file_id,
                 "search_text": search_text,
                 "replacement_text": replacement_text,
                 "replace_all": replace_all,
+                "occurrence": occurrence,
             },
         ),
         timeout=timeout,
     )
     if response.result is None:
         raise RuntimeError("files.edit returned empty result")
-    return require_json_object(response.result, "edit_file.response")
+    result = require_json_object(response.result, "edit_file.response")
+    for current in state.files:
+        if current.file_id == file_id:
+            upsert_state_file(
+                state,
+                current.model_copy(
+                    update={"checksum": result["checksum"], "file_size": result["file_size"]}
+                ),
+            )
+            break
+    return result
 
 
 class ListFilesArgs(BaseModel):
@@ -552,45 +561,117 @@ async def glob_files(
     return require_json_object(response.result, "glob_files.response")
 
 
-class GrepFilesArgs(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    pattern: str = Field(..., min_length=1, description="Подстрока в тексте файла.")
-    name: str = Field(default="", description="Подстрока имени. Пустая строка не фильтрует.")
-    glob: str | None = Field(default=None, description="fnmatch по имени. Без поля не фильтрует.")
-    limit: int = Field(default=50, ge=1, le=100, description="Сколько совпадений вернуть.")
+@tool(
+    name="compare_files",
+    effects=["create"],
+    confirmation_floor="preview",
+    description="Сопоставляет Markdown двух файлов или их страниц построчно. Для сравнения содержимого архивов задай archive_depth. exact работает без модели. semantic и both передают изменённые фрагменты модели для пояснений, используй только при явном запросе смыслового сравнения. Полный отчёт сохраняет в Документах сессии. Проверь complete и warnings перед выводом.",
+    tags=["files"],
+    parameters_model=CompareFilesArgs,
+    permission=list(STANDARD_USER_TOOL_GROUPS),
+)
+async def compare_files(
+    left: FileSelection,
+    right: FileSelection,
+    original_name: str = "comparison.txt",
+    archive_depth: int = 0,
+    recognition: RecognitionOptions | None = None,
+    analysis: ComparisonAnalysis | None = None,
+    mode: Literal["exact", "semantic", "both"] = "exact",
+    *,
+    state: ExecutionState,
+    sandbox_client: SandboxClient,
+) -> JsonObject:
+    args = CompareFilesArgs(
+        archive_depth=archive_depth,
+        left=left,
+        right=right,
+        original_name=original_name,
+        mode=mode,
+        recognition=recognition,
+        analysis=analysis,
+    )
+    response = await sandbox_client.call(
+        CapabilityCallRequest(
+            context=capability_execution_context(state, allowed_capabilities=["files.compare"]),
+            name="files.compare",
+            kwargs=require_json_object(args.model_dump(mode="json"), "compare_files"),
+        ),
+        timeout=float(get_flows_settings().node_execution_wall_time_cap_seconds),
+    )
+    result = require_json_object(response.result, "compare_files.response")
+    report = FileRef.model_validate(result["file"])
+    upsert_state_file(state, report)
+    _ = show_files(state, [report])
+    return result
 
 
 @tool(
     name="grep_files",
     effects=["read"],
     description=(
-        "Ищет подстроку в UTF-8 файлах компании не больше 1 МБ. "
-        "glob ограничивает имена шаблоном fnmatch. Видны только файлы, которые пользователь может читать."
+        "Ищет строки Markdown в refs, каталоге catalog_id, по имени, маске или во всей компании при company=true. pattern принимает строку или список. mode=regex включает ограниченные регулярные выражения. "
+        "target=text ищет без разметки, target=name только в имени. "
+        "Для поиска в архиве укажи archive_depth и маски glob и exclude. "
+        "output=exists проверяет наличие без выдачи текста, count считает строки и вхождения, occurrences показывает каждое вхождение. "
+        "Для полной выгрузки без передачи строк в чат вызови create_file с search и именем .json или .xlsx. В XLSX последняя колонка содержит ссылку для refs в read_file."
     ),
     tags=["files"],
     parameters_model=GrepFilesArgs,
     permission=list(STANDARD_USER_TOOL_GROUPS),
 )
 async def grep_files(
-    pattern: str,
+    pattern: str | list[str],
+    archive_depth: int = 0,
+    exclude: list[str] | None = None,
+    output: SearchOutput = "lines",
+    target: SearchTarget = "markdown",
+    max_per_file: int | None = None,
+    recognition: RecognitionOptions | None = None,
     name: str = "",
     glob: str | None = None,
     limit: int = 50,
+    refs: list[FileSelection] | None = None,
+    company: bool = False,
+    catalog_id: str | None = None,
+    mode: Literal["literal", "regex"] = "literal",
+    ignore_case: bool = False,
+    whole_word: bool = False,
+    whole_line: bool = False,
+    invert: bool = False,
+    before: int = 0,
+    after: int = 0,
+    offset: int = 0,
     *,
     state: ExecutionState,
     sandbox_client: SandboxClient,
 ) -> JsonObject:
-    if glob == "":
-        raise ValueError("glob must be a non-empty string")
     timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
-    execution_context = capability_execution_context(
-        state,
-        allowed_capabilities=["files.grep"],
+    execution_context = capability_execution_context(state, allowed_capabilities=["files.grep"])
+    args = GrepFilesArgs(
+        recognition=recognition,
+        pattern=pattern,
+        refs=refs,
+        output=output,
+        target=target,
+        archive_depth=archive_depth,
+        exclude=exclude or [],
+        max_per_file=max_per_file,
+        company=company,
+        catalog_id=catalog_id,
+        mode=mode,
+        ignore_case=ignore_case,
+        whole_word=whole_word,
+        whole_line=whole_line,
+        invert=invert,
+        before=before,
+        after=after,
+        offset=offset,
+        name=name,
+        glob=glob,
+        limit=limit,
     )
-    kwargs: JsonObject = {"pattern": pattern, "name": name, "limit": limit}
-    if glob is not None:
-        kwargs["glob"] = glob
+    kwargs = require_json_object(args.model_dump(mode="json", exclude_none=True), "grep_files")
     response = await sandbox_client.call(
         CapabilityCallRequest(
             context=execution_context,
@@ -634,54 +715,6 @@ async def delete_file(
     return require_json_object(response.result, "delete_file.response")
 
 
-class LocateImageRegionsArgs(StrictBaseModel):
-    sections: JsonArray = Field(
-        ...,
-        description=(
-            "Секции: у item.photo={file_id,page} image edit вырежет фото с этой страницы; "
-            "photo=null — пропуск. Промпт — crop_prompt_template caller'а."
-        ),
-    )
-    crop_prompt_template: str = Field(
-        ...,
-        min_length=1,
-        description=(
-            "Шаблон промпта image edit. Плейсхолдеры: {name}, {page}, {ingredients}."
-        ),
-    )
-    studio_prompt_template: str = Field(
-        default="",
-        description=(
-            "Опциональный второй проход (product-studio) по результату crop; "
-            "те же плейсхолдеры. Пустая строка — без studio."
-        ),
-    )
-    include_bytes_b64: bool = Field(
-        default=False,
-        description="True — в photo добавить bytes_b64 + content_type для превью в JSON tree.",
-    )
-
-
-class MaterializeImageRegionsArgs(StrictBaseModel):
-    sections: JsonArray = Field(
-        description=(
-            "Список секций с photo-регионами: у каждой секции photo — "
-            "{file_id, page, x0, y0, x1, y1} в нормализованных долях кадра, либо null."
-        ),
-    )
-    attachment_file_ids: list[str] = Field(
-        default_factory=list,
-        description=(
-            "Разрешённые file_id вложений-источников. Crop только из этого списка; "
-            "пустой список — ни один регион не материализуется."
-        ),
-    )
-    include_bytes_b64: bool = Field(
-        default=False,
-        description="True — в photo добавить bytes_b64 + content_type для превью в JSON tree.",
-    )
-
-
 @tool(
     name="files_locate_image_regions",
     description=(
@@ -702,6 +735,7 @@ async def files_locate_image_regions(
     state: ExecutionState,
     sections: JsonArray,
     crop_prompt_template: str,
+    model: str | None = None,
     studio_prompt_template: str = "",
     include_bytes_b64: bool = False,
     sandbox_client: SandboxClient,
@@ -719,6 +753,7 @@ async def files_locate_image_regions(
             kwargs={
                 "sections": list(sections),
                 "crop_prompt_template": crop_prompt_template,
+                "model": model,
                 "studio_prompt_template": studio_prompt_template,
                 "include_bytes_b64": include_bytes_b64,
             },
@@ -732,7 +767,7 @@ async def files_locate_image_regions(
     name="files_materialize_image_regions",
     description=(
         "Crop photo regions from attachments by normalized bbox "
-        "(file_id, page, x0,y0,x1,y1 fractions) into separate ephemeral JPEG files. "
+        "(file_id, page, x0,y0,x1,y1 fractions) into JPEG files in the current session. "
         "already_cropped photos are kept (optional bytes_b64). "
         "Returns sections with photo={file_id}; failed crops become photo=null."
     ),

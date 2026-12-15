@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
-from core.files.reader.markdown import page_to_markdown, strip_nested_bytes
+from core.files.reader.markdown import render_markdown_page, strip_nested_bytes
 from core.files.reader.models import (
     MAX_READ_BUDGET,
     ContentMode,
     Continuation,
     FileExtract,
     FileResult,
+    FileSelection,
     NestedContent,
     NestedMode,
     PageResult,
@@ -38,7 +40,12 @@ def _resolve_window(pages_total: int, page_start: int, page_end: int) -> tuple[i
     return start, end
 
 
-def _apply_budget(candidates: list[_Candidate], budget: int, offset: int) -> tuple[list[PageResult], bool]:
+_FILE_LINK = re.compile(r"!?\[[^\]\n]{0,1024}\]\(platform-file:[^\s)]*\)")
+
+
+def _apply_budget(
+    candidates: list[_Candidate], budget: int, offset: int
+) -> tuple[list[PageResult], bool, int | None]:
     """Лимит относится только к содержимому. Позиция продолжения — внутри исходной страницы."""
     results: list[PageResult] = []
     for candidate in candidates:
@@ -46,18 +53,37 @@ def _apply_budget(candidates: list[_Candidate], budget: int, offset: int) -> tup
             raise ValueError("Offset beyond end of page")
         text = candidate.text[offset:]
         if text and not budget:
-            return results, True
-        portion = text[:budget]
+            return results, True, None
+        minimum = None
+        stop = budget
+        if stop < len(text) and "platform-file:" in text:
+            for link in _FILE_LINK.finditer(text):
+                if link.start() >= stop:
+                    break
+                if link.end() > stop:
+                    stop = link.start()
+                    minimum = link.end() - stop
+                    break
+        if not stop and text:
+            return results, True, minimum
+        portion = text[:stop]
         truncated = len(portion) < len(text)
-        results.append(PageResult(
-            page=candidate.page, label=candidate.label, content_mode=candidate.content_mode,
-            offset=offset, span_chars=len(portion), truncated=truncated, result=portion,
-        ))
+        results.append(
+            PageResult(
+                page=candidate.page,
+                label=candidate.label,
+                content_mode=candidate.content_mode,
+                offset=offset,
+                span_chars=len(portion),
+                truncated=truncated,
+                result=portion,
+            )
+        )
         if truncated:
-            return results, True
+            return results, True, minimum
         budget -= len(portion)
         offset = 0
-    return results, False
+    return results, False, None
 
 
 async def render_file_result(
@@ -66,6 +92,7 @@ async def render_file_result(
     *,
     tool_name: str,
     budget: int,
+    source: FileSelection | None = None,
     nested: list[NestedContent] | None = None,
     recursive_texts: dict[str, str] | None = None,
     omitted_anchors: set[str] | None = None,
@@ -107,7 +134,8 @@ async def render_file_result(
             file_id=file_id, next_page_start=0, has_more=False, next_actions=[]
         ),
         nested_mode=args.nested_mode,
-        recursive=args.recursive,
+        max_depth=args.max_depth,
+        image_mode=args.image_mode,
         nested=nested_for_result,
     )
 
@@ -154,8 +182,10 @@ async def render_file_result(
                 page=p.index,
                 label=p.label,
                 content_mode=p.content_mode,
-                text=page_to_markdown(
+                text=render_markdown_page(
+                    extract,
                     p,
+                    source=source,
                     nested=nested_items,
                     recursive_texts=ocr_map,
                     omitted_anchors=omitted,
@@ -164,7 +194,10 @@ async def render_file_result(
             for p in selected
         ]
 
-    results, budget_hit = _apply_budget(candidates, budget, args.page_offset)
+    results, budget_hit, minimum = _apply_budget(candidates, budget, args.page_offset)
+    # A bounded decoder can return just the first portion of the requested range.
+    if selected and selected[-1].index < end:
+        budget_hit = True
     truncated_any = any(r.truncated for r in results)
     pages_processed = len(results)
 
@@ -180,7 +213,7 @@ async def render_file_result(
 
     complete = stop_reason == StopReason.COMPLETE
 
-    next_offset = 0
+    next_offset = args.page_offset if not pages_processed and budget_hit else 0
     if truncated_any:
         last = results[-1]
         next_page_start = last.page
@@ -200,7 +233,7 @@ async def render_file_result(
         tool_name=tool_name,
         file_name=extract.file_name,
         file_id=file_id,
-        has_more=has_more,
+        has_more=has_more and budget_hit,
         next_page_start=next_page_start,
         next_offset=next_offset,
         page_end=args.page_end if budget_hit else -1,
@@ -208,6 +241,10 @@ async def render_file_result(
         budget_stalled=(pages_processed == 0 and budget_hit),
         budget=budget,
     )
+    if minimum and not results:
+        next_actions = [f"Increase the character budget to at least {minimum} for the next link."]
+    shown = {item.page for item in results}
+    nested_for_result = [item for item in nested_for_result if item.page_index in shown]
 
     return base.model_copy(
         update={
@@ -223,6 +260,7 @@ async def render_file_result(
                 file_id=file_id,
                 next_page_start=next_page_start if has_more else 0,
                 next_offset=next_offset,
+                minimum_budget=minimum,
                 has_more=has_more,
                 next_actions=next_actions,
             ),
@@ -255,7 +293,7 @@ def _build_next_actions(
         quoted = f'names=["{file_name}"]'
     actions: list[str] = []
     if budget_stalled:
-        bigger = max(1,min(budget * 2, MAX_READ_BUDGET))
+        bigger = max(1, min(budget * 2, MAX_READ_BUDGET))
         actions.append(f"{tool_name}({quoted}, budget={bigger})")
     if next_offset:
         quoted += f", page_offset={next_offset}"

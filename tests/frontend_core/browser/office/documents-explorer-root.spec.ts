@@ -144,6 +144,12 @@ function installOfficeWs() {
         if (opts.type === 'office/integration/status_requested') {
             return { configured: true };
         }
+        if (opts.type === 'office/catalogs/rag_search_requested') {
+            return {
+                items: [{ ...FLOWS_DOC, snippet: 'Payment on delivery', page: 1, line: 3 }],
+                searched: 1, complete: true,
+            };
+        }
         if (opts.type === 'office/documents/list_requested') {
             const payload = opts.payload;
             if (!payload || typeof payload !== 'object') {
@@ -309,6 +315,37 @@ describe('office documents explorer root', () => {
             const ids = call.payload && Array.isArray(call.payload.catalog_ids) ? call.payload.catalog_ids : [];
             return ids.length > 0;
         })).to.equal(true);
+    });
+
+    it('limits text search to checked files until the user chooses the whole folder', async () => {
+        getPlatformBus().dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {
+            routeKey: 'documents_list', params: {}, pathname: '/documents',
+            search: '?namespace=default&catalog_id=cat-flows',
+        }, { source: 'system' });
+        const page = await fixture<TestEl>(html`<office-documents-explorer-page></office-documents-explorer-page>`);
+        const root = shadow(page);
+        const selector = 'platform-file-row[item-key="file-in-flows"]';
+        await waitUntil(() => q(root, selector), 'catalog file available');
+        qs(root, selector).dispatchEvent(new CustomEvent('select-toggle', { detail: { itemKey: FLOWS_DOC.file_id } }));
+        await elementUpdated(page);
+        const search = qs(root, '.bulk-actions .btn-secondary');
+        expect(search.textContent.trim()).to.equal(documentsEn.bulk.search);
+        search.click();
+        await elementUpdated(page);
+        const toolbar = qs(root, 'office-file-toolbar');
+        expect(toolbar.getAttribute('search-mode')).to.equal('literal');
+        expect(q(root, '.bulk-actions .btn-danger')).to.equal(null);
+        toolbar.dispatchEvent(new CustomEvent('search-change', { detail: { searchQuery: 'Payment' } }));
+        const calls = () => wsMock.calls.filter((item: { type: string }) => item.type === 'office/catalogs/rag_search_requested');
+        await waitUntil(() => calls().length > 0, 'selection search');
+        expect(calls()[0].payload.file_ids).to.deep.equal([FLOWS_DOC.file_id]);
+        expect(calls()[0].payload.match_mode).to.equal('literal');
+        const results = qs(root, 'office-catalog-semantic-search-results');
+        await waitUntil(() => q(shadow(results), 'mark'), 'highlight available');
+        qs(root, '.bulk-actions .btn-secondary').click();
+        await waitUntil(() => calls().length > 1, 'expanded search');
+        expect(calls()[1].payload.file_ids).to.equal(undefined);
+        expect(calls()[1].payload.query).to.equal('Payment');
     });
 
     it('query catalog_id opens nested catalog after catalogs load', async () => {

@@ -28,21 +28,23 @@ from apps.flows.tools.documents.documents_catalog import (
     documents_find,
     documents_get_link,
     documents_list_catalog,
-    documents_read,
 )
+from apps.flows.tools.files.files import read_file
 from core.a2a import mapping_from_struct
 from core.clients.documents_client import DocumentsClient
+from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
 from core.config import get_settings
 from core.context import clear_context, set_context
 from core.di import require_di
+from core.files.reader.models import ReadFileEnvelope
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.types import JsonObject, require_json_object
 from tests.flows.durable_runtime_harness import ensure_workflow_started
 from tests.office.helpers import upload_office_file_bytes
 
-_PEER_CLIENTS = (DocumentsClient(ServiceClient()),)
+_PEER_CLIENTS = (DocumentsClient(ServiceClient()), SandboxClient(ServiceClient()))
 
 
 pytestmark = [
@@ -244,6 +246,7 @@ def documents_catalog_runtime_context(
 
 @pytest.mark.asyncio
 @pytest.mark.no_service_client_patch
+@pytest.mark.usefixtures("app")
 async def test_documents_catalog_tools_deep_tree_all_modes(
     documents_catalog_runtime_context,
     office_client_http,
@@ -427,20 +430,12 @@ async def test_documents_catalog_tools_deep_tree_all_modes(
     assert auto_after_rag["mode_used"] == "semantic"
     assert leaf_file_id in _file_ids(auto_after_rag, "items")
 
-    # --- documents_read: file_id ---
-    read_leaf = require_json_object(
-        await documents_read.with_dependencies(_PEER_CLIENTS).run({"file_id": leaf_file_id}, state),
-        "read.leaf",
-    )
-    assert read_leaf["file_id"] == leaf_file_id
-    assert leaf_marker in str(read_leaf["envelope"])
-
-    read_file = require_json_object(
-        await documents_read.with_dependencies(_PEER_CLIENTS).run({"file_id": mid_file_id}, state),
-        "read.file_id",
-    )
-    assert read_file["file_id"] == mid_file_id
-    assert mid_marker in str(read_file["envelope"])
+    for fid, marker in ((leaf_file_id, leaf_marker), (mid_file_id, mid_marker)):
+        content = ReadFileEnvelope.model_validate(
+            await read_file.with_dependencies(_PEER_CLIENTS).run({"refs": [{"file_id": fid}]}, state)
+        )
+        assert content.files[0].file_id == fid
+        assert marker in content.files[0].results[0].result
 
     # --- documents_get_link: editor + preview ---
     editor = require_json_object(
@@ -568,8 +563,8 @@ async def test_llm_node_runner_documents_catalog_tools(
             },
             {
                 "type": "tool_call",
-                "tool": "documents_read",
-                "args": {"file_id": file_id, "page_end": 0, "budget": 4000},
+                "tool": "read_file",
+                "args": {"refs": [{"file_id": file_id, "page_end": 0}], "budget": 4000},
             },
             {
                 "type": "tool_call",
@@ -615,7 +610,7 @@ async def test_llm_node_runner_documents_catalog_tools(
         tools=[
             documents_list_catalog.with_dependencies(_PEER_CLIENTS),
             documents_find.with_dependencies(_PEER_CLIENTS),
-            documents_read.with_dependencies(_PEER_CLIENTS),
+            read_file.with_dependencies(_PEER_CLIENTS),
             documents_get_link.with_dependencies(_PEER_CLIENTS),
         ],
         llm=mock_llm,
@@ -645,9 +640,9 @@ async def test_llm_node_runner_documents_catalog_tools(
         if "items" in payload
     )
     read_leaf = any(
-        payload.get("file_id") == file_id and marker in str(payload.get("envelope"))
-        for payload in payloads
-        if "envelope" in payload
+        file.file_id == file_id and file.success and any(marker in page.result for page in file.results)
+        for payload in payloads if payload.get("tool") == "read_file"
+        for file in ReadFileEnvelope.model_validate(payload).files
     )
     linked = any(
         payload.get("kind") == "editor" and file_id in str(payload.get("url"))

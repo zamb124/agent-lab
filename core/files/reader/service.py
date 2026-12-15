@@ -1,4 +1,4 @@
-"""Оркестратор чтения файлов: FileReader.read -> FileExtract; read_raw -> FileReadResult (internal)."""
+"""Оркестратор чтения файлов: FileReader.read -> FileExtract; read_raw_bytes -> FileReadResult (internal)."""
 
 from __future__ import annotations
 
@@ -10,13 +10,13 @@ import shutil
 import subprocess
 import tempfile
 import uuid
-import zipfile
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from email import policy
 from email.message import Message as EmailMessage
+from email.message import MIMEPart
 from email.parser import BytesParser
 from io import BytesIO
 from pathlib import Path
@@ -43,24 +43,23 @@ from core.files.media.transcriber import MediaTranscriber
 from core.files.models import FileRecord
 from core.files.object_store.gate import FileGate
 from core.files.object_store.principals import SystemPrincipal
+from core.files.reader.archive import ArchiveBudget, office_units
 from core.files.reader.exceptions import FileReadError
 from core.files.reader.models import (
     CompressionMode,
     ExtractBlock,
     ExtractBlockKind,
-    FileExtract,
     FileReadKind,
     FileReadResult,
     FileTypeInfo,
     ReadAsset,
     ReadAssetKind,
-    ReadFileArgs,
     ReadOptions,
     ReadPage,
     default_page_label,
-    merge_file_ref_read_options,
 )
 from core.files.reader.vision import prepare_visual_payload
+from core.files.reader.word import read_word
 from core.files.service import FilesService
 from core.files.storage import FileStorage
 from core.files.types import FileCategory, extensions_for
@@ -175,6 +174,9 @@ class _PdfDocument(Protocol):
     def authenticate(self, password: str) -> int: ...
     def __getitem__(self, index: int) -> _PdfPage: ...
     def extract_image(self, xref: int) -> _PdfExtractedImage: ...
+    def embfile_count(self) -> int: ...
+    def embfile_info(self, item: int) -> dict[str, object]: ...
+    def embfile_get(self, item: int) -> bytes: ...
     def close(self) -> None: ...
 
 
@@ -390,11 +392,8 @@ _OFFICE_EXTENSIONS = extensions_for(
 _IMAGE_EXTENSIONS = extensions_for(FileCategory.IMAGE)
 _AUDIO_EXTENSIONS = extensions_for(FileCategory.AUDIO)
 _VIDEO_EXTENSIONS = extensions_for(FileCategory.VIDEO)
+_ARCHIVE_EXTENSIONS = extensions_for(FileCategory.ARCHIVE)
 
-_DEFAULT_IMAGE_VISION_PROMPT = (
-    "Извлеки весь видимый текст с изображения. "
-    "Если текста нет, кратко опиши содержимое одним абзацем."
-)
 _TRANSCRIPTION_COMPANY_ID_REQUIRED = (
     "Транскрипция audio/video требует ReadOptions.transcription_company_id "
     + "или активной компании в контексте платформы."
@@ -445,74 +444,6 @@ def _is_zip_local_header_magic(raw: bytes) -> bool:
     return len(raw) >= 4 and raw[:4] == b"PK\x03\x04"
 
 
-_OFFICE_MEDIA_CONTENT_TYPES: dict[str, str] = {
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".gif": "image/gif",
-    ".webp": "image/webp",
-}
-
-
-def _office_media_content_type(filename: str) -> str | None:
-    ext = Path(filename).suffix.lower()
-    return _OFFICE_MEDIA_CONTENT_TYPES.get(ext)
-
-
-def _read_asset_from_bytes(
-    data: bytes,
-    *,
-    content_type: str,
-    kind: ReadAssetKind,
-    include_bytes: bool,
-) -> ReadAsset:
-    bytes_b64 = base64.b64encode(data).decode("utf-8") if include_bytes else None
-    return ReadAsset(
-        kind=kind,
-        content_type=content_type,
-        checksum=compute_content_checksum_sha256(data),
-        bytes_b64=bytes_b64,
-    )
-
-
-def _zip_embedded_media_assets(
-    raw: bytes,
-    *,
-    directory_prefix: str,
-    include_bytes: bool,
-) -> list[ReadAsset]:
-    if not _is_zip_local_header_magic(raw):
-        return []
-    try:
-        archive = zipfile.ZipFile(BytesIO(raw))
-    except zipfile.BadZipFile as exc:
-        raise FileReadError("failed to open office zip for media") from exc
-    assets: list[ReadAsset] = []
-    with archive:
-        names = [
-            name
-            for name in archive.namelist()
-            if name.startswith(directory_prefix) and not name.endswith("/")
-        ]
-        names.sort()
-        for name in names:
-            content_type = _office_media_content_type(name)
-            if content_type is None:
-                continue
-            data = archive.read(name)
-            if not data:
-                continue
-            assets.append(
-                _read_asset_from_bytes(
-                    data,
-                    content_type=content_type,
-                    kind=ReadAssetKind.EMBEDDED_IMAGE,
-                    include_bytes=include_bytes,
-                )
-            )
-    return assets
-
-
 def _pptx_picture_asset(shape: _PptxShape, *, include_bytes: bool) -> ReadAsset | None:
     if shape.shape_type != pptx_enum_shapes.MSO_SHAPE_TYPE.PICTURE:
         return None
@@ -520,7 +451,7 @@ def _pptx_picture_asset(shape: _PptxShape, *, include_bytes: bool) -> ReadAsset 
     content_type = image.content_type
     if not content_type.strip():
         raise FileReadError("PPTX picture has no content_type")
-    return _read_asset_from_bytes(
+    return ReadAsset.from_bytes(
         image.blob,
         content_type=content_type,
         kind=ReadAssetKind.EMBEDDED_IMAGE,
@@ -587,6 +518,8 @@ def _utf16_le_readable_chunks(stream: bytes) -> list[str]:
 
 
 def _kind_from_extension(ext: str) -> FileReadKind:
+    if ext in _ARCHIVE_EXTENSIONS:
+        return FileReadKind.ARCHIVE
     if ext == ".pdf":
         return FileReadKind.PDF
     if ext in (".html", ".htm"):
@@ -608,15 +541,15 @@ def _kind_from_extension(ext: str) -> FileReadKind:
     return FileReadKind.UNKNOWN
 
 
-class FileReader:
-    """Чтение файлов: read() — полный extract (FileExtract); read_raw() — low-level parse."""
+class FileDecoder:
+    """Decodes source bytes, pages and assets for the extraction engine."""
 
     _process_files_service: ClassVar[FilesService | None] = None
     _process_text_transform: ClassVar[TextTransformService | None] = None
 
-    @classmethod
-    def configure_asset_persist(cls, files_service: FilesService) -> None:
-        cls._process_files_service = files_service
+    @staticmethod
+    def configure_asset_persist(files_service: FilesService) -> None:
+        FileDecoder._process_files_service = files_service
 
     @classmethod
     def require_files_service(cls) -> FilesService:
@@ -627,9 +560,9 @@ class FileReader:
             )
         return cls._process_files_service
 
-    @classmethod
-    def configure_text_transform(cls, text_transform: TextTransformService) -> None:
-        cls._process_text_transform = text_transform
+    @staticmethod
+    def configure_text_transform(text_transform: TextTransformService) -> None:
+        FileDecoder._process_text_transform = text_transform
 
     @classmethod
     def require_text_transform(cls) -> TextTransformService:
@@ -646,8 +579,7 @@ class FileReader:
         kind = _kind_from_extension(ext)
         if head is not None and _sniff_pdf(head):
             kind = FileReadKind.PDF
-            if mime is None:
-                mime = "application/pdf"
+            mime = "application/pdf"
         if kind == FileReadKind.UNKNOWN and mime:
             if mime.startswith("image/"):
                 kind = FileReadKind.IMAGE
@@ -706,7 +638,7 @@ class FileReader:
         name: str,
         opts: ReadOptions,
     ) -> FileReadResult:
-        source_checksum = opts.source_checksum or compute_content_checksum_sha256(raw)
+        source_checksum = compute_content_checksum_sha256(raw)
         info = self.recognize_file_type(file_name=name, head=raw[:8192])
         mime = info.content_type or guess_mime(name)
 
@@ -756,48 +688,6 @@ class FileReader:
 
         return await self.resolve_source(source, file_ref.original_name, opts)
 
-    async def read_raw(
-        self,
-        source: SourceInput | FileRefSource,
-        *,
-        file_name: str | None = None,
-        include_asset_bytes: bool = False,
-        source_file_id: str | None = None,
-        source_checksum: str | None = None,
-        vision_model: str | None = None,
-        vision_prompt: str | None = None,
-        transcription_company_id: str | None = None,
-    ) -> FileReadResult:
-        opts = ReadOptions(
-            include_asset_bytes=include_asset_bytes,
-            source_file_id=source_file_id,
-            source_checksum=source_checksum,
-            vision_model=vision_model,
-            vision_prompt=vision_prompt,
-            transcription_company_id=transcription_company_id,
-        )
-        if is_file_ref_source(source):
-            file_ref = FileRef.model_validate(source)
-            opts = merge_file_ref_read_options(file_ref, opts)
-            raw, resolved_name = await self.raw_from_file_ref(file_ref, opts)
-            name = (
-                file_name.strip() if isinstance(file_name, str) and file_name.strip() else None
-            ) or resolved_name
-        else:
-            raw, name = await self.resolve_source(source, file_name, opts)
-        return await self.read_raw_bytes(raw, name, opts)
-
-    async def read(
-        self,
-        source: SourceInput | FileRefSource,
-        args: ReadFileArgs,
-        *,
-        file_name: str | None = None,
-        file_id: str | None = None,
-    ) -> FileExtract:
-        _ = (source, args, file_name, file_id)
-        raise RuntimeError("FileReader.read is available after import core.files.reader")
-
 
 async def run_vision_on_image_bytes(
     raw: bytes,
@@ -828,7 +718,7 @@ async def run_vision_on_image_bytes(
         ],
     )
     resolved_llm = resolve_vision_ai_model(vision_model)
-    llm = FileReader.require_text_transform().llm_runtime.vision_client(resolved_llm)
+    llm = FileDecoder.require_text_transform().llm_runtime.vision_client(resolved_llm)
     actx = get_context()
     if actx is None or actx.active_company is None:
         raise ValueError("Context with active_company is required for vision image reading")
@@ -864,13 +754,9 @@ async def _read_image_impl(
     mime: str,
     opts: ReadOptions,
 ) -> FileReadResult:
-    if opts.vision_prompt is not None:
-        stripped = opts.vision_prompt.strip()
-        if not stripped:
-            raise ValueError("ReadOptions.vision_prompt is set to an empty string")
     if not mime.strip():
         raise FileReadError(f"image has no content_type: {file_name}")
-    asset = _read_asset_from_bytes(
+    asset = ReadAsset.from_bytes(
         raw,
         content_type=mime,
         kind=ReadAssetKind.EMBEDDED_IMAGE,
@@ -1045,14 +931,14 @@ def _read_doc_choosing_backend_sync(
 ) -> FileReadResult:
     """
     .doc:
-      ZIP-сигнатура  → OOXML под расширением .doc → диспатч на Unstructured как .docx.
+      ZIP-сигнатура  → OOXML под расширением .doc → обработка как .docx.
       OLE compound   → antiword; если он падает (часто на маленьких/legacy Word 95/97) → olefile-fallback.
       Иначе          → ошибка.
     """
     if _is_zip_local_header_magic(raw):
         eff_name = f"{file_name[:-4]}.docx" if file_name.lower().endswith(".doc") else file_name
         eff_mime = mime or "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        return _read_unstructured_sync(raw, eff_name, eff_mime, FileReadKind.OFFICE, opts)
+        return read_word(raw, eff_name, eff_mime, opts)
     if _is_msword_ole_compound(raw):
         return _read_doc_ole_sync(raw, file_name, mime, opts)
     raise FileReadError(f".doc file was not recognized (no OLE/ZIP signatures): {file_name}")
@@ -1291,13 +1177,52 @@ def _pdf_is_locked(doc: _PdfDocument) -> bool:
     return doc.authenticate("") == 0
 
 
+def _open_pdf(fitz: _FitzModule, raw: bytes) -> _PdfDocument:
+    try:
+        return fitz.open(stream=raw, filetype="pdf")
+    except (RuntimeError, ValueError) as exc:
+        raise FileReadError("Cannot open PDF: invalid or incomplete data") from exc
+
+
 def pdf_page_count(raw: bytes) -> int:
     fitz = module_sdk(pymupdf, _FitzModule)
-    doc = fitz.open(stream=raw, filetype="pdf")
+    doc = _open_pdf(fitz, raw)
     try:
         return doc.page_count
     finally:
         doc.close()
+
+
+def _attachment(name: str, data: bytes, *, include_bytes: bool) -> ReadAsset:
+    # Never trust a path or a declared media type from the sender.
+    label = Path(name.replace("\\", "/")).name
+    if not label or label in (".", "..") or any(ord(c) < 32 for c in label):
+        raise FileReadError("Invalid attachment name")
+    asset = ReadAsset.from_bytes(
+        data,
+        content_type=guess_mime(label) or "application/octet-stream",
+        kind=ReadAssetKind.ATTACHMENT,
+        include_bytes=include_bytes,
+    )
+    asset.original_name = label
+    return asset
+
+
+def _pdf_attachments(doc: _PdfDocument) -> Iterable[ReadAsset]:
+    count = doc.embfile_count()
+    limits = ArchiveBudget()
+    limits.reserve(entries=count)
+    for index in range(count):
+        info = doc.embfile_info(index)
+        size = info.get("size")
+        name = info.get("ufilename") or info.get("filename") or info.get("name")
+        if not isinstance(name, str) or not isinstance(size, int):
+            raise FileReadError("Invalid PDF attachment metadata")
+        limits.reserve(size=size)
+        data = doc.embfile_get(index)
+        if len(data) != size:
+            raise FileReadError("Invalid PDF attachment size")
+        yield _attachment(name, data, include_bytes=True)
 
 
 def iter_pdf_read_pages(
@@ -1306,12 +1231,13 @@ def iter_pdf_read_pages(
     *,
     page_indices: set[int] | None = None,
     force_raster: bool = False,
+    allow_raster: bool = True,
     warnings: list[str],
 ) -> Iterable[ReadPage]:
     """Внутренний PDF-reader: по одной ReadPage, без накопления всех картинок документа."""
     del file_name
     fitz = module_sdk(pymupdf, _FitzModule)
-    doc = fitz.open(stream=raw, filetype="pdf")
+    doc = _open_pdf(fitz, raw)
     try:
         page_count = doc.page_count
         if _pdf_is_locked(doc):
@@ -1337,9 +1263,11 @@ def iter_pdf_read_pages(
                 _pdf_image_to_read_asset(image, kind=ReadAssetKind.EMBEDDED_IMAGE)
                 for image in images
             ]
-            if force_raster or (not page_text_usable(text) and not assets):
+            if force_raster or (allow_raster and not page_text_usable(text) and not assets):
                 raster = _pdf_page_raster_png(page, fitz)
                 assets.append(_pdf_image_to_read_asset(raster, kind=ReadAssetKind.PAGE_RASTER))
+            if index == 0 and not force_raster:
+                assets.extend(_pdf_attachments(doc))
             yield ReadPage(
                 index=index,
                 label=default_page_label(index),
@@ -1360,7 +1288,7 @@ def _read_pdf_sync(
     fitz = module_sdk(pymupdf, _FitzModule)
 
     warnings: list[str] = []
-    doc = fitz.open(stream=raw, filetype="pdf")
+    doc = _open_pdf(fitz, raw)
     pages: list[ReadPage] = []
     encrypt_pdf_warning = False
     try:
@@ -1482,7 +1410,6 @@ def _read_unstructured_sync(
     file_name: str,
     mime: str | None,
     kind: FileReadKind,
-    opts: ReadOptions,
 ) -> FileReadResult:
     partition = typed_view(
         unstructured_auto.partition,
@@ -1518,7 +1445,16 @@ def _read_unstructured_sync(
             group_order.append(group_key)
             group_labels[group_key] = group_label
         by_group[group_key].append(block)
-    if not by_group:
+    if Path(file_name).suffix.lower() == ".xlsx":
+        # The parser omits blank worksheets. Number the remaining sheets by
+        # the workbook index so overview, windows and source citations agree.
+        labels = office_units(raw, ".xlsx")
+        order = [f"sheet:{label}" for label in labels]
+        if not by_group.keys() <= set(order):
+            raise FileReadError("Cannot match extracted cells to workbook sheets")
+        group_order = order
+        group_labels.update(zip(order, labels, strict=True))
+    if not group_order:
         raise FileReadError(f"Unstructured extracted no text: {file_name}")
     if no_page_meta and len(by_group) == 1:
         warnings.append("Парсер не вернул номера страниц; весь текст на одной логической странице")
@@ -1532,16 +1468,6 @@ def _read_unstructured_sync(
         else:
             label = default_page_label(seq)
         pages.append(ReadPage(index=seq, text=body, assets=[], label=label, blocks=blocks))
-    suffix = Path(file_name).suffix.lower()
-    if suffix in {".docx", ".doc"}:
-        media_assets = _zip_embedded_media_assets(
-            raw,
-            directory_prefix="word/media/",
-            include_bytes=opts.include_asset_bytes,
-        )
-        if media_assets:
-            first = pages[0]
-            pages[0] = first.model_copy(update={"assets": [*first.assets, *media_assets]})
     detected = kind
     if kind == FileReadKind.UNKNOWN:
         detected = FileReadKind.OFFICE
@@ -1823,7 +1749,6 @@ def _read_eml_sync(
     opts: ReadOptions,
 ) -> FileReadResult:
     """RFC 822 .eml через встроенный stdlib email модуль."""
-    del opts
     try:
         msg = BytesParser(policy=policy.default).parsebytes(raw)
     except Exception as exc:
@@ -1834,48 +1759,55 @@ def _read_eml_sync(
         if v:
             parts.append(f"{header}: {v}")
     parts.append("")
-    body: str | None = None
-    if msg.is_multipart():
-        for part in msg.walk():
-            ctype = part.get_content_type()
-            if ctype == "text/plain" and part.get("Content-Disposition") is None:
-                try:
-                    body = _payload_to_text(_email_get_content(part))
-                except LookupError, UnicodeDecodeError:
-                    body = _payload_to_text(part.get_payload(decode=True))
-                break
-        if body is None:
-            for part in msg.walk():
-                ctype = part.get_content_type()
-                if ctype == "text/html":
-                    try:
-                        html = (
-                            _payload_to_text(_email_get_content(part))
-                            if hasattr(part, "get_content")
-                            else _payload_to_text(part.get_payload(decode=True))
-                        )
-                        body = bs4.BeautifulSoup(html, "html.parser").get_text(
-                            separator="\n", strip=True
-                        )
-                    except Exception:
-                        continue
-                    break
-    else:
+    selected = msg.get_body(preferencelist=("plain", "html"))
+    body = ""
+    if selected is not None:
         try:
-            body = _payload_to_text(_email_get_content(msg))
+            body = _payload_to_text(_email_get_content(selected))
         except LookupError, UnicodeDecodeError:
-            body = _payload_to_text(msg.get_payload(decode=True))
+            body = _payload_to_text(selected.get_payload(decode=True))
+        if selected.get_content_type() == "text/html":
+            body = bs4.BeautifulSoup(body, "html.parser").get_text(separator="\n", strip=True)
+    assets: list[ReadAsset] = []
+    limits = ArchiveBudget()
+    pending: list[MIMEPart] = [msg]
+    while pending:
+        part = pending.pop()
+        if part is selected:
+            continue
+        if part.get_content_type() == "message/rfc822":
+            for message in part.iter_parts():
+                payload = message.as_bytes()
+                limits.reserve(entries=1, size=len(payload))
+                assets.append(_attachment(part.get_filename() or "message.eml", payload, include_bytes=opts.include_asset_bytes))
+        elif part.is_multipart():
+            pending.extend(reversed(list(part.iter_parts())))
+        elif (
+            part.get_filename() or part.is_attachment() or part.get_content_disposition() == "inline"
+            or part.get("Content-ID")
+        ):
+            decoded = part.get_payload(decode=True)
+            if not isinstance(decoded, bytes):
+                raise FileReadError("Invalid EML attachment")
+            limits.reserve(entries=1, size=len(decoded))
+            extension = mimetypes.guess_extension(part.get_content_type()) or ".bin"
+            filename = part.get_filename() or f"attachment-{len(assets)+1}{extension}"
+            attachment = _attachment(filename, decoded, include_bytes=opts.include_asset_bytes)
+            content_id = str(part.get("Content-ID", "")).strip().removeprefix("<").removesuffix(">")
+            if content_id and len(content_id) <= 998 and content_id.isprintable():
+                attachment.content_id = content_id
+            assets.append(attachment)
     if body:
         parts.append(body)
     text = "\n".join(parts)
-    if not text.strip():
+    if not text.strip() and not assets:
         raise FileReadError(f"EML is empty: {file_name}")
     return FileReadResult(
         file_name=file_name,
         content_type=mime or "message/rfc822",
         detected_kind=FileReadKind.OFFICE,
         page_count=1,
-        pages=[ReadPage(index=0, text=text, assets=[], label=None)],
+        pages=[ReadPage(index=0, text=text, assets=assets, label=None)],
         warnings=[],
     )
 
@@ -1943,6 +1875,8 @@ def _read_primary_sync(
         return _read_data_table_sync(raw, name, mime, opts)
     if info.detected_kind == FileReadKind.SPREADSHEET and info.extension == ".xls":
         return _read_xls_sync(raw, name, mime, opts)
+    if info.detected_kind == FileReadKind.OFFICE and info.extension == ".docx":
+        return read_word(raw, name, mime, opts)
     if info.detected_kind == FileReadKind.OFFICE and info.extension == ".doc":
         return _read_doc_choosing_backend_sync(raw, name, mime, opts)
     if info.detected_kind == FileReadKind.OFFICE and info.extension == ".pptx":
@@ -1960,11 +1894,11 @@ def _read_primary_sync(
     if info.detected_kind == FileReadKind.OFFICE and info.extension == ".eml":
         return _read_eml_sync(raw, name, mime, opts)
     if info.detected_kind in (FileReadKind.OFFICE, FileReadKind.SPREADSHEET):
-        return _read_unstructured_sync(raw, name, mime, info.detected_kind, opts)
+        return _read_unstructured_sync(raw, name, mime, info.detected_kind)
     if info.detected_kind == FileReadKind.UNKNOWN:
         if not info.extension:
             raise FileReadError(f"File without an extension is not supported: {name}")
-        return _read_unstructured_sync(raw, name, mime, FileReadKind.UNKNOWN, opts)
+        return _read_unstructured_sync(raw, name, mime, FileReadKind.UNKNOWN)
     raise FileReadError(f"Unsupported type: {info.detected_kind}")
 
 

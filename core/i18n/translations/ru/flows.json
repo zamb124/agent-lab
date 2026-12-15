@@ -375,6 +375,7 @@
     "tags": "Теги"
   },
   "bottom_nav": {
+    "agents": "Агенты",
     "flows": "Обзор",
     "profile": "Профиль"
   },
@@ -413,10 +414,22 @@
     "title": "Browser preview"
   },
   "builtin_tool_editor": {
-    "confirmation_approval": "approval",
+    "confirmation_approval": "с подтверждением",
     "confirmation_none": "без подтверждения",
-    "confirmation_preview": "preview",
-    "parameters": "Параметры (JSON Schema)"
+    "confirmation_preview": "с предпросмотром",
+    "defaults": "По умолчанию для этого подключения",
+    "defaults_hint": "Агент использует эти значения, если в вызове нет других. Очистите поле, чтобы вернуть стандартную настройку.",
+    "instructions": "Как пользоваться инструментом",
+    "model_placeholder": "Настройки компании · провайдер:модель",
+    "parameters": "Параметры (JSON Schema)",
+    "prompt_placeholder": "Оставьте пустым для стандартной инструкции",
+    "settings": {
+      "image_model": "Модель для изображений",
+      "summarization_model": "Модель для сводки по страницам",
+      "summarization_prompt": "Что включить в сводку",
+      "vision_model": "Модель распознавания изображений",
+      "vision_prompt": "Инструкция для распознавания и описания"
+    }
   },
   "canvas": {
     "context_menu": {
@@ -653,6 +666,8 @@
     "empty_title": "Начните диалог"
   },
   "chat_page": {
+    "switch_agent": "{{name}}. Сменить агента",
+    "tools": "Действия чата",
     "flow_settings": "Настройки агента",
     "interface_editor": "Редактор интерфейса",
     "new_chat": "Новый диалог",
@@ -1737,6 +1752,7 @@
     "title": "Выберите flow"
   },
   "flows_home": {
+    "lara_hint": "Помощник по рабочим задачам",
     "activity_help": "Здесь показаны последние диалоги и доступные ресурсы. В «Открытых задачах» собраны обращения, которые требуют участия человека.",
     "activity_subtitle": "Вернитесь к разговору или откройте задачи, которые ждут вашего решения.",
     "activity_title": "Диалоги и задачи",
@@ -3062,6 +3078,7 @@
     "unresolved": "Не удалось открыть определение ресурса «{{id}}»: нет записи на ветке или в каталоге."
   },
   "routes": {
+    "agent_picker": "Агенты",
     "agent_skills": "Skills",
     "flow_chat": "Flow",
     "flow_chat_branch": "Flow",

@@ -22,7 +22,7 @@ from apps.crm.services.task_service import TaskService
 from apps.crm.di import CrmDi
 from apps.worker_manifest import wire_worker
 from core.di import recipe
-from core.files.reader.service import FileReader
+from core.files.reader import FileReader
 from core.files.service import FilesService
 from core.logging import get_logger
 from core.tasks.worker_bootstrap import build_worker

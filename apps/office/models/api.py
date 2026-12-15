@@ -8,6 +8,7 @@ from typing import ClassVar, Literal, Self, TypeAlias
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from core.documents.viewer.models import DocumentOpenConfigResponse
+from core.files.file_ref import FileRef
 from core.pagination import ListResponse
 from core.rag.models import RAGNamespaceSearchRequest, RAGSearchOptions
 
@@ -88,6 +89,7 @@ class OfficeDocumentMutationResponse(BaseModel):
     file_size: int
     editor_url: str
     changed_count: int | None = None
+    recalculation_required: bool = Field(default=False, description="Формулы пересчитает табличный редактор при открытии.")
 
 
 class OfficeDocumentReplaceTextRequest(BaseModel):
@@ -179,6 +181,7 @@ class OfficeDocumentAiSummaryResponse(BaseModel):
 
 class OfficeDocumentMetadataResponse(BaseModel):
     file_id: str
+    file: FileRef
     classification_label: str | None = None
     retention_days: int | None = None
 
@@ -372,7 +375,16 @@ class OfficeCatalogRagIndexSettingsResponse(BaseModel):
 
 
 class OfficeCatalogSemanticSearchRequest(RAGNamespaceSearchRequest):
+    match_mode: Literal["semantic", "literal"] = "semantic"
     limit: int = Field(default=20, ge=1, le=50)
+    file_ids: list[str] | None = Field(default=None, min_length=1, max_length=1000)
+
+    @model_validator(mode="after")
+    def validate_file_scope(self) -> Self:
+        if self.file_ids is not None:
+            if self.match_mode != "literal" or any(not fid.strip() for fid in self.file_ids):
+                raise ValueError("Select file IDs for literal search only")
+        return self
 
 
 class OfficeCatalogSemanticSearchHit(BaseModel):
@@ -381,10 +393,14 @@ class OfficeCatalogSemanticSearchHit(BaseModel):
     catalog_title: str
     title: str
     snippet: str
-    score: float
+    score: float | None = None
+    page: int | None = None
+    line: int | None = None
 
 
 class OfficeCatalogSemanticSearchResponse(BaseModel):
+    searched: int | None = None
+    complete: bool = True
     query: str
     include_subcatalogs: bool
     catalog_ids: list[str]

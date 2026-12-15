@@ -3,42 +3,67 @@
 
 from __future__ import annotations
 
-import re
+import ast
 import sys
-from pathlib import Path
 
 from scripts.gates.kit import REPO_ROOT as ROOT
 
-SCAN_ROOTS = (
-    ROOT / "apps",
-    ROOT / "core" / "rag",
-)
+SCAN_ROOTS = (ROOT / "apps", ROOT / "core")
+READER = ROOT / "core/files/reader"
+# Native editing preserves layout, formulae and styles. Only these writers and
+# typed table adapters may use native SDKs outside the document decoder.
+NATIVE = {
+    "apps/office/services/document_mutations.py": {"docx", "openpyxl"},
+    "core/data_tables/export_tabular.py": {"openpyxl"},
+    "core/data_tables/import_tabular.py": {"openpyxl"},
+    "core/files/writer/service.py": {"docx", "openpyxl", "pymupdf"},
+    "core/files/docx_template/engine.py": {"docxtpl"},
+}
+DOCUMENT_SDK = frozenset({
+    "pypdf", "PyPDF2", "fitz", "pymupdf", "pdfplumber", "pdfminer", "pdf2image",
+    "pypdfium2", "markitdown", "unstructured", "docx", "docxtpl", "pptx", "xlrd",
+    "openpyxl", "odf", "striprtf",
+})
+INTERNAL = frozenset({"_get_or_extract", "build_file_extract", "read_raw", "read_raw_bytes", "FileDecoder"})
+RETIRED = frozenset({"documents_read", "documents.read"})
 
-FORBIDDEN_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"\b_get_or_extract\s*\("), "_get_or_extract outside core/files/reader"),
-    (re.compile(r"\bbuild_file_extract\s*\("), "build_file_extract outside core/files/reader"),
-    (re.compile(r"\.read_raw\s*\("), "read_raw in product layer (use FileReader.read)"),
-)
 
-ALLOWLIST_SUFFIXES = (".py",)
-
-
-def _iter_py_files(base: Path) -> list[Path]:
-    if not base.exists():
+def violations_in(source: str, relative: str) -> list[str]:
+    if not any(token in source for token in DOCUMENT_SDK | INTERNAL | RETIRED):
         return []
-    return [path for path in base.rglob("*.py") if path.is_file()]
+    issues: list[str] = []
+    for node in ast.walk(ast.parse(source, filename=relative)):
+        names: list[str] = []
+        if isinstance(node, ast.Import):
+            names = [entry.name for entry in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            names = [node.module or ""]
+            for entry in node.names:
+                if entry.name in INTERNAL:
+                    issues.append(f"{relative}:{node.lineno}: internal reader import {entry.name}")
+        elif isinstance(node, ast.Call):
+            func = node.func
+            called = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+            if called in INTERNAL:
+                issues.append(f"{relative}:{node.lineno}: {called} bypasses FileReader.read")
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in RETIRED:
+            issues.append(f"{relative}:{node.lineno}: use read_file with refs or files.read")
+        if not isinstance(node, (ast.Import, ast.ImportFrom)):
+            continue
+        for name in names:
+            sdk = name.partition(".")[0]
+            if sdk in DOCUMENT_SDK and sdk not in NATIVE.get(relative, set()):
+                issues.append(f"{relative}:{node.lineno}: use FileReader/FileWriter instead of {sdk}")
+    return issues
 
 
 def main() -> int:
     violations: list[str] = []
     for root in SCAN_ROOTS:
-        for path in _iter_py_files(root):
-            if not path.name.endswith(ALLOWLIST_SUFFIXES):
+        for path in root.rglob("*.py"):
+            if path.is_relative_to(READER) or not path.is_file():
                 continue
-            text = path.read_text(encoding="utf-8")
-            for pattern, message in FORBIDDEN_PATTERNS:
-                if pattern.search(text):
-                    violations.append(f"{path.relative_to(ROOT)}: {message}")
+            violations.extend(violations_in(path.read_text(encoding="utf-8"), path.relative_to(ROOT).as_posix()))
 
     if violations:
         print("FileReader canon violations:", file=sys.stderr)

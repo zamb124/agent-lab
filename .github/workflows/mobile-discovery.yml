@@ -1,0 +1,114 @@
+name: mobile-discovery
+
+on:
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - 'scripts/build/mobile-links.ts'
+      - 'scripts/seo/mobile_stores.py'
+      - 'core/frontend/mobile_discovery.py'
+      - 'core/frontend/static/lib/utils/mobile-product.ts'
+      - 'core/frontend/static/lib/components/pwa-install-banner.ts'
+      - 'apps/frontend/ui/app/frontend-routes.ts'
+      - '.github/workflows/mobile-*.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  catalog:
+    runs-on: ubuntu-latest
+    outputs:
+      products: ${{ steps.list.outputs.products }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - run: make mobile-test
+      - id: list
+        run: echo "products=$(jq -c 'keys' mobile/config/products.json)" >> "$GITHUB_OUTPUT"
+
+  browsers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - run: node --test mobile/scripts/banner.test.ts
+
+  ios:
+    needs: catalog
+    runs-on: macos-26
+    timeout-minutes: 25
+    strategy:
+      matrix:
+        product: ${{ fromJSON(needs.catalog.outputs.products) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - name: Compile unsigned iOS shell
+        env:
+          PRODUCT: ${{ matrix.product }}
+        run: |
+          cd "$(node mobile/scripts/prepare.ts "$PRODUCT" ios)"
+          npm ci
+          npm run cap:ios:sync
+          xcodebuild -quiet -workspace ios/App/App.xcworkspace -scheme App -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+
+  android:
+    needs: catalog
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Compile Android shells
+        env:
+          PRODUCTS: ${{ needs.catalog.outputs.products }}
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;35.0.0"
+          mkdir "$RUNNER_TEMP/apks"
+          while read -r product; do
+            work=$(node mobile/scripts/prepare.ts "$product" android)
+            (
+              cd "$work"
+              npm ci
+              npm run cap:android:sync
+              cd android
+              ./gradlew assembleDebug
+              cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/apks/$product.apk"
+            ) </dev/null
+          done < <(jq -r '.[]' <<< "$PRODUCTS")
+      - name: Check Android link ownership and launch both cold and warm
+        run: |
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          image='system-images;android-36;google_apis;x86_64'
+          sdkmanager emulator "$image"
+          echo no | avdmanager create avd --name discovery --package "$image"
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd discovery -port 5554 -no-window -no-metrics -no-snapshot -no-audio -gpu software >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb -s emulator-5554 emu kill || true' EXIT
+          timeout 300 bash -c 'until adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done' || {
+            tail -100 "$RUNNER_TEMP/emulator.log"
+            exit 1
+          }
+          adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
+          adb -s emulator-5554 shell wm dismiss-keyguard
+          node mobile/scripts/android-smoke.ts emulator-5554 "$RUNNER_TEMP/apks"

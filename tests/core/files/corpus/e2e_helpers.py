@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from apps.flows.src.state import ExecutionState
+from apps.sandbox.di import SandboxDi
 from core.capabilities import (
     CapabilityCallRequest,
     CapabilityExecutionContext,
@@ -15,7 +17,6 @@ from core.capabilities import (
 from core.files.file_ref import FileRef
 from core.files.reader.models import FileReadKind, ReadLane
 from core.types import JsonObject, JsonValue, require_json_array, require_json_object
-from tests.core.files.corpus.helpers import corpus_stt_company_id
 from tests.core.files.corpus.manifest import CorpusFile
 
 
@@ -23,7 +24,6 @@ from tests.core.files.corpus.manifest import CorpusFile
 class CorpusReadKwargs:
     page_end: int
     vision_prompt: str | None
-    transcription_company_id: str | None
 
 
 def capability_files_read_request(
@@ -32,19 +32,20 @@ def capability_files_read_request(
     file_ids: list[str],
     page_end: int = -1,
     vision_prompt: str | None = None,
-    transcription_company_id: str | None = None,
     extra_kwargs: JsonObject | None = None,
+    context_id: str = "ctx",
+    company_id: str = "system",
 ) -> CapabilityCallRequest:
     if not file_ids:
         raise ValueError("file_ids must be non-empty")
     claims = CapabilityExecutionTokenClaims(
-        company_id="system",
+        company_id=company_id,
         user_id=user_id,
         flow_id="files_read_e2e_flow",
         branch_id="main",
-        session_id="files_read_e2e_flow:ctx",
+        session_id=f"files_read_e2e_flow:{context_id}",
         task_id="files_read_e2e_task",
-        context_id="ctx",
+        context_id=context_id,
         channel="a2a",
         request_id="files-read-e2e",
         exp=execution_token_exp(300),
@@ -55,8 +56,6 @@ def capability_files_read_request(
     }
     if vision_prompt:
         kwargs["vision_prompt"] = vision_prompt
-    if transcription_company_id:
-        kwargs["transcription_company_id"] = transcription_company_id
     if extra_kwargs is not None:
         kwargs.update(extra_kwargs)
     return CapabilityCallRequest(
@@ -78,6 +77,19 @@ def capability_files_read_request(
     )
 
 
+def file_caller(
+    sandbox_di: SandboxDi, req: CapabilityCallRequest
+) -> Callable[[str, JsonObject], Awaitable[JsonObject]]:
+    async def call(name: str, kwargs: JsonObject) -> JsonObject:
+        response = await sandbox_di.capability_registry.call(
+            req.model_copy(update={"name": "files." + name, "kwargs": kwargs})
+        )
+        assert response.status == "ok"
+        return require_json_object(response.result, name)
+
+    return call
+
+
 def execution_state_for_files(*, files: list[FileRef], user_id: str) -> ExecutionState:
     return ExecutionState(
         task_id="files_read_e2e_task",
@@ -88,17 +100,13 @@ def execution_state_for_files(*, files: list[FileRef], user_id: str) -> Executio
     )
 
 
-def read_file_kwargs_for_entry(entry: CorpusFile, *, unique_id: str) -> CorpusReadKwargs:
+def read_file_kwargs_for_entry(entry: CorpusFile) -> CorpusReadKwargs:
     vision_prompt: str | None = None
     if entry.uses_vision_llm:
         vision_prompt = "Опиши содержимое изображения."
-    transcription_company_id: str | None = None
-    if entry.uses_mock_stt_tier:
-        transcription_company_id = corpus_stt_company_id(unique_id)
     return CorpusReadKwargs(
         page_end=-1,
         vision_prompt=vision_prompt,
-        transcription_company_id=transcription_company_id,
     )
 
 

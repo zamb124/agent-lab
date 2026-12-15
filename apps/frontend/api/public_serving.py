@@ -42,6 +42,7 @@ from apps.frontend.seo.sitemap import (
 from apps.frontend.services.seo_snapshot_service import SNAPSHOT_BYPASS_PARAM
 from core.app.spa import resolve_ui_static_dir
 from core.config.loader import get_project_root
+from core.frontend.mobile_discovery import page_html
 from core.http.client import get_httpx_client
 from core.imports import lazy_module
 from core.logging import get_logger
@@ -261,13 +262,15 @@ def _rendered_index_html(*, locale: SeoLocale, indexable: bool, path: str) -> st
     return cached
 
 
-def _spa_response(*, locale: SeoLocale, indexable: bool, path: str) -> Response:
+async def _spa_response(request: Request, di: Di, *, locale: SeoLocale, indexable: bool, path: str) -> Response:
     html = _rendered_index_html(locale=locale, indexable=indexable, path=path)
     if html is None:
         raise WsCommandError("not_found", "Frontend UI not built yet", error_code="not_found")
     headers = {"Cache-Control": "no-cache"}
     if not indexable:
         headers["X-Robots-Tag"] = "noindex, nofollow"
+    if SNAPSHOT_BYPASS_PARAM not in request.query_params:
+        html = await page_html(request, di.redis_client, html)
     return HTMLResponse(content=html, headers=headers)
 
 
@@ -414,7 +417,7 @@ async def serve_public_page(request: Request, di: Di, full_path: str = "") -> Re
         snapshot = await di.seo_snapshot_service.snapshot_html(page, locale)
         if snapshot is not None:
             return HTMLResponse(
-                content=snapshot,
+                content=await page_html(request, di.redis_client, snapshot),
                 headers={"Cache-Control": "public, max-age=60, s-maxage=300"},
             )
-    return _spa_response(locale=locale, indexable=page is not None, path=path)
+    return await _spa_response(request, di, locale=locale, indexable=page is not None, path=path)

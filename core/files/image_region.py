@@ -10,14 +10,15 @@ from io import BytesIO
 from PIL import Image
 from pydantic import Field, model_validator
 
-from core.clients.image_gen import ImageGenClient, ImageGenSpec
+from core.clients.image_gen import ImageGenClient, ImageGenSpec, ImageModelOptions
 from core.context import require_active_company
-from core.files.create_spec import FileSourceKind, FileSourceRef
+from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.file_ref import FileRef, stored_file_ref
 from core.files.models import FileRecord
+from core.files.reader import FileReader
 from core.files.reader.models import FileReadKind
 from core.files.reader.nested import read_page_raster_bytes
-from core.files.reader.service import FileReader, iter_pdf_read_pages, read_stored_file_by_id
+from core.files.reader.service import iter_pdf_read_pages, read_stored_file_by_id
 from core.files.registry import build_file_create_spec
 from core.files.service import FilesService
 from core.logging import get_logger
@@ -25,6 +26,70 @@ from core.models.base import StrictBaseModel
 from core.types import JsonArray, JsonObject, JsonValue, require_json_object
 
 logger = get_logger(__name__)
+
+class LocateImageRegionsArgs(ImageModelOptions):
+    sections: JsonArray = Field(
+        ...,
+        description=(
+            "Секции: у item.photo={file_id,page} image edit вырежет фото с этой страницы; "
+            "photo=null — пропуск. Промпт — crop_prompt_template caller'а."
+        ),
+    )
+    crop_prompt_template: str = Field(
+        ...,
+        min_length=1,
+        description=("Шаблон промпта image edit. Плейсхолдеры: {name}, {page}, {ingredients}."),
+    )
+    studio_prompt_template: str = Field(
+        default="",
+        description=(
+            "Опциональный второй проход (product-studio) по результату crop; "
+            "те же плейсхолдеры. Пустая строка — без studio."
+        ),
+    )
+    include_bytes_b64: bool = Field(
+        default=False,
+        description="True — в photo добавить bytes_b64 + content_type для превью в JSON tree.",
+    )
+
+
+class MaterializeImageRegionsArgs(StrictBaseModel):
+    sections: JsonArray = Field(
+        description=(
+            "Список секций с photo-регионами: у каждой секции photo — "
+            "{file_id, page, x0, y0, x1, y1} в нормализованных долях кадра, либо null."
+        ),
+    )
+    attachment_file_ids: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Разрешённые file_id вложений-источников. Crop только из этого списка; "
+            "пустой список — ни один регион не материализуется."
+        ),
+    )
+    include_bytes_b64: bool = Field(
+        default=False,
+        description="True — в photo добавить bytes_b64 + content_type для превью в JSON tree.",
+    )
+
+
+
+def photo_source_ids(sections: JsonArray) -> set[str]:
+    """References to authorize before rasterization, editing or returning cached bytes."""
+    ids: set[str] = set()
+    for section in sections:
+        items = require_json_object(section, "section").get("items")
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            photo = require_json_object(item, "item").get("photo")
+            if isinstance(photo, dict):
+                file_id = photo.get("file_id")
+                if isinstance(file_id, str) and file_id.strip():
+                    ids.add(file_id.strip())
+    return ids
+
+
 
 _MIN_CROP_PX = 8
 _JPEG_QUALITY = 90
@@ -145,14 +210,15 @@ async def persist_cropped_image(
     dish_name: str,
     source_file_id: str,
     page: int,
+    output_spec: FileCreateSpec | None = None,
 ) -> FileRef:
-    """Пишет JPEG кропа как GENERATED_EPHEMERAL."""
+    """Фрагменты для пользователя наследуют размещение операции."""
     original_name = safe_crop_filename(dish_name)
-    spec = build_file_create_spec(
+    spec = output_spec or build_file_create_spec(
         source_kind=FileSourceKind.GENERATED_EPHEMERAL,
         source_ref=FileSourceRef(entity_id=source_file_id),
-        metadata={"cropped_from": source_file_id, "page": page},
     )
+    spec = spec.model_copy(update={"metadata": {**(spec.metadata or {}), "cropped_from": source_file_id, "page": page}})
     created = await files_service.create(
         spec,
         cropped_jpeg,
@@ -500,6 +566,7 @@ async def materialize_image_regions(
     *,
     sections: JsonArray,
     attachment_file_ids: list[str],
+    output_spec: FileCreateSpec,
     include_bytes_b64: bool = False,
 ) -> JsonArray:
     """Заменяет photo bbox на ``{file_id}`` PIL-кропа; already_cropped — как есть (+b64)."""
@@ -523,6 +590,7 @@ async def materialize_image_regions(
                     company_id=company_id,
                     item=item,
                     allowed=allowed,
+                    output_spec=output_spec,
                     raster_cache=raster_cache,
                     record_cache=record_cache,
                     include_bytes_b64=include_bytes_b64,
@@ -538,6 +606,7 @@ async def _materialize_item_photo(
     company_id: str,
     item: JsonObject,
     allowed: set[str],
+    output_spec: FileCreateSpec,
     raster_cache: dict[tuple[str, int], bytes],
     record_cache: dict[str, FileRecord],
     include_bytes_b64: bool,
@@ -610,6 +679,7 @@ async def _materialize_item_photo(
             dish_name=dish_name,
             source_file_id=file_id,
             page=page_raw,
+            output_spec=output_spec,
         )
     except (ValueError, TypeError, KeyError) as exc:
         logger.warning(

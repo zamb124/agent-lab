@@ -12,6 +12,7 @@ import pytest
 from playwright.async_api import Page, expect
 
 from tests.fixtures.shop import API_PREFIX as SHOP_API
+from tests.fixtures.test_database_env import TEST_CRM_PORT, TEST_RAG_PORT
 from tests.ui.e2e.crm_activity_tasks_helpers import crm_api_create_entity, crm_api_ensure_namespace
 from tests.ui.e2e.office_e2e_helpers import office_api_create_catalog
 from tests.ui.e2e.sync_e2e_helpers import sync_api_create_group_channel
@@ -26,7 +27,7 @@ from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_scope_headers
 pytestmark = [pytest.mark.asyncio, pytest.mark.e2e, pytest.mark.timeout(90)]
 
 _HOSTS = {
-    "crm": "9003/crm/entities",
+    "crm": f"{TEST_CRM_PORT}/crm/entities",
     "frontend": "9004/dashboard",
     "flows": "9001/flows/example_react/editor",
     "stock": "9026/stock/products",
@@ -35,7 +36,7 @@ _HOSTS = {
     "sync": "9005/sync/",
     "wiki": "9023/wiki/",
     "worktracker": "9021/worktracker/board",
-    "rag": "9002/rag/search",
+    "rag": f"{TEST_RAG_PORT}/rag/search",
     "shop": "9027/shop/",
 }
 

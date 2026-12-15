@@ -162,6 +162,7 @@
       "node_type": "hitl_node"
     },
     "formatter": {
+      "entrypoint": "run",
       "code": "async def format_response(state):\n    route = state.get('route', 'unknown')\n    possible_fields = {\n        'greeting': ['greeting_message', 'response'],\n        'order': ['order_total', 'response'],\n        'cat': ['cat_fact', 'response'],\n        'operator': ['response'],\n    }\n    fields_to_check = possible_fields.get(route, ['response'])\n    response = ''\n    for field in fields_to_check:\n        value = state.get(field)\n        if value is not None:\n            response = str(value)\n            break\n    state['response'] = f'[{route.upper()}] {response}'\n    state['processed'] = True\n    return state\n\nasync def run(args, state):\n    return await format_response(state)",
       "node_type": "code"
     }

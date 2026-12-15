@@ -225,6 +225,52 @@ async def test_upgrade_rejects_database_with_tables_and_without_initial(
 
 
 @pytest.mark.asyncio
+async def test_unified_file_reader_upgrades_saved_graphs(
+    chain_database: ChainDatabase, tmp_path: Path,
+) -> None:
+    directory = tmp_path / "migrations"
+    directory.mkdir()
+    _ = (directory / "0001_initial.py").write_text(_INITIAL, encoding="utf-8")
+    await apply_service_migrations(chain_database.service, chain_database.url, str(directory))
+    connection = await open_postgres_connection(chain_database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
+    try:
+        _ = await connection.execute("""
+            CREATE TABLE nodes(tools jsonb);
+            CREATE TABLE agent_skills(tool_refs jsonb);
+            CREATE TABLE flows(nodes json, branches json);
+            INSERT INTO nodes VALUES ('["documents_read","keep","read_file"]');
+            INSERT INTO agent_skills VALUES ('[{"tool_id":"documents_read","tool_row_id":"1:x:documents_read","parameters_schema":{}}]');
+            INSERT INTO flows VALUES (
+                '{"a":{"tools":["documents_read"],"prompt":"documents_read"},"b":{"tools":[{"tool_id":"documents_read","code":"custom"}]}}',
+                '{"main":{"nodes":{"n":{"tools":[{"tool_id":"documents_read"}]}}},"other":{"title":"keep"}}'
+            );
+        """)
+        migration = Path("migrations/flows/0023_unify_file_reader.py").read_text(encoding="utf-8")
+        _ = (directory / "0002_file_reader.py").write_text(
+            migration.replace("0022_project_settings", "0001_initial"), encoding="utf-8"
+        )
+        await apply_service_migrations(chain_database.service, chain_database.url, str(directory))
+        result = await connection.fetch("""
+            SELECT
+                tools = '["keep","read_file"]'::jsonb AS unique_tools,
+                tool_refs = '[{"tool_id":"read_file","tool_row_id":"1:x:read_file"}]'::jsonb AS skill,
+                nodes #>> '{a,tools,0}' AS tool,
+                nodes #>> '{a,prompt}' AS prompt,
+                nodes #>> '{b,tools,0,tool_id}' AS custom,
+                branches #>> '{main,nodes,n,tools,0,tool_id}' AS branch,
+                branches #>> '{other,title}' AS other
+            FROM nodes, agent_skills, flows
+        """)
+        row = result[0]
+        assert row["unique_tools"] and row["skill"]
+        assert row["tool"] == row["branch"] == "read_file"
+        assert row["prompt"] == row["custom"] == "documents_read"
+        assert row["other"] == "keep"
+    finally:
+        await connection.close()
+
+
+@pytest.mark.asyncio
 async def test_project_branch_identity_and_rollback_guard(chain_database: ChainDatabase) -> None:
     from importlib import import_module
 

@@ -34,7 +34,6 @@ DEFAULT_UNSUPPORTED_PATHS = frozenset(
         "password_protected.xlsx",
         "empty.xlsx",
         "eml/empty.eml",
-        "simple.zip",
         "file_we_dont_want_imported",
         "fake-power-point.ppt",
         "pdf/pdf-bad-color-space.pdf",
@@ -262,4 +261,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

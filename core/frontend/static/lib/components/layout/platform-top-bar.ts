@@ -72,10 +72,7 @@ export class PlatformTopBar extends PlatformElement {
                     z-index: var(--platform-top-bar-z-index);
                     background: var(--glass-solid-strong);
                     border-bottom: 1px solid var(--glass-border-subtle);
-                    padding: max(var(--space-2), env(safe-area-inset-top, 0px))
-                        max(var(--space-3), env(safe-area-inset-right, 0px))
-                        var(--space-2)
-                        max(var(--space-3), env(safe-area-inset-left, 0px));
+                    padding: var(--space-2) var(--space-3);
                     box-sizing: border-box;
                 }
             }

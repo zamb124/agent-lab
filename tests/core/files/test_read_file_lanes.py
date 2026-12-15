@@ -10,7 +10,6 @@ from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
 from core.files.reader import ContentMode, ReadLane
 from core.types import require_json_object
-from tests.core.files.corpus.helpers import corpus_stt_company_id
 from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
@@ -21,10 +20,10 @@ _PEER_CLIENTS = (SandboxClient(ServiceClient()),)
 _AUTO_DETECT = (
     ("fake-text.txt", ReadLane.TEXT),
     ("pdf/DA-1p.pdf", ReadLane.TEXT),
-    ("pdf/single_table.pdf", ReadLane.HYBRID),
+    ("pdf/single_table.pdf", ReadLane.TEXT),
     ("stanley-cups.xlsx", ReadLane.TEXT),
     ("simple.docx", ReadLane.TEXT),
-    ("img/example.jpg", ReadLane.HYBRID),
+    ("img/example.jpg", ReadLane.TEXT),
 )
 
 
@@ -60,12 +59,13 @@ async def test_read_file_auto_detects_lane(
         "read_file.lane",
     )
     assert payload["files"][0]["read_lane"] == expected_lane.value
+    assert "MOCK_VISION" not in str(payload["files"][0]["results"])
 
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
 @pytest.mark.usefixtures("file_reader_billing_service")
-async def test_read_file_on_image_auto_uses_vision(
+async def test_read_file_on_image_explicit_ocr_uses_vision(
     frontend_di,
     unique_id: str,
     mock_llm_redis,
@@ -76,12 +76,13 @@ async def test_read_file_on_image_auto_uses_vision(
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     state = _state_with(file_ref)
     payload = require_json_object(
-        await read_file.with_dependencies(_PEER_CLIENTS).run({"names": [file_ref.original_name]}, state),
+        await read_file.with_dependencies(_PEER_CLIENTS).run({"names": [file_ref.original_name], "image_mode":"ocr"}, state),
         "read_file.image",
     )
     file_result = payload["files"][0]
     assert file_result["success"] is True
-    assert file_result["read_lane"] == ReadLane.HYBRID.value
+    assert file_result["read_lane"] == ReadLane.VISION.value
+    assert "MOCK_VISION" in str(file_result["results"])
 
 
 @pytest.mark.asyncio
@@ -146,7 +147,6 @@ async def test_read_file_audio_uses_stt_lane(
         await read_file.with_dependencies(_PEER_CLIENTS).run(
             {
                 "names": [file_ref.original_name],
-                "transcription_company_id": corpus_stt_company_id(unique_id),
             },
             state,
         ),
