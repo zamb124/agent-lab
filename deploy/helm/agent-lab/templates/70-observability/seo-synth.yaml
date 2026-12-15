@@ -247,6 +247,8 @@ spec:
               env:
                 - name: PYTHONUNBUFFERED
                   value: "1"
+                - name: DATABASE__REDIS_URL
+                  value: redis://{{ .Values.appCommonEnv.redisService }}:{{ .Values.appCommonEnv.redisPort }}/0
               resources:
                 requests:
                   cpu: 50m
