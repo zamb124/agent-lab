@@ -69,7 +69,10 @@ COPY mobile/config/products.json ./mobile/config/products.json
 COPY apps/ ./apps/
 COPY scripts/ ./scripts/
 ENV TREE_SITTER_LANGUAGE_PACK_CACHE_DIR=/opt/sandbox/grammars
-RUN python -c "from apps.sandbox.services.syntax import install_grammars; install_grammars()" \
+# Прокси сборочной машины (buildx прокидывает HTTP(S)_PROXY в RUN) может запрещать
+# CONNECT к github.com — грамматики скачиваются напрямую, egress в образе и CI прямой.
+RUN env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u ALL_PROXY -u all_proxy \
+    python -c "from apps.sandbox.services.syntax import install_grammars; install_grammars()" \
     && chmod -R a+rX /opt/sandbox/grammars
 COPY migrations/ ./migrations/
 COPY conf/ ./conf/
