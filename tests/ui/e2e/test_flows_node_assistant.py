@@ -93,7 +93,7 @@ async def test_lara_node_change_requires_review(
         assert {key: saved[key] for key in patch} == patch
         if kind == "code":
             assert saved["program_id"] != before["program_id"]
-            await page.reload()
+            await flows_open_editor(page, flows_ui, flow_id)
             await flows_open_node_editor(page, node_id)
             await expect(await flows_code_editor_content(page)).to_contain_text("ready")
     finally:
