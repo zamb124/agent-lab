@@ -110,6 +110,17 @@ public final class MainActivity extends BridgeActivity {
     private final class Navigation extends BridgeWebViewClient {
         Navigation() { super(MainActivity.this.bridge); }
 
+        @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            // In an installed product the platform home means its session-aware entry.
+            var shell = MainActivity.this.bridge.getConfig().getPluginConfiguration("LinnexShell");
+            if (request.isForMainFrame() && "GET".equals(request.getMethod())
+                    && request.getUrl().toString().equals(shell.getString("origin") + "/")) {
+                view.loadUrl(shell.getString("entry"));
+                return true;
+            }
+            return super.shouldOverrideUrlLoading(view, request);
+        }
+
         @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
             super.onPageStarted(view, url, icon);
             if (url.startsWith("https://") && !url.startsWith(bridge.getLocalUrl() + "/")) {

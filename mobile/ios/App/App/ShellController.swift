@@ -216,8 +216,14 @@ final class ShellPlugin: CAPPlugin, CAPBridgedPlugin {
             pendingLoad = nil
             return nil
         }
-        pendingLoad = url
-        webView.load(action.request)
+        var request = action.request
+        let shell = bridge.config.getPluginConfig("LinnexShell")
+        if let origin = shell.getString("origin"), url.absoluteString == origin + "/",
+           let entry = shell.getString("entry") {
+            request.url = URL(string: entry)
+        }
+        pendingLoad = request.url
+        webView.load(request)
         return true
     }
 
