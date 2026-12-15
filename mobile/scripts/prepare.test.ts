@@ -48,7 +48,7 @@ for (const [product, { name, ios, android, entry, links }] of Object.entries(pro
             assert.deepEqual(config.server.allowNavigation.filter((host: string) => host.includes('google')), []);
             assert.equal(start.pathname, '/login');
             const script = read('www/index.html').split('<script>')[1].split('</script>')[0];
-            for (const url of [undefined, 'https://demo.linnex.io/flows/', 'https://demo.linnex.io/crm/', 'https://linnex.io/auth/callback/google', 'https://linnex.io/flows-alt', 'https://linnex.io.example.org/', 'http://linnex.io/']) {
+            for (const url of [undefined, 'https://demo.linnex.io/flows/', 'https://demo.linnex.io/flows/chat?thread=1', 'https://demo.linnex.io/crm/', 'https://linnex.io/auth/callback/google', 'https://linnex.io/flows-alt', 'https://linnex.io.example.org/', 'http://linnex.io/']) {
                 const navigations: string[] = [];
                 const App = { getLaunchUrl: async () => url ? { url } : undefined };
                 await runInNewContext(script, {
@@ -56,7 +56,14 @@ for (const [product, { name, ios, android, entry, links }] of Object.entries(pro
                     location: { replace: (value: string) => navigations.push(value) },
                 });
                 const owned = url?.startsWith('https://demo.linnex.io/') && links.includes('/' + new URL(url).pathname.split('/')[1]);
-                assert.deepEqual(navigations, [owned ? url : start.href]);
+                if (owned && entry !== '/') {
+                    const target = new URL(navigations[0]);
+                    assert.equal(navigations.length, 1);
+                    assert.equal(target.origin + target.pathname, 'https://demo.linnex.io/login');
+                    assert.equal(target.searchParams.get('redirect_uri'), url);
+                } else {
+                    assert.deepEqual(navigations, [owned ? url : start.href]);
+                }
             }
             assert.equal(start.searchParams.get('redirect_uri'), entry !== '/' ? start.origin + entry : null);
             assert.equal(existsSync(join(work, 'android/app/google-services.json')), false);
