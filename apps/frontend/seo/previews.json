@@ -1,0 +1,16 @@
+{
+  "products/worktracker": "worktracker-board.png",
+  "products/stock": "stock-valuation.png",
+  "products/linnex-agent": "linnex-desktop-memory.png",
+  "products/agents": "flows-editor.png",
+  "products/crm": "crm-graph.png",
+  "products/sync": "sync-chat.png",
+  "products/documents": "office-editor.png",
+  "products/geo": "geo-route-lab.png",
+  "products/wiki": "wiki-page.png",
+  "products/shop": "shop-admin-orders.png",
+  "solutions/coffee-shop": "solution-coffee-shop-product.webp",
+  "solutions/flowers": "solution-flowers-product.webp",
+  "solutions/restaurant": "solution-restaurant-product.webp",
+  "solutions/lawyer": "solution-lawyer-question-{locale}.webp"
+}

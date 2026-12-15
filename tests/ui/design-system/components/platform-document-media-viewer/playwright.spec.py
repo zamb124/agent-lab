@@ -14,7 +14,9 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-document-media-viewer",
     title="Просмотр видео и аудио",
-    description="Видео и аудио файлы проигрываются прямо в браузере — смотрите записи встреч, не скачивая их.",
+    title_en="Media player",
+    description="Встроенный проигрыватель открывает видео и аудиозаписи.",
+    description_en="Use the player to watch a video or listen to a recording.",
 )
 @pytest.mark.asyncio
 async def test_platform_document_media_viewer_default_gallery(
@@ -33,34 +35,18 @@ async def test_platform_document_media_viewer_default_gallery(
         })"""
     )
     await component_doc.step(
-        "Откройте вариант default",
+        "Просмотр видео и аудио",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="Media player",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
     )
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Найдите элементы воспроизведения",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Locate the playback controls",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
     )

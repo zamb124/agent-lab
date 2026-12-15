@@ -2,7 +2,7 @@
 
 **Purpose:** build your own base of contacts and deals — create a space from a ready-made template and add the first record.
 
-**Problems solved:** customers scattered across spreadsheets and notes. Here you will see a structured card index with the right record types appear in a couple of minutes.
+**Problems solved:** customers scattered across spreadsheets and notes. Here you will see a structured card index with the right record types appear.
 
 **Result:** a space with Lead, Account and Deal types — and the first customer record inside.
 
@@ -44,8 +44,8 @@ Enter a name — that is enough for the first record. Other fields can be filled
 
 ## Step 7. First record is ready
 
-**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+**Result demonstration.** Open your first record in the new space and verify its fields.
 
-**Summary.** This stage is complete; continue to the next action in the guide.
+**Summary.** Use the same template for the rest of your records.
 
 ![First record is ready](crm-first-entity--07-entity-detail.png)

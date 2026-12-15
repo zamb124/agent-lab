@@ -132,19 +132,21 @@ async def test_crm_tasks_in_crm_scenario(
         focus=None,
         label_en="Create a task from the list",
         details=(
-            "Кнопка «Создать задачу» открывает форму: название, приоритет, "
-            "исполнитель и срок. После сохранения задача появляется в списке "
-            "и в разделе «Задачи» платформы.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Поручения по клиентам ведутся прямо в NetWorkle."
+            (
+                "**Демонстрация результата.** Кнопка «Создать задачу» открывает форму: название, приоритет, "
+                "исполнитель и срок. После сохранения задача появляется в списке и в разделе «Задачи» "
+                "платформы.\n"
+                "\n"
+                "**Итог.** Поручения по клиентам ведутся прямо в NetWorkle."
+            )
         ),
         details_en=(
-            "The Create task button opens a form: title, priority, assignee "
-            "and due date. After saving, the task appears in the list and in "
-            "the platform Tasks section.\n\n"
-            "**Result demonstration.** The completed result is visible on screen.\n\n"
-            "**Summary.** Customer assignments are managed right inside "
-            "NetWorkle."
+            (
+                "**Result demonstration.** The Create task button opens a form: title, priority, assignee and "
+                "due date. After saving, the task appears in the list and in the platform Tasks section.\n"
+                "\n"
+                "**Summary.** Customer assignments are managed right inside NetWorkle."
+            )
         ),
     )
 

@@ -168,21 +168,24 @@ async def test_geo_address_lookup_on_map(
         screenshot_name="address-found-pin",
         label_en="Type an address and pick a suggestion",
         details=(
-            "**Демонстрация результата.** Начните печатать название "
-            "улицы — например, «Тверская». Под строкой "
-            "появятся подсказки из справочника: выберите нужную — карта "
-            "сама перелетит к точке и поставит пин.\n\n"
-            "**Итог.** Адрес найден за секунды: не нужно листать карту "
-            "вручную — поиск знает справочник и приводит вас прямо к дому."
+            (
+                "**Демонстрация результата.** Начните печатать название улицы — например, «Тверская». Под "
+                "строкой появятся подсказки из справочника: выберите нужную — карта сама перелетит к точке и "
+                "поставит пин.\n"
+                "\n"
+                "**Итог.** Адрес найден: не нужно листать карту вручную — поиск знает справочник и приводит "
+                "вас прямо к дому."
+            )
         ),
         details_en=(
-            "**Result demonstration.** Start typing the address — the "
-            "first letters of the street are enough. Suggestions from the "
-            "directory appear under the box: pick one — the map flies to "
-            "the point and drops a pin.\n\n"
-            "**Summary.** The address is found in seconds: no manual map "
-            "scrolling — search knows the directory and takes you "
-            "straight to the building."
+            (
+                "**Result demonstration.** Start typing the address — the first letters of the street are "
+                "enough. Suggestions from the directory appear under the box: pick one — the map flies to the "
+                "point and drops a pin.\n"
+                "\n"
+                "**Summary.** The address is found: no manual map scrolling — search knows the directory and "
+                "takes you straight to the building."
+            )
         ),
         focus=page.locator("platform-map").first,
     )

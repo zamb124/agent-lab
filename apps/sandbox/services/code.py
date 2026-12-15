@@ -109,6 +109,10 @@ class CodeService:
                 files = await asyncio.to_thread(
                     function_project, request.language, request.code, request.entrypoint, request.capability_manifest,
                 )
+                limits = request.sandbox.limits
+                files["sandbox.toml"] += (
+                    f"cpu_seconds={limits.cpu_time_limit_seconds}\noutput_bytes={limits.stdout_stderr_limit_bytes}\n"
+                ).encode()
                 program = await self.publish(request.context.company_id, request.language, files, is_function=True)
                 return CodeValidationResponse(valid=True, program_id=program.program_id)
         except Exception as exc:
@@ -170,5 +174,6 @@ class CodeService:
                         })
         except Exception as exc:
             return code_execution_failed_response(
-                request, stage=stage, message=str(exc) or type(exc).__name__, exception_type=type(exc).__name__,
+                request, stage="timeout" if isinstance(exc, TimeoutError) else stage,
+                message=str(exc) or type(exc).__name__, exception_type=type(exc).__name__,
             )

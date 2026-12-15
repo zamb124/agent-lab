@@ -12,11 +12,11 @@ The employee list is on the left. Click the person whose permissions you want to
 
 ![Open «Access» and pick an employee](access-explorer--01-access-members.png)
 
-## Step 2. Check the starting screen
+## Step 2. Verify the person
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Check whose permissions you are viewing. People with the same name may have different roles.
 
-![Check the starting screen](access-explorer--02-starting-screen.png)
+![Verify the person](access-explorer--02-starting-screen.png)
 
 ## Step 3. Review the employee grants
 

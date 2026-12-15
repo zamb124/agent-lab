@@ -441,8 +441,10 @@ async def test_flows_voice_and_limits(
             "таймаута и нажмите Tab. Значение указано в секундах и действует на агента."
         ),
         details_en=(
-            "In the graph editor, select Limits and speech on the left. Enter 120 in "
-            "the timeout field and press Tab. The value is in seconds and applies to the agent."
+            (
+                "In the graph editor, select Limits and speech on the left. Enter 120 in the timeout field "
+                "and press Tab. The value is and applies to the agent."
+            )
         ),
         focus=None,
     )

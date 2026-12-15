@@ -171,21 +171,21 @@ async def test_stock_overview(
         screenshot_name="stock-valuation",
         label_en="Open stock valuation",
         details=(
-            "**Демонстрация результата.** Пункт «Оценка» — журнал стоимости "
-            "запасов: каждый приход и расход записывает слой с количеством, "
-            "ценой и итоговой стоимостью.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Вы знаете карту раздела: главная — пульс и остатки, "
-            "«Товары» — справочник, «Локации» — ячейки, «Переводы» — "
-            "документы, «Оценка» — деньги в запасах."
+            (
+                "**Демонстрация результата.** Пункт «Оценка» — журнал стоимости запасов: каждый приход и "
+                "расход записывает слой с количеством, ценой и итоговой стоимостью.\n"
+                "\n"
+                "**Итог.** Вы знаете карту раздела: главная — пульс и остатки, «Товары» — справочник, "
+                "«Локации» — ячейки, «Переводы» — документы, «Оценка» — деньги в запасах."
+            )
         ),
         details_en=(
-            "**Result demonstration.** The «Valuation» item is the stock "
-            "value journal: every receipt and issue records a layer with "
-            "quantity, price and total value.\n\n"
-            "**Result demonstration.** The screen shows the completed action.\n\n"
-            "**Summary.** You know the section map: home — pulse and stock, "
-            "«Products» — catalog, «Locations» — bins, «Transfers» — "
-            "documents, «Valuation» — money in stock."
+            (
+                "**Result demonstration.** The «Valuation» item is the stock value journal: every receipt and "
+                "issue records a layer with quantity, price and total value.\n"
+                "\n"
+                "**Summary.** You know the section map: home — pulse and stock, «Products» — catalog, "
+                "«Locations» — bins, «Transfers» — documents, «Valuation» — money in stock."
+            )
         ),
     )

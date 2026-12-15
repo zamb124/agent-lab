@@ -20,7 +20,7 @@ from typing import BinaryIO
 
 KATA_RUNTIME = "/opt/kata/bin/containerd-shim-kata"
 
-_CTR = "/usr/local/bin/ctr"
+CTR = ("/opt/linnex/bin/ctr", "--address", "/run/linnex/containerd.sock")
 PROGRAM_IMAGE = "localhost/linnex/program"
 _CAPS = (
     "CHOWN", "DAC_OVERRIDE", "FSETID", "FOWNER", "MKNOD", "NET_RAW", "SETGID",
@@ -135,6 +135,7 @@ class KataAttempt:
         *, build: bool, queue_ms: float,
     ) -> None:
         self.queue_ms: float = queue_ms
+        self._received: float | None = None
         self.completion_ms: float | None = None
         self._process: asyncio.subprocess.Process = process
         self._stdin: asyncio.StreamWriter = stdin
@@ -171,10 +172,19 @@ class KataAttempt:
             raise RuntimeError("task closed without a result") from exc
         finally:
             self._stdin.close()
-        received = time.monotonic()
+        self._received = time.monotonic()
+
+    @property
+    def result_received(self) -> bool:
+        return self._received is not None
+
+    async def finish(self) -> None:
+        """После терминального кадра владелец резерва проверяет EOF и завершение транспорта."""
+        if self._received is None:
+            return
         if await self._stdout.read(1) or await self._process.wait() != 0:
             raise RuntimeError("invalid task completion")
-        self.completion_ms = (time.monotonic() - received) * 1000
+        self.completion_ms = (time.monotonic() - self._received) * 1000
 
     async def _send(self, header: bytes, body: bytes) -> None:
         if not body or len(body) > _MESSAGE_BYTES or b"\n" in body or b"\r" in body:
@@ -250,7 +260,9 @@ async def reserve_node(
     )
     try:
         async with asyncio.timeout(timeout):
-            yield await KataAttempt.ready(process, build=build, queue_ms=0)
+            attempt = await KataAttempt.ready(process, build=build, queue_ms=0)
+            yield attempt
+            await attempt.finish()
     finally:
         if process.stdin is not None:
             process.stdin.close()
@@ -331,7 +343,7 @@ class KataWorker:
         self.capacity: NodeCapacity = NodeCapacity.load()
         self.scope: str = scope
         self._prefix: tuple[str, ...] = (
-            _CTR, "--address", "/run/containerd/containerd.sock", "--namespace", f"linnex-{scope}"
+            *CTR, "--namespace", f"linnex-{scope}"
         )
 
     async def installed(self, digest: str) -> bool:
@@ -431,7 +443,7 @@ class KataWorker:
         name = f"attempt-{uuid.uuid4().hex}"
         drops = [arg for cap in _CAPS for arg in ("--cap-drop", f"CAP_{cap}")]
         argv = [
-            *self._prefix, "run", "--runtime", KATA_RUNTIME, "--rm", "--read-only",
+            *self._prefix, "run", "--runtime", KATA_RUNTIME, "--fifo-dir", "/run/linnex/fifo", "--rm", "--read-only",
             "--user", "65534:65534", "--cpus", "1", "--memory-limit", str(512 << 20),
             "--mount", "type=tmpfs,src=tmpfs,dst=/tmp,options=nosuid:nodev:mode=1777:size=256m",
             *drops, f"{PROGRAM_IMAGE}@{digest}", name,
@@ -448,6 +460,7 @@ class KataWorker:
                 try:
                     attempt = await KataAttempt.ready(process, build=build, queue_ms=queue_ms)
                     yield attempt
+                    await attempt.finish()
                     if process.returncode == 0:
                         _ = await stderr
                     else:

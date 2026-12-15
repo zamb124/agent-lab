@@ -26,8 +26,8 @@ After saving the note opens in read mode — the date is set automatically. Belo
 
 ## Step 4. Note in the feed
 
-**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+**Result demonstration.** Find the saved note under the meeting date in your feed.
 
-**Summary.** This stage is complete; continue to the next action in the guide.
+**Summary.** Use that date to look up what you agreed.
 
 ![Note in the feed](daily-notes--04-note-in-feed.png)

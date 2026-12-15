@@ -14,7 +14,9 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-confirm-modal",
     title="Окно подтверждения",
-    description="Перед необратимым действием — удалением или оплатой — платформа всегда спросит «Вы уверены?». Случайно ничего не удалится.",
+    title_en="Confirmation dialog",
+    description="Перед подтверждением прочитайте, к какому объекту относится действие.",
+    description_en="Read the dialog to check which item the action affects.",
 )
 @pytest.mark.asyncio
 async def test_platform_confirm_modal_default_gallery(
@@ -25,19 +27,11 @@ async def test_platform_confirm_modal_default_gallery(
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Откройте вариант default",
+        "Окно подтверждения",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="Confirmation dialog",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
     )
     await ui_kit_page.load("platform-confirm-modal", "prompt")
     await ui_kit_page.wait_rendered()
@@ -46,12 +40,10 @@ async def test_platform_confirm_modal_default_gallery(
     assert await address.input_value() == "https://example.org/"
     assert await root.evaluate("el => el.inputValue") == "https://example.org/"
     await component_doc.step(
-        "Укажите адрес ссылки",
+        "Найдите кнопку отмены",
         page=ui_kit_page.page,
-        label_en="Enter the link address",
+        label_en="Locate the cancel button",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details="Адрес можно изменить до подтверждения действия.",
-        details_en="Edit the address before confirming.",
     )

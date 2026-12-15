@@ -28,8 +28,6 @@ Make sure the board shows To do and In progress stages. The columns give the tea
 
 **Result demonstration.** The Green Garden Assistant task card sits in the To do column. The board shows the whole flow, not only the latest inbox item.
 
-**Result demonstration.** The completed result is visible on screen.
-
 **Summary.** You can now view agent and operator tasks on the kanban board and control support flow status.
 
 ![Find the agent task on the board](track-work-on-board--04-task-on-board.png)

@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import cast
 
-from apps.sandbox.worker import KataWorker
+from apps.sandbox.worker import CTR, KataWorker
 from scripts.testing.load_metrics import elapsed, timings
 
 
@@ -21,7 +21,6 @@ class Sample:
     index: int
     queue_ms: float | None = None
     startup_ms: float | None = None
-    frame_ms: float | None = None
     completion_ms: float | None = None
     assigned_ms: float | None = None
     result_ms: float | None = None
@@ -40,7 +39,7 @@ def available_mib() -> int:
 def check_idle(scope: str) -> None:
     for resource in ("tasks", "containers"):
         remaining = subprocess.check_output([
-            "/usr/local/bin/ctr", "--namespace", f"linnex-{scope}", resource, "list", "-q",
+            *CTR, "--namespace", f"linnex-{scope}", resource, "list", "-q",
         ])
         if remaining.strip():
             raise RuntimeError(f"unexpected {resource} in benchmark namespace")
@@ -77,10 +76,6 @@ async def series(
                     raw = await attempt.assign(payload)
                     sample.assigned_ms = elapsed(assigned)
                     sample.result_ms = elapsed(initial)
-                    if attempt.completion_ms is None:
-                        raise RuntimeError("missing task completion measurement")
-                    sample.frame_ms = round(sample.assigned_ms - attempt.completion_ms, 3)
-                    sample.completion_ms = round(attempt.completion_ms, 3)
                     answer = cast(dict[str, object], json.loads(raw))
                     boot = answer["boot"]
                     if not isinstance(boot, str) or not boot or boot in seen:
@@ -93,6 +88,9 @@ async def series(
                         or answer["source"] is not False
                     ):
                         raise ValueError("invalid guest result")
+                if attempt.completion_ms is None:
+                    raise RuntimeError("missing task completion measurement")
+                sample.completion_ms = round(attempt.completion_ms, 3)
             except Exception as exc:
                 sample.error = f"{type(exc).__name__}: {str(exc)[:256]}"
             sample.total_ms = elapsed(initial)
@@ -113,7 +111,6 @@ async def series(
         "before_mib": before, "minimum_mib": minimum,
         "queue_ms": timings([s.queue_ms for s in samples if s.queue_ms is not None]),
         "startup_ms": timings([s.startup_ms for s in samples if s.startup_ms is not None]),
-        "frame_ms": timings([s.frame_ms for s in samples if s.frame_ms is not None]),
         "completion_ms": timings([s.completion_ms for s in samples if s.completion_ms is not None]),
         "assigned_ms": timings([s.assigned_ms for s in samples if s.assigned_ms is not None]),
         "result_ms": timings([s.result_ms for s in samples if s.result_ms is not None]),

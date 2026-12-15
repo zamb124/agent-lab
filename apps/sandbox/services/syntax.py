@@ -108,6 +108,10 @@ class SandboxPolicyViolation(PermissionError):
 
 
 def validate_python_sandbox_ast(tree: ast.AST, *, extra_roots: frozenset[str]) -> None:
+    io_modules = {
+        alias.asname or alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
+        for alias in node.names if alias.name == "io"
+    }
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -119,6 +123,8 @@ def validate_python_sandbox_ast(tree: ast.AST, *, extra_roots: frozenset[str]) -
             if node.level != 0:
                 raise SandboxPolicyViolation("relative imports are not allowed in SDK functions")
             module = node.module or ""
+            if module == "io" and any(alias.name in {"open", "*"} for alias in node.names):
+                raise SandboxPolicyViolation("io.open is not allowed in SDK")
             if not is_allowed_python_import(module, extra_roots):
                 raise SandboxPolicyViolation(
                     f"import is not allowed in SDK: {module}"
@@ -133,6 +139,8 @@ def validate_python_sandbox_ast(tree: ast.AST, *, extra_roots: frozenset[str]) -
                     f"dunder name is not allowed in SDK: {node.id}"
                 )
         elif isinstance(node, ast.Attribute):
+            if node.attr == "open" and isinstance(node.value, ast.Name) and node.value.id in io_modules:
+                raise SandboxPolicyViolation("io.open is not allowed in SDK")
             if node.attr in PYTHON_FORBIDDEN_ATTR_BUILTIN_NAMES:
                 raise SandboxPolicyViolation(
                     f"attribute is not allowed in SDK: {node.attr}"

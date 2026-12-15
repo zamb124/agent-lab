@@ -23,6 +23,9 @@ class ComposerJson(BaseModel):
 
 
 class SandboxTomlInvoke(StrictBaseModel):
+    bootstrap: bool = Field(default=False, strict=True)
+    cpu_seconds: int = Field(default=120, gt=0, strict=True)
+    output_bytes: int = Field(default=1 << 20, gt=0, strict=True)
     input: Literal["argv_text", "stdin_json"] = "argv_text"
     output: Literal["json", "text"] = "json"
     argv: list[str] | None = None

@@ -1,26 +1,11 @@
-# Плеер голосового сообщения
+# Voice message player
 
-Голосовые сообщения в чате можно слушать прямо на месте: кнопка воспроизведения, полоса прогресса и расшифровка — как в привычных мессенджерах.
+The player shows how much of the recording you have heard.
 
-**Component:** `platform-audio-message-player`  
-**Variant:** `default`
 
-## Step 1. Open the default variant
-
-The component is shown exactly as it appears in the application. Look at its state — this is what the user sees.
 
 ![Step 1](platform-audio-message-player--01-default-visible.png)
 
-## Step 2. Verify the visual result
-
-The screenshot captures how the component actually looks — use it to check that everything is in place.
+## Check playback progress
 
 ![Step 2](platform-audio-message-player--02-default-verified.png)
-
-## Run tests locally
-
-```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-audio-message-player/contract.spec.ts
-uv run pytest tests/ui/design-system/components/platform-audio-message-player/playwright.spec.py -v
-make ui-doc
-```

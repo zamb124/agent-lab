@@ -15,7 +15,9 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-document-binary-viewer",
     title="Просмотр файла любого типа",
-    description="Если формат файла незнакомый, платформа всё равно покажет основную информацию и предложит скачать файл.",
+    title_en="File information",
+    description="Если просмотр недоступен, проверьте сведения о файле перед скачиванием.",
+    description_en="When a preview is unavailable, check the file details before downloading.",
 )
 @pytest.mark.asyncio
 async def test_platform_document_binary_viewer_default_gallery(
@@ -27,34 +29,18 @@ async def test_platform_document_binary_viewer_default_gallery(
     await ui_kit_page.wait_rendered()
     await expect(root.get_by_role("link")).to_have_attribute("download", "Логотип.svg")
     await component_doc.step(
-        "Откройте вариант default",
+        "Просмотр файла любого типа",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="File information",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
     )
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Сверьте имя файла",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Verify the filename",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
     )

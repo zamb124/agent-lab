@@ -67,9 +67,9 @@ async def main() -> None:
                 "installed": (checked - start) * 1000,
                 "queue": attempt.queue_ms,
                 "startup": (ready - checked) * 1000 - attempt.queue_ms,
-                "frame": (done - ready) * 1000 - completion,
+                "frame": (done - ready) * 1000,
                 "completion": completion,
-                "release": (end - done) * 1000,
+                "release": (end - done) * 1000 - completion,
                 "total": (end - start) * 1000,
             }
             probe.report(language, raw, ready, **metrics)

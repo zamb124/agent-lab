@@ -12,11 +12,11 @@ The page lists active keys with name, prefix, scopes and date. The banner on top
 
 ![Open «API keys»](api-keys-create--01-api-keys-page.png)
 
-## Step 2. Check the starting screen
+## Step 2. Decide what access is needed
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+List the operations your app needs. Leave write access off for a read-only app.
 
-![Check the starting screen](api-keys-create--02-starting-screen.png)
+![Decide what access is needed](api-keys-create--02-starting-screen.png)
 
 ## Step 3. Key name and permissions
 

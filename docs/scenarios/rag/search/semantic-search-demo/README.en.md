@@ -12,22 +12,22 @@ Open «Search» in the left menu, pick the space and type the question as you wo
 
 ![Ask in your own words](semantic-search-demo--01-search-query.png)
 
-## Step 2. Check the starting screen
+## Step 2. Identify the source
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Check which document supplied each passage.
 
-![Check the starting screen](semantic-search-demo--02-starting-screen.png)
+![Identify the source](semantic-search-demo--02-starting-screen.png)
 
-## Step 3. Find the main controls
+## Step 3. Compare the passages
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Look for a passage that addresses the whole question. Matching a few words may be misleading.
 
-![Find the main controls](semantic-search-demo--03-main-controls.png)
+![Compare the passages](semantic-search-demo--03-main-controls.png)
 
-## Step 4. Read the score and the excerpt
+## Step 4. Check the packing instructions
 
-**Result demonstration.** Each card shows a match percentage — how well the passage fits the question — and the document excerpt itself. The percentage tells you whether it is worth opening the file.
+**Result demonstration.** Look for the reference to bubble wrap in the passage about packing fragile goods.
 
-**Summary.** Meaning-based search finds things without exact words, and the score tells you which result to trust.
+**Summary.** The percentage measures similarity to your question. Open the source document to verify the answer.
 
-![Read the score and the excerpt](semantic-search-demo--04-search-result.png)
+![Check the packing instructions](semantic-search-demo--04-search-result.png)

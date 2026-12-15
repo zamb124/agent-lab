@@ -71,7 +71,7 @@ async def test_office_catalog_access_and_members(
     members_modal = ui_page_system.locator("office-catalog-members-modal")
     await expect(members_modal).to_be_visible(timeout=30000)
     await scenario.step(
-        "Модалка участников приватного каталога",
+        "Окно участников приватного каталога",
         ui_page_system,
         label_en="Private catalog members modal",
         screenshot_name="private-catalog-members-modal",

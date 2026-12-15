@@ -14,7 +14,9 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-schema-parameter-card",
     title="Карточка параметра",
-    description="Один параметр структуры: название, тип, обязательность — вся информация компактно.",
+    title_en="Parameter card",
+    description="Карточка описывает один параметр схемы.",
+    description_en="Each card describes a single schema parameter.",
 )
 @pytest.mark.asyncio
 async def test_platform_schema_parameter_card_default_gallery(
@@ -25,34 +27,18 @@ async def test_platform_schema_parameter_card_default_gallery(
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Откройте вариант default",
+        "Карточка параметра",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="Parameter card",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
     )
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Сверьте имя и тип параметра",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Check the parameter name and type",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
     )

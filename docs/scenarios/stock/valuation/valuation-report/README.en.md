@@ -6,17 +6,17 @@
 
 **Result:** the valuation journal shows inbound layers with prices — the warehouse's value is transparent.
 
-## Step 1. Find the product in the report
+## Step 1. Open the valuation report
 
-Find the product row in the valuation report. It combines the current quantity and on-hand value from all receipts.
+Choose Valuation and then Report. Each row shows the quantity on hand and its value.
 
-![Find the product in the report](valuation-report--01-valued-product-found.png)
+![Open the valuation report](valuation-report--01-valued-product-found.png)
 
-## Step 2. Open Valuation report
+## Step 2. Find cocoa in the report
 
-Expand «Valuation» in the left menu and choose «Report». Each product's on-hand stock is shown in money: the cocoa position is worth 3560 (10 units at 200 + 6 at 260, exactly as in the receipts). The summary above answers how much the warehouse is worth in total.
+The Cocoa row should show 16 units worth 3,560. Compare the two receipt prices to verify the total.
 
-![Open Valuation report](valuation-report--02-valuation-report.png)
+![Find cocoa in the report](valuation-report--02-valuation-report.png)
 
 ## Step 3. Open the product entries
 
@@ -24,12 +24,10 @@ Click the product row. The journal shows a separate entry for each receipt, so p
 
 ![Open the product entries](valuation-report--03-valuation-layers-visible.png)
 
-## Step 4. Product journal
+## Step 4. Verify the two receipts
 
-Clicking a report row opens the product's journal: two «Inbound» records — 10 units at 200 and 6 at 260 — each linked to its receipt. When goods leave, layers are consumed in the valuation order (fifo takes the earliest receipt first), so the delivery's cost of goods always comes from real prices.
+**Result demonstration.** The journal lists two cocoa receipts. Ten units at 200 cost 2,000 and six at 260 cost 1,560.
 
-**Result demonstration.** The screen shows the completed action.
+**Summary.** The two receipts add up to 3,560. Compare this with the Cocoa row in the report.
 
-**Summary.** Valuation is the warehouse's cost ledger: the report answers how much money is on the shelves, the journal explains why.
-
-![Product journal](valuation-report--04-valuation-journal.png)
+![Verify the two receipts](valuation-report--04-valuation-journal.png)

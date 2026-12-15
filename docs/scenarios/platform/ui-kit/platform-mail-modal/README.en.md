@@ -1,26 +1,11 @@
-# Окно почты
+# Mailbox
 
-Полноценная почта внутри платформы: папки, письма, поиск — не нужно переключаться в другую программу.
+Select and read a message in the mail window.
 
-**Component:** `platform-mail-modal`  
-**Variant:** `default`
 
-## Step 1. Open the default variant
-
-The component is shown exactly as it appears in the application. Look at its state — this is what the user sees.
 
 ![Step 1](platform-mail-modal--01-default-visible.png)
 
-## Step 2. Verify the visual result
-
-The screenshot captures how the component actually looks — use it to check that everything is in place.
+## Locate a message by subject
 
 ![Step 2](platform-mail-modal--02-default-verified.png)
-
-## Run tests locally
-
-```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-mail-modal/contract.spec.ts
-uv run pytest tests/ui/design-system/components/platform-mail-modal/playwright.spec.py -v
-make ui-doc
-```

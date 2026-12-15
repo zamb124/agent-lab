@@ -206,7 +206,7 @@ def function_project(
             declarations = f"SDK = {methods!r}\nENTRYPOINT = {entrypoint!r}\n"
             main = declarations + _runtime("python")
             return {
-                "sandbox.toml": b'[invoke]\nkind="cli"\nargv=["python3","program.py"]\ninput="stdin_json"\noutput="json"\n',
+                "sandbox.toml": b'[invoke]\nkind="cli"\nbootstrap=true\nargv=["python3","program.py"]\ninput="stdin_json"\noutput="json"\n',
                 "program.py": main.encode(),
                 "user.py": code.encode(),
             }
@@ -221,7 +221,7 @@ def function_project(
             )
             sdk = f"const SDK = {json.dumps(namespaces(manifest))};\n" + _runtime("node")
             return {
-                "sandbox.toml": b'[invoke]\nkind="cli"\nargv=["node","program.mjs"]\ninput="stdin_json"\noutput="json"\n',
+                "sandbox.toml": b'[invoke]\nkind="cli"\nbootstrap=true\nargv=["node","program.mjs"]\ninput="stdin_json"\noutput="json"\n',
                 "program.mjs": launcher.encode(),
                 "sdk.mjs": sdk.encode(),
                 module: f"{code}\nexport {{ {entrypoint} as invokeProgram }};\n".encode(),
@@ -251,18 +251,23 @@ output = "json"
             parts = (main, csharp_sdk(manifest), csharp_user(code))
             return {
                 "sandbox.toml": b"""[build]
-steps = [["dotnet", "/opt/roslyn/Compiler.dll", "Main.cs", "program.dll"]]
-outputs = ["program.dll", "program.runtimeconfig.json"]
+steps = [
+  ["dotnet", "/opt/roslyn/Compiler.dll", "Launcher.cs", "launcher.dll"],
+  ["dotnet", "/opt/roslyn/Compiler.dll", "Main.cs", "program.dll"],
+]
+outputs = ["launcher.dll", "launcher.runtimeconfig.json", "program.dll"]
 [invoke]
 kind = "cli"
-argv = ["dotnet", "program.dll"]
+bootstrap = true
+argv = ["dotnet", "launcher.dll"]
 input = "stdin_json"
 output = "json"
 """,
                 "Main.cs": "".join(
                     f"namespace Program {{\n{part}\n}}\n" for part in parts
                 ).encode(),
-                "program.runtimeconfig.json": (
+                "Launcher.cs": (_SDK / "launcher.cs").read_bytes(),
+                "launcher.runtimeconfig.json": (
                     b'{"runtimeOptions":{"tfm":"net10.0","framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}'
                 ),
             }

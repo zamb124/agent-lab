@@ -12,11 +12,11 @@ The page lists the variables already defined: key, title and who can see them. O
 
 ![Open «Company variables»](company-variables--01-variables-page.png)
 
-## Step 2. Check the starting screen
+## Step 2. Check existing keys
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Compare your key with the existing variables. Agree on one name for values shared by several workflows.
 
-![Check the starting screen](company-variables--02-starting-screen.png)
+![Check existing keys](company-variables--02-starting-screen.png)
 
 ## Step 3. Press «Create» and fill key and value
 

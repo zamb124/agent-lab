@@ -12,17 +12,17 @@ The page lists scheduled operations: name, next run and status. The filters on t
 
 ![Open «Schedules»](scheduler-tasks--01-scheduler-page.png)
 
-## Step 2. Check the starting screen
+## Step 2. Identify the job
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Match the job name to the operation you want to run on a schedule.
 
-![Check the starting screen](scheduler-tasks--02-starting-screen.png)
+![Identify the job](scheduler-tasks--02-starting-screen.png)
 
-## Step 3. Find the main controls
+## Step 3. Review the schedule
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Compare the planned runs with your working days and the time you need the result.
 
-![Find the main controls](scheduler-tasks--03-main-controls.png)
+![Review the schedule](scheduler-tasks--03-main-controls.png)
 
 ## Step 4. Status and actions on each row
 

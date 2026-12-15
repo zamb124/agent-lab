@@ -298,7 +298,7 @@ prod:
 # Секреты: jq + deploy/scripts/helm_platform_secrets_json.sh → helm --set-json (устойчиво к многострочным значениям).
 # После helm — openfga_bootstrap_cluster.sh (Secret openfga-ids + pin store/model).
 k8s-deploy: render-helm-app-conf require-image-tag
-	@kubectl -n "$(K8S_NAMESPACE)" get configmap/sandbox-worker pvc/sandbox-programs pvc/sandbox-environments -o name
+	@kubectl -n "$(K8S_NAMESPACE)" get pvc/sandbox-programs pvc/sandbox-environments -o name
 	@bash -ec '\
 	set -euo pipefail; \
 	PREPULL_PULL_SECRET=linnex-cr-pull bash deploy/scripts/prepull-image.sh linnex.cr.cloud.ru/agent-lab:$(IMAGE_TAG); \

@@ -1,26 +1,11 @@
 # Значок задачи
 
-Компактный значок статуса задачи: в работе, сделано, ждёт — цвет и текст понятны с первого взгляда.
+Метка помогает узнать задачу в другой части приложения.
 
-**Component:** `platform-work-item-badge`  
-**Variant:** `default`
 
-## Шаг 1. Откройте вариант default
-
-Здесь компонент показан так, как он выглядит в приложении. Посмотрите на его состояние — это то, что увидит пользователь.
 
 ![Step 1](platform-work-item-badge--01-default-visible.png)
 
-## Шаг 2. Проверьте визуальный результат
-
-Снимок фиксирует, как компонент выглядит на самом деле — по нему удобно проверить, что всё на своих местах.
+## Сверьте обозначение задачи
 
 ![Step 2](platform-work-item-badge--02-default-verified.png)
-
-## Run tests locally
-
-```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-work-item-badge/contract.spec.ts
-uv run pytest tests/ui/design-system/components/platform-work-item-badge/playwright.spec.py -v
-make ui-doc
-```

@@ -15,7 +15,9 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-command-palette",
     title="Командная строка (Ctrl+K)",
-    description="Нажмите Ctrl+K — и начните печатать, что ищете: документ, клиента или действие. Платформа найдёт и сразу откроет. Самый быстрый способ навигации.",
+    title_en="Command palette",
+    description="Откройте список команд сочетанием Ctrl+K и начните вводить название действия.",
+    description_en="Press Ctrl+K and start typing an action name to find a command.",
 )
 @pytest.mark.asyncio
 async def test_platform_command_palette_default_gallery(
@@ -27,35 +29,19 @@ async def test_platform_command_palette_default_gallery(
     await ui_kit_page.wait_rendered()
     await expect(root.get_by_role("option")).to_have_count(3)
     await component_doc.step(
-        "Откройте вариант default",
+        "Командная строка (Ctrl+K)",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="Command palette",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
     )
     await root.locator("input").fill("док")
     await expect(root.get_by_role("option")).to_have_text(["Документы"])
     await component_doc.step(
-        "Найдите раздел «Документы»",
+        "Найдите команду по названию",
         page=ui_kit_page.page,
-        label_en="Find the Documents section",
+        label_en="Find a command by name",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
     )

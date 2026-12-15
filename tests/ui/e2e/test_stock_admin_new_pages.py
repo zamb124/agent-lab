@@ -272,14 +272,25 @@ async def test_stock_admin_waves(
     title="Партии и сроки годности: FEFO под контролем",
     title_en="Lots and expiry dates: FEFO under control",
     description=(
-        "**Для чего:** видеть все партии со сроками годности — что продать первым, что скоро просрочится.\n\n"
-        "**Какие проблемы решает:** статусы FEFO подсвечены прямо в списке — не нужно считать даты в уме; новая партия заводится формой за минуту, без ручного редактирования остатков.\n\n"
-        "**Результат:** партия создана и видна в реестре со сроком и статусом."
+        (
+            "**Для чего:** видеть все партии со сроками годности — что продать первым, что скоро "
+            "просрочится.\n"
+            "\n"
+            "**Какие проблемы решает:** статусы FEFO подсвечены прямо в списке — не нужно считать даты в "
+            "уме; новая партия заводится формой, без ручного редактирования остатков.\n"
+            "\n"
+            "**Результат:** партия создана и видна в реестре со сроком и статусом."
+        )
     ),
     description_en=(
-        "**Purpose:** see all lots with expiry dates — what to sell first, what expires soon.\n\n"
-        "**Problems solved:** FEFO statuses are highlighted right in the list — no mental date math; a new lot is created with a form in a minute, no manual stock editing.\n\n"
-        "**Result:** the lot is created and visible in the registry with expiry and status."
+        (
+            "**Purpose:** see all lots with expiry dates — what to sell first, what expires soon.\n"
+            "\n"
+            "**Problems solved:** FEFO statuses are highlighted right in the list — no mental date math; "
+            "a new lot is created with a form, no manual stock editing.\n"
+            "\n"
+            "**Result:** the lot is created and visible in the registry with expiry and status."
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -738,13 +749,13 @@ async def test_stock_admin_decisions(
         screenshot_name="decisions-filtered",
         label_en="Filter decisions by status",
         details=(
-            "**Демонстрация результата.** Фильтр статуса "
-            "оставляет применённые решения — журнал честно "
-            "показывает, что выбор ячейки А записан и "
-            "исполнен.\n\n"
-            "**Итог.** «Решения» — аудит размещений: кто и "
-            "почему выбрал ячейку виден из журнала, а не из "
-            "опроса персонала."
+            (
+                "**Демонстрация результата.** Фильтр статуса оставляет применённые решения — журнал "
+                "показывает, что выбор ячейки А записан и исполнен.\n"
+                "\n"
+                "**Итог.** «Решения» — аудит размещений: кто и почему выбрал ячейку виден из журнала, а не из "
+                "опроса персонала."
+            )
         ),
         details_en=(
             "**Result demonstration.** The status filter keeps "

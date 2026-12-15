@@ -238,3 +238,11 @@ async def test_blog_slug_traversal_falls_back_to_noindex_spa(frontend_client: As
         assert response.status_code == 200, path
         assert "<frontend-app" in response.text, path
         assert "noindex" in (response.headers.get("x-robots-tag") or ""), path
+
+
+@pytest.mark.asyncio
+async def test_public_page_redirect_normalizes_locale_slash_and_query(frontend_client: AsyncClient) -> None:
+    for path, target in (("/en/", "/en"), ("/products/wiki/", "/products/wiki"), ("/en/products/rag/", "/en/products/documents")):
+        response = await frontend_client.get(path + "?utm_term=a%20b", follow_redirects=False)
+        assert response.status_code == 301
+        assert response.headers["location"] == target + "?utm_term=a%20b"

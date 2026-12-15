@@ -14,7 +14,9 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-field",
     title="Поле ввода",
-    description="Все поля форм в платформе единообразны: понятная подпись, подсказка внутри, сообщение об ошибке — формы просто не ошибиться.",
+    title_en="Form field",
+    description="Подпись поясняет, какое значение нужно ввести.",
+    description_en="The field label tells you what to enter.",
 )
 @pytest.mark.asyncio
 async def test_platform_field_default_gallery(
@@ -29,25 +31,21 @@ async def test_platform_field_default_gallery(
     assert await control.input_value() == "Linnex"
     assert await root.get_by_text("Name", exact=True).is_visible()
     await component_doc.step(
-        "Введите название",
+        "Поле ввода",
         page=ui_kit_page.page,
-        label_en="Enter a name",
+        label_en="Form field",
         screenshot_name="default-visible",
         focus=None,
-        details="При вводе подпись остаётся видимой над значением. Рамка показывает фокус.",
-        details_en="The label stays visible above the typed value. The outline indicates focus.",
     )
     await ui_kit_page.load("platform-field", "error")
     await ui_kit_page.wait_rendered()
     root = ui_kit_page.root_locator
     assert await root.get_by_role("alert").inner_text() == "Check the address"
     await component_doc.step(
-        "Проверьте подсказку об ошибке",
+        "Сверьте значение с подписью",
         page=ui_kit_page.page,
-        label_en="Read the validation message",
+        label_en="Check the value against the label",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details="Под полем отображается причина ошибки. Сообщение доступно программе экранного доступа.",
-        details_en="The reason appears below the field and is available to screen readers.",
     )

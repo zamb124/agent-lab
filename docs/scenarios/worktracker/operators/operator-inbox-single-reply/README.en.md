@@ -14,9 +14,7 @@ Go to tasks and open inbox. The queue section shows a task from the Green Garden
 
 ## Step 2. Claim the task
 
-**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
-
-**Summary.** This stage is complete; continue to the next action in the guide.
+Select a task in the inbox, claim it and check the assignee name.
 
 ![Claim the task](operator-inbox-single-reply--02-operator-task-claimed.png)
 
@@ -29,8 +27,6 @@ Before replying, read the customer message in the task card. This helps provide 
 ## Step 4. Complete the task with a customer reply
 
 **Result demonstration.** Close the task with the reply text. Marina's support message appears in the customer chat; the agent continues with the operator answer.
-
-**Result demonstration.** The completed result is visible on screen.
 
 **Summary.** You now know the task path: from agent chat to inbox, claim, reply once, and return the result to the customer.
 

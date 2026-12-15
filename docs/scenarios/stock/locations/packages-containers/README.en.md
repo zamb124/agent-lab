@@ -26,9 +26,7 @@ The list on the left shows all containers: pallets, boxes, carts. Clicking opens
 
 ## Step 4. Move the whole pallet
 
-The «Move» button asks for a new spot — a zone or a bin. After confirming, the pallet and everything inside it belong to the new location: no piece-by-piece hauling needed.
-
-**Result demonstration.** The screen shows the completed action.
+**Result demonstration.** The «Move» button asks for a new spot — a zone or a bin. After confirming, the pallet and everything inside it belong to the new location: no piece-by-piece hauling needed.
 
 **Summary.** A container is a full-fledged bin: contents are visible, and relocation takes a single action.
 

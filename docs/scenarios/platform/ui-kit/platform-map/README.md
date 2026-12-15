@@ -1,26 +1,11 @@
 # Карта
 
-Адреса клиентов, зоны доставки и маршруты — на интерактивной карте. Приближайте, ищите адреса, измеряйте расстояния.
+Карта помогает уточнить расположение объекта.
 
-**Component:** `platform-map`  
-**Variant:** `default`
 
-## Шаг 1. Откройте вариант default
-
-Здесь компонент показан так, как он выглядит в приложении. Посмотрите на его состояние — это то, что увидит пользователь.
 
 ![Step 1](platform-map--01-default-visible.png)
 
-## Шаг 2. Проверьте визуальный результат
-
-Снимок фиксирует, как компонент выглядит на самом деле — по нему удобно проверить, что всё на своих местах.
+## Сверьте положение точки
 
 ![Step 2](platform-map--02-default-verified.png)
-
-## Run tests locally
-
-```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-map/contract.spec.ts
-uv run pytest tests/ui/design-system/components/platform-map/playwright.spec.py -v
-make ui-doc
-```

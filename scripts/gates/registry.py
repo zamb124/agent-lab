@@ -119,8 +119,9 @@ GATES: tuple[Gate, ...] = (
     Gate(
         "repo.scenario_docs_quality",
         _py("scripts.gates.repo.scenario_docs_quality", "--warnings-ok"),
-        frozenset(),
+        _LINT,
     ),
+    Gate("repo.public_seo", _py("scripts.gates.repo.public_seo"), _LINT),
     Gate("repo.scripts_layout", _py("scripts.gates.repo.scripts_layout"), _LINT),
     Gate("repo.public_pages_canon", _py("scripts.gates.repo.public_pages_canon"), _LINT),
     Gate("repo.blog_canon", _py("scripts.gates.repo.blog_canon"), _LINT),

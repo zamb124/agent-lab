@@ -28,8 +28,6 @@ Before opening the queue, review its name and short identifier. They help operat
 
 **Result demonstration.** Open the queue — inside there is an inbox section and a members list. Agent tasks land here, and this is where you add operators such as Marina.
 
-**Result demonstration.** The completed result is visible on screen.
-
 **Summary.** You now have a support queue ready to receive requests from the agent.
 
 ![Open the queue and its inbox](setup-operator-queue--04-queue-detail.png)

@@ -44,7 +44,7 @@ The coffee line is done but the order is not: the terminal moves the operator st
 
 ## Step 7. Order closed — stock matches the document
 
-**Result demonstration.** Both order lines were posted to the ledger: coffee 5 → 0, tea 8 → 2 — exactly per the document specs.
+**Result demonstration.** Both order lines were posted to the movement log: coffee 5 → 0, tea 8 → 2 — exactly per the document specs.
 
 **Summary.** Document work: scan the order → «Start» → line hint → bin → product → qty → commit.
 

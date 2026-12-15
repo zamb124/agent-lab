@@ -1,26 +1,11 @@
 # Дерево данных
 
-Сложные структуры данных показаны раскрывающимся деревом — можно развернуть любую ветку и рассмотреть содержимое.
+Вложенные объекты JSON можно раскрывать по одному.
 
-**Component:** `platform-json-tree`  
-**Variant:** `default`
 
-## Шаг 1. Откройте вариант default
-
-Здесь компонент показан так, как он выглядит в приложении. Посмотрите на его состояние — это то, что увидит пользователь.
 
 ![Step 1](platform-json-tree--01-default-visible.png)
 
-## Шаг 2. Проверьте визуальный результат
-
-Снимок фиксирует, как компонент выглядит на самом деле — по нему удобно проверить, что всё на своих местах.
+## Проследите путь до значения
 
 ![Step 2](platform-json-tree--02-default-verified.png)
-
-## Run tests locally
-
-```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-json-tree/contract.spec.ts
-uv run pytest tests/ui/design-system/components/platform-json-tree/playwright.spec.py -v
-make ui-doc
-```

@@ -300,7 +300,17 @@ async def test_flows_code_agent_scenario(
         page,
         screenshot_name="build-logs-modal",
         label_en="Open the publication log",
-        details="Найдите в журнале тот же идентификатор. Он закрепляет программу, которую будет запускать нода.",
-        details_en="Find the same identifier in the log. It identifies the program that the node will run.",
+        details=(
+            "**Демонстрация результата.** Сравните идентификатор программы в журнале и в карточке "
+            "публикации.\n"
+            "\n"
+            "**Итог.** Если идентификаторы совпадают, узел запустит именно эту версию программы."
+        ),
+        details_en=(
+            "**Result demonstration.** Compare the program ID in the log with the ID on the publication "
+            "card.\n"
+            "\n"
+            "**Summary.** Matching IDs confirm which version the node will run."
+        ),
         focus=logs_modal,
     )

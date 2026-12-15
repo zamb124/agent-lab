@@ -4,7 +4,7 @@
 
 **Problems solved:** shows the admin needs no programmer — every directory is filled through forms; the operator needs no desktop — all work is done by scans.
 
-**Result:** a warehouse with topology, directories and rules; product received, moved, counted and shipped — all posted to the ledger.
+**Result:** a warehouse with topology, directories and rules; product received, moved, counted and shipped — all posted to the movement log.
 
 ## Step 1. Register the warehouse — topology builds itself
 
@@ -45,8 +45,6 @@ The ERP order resolves into a document card: number and line count. «Start exec
 ## Step 7. The shift ran the full cycle
 
 **Result demonstration.** Two products received, a count posted, a bin-to-bin move, a two-line order pick and a pallet move — all with scans and slides, on entities the admin created through forms.
-
-**Result demonstration.** The screen shows the completed action.
 
 **Summary.** «Set up the warehouse → hand over the terminal → the warehouse runs» — registration to ledger with no code and no paper.
 

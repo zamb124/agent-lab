@@ -4,7 +4,7 @@
 при заданном ключе frontend также отдаёт ``https://<host>/<key>.txt`` для верификации.
 
 CronJob ``seo-indexnow`` (``70-observability``) запускает сбор всех sitemap URL
-и submit раз в 6 часов; финальная строка — машинная
+и отправляет изменения с последнего успешного запуска; финальная строка — машинная
 ``{"message": "seo.indexnow_ok|seo.indexnow_failed|seo.indexnow_skipped"}``
 для Grafana-алерта ``seo-indexnow-failures``.
 
@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import hashlib
 import json
 import re
 import xml.etree.ElementTree as ET
@@ -26,7 +27,7 @@ from pathlib import Path
 import httpx2
 
 from apps.frontend.config import get_frontend_settings
-from apps.frontend.seo.blog_files import read_blog_index
+from apps.frontend.seo.blog_files import blog_index_path, blog_post_html_path, read_blog_index
 from apps.frontend.seo.pages import PUBLIC_PAGES, SEO_LOCALES, localized_marketing_path
 from core.platform_brand.resolver import (
     BrandResolver,
@@ -34,6 +35,7 @@ from core.platform_brand.resolver import (
     require_primary_brand,
     resolve_seo_base_url,
 )
+from core.types import parse_json_object
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # api.indexnow.org — федеративная точка (Bing и участники); yandex.ru —
@@ -87,6 +89,62 @@ def collect_urls() -> list[str]:
     return sorted(set(urls))
 
 
+def changed_urls(previous: dict[str, str], current: dict[str, str]) -> list[str]:
+    return sorted(url for url in previous.keys() | current.keys() if previous.get(url) != current.get(url))
+
+
+def read_manifest(path: Path) -> dict[str, str]:
+    if not path.exists():
+        return {}
+    saved = parse_json_object(path.read_text(encoding="utf-8"))
+    result: dict[str, str] = {}
+    for url, digest in saved.items():
+        if not url.startswith(resolve_seo_base_url() + "/") or not isinstance(digest, str):
+            raise ValueError(f"Неверная запись в {path}")
+        result[url] = digest
+    return result
+
+
+def content_manifest() -> dict[str, str]:
+    """Не считать отсутствующий том, пустой индекс или битую сборку удалением страниц."""
+    base = resolve_seo_base_url()
+    current: dict[str, str] = {}
+    for locale in SEO_LOCALES:
+        folder = REPO_ROOT / "core/i18n/translations" / locale
+        landing = parse_json_object((folder / "landing.json").read_text(encoding="utf-8"))
+        products = parse_json_object((folder / "frontend_products.json").read_text(encoding="utf-8"))
+        for page in PUBLIC_PAGES:
+            path = localized_marketing_path(page.path, locale)
+            value = products[page.path.split("/")[-1]] if page.kind in {"product", "solution"} else landing
+            data = json.dumps([page.route_key, value], sort_keys=True).encode()
+            current[f"{base}/{path}"] = hashlib.sha256(data).hexdigest()
+        prefix = "en/" if locale == "en" else ""
+        dist = REPO_ROOT / "documentation-dist"
+        sitemap = dist / prefix / "sitemap.xml"
+        root = ET.parse(sitemap)
+        links = root.findall("{*}url/{*}loc")
+        if not links:
+            raise ValueError(f"Пустая карта {sitemap}")
+        for loc in links:
+            url = loc.text or ""
+            if not url.startswith(f"{base}/documentation/{prefix}") or ".." in url:
+                raise ValueError(f"Некорректный URL в {sitemap}")
+            directory = dist / url.removeprefix(f"{base}/documentation/").strip("/")
+            markdown = directory / "index.md"
+            current[url] = hashlib.sha256(markdown.read_bytes()).hexdigest()
+    posts = read_blog_index()
+    if not posts:
+        raise ValueError(f"Пустой или повреждённый индекс {blog_index_path()}")
+    for item in posts:
+        slug = str(item["slug"])
+        for locale in SEO_LOCALES:
+            if locale == "en" and not item.get("has_en"):
+                continue
+            url = base + "/" + localized_marketing_path(f"blog/{slug}", locale)
+            current[url] = hashlib.sha256(blog_post_html_path(slug, locale).read_bytes()).hexdigest()
+    return current
+
+
 def _indexnow_key() -> str | None:
     value = get_frontend_settings().indexnow_key
     if value is None or not str(value).strip():
@@ -111,7 +169,7 @@ def submit(
     }
     body = json.dumps(payload).encode("utf-8")
     if dry_run:
-        print(json.dumps(payload, ensure_ascii=False, indent=2)[:4000])
+        print(json.dumps(urls, ensure_ascii=False, indent=2)[:4000])
         print(f"index_now dry-run: {len(urls)} urls")
         return 0, None, {}
     statuses: dict[str, int | None] = {}
@@ -163,6 +221,7 @@ def _emit_event(
 class _Args:
     url: list[str] = dataclasses.field(default_factory=list)
     dry_run: bool = False
+    state: Path | None = None
 
 
 def main() -> int:
@@ -185,6 +244,7 @@ def main() -> int:
         "--url", action="append", default=[], help="конкретный URL (можно несколько)"
     )
     _ = parser.add_argument("--dry-run", action="store_true", help="не отправлять запрос")
+    _ = parser.add_argument("--state", type=Path, help="файл последней успешной отправки")
     args = parser.parse_args(namespace=_Args())
 
     key = _indexnow_key()
@@ -196,7 +256,24 @@ def main() -> int:
         print(f"... всего {len(urls)}; задайте ключ и повторите для отправки")
         _emit_event("seo.indexnow_skipped", urls=len(urls), http_status=None, providers={})
         return 0
+    current: dict[str, str] | None = None
+    if args.state is not None and not args.url:
+        try:
+            current = content_manifest()
+            previous = read_manifest(args.state)
+            urls = changed_urls(previous, current)
+        except (ValueError, OSError, ET.ParseError) as exc:
+            print(f"index_now: {exc}")
+            _emit_event("seo.indexnow_failed", urls=0, http_status=None, providers={})
+            return 1
+        if not urls:
+            _emit_event("seo.indexnow_skipped", urls=0, http_status=None, providers={})
+            return 0
     code, status, providers = submit(urls, key=key, dry_run=args.dry_run)
+    if code == 0 and not args.dry_run and current is not None and args.state is not None:
+        temporary = args.state.with_suffix(".tmp")
+        temporary.write_text(json.dumps(current, sort_keys=True), encoding="utf-8")
+        temporary.replace(args.state)
     if args.dry_run:
         return code
     _emit_event(

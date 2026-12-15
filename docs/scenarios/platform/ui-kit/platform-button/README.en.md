@@ -1,26 +1,11 @@
-# Кнопка
+# Button
 
-Все кнопки в платформе выглядят и ведут себя одинаково: главная — фиолетовая, опасное действие — красное, второстепенные — спокойные. Вы всегда понимаете, что произойдёт по нажатию.
+The label describes what the button will do.
 
-**Component:** `platform-button`  
-**Variant:** `default`
 
-## Step 1. Open the default variant
-
-The component is shown exactly as it appears in the application. Look at its state — this is what the user sees.
 
 ![Step 1](platform-button--01-default-visible.png)
 
-## Step 2. Verify the visual result
-
-The screenshot captures how the component actually looks — use it to check that everything is in place.
+## Compare button labels and colors
 
 ![Step 2](platform-button--02-default-verified.png)
-
-## Run tests locally
-
-```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-button/contract.spec.ts
-uv run pytest tests/ui/design-system/components/platform-button/playwright.spec.py -v
-make ui-doc
-```

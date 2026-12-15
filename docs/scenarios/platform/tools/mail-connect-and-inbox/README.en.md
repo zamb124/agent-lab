@@ -12,17 +12,17 @@ Click your name at the top right, then «Mail»: folders on the left (inbox, sen
 
 ![From the user menu open «Mail»](mail-connect-and-inbox--01-mail-inbox.png)
 
-## Step 2. Check the starting screen
+## Step 2. Find your mailbox
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+If the message list is empty, check that you have connected a mailbox.
 
-![Check the starting screen](mail-connect-and-inbox--02-starting-screen.png)
+![Find your mailbox](mail-connect-and-inbox--02-starting-screen.png)
 
-## Step 3. Find the main controls
+## Step 3. Identify the message
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Match the sender and subject. Check the date if several messages have the same subject.
 
-![Find the main controls](mail-connect-and-inbox--03-main-controls.png)
+![Identify the message](mail-connect-and-inbox--03-main-controls.png)
 
 ## Step 4. Click the message to read it
 

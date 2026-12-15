@@ -153,21 +153,37 @@ async def test_pool_ownership_eviction_and_expiry(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("language", ["python", "javascript", "typescript"])
-@pytest.mark.timeout(90, func_only=True)
+@pytest.mark.parametrize("language", ["python", "javascript", "typescript", "csharp"])
+@pytest.mark.timeout(240, func_only=True)
 async def test_sdk_module_initializes_after_assignment(
     language: CapabilityLanguage, store: ProgramStore, unique_id: str, service: ProgramService,
 ) -> None:
-    code = (
-        "first = variables['request']\ndef run(args, state):\n    return first\n"
-        if language == "python"
-        else "const first = variables.request;\nfunction run(args, state) { return first; }\n"
-    )
+    if language == "python":
+        code = "first = variables['request']\ndef run(args, state):\n    return first\n"
+    elif language == "csharp":
+        code = """
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+public sealed partial class UserCode
+{
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    public static void Initialize()
+    {
+        if (System.Console.In.Peek() != '{') throw new System.Exception("missing assignment");
+    }
+
+    Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+        => Task.FromResult(variables["request"]);
+}
+"""
+    else:
+        code = "const first = variables.request;\nfunction run(args, state) { return first; }\n"
     manifest = CapabilityManifest(version="module", capabilities=[])
-    files = function_project(language, code, None, manifest)
+    files = function_project(language, code, "Run" if language == "csharp" else None, manifest)
     worker = local_worker(store)
     job = ProgramBuild.from_directory(local_kit() / "sdk" / language, store, files, is_function=True)
-    program = await service.publish(job, worker=worker, timeout=60)
+    program = await service.publish(job, worker=worker, timeout=180)
     try:
         service.pool.warm(program, store, worker)
         await service.pool.wait_ready(program.program_id)
@@ -177,6 +193,7 @@ async def test_sdk_module_initializes_after_assignment(
             result = CodeExecutionResponse.model_validate(await ready.execute(data))
             assert result.status == "completed"
             assert result.result == unique_id
+        await service.pool.drain()
         await asyncio.to_thread(check_idle, worker)
     finally:
         _ = await SandboxProgram.delete_by_id(program.program_id)

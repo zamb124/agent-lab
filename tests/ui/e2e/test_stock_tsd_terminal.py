@@ -404,18 +404,22 @@ async def test_stock_tsd_move(
         screenshot_name="tsd-move-bin-b",
         label_en="Scan the destination bin — stock is there",
         details=(
-            "**Демонстрация результата.** Ячейка Б показывает оба "
-            "перенесённых товара с новыми остатками — перемещение "
-            "прошло по леджеру, а не только на экране.\n\n"
-            "**Итог.** Перенос на терминале: скан товара → «Переместить» "
-            "→ источник → приёмник → количество → проводка."
+            (
+                "**Демонстрация результата.** Ячейка Б показывает оба перенесённых товара с новыми остатками "
+                "— перемещение прошло и отражено в журнале движений.\n"
+                "\n"
+                "**Итог.** Перенос на терминале: скан товара → «Переместить» → источник → приёмник → "
+                "количество → проводка."
+            )
         ),
         details_en=(
-            "**Result demonstration.** Bin B shows both moved products "
-            "with new quantities — the move hit the ledger, not just "
-            "the screen.\n\n"
-            "**Summary.** Moving on the handheld: scan product → "
-            "«Move» → source → destination → quantity → commit."
+            (
+                "**Result demonstration.** Bin B shows both moved products with new quantities — the move hit "
+                "the movement log, not just the screen.\n"
+                "\n"
+                "**Summary.** Moving on the handheld: scan product → «Move» → source → destination → quantity "
+                "→ commit."
+            )
         ),
     )
 
@@ -1055,19 +1059,22 @@ async def test_stock_tsd_document_pick(
         screenshot_name="tsd-document-done",
         label_en="Order closed — stock matches the document",
         details=(
-            "**Демонстрация результата.** Обе позиции накладной "
-            "проведены леджером: кофе 5 → 0, чай 8 → 2 — ровно по "
-            "спецификациям документа.\n\n"
-            "**Итог.** Работа по документу: скан накладной → "
-            "«Начать» → подсказка позиции → ячейка → товар → "
-            "количество → проводка."
+            (
+                "**Демонстрация результата.** Обе позиции накладной проведены: кофе 5 → 0, чай 8 → 2 — ровно "
+                "по спецификациям документа.\n"
+                "\n"
+                "**Итог.** Работа по документу: скан накладной → «Начать» → подсказка позиции → ячейка → "
+                "товар → количество → проводка."
+            )
         ),
         details_en=(
-            "**Result demonstration.** Both order lines were posted "
-            "to the ledger: coffee 5 → 0, tea 8 → 2 — exactly per "
-            "the document specs.\n\n"
-            "**Summary.** Document work: scan the order → «Start» → "
-            "line hint → bin → product → qty → commit."
+            (
+                "**Result demonstration.** Both order lines were posted to the movement log: coffee 5 → 0, "
+                "tea 8 → 2 — exactly per the document specs.\n"
+                "\n"
+                "**Summary.** Document work: scan the order → «Start» → line hint → bin → product → qty → "
+                "commit."
+            )
         ),
     )
 
@@ -1260,18 +1267,20 @@ async def test_stock_tsd_document_pack(
         screenshot_name="tsd-pack-box",
         label_en="Scan the box — the product is inside",
         details=(
-            "**Демонстрация результата.** Карточка короба показывает "
-            "уложенный кофе — упаковка записана леджером, остаток "
-            "числится на таре.\n\n"
-            "**Итог.** Упаковка по накладной: скан документа → "
-            "товар → короб → количество → проводка."
+            (
+                "**Демонстрация результата.** Карточка короба показывает уложенный кофе — упаковка отражена в "
+                "журнале, остаток числится на таре.\n"
+                "\n"
+                "**Итог.** Упаковка по накладной: скан документа → товар → короб → количество → проводка."
+            )
         ),
         details_en=(
-            "**Result demonstration.** The box card shows the packed "
-            "coffee — packing hit the ledger; the quant sits on the "
-            "container.\n\n"
-            "**Summary.** Packing against an order: scan document → "
-            "product → box → qty → commit."
+            (
+                "**Result demonstration.** The box card shows the packed coffee — packing hit the movement "
+                "log; the quant sits on the container.\n"
+                "\n"
+                "**Summary.** Packing against an order: scan document → product → box → qty → commit."
+            )
         ),
     )
 
@@ -1608,18 +1617,22 @@ async def test_stock_tsd_putaway(
         screenshot_name="tsd-putaway-done",
         label_en="Scan the storage bin — the product is put away",
         details=(
-            "**Демонстрация результата.** Карточка ячейки "
-            "показывает уложенный кофе — размещение записано "
-            "леджером, стейдж разгружен.\n\n"
-            "**Итог.** Размещение по накладной: скан документа → "
-            "товар → стейдж → ячейка → количество → проводка."
+            (
+                "**Демонстрация результата.** Карточка ячейки показывает уложенный кофе — размещение отражено "
+                "в журнале, зона приёмки свободна.\n"
+                "\n"
+                "**Итог.** Размещение по накладной: скан документа → товар → стейдж → ячейка → количество → "
+                "проводка."
+            )
         ),
         details_en=(
-            "**Result demonstration.** The bin card shows the "
-            "stored coffee — putaway hit the ledger; staging is "
-            "cleared.\n\n"
-            "**Summary.** Putaway against an order: scan document → "
-            "product → staging → bin → qty → commit."
+            (
+                "**Result demonstration.** The bin card shows the stored coffee — putaway hit the movement "
+                "log; staging is cleared.\n"
+                "\n"
+                "**Summary.** Putaway against an order: scan document → product → staging → bin → qty → "
+                "commit."
+            )
         ),
     )
 
@@ -1643,16 +1656,17 @@ async def test_stock_tsd_putaway(
         "закрыта — следующую работу даст очередь."
     ),
     description_en=(
-        "**Purpose:** the operator reached the assigned bin — the "
-        "shelf is empty or goods are damaged. Execution shouldn't "
-        "stop silently, the fact must be recorded honestly.\n\n"
-        "**Problems solved:** the problem button on the run screen "
-        "opens a sheet: reason, shortage, photos. The backend "
-        "shortens the line, releases the empty spot's reservation "
-        "and schedules a recount — the ledger is fixed by "
-        "inventory, not by «not found».\n\n"
-        "**Result:** shortage recorded, reserve freed, session "
-        "closed — the queue gives the next work."
+        (
+            "**Purpose:** the operator reached the assigned bin — the shelf is empty or goods are "
+            "damaged. Execution shouldn't stop silently, the fact must be recorded honestly.\n"
+            "\n"
+            "**Problems solved:** the problem button on the run screen opens a sheet: reason, shortage, "
+            "photos. The backend shortens the line, releases the empty spot's reservation and schedules a "
+            "recount — the movement log is fixed by inventory, not by «not found».\n"
+            "\n"
+            "**Result:** shortage recorded, reserve freed, session closed — the queue gives the next "
+            "work."
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -2461,18 +2475,20 @@ async def test_stock_tsd_receive_multiline(
         screenshot_name="tsd-receive-multiline-done",
         label_en="Stock: three items on one bin",
         details=(
-            "**Демонстрация результата.** Леджер подтверждает: кофе "
-            "5 + чай 7 + какао 3 лежат на ячейке А — все пришли "
-            "единственной проводкой.\n\n"
-            "**Итог.** Приёмка пачкой: товар → ячейка → количество → "
-            "следующий товар → … → один commit."
+            (
+                "**Демонстрация результата.** В остатках ячейки видно, что кофе 5 + чай 7 + какао 3 лежат на "
+                "ячейке А — все пришли единственной проводкой.\n"
+                "\n"
+                "**Итог.** Приёмка пачкой: товар → ячейка → количество → следующий товар → … → один commit."
+            )
         ),
         details_en=(
-            "**Result demonstration.** The ledger confirms: coffee "
-            "5 + tea 7 + cocoa 3 sit on bin A — all posted by a "
-            "single commit.\n\n"
-            "**Summary.** Batch receiving: product → bin → qty → "
-            "next product → … → one commit."
+            (
+                "**Result demonstration.** The movement log confirms: coffee 5 + tea 7 + cocoa 3 sit on bin A "
+                "— all posted by a single commit.\n"
+                "\n"
+                "**Summary.** Batch receiving: product → bin → qty → next product → … → one commit."
+            )
         ),
     )
 

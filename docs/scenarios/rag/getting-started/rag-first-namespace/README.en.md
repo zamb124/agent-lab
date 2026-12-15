@@ -12,11 +12,11 @@ On the «Namespaces» page click «Create» and give the space a latin name — 
 
 ![Create a knowledge space](rag-first-namespace--01-namespace-created.png)
 
-## Step 2. Check the starting screen
+## Step 2. Check the destination
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Verify the space name. You will search this space for answers after uploading the document.
 
-![Check the starting screen](rag-first-namespace--02-starting-screen.png)
+![Check the destination](rag-first-namespace--02-starting-screen.png)
 
 ## Step 3. Upload a document into the space
 

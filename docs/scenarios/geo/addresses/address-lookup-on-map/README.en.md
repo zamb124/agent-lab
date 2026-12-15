@@ -28,6 +28,6 @@ Enter «Tverskaya». Matching addresses appear below the field; choose the first
 
 **Result demonstration.** Start typing the address — the first letters of the street are enough. Suggestions from the directory appear under the box: pick one — the map flies to the point and drops a pin.
 
-**Summary.** The address is found in seconds: no manual map scrolling — search knows the directory and takes you straight to the building.
+**Summary.** The address is found: no manual map scrolling — search knows the directory and takes you straight to the building.
 
 ![Type an address and pick a suggestion](address-lookup-on-map--04-address-found-pin.png)

@@ -26,8 +26,8 @@ Compare the contact, company and suggested links with the note text. After revie
 
 ## Step 4. Records in the card index
 
-**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+**Result demonstration.** Compare the names and links with the original meeting note.
 
-**Summary.** This stage is complete; continue to the next action in the guide.
+**Summary.** The approved details are now in the customer records.
 
 ![Records in the card index](ai-note-analysis--04-ai-created-entity.png)

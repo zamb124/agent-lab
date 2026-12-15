@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -119,3 +120,23 @@ assert not sys.stdin.buffer.read()
         pass
     with pytest.raises(RuntimeError, match="closed"):
         _ = await unused.assign(b"{}")
+
+
+async def test_result_precedes_transport_shutdown(tmp_path: Path) -> None:
+    gate = tmp_path / "finish"
+    source = _PEER + """
+import time
+from pathlib import Path
+send(b"1:result {}")
+deadline = time.monotonic() + 2
+while not Path(sys.argv[1]).exists():
+    if time.monotonic() >= deadline:
+        sys.exit(1)
+    time.sleep(0.01)
+"""
+    async with reserve_node((sys.executable, "-c", source, str(gate)), build=False, timeout=5) as attempt:
+        assert await attempt.assign(b"{}") == b"{}"
+        assert attempt.result_received
+        assert attempt.completion_ms is None
+        gate.touch()
+    assert attempt.completion_ms is not None

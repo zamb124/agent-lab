@@ -131,11 +131,18 @@ async def test_wiki_editor_blocks(
         focus=None,
         label_en="Everything became blocks",
         details=(
-            "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
-            "**Итог.** Этап завершён; переходите к следующему действию инструкции."
+            (
+                "**Демонстрация результата.** Проверьте, что заголовки и пункты списка отображаются "
+                "отдельными блоками.\n"
+                "\n"
+                "**Итог.** Каждый блок можно редактировать отдельно."
+            )
         ),
         details_en=(
-            "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
-            "**Summary.** This stage is complete; continue to the next action in the guide."
+            (
+                "**Result demonstration.** Check that headings and list items appear as separate blocks.\n"
+                "\n"
+                "**Summary.** You can edit each block independently."
+            )
         ),
     )

@@ -10,13 +10,13 @@ from apps.frontend.seo.pages import (
     PublicPage,
     SeoLocale,
     localized_marketing_path,
+    preview_path,
 )
 
 _SITEMAP_XMLNS = "http://www.sitemaps.org/schemas/sitemap/0.9"
 _XHTML_XMLNS = "http://www.w3.org/1999/xhtml"
 _IMAGE_XMLNS = "http://www.google.com/schemas/sitemap-image/1.1"
 
-OG_IMAGE_PATH = "/static/frontend/assets/images/main_img.png"
 
 
 def _localized_url(base_url: str, path: str, locale: SeoLocale) -> str:
@@ -35,13 +35,13 @@ def _hreflang_links(base_url: str, page: PublicPage) -> str:
     return "\n".join(lines)
 
 
-def _url_block(base_url: str, page: PublicPage, *, locale: SeoLocale, lastmod: str) -> str:
+def _url_block(base_url: str, page: PublicPage, *, locale: SeoLocale, lastmod: str | None = None) -> str:
     loc = _localized_url(base_url, page.path, locale)
     lines = [
         "  <url>",
         f"    <loc>{escape(loc)}</loc>",
         _hreflang_links(base_url, page),
-        f"    <lastmod>{lastmod}</lastmod>",
+        *([f"    <lastmod>{escape(lastmod)}</lastmod>"] if lastmod else []),
         f"    <changefreq>{page.changefreq}</changefreq>",
         f"    <priority>{page.priority}</priority>",
     ]
@@ -49,7 +49,7 @@ def _url_block(base_url: str, page: PublicPage, *, locale: SeoLocale, lastmod: s
         lines.extend(
             (
                 "    <image:image>",
-                f"      <image:loc>{base_url}{OG_IMAGE_PATH}</image:loc>",
+                f"      <image:loc>{base_url}{preview_path(page.path, locale)}</image:loc>",
                 "    </image:image>",
             )
         )
@@ -57,7 +57,7 @@ def _url_block(base_url: str, page: PublicPage, *, locale: SeoLocale, lastmod: s
     return "\n".join(lines)
 
 
-def build_marketing_sitemap_xml(base_url: str, *, lastmod: str) -> str:
+def build_marketing_sitemap_xml(base_url: str, *, lastmod: str | None = None) -> str:
     """Urlset публичных страниц: RU и EN локали, связанные xhtml:link hreflang."""
     blocks = [
         _url_block(base_url, page, locale=locale, lastmod=lastmod)

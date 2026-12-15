@@ -121,15 +121,16 @@ async def test_worktracker_hitl_embedded_operator_chat(
             timeout=30_000
         )
         await scenario.step(
-            "Возьмите задачу и проверьте композер",
+            "Возьмите задачу и проверьте поле ответа",
             wt_page,
             screenshot_name="embedded-chat-composer",
             focus=None,
             label_en="Claim the task and check the composer",
             details=(
-                "Нажмите «Взять себе» в карточке. Внизу чата появляется поле ввода "
-                "и кнопка отправки — тот же композер, что в чате Flows и на сайте "
-                "с виджетом. Так оператор пишет покупателю напрямую."
+                (
+                    "Нажмите «Взять себе» в карточке. Внизу чата появляется поле ввода и кнопка отправки — тот же "
+                    "поле ответа, что в чате Flows и на сайте с виджетом. Так оператор пишет покупателю напрямую."
+                )
             ),
             details_en=(
                 "Click claim on the task card. The chat shows the input field and send "
@@ -153,12 +154,10 @@ async def test_worktracker_hitl_embedded_operator_chat(
             focus=None,
             label_en="Send a reply to the customer",
             details=(
-                "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
-                "**Итог.** Этап завершён; переходите к следующему действию инструкции."
+                "Введите ответ в чате задачи и отправьте его. Проверьте текст в ленте сообщений."
             ),
             details_en=(
-                "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
-                "**Summary.** This stage is complete; continue to the next action in the guide."
+                "Type a reply in the task chat, send it and check the message in the thread."
             ),
         )
     finally:
@@ -172,22 +171,26 @@ async def test_worktracker_hitl_embedded_operator_chat(
         focus=None,
         label_en="Verify the reply in the customer chat",
         details=(
-            "**Демонстрация результата.** Вернитесь к чату покупателя с агентом: "
-            "там уже виден ваш ответ оператора. Покупатель получает сообщение сразу, "
-            "не дожидаясь закрытия задачи.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Теперь вы умеете работать с HITL-задачей во встроенном чате: "
-            "читать полную историю, отвечать тем же композером, что в Flows, и "
-            "видеть результат у покупателя в реальном времени."
+            (
+                (
+                    "**Демонстрация результата.** Вернитесь к чату покупателя с агентом: там уже виден ваш ответ "
+                    "оператора. Покупатель получает сообщение сразу, не дожидаясь закрытия задачи.\n"
+                    "\n"
+                    "**Итог.** Теперь вы умеете работать с HITL-задачей во встроенном чате: читать полную "
+                    "историю, отвечать тем же поле ответаом, что в Flows, и видеть результат у покупателя в "
+                    "реальном времени."
+                )
+            )
         ),
         details_en=(
-            "**Result demonstration.** Return to the customer agent chat: your operator "
-            "reply is already visible. The customer receives the message immediately, "
-            "without waiting for the task to close.\n\n"
-            "**Result demonstration.** The completed result is visible on screen.\n\n"
-            "**Summary.** You can now use the embedded chat on an HITL task: read full "
-            "history, reply with the same composer as in Flows, and see the result in "
-            "the customer chat in real time."
+            (
+                "**Result demonstration.** Return to the customer agent chat: your operator reply is already "
+                "visible. The customer receives the message immediately, without waiting for the task to "
+                "close.\n"
+                "\n"
+                "**Summary.** You can now use the embedded chat on an HITL task: read full history, reply "
+                "with the same composer as in Flows, and see the result in the customer chat in real time."
+            )
         ),
     )
 
@@ -278,12 +281,10 @@ async def test_worktracker_hitl_single_reply_complete(
             focus=None,
             label_en="Reply and complete the task",
             details=(
-                "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
-                "**Итог.** Этап завершён; переходите к следующему действию инструкции."
+                "Проверьте текст и завершите задачу. Ответ уйдёт покупателю вместе с закрытием задачи."
             ),
             details_en=(
-                "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
-                "**Summary.** This stage is complete; continue to the next action in the guide."
+                "Review the reply and complete the task to send it to the customer."
             ),
         )
     finally:
@@ -306,17 +307,21 @@ async def test_worktracker_hitl_single_reply_complete(
         focus=None,
         label_en="Verify the reply in the customer chat",
         details=(
-            "**Демонстрация результата.** В чате покупателя виден ответ оператора. "
-            "Плашка ожидания снимается после завершения задачи.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** В режиме одного ответа пишите только в «Ответить и завершить»; "
-            "«Активность» — для внутренних заметок команды."
+            (
+                "**Демонстрация результата.** В чате покупателя виден ответ оператора. Плашка ожидания "
+                "снимается после завершения задачи.\n"
+                "\n"
+                "**Итог.** В режиме одного ответа пишите только в «Ответить и завершить»; «Активность» — для "
+                "внутренних заметок команды."
+            )
         ),
         details_en=(
-            "**Result demonstration.** The customer chat shows the operator reply. "
-            "The waiting banner clears after the task completes.\n\n"
-            "**Result demonstration.** The completed result is visible on screen.\n\n"
-            "**Summary.** In single-reply mode write only in Reply and complete; "
-            "Activity is for internal team notes."
+            (
+                "**Result demonstration.** The customer chat shows the operator reply. The waiting banner "
+                "clears after the task completes.\n"
+                "\n"
+                "**Summary.** In single-reply mode write only in Reply and complete; Activity is for internal "
+                "team notes."
+            )
         ),
     )

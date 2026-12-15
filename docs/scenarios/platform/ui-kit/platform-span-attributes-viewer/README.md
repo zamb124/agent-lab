@@ -1,26 +1,11 @@
 # Детали операции
 
-Технические подробности каждой операции для диагностики: поддержка увидит, что именно происходило внутри.
+Атрибуты содержат сведения об отдельной операции в трассировке.
 
-**Component:** `platform-span-attributes-viewer`  
-**Variant:** `default`
 
-## Шаг 1. Откройте вариант default
-
-Здесь компонент показан так, как он выглядит в приложении. Посмотрите на его состояние — это то, что увидит пользователь.
 
 ![Step 1](platform-span-attributes-viewer--01-default-visible.png)
 
-## Шаг 2. Проверьте визуальный результат
-
-Снимок фиксирует, как компонент выглядит на самом деле — по нему удобно проверить, что всё на своих местах.
+## Сопоставьте атрибут с его значением
 
 ![Step 2](platform-span-attributes-viewer--02-default-verified.png)
-
-## Run tests locally
-
-```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-span-attributes-viewer/contract.spec.ts
-uv run pytest tests/ui/design-system/components/platform-span-attributes-viewer/playwright.spec.py -v
-make ui-doc
-```

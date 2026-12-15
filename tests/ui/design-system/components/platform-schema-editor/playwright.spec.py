@@ -14,7 +14,9 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-schema-editor",
     title="Редактор структуры",
-    description="Настройка полей своих сущностей: какие поля есть у клиента или товара, какого они типа — всё редактируется наглядно.",
+    title_en="Schema editor",
+    description="Схема определяет названия полей и типы значений.",
+    description_en="A schema defines field names and value types.",
 )
 @pytest.mark.asyncio
 async def test_platform_schema_editor_default_gallery(
@@ -25,34 +27,18 @@ async def test_platform_schema_editor_default_gallery(
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Откройте вариант default",
+        "Редактор структуры",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="Schema editor",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
     )
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Проверьте тип каждого поля",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Review the field types",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
     )

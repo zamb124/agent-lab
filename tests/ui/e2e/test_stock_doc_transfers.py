@@ -188,23 +188,25 @@ async def test_transfers_journal(
         screenshot_name="journal-open-card",
         label_en="Open the document card",
         details=(
-            "Клик по строке открывает карточку: шапка со статусом и кнопки "
-            "действий, ниже — строки документа с товаром и количеством. "
-            "Кнопки сверху ведут документ по жизненному циклу: «Подтвердить» "
-            "резервирует задание, «Провести» списывает или зачисляет "
-            "остатки.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Журнал — это контрольная лента склада: любое "
-            "движение товара вы найдёте здесь и проверите по карточке."
+            (
+                "**Демонстрация результата.** Клик по строке открывает карточку: шапка со статусом и кнопки "
+                "действий, ниже — строки документа с товаром и количеством. Кнопки сверху ведут документ по "
+                "жизненному циклу: «Подтвердить» резервирует задание, «Провести» списывает или зачисляет "
+                "остатки.\n"
+                "\n"
+                "**Итог.** Журнал — это контрольная лента склада: любое движение товара вы найдёте здесь и "
+                "проверите по карточке."
+            )
         ),
         details_en=(
-            "Click the row to open the card: a header with the state and "
-            "action buttons, and document lines with product and quantity "
-            "below. The buttons move the document through its lifecycle: "
-            "«Confirm» reserves the task, «Validate» posts the stock.\n\n"
-            "**Result demonstration.** The screen shows the completed action.\n\n"
-            "**Summary.** The journal is the warehouse's control feed: "
-            "every goods movement is listed here and verifiable in its card."
+            (
+                "**Result demonstration.** Click the row to open the card: a header with the state and action "
+                "buttons, and document lines with product and quantity below. The buttons move the document "
+                "through its lifecycle: «Confirm» reserves the task, «Validate» posts the stock.\n"
+                "\n"
+                "**Summary.** The journal is the warehouse's control feed: every goods movement is listed "
+                "here and verifiable in its card."
+            )
         ),
     )
 
@@ -389,20 +391,21 @@ async def test_transfer_between_locations(
         screenshot_name="internal-transfer-done",
         label_en="Validate the move",
         details=(
-            "Когда товар физически переложен, нажмите «Провести». Статус "
-            "«проведён» — остаток снят с ячейки A и зачислен в ячейку B.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Любая перестановка на складе оформляется документом: "
-            "журнал показывает, что и откуда куда переехало, а остатки "
-            "остаются точными."
+            (
+                "**Демонстрация результата.** Когда товар физически переложен, нажмите «Провести». Статус "
+                "«проведён» — остаток снят с ячейки A и зачислен в ячейку B.\n"
+                "\n"
+                "**Итог.** Любая перестановка на складе оформляется документом: журнал показывает, что и "
+                "откуда куда переехало, а остатки остаются точными."
+            )
         ),
         details_en=(
-            "Once the goods are physically moved, click «Validate». The "
-            "«done» state means the stock left bin A and was posted to "
-            "bin B.\n\n"
-            "**Result demonstration.** The screen shows the completed action.\n\n"
-            "**Summary.** Every rearrangement in the warehouse is a "
-            "document: the journal shows what moved where, and the stock "
-            "figures stay exact."
+            (
+                "**Result demonstration.** Once the goods are physically moved, click «Validate». The «done» "
+                "state means the stock left bin A and was posted to bin B.\n"
+                "\n"
+                "**Summary.** Every rearrangement in the warehouse is a document: the journal shows what "
+                "moved where, and the stock figures stay exact."
+            )
         ),
     )

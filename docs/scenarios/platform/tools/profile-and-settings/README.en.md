@@ -12,11 +12,11 @@ Click your name at the top right, then «Profile»: the window shows first name,
 
 ![From the user menu open «Profile»](profile-and-settings--01-profile-modal.png)
 
-## Step 2. Check the starting screen
+## Step 2. Check your account
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Make sure this is the right account and locate the field you want to change.
 
-![Check the starting screen](profile-and-settings--02-starting-screen.png)
+![Check your account](profile-and-settings--02-starting-screen.png)
 
 ## Step 3. Fix and press «Save»
 

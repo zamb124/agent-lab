@@ -26,8 +26,8 @@ Check the selected record name before creating the link. This prevents linking t
 
 ## Step 4. Record linked
 
-**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+**Result demonstration.** Check the linked record and relationship type in the list.
 
-**Summary.** This stage is complete; continue to the next action in the guide.
+**Summary.** You can now open the related record from this card.
 
 ![Record linked](entity-detail-and-links--04-entity-linked-row.png)

@@ -1,130 +1,115 @@
-# UI Kit платформы
+# Справочник по интерфейсу
 
-Каталог core-компонентов `platform-*`: contract-тесты, Playwright-сценарии и playground preview.
+Выберите элемент, чтобы увидеть его на экране и разобраться, как им пользоваться.
 
-| Компонент | Tier | Статус |
-| --- | --- | --- |
-| [platform-agent-plan](../platform-agent-plan/) | T0 | backlog |
-| [platform-animated-number](../platform-animated-number/) | T0 | backlog |
-| [platform-assistant-message-actions](../platform-assistant-message-actions/) | T0 | backlog |
-| [platform-audio-message-player](../platform-audio-message-player/) | T0 | backlog |
-| [platform-bottom-nav](../platform-bottom-nav/) | T0 | backlog |
-| [platform-bottom-sheet](../platform-bottom-sheet/) | T0 | backlog |
-| [platform-bottom-sheet-stack](../platform-bottom-sheet-stack/) | T0 | backlog |
-| [platform-breadcrumbs](../platform-breadcrumbs/) | T0 | backfill |
-| [platform-button](../platform-button/) | T1 | production |
-| [platform-calendar-modal](../platform-calendar-modal/) | T0 | backlog |
-| [platform-code-editor](../platform-code-editor/) | T0 | backlog |
-| [platform-command-palette](../platform-command-palette/) | T0 | backlog |
-| [platform-company-variable-editor-modal](../platform-company-variable-editor-modal/) | T0 | backlog |
-| [platform-company-variables-panel](../platform-company-variables-panel/) | T0 | backlog |
-| [platform-confirm-modal](../platform-confirm-modal/) | T0 | backfill |
-| [platform-cron-field](../platform-cron-field/) | T0 | backlog |
-| [platform-customer-auth](../platform-customer-auth/) | T1 | production |
-| [platform-data-table-host](../platform-data-table-host/) | T0 | backlog |
-| [platform-date-picker](../platform-date-picker/) | T0 | backlog |
-| [platform-deployment-version](../platform-deployment-version/) | T0 | backlog |
-| [platform-document-binary-viewer](../platform-document-binary-viewer/) | T0 | backlog |
-| [platform-document-image-viewer](../platform-document-image-viewer/) | T0 | backlog |
-| [platform-document-media-viewer](../platform-document-media-viewer/) | T0 | backlog |
-| [platform-document-text-viewer](../platform-document-text-viewer/) | T0 | backlog |
-| [platform-document-viewer-host](../platform-document-viewer-host/) | T0 | backlog |
-| [platform-echarts-host](../platform-echarts-host/) | T0 | backlog |
-| [platform-emoji-picker](../platform-emoji-picker/) | T0 | backlog |
-| [platform-empty-state](../platform-empty-state/) | T0 | backlog |
-| [platform-field](../platform-field/) | T1 | production |
-| [platform-field-array](../platform-field-array/) | T0 | backlog |
-| [platform-field-boolean](../platform-field-boolean/) | T0 | backlog |
-| [platform-field-date](../platform-field-date/) | T0 | backlog |
-| [platform-field-enum](../platform-field-enum/) | T0 | backlog |
-| [platform-field-external-refs](../platform-field-external-refs/) | T0 | backlog |
-| [platform-field-number](../platform-field-number/) | T0 | backlog |
-| [platform-field-object](../platform-field-object/) | T0 | backlog |
-| [platform-field-shell](../platform-field-shell/) | T1 | production |
-| [platform-field-string](../platform-field-string/) | T0 | backlog |
-| [platform-field-text](../platform-field-text/) | T0 | backlog |
-| [platform-file-attachments](../platform-file-attachments/) | T0 | backlog |
-| [platform-file-card](../platform-file-card/) | T0 | backfill |
-| [platform-file-picker-modal](../platform-file-picker-modal/) | T0 | backlog |
-| [platform-file-row](../platform-file-row/) | T0 | backlog |
-| [platform-file-table](../platform-file-table/) | T0 | backlog |
-| [platform-file-viewer-modal](../platform-file-viewer-modal/) | T0 | backlog |
-| [platform-help-hint](../platform-help-hint/) | T0 | backfill |
-| [platform-hover-card](../platform-hover-card/) | T0 | backlog |
-| [platform-icon](../platform-icon/) | T0 | backfill |
-| [platform-icon-picker](../platform-icon-picker/) | T0 | backlog |
-| [platform-island](../platform-island/) | T0 | backlog |
-| [platform-json-editor](../platform-json-editor/) | T1 | production |
-| [platform-json-tree](../platform-json-tree/) | T1 | production |
-| [platform-llm-config-editor](../platform-llm-config-editor/) | T0 | backlog |
-| [platform-llm-context-editor](../platform-llm-context-editor/) | T0 | backlog |
-| [platform-log-viewer](../platform-log-viewer/) | T0 | backlog |
-| [platform-mail-calendar-rail](../platform-mail-calendar-rail/) | T0 | backlog |
-| [platform-mail-html-body](../platform-mail-html-body/) | T0 | backlog |
-| [platform-mail-modal](../platform-mail-modal/) | T0 | backlog |
-| [platform-map](../platform-map/) | T0 | backlog |
-| [platform-markdown-editor](../platform-markdown-editor/) | T0 | backlog |
-| [platform-menu](../platform-menu/) | T0 | backlog |
-| [platform-mermaid-host](../platform-mermaid-host/) | T0 | backlog |
-| [platform-metric-card](../platform-metric-card/) | T0 | backfill |
-| [platform-mini-bar-chart](../platform-mini-bar-chart/) | T0 | backlog |
-| [platform-modal-search-field](../platform-modal-search-field/) | T0 | backlog |
-| [platform-modal-stack](../platform-modal-stack/) | T0 | backfill |
-| [platform-notification-manager](../platform-notification-manager/) | T0 | backlog |
-| [platform-onlyoffice-host](../platform-onlyoffice-host/) | T0 | backlog |
-| [platform-palette-color-picker](../platform-palette-color-picker/) | T0 | backlog |
-| [platform-picker-card](../platform-picker-card/) | T1 | production |
-| [platform-popover](../platform-popover/) | T0 | backlog |
-| [platform-rag-retrieval-panel](../platform-rag-retrieval-panel/) | T0 | backlog |
-| [platform-resizable-split](../platform-resizable-split/) | T0 | backlog |
-| [platform-rich-editor](../platform-rich-editor/) | T0 | backlog |
-| [platform-schema-editor](../platform-schema-editor/) | T0 | backlog |
-| [platform-schema-parameter-card](../platform-schema-parameter-card/) | T0 | backlog |
-| [platform-searchable-combobox](../platform-searchable-combobox/) | T0 | backfill |
-| [platform-segmented-control](../platform-segmented-control/) | T1 | production |
-| [platform-service-sidebar](../platform-service-sidebar/) | T0 | backlog |
-| [platform-service-switcher-sheet](../platform-service-switcher-sheet/) | T0 | backlog |
-| [platform-services-launcher](../platform-services-launcher/) | T0 | backlog |
-| [platform-services-modal](../platform-services-modal/) | T0 | backlog |
-| [platform-shell-page](../platform-shell-page/) | T0 | backlog |
-| [platform-sidebar](../platform-sidebar/) | T0 | backlog |
-| [platform-sidebar-namespace-select](../platform-sidebar-namespace-select/) | T0 | backlog |
-| [platform-sidebar-nav-tree](../platform-sidebar-nav-tree/) | T0 | backlog |
-| [platform-span-attributes-viewer](../platform-span-attributes-viewer/) | T0 | backlog |
-| [platform-sparkline](../platform-sparkline/) | T0 | backlog |
-| [platform-spinner](../platform-spinner/) | T0 | backlog |
-| [platform-switch](../platform-switch/) | T0 | backfill |
-| [platform-timezone-picker](../platform-timezone-picker/) | T0 | backlog |
-| [platform-top-bar](../platform-top-bar/) | T0 | backlog |
-| [platform-trace-viewer](../platform-trace-viewer/) | T0 | backlog |
-| [platform-tree](../platform-tree/) | T0 | backlog |
-| [platform-user](../platform-user/) | T0 | backlog |
-| [platform-user-chip](../platform-user-chip/) | T0 | backlog |
-| [platform-user-info-modal](../platform-user-info-modal/) | T0 | backlog |
-| [platform-variable-input](../platform-variable-input/) | T0 | backfill |
-| [platform-variable-resolve-preview](../platform-variable-resolve-preview/) | T0 | backlog |
-| [platform-variable-scopes-editor](../platform-variable-scopes-editor/) | T0 | backlog |
-| [platform-variable-secret-policy](../platform-variable-secret-policy/) | T0 | backlog |
-| [platform-variable-value-editor](../platform-variable-value-editor/) | T0 | backlog |
-| [platform-variables-panel](../platform-variables-panel/) | T0 | backlog |
-| [platform-viz-host](../platform-viz-host/) | T0 | backlog |
-| [platform-voice-dictation](../platform-voice-dictation/) | T0 | backlog |
-| [platform-work-item-badge](../platform-work-item-badge/) | T0 | backlog |
-| [platform-work-item-board](../platform-work-item-board/) | T0 | backlog |
-| [platform-work-item-detail](../platform-work-item-detail/) | T0 | backlog |
-| [platform-work-item-preview](../platform-work-item-preview/) | T0 | backlog |
-| [platform-work-item-row](../platform-work-item-row/) | T0 | backlog |
-| [platform-zone-address-panel](../platform-zone-address-panel/) | T0 | backlog |
-
-## Playground
-
-```text
-/frontend/design-system/preview?component=platform-button&variant=primary
-```
-
-## Tests
-
-```bash
-make ui
-make ui-doc
-```
+- [Блок пользователя](../platform-user/)
+- [Боковая панель сервиса](../platform-service-sidebar/)
+- [Боковая панель](../platform-sidebar/)
+- [Версия платформы](../platform-deployment-version/)
+- [Верхняя панель на телефоне](../platform-top-bar/)
+- [Визуализации данных](../platform-viz-host/)
+- [Визуальный редактор](../platform-rich-editor/)
+- [Всплывающая подсказка](../platform-popover/)
+- [Вход покупателя по телефону](../platform-customer-auth/)
+- [Выбор даты](../platform-date-picker/)
+- [Выбор иконки](../platform-icon-picker/)
+- [Выбор пространства](../platform-sidebar-namespace-select/)
+- [Выбор с поиском](../platform-searchable-combobox/)
+- [Выбор цвета](../platform-palette-color-picker/)
+- [Выбор часового пояса](../platform-timezone-picker/)
+- [Выбор эмодзи](../platform-emoji-picker/)
+- [Выпадающее меню](../platform-menu/)
+- [Голосовой ввод](../platform-voice-dictation/)
+- [График-линия тренда](../platform-sparkline/)
+- [Графики и диаграммы](../platform-echarts-host/)
+- [Действия с ответом ассистента](../platform-assistant-message-actions/)
+- [Дерево данных](../platform-json-tree/)
+- [Дерево разделов](../platform-sidebar-nav-tree/)
+- [Дерево](../platform-tree/)
+- [Детали операции](../platform-span-attributes-viewer/)
+- [Доска задач](../platform-work-item-board/)
+- [Запуск сервисов](../platform-services-launcher/)
+- [Знак вопроса-подсказка](../platform-help-hint/)
+- [Значок задачи](../platform-work-item-badge/)
+- [Иконка](../platform-icon/)
+- [Индикатор загрузки](../platform-spinner/)
+- [Календарь](../platform-calendar-modal/)
+- [Каркас поля формы](../platform-field-shell/)
+- [Карта](../platform-map/)
+- [Карточка выбора](../platform-picker-card/)
+- [Карточка задачи](../platform-work-item-detail/)
+- [Карточка параметра](../platform-schema-parameter-card/)
+- [Карточка показателя](../platform-metric-card/)
+- [Карточка пользователя](../platform-user-info-modal/)
+- [Карточка при наведении](../platform-hover-card/)
+- [Карточка файла](../platform-file-card/)
+- [Кнопка](../platform-button/)
+- [Колокольчик уведомлений](../platform-notification-manager/)
+- [Командная строка (Ctrl+K)](../platform-command-palette/)
+- [Контекст агента](../platform-llm-context-editor/)
+- [Меню всех сервисов](../platform-service-switcher-sheet/)
+- [Метка пользователя](../platform-user-chip/)
+- [Мини-график столбцов](../platform-mini-bar-chart/)
+- [Многострочное текстовое поле](../platform-field-text/)
+- [Настройки модели ИИ](../platform-llm-config-editor/)
+- [Нижняя навигация на телефоне](../platform-bottom-nav/)
+- [Нижняя шторка](../platform-bottom-sheet/)
+- [Области переменных](../platform-variable-scopes-editor/)
+- [Окно выбора файла](../platform-file-picker-modal/)
+- [Окно подтверждения](../platform-confirm-modal/)
+- [Окно почты](../platform-mail-modal/)
+- [Окно просмотра документа](../platform-document-viewer-host/)
+- [Окно сервисов](../platform-services-modal/)
+- [Островок контента](../platform-island/)
+- [Офисный редактор](../platform-onlyoffice-host/)
+- [Панель адресов и зон](../platform-zone-address-panel/)
+- [Панель переменных](../platform-variables-panel/)
+- [Панель поиска по знаниям](../platform-rag-retrieval-panel/)
+- [Панель почты и календаря](../platform-mail-calendar-rail/)
+- [Переключатель «да/нет»](../platform-field-boolean/)
+- [Переключатель разделов](../platform-segmented-control/)
+- [Письмо в чате](../platform-mail-html-body/)
+- [План работы агента](../platform-agent-plan/)
+- [Плеер голосового сообщения](../platform-audio-message-player/)
+- [Поиск внутри окна](../platform-modal-search-field/)
+- [Поле ввода](../platform-field/)
+- [Поле выбора из списка](../platform-field-enum/)
+- [Поле даты](../platform-field-date/)
+- [Поле объекта](../platform-field-object/)
+- [Поле с переменными](../platform-variable-input/)
+- [Поле связей](../platform-field-external-refs/)
+- [Поле-список](../platform-field-array/)
+- [Политика секретов](../platform-variable-secret-policy/)
+- [Превью задачи](../platform-work-item-preview/)
+- [Предпросмотр подстановки](../platform-variable-resolve-preview/)
+- [Прикреплённые файлы](../platform-file-attachments/)
+- [Просмотр видео и аудио](../platform-document-media-viewer/)
+- [Просмотр журнала](../platform-log-viewer/)
+- [Просмотр изображений](../platform-document-image-viewer/)
+- [Просмотр текстовых документов](../platform-document-text-viewer/)
+- [Просмотр файла во весь экран](../platform-file-viewer-modal/)
+- [Просмотр файла любого типа](../platform-document-binary-viewer/)
+- [Пустой раздел](../platform-empty-state/)
+- [Разделённая панель](../platform-resizable-split/)
+- [Расписание автоматики](../platform-cron-field/)
+- [Редактор JSON](../platform-json-editor/)
+- [Редактор заметок](../platform-markdown-editor/)
+- [Редактор значения переменной](../platform-variable-value-editor/)
+- [Редактор кода](../platform-code-editor/)
+- [Редактор переменной компании](../platform-company-variable-editor-modal/)
+- [Редактор структуры](../platform-schema-editor/)
+- [Список переменных компании](../platform-company-variables-panel/)
+- [Стек нижних шторок](../platform-bottom-sheet-stack/)
+- [Стопка окон](../platform-modal-stack/)
+- [Страница платформы](../platform-shell-page/)
+- [Строка задачи](../platform-work-item-row/)
+- [Строка файла](../platform-file-row/)
+- [Схемы и диаграммы](../platform-mermaid-host/)
+- [Таблица данных](../platform-data-table-host/)
+- [Таблица файлов](../platform-file-table/)
+- [Текстовое поле](../platform-field-string/)
+- [Тумблер](../platform-switch/)
+- [Хлебные крошки](../platform-breadcrumbs/)
+- [Цепочка операций](../platform-trace-viewer/)
+- [Число с плавной анимацией](../platform-animated-number/)
+- [Числовое поле](../platform-field-number/)

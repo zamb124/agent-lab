@@ -2,7 +2,7 @@
 
 **Purpose:** the operator reached the assigned bin — the shelf is empty or goods are damaged. Execution shouldn't stop silently, the fact must be recorded honestly.
 
-**Problems solved:** the problem button on the run screen opens a sheet: reason, shortage, photos. The backend shortens the line, releases the empty spot's reservation and schedules a recount — the ledger is fixed by inventory, not by «not found».
+**Problems solved:** the problem button on the run screen opens a sheet: reason, shortage, photos. The backend shortens the line, releases the empty spot's reservation and schedules a recount — the movement log is fixed by inventory, not by «not found».
 
 **Result:** shortage recorded, reserve freed, session closed — the queue gives the next work.
 

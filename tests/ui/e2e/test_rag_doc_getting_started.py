@@ -30,7 +30,16 @@ async def _rag_nav(page: Page, index: int, *, page_selector: str) -> None:
     doc_slug="rag-first-namespace",
     title="Первое пространство знаний: загрузка и умный поиск",
     title_en="First knowledge space: upload and smart search",
-    description="**Для чего:** научить платформу отвечать по вашим документам — создать пространство знаний, загрузить файл и найти нужное по смыслу, а не по точным словам.\n\n**Какие проблемы решает:** документы разбросаны и ничего не найти. Здесь вы увидите, как за пару минут собрать базу знаний и задать ей вопрос обычной фразой.\n\n**Результат:** загруженный документ найден поиском по смыслу — запрос без точных слов из текста выдаёт нужную карточку.",
+    description=(
+        "**Для чего:** научить платформу отвечать по вашим документам — создать пространство знаний, "
+        "загрузить файл и найти нужное по смыслу, а не по точным словам.\n"
+        "\n"
+        "**Какие проблемы решает:** документы разбросаны и ничего не найти. Здесь вы увидите, как "
+        "собрать базу знаний и задать ей вопрос обычной фразой.\n"
+        "\n"
+        "**Результат:** загруженный документ найден поиском по смыслу — запрос без точных слов из "
+        "текста выдаёт нужную карточку."
+    ),
     description_en="**Purpose:** teach the platform to answer from your documents — create a knowledge space, upload a file, and find it by meaning rather than exact words.\n\n**Problems solved:** scattered documents are hard to find. Here you will see how to build a knowledge base in minutes and ask it a question in plain words.\n\n**Result:** the uploaded document is found by semantic search — a query without the exact words still returns the right card.",
 )
 @pytest.mark.asyncio
@@ -67,12 +76,12 @@ async def test_rag_first_namespace(
         focus=created_card,
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Проверьте место загрузки",
         page,
-        label_en="Check the starting screen",
+        label_en="Check the destination",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Сверьте название пространства, куда попадёт документ. От этого зависит, где потом искать ответ.",
+        details_en="Verify the space name. You will search this space for answers after uploading the document.",
         focus=None,
     )
     card = page.locator("namespace-card", has_text=namespace_name).first

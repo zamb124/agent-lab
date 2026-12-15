@@ -14,7 +14,9 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-metric-card",
     title="Карточка показателя",
-    description="Ключевые цифры бизнеса — заявки, продажи, остатки — на крупных карточках с динамикой. Одно движение глаз — и картина ясна.",
+    title_en="Metric card",
+    description="Карточка выделяет один показатель вместе с его названием.",
+    description_en="A card pairs one key value with its label.",
 )
 @pytest.mark.asyncio
 async def test_platform_metric_card_default_gallery(
@@ -25,34 +27,18 @@ async def test_platform_metric_card_default_gallery(
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Откройте вариант default",
+        "Карточка показателя",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="Metric card",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
     )
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Сверьте название показателя",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Check the metric name",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
     )

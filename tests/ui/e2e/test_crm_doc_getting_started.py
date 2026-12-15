@@ -22,22 +22,28 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Первое пространство и первая запись",
     title_en="First space and first record",
     description=(
-        "**Для чего:** собрать свою базу контактов и сделок — создать "
-        "пространство из готового шаблона и завести первую карточку.\n\n"
-        "**Какие проблемы решает:** клиенты в разрозненных таблицах и "
-        "заметках. Здесь вы увидите, как за пару минут появляется "
-        "структурированная картотека с нужными типами записей.\n\n"
-        "**Результат:** пространство с типами Лид, Клиент и Сделка — "
-        "и первая карточка клиента внутри."
+        (
+            "**Для чего:** собрать свою базу контактов и сделок — создать пространство из готового "
+            "шаблона и завести первую карточку.\n"
+            "\n"
+            "**Какие проблемы решает:** клиенты в разрозненных таблицах и заметках. Здесь вы увидите, как "
+            "появляется структурированная картотека с нужными типами записей.\n"
+            "\n"
+            "**Результат:** пространство с типами Лид, Клиент и Сделка — и первая карточка клиента "
+            "внутри."
+        )
     ),
     description_en=(
-        "**Purpose:** build your own base of contacts and deals — create "
-        "a space from a ready-made template and add the first record.\n\n"
-        "**Problems solved:** customers scattered across spreadsheets and "
-        "notes. Here you will see a structured card index with the right "
-        "record types appear in a couple of minutes.\n\n"
-        "**Result:** a space with Lead, Account and Deal types — and the "
-        "first customer record inside."
+        (
+            "**Purpose:** build your own base of contacts and deals — create a space from a ready-made "
+            "template and add the first record.\n"
+            "\n"
+            "**Problems solved:** customers scattered across spreadsheets and notes. Here you will see a "
+            "structured card index with the right record types appear.\n"
+            "\n"
+            "**Result:** a space with Lead, Account and Deal types — and the first customer record "
+            "inside."
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -212,12 +218,19 @@ async def test_crm_first_entity(
         focus=None,
         label_en="First record is ready",
         details=(
-            "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
-            "**Итог.** Этап завершён; переходите к следующему действию инструкции."
+            (
+                "**Демонстрация результата.** В картотеке нового пространства откройте созданную запись и "
+                "сверьте поля.\n"
+                "\n"
+                "**Итог.** В этом пространстве можно вести остальные записи по тому же шаблону."
+            )
         ),
         details_en=(
-            "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
-            "**Summary.** This stage is complete; continue to the next action in the guide."
+            (
+                "**Result demonstration.** Open your first record in the new space and verify its fields.\n"
+                "\n"
+                "**Summary.** Use the same template for the rest of your records."
+            )
         ),
     )
 
@@ -229,22 +242,27 @@ async def test_crm_first_entity(
     title="Что живёт внутри пространства: обзор разделов",
     title_en="What lives inside a space: sections tour",
     description=(
-        "**Для чего:** понять, где в NetWorkle что лежит — заметки, "
-        "записи, граф связей и AI-предложения.\n\n"
-        "**Какие проблемы решает:** после создания пространства непонятно, "
-        "куда идти дальше. Этот тур за минуту показывает каждый раздел "
-        "и что он даёт в работе.\n\n"
-        "**Результат:** вы знаете карту разделов пространства и можете "
-        "сознательно выбрать, где вести свою работу."
+        (
+            "**Для чего:** понять, где в NetWorkle что лежит — заметки, записи, граф связей и "
+            "AI-предложения.\n"
+            "\n"
+            "**Какие проблемы решает:** после создания пространства непонятно, куда идти дальше. Этот тур "
+            "показывает каждый раздел и что он даёт в работе.\n"
+            "\n"
+            "**Результат:** вы знаете карту разделов пространства и можете сознательно выбрать, где вести "
+            "свою работу."
+        )
     ),
     description_en=(
-        "**Purpose:** understand where things live in NetWorkle — notes, "
-        "records, the relation graph and AI suggestions.\n\n"
-        "**Problems solved:** after creating a space it is unclear where "
-        "to go next. This tour shows every section in a minute and what "
-        "it gives you.\n\n"
-        "**Result:** you know the space section map and can consciously "
-        "pick where to do your work."
+        (
+            "**Purpose:** understand where things live in NetWorkle — notes, records, the relation graph "
+            "and AI suggestions.\n"
+            "\n"
+            "**Problems solved:** after creating a space it is unclear where to go next. This tour shows "
+            "every section and what it gives you.\n"
+            "\n"
+            "**Result:** you know the space section map and can consciously pick where to do your work."
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -329,11 +347,18 @@ async def test_crm_namespaces_tour(
         focus=None,
         label_en="AI suggestions",
         details=(
-            "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
-            "**Итог.** Этап завершён; переходите к следующему действию инструкции."
+            (
+                "**Демонстрация результата.** В разделе предложений проверьте, какие изменения предлагает ИИ.\n"
+                "\n"
+                "**Итог.** Начните с заметки, проверьте предложения, а связи между записями посмотрите на "
+                "графе."
+            )
         ),
         details_en=(
-            "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
-            "**Summary.** This stage is complete; continue to the next action in the guide."
+            (
+                "**Result demonstration.** Review the changes listed under AI suggestions.\n"
+                "\n"
+                "**Summary.** Start with a note, review the suggestions and explore the links in the graph."
+            )
         ),
     )

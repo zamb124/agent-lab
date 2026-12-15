@@ -94,13 +94,14 @@ func listenPortOf(ctx map[string]any) (int, bool) {
 const maxOutputBytes = 1 << 20
 
 type boundedOutput struct {
+	limit    int
 	buf      bytes.Buffer
 	exceeded bool
 	cancel   context.CancelFunc
 }
 
 func (b *boundedOutput) Write(p []byte) (int, error) {
-	if len(p) > maxOutputBytes-b.buf.Len() {
+	if len(p) > b.limit-b.buf.Len() {
 		b.exceeded = true
 		b.cancel()
 		return 0, errors.New("guest output limit exceeded")
@@ -173,7 +174,11 @@ func commandOutput(parent context.Context, argv, childEnv []string, dir string, 
 	proc.Env = childEnv
 	proc.Dir = dir
 	proc.Stdin = input
-	stdoutBuf, stderrBuf := boundedOutput{cancel: cancel}, boundedOutput{cancel: cancel}
+	limit := maxOutputBytes
+	if channel != nil && channel.outputBytes > 0 {
+		limit = min(limit, channel.outputBytes)
+	}
+	stdoutBuf, stderrBuf := boundedOutput{cancel: cancel, limit: limit}, boundedOutput{cancel: cancel, limit: limit}
 	proc.Stdout = &stdoutBuf
 	proc.Stderr = &stderrBuf
 	var runErr error
@@ -193,6 +198,9 @@ func commandOutput(parent context.Context, argv, childEnv []string, dir string, 
 		exitCode := 1
 		var exitErr *exec.ExitError
 		if errors.As(runErr, &exitErr) {
+			if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signal() == syscall.SIGXCPU {
+				return nil, errors.New("CPU time limit exceeded")
+			}
 			exitCode = exitErr.ExitCode()
 		} else {
 			return nil, fmt.Errorf("guest cli failed to start: %v", runErr)

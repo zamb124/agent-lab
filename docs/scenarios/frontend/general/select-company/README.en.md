@@ -12,17 +12,17 @@ Each card is a company you belong to. The active one is highlighted: its data is
 
 ![Open the company picker](select-company--01-select-company-cards.png)
 
-## Step 2. Check the starting screen
+## Step 2. Match the company name
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Compare the name on the card with the one in your invitation.
 
-![Check the starting screen](select-company--02-starting-screen.png)
+![Match the company name](select-company--02-starting-screen.png)
 
-## Step 3. Find the main controls
+## Step 3. Check your memberships
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+If the company is missing, check which account you signed in with.
 
-![Find the main controls](select-company--03-main-controls.png)
+![Check your memberships](select-company--03-main-controls.png)
 
 ## Step 4. Click a card or create a company
 

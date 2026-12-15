@@ -29,6 +29,9 @@ _MAX_OUTPUT_BYTES = 64 << 20
 class ProgramAttempt(Protocol):
     """Готовая попытка принимает только одно назначение."""
 
+    @property
+    def result_received(self) -> bool: ...
+
     async def assign(
         self, payload: bytes, *, call: Callable[[bytes], Awaitable[bytes]] | None = None
     ) -> bytes: ...
@@ -71,6 +74,8 @@ class _BuildTask(StrictBaseModel):
 
 class _CliTask(StrictBaseModel):
     bootstrap: bool
+    cpu_seconds: int
+    output_bytes: int
     kind: Literal["cli"] = "cli"
     argv: list[str]
     input: Literal["argv_text", "stdin_json"]
@@ -148,13 +153,17 @@ class ProgramBuild:
         invoke = self._recipe.invoke
         if not invoke.argv:
             raise ValueError("expected explicit invoke.argv")
+        if invoke.bootstrap and (
+            not is_function or invoke.kind != "cli" or invoke.input != "stdin_json" or invoke.output != "json"
+        ):
+            raise ValueError("bootstrap requires a platform SDK launcher")
         self._task: _CliTask | _A2aTask
         if invoke.kind == "a2a" and invoke.listen_port is not None:
             self._task = _A2aTask(argv=invoke.argv, listen_port=invoke.listen_port)
         elif invoke.kind == "cli" and invoke.listen_port is None:
             self._task = _CliTask(
                 argv=invoke.argv, input=invoke.input, output=invoke.output,
-                bootstrap=is_function and not self._recipe.build.steps,
+                bootstrap=invoke.bootstrap, cpu_seconds=invoke.cpu_seconds, output_bytes=invoke.output_bytes,
             )
         else:
             raise ValueError("expected explicit CLI or A2A program")

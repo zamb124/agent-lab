@@ -14,7 +14,9 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-variable-input",
     title="Поле с переменными",
-    description="В текст можно вставлять переменные — например, имя клиента подставится само. Поле подсказывает доступные переменные.",
+    title_en="Variable input",
+    description="Вместо постоянного значения можно подставить переменную.",
+    description_en="Use a variable when the value may change.",
 )
 @pytest.mark.asyncio
 async def test_platform_variable_input_default_gallery(
@@ -25,34 +27,18 @@ async def test_platform_variable_input_default_gallery(
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Откройте вариант default",
+        "Поле с переменными",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="Variable input",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
     )
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Проверьте имя переменной в поле",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Check the variable name in the field",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
     )

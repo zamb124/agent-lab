@@ -129,25 +129,18 @@ async def test_products_catalog(
         screenshot_name="products-columns",
         label_en="What the columns mean",
         details=(
-            "**Демонстрация результата.** «Метод оценки» решает, как "
-            "считать стоимость остатка: FIFO списывает партии от "
-            "старой к новой, стандартная цена фиксирует стоимость "
-            "карточкой. «Учёт» показывает, ведётся ли товар по "
-            "партиям или сериям — для сроков годности и гарантий.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Теперь вы читаете карточку товара в "
-            "номенклатуре и понимаете, как склад оценивает его "
-            "остаток."
+            (
+                "«Метод оценки» решает, как считать стоимость остатка: FIFO списывает партии от старой к "
+                "новой, стандартная цена фиксирует стоимость карточкой. «Учёт» показывает, ведётся ли товар "
+                "по партиям или сериям — для сроков годности и гарантий."
+            )
         ),
         details_en=(
-            "**Result demonstration.** Valuation method decides how "
-            "on-hand cost is computed: FIFO consumes batches oldest "
-            "to newest, standard price fixes the cost on the card. "
-            "Tracking shows whether the product is kept by lots or "
-            "serials — for expiry dates and warranties.\n\n"
-            "**Result demonstration.** The screen shows the completed action.\n\n"
-            "**Summary.** You can now read a product row in the "
-            "catalog and understand how its stock is valued."
+            (
+                "Valuation method decides how on-hand cost is computed: FIFO consumes batches oldest to "
+                "newest, standard price fixes the cost on the card. Tracking shows whether the product is "
+                "kept by lots or serials — for expiry dates and warranties."
+            )
         ),
     )
 

@@ -1,3 +1,2 @@
-# Lima arm64, 4 vCPU, 4 GiB
-slots = 1
+slots = 2
 queue = 16

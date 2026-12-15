@@ -26,9 +26,7 @@ Before saving, review the title, assignee and due date. The task will then reach
 
 ## Step 4. Create a task from the list
 
-The Create task button opens a form: title, priority, assignee and due date. After saving, the task appears in the list and in the platform Tasks section.
-
-**Result demonstration.** The completed result is visible on screen.
+**Result demonstration.** The Create task button opens a form: title, priority, assignee and due date. After saving, the task appears in the list and in the platform Tasks section.
 
 **Summary.** Customer assignments are managed right inside NetWorkle.
 

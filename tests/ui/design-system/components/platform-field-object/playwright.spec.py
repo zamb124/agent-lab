@@ -14,7 +14,9 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-field-object",
     title="Поле объекта",
-    description="Для сложных значений из нескольких полей — например, адреса — группа полей собирается в один аккуратный блок.",
+    title_en="Object field",
+    description="Несколько вложенных настроек образуют одно составное значение.",
+    description_en="Related settings form a single structured value.",
 )
 @pytest.mark.asyncio
 async def test_platform_field_object_default_gallery(
@@ -25,34 +27,18 @@ async def test_platform_field_object_default_gallery(
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Откройте вариант default",
+        "Поле объекта",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="Object field",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
     )
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Сопоставьте вложенные поля",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Review the nested fields",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
     )

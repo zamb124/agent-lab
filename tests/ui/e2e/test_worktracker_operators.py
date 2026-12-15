@@ -147,20 +147,20 @@ async def test_worktracker_setup_operator_queue(
         focus=None,
         label_en="Open the queue and its inbox",
         details=(
-            "**Демонстрация результата.** Откройте очередь — внутри есть раздел входящих и "
-            "список участников. Сюда попадут задачи от агента, и здесь добавляют "
-            "операторов, например Марину.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Теперь у вас есть очередь поддержки, готовая принимать обращения от "
-            "агента."
+            (
+                "**Демонстрация результата.** Откройте очередь — внутри есть раздел входящих и список "
+                "участников. Сюда попадут задачи от агента, и здесь добавляют операторов, например Марину.\n"
+                "\n"
+                "**Итог.** Теперь у вас есть очередь поддержки, готовая принимать обращения от агента."
+            )
         ),
         details_en=(
-            "**Result demonstration.** Open the queue — inside there is an inbox section "
-            "and a members list. Agent tasks land here, and this is where you add "
-            "operators such as Marina.\n\n"
-            "**Result demonstration.** The completed result is visible on screen.\n\n"
-            "**Summary.** You now have a support queue ready to receive requests from the "
-            "agent."
+            (
+                "**Result demonstration.** Open the queue — inside there is an inbox section and a members "
+                "list. Agent tasks land here, and this is where you add operators such as Marina.\n"
+                "\n"
+                "**Summary.** You now have a support queue ready to receive requests from the agent."
+            )
         ),
     )
     _ = GREEN_GARDEN_OPERATOR
@@ -241,12 +241,10 @@ async def test_worktracker_operator_inbox_single_reply(
             focus=None,
             label_en="Claim the task",
             details=(
-                "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
-                "**Итог.** Этап завершён; переходите к следующему действию инструкции."
+                "Выберите задачу во входящих и назначьте её себе. Проверьте имя исполнителя."
             ),
             details_en=(
-                "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
-                "**Summary.** This stage is complete; continue to the next action in the guide."
+                "Select a task in the inbox, claim it and check the assignee name."
             ),
         )
 
@@ -271,20 +269,22 @@ async def test_worktracker_operator_inbox_single_reply(
         focus=None,
         label_en="Complete the task with a customer reply",
         details=(
-            "**Демонстрация результата.** Закройте задачу с текстом ответа. В чате "
-            "покупателя появляется сообщение Марины из поддержки — агент продолжает "
-            "диалог с учётом ответа оператора.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Теперь вы знаете путь задачи: из чата агента во входящие, взять, "
-            "ответить один раз и вернуть результат покупателю."
+            (
+                "**Демонстрация результата.** Закройте задачу с текстом ответа. В чате покупателя появляется "
+                "сообщение Марины из поддержки — агент продолжает диалог с учётом ответа оператора.\n"
+                "\n"
+                "**Итог.** Теперь вы знаете путь задачи: из чата агента во входящие, взять, ответить один раз "
+                "и вернуть результат покупателю."
+            )
         ),
         details_en=(
-            "**Result demonstration.** Close the task with the reply text. Marina's support "
-            "message appears in the customer chat; the agent continues with the operator "
-            "answer.\n\n"
-            "**Result demonstration.** The completed result is visible on screen.\n\n"
-            "**Summary.** You now know the task path: from agent chat to inbox, claim, "
-            "reply once, and return the result to the customer."
+            (
+                "**Result demonstration.** Close the task with the reply text. Marina's support message "
+                "appears in the customer chat; the agent continues with the operator answer.\n"
+                "\n"
+                "**Summary.** You now know the task path: from agent chat to inbox, claim, reply once, and "
+                "return the result to the customer."
+            )
         ),
     )
     _ = GREEN_GARDEN_OPERATOR
@@ -390,12 +390,10 @@ async def test_worktracker_operator_takeover_dialog(
             focus=None,
             label_en="Click Complete task",
             details=(
-                "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
-                "**Итог.** Этап завершён; переходите к следующему действию инструкции."
+                "Завершите задачу после ответа покупателю. Следующее сообщение снова получит агент."
             ),
             details_en=(
-                "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
-                "**Summary.** This stage is complete; continue to the next action in the guide."
+                "Complete the task after replying. The agent will receive the next message."
             ),
         )
     finally:
@@ -409,18 +407,22 @@ async def test_worktracker_operator_takeover_dialog(
         focus=None,
         label_en="Confirm the agent continued the dialog",
         details=(
-            "**Демонстрация результата.** В чате покупателя виден ответ Марины из "
-            "встроенного чата. Плашка ожидания исчезла — агент подхватил диалог.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Вы умеете вести переписку в задаче и завершать перехват "
-            "кнопкой, а не комментарием в активности."
+            (
+                "**Демонстрация результата.** В чате покупателя виден ответ Марины из встроенного чата. "
+                "Плашка ожидания исчезла — агент подхватил диалог.\n"
+                "\n"
+                "**Итог.** Вы умеете вести переписку в задаче и завершать перехват кнопкой, а не комментарием "
+                "в активности."
+            )
         ),
         details_en=(
-            "**Result demonstration.** The customer chat shows Marina's reply from "
-            "the embedded chat. The waiting banner is gone — the agent picked up.\n\n"
-            "**Result demonstration.** The completed result is visible on screen.\n\n"
-            "**Summary.** You can chat in the task and end takeover with the button, "
-            "not with an Activity comment."
+            (
+                "**Result demonstration.** The customer chat shows Marina's reply from the embedded chat. The "
+                "waiting banner is gone — the agent picked up.\n"
+                "\n"
+                "**Summary.** You can chat in the task and end takeover with the button, not with an Activity "
+                "comment."
+            )
         ),
     )
 
@@ -552,20 +554,23 @@ async def test_worktracker_route_and_reassign_tasks(
         focus=None,
         label_en="Reassign the task to the returns queue",
         details=(
-            "**Демонстрация результата.** Откройте задачу после переназначения — она "
-            "теперь в очереди «Возвраты». Марина или коллега из этой очереди увидят её "
-            "во входящих и смогут обработать отдельно от общей поддержки.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Теперь вы умеете маршрутизировать задачи агента между очередями "
-            "«Поддержка клиентов» и «Возвраты»."
+            (
+                "**Демонстрация результата.** Откройте задачу после переназначения — она теперь в очереди "
+                "«Возвраты». Марина или коллега из этой очереди увидят её во входящих и смогут обработать "
+                "отдельно от общей поддержки.\n"
+                "\n"
+                "**Итог.** Теперь вы умеете маршрутизировать задачи агента между очередями «Поддержка "
+                "клиентов» и «Возвраты»."
+            )
         ),
         details_en=(
-            "**Result demonstration.** Open the task after reassignment; it is now in the "
-            "Returns queue. Marina or a colleague in that queue will see it in inbox and "
-            "handle it separately from general support.\n\n"
-            "**Result demonstration.** The completed result is visible on screen.\n\n"
-            "**Summary.** You can now route agent tasks between Customer Support and "
-            "Returns queues."
+            (
+                "**Result demonstration.** Open the task after reassignment; it is now in the Returns queue. "
+                "Marina or a colleague in that queue will see it in inbox and handle it separately from "
+                "general support.\n"
+                "\n"
+                "**Summary.** You can now route agent tasks between Customer Support and Returns queues."
+            )
         ),
     )
     _ = support_queue_id
@@ -677,19 +682,22 @@ async def test_worktracker_track_work_on_board(
         focus=None,
         label_en="Find the agent task on the board",
         details=(
-            "**Демонстрация результата.** Карточка поручения от «Помощника Зелёного сада» "
-            "лежит в колонке «К выполнению». С доски видно весь поток, а не только "
-            "последнее входящее.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Теперь вы умеете смотреть задачи агента и операторов на канбан-доске "
-            "и контролировать статус потока поддержки."
+            (
+                "**Демонстрация результата.** Карточка поручения от «Помощника Зелёного сада» лежит в колонке "
+                "«К выполнению». С доски видно весь поток, а не только последнее входящее.\n"
+                "\n"
+                "**Итог.** Теперь вы умеете смотреть задачи агента и операторов на канбан-доске и "
+                "контролировать статус потока поддержки."
+            )
         ),
         details_en=(
-            "**Result demonstration.** The Green Garden Assistant task card sits in the To do "
-            "column. The board shows the whole flow, not only the latest inbox item.\n\n"
-            "**Result demonstration.** The completed result is visible on screen.\n\n"
-            "**Summary.** You can now view agent and operator tasks on the kanban board and "
-            "control support flow status."
+            (
+                "**Result demonstration.** The Green Garden Assistant task card sits in the To do column. The "
+                "board shows the whole flow, not only the latest inbox item.\n"
+                "\n"
+                "**Summary.** You can now view agent and operator tasks on the kanban board and control "
+                "support flow status."
+            )
         ),
     )
     _ = GREEN_GARDEN_OPERATOR
@@ -702,23 +710,27 @@ async def test_worktracker_track_work_on_board(
     doc_slug="my-tasks",
     title="Мои задачи: всё, что назначено мне",
     description=(
-        "**Для чего:** страница «Мои задачи» показывает список дел, которые "
-        "назначили лично вам — коллега, руководитель или агент платформы.\n\n"
-        "**Какие проблемы решает:** не нужно спрашивать в чате, что на вас "
-        "висит: весь список в одном месте, а свою задачу можно добавить "
-        "прямо здесь.\n\n"
-        "**Результат:** вы видите свои задачи, открываете любую для деталей "
-        "и создаёте личную задачу за минуту."
+        (
+            "**Для чего:** страница «Мои задачи» показывает список дел, которые назначили лично вам — "
+            "коллега, руководитель или агент платформы.\n"
+            "\n"
+            "**Какие проблемы решает:** не нужно спрашивать в чате, что на вас висит: весь список в одном "
+            "месте, а свою задачу можно добавить прямо здесь.\n"
+            "\n"
+            "**Результат:** вы видите свои задачи, открываете любую для деталей и создаёте личную задачу."
+        )
     ),
     title_en="My tasks: everything assigned to me",
     description_en=(
-        "**What for:** the My tasks page lists work assigned personally to "
-        "you — by a colleague, a manager or a platform agent.\n\n"
-        "**Problems solved:** no need to ask in chat what's on you: the "
-        "whole list is in one place, and you can add your own task right "
-        "here.\n\n"
-        "**Result:** you see your tasks, open any of them for details and "
-        "create a personal task in a minute."
+        (
+            "**What for:** the My tasks page lists work assigned personally to you — by a colleague, a "
+            "manager or a platform agent.\n"
+            "\n"
+            "**Problems solved:** no need to ask in chat what's on you: the whole list is in one place, "
+            "and you can add your own task right here.\n"
+            "\n"
+            "**Result:** you see your tasks, open any of them for details and create a personal task."
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -821,19 +833,23 @@ async def test_worktracker_my_tasks(
         focus=None,
         label_en="Create a personal task",
         details=(
-            "**Демонстрация результата.** Кнопка «+» в шапке создаёт задачу, которая "
-            "сразу назначается вам и появляется в списке. Так удобно фиксировать "
-            "обещания себе: позвонить, проверить, отправить.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Теперь вы знаете, где живут ваши задачи: список «Мои задачи» "
-            "показывает поручения и позволяет добавить своё за секунду."
+            (
+                "**Демонстрация результата.** Кнопка «+» в шапке создаёт задачу, которая сразу назначается "
+                "вам и появляется в списке. Так удобно фиксировать обещания себе: позвонить, проверить, "
+                "отправить.\n"
+                "\n"
+                "**Итог.** Теперь вы знаете, где живут ваши задачи: список «Мои задачи» показывает поручения "
+                "и позволяет добавить своё за секунду."
+            )
         ),
         details_en=(
-            "**Result demonstration.** The + button in the header creates a task "
-            "assigned to you right away — it appears in the list at once. A handy "
-            "way to record promises to yourself: call, check, send.\n\n"
-            "**Result demonstration.** The completed result is visible on screen.\n\n"
-            "**Summary.** Now you know where your work lives: the My tasks list "
-            "shows assigned items and lets you add your own in a second."
+            (
+                "**Result demonstration.** The + button in the header creates a task assigned to you right "
+                "away — it appears in the list at once. A handy way to record promises to yourself: call, "
+                "check, send.\n"
+                "\n"
+                "**Summary.** Now you know where your work lives: the My tasks list shows assigned items and "
+                "lets you add your own in a second."
+            )
         ),
     )

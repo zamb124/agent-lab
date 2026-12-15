@@ -42,10 +42,10 @@
 
 ![Нижние пункты меню: Documentation открывает справку, Language меняет язык, Theme переключает тему, Logout выходит из аккаунта.](main-dashboard-user-menu--06-the-lower-menu-items-documentation-opens-help-language-changes.png)
 
-## Шаг 7. Пункт Calendar открывает календарь на весь экран. Модалка не уезжает за край окна и готова к работе.
+## Шаг 7. Пункт Calendar открывает календарь на весь экран. Окно не уезжает за край окна и готова к работе.
 
 **Демонстрация результата.** Календарь раскрывается на весь экран — встречи и события видны без прокрутки. Окно вписано в экран аккуратно, ничего не обрезано.
 
 **Итог.** Из меню профиля можно перейти к встречам и вернуться к рабочему столу.
 
-![Пункт Calendar открывает календарь на весь экран. Модалка не уезжает за край окна и готова к работе.](main-dashboard-user-menu--07-calendar-opens-the-fullscreen-calendar-the-modal-stays-inside.png)
+![Пункт Calendar открывает календарь на весь экран. Окно не уезжает за край окна и готова к работе.](main-dashboard-user-menu--07-calendar-opens-the-fullscreen-calendar-the-modal-stays-inside.png)

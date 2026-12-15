@@ -26,9 +26,7 @@ Check the callback address before configuring amoCRM. The external service needs
 
 ## Step 4. Connect by subdomain
 
-Enter your amoCRM subdomain — for example, `mycompany` from `mycompany.amocrm.ru`. Below is the return address (OAuth callback) — already filled in; copy it into the integration settings on the amoCRM side.
-
-**Result demonstration.** The completed result is visible on screen.
+**Result demonstration.** Enter your amoCRM subdomain — for example, `mycompany` from `mycompany.amocrm.ru`. Below is the return address (OAuth callback) — already filled in; copy it into the integration settings on the amoCRM side.
 
 **Summary.** Once connected, records and fields arrive in the space automatically; the sync schedule and AI note analysis are enabled by toggles on the same page.
 

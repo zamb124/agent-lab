@@ -12,11 +12,11 @@ The Settings section of the company console. The first screen is the profile: na
 
 ![Open Settings](company-settings--01-settings-company-tab.png)
 
-## Step 2. Check the starting screen
+## Step 2. Confirm the company
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Settings apply across the company. Check its name before making changes if you work with several teams.
 
-![Check the starting screen](company-settings--02-starting-screen.png)
+![Confirm the company](company-settings--02-starting-screen.png)
 
 ## Step 3. Review AI providers
 

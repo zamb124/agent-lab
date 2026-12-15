@@ -12,26 +12,22 @@ Choose «Settings» in the left menu. The «Providers» section lists engines th
 
 ![Open «Settings» and find the active provider](rag-settings--01-settings-providers.png)
 
-## Step 2. Check the starting screen
+## Step 2. Verify the provider
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Compare the selected provider with the one your team uses for document search.
 
-![Check the starting screen](rag-settings--02-starting-screen.png)
+![Verify the provider](rag-settings--02-starting-screen.png)
 
-## Step 3. Find the main controls
+## Step 3. Understand the search model
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+The model converts text and queries into lists of numbers. Search compares them to find related passages.
 
-![Find the main controls](rag-settings--03-main-controls.png)
+![Understand the search model](rag-settings--03-main-controls.png)
 
 ## Step 4. Read how the search works
 
-Below is the «About RAG Service» box: it briefly explains how semantic search works. Documents are split into chunks, turned into vectors and stored — that is why search works by meaning, not exact words.
+**Result demonstration.** Below is the «About RAG Service» box: it briefly explains how semantic search works. Documents are split into chunks, turned into vectors and stored — that is why search works by meaning, not exact words.
 
 **Summary.** The settings page shows which provider serves search and how document indexing works.
-
-**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.
-
-**Summary.** You can repeat the route and verify its result in the interface.
 
 ![Read how the search works](rag-settings--04-settings-about.png)

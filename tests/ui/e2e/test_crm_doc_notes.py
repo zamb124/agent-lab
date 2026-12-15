@@ -152,12 +152,18 @@ async def test_crm_daily_notes(
         focus=None,
         label_en="Note in the feed",
         details=(
-            "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
-            "**Итог.** Этап завершён; переходите к следующему действию инструкции."
+            (
+                "**Демонстрация результата.** Вернитесь к дате встречи в ленте и найдите сохранённую заметку.\n"
+                "\n"
+                "**Итог.** Теперь к договорённостям можно вернуться по дате."
+            )
         ),
         details_en=(
-            "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
-            "**Summary.** This stage is complete; continue to the next action in the guide."
+            (
+                "**Result demonstration.** Find the saved note under the meeting date in your feed.\n"
+                "\n"
+                "**Summary.** Use that date to look up what you agreed."
+            )
         ),
     )
 
@@ -356,12 +362,18 @@ async def test_crm_suggests_quick_add_scenario(
         focus=None,
         label_en="Draft records in the card index",
         details=(
-            "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
-            "**Итог.** Этап завершён; переходите к следующему действию инструкции."
+            (
+                "**Демонстрация результата.** Проверьте в картотеке записи из выбранного черновика.\n"
+                "\n"
+                "**Итог.** Откройте карточку, если хотите дополнить данные."
+            )
         ),
         details_en=(
-            "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
-            "**Summary.** This stage is complete; continue to the next action in the guide."
+            (
+                "**Result demonstration.** Check the records created from the selected draft.\n"
+                "\n"
+                "**Summary.** Open a record to add more information."
+            )
         ),
     )
 
@@ -589,11 +601,18 @@ async def test_crm_ai_note_analysis_scenario(
         focus=None,
         label_en="Records in the card index",
         details=(
-            "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
-            "**Итог.** Этап завершён; переходите к следующему действию инструкции."
+            (
+                "**Демонстрация результата.** Сверьте имена и связи в картотеке с исходной заметкой о "
+                "встрече.\n"
+                "\n"
+                "**Итог.** Подтверждённые данные доступны в карточках клиентов."
+            )
         ),
         details_en=(
-            "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
-            "**Summary.** This stage is complete; continue to the next action in the guide."
+            (
+                "**Result demonstration.** Compare the names and links with the original meeting note.\n"
+                "\n"
+                "**Summary.** The approved details are now in the customer records."
+            )
         ),
     )

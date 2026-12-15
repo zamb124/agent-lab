@@ -137,12 +137,18 @@ async def test_frontend_invite_team_member(
         focus=page.locator(".invite-toolbar .btn-invite"),
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Проверьте роли коллег",
         page,
-        label_en="Check the starting screen",
+        label_en="Compare team roles",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details=(
+            "В таблице найдите сотрудника с похожими обязанностями. Его роль поможет выбрать права для "
+            "новичка."
+        ),
+        details_en=(
+            "Find someone with similar responsibilities in the table. Use their role as a starting point "
+            "for the new hire."
+        ),
         focus=None,
     )
     await ui_set_platform_field(page.locator(".invite-toolbar .invite-role"), "viewer")
@@ -208,12 +214,12 @@ async def test_platform_profile_and_settings(
         focus=modal.get_by_role("textbox").first,
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Сверьте данные профиля",
         page,
-        label_en="Check the starting screen",
+        label_en="Check your account",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Убедитесь, что открыли нужную учётную запись. Найдите поле, которое хотите изменить.",
+        details_en="Make sure this is the right account and locate the field you want to change.",
         focus=None,
     )
     await (
@@ -288,21 +294,21 @@ async def test_platform_mail_inbox(
         focus=row,
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Найдите свой ящик",
         page,
-        label_en="Check the starting screen",
+        label_en="Find your mailbox",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Если писем нет, проверьте, подключён ли почтовый ящик.",
+        details_en="If the message list is empty, check that you have connected a mailbox.",
         focus=None,
     )
     await scenario.step(
-        "Найдите основные элементы",
+        "Выберите письмо по теме",
         page,
-        label_en="Find the main controls",
+        label_en="Identify the message",
         screenshot_name="main-controls",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Сравните отправителя и тему. Если писем с одной темой несколько, проверьте дату.",
+        details_en="Match the sender and subject. Check the date if several messages have the same subject.",
         focus=None,
     )
     await row.click()
@@ -359,21 +365,21 @@ async def test_platform_calendar_modal(
         focus=modal.locator(".calendar-shell"),
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Выберите день",
         page,
-        label_en="Check the starting screen",
+        label_en="Choose a date",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Сверьте месяц и число в календаре, особенно если встреча приходится на начало следующего месяца.",
+        details_en="Check the month as well as the day, especially for meetings early next month.",
         focus=None,
     )
     await scenario.step(
-        "Найдите основные элементы",
+        "Сверьте время встречи",
         page,
-        label_en="Find the main controls",
+        label_en="Check the meeting time",
         screenshot_name="main-controls",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Найдите встречу по названию и проверьте, на какое время она назначена.",
+        details_en="Find the meeting by name and read its scheduled start time.",
         focus=None,
     )
     await scenario.step(
@@ -453,21 +459,24 @@ async def test_frontend_search_everything(
         focus=box,
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Определите, что хотите найти",
         page,
-        label_en="Check the starting screen",
+        label_en="Pick a search term",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details=(
+            "Вспомните название проекта или имя клиента. По этим словам проще отличить нужный документ от "
+            "похожих."
+        ),
+        details_en="A project or customer name can help distinguish similar documents.",
         focus=None,
     )
     await scenario.step(
-        "Найдите основные элементы",
+        "Сформулируйте вопрос",
         page,
-        label_en="Find the main controls",
+        label_en="Draft a question",
         screenshot_name="main-controls",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Вместо одного слова «доставка» попробуйте «Как оформить доставку в другой город?»",
+        details_en="Try a specific question such as “How do I arrange delivery to another city?”",
         focus=None,
     )
     await box.fill("часы работы налоговой инспекции")
@@ -519,12 +528,18 @@ async def test_frontend_company_variables(
         focus=panel,
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Проверьте, свободно ли имя",
         page,
-        label_en="Check the starting screen",
+        label_en="Check existing keys",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details=(
+            "Сравните будущий ключ с уже созданными переменными. Если значение общее для нескольких "
+            "сценариев, договоритесь об одном имени."
+        ),
+        details_en=(
+            "Compare your key with the existing variables. Agree on one name for values shared by several "
+            "workflows."
+        ),
         focus=None,
     )
     await panel.locator("page-header platform-button").first.click()
@@ -594,12 +609,12 @@ async def test_frontend_billing_and_limits(
         focus=billing.locator("glass-card").first,
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Сверьте тариф с балансом",
         page,
-        label_en="Check the starting screen",
+        label_en="Check the current plan",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Посмотрите, какой тариф действует у компании и сколько средств осталось на счёте.",
+        details_en="Read the company’s plan name and remaining balance before reviewing the charges.",
         focus=None,
     )
     usage_section = billing.locator("section").first
@@ -657,12 +672,15 @@ async def test_frontend_api_keys_create(
         focus=keys_page,
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Определите права приложения",
         page,
-        label_en="Check the starting screen",
+        label_en="Decide what access is needed",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details=(
+            "Составьте список нужных операций. Если приложение только читает данные, оставьте запись "
+            "выключенной."
+        ),
+        details_en="List the operations your app needs. Leave write access off for a read-only app.",
         focus=None,
     )
     await (
@@ -753,21 +771,21 @@ async def test_frontend_scheduler_tasks(
         focus=row.locator(".status-tag.pending"),
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Найдите задание по названию",
         page,
-        label_en="Check the starting screen",
+        label_en="Identify the job",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Сравните названия заданий с тем, что должно запускаться по расписанию.",
+        details_en="Match the job name to the operation you want to run on a schedule.",
         focus=None,
     )
     await scenario.step(
-        "Найдите основные элементы",
+        "Проверьте периодичность",
         page,
-        label_en="Find the main controls",
+        label_en="Review the schedule",
         screenshot_name="main-controls",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Сверьте расписание с рабочими днями и временем, когда нужен результат.",
+        details_en="Compare the planned runs with your working days and the time you need the result.",
         focus=None,
     )
     await row.locator("button").filter(has_text=re.compile("Пауза|Pause", re.I)).first.click()
@@ -833,12 +851,12 @@ async def test_frontend_embed_widget(
         focus=widgets_page,
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Выберите агента для сайта",
         page,
-        label_en="Check the starting screen",
+        label_en="Choose a website agent",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Уточните, какой агент отвечает посетителям. Сначала проверьте его ответы в чате.",
+        details_en="Decide which agent will greet visitors and try its replies in chat first.",
         focus=None,
     )
     await (
@@ -949,12 +967,12 @@ async def test_frontend_access_explorer(
         focus=member_row,
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Сверьте имя сотрудника",
         page,
-        label_en="Check the starting screen",
+        label_en="Verify the person",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Проверьте, для кого открыли список. У коллег с одинаковыми именами могут быть разные роли.",
+        details_en="Check whose permissions you are viewing. People with the same name may have different roles.",
         focus=None,
     )
     await member_row.click()
@@ -1028,12 +1046,12 @@ async def test_frontend_voice_providers(
         focus=voice_page.locator(".card").nth(1),
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Найдите слово для проверки",
         page,
-        label_en="Check the starting screen",
+        label_en="Pick a word to test",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Подготовьте фразу с названием компании или аббревиатурой, которую голос читает неправильно.",
+        details_en="Prepare a sentence with a brand name or abbreviation the voice mispronounces.",
         focus=None,
     )
     pron_tab = voice_page.locator(".tab-btn").filter(
@@ -1123,21 +1141,21 @@ async def test_frontend_select_company(
         focus=select_page.locator(".company-card").first,
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Найдите компанию по названию",
         page,
-        label_en="Check the starting screen",
+        label_en="Match the company name",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Сравните название на карточке с названием из приглашения.",
+        details_en="Compare the name on the card with the one in your invitation.",
         focus=None,
     )
     await scenario.step(
-        "Найдите основные элементы",
+        "Проверьте список компаний",
         page,
-        label_en="Find the main controls",
+        label_en="Check your memberships",
         screenshot_name="main-controls",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Если нужной компании нет, проверьте, под какой учётной записью вы вошли.",
+        details_en="If the company is missing, check which account you signed in with.",
         focus=None,
     )
     await scenario.step(
@@ -1185,21 +1203,21 @@ async def test_frontend_sign_in(
         focus=auth_modal.locator(".provider-button:not(.provider-button--skeleton)").first,
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Проверьте адрес сайта",
         page,
-        label_en="Check the starting screen",
+        label_en="Verify the website",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Перед входом сверьте адрес в браузере со ссылкой, которую получила ваша команда.",
+        details_en="Before signing in, compare the address in your browser with the link your team received.",
         focus=None,
     )
     await scenario.step(
-        "Найдите основные элементы",
+        "Найдите привычный способ входа",
         page,
-        label_en="Find the main controls",
+        label_en="Find your sign-in option",
         screenshot_name="main-controls",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Выберите тот же способ, которым пользовались при регистрации. Так вы попадёте в свой аккаунт.",
+        details_en="Use the same method you chose when you registered to access your existing account.",
         focus=None,
     )
     await scenario.step(
@@ -1262,12 +1280,18 @@ async def test_frontend_join_company(
         focus=anon_join.locator(".provider-button").first,
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Сверьте название компании",
         anon,
-        label_en="Check the starting screen",
+        label_en="Verify the invitation",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details=(
+            "Убедитесь, что это приглашение от вашей команды. Если название незнакомо, уточните его у "
+            "отправителя."
+        ),
+        details_en=(
+            "Check that the company is the one you intended to join. Ask the sender if the name looks "
+            "unfamiliar."
+        ),
         focus=None,
     )
     member = ui_page_company2
@@ -1336,12 +1360,18 @@ async def test_frontend_company_settings(
         focus=settings.locator(".info-grid"),
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Проверьте выбранную компанию",
         page,
-        label_en="Check the starting screen",
+        label_en="Confirm the company",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details=(
+            "Параметры действуют для всей компании. Если у вас несколько рабочих пространств, сверьте "
+            "название перед изменениями."
+        ),
+        details_en=(
+            "Settings apply across the company. Check its name before making changes if you work with "
+            "several teams."
+        ),
         focus=None,
     )
     ai_tab = settings.locator("button.tab").nth(1)
@@ -1405,21 +1435,21 @@ async def test_frontend_support_page(
         focus=support.locator("platform-field").first,
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Назовите раздел с ошибкой",
         page,
-        label_en="Check the starting screen",
+        label_en="Identify the affected product",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Запишите, в каком продукте возникла проблема и какое действие её вызвало.",
+        details_en="Note the product and the action that led to the problem.",
         focus=None,
     )
     await scenario.step(
-        "Найдите основные элементы",
+        "Подготовьте пример",
         page,
-        label_en="Find the main controls",
+        label_en="Prepare an example",
         screenshot_name="main-controls",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Опишите, чего ожидали и что произошло. Уберите пароли и ключи доступа со снимков экрана.",
+        details_en="Describe what you expected and what happened. Remove passwords and access keys from screenshots.",
         focus=None,
     )
     fields = support.locator("platform-field")
@@ -1480,12 +1510,15 @@ async def test_frontend_create_company(
         focus=menu.locator(".company-create-item"),
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Проверьте список компаний",
         page,
-        label_en="Check the starting screen",
+        label_en="Check for an existing company",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details=(
+            "Убедитесь, что коллеги ещё не добавили компанию. Для входа в существующую компанию попросите "
+            "приглашение."
+        ),
+        details_en="Look for the company in the list. Ask for an invitation if a colleague has already created it.",
         focus=None,
     )
     await menu.locator(".company-create-item").click()
@@ -1557,12 +1590,12 @@ async def test_frontend_user_menu_preferences(
         focus=menu.locator("[data-menu-action='theme']"),
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Найдите настройки оформления",
         page,
-        label_en="Check the starting screen",
+        label_en="Locate appearance settings",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Посмотрите, какая тема выбрана сейчас. Здесь же можно вернуть прежнее оформление.",
+        details_en="Check which theme is active. You can return here to switch back.",
         focus=None,
     )
     await menu.locator("[data-menu-action='theme']").click()
@@ -1590,8 +1623,19 @@ async def test_frontend_user_menu_preferences(
         page,
         screenshot_name="language-switch",
         label_en="Switch the interface language",
-        details="Кнопки en|ru в строке «Language» переводят меню и интерфейс — на кадре меню уже по-русски. Язык запоминается: при следующем входе консоль уже на нём.\n\n**Итог.** Тема и язык — личные настройки: на других сотрудников они не влияют.\n\n**Демонстрация результата.** Итоговый экран показывает пользовательский результат и подтверждает успешное завершение задачи.\n\n**Итог.** Вы умеете повторить маршрут и проверить результат в интерфейсе.",
-        details_en="The en|ru buttons in the Language row translate the menu and the interface — the shot shows the menu in Russian. The choice is remembered: the console opens in it next time.\n\n**Summary.** Theme and language are personal: they do not affect your colleagues.\n\n**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.\n\n**Summary.** You can repeat the route and verify its result in the interface.",
+        details=(
+            "**Демонстрация результата.** Кнопки en|ru в строке «Language» переводят меню и интерфейс — "
+            "на кадре меню уже по-русски. Язык запоминается: при следующем входе консоль уже на нём.\n"
+            "\n"
+            "**Итог.** Тема и язык — личные настройки: на других сотрудников они не влияют."
+        ),
+        details_en=(
+            "**Result demonstration.** The en|ru buttons in the Language row translate the menu and the "
+            "interface — the shot shows the menu in Russian. The choice is remembered: the console opens "
+            "in it next time.\n"
+            "\n"
+            "**Summary.** Theme and language are personal: they do not affect your colleagues."
+        ),
         focus=None,
     )
     await menu.locator("button.lang-option[data-locale='en']").click()
@@ -1638,21 +1682,21 @@ async def test_frontend_services_hub(
         focus=tasks_tile,
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Определите задачу",
         page,
-        label_en="Check the starting screen",
+        label_en="Choose a task",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Для работы с файлами выберите «Документы», для инструкций и заметок команды — Wiki.",
+        details_en="Use Documents to work on files or Wiki to write team guides and notes.",
         focus=None,
     )
     await scenario.step(
-        "Найдите основные элементы",
+        "Найдите карточку продукта",
         page,
-        label_en="Find the main controls",
+        label_en="Find the product card",
         screenshot_name="main-controls",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Сверьте название на карточке с сервисом, в который хотите перейти.",
+        details_en="Match the card title to the service you want to open.",
         focus=None,
     )
     await page.context.route(
@@ -1709,12 +1753,12 @@ async def test_frontend_public_pages(
         focus=product_page,
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Посмотрите примеры работы",
         page,
-        label_en="Check the starting screen",
+        label_en="Review product examples",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Сравните описание продукта со снимками экрана. Найдите функцию, которая нужна вашей команде.",
+        details_en="Compare the description with the screenshots and look for a feature your team needs.",
         focus=None,
     )
     _ = await page.goto(f"{frontend_ui.origin}/blog", wait_until="domcontentloaded")

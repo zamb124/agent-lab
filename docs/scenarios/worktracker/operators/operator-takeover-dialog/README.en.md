@@ -20,17 +20,13 @@ Claim the task and send a follow-up in the embedded chat, not in Activity. In ta
 
 ## Step 3. Click Complete task
 
-**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
-
-**Summary.** This stage is complete; continue to the next action in the guide.
+Complete the task after replying. The agent will receive the next message.
 
 ![Click Complete task](operator-takeover-dialog--03-takeover-complete-clicked.png)
 
 ## Step 4. Confirm the agent continued the dialog
 
 **Result demonstration.** The customer chat shows Marina's reply from the embedded chat. The waiting banner is gone — the agent picked up.
-
-**Result demonstration.** The completed result is visible on screen.
 
 **Summary.** You can chat in the task and end takeover with the button, not with an Activity comment.
 

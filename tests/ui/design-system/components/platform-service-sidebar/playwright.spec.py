@@ -14,7 +14,9 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-service-sidebar",
     title="Боковая панель сервиса",
-    description="Слева — панель разделов текущего сервиса: документы, настройки, отчёты. Всё структурировано и всегда под рукой.",
+    title_en="Service navigation",
+    description="На боковой панели собраны разделы открытого сервиса.",
+    description_en="The sidebar lists sections of the current service.",
 )
 @pytest.mark.asyncio
 async def test_platform_service_sidebar_default_gallery(
@@ -25,34 +27,18 @@ async def test_platform_service_sidebar_default_gallery(
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Откройте вариант default",
+        "Боковая панель сервиса",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="Service navigation",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
     )
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Найдите активный раздел сервиса",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Find the active service section",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
     )

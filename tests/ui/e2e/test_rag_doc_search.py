@@ -82,21 +82,30 @@ async def test_rag_upload_and_index(
         focus=doc_status,
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Найдите файл в списке",
         page,
-        label_en="Check the starting screen",
+        label_en="Locate the file",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details=(
+            "Сравните имя загруженного файла с оригиналом. Если загрузили несколько версий, определите, "
+            "какую нужно оставить."
+        ),
+        details_en="Match the filename to the original. Decide which copy to keep if you uploaded multiple versions.",
         focus=None,
     )
     await scenario.step(
-        "Найдите основные элементы",
+        "Сверьте статус обработки",
         page,
-        label_en="Find the main controls",
+        label_en="Check processing status",
         screenshot_name="main-controls",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details=(
+            "Дождитесь завершения индексации перед поиском. Пока файл обрабатывается, нужный фрагмент "
+            "может отсутствовать в выдаче."
+        ),
+        details_en=(
+            "Wait for indexing to finish before searching. Results may omit passages while the file is "
+            "being processed."
+        ),
         focus=None,
     )
     remove_btn = page.locator("rag-namespace-page .document-actions .btn-icon")
@@ -105,8 +114,20 @@ async def test_rag_upload_and_index(
         page,
         screenshot_name="document-card-actions",
         label_en="Delete the document if needed",
-        details="У каждой карточки есть кнопка корзины справа: она убирает документ из пространства и из поиска. Нажимать её сейчас не нужно — просто знайте, где она.\n\n**Итог.** Вы умеете загружать файлы и понимать по статусу «Проиндексирован», что документ готов к поиску.\n\n**Демонстрация результата.** Итоговый экран показывает пользовательский результат и подтверждает успешное завершение задачи.\n\n**Итог.** Вы умеете повторить маршрут и проверить результат в интерфейсе.",
-        details_en="Each card has a trash button on the right: it removes the document from the space and from search. No need to click it now — just know where it is.\n\n**Summary.** You can upload files and tell from the «Indexed» status that a document is ready for search.\n\n**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.\n\n**Summary.** You can repeat the route and verify its result in the interface.",
+        details=(
+            "**Демонстрация результата.** У каждой карточки есть кнопка корзины справа: она убирает "
+            "документ из пространства и из поиска. Нажимать её сейчас не нужно — просто знайте, где она.\n"
+            "\n"
+            "**Итог.** Вы умеете загружать файлы и понимать по статусу «Проиндексирован», что документ "
+            "готов к поиску."
+        ),
+        details_en=(
+            "**Result demonstration.** Each card has a trash button on the right: it removes the document "
+            "from the space and from search. No need to click it now — just know where it is.\n"
+            "\n"
+            "**Summary.** You can upload files and tell from the «Indexed» status that a document is "
+            "ready for search."
+        ),
         focus=None,
     )
     await expect(remove_btn).to_be_visible(timeout=10000)
@@ -118,7 +139,15 @@ async def test_rag_upload_and_index(
     doc_slug="semantic-search-demo",
     title="Ищем документ по смыслу: оценка совпадения и фрагмент",
     title_en="Find a document by meaning: match score and excerpt",
-    description="**Для чего:** найти нужное в документах обычной фразой и понять, насколько результат подходит.\n\n**Какие проблемы решает:** точные слова из документа не вспомнить. Поиск по смыслу находит нужный фрагмент и честно показывает процент совпадения.\n\n**Результат:** карточка результата с процентом совпадения и фрагментом текста документа.",
+    description=(
+        "**Для чего:** найти нужное в документах обычной фразой и понять, насколько результат "
+        "подходит.\n"
+        "\n"
+        "**Какие проблемы решает:** точные слова из документа не вспомнить. Поиск по смыслу находит "
+        "нужный фрагмент и показывает процент совпадения.\n"
+        "\n"
+        "**Результат:** карточка результата с процентом совпадения и фрагментом текста документа."
+    ),
     description_en="**Purpose:** find things in documents with a plain phrase and see how well each result fits.\n\n**Problems solved:** you rarely remember the exact wording. Semantic search finds the right passage and honestly shows a match percentage.\n\n**Result:** a result card with a match percentage and the document excerpt.",
 )
 @pytest.mark.asyncio
@@ -154,21 +183,24 @@ async def test_rag_semantic_search(
         focus=page.locator("rag-search-page .query-field").first,
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Найдите источник ответа",
         page,
-        label_en="Check the starting screen",
+        label_en="Identify the source",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Посмотрите, из какого документа взят каждый фрагмент.",
+        details_en="Check which document supplied each passage.",
         focus=None,
     )
     await scenario.step(
-        "Найдите основные элементы",
+        "Сравните найденные отрывки",
         page,
-        label_en="Find the main controls",
+        label_en="Compare the passages",
         screenshot_name="main-controls",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details=(
+            "Ищите отрывок, который отвечает на вопрос целиком. Совпадения отдельных слов может быть "
+            "недостаточно."
+        ),
+        details_en="Look for a passage that addresses the whole question. Matching a few words may be misleading.",
         focus=None,
     )
     result_card = page.locator("rag-search-page .result-card").first
@@ -183,11 +215,23 @@ async def test_rag_semantic_search(
     await expect(result_card.locator(".result-score")).to_contain_text("%")
     await expect(result_card.locator(".result-content")).to_contain_text("пупырчатой")
     await scenario.step(
-        "Прочитайте оценку и фрагмент",
+        "Проверьте, что написано об упаковке",
         page,
         screenshot_name="search-result",
-        label_en="Read the score and the excerpt",
-        details="**Демонстрация результата.** Каждая карточка показывает процент совпадения — насколько фрагмент подходит к вопросу — и сам фрагмент из документа. По проценту видно, стоит ли открывать файл целиком.\n\n**Итог.** Поиск по смыслу находит нужное даже без точных слов, а оценка подсказывает, какому результату доверять.",
-        details_en="**Result demonstration.** Each card shows a match percentage — how well the passage fits the question — and the document excerpt itself. The percentage tells you whether it is worth opening the file.\n\n**Summary.** Meaning-based search finds things without exact words, and the score tells you which result to trust.",
+        label_en="Check the packing instructions",
+        details=(
+            "**Демонстрация результата.** Найдите в отрывке слова «пупырчатой плёнки» и сравните их с "
+            "вопросом об упаковке хрупкого товара.\n"
+            "\n"
+            "**Итог.** Процент показывает сходство текста с вопросом. Чтобы проверить ответ, откройте "
+            "исходную инструкцию."
+        ),
+        details_en=(
+            "**Result demonstration.** Look for the reference to bubble wrap in the passage about packing "
+            "fragile goods.\n"
+            "\n"
+            "**Summary.** The percentage measures similarity to your question. Open the source document "
+            "to verify the answer."
+        ),
         focus=None,
     )

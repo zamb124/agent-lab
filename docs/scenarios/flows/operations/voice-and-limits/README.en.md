@@ -8,7 +8,7 @@
 
 ## Step 1. Open agent limits and speech
 
-In the graph editor, select Limits and speech on the left. Enter 120 in the timeout field and press Tab. The value is in seconds and applies to the agent.
+In the graph editor, select Limits and speech on the left. Enter 120 in the timeout field and press Tab. The value is and applies to the agent.
 
 ![Open agent limits and speech](voice-and-limits--01-flow-limits-panel.png)
 

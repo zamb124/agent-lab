@@ -26,23 +26,28 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Полный маршрут: от пустого дерева до опубликованной страницы",
     title_en="Complete route: from empty tree to published page",
     description=(
-        "**Для чего:** завести корпоративную базу знаний — пройти весь "
-        "путь от пустого дерева до страницы, видимой всей компании.\n\n"
-        "**Какие проблемы решает:** регламенты и инструкции лежат в чатах "
-        "и файлах. Здесь вы увидите, как за минуту появляется аккуратная "
-        "страница с заголовками, списками и общим доступом.\n\n"
-        "**Результат:** страница написана, автосохранена и открыта для "
-        "всей компании — коллеги уже могут её читать."
+        (
+            "**Для чего:** завести корпоративную базу знаний — пройти весь путь от пустого дерева до "
+            "страницы, видимой всей компании.\n"
+            "\n"
+            "**Какие проблемы решает:** регламенты и инструкции лежат в чатах и файлах. Здесь вы увидите, "
+            "как появляется аккуратная страница с заголовками, списками и общим доступом.\n"
+            "\n"
+            "**Результат:** страница написана, автосохранена и открыта для всей компании — коллеги уже "
+            "могут её читать."
+        )
     ),
     description_en=(
-        "**Purpose:** build a company knowledge base — walk the full "
-        "route from an empty tree to a page visible to the whole "
-        "company.\n\n"
-        "**Problems solved:** rules and instructions scattered in chats "
-        "and files. Here you will see a tidy page with headings, lists "
-        "and shared access appear in a minute.\n\n"
-        "**Result:** the page is written, autosaved and opened to the "
-        "whole company — colleagues can already read it."
+        (
+            "**Purpose:** build a company knowledge base — walk the full route from an empty tree to a "
+            "page visible to the whole company.\n"
+            "\n"
+            "**Problems solved:** rules and instructions scattered in chats and files. Here you will see "
+            "a tidy page with headings, lists and shared access appear.\n"
+            "\n"
+            "**Result:** the page is written, autosaved and opened to the whole company — colleagues can "
+            "already read it."
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -141,11 +146,18 @@ async def test_wiki_complete_guide(
         focus=None,
         label_en="Open access for the company",
         details=(
-            "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
-            "**Итог.** Этап завершён; переходите к следующему действию инструкции."
+            (
+                "**Демонстрация результата.** Проверьте, что в настройках доступа к странице выбрана ваша "
+                "компания.\n"
+                "\n"
+                "**Итог.** Коллеги могут открыть страницу по ссылке."
+            )
         ),
         details_en=(
-            "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
-            "**Summary.** This stage is complete; continue to the next action in the guide."
+            (
+                "**Result demonstration.** Check that page access includes your company.\n"
+                "\n"
+                "**Summary.** Colleagues can now open the page using its link."
+            )
         ),
     )

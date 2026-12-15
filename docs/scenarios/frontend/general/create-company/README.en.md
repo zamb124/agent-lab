@@ -12,11 +12,11 @@ Click your name at the bottom left, then the row with the current company — th
 
 ![Open the account menu and the company list](create-company--01-company-menu.png)
 
-## Step 2. Check the starting screen
+## Step 2. Check for an existing company
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Look for the company in the list. Ask for an invitation if a colleague has already created it.
 
-![Check the starting screen](create-company--02-starting-screen.png)
+![Check for an existing company](create-company--02-starting-screen.png)
 
 ## Step 3. Type the new company name
 

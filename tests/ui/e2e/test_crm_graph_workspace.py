@@ -242,18 +242,21 @@ async def test_crm_graph_explore_scenario(
         focus=None,
         label_en="Record card from the graph",
         details=(
-            "«Открыть карточку» ведёт на страницу записи: поля, связи, "
-            "заметки и задачи клиента.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Граф — это живая карта картотеки: нашли узел — "
-            "и сразу в карточке."
+            (
+                "**Демонстрация результата.** «Открыть карточку» ведёт на страницу записи: поля, связи, "
+                "заметки и задачи клиента.\n"
+                "\n"
+                "**Итог.** Граф — это живая карта картотеки: нашли узел — и сразу в карточке."
+            )
         ),
         details_en=(
-            "Open card takes you to the record page: fields, links, "
-            "notes and customer tasks.\n\n"
-            "**Result demonstration.** The completed result is visible on screen.\n\n"
-            "**Summary.** The graph is a live map of the card index: "
-            "find a node — and you are already in the card."
+            (
+                "**Result demonstration.** Open card takes you to the record page: fields, links, notes and "
+                "customer tasks.\n"
+                "\n"
+                "**Summary.** The graph is a live map of the card index: find a node — and you are already in "
+                "the card."
+            )
         ),
     )
 

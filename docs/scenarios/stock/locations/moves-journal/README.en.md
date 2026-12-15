@@ -26,9 +26,7 @@ The state switcher keeps only the rows you need — e.g. «done». The badge in 
 
 ## Step 4. Jump to the document
 
-The number in the last column opens the card of the document the line belongs to — a quick way to see which receipt or transfer moved the stock.
-
-**Result demonstration.** The screen shows the completed action.
+**Result demonstration.** The number in the last column opens the card of the document the line belongs to — a quick way to see which receipt or transfer moved the stock.
 
 **Summary.** Moves answer «what happened to the goods» line by line, not only per document.
 

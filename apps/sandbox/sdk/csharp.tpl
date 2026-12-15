@@ -52,7 +52,10 @@ public sealed partial class UserCode
     {
         lock (Send)
         {
-            Send.WriteLine(JsonSerializer.Serialize(new {name, kwargs, state = Current}));
+            Send.WriteLine(JsonSerializer.Serialize(new Dictionary<string, object?>
+            {
+                ["name"] = name, ["kwargs"] = kwargs, ["state"] = Current
+            }));
             using var document = JsonDocument.Parse(Receive.ReadLine()!);
             var reply = document.RootElement;
             var next = reply.GetProperty("state");
@@ -69,7 +72,7 @@ public sealed partial class UserCode
 
     public static async Task Main()
     {
-        using var input = JsonDocument.Parse(Console.OpenStandardInput());
+        using var input = JsonDocument.Parse(Console.ReadLine()!);
         var args = ObjectValue(input.RootElement.GetProperty("args"));
         foreach (var item in ObjectValue(input.RootElement.GetProperty("state"))) Current.Add(item.Key, item.Value);
         if (Current.TryGetValue("variables", out var raw) && raw is Dictionary<string, object?> values)

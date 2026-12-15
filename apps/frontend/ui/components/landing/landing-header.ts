@@ -1199,7 +1199,7 @@ export class LandingHeader extends PlatformElement {
                             ${this._renderIndustryLinks(false)}
                         </div>
                     </div>
-                    <a href="/documentation" class="nav-link">${h('docs')}</a>
+                    <a href=${this._localeSel.value === 'en' ? '/documentation/en/' : '/documentation/'} class="nav-link">${h('docs')}</a>
                     <a href="/support" class="nav-link" @click=${this._handleNavClick}>${h('support')}</a>
                     <a href="/blog" class="nav-link" @click=${this._handleNavClick}>${h('blog')}</a>
                     <a href="/about" class="nav-link" @click=${this._handleNavClick}>${h('company_page')}</a>
@@ -1279,7 +1279,7 @@ export class LandingHeader extends PlatformElement {
                             <span class="mobile-section-line"></span>
                         </div>
                         <div class="mobile-secondary-grid">
-                            <a href="/documentation" class="mobile-secondary-link" @click=${this._handleNavClick}>${h('docs')}</a>
+                            <a href=${this._localeSel.value === 'en' ? '/documentation/en/' : '/documentation/'} class="mobile-secondary-link" @click=${this._handleNavClick}>${h('docs')}</a>
                             <a href="/support" class="mobile-secondary-link" @click=${this._handleNavClick}>${h('support')}</a>
                             <a href="/blog" class="mobile-secondary-link" @click=${this._handleNavClick}>${h('blog')}</a>
                             <a href="/about" class="mobile-secondary-link" @click=${this._handleNavClick}>${h('company_page')}</a>

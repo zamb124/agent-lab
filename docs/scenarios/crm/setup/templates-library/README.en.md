@@ -26,9 +26,7 @@ In the template contents, choose a record type relevant to your work. Its card s
 
 ## Step 4. Record type fields
 
-The Edit button on a type card opens its schema: name, icon and the record field set. This shows exactly what data the space will collect for each customer or deal.
-
-**Result demonstration.** The completed result is visible on screen.
+**Result demonstration.** The Edit button on a type card opens its schema: name, icon and the record field set. This shows exactly what data the space will collect for each customer or deal.
 
 **Summary.** A template is not magic — it is a transparent set of types and fields: check it upfront and there will be no surprises after creating the space.
 

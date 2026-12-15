@@ -12,17 +12,17 @@ In the console open «Search»: a single box in the middle, like the engines you
 
 ![Open the «Search» page](search-everything--01-search-home.png)
 
-## Step 2. Check the starting screen
+## Step 2. Pick a search term
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+A project or customer name can help distinguish similar documents.
 
-![Check the starting screen](search-everything--02-starting-screen.png)
+![Pick a search term](search-everything--02-starting-screen.png)
 
-## Step 3. Find the main controls
+## Step 3. Draft a question
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Try a specific question such as “How do I arrange delivery to another city?”
 
-![Find the main controls](search-everything--03-main-controls.png)
+![Draft a question](search-everything--03-main-controls.png)
 
 ## Step 4. Type the question and press Enter
 

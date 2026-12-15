@@ -127,23 +127,24 @@ async def test_crm_templates_library_scenario(
         focus=None,
         label_en="Record type fields",
         details=(
-            "Кнопка «Редактировать» на карточке типа открывает его "
-            "схему: имя, иконку и набор полей записи. Отсюда видно, "
-            "какие данные пространство будет собирать по каждому "
-            "клиенту или сделке.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Шаблон — это не «магия», а прозрачный набор "
-            "типов и полей: проверили заранее — не будет сюрпризов "
-            "после создания пространства."
+            (
+                "**Демонстрация результата.** Кнопка «Редактировать» на карточке типа открывает его схему: "
+                "имя, иконку и набор полей записи. Отсюда видно, какие данные пространство будет собирать по "
+                "каждому клиенту или сделке.\n"
+                "\n"
+                "**Итог.** Шаблон — это не «магия», а прозрачный набор типов и полей: проверили заранее — не "
+                "будет сюрпризов после создания пространства."
+            )
         ),
         details_en=(
-            "The Edit button on a type card opens its schema: name, "
-            "icon and the record field set. This shows exactly what "
-            "data the space will collect for each customer or deal.\n\n"
-            "**Result demonstration.** The completed result is visible on screen.\n\n"
-            "**Summary.** A template is not magic — it is a "
-            "transparent set of types and fields: check it upfront "
-            "and there will be no surprises after creating the space."
+            (
+                "**Result demonstration.** The Edit button on a type card opens its schema: name, icon and "
+                "the record field set. This shows exactly what data the space will collect for each customer "
+                "or deal.\n"
+                "\n"
+                "**Summary.** A template is not magic — it is a transparent set of types and fields: check it "
+                "upfront and there will be no surprises after creating the space."
+            )
         ),
     )
 
@@ -263,23 +264,24 @@ async def test_crm_access_requests_scenario(
         focus=None,
         label_en="Request approved",
         details=(
-            "«Одобрить» сразу открывает коллеге доступ к записи — "
-            "заявка уходит из списка ожидания и появляется на вкладке "
-            "«Одобренные» со статусом. «Отклонить» работает так же — "
-            "заявка попадает в «Отклонённые».\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Заявки — это аккуратная очередь доступа: "
-            "проситель пишет зачем ему запись, вы решаете в один клик."
+            (
+                "**Демонстрация результата.** «Одобрить» сразу открывает коллеге доступ к записи — заявка "
+                "уходит из списка ожидания и появляется на вкладке «Одобренные» со статусом. «Отклонить» "
+                "работает так же — заявка попадает в «Отклонённые».\n"
+                "\n"
+                "**Итог.** Заявки — это аккуратная очередь доступа: проситель пишет зачем ему запись, вы "
+                "решаете в один клик."
+            )
         ),
         details_en=(
-            "Approve immediately opens the record to the colleague — "
-            "the request leaves the pending list and appears under the "
-            "Approved tab with its status. Reject works the same way — "
-            "the request lands in Rejected.\n\n"
-            "**Result demonstration.** The completed result is visible on screen.\n\n"
-            "**Summary.** Access requests are a tidy access queue: "
-            "the requester explains why they need the record, you "
-            "decide in one click."
+            (
+                "**Result demonstration.** Approve immediately opens the record to the colleague — the "
+                "request leaves the pending list and appears under the Approved tab with its status. Reject "
+                "works the same way — the request lands in Rejected.\n"
+                "\n"
+                "**Summary.** Access requests are a tidy access queue: the requester explains why they need "
+                "the record, you decide in one click."
+            )
         ),
     )
 
@@ -384,23 +386,23 @@ async def test_crm_namespace_integrations_scenario(
         focus=None,
         label_en="Connect by subdomain",
         details=(
-            "Введите поддомен amoCRM — например, `mycompany` из "
-            "адреса `mycompany.amocrm.ru`. Ниже показан адрес возврата "
-            "(OAuth callback) — он уже заполнен, его нужно указать в "
-            "настройках интеграции на стороне amoCRM.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** После подключения записи и поля приезжают в "
-            "пространство автоматически; расписание и AI-разбор "
-            "заметок включаются здесь же переключателями."
+            (
+                "**Демонстрация результата.** Введите поддомен amoCRM — например, `mycompany` из адреса "
+                "`mycompany.amocrm.ru`. Ниже показан адрес возврата (OAuth callback) — он уже заполнен, его "
+                "нужно указать в настройках интеграции на стороне amoCRM.\n"
+                "\n"
+                "**Итог.** После подключения записи и поля приезжают в пространство автоматически; расписание "
+                "и AI-разбор заметок включаются здесь же переключателями."
+            )
         ),
         details_en=(
-            "Enter your amoCRM subdomain — for example, `mycompany` "
-            "from `mycompany.amocrm.ru`. Below is the return address "
-            "(OAuth callback) — already filled in; copy it into the "
-            "integration settings on the amoCRM side.\n\n"
-            "**Result demonstration.** The completed result is visible on screen.\n\n"
-            "**Summary.** Once connected, records and fields arrive "
-            "in the space automatically; the sync schedule and AI "
-            "note analysis are enabled by toggles on the same page."
+            (
+                "**Result demonstration.** Enter your amoCRM subdomain — for example, `mycompany` from "
+                "`mycompany.amocrm.ru`. Below is the return address (OAuth callback) — already filled in; "
+                "copy it into the integration settings on the amoCRM side.\n"
+                "\n"
+                "**Summary.** Once connected, records and fields arrive in the space automatically; the sync "
+                "schedule and AI note analysis are enabled by toggles on the same page."
+            )
         ),
     )

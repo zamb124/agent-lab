@@ -26,9 +26,7 @@ Read who requests access and why. This lets you decide from the work context, no
 
 ## Step 4. Request approved
 
-Approve immediately opens the record to the colleague — the request leaves the pending list and appears under the Approved tab with its status. Reject works the same way — the request lands in Rejected.
-
-**Result demonstration.** The completed result is visible on screen.
+**Result demonstration.** Approve immediately opens the record to the colleague — the request leaves the pending list and appears under the Approved tab with its status. Reject works the same way — the request lands in Rejected.
 
 **Summary.** Access requests are a tidy access queue: the requester explains why they need the record, you decide in one click.
 

@@ -26,8 +26,8 @@ Before creating, review the name, description and direction. This keeps the labe
 
 ## Step 4. Type created
 
-**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+**Result demonstration.** Find the new type by name in the catalog.
 
-**Summary.** This stage is complete; continue to the next action in the guide.
+**Summary.** You can select it when linking records.
 
 ![Type created](relationship-types--04-relationship-type-created.png)

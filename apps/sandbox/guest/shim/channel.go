@@ -15,11 +15,12 @@ import (
 
 // One assignment owns both ends of the containerd stream until its terminal frame.
 type taskChannel struct {
-	bootstrap bool
-	in        *bufio.Reader
-	out       io.Writer
-	attempt   string
-	seq       int
+	outputBytes int
+	bootstrap   bool
+	in          *bufio.Reader
+	out         io.Writer
+	attempt     string
+	seq         int
 }
 
 func (c *taskChannel) receive(kind string) ([]byte, error) {

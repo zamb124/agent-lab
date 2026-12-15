@@ -36,44 +36,19 @@ def _load_catalog() -> list[dict[str, str]]:
 def _write_hub(*, lang: str) -> None:
     entries = _load_catalog()
     DOCS_HUB.mkdir(parents=True, exist_ok=True)
-    if lang == "en":
-        title = "Platform UI Kit"
-        intro = "Catalog of core `platform-*` components with contract tests, Playwright scenarios, and playground previews."
-        status_label = "Status"
-        tier_label = "Tier"
-        lines = [f"# {title}", "", intro, "", "| Component | Tier | Status |", "| --- | --- | --- |"]
-    else:
-        title = "UI Kit платформы"
-        intro = "Каталог core-компонентов `platform-*`: contract-тесты, Playwright-сценарии и playground preview."
-        status_label = "Статус"
-        tier_label = "Tier"
-        lines = [f"# {title}", "", intro, "", "| Компонент | Tier | Статус |", "| --- | --- | --- |"]
-
-    for entry in sorted(entries, key=lambda item: item["component"]):
-        slug = entry["doc_slug"]
-        link = f"[{entry['component']}](../{slug}/)"
-        lines.append(f"| {link} | {entry['tier']} | {entry['status']} |")
-
-    lines.extend(
-        [
-            "",
-            "## Playground",
-            "",
-            "```text",
-            "/frontend/design-system/preview?component=platform-button&variant=primary",
-            "```",
-            "",
-            "## Tests",
-            "",
-            "```bash",
-            "make ui",
-            "make ui-doc",
-            "```",
-            "",
-        ]
+    en = lang == "en"
+    filename = "README.en.md" if en else "README.md"
+    title = "Interface reference" if en else "Справочник по интерфейсу"
+    intro = (
+        "Choose a control to see where it appears and how to read it."
+        if en else "Выберите элемент, чтобы увидеть его на экране и разобраться, как им пользоваться."
     )
-    _ = status_label, tier_label
-    filename = "README.en.md" if lang == "en" else "README.md"
+    links: list[str] = []
+    for entry in entries:
+        slug = entry["doc_slug"]
+        heading = (DOCS_HUB / slug / filename).read_text(encoding="utf-8").splitlines()[0]
+        links.append(f"- [{heading.removeprefix('# ')}](../{slug}/)")
+    lines = [f"# {title}", "", intro, "", *sorted(links), ""]
     (DOCS_HUB / filename).write_text("\n".join(lines), encoding="utf-8")
 
 

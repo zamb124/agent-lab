@@ -12,11 +12,11 @@ The link opens an invite card: the company name, your role and who invited you. 
 
 ![Open the invite link](join-company--01-join-invite-preview.png)
 
-## Step 2. Check the starting screen
+## Step 2. Verify the invitation
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Check that the company is the one you intended to join. Ask the sender if the name looks unfamiliar.
 
-![Check the starting screen](join-company--02-starting-screen.png)
+![Verify the invitation](join-company--02-starting-screen.png)
 
 ## Step 3. Review and accept the invite
 

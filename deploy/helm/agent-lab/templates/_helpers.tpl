@@ -768,10 +768,7 @@ env в одном container spec: Kubernetes strategic-merge patch падает 
 */}}
 {{- define "agentlab.sandboxExecEnv" -}}
 - name: SANDBOX_EXEC__WORKER_COMMAND
-  valueFrom:
-    configMapKeyRef:
-      name: sandbox-worker
-      key: command
+  value: '["python3","-I","/app/apps/sandbox/transport.py"]'
 - name: SANDBOX_EXEC__ENVIRONMENTS_DIR
   value: /opt/linnex/environments
 - name: SANDBOX_EXEC__PROGRAMS_DIR

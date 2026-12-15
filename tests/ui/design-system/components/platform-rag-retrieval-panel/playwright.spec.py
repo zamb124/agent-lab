@@ -14,7 +14,9 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-rag-retrieval-panel",
     title="Панель поиска по знаниям",
-    description="Показывает, какие документы и фрагменты агент нашёл в базе знаний, отвечая на вопрос: ответы всегда можно проверить по источникам.",
+    title_en="Retrieved passages",
+    description="Поиск подбирает фрагменты документов для ответа агента.",
+    description_en="Search retrieves document passages for the agent’s reply.",
 )
 @pytest.mark.asyncio
 async def test_platform_rag_retrieval_panel_default_gallery(
@@ -25,34 +27,18 @@ async def test_platform_rag_retrieval_panel_default_gallery(
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Откройте вариант default",
+        "Панель поиска по знаниям",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="Retrieved passages",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
     )
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Сверьте отрывок с источником",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Match a passage to its source",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
     )

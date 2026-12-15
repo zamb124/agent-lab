@@ -32,20 +32,20 @@ The Apply button copies the detected language and command into the node settings
 
 ## Step 5. Build the image
 
-Click Build image — the platform packages the code with all dependencies into an isolated image. The first build takes a few minutes, rebuilds take seconds thanks to dependency caching. Progress is shown in the status line above the button — you can close the editor, the build continues in the background.
+Check the command, select Build image and wait for publication.
 
 ![Build the image](test_flows_nodes_code_agent__test_flows_code_agent_scenario--05-build-image.png)
 
-## Step 6. Follow the build in realtime
+## Step 6. Check the program identifier
 
-While the build runs, the status card shows a live log tail — you can see which step is executing right now. The Open logs button unfolds the full realtime build log. If anything goes wrong, the error is visible right in the log.
+The status panel shows the published program identifier.
 
-![Follow the build in realtime](test_flows_nodes_code_agent__test_flows_code_agent_scenario--06-build-progress-logs.png)
+![Check the program identifier](test_flows_nodes_code_agent__test_flows_code_agent_scenario--06-build-progress-logs.png)
 
-## Step 7. Full build log — Open logs button
+## Step 7. Open the publication log
 
-**Result demonstration.** Select Open logs. The last entry confirms that the image was built. New entries appear automatically.
+**Result demonstration.** Compare the program ID in the log with the ID on the publication card.
 
-**Summary.** The agent image is ready. If the build stops, look for the failed step in the log.
+**Summary.** Matching IDs confirm which version the node will run.
 
-![Full build log — Open logs button](test_flows_nodes_code_agent__test_flows_code_agent_scenario--07-build-logs-modal.png)
+![Open the publication log](test_flows_nodes_code_agent__test_flows_code_agent_scenario--07-build-logs-modal.png)

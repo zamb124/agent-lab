@@ -7,80 +7,20 @@
     <meta name="theme-color" content="#141519">
     <style>html:has([data-platform-app]:not(:defined)) { background-color: var(--bg-primary); }</style>
     <script src="/static/core/lib/assets/brand-sync-bootstrap.js"></script>
-    <script>
-        (function () {
-            try {
-                var brand = window.__PLATFORM_BRAND__;
-                if (!brand) {
-                    return;
-                }
-                var origin = String(brand.apexOrigin || '').replace(/\/$/, '');
-                var platformName = String(brand.platformName || 'Platform');
-                var title = platformName + ' — платформа автоматизации бизнеса';
-                document.title = title;
-                var setMeta = function (selector, attr, value) {
-                    var node = document.querySelector(selector);
-                    if (node) {
-                        node.setAttribute(attr, value);
-                    }
-                };
-                setMeta('meta[name="description"]', 'content', platformName + ' — пять продуктов в одном контуре: AI Studio, Knowledge Base, NetWorkle, Sync и Документы.');
-                setMeta('link[rel="canonical"]', 'href', origin + '/');
-                setMeta('meta[property="og:site_name"]', 'content', platformName);
-                setMeta('meta[property="og:title"]', 'content', title);
-                setMeta('meta[property="og:url"]', 'content', origin + '/');
-                setMeta('meta[property="og:image"]', 'content', origin + '/static/frontend/assets/images/main_img.png');
-                setMeta('meta[name="twitter:title"]', 'content', title);
-                setMeta('meta[name="twitter:image"]', 'content', origin + '/static/frontend/assets/images/main_img.png');
-                setMeta('meta[name="apple-mobile-web-app-title"]', 'content', platformName);
-                var ldNode = document.getElementById('platform-ld-json');
-                if (ldNode) {
-                    ldNode.textContent = JSON.stringify({
-                        '@context': 'https://schema.org',
-                        '@graph': [
-                            {
-                                '@type': 'WebSite',
-                                name: platformName,
-                                url: origin + '/',
-                                inLanguage: 'ru',
-                                description: platformName + ' — пять продуктов в одном контуре: AI Studio, Knowledge Base, NetWorkle, Sync и Документы.',
-                            },
-                            {
-                                '@type': 'Organization',
-                                name: platformName,
-                                url: origin + '/',
-                                logo: origin + '/static/core/assets/service_logos/frontend_logo.svg',
-                            },
-                            {
-                                '@type': 'SoftwareApplication',
-                                name: platformName,
-                                applicationCategory: 'BusinessApplication',
-                                operatingSystem: 'Web',
-                                url: origin + '/',
-                                description: platformName + ' — пять продуктов в одном контуре для автоматизации бизнеса.',
-                            },
-                        ],
-                    });
-                }
-            } catch (e) {
-                return;
-            }
-        })();
-    </script>
     <title>Platform — business automation</title>
-    <meta name="description" content="Five products in one platform: AI Studio, Knowledge Base, NetWorkle, Sync and Documents.">
+    <meta name="description" content="Business automation platform.">
     <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">
     <link rel="canonical" href="/">
     <meta property="og:type" content="website">
     <meta property="og:locale" content="ru_RU">
     <meta property="og:site_name" content="Platform">
     <meta property="og:title" content="Platform — business automation">
-    <meta property="og:description" content="Five products in one platform: AI Studio, Knowledge Base, NetWorkle, Sync and Documents.">
+    <meta property="og:description" content="Business automation platform.">
     <meta property="og:url" content="/">
     <meta property="og:image" content="/static/frontend/assets/images/main_img.png">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="Platform — business automation">
-    <meta name="twitter:description" content="Five products in one platform: AI Studio, Knowledge Base, NetWorkle, Sync and Documents.">
+    <meta name="twitter:description" content="Business automation platform.">
     <meta name="twitter:image" content="/static/frontend/assets/images/main_img.png">
     <link rel="icon" type="image/png" sizes="32x32" href="/static/core/assets/service_logos/favicon-32x32.png">
     <link rel="icon" type="image/png" sizes="16x16" href="/static/core/assets/service_logos/favicon-16x16.png">
@@ -101,20 +41,6 @@
     <!-- Microsoft Tiles -->
     <meta name="msapplication-TileColor" content="#141519">
     <meta name="msapplication-TileImage" content="/static/core/pwa/icons/icon-144x144.png">
-    <script type="application/ld+json" id="platform-ld-json">
-    {
-      "@context": "https://schema.org",
-      "@graph": [
-        {
-          "@type": "WebSite",
-          "name": "Platform",
-          "url": "/",
-          "inLanguage": "ru",
-          "description": "Business automation platform."
-        }
-      ]
-    }
-    </script>
     
     <!-- Import Map для Lit и библиотеки -->
     

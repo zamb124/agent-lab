@@ -9,17 +9,13 @@
 import { createAsyncOp } from '@platform/lib/events/index.js';
 import { httpRequest } from '@platform/lib/events/http.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { loadPublicSiteBundle } from './public-site-bundle.js';
 
 export const publicSiteBundleOp = createAsyncOp({
     name: 'frontend/public_site_bundle',
     silent: true,
     restMirror: { method: 'GET', path: '/frontend/api/public/site-bundle' },
-    request: async () =>
-        httpRequest({
-            method: 'GET',
-            url: '/frontend/api/public/site-bundle',
-            credentials: 'same-origin',
-        }),
+    request: () => loadPublicSiteBundle('same-origin'),
 });
 
 export const publicBlogListOp = createAsyncOp({

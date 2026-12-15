@@ -179,12 +179,19 @@ async def test_crm_entity_detail_and_links_scenario(
         focus=None,
         label_en="Record linked",
         details=(
-            "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
-            "**Итог.** Этап завершён; переходите к следующему действию инструкции."
+            (
+                "**Демонстрация результата.** Откройте список связей. В нём есть выбранная запись с нужным "
+                "типом связи.\n"
+                "\n"
+                "**Итог.** Из карточки можно перейти к связанной записи."
+            )
         ),
         details_en=(
-            "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
-            "**Summary.** This stage is complete; continue to the next action in the guide."
+            (
+                "**Result demonstration.** Check the linked record and relationship type in the list.\n"
+                "\n"
+                "**Summary.** You can now open the related record from this card."
+            )
         ),
     )
 
@@ -305,11 +312,17 @@ async def test_crm_relationship_types_scenario(
         focus=None,
         label_en="Type created",
         details=(
-            "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
-            "**Итог.** Этап завершён; переходите к следующему действию инструкции."
+            (
+                "**Демонстрация результата.** В каталоге найдите созданный тип по названию.\n"
+                "\n"
+                "**Итог.** Его можно выбрать при добавлении связи между записями."
+            )
         ),
         details_en=(
-            "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
-            "**Summary.** This stage is complete; continue to the next action in the guide."
+            (
+                "**Result demonstration.** Find the new type by name in the catalog.\n"
+                "\n"
+                "**Summary.** You can select it when linking records."
+            )
         ),
     )

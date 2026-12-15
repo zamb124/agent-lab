@@ -26,8 +26,8 @@ Click an earlier revision — the difference with the current text is highlighte
 
 ## Step 4. Press Restore — the page rolls back
 
-**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+**Result demonstration.** Compare the current text with the revision you selected.
 
-**Summary.** This stage is complete; continue to the next action in the guide.
+**Summary.** The page now shows the restored text.
 
 ![Press Restore — the page rolls back](page-version-history--04-revision-restored.png)

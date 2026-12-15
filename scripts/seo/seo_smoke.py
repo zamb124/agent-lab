@@ -36,6 +36,7 @@ import httpx2
 from apps.frontend.config import get_frontend_settings
 from apps.frontend.seo.pages import PUBLIC_PAGES, SEO_LOCALES, localized_marketing_path
 from scripts.seo.seo_config import primary_platform_domain, public_mirror_domains, seo_base_url
+from scripts.seo.validate_page import page_errors
 
 # Страницы из реестра на холодном кэше ждут DSD-рендер через browser-сервис
 # (Playwright + wait_selector): десятки секунд на страницу после выката.
@@ -182,6 +183,10 @@ def main() -> int:
         if status != 200:
             check.fail(f"page {name} {path}", f"status={status}")
             continue
+        english = path == "/en" or path.startswith("/en/")
+        route = path.removeprefix("/en") if english else path
+        for reason in page_errors(body, f"https://{canonical_host}", route.strip("/"), "en" if english else "ru"):
+            check.fail(f"page {name}", reason)
         canonical = re.search(r'rel="canonical" href="([^"]+)"', body)
         if canonical is None or canonical_host not in canonical.group(1):
             check.fail(f"page {name} canonical", str(canonical))

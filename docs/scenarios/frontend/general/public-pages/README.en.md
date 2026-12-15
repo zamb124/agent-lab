@@ -12,11 +12,11 @@ The Products section in the site header describes every platform product: agents
 
 ![Open a product page](public-pages--01-product-page.png)
 
-## Step 2. Check the starting screen
+## Step 2. Review product examples
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Compare the description with the screenshots and look for a feature your team needs.
 
-![Check the starting screen](public-pages--02-starting-screen.png)
+![Review product examples](public-pages--02-starting-screen.png)
 
 ## Step 3. Look into the blog
 

@@ -14,7 +14,9 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-bottom-sheet-stack",
     title="Стек нижних шторок",
-    description="Когда из одной шторки открывается вторая, они выстраиваются стопкой: можно вернуться назад шаг за шагом, ничего не потеряв.",
+    title_en="Nested sheets",
+    description="Следующая панель открывается поверх предыдущей.",
+    description_en="A new sheet opens on top of the previous one.",
 )
 @pytest.mark.asyncio
 async def test_platform_bottom_sheet_stack_default_gallery(
@@ -25,34 +27,18 @@ async def test_platform_bottom_sheet_stack_default_gallery(
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Откройте вариант default",
+        "Стек нижних шторок",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="Nested sheets",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
     )
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Определите, какая панель открыта последней",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Identify the top sheet",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
     )

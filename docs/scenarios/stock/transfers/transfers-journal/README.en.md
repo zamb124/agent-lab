@@ -26,9 +26,7 @@ Open the document row and check the state in the header. The card connects the d
 
 ## Step 4. Open the document card
 
-Click the row to open the card: a header with the state and action buttons, and document lines with product and quantity below. The buttons move the document through its lifecycle: «Confirm» reserves the task, «Validate» posts the stock.
-
-**Result demonstration.** The screen shows the completed action.
+**Result demonstration.** Click the row to open the card: a header with the state and action buttons, and document lines with product and quantity below. The buttons move the document through its lifecycle: «Confirm» reserves the task, «Validate» posts the stock.
 
 **Summary.** The journal is the warehouse's control feed: every goods movement is listed here and verifiable in its card.
 

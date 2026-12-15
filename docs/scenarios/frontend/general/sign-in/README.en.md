@@ -12,17 +12,17 @@ The sign-in page offers authorization methods: pick the service you already use 
 
 ![Open the sign-in page](sign-in--01-sign-in-modal.png)
 
-## Step 2. Check the starting screen
+## Step 2. Verify the website
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Before signing in, compare the address in your browser with the link your team received.
 
-![Check the starting screen](sign-in--02-starting-screen.png)
+![Verify the website](sign-in--02-starting-screen.png)
 
-## Step 3. Find the main controls
+## Step 3. Find your sign-in option
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Use the same method you chose when you registered to access your existing account.
 
-![Find the main controls](sign-in--03-main-controls.png)
+![Find your sign-in option](sign-in--03-main-controls.png)
 
 ## Step 4. Pick a sign-in method
 

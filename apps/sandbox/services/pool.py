@@ -46,6 +46,7 @@ class ProgramPool:
         self._ttl: int = config.warm_idle_seconds
         self._idle: dict[str, _Reservation] = {}
         self._recent: dict[str, float] = {}
+        self._closing: set[asyncio.Task[None]] = set()
         self._active: int = 0
         self._closed: bool = False
 
@@ -74,20 +75,24 @@ class ProgramPool:
             slot.timer.cancel()
         return slot
 
+    def _release(self, slot: _Reservation) -> None:
+        self._closing.add(slot.task)
+        slot.task.add_done_callback(self._closing.discard)
+        slot.release.set()
+        if not slot.ready.is_set():
+            _ = slot.task.cancel()
+            slot.ready.set()
+
     def _retire(self, key: str) -> None:
         slot = self._take(key)
         if slot is not None:
-            slot.release.set()
-            if not slot.ready.is_set():
-                _ = slot.task.cancel()
-                slot.ready.set()
+            self._release(slot)
 
     async def drain(self) -> None:
-        pending = [slot.task for slot in self._idle.values()]
         for key in tuple(self._idle):
             self._retire(key)
-        if pending:
-            _ = await asyncio.gather(*pending, return_exceptions=True)
+        if self._closing:
+            _ = await asyncio.gather(*self._closing, return_exceptions=True)
 
     @staticmethod
     def _check_owner(program: SandboxProgram, store: ProgramStore, worker: ProgramWorker) -> None:
@@ -164,9 +169,8 @@ class ProgramPool:
             yield slot.attempt, hot
         finally:
             self._active -= 1
-            slot.release.set()
-            if not slot.ready.is_set():
-                _ = slot.task.cancel()
-            _ = await asyncio.gather(slot.task, return_exceptions=True)
+            self._release(slot)
+            if slot.attempt is None or not slot.attempt.result_received:
+                _ = await asyncio.gather(slot.task, return_exceptions=True)
         if slot.error is not None:
             raise slot.error

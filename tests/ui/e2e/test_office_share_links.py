@@ -70,7 +70,7 @@ async def test_office_share_catalog_and_document(
     access_modal = ui_page_system.locator("office-access-modal")
     await expect(access_modal).to_be_visible(timeout=30000)
     await scenario.step(
-        "Модалка доступа к каталогу",
+        "Окно доступа к каталогу",
         ui_page_system,
         label_en="Catalog access modal",
         screenshot_name="catalog-access-modal",

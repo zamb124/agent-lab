@@ -53,21 +53,27 @@ async def test_rag_settings_providers(
         focus=page.locator("rag-settings-page provider-selector .badge.active").first,
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Проверьте выбранного провайдера",
         page,
-        label_en="Check the starting screen",
+        label_en="Verify the provider",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Сверьте название с провайдером, которого команда использует для поиска по документам.",
+        details_en="Compare the selected provider with the one your team uses for document search.",
         focus=None,
     )
     await scenario.step(
-        "Найдите основные элементы",
+        "Разберитесь с моделью поиска",
         page,
-        label_en="Find the main controls",
+        label_en="Understand the search model",
         screenshot_name="main-controls",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details=(
+            "Модель превращает текст и вопрос в наборы чисел. По их близости поиск подбирает похожие по "
+            "смыслу отрывки."
+        ),
+        details_en=(
+            "The model converts text and queries into lists of numbers. Search compares them to find "
+            "related passages."
+        ),
         focus=None,
     )
     info = page.locator("rag-settings-page .info-box")
@@ -77,7 +83,21 @@ async def test_rag_settings_providers(
         page,
         screenshot_name="settings-about",
         label_en="Read how the search works",
-        details="Ниже — блок «О RAG Service»: он коротко объясняет устройство умного поиска. Документы разбиваются на фрагменты, превращаются в векторы и сохраняются — поэтому поиск находит по смыслу, а не по точным словам.\n\n**Итог.** На странице настроек видно, какой провайдер обслуживает поиск, и как устроена индексация документов.\n\n**Демонстрация результата.** Итоговый экран показывает пользовательский результат и подтверждает успешное завершение задачи.\n\n**Итог.** Вы умеете повторить маршрут и проверить результат в интерфейсе.",
-        details_en="Below is the «About RAG Service» box: it briefly explains how semantic search works. Documents are split into chunks, turned into vectors and stored — that is why search works by meaning, not exact words.\n\n**Summary.** The settings page shows which provider serves search and how document indexing works.\n\n**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.\n\n**Summary.** You can repeat the route and verify its result in the interface.",
+        details=(
+            "**Демонстрация результата.** Ниже — блок «О RAG Service»: он коротко объясняет устройство "
+            "умного поиска. Документы разбиваются на фрагменты, превращаются в векторы и сохраняются — "
+            "поэтому поиск находит по смыслу, а не по точным словам.\n"
+            "\n"
+            "**Итог.** На странице настроек видно, какой провайдер обслуживает поиск, и как устроена "
+            "индексация документов."
+        ),
+        details_en=(
+            "**Result demonstration.** Below is the «About RAG Service» box: it briefly explains how "
+            "semantic search works. Documents are split into chunks, turned into vectors and stored — "
+            "that is why search works by meaning, not exact words.\n"
+            "\n"
+            "**Summary.** The settings page shows which provider serves search and how document indexing "
+            "works."
+        ),
         focus=None,
     )

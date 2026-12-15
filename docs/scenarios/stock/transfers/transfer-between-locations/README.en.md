@@ -26,9 +26,7 @@ Click «Confirm» — the system reserves 4 units in the source bin: they are st
 
 ## Step 4. Validate the move
 
-Once the goods are physically moved, click «Validate». The «done» state means the stock left bin A and was posted to bin B.
-
-**Result demonstration.** The screen shows the completed action.
+**Result demonstration.** Once the goods are physically moved, click «Validate». The «done» state means the stock left bin A and was posted to bin B.
 
 **Summary.** Every rearrangement in the warehouse is a document: the journal shows what moved where, and the stock figures stay exact.
 

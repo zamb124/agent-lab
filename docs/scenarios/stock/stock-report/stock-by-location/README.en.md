@@ -28,8 +28,6 @@ Click the location row to reveal its products. This lets you verify a specific i
 
 **Result demonstration.** Inside the group are the bin's products with quantity, reserved and available; the grand total row at the bottom sums the whole selection. The «by location / by product» switch above the table pivots the same selection by product — handy to answer «which bins hold this item».
 
-**Result demonstration.** The screen shows the completed action.
-
 **Summary.** One report answers both questions — «what sits in this bin» and «where does this product sit».
 
 ![Expand a group and check the total](stock-by-location--04-stock-report-total.png)

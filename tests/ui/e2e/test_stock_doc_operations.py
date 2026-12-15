@@ -231,20 +231,22 @@ async def test_moves_journal(
         screenshot_name="moves-open-transfer",
         label_en="Jump to the document",
         details=(
-            "Номер в последней колонке открывает карточку документа, "
-            "которому принадлежит строка. Так вы быстро проверяете, какой "
-            "приход или перемещение двигает остаток.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Движения отвечают на вопрос «что происходило с "
-            "товаром» по каждой строке, а не только по документу целиком."
+            (
+                "**Демонстрация результата.** Номер в последней колонке открывает карточку документа, "
+                "которому принадлежит строка. Так вы быстро проверяете, какой приход или перемещение двигает "
+                "остаток.\n"
+                "\n"
+                "**Итог.** Движения отвечают на вопрос «что происходило с товаром» по каждой строке, а не "
+                "только по документу целиком."
+            )
         ),
         details_en=(
-            "The number in the last column opens the card of the document "
-            "the line belongs to — a quick way to see which receipt or "
-            "transfer moved the stock.\n\n"
-            "**Result demonstration.** The screen shows the completed action.\n\n"
-            "**Summary.** Moves answer «what happened to the goods» line "
-            "by line, not only per document."
+            (
+                "**Result demonstration.** The number in the last column opens the card of the document the "
+                "line belongs to — a quick way to see which receipt or transfer moved the stock.\n"
+                "\n"
+                "**Summary.** Moves answer «what happened to the goods» line by line, not only per document."
+            )
         ),
     )
 
@@ -444,20 +446,24 @@ async def test_packages_containers(
         screenshot_name="container-moved",
         label_en="Move the whole pallet",
         details=(
-            "Кнопка «Переместить» предлагает выбрать новое место — зону "
-            "или ячейку. После подтверждения палета и всё её содержимое "
-            "числятся уже там: тащить товар поштучно не нужно.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Тара — полноценная ячейка: содержимое видно, а "
-            "перемещение оформляется одним действием."
+            (
+                "**Демонстрация результата.** Кнопка «Переместить» предлагает выбрать новое место — зону или "
+                "ячейку. После подтверждения палета и всё её содержимое числятся уже там: тащить товар "
+                "поштучно не нужно.\n"
+                "\n"
+                "**Итог.** Тара — полноценная ячейка: содержимое видно, а перемещение оформляется одним "
+                "действием."
+            )
         ),
         details_en=(
-            "The «Move» button asks for a new spot — a zone or a bin. "
-            "After confirming, the pallet and everything inside it belong "
-            "to the new location: no piece-by-piece hauling needed.\n\n"
-            "**Result demonstration.** The screen shows the completed action.\n\n"
-            "**Summary.** A container is a full-fledged bin: contents are "
-            "visible, and relocation takes a single action."
+            (
+                "**Result demonstration.** The «Move» button asks for a new spot — a zone or a bin. After "
+                "confirming, the pallet and everything inside it belong to the new location: no "
+                "piece-by-piece hauling needed.\n"
+                "\n"
+                "**Summary.** A container is a full-fledged bin: contents are visible, and relocation takes a "
+                "single action."
+            )
         ),
     )
 
@@ -604,20 +610,24 @@ async def test_inventory_count(
         screenshot_name="inventory-applied",
         label_en="Apply the count",
         details=(
-            "«Применить» проводит корректировку: учётное количество "
-            "подравнивается под факт, а разница уходит в журнал "
-            "движений.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Пять минут с мобильным на полке — и учёт снова "
-            "совпадает с реальностью."
+            (
+                (
+                    "**Демонстрация результата.** Нажмите «Применить». Проверьте, что остаток в ячейке совпадает "
+                    "с количеством, которое вы ввели.\n"
+                    "\n"
+                    "**Итог.** Если количество изменилось, разницу можно проверить в журнале движений."
+                )
+            )
         ),
         details_en=(
-            "«Apply» posts the adjustment: the recorded quantity is "
-            "aligned with the actual count, and the difference lands in "
-            "the moves journal.\n\n"
-            "**Result demonstration.** The screen shows the completed action.\n\n"
-            "**Summary.** Five minutes on the shelf with a mobile — and "
-            "the records match reality again."
+            (
+                (
+                    "**Result demonstration.** Select Apply. Check that the bin balance matches the quantity you "
+                    "entered.\n"
+                    "\n"
+                    "**Summary.** If the quantity changed, look up the adjustment in the movement log."
+                )
+            )
         ),
     )
 
@@ -757,22 +767,23 @@ async def test_settings_warehouse(
         screenshot_name="storage-type-created",
         label_en="Storage type is ready",
         details=(
-            "Тип появился в таблице склада — теперь его можно назначать "
-            "ячейкам. Так же настраиваются виды тары, ресурсы склада, "
-            "правила размещения и пополнения в соседних разделах "
-            "настроек.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Справочники склада ведутся в одном месте: склад "
-            "создан, правила его ячеек заданы."
+            (
+                "**Демонстрация результата.** Тип появился в таблице склада — теперь его можно назначать "
+                "ячейкам. Так же настраиваются виды тары, ресурсы склада, правила размещения и пополнения в "
+                "соседних разделах настроек.\n"
+                "\n"
+                "**Итог.** Справочники склада ведутся в одном месте: склад создан, правила его ячеек заданы."
+            )
         ),
         details_en=(
-            "The type appears in the warehouse table — now it can be "
-            "assigned to bins. Container kinds, warehouse resources, "
-            "putaway and reorder rules are configured the same way in "
-            "the neighbouring settings sections.\n\n"
-            "**Result demonstration.** The screen shows the completed action.\n\n"
-            "**Summary.** Warehouse references live in one place: the "
-            "warehouse is created and its bin rules are set."
+            (
+                "**Result demonstration.** The type appears in the warehouse table — now it can be assigned "
+                "to bins. Container kinds, warehouse resources, putaway and reorder rules are configured the "
+                "same way in the neighbouring settings sections.\n"
+                "\n"
+                "**Summary.** Warehouse references live in one place: the warehouse is created and its bin "
+                "rules are set."
+            )
         ),
     )
 
@@ -928,20 +939,22 @@ async def test_settings_uoms(
         screenshot_name="uom-deleted",
         label_en="Delete the spare UoM",
         details=(
-            "Своя ЕИ удаляется корзиной с подтверждением — пока она не "
-            "стала базовой у товара. Упаковки удаляются так же из своей "
-            "секции.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Мерки склада описаны полностью: базовые ЕИ для "
-            "товаров, упаковки — для быстрого скана."
+            (
+                "**Демонстрация результата.** Своя ЕИ удаляется корзиной с подтверждением — пока она не стала "
+                "базовой у товара. Упаковки удаляются так же из своей секции.\n"
+                "\n"
+                "**Итог.** Мерки склада описаны полностью: базовые ЕИ для товаров, упаковки — для быстрого "
+                "скана."
+            )
         ),
         details_en=(
-            "A custom UoM is deleted via the trash icon with "
-            "confirmation — as long as no product uses it as base. "
-            "Packagings are deleted the same way in their section.\n\n"
-            "**Result demonstration.** The screen shows the completed action.\n\n"
-            "**Summary.** Warehouse measures are fully described: base "
-            "UoMs for products, packagings for fast scanning."
+            (
+                "**Result demonstration.** A custom UoM is deleted via the trash icon with confirmation — as "
+                "long as no product uses it as base. Packagings are deleted the same way in their section.\n"
+                "\n"
+                "**Summary.** Warehouse measures are fully described: base UoMs for products, packagings for "
+                "fast scanning."
+            )
         ),
     )
 
@@ -1212,23 +1225,23 @@ async def test_settings_catalogs(
         screenshot_name="route-in-table",
         label_en="Create a route type",
         details=(
-            "«Маршруты» описывают путь заказа по складам — например "
-            "«комплектация → проверка → отгрузка». Здесь задаётся "
-            "название и код типа, шаги добавляются в карточке "
-            "маршрута.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Справочники склада заведены: техника готова к "
-            "заданиям, размещение и пополнение работают по правилам, "
-            "тип маршрута ждёт своих шагов."
+            (
+                "**Демонстрация результата.** «Маршруты» описывают путь заказа по складам — например "
+                "«комплектация → проверка → отгрузка». Здесь задаётся название и код типа, шаги добавляются в "
+                "карточке маршрута.\n"
+                "\n"
+                "**Итог.** Справочники склада заведены: техника готова к заданиям, размещение и пополнение "
+                "работают по правилам, тип маршрута ждёт своих шагов."
+            )
         ),
         details_en=(
-            "«Routes» describe an order's path across warehouses — "
-            "e.g. «picking → checking → shipping». The type gets a "
-            "name and a code here; steps are added on the route "
-            "card.\n\n"
-            "**Result demonstration.** The screen shows the completed action.\n\n"
-            "**Summary.** The warehouse directories are ready: "
-            "equipment is taskable, putaway and reorder work by rules, "
-            "and the route type awaits its steps."
+            (
+                "**Result demonstration.** «Routes» describe an order's path across warehouses — e.g. "
+                "«picking → checking → shipping». The type gets a name and a code here; steps are added on "
+                "the route card.\n"
+                "\n"
+                "**Summary.** The warehouse directories are ready: equipment is taskable, putaway and reorder "
+                "work by rules, and the route type awaits its steps."
+            )
         ),
     )

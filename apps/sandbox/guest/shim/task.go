@@ -12,20 +12,23 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 const taskManifest = ".linnex-task.json"
 const maxArtifactBytes = 64 << 20
 
 type taskSpec struct {
-	Bootstrap  bool       `json:"bootstrap"`
-	ListenPort int        `json:"listen_port"`
-	Kind       string     `json:"kind"`
-	Argv       []any      `json:"argv"`
-	Input      string     `json:"input"`
-	Output     string     `json:"output"`
-	Steps      [][]string `json:"steps"`
-	Outputs    []string   `json:"outputs"`
+	CPUSeconds  uint64     `json:"cpu_seconds"`
+	OutputBytes int        `json:"output_bytes"`
+	Bootstrap   bool       `json:"bootstrap"`
+	ListenPort  int        `json:"listen_port"`
+	Kind        string     `json:"kind"`
+	Argv        []any      `json:"argv"`
+	Input       string     `json:"input"`
+	Output      string     `json:"output"`
+	Steps       [][]string `json:"steps"`
+	Outputs     []string   `json:"outputs"`
 }
 
 type artifact struct {
@@ -102,6 +105,12 @@ func runTask(parent context.Context, source string, in io.Reader, out io.Writer)
 	case "build":
 		stage = "build"
 	case "cli":
+		if spec.CPUSeconds > 0 {
+			limit := min(spec.CPUSeconds, 120)
+			if err := syscall.Setrlimit(syscall.RLIMIT_CPU, &syscall.Rlimit{Cur: limit, Max: limit + 1}); err != nil {
+				return err
+			}
+		}
 		if spec.ListenPort != 0 {
 			return errors.New("unexpected CLI port")
 		}
@@ -112,13 +121,18 @@ func runTask(parent context.Context, source string, in io.Reader, out io.Writer)
 	default:
 		return errors.New("unknown task kind")
 	}
-	channel := &taskChannel{in: bufio.NewReaderSize(in, maxOutputBytes+128), out: out, bootstrap: spec.Bootstrap}
+	channel := &taskChannel{in: bufio.NewReaderSize(in, maxOutputBytes+128), out: out, bootstrap: spec.Bootstrap, outputBytes: spec.OutputBytes}
 	request := &invocation{Env: map[string]any{}}
 	if spec.Bootstrap {
 		if spec.Kind != "cli" || spec.Input != "stdin_json" || spec.Output != "json" {
 			return errors.New("invalid SDK bootstrap")
 		}
 	} else {
+		if spec.Kind == "cli" && len(spec.Argv) > 0 {
+			if err := cacheExecutable(source, spec.Argv[0]); err != nil {
+				return err
+			}
+		}
 		request, err = channel.receiveInvocation(stage)
 		if err != nil {
 			return err
@@ -151,6 +165,33 @@ func runTask(parent context.Context, source string, in io.Reader, out io.Writer)
 	default:
 		return errors.New("unknown task kind")
 	}
+}
+
+// Read only the local executable. Its initializers run after assignment.
+func cacheExecutable(source string, executable any) error {
+	name, ok := executable.(string)
+	if !ok || !strings.HasPrefix(name, "./") {
+		return nil
+	}
+	root, err := os.OpenRoot(source)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	info, err := root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("expected a regular executable")
+	}
+	file, err := root.Open(name)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	_, err = io.Copy(io.Discard, io.LimitReader(file, 8<<20))
+	return err
 }
 
 func buildTask(parent context.Context, source string, spec taskSpec) (*artifact, error) {

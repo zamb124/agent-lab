@@ -28,8 +28,26 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="explorer-search-and-organize",
     title="Office: проводник — поиск и организация",
     title_en="Office: explorer search and organize",
-    description="**Для чего:** освоить проводник документов — поиск по названию, виды списка, избранное и панель сведений о файле.\n\n**Какие проблемы решает:** поиск фильтрует список на лету — не нужно листать длинные каталоги; звёздочка избранного собирает частые файлы в одном месте; переключатель список/сетка подстраивает вид под задачу.\n\n**Результат:** нужные документы находятся за секунды, важное добавлено в избранное.",
-    description_en="**Purpose:** master the document explorer — search by name, list views, favorites and the file details panel.\n\n**Problems solved:** search filters the list instantly — no need to scroll long catalogs; the favorite star collects frequent files in one place; the list/grid toggle adapts the view to the task.\n\n**Result:** needed documents are found in seconds, important ones added to favorites.",
+    description=(
+        "**Для чего:** освоить проводник документов — поиск по названию, виды списка, избранное и "
+        "панель сведений о файле.\n"
+        "\n"
+        "**Какие проблемы решает:** поиск фильтрует список на лету — не нужно листать длинные "
+        "каталоги; звёздочка избранного собирает частые файлы в одном месте; переключатель "
+        "список/сетка подстраивает вид под задачу.\n"
+        "\n"
+        "**Результат:** нужные документы находятся, важное добавлено в избранное."
+    ),
+    description_en=(
+        "**Purpose:** master the document explorer — search by name, list views, favorites and the "
+        "file details panel.\n"
+        "\n"
+        "**Problems solved:** search filters the list instantly — no need to scroll long catalogs; "
+        "the favorite star collects frequent files in one place; the list/grid toggle adapts the view "
+        "to the task.\n"
+        "\n"
+        "**Result:** needed documents are found, important ones added to favorites."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -210,12 +228,12 @@ async def test_office_explorer_nested_catalog_in_table(
         focus=catalog_row,
     )
     await scenario.step(
-        "Проверьте исходный экран",
+        "Выберите строку подкаталога",
         ui_page_system,
-        label_en="Check the starting screen",
+        label_en="Select the subfolder row",
         screenshot_name="starting-screen",
-        details="Осмотрите текущий экран перед следующим действием. Названия разделов и доступные элементы показывают, где вы находитесь и что можно сделать дальше.",
-        details_en="Review the current screen before the next action. Section names and available controls show where you are and what you can do next.",
+        details="Нажмите на строку один раз, чтобы посмотреть сведения о папке, оставаясь в текущем каталоге.",
+        details_en="Click once to inspect the folder without leaving the current directory.",
         focus=None,
     )
     await catalog_row.click()

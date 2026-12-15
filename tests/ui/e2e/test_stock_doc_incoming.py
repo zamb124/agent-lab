@@ -218,21 +218,23 @@ async def test_stock_incoming_receipt(
         screenshot_name="valuation-inbound-layer",
         label_en="Check the entry in stock valuation",
         details=(
-            "**Демонстрация результата.** Откройте «Оценку» в меню слева: в "
-            "журнале появилась запись «приход» по товару — 12 шт. по цене из "
-            "документа. Эта запись и есть принятый остаток на складе.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Теперь вы умеете находить поступление в журнале "
-            "переводов, проводить его по статусам и проверять результат в "
-            "оценке запасов."
+            (
+                "**Демонстрация результата.** Откройте «Оценку» в меню слева: в журнале появилась запись "
+                "«приход» по товару — 12 шт. по цене из документа. Эта запись и есть принятый остаток на "
+                "складе.\n"
+                "\n"
+                "**Итог.** Теперь вы умеете находить поступление в журнале переводов, проводить его по "
+                "статусам и проверять результат в оценке запасов."
+            )
         ),
         details_en=(
-            "**Result demonstration.** Open «Valuation» in the left menu: the "
-            "journal now shows an «inbound» entry for the product — 12 units "
-            "at the document price. That entry is the accepted stock.\n\n"
-            "**Result demonstration.** The screen shows the completed action.\n\n"
-            "**Summary.** Now you can find a receipt in the transfers "
-            "journal, process it through the states, and verify the result "
-            "in stock valuation."
+            (
+                "**Result demonstration.** Open «Valuation» in the left menu: the journal now shows an "
+                "«inbound» entry for the product — 12 units at the document price. That entry is the accepted "
+                "stock.\n"
+                "\n"
+                "**Summary.** Now you can find a receipt in the transfers journal, process it through the "
+                "states, and verify the result in stock valuation."
+            )
         ),
     )

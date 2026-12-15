@@ -26,7 +26,7 @@ After scanning the box, enter three units and confirm packing.
 
 ## Step 4. Scan the box — the product is inside
 
-**Result demonstration.** The box card shows the packed coffee — packing hit the ledger; the quant sits on the container.
+**Result demonstration.** The box card shows the packed coffee — packing hit the movement log; the quant sits on the container.
 
 **Summary.** Packing against an order: scan document → product → box → qty → commit.
 

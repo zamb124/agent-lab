@@ -206,25 +206,24 @@ async def test_stock_by_location_report(
         screenshot_name="stock-report-total",
         label_en="Expand a group and check the total",
         details=(
-            "**Демонстрация результата.** Внутри группы — товары "
-            "ячейки с количеством, резервом и доступным остатком; "
-            "строка «Итого» внизу суммирует всю выборку. "
-            "Переключатель «по локациям / по товарам» над таблицей "
-            "меняет разрез: та же выборка группируется по товарам — "
-            "удобно ответить «в каких ячейках лежит эта позиция».\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Один отчёт отвечает на оба вопроса — «что "
-            "лежит в ячейке» и «где лежит товар»."
+            (
+                "**Демонстрация результата.** Внутри группы — товары ячейки с количеством, резервом и "
+                "доступным остатком; строка «Итого» внизу суммирует всю выборку. Переключатель «по локациям / "
+                "по товарам» над таблицей меняет разрез: та же выборка группируется по товарам — удобно "
+                "ответить «в каких ячейках лежит эта позиция».\n"
+                "\n"
+                "**Итог.** Один отчёт отвечает на оба вопроса — «что лежит в ячейке» и «где лежит товар»."
+            )
         ),
         details_en=(
-            "**Result demonstration.** Inside the group are the bin's "
-            "products with quantity, reserved and available; the "
-            "grand total row at the bottom sums the whole selection. "
-            "The «by location / by product» switch above the table "
-            "pivots the same selection by product — handy to answer "
-            "«which bins hold this item».\n\n"
-            "**Result demonstration.** The screen shows the completed action.\n\n"
-            "**Summary.** One report answers both questions — «what "
-            "sits in this bin» and «where does this product sit»."
+            (
+                "**Result demonstration.** Inside the group are the bin's products with quantity, reserved "
+                "and available; the grand total row at the bottom sums the whole selection. The «by location "
+                "/ by product» switch above the table pivots the same selection by product — handy to answer "
+                "«which bins hold this item».\n"
+                "\n"
+                "**Summary.** One report answers both questions — «what sits in this bin» and «where does "
+                "this product sit»."
+            )
         ),
     )

@@ -9,6 +9,7 @@ JSON-LD граф страницы и корректный robots. Для en-ло
 from __future__ import annotations
 
 import re
+from html import escape
 
 from apps.frontend.seo.ld_json import product_document_meta, render_ld_script
 from apps.frontend.seo.pages import (
@@ -16,6 +17,7 @@ from apps.frontend.seo.pages import (
     PublicPage,
     SeoLocale,
     page_url,
+    preview_path,
 )
 from core.config.models import PlatformBrandConfig
 
@@ -79,7 +81,7 @@ def _set_or_inject(
     return html
 
 
-def _set_title(html: str, title: str) -> str:
+def _set_title(html: str, title: str | None) -> str:
     """Первый ``<title>`` → заданный текст, остальные удаляются.
 
     В снапшоте встречается пара тегов (шаблонный + записанный SPA через
@@ -92,9 +94,12 @@ def _set_title(html: str, title: str) -> str:
         if seen:
             return ""
         seen = True
-        return f"<title>{title}</title>"
+        return _match[0] if title is None else f"<title>{title}</title>"
 
-    return _TITLE_RE.sub(_repl, html)
+    result = _TITLE_RE.sub(_repl, html)
+    if not seen and title is not None:
+        return result + f"<title>{title}</title>"
+    return result
 
 
 
@@ -133,13 +138,21 @@ def postprocess_snapshot(
 ) -> str:
     """Отрендеренный DSD-HTML → канонический индексируемый документ."""
     canonical = page_url(seo_base_url, page.path, locale)
-    out = html
-    out = _set(_HTML_LANG_RE, out, locale)
+    out, body = _HEAD_CLOSE_RE.split(html, maxsplit=1)
+    # Chromium может сериализовать только содержимое корневого элемента.
+    if not re.search(r"<html\b", out, re.I):
+        out = re.sub(r"<head\b", f'<html lang="{locale}">\n<head', out, count=1, flags=re.I)
+    elif _HTML_LANG_RE.search(out):
+        out = _set(_HTML_LANG_RE, out, locale)
+    else:
+        out = re.sub(r"<html\b", f'<html lang="{locale}"', out, count=1, flags=re.I)
+    if not re.search(r"</html>", body, re.I):
+        body += "</html>"
     out = _set(_CANONICAL_RE, out, canonical)
     out = _set(_ROBOTS_RE, out, _INDEX_ROBOTS)
     out = _set(_OG_LOCALE_RE, out, "en_US" if locale == "en" else "ru_RU")
     out = _set(_OG_URL_RE, out, canonical)
-    og_image = f"{seo_base_url}/static/frontend/assets/images/main_img.png"
+    og_image = seo_base_url + preview_path(page.path, locale)
     out = _set(_OG_IMAGE_RE, out, og_image)
     out = _set(_META_NAME_IMG_RE, out, og_image)
 
@@ -149,7 +162,8 @@ def postprocess_snapshot(
     # снапшот запечатывался сырой i18n-ключ — title/description/og/twitter
     # владеются сервером: отсутствующие в снапшоте теги инжектятся в head.
     if page.kind in ("product", "solution"):
-        doc_title, doc_description = product_document_meta(page, brand, locale)
+        title, description = product_document_meta(page, brand, locale)
+        doc_title, doc_description = escape(title), escape(description)
         out = _set_title(out, doc_title)
         out = _set_or_inject(
             _OG_TITLE_RE, out, doc_title,
@@ -172,6 +186,8 @@ def postprocess_snapshot(
             f'<meta name="twitter:description" content="{doc_description}">', head_injections,
         )
 
+    else:
+        out = _set_title(out, None)
     out = _EXISTING_LD_RE.sub("", out)
     out = _EXISTING_HREFLANG_RE.sub("", out)
 
@@ -183,8 +199,6 @@ def postprocess_snapshot(
     ld_script = render_ld_script(page, brand=brand, seo_base_url=seo_base_url, locale=locale)
     if ld_script:
         head_injections.append(ld_script)
-    out = _HEAD_CLOSE_RE.sub("\n".join(head_injections) + "\n</head>", out, count=1)
-
     if locale == "en":
-        out = _rewrite_en_hrefs(out, seo_base_url)
-    return out
+        body = _rewrite_en_hrefs(body, seo_base_url)
+    return out.rstrip() + "\n" + "\n".join(head_injections) + "\n</head>" + body

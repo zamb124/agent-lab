@@ -4,8 +4,8 @@
 
 ## Нода и сеть
 
-- Одна нода `master` `77.91.94.127` (лейблы `kubernetes.io/hostname=master`, `accelerator=nvidia-gpu`): Postgres, Redis, Loki, Tempo, Grafana, приложения, воркеры, LiveKit, Coturn, OnlyOffice, ingress, `provider_litserve`, NVIDIA device plugin, `sandbox` (Docker-слоты `code_agent` через hostPath `/var/run/docker.sock`).
-- Для Sandbox требуется выделенный узел KVM. Перед выпуском проверь роль, архитектуру и доступную ёмкость отдельно от master и узла БД.
+- Одна нода `master` `77.91.94.127` (лейблы `kubernetes.io/hostname=master`, `accelerator=nvidia-gpu`): Postgres, Redis, Loki, Tempo, Grafana, приложения, воркеры, LiveKit, Coturn, OnlyOffice, ingress, `provider_litserve`, NVIDIA device plugin, `sandbox` (одноразовые VM Kata).
+- На `master` KVM обслуживает отдельный `linnex-containerd`. Доступ pod ограничен сокетом оператора и двумя локальными PVC. Перед выпуском проверь запас памяти и диска, нагрузку БД и лимиты VM.
 - Postgres — `postgres.platform.svc.cluster.local:5432` (StatefulSet, PVC 50Gi `microk8s-hostpath`, `postgres.maxConnections`/`sharedBuffers`); Redis — `redis.platform.svc.cluster.local:6379` (PVC 10Gi, AOF).
 - DNS: `@` и `*` каждого apex (`linnex.io`, `humanitec.ru`) → `77.91.94.127`, плюс `livekit`, `onlyoffice`, `grafana`, `cdn`, `api`; скрипт — `deploy/scripts/setup-brand-dns.sh`; smoke — `deploy/docs/multi-brand-prod-smoke.md`.
 

@@ -1,26 +1,11 @@
 # Блок пользователя
 
-Ваше имя и аватар в углу экрана: нажмите — откроются профиль и выход из системы.
+Имя и изображение помогают узнать участника команды.
 
-**Component:** `platform-user`  
-**Variant:** `default`
 
-## Шаг 1. Откройте вариант default
-
-Здесь компонент показан так, как он выглядит в приложении. Посмотрите на его состояние — это то, что увидит пользователь.
 
 ![Step 1](platform-user--01-default-visible.png)
 
-## Шаг 2. Проверьте визуальный результат
-
-Снимок фиксирует, как компонент выглядит на самом деле — по нему удобно проверить, что всё на своих местах.
+## Сверьте имя с фотографией
 
 ![Step 2](platform-user--02-default-verified.png)
-
-## Run tests locally
-
-```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-user/contract.spec.ts
-uv run pytest tests/ui/design-system/components/platform-user/playwright.spec.py -v
-make ui-doc
-```

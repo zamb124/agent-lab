@@ -28,8 +28,6 @@ Open the request card and check its current queue. Before reassignment it should
 
 **Result demonstration.** Open the task after reassignment; it is now in the Returns queue. Marina or a colleague in that queue will see it in inbox and handle it separately from general support.
 
-**Result demonstration.** The completed result is visible on screen.
-
 **Summary.** You can now route agent tasks between Customer Support and Returns queues.
 
 ![Reassign the task to the returns queue](route-and-reassign-tasks--04-task-reassigned-to-returns.png)

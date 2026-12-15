@@ -28,8 +28,6 @@ Select the storage zone in the expanded tree. A zone groups working bins and hel
 
 **Result demonstration.** Clicking a bin opens its card on the right: the full path from the warehouse, the «bin» type badge, blocking flags and KPIs — positions, quantity, reserved and SKU count. The type shows the location's role: a view groups bins (it holds no stock itself), a bin is the real stock address with a picking order, a container is a box inside a pallet. The service supplier, customer and adjustment locations are created by the system and shown in their own branch.
 
-**Result demonstration.** The screen shows the completed action.
-
 **Summary.** You can now see which addresses the warehouse consists of, where received goods land and what each bin holds.
 
 ![Pick a bin in the tree](locations-tree--04-locations-detail.png)

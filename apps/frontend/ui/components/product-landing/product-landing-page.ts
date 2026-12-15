@@ -1,3 +1,4 @@
+import previews from '../../../seo/previews.json' with { type: 'json' };
 /**
  * Базовая страница продуктового лендинга — core Design System.
  */
@@ -46,7 +47,6 @@ export class ProductLandingPage extends PlatformPage {
     static serviceEntry: ProductLandingServiceEntry = 'flows';
     static productAccent: ProductLandingAccent = 'accent';
     static faqCount: number = 3;
-    static stepCount = 3;
     static reading = false;
     static heroImage: ProductLandingHeroImage = { kind: 'static', value: '' };
     static galleryImages: ProductLandingGalleryImage[] = [];
@@ -117,11 +117,15 @@ export class ProductLandingPage extends PlatformPage {
         const origin = window.location.origin;
         const brand = getPlatformBrandBootstrap();
         const platformSuffix = brand ? ` | ${brand.platformName}` : '';
+        const images: Record<string, string> = previews;
+        const preview = images[ctor.marketingPath.slice(1)];
+        if (!preview) throw new Error(`Missing preview for ${ctor.marketingPath}`);
+        const filename = preview.replace('{locale}', this._localeSel.value);
         applyPublicDocumentMeta({
             title: `${this._t('meta_title')}${platformSuffix}`,
             description: this._t('meta_description'),
             canonicalUrl: `${origin}${window.location.pathname.startsWith('/en/') ? '/en' : ''}${ctor.marketingPath}`,
-            ogImageUrl: `${origin}/static/frontend/assets/images/main_img.png`,
+            ogImageUrl: `${origin}/static/frontend/assets/images/land/optimized/${filename}`,
         });
     }
 
@@ -255,7 +259,7 @@ export class ProductLandingPage extends PlatformPage {
                 <div class="marketing-download-quickstart">
                     <h3 class="marketing-download-quickstart-title">${this._t('dl_quickstart_title')}</h3>
                     <ol class="marketing-download-quickstart-list">
-                        ${Array.from({ length: (this.constructor as typeof ProductLandingPage).stepCount }, (_, i) => i + 1).map((index) => html`<li>${this._t(`dl_step${index}`)}</li>`)}
+                        ${['dl_step1', 'dl_step2', 'dl_step3'].map((key) => html`<li>${this._t(key)}</li>`)}
                     </ol>
                 </div>
             </section>
@@ -428,6 +432,7 @@ export class ProductLandingPage extends PlatformPage {
     }
 
     _renderCta(action = this._t('cta_button'), back = { href: '/', title: this._t('back_home') }) {
+        const docs = this._localeSel.value === 'en' ? '/documentation/en/' : '/documentation/';
         return html`
             <section class="marketing-cta" data-cosmic-chapter data-cosmic-hue="186" data-cosmic-label=${this._t('cta_title')}>
                 <h2 class="marketing-cta-title">${this._t('cta_title')}</h2>
@@ -435,6 +440,8 @@ export class ProductLandingPage extends PlatformPage {
                 <platform-button variant="primary" @click=${this._handleProductCtaClick}>
                     ${action}
                 </platform-button>
+                <a class="marketing-back-link" href=${docs + 'scenarios/' + this._t('guide1_path') + '/'}>${this._t('guide1_title')}</a>
+                <a class="marketing-back-link" href=${docs + 'scenarios/' + this._t('guide2_path') + '/'}>${this._t('guide2_title')}</a>
                 <a href=${back.href} class="marketing-back-link">${back.title}</a>
             </section>
         `;

@@ -111,8 +111,16 @@ async def test_console_namespaces_list_filter_and_create(
         "Проверьте созданное пространство в списке",
         ui_page_system,
         screenshot_name="namespace-created-in-list",
-        details="\n\n**Демонстрация результата.** Итоговый экран показывает пользовательский результат и подтверждает успешное завершение задачи.\n\n**Итог.** Вы умеете повторить маршрут и проверить результат в интерфейсе.",
+        details=(
+            "**Демонстрация результата.** Найдите новое пространство по имени в общем списке.\n"
+            "\n"
+            "**Итог.** Чтобы начать работу в этом пространстве, откройте его карточку."
+        ),
         label_en="Confirm the new workspace in the list",
-        details_en="\n\n**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.\n\n**Summary.** You can repeat the route and verify its result in the interface.",
+        details_en=(
+            "**Result demonstration.** Find your new space by name in the full list.\n"
+            "\n"
+            "**Summary.** Open its card to start working in the space."
+        ),
         focus=None,
     )

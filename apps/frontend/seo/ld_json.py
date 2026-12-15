@@ -15,13 +15,13 @@ from apps.frontend.seo.pages import (
     PublicPage,
     SeoLocale,
     page_url,
+    preview_path,
     public_page_for_path,
 )
 from core.config.models import PlatformBrandConfig
 from core.types import JsonObject, parse_json_object
 
 LOGO_PATH = "/static/core/assets/service_logos/frontend_logo.svg"
-OG_IMAGE_PATH = "/static/frontend/assets/images/main_img.png"
 
 
 @lru_cache(maxsize=8)
@@ -76,12 +76,7 @@ def _product_bundle(page: PublicPage, locale: SeoLocale) -> JsonObject:
 def product_document_meta(
     page: PublicPage, brand: PlatformBrandConfig, locale: SeoLocale
 ) -> tuple[str, str]:
-    """프로덕트 페이지의 문서 메타: ``meta_title | 플랫폼명`` + ``meta_description``.
-
-    SPA가 ``applyPublicDocumentMeta``로 쓰는 것과 같은 포맷·같은
-    ``frontend_products`` 번들 — 스냅샷 postprocess가 head를 확정값으로
-    덮을 때 쓴다.
-    """
+    """Заголовок и описание из того же перевода, что использует SPA."""
     product = _product_bundle(page, locale)
     meta_title = _interpolate_brand(str(product["meta_title"]), brand)
     title = f"{meta_title} | {brand.platform_name}"
@@ -150,6 +145,7 @@ def _software_app(
     app: JsonObject = {
         "@type": "SoftwareApplication",
         "name": title,
+        "image": seo_base_url + preview_path(page.path, locale),
         "applicationCategory": "BusinessApplication",
         "operatingSystem": "Web",
         "url": page_url(seo_base_url, page.path, locale),

@@ -2,7 +2,7 @@
 
 **Purpose:** build a company knowledge base — walk the full route from an empty tree to a page visible to the whole company.
 
-**Problems solved:** rules and instructions scattered in chats and files. Here you will see a tidy page with headings, lists and shared access appear in a minute.
+**Problems solved:** rules and instructions scattered in chats and files. Here you will see a tidy page with headings, lists and shared access appear.
 
 **Result:** the page is written, autosaved and opened to the whole company — colleagues can already read it.
 
@@ -26,8 +26,8 @@ Type like in a regular editor: '# ' makes a heading, '- ' a list item. No manual
 
 ## Step 4. Open access for the company
 
-**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+**Result demonstration.** Check that page access includes your company.
 
-**Summary.** This stage is complete; continue to the next action in the guide.
+**Summary.** Colleagues can now open the page using its link.
 
 ![Open access for the company](wiki-complete-guide--04-access-modal.png)

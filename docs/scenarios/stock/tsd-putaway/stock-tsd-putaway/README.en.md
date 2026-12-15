@@ -26,7 +26,7 @@ The «putaway» flow follows the physics: pick the product from staging → conf
 
 ## Step 4. Scan the storage bin — the product is put away
 
-**Result demonstration.** The bin card shows the stored coffee — putaway hit the ledger; staging is cleared.
+**Result demonstration.** The bin card shows the stored coffee — putaway hit the movement log; staging is cleared.
 
 **Summary.** Putaway against an order: scan document → product → staging → bin → qty → commit.
 

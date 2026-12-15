@@ -20,11 +20,7 @@ Choose «Catalog» in the left menu — it lists every warehouse product. The ne
 
 ## Step 3. What the columns mean
 
-**Result demonstration.** Valuation method decides how on-hand cost is computed: FIFO consumes batches oldest to newest, standard price fixes the cost on the card. Tracking shows whether the product is kept by lots or serials — for expiry dates and warranties.
-
-**Result demonstration.** The screen shows the completed action.
-
-**Summary.** You can now read a product row in the catalog and understand how its stock is valued.
+Valuation method decides how on-hand cost is computed: FIFO consumes batches oldest to newest, standard price fixes the cost on the card. Tracking shows whether the product is kept by lots or serials — for expiry dates and warranties.
 
 ![What the columns mean](products-catalog--03-products-columns.png)
 

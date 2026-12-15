@@ -128,38 +128,38 @@ async def test_valuation_report(
     report_row = page.locator("stock-valuation-page tr.row", has_text=product_name)
     await expect(report_row).to_be_visible(timeout=30_000)
     await scenario.step(
-        "Найдите товар в отчёте",
+        "Откройте отчёт об оценке",
         page,
         focus=report_row,
         screenshot_name="valued-product-found",
-        label_en="Find the product in the report",
+        label_en="Open the valuation report",
         details=(
-            "Найдите строку товара в отчёте оценки. В ней собраны текущее "
-            "количество и стоимость остатка по всем приходам."
+            (
+                "В меню «Оценка» выберите «Отчёт». В таблице указаны количество и стоимость остатка по "
+                "каждому товару."
+            )
         ),
         details_en=(
-            "Find the product row in the valuation report. It combines the current "
-            "quantity and on-hand value from all receipts."
+            "Choose Valuation and then Report. Each row shows the quantity on hand and its value."
         ),
     )
     await scenario.step(
-        "Откройте «Оценку» — отчёт",
+        "Найдите какао в отчёте",
         page,
         focus=None,
         screenshot_name="valuation-report",
-        label_en="Open Valuation report",
+        label_en="Find cocoa in the report",
         details=(
-            "В меню слева раскройте «Оценку» и выберите «Отчёт». Здесь "
-            "остаток каждого товара — в деньгах: «Какао» стоит 3560 "
-            "(10 шт. по 200 + 6 шт. по 260, как в приёмках). Сводка сверху "
-            "отвечает «сколько стоит склад» целиком."
+            (
+                "В строке «Какао» должно быть 16 единиц на сумму 3 560. Чтобы проверить расчёт, посмотрите "
+                "цены обеих поставок."
+            )
         ),
         details_en=(
-            "Expand «Valuation» in the left menu and choose «Report». "
-            "Each product's on-hand stock is shown in money: the cocoa "
-            "position is worth 3560 (10 units at 200 + 6 at 260, exactly "
-            "as in the receipts). The summary above answers how much the "
-            "warehouse is worth in total."
+            (
+                "The Cocoa row should show 16 units worth 3,560. Compare the two receipt prices to verify the "
+                "total."
+            )
         ),
     )
 
@@ -183,33 +183,30 @@ async def test_valuation_report(
         ),
     )
     await scenario.step(
-        "Журнал по товару",
+        "Сверьте сумму двух поставок",
         page,
         focus=None,
         screenshot_name="valuation-journal",
-        label_en="Product journal",
+        label_en="Verify the two receipts",
         details=(
-            "Клик по строке отчёта открывает журнал проводок по товару: "
-            "две записи «Приход» — 10 шт. по 200 и 6 шт. по 260 со ссылками "
-            "на документы-приёмки. Когда товар уходит, слои списываются в "
-            "порядке метода оценки (для fifo — сначала более ранний "
-            "приход), поэтому себестоимость отгрузки всегда посчитана из "
-            "реальных цен.\n\n"
-            "**Демонстрация результата.** На экране виден итог выполненного действия.\n\n"
-            "**Итог.** Оценка — это стоимостной леджер склада: отчёт "
-            "отвечает «сколько денег на полках», журнал — «почему сумма "
-            "такая»."
+            (
+                (
+                    "**Демонстрация результата.** В журнале две записи о поступлении какао. Десять единиц по 200 "
+                    "стоят 2 000, ещё шесть по 260 стоят 1 560.\n"
+                    "\n"
+                    "**Итог.** Сумма поставок равна 3 560. Сравните её с суммой в строке «Какао» в отчёте."
+                )
+            )
         ),
         details_en=(
-            "Clicking a report row opens the product's journal: two "
-            "«Inbound» records — 10 units at 200 and 6 at 260 — each "
-            "linked to its receipt. When goods leave, layers are consumed "
-            "in the valuation order (fifo takes the earliest receipt "
-            "first), so the delivery's cost of goods always comes from "
-            "real prices.\n\n"
-            "**Result demonstration.** The screen shows the completed action.\n\n"
-            "**Summary.** Valuation is the warehouse's cost ledger: the "
-            "report answers how much money is on the shelves, the journal "
-            "explains why."
+            (
+                (
+                    "**Result demonstration.** The journal lists two cocoa receipts. Ten units at 200 cost 2,000 "
+                    "and six at 260 cost 1,560.\n"
+                    "\n"
+                    "**Summary.** The two receipts add up to 3,560. Compare this with the Cocoa row in the "
+                    "report."
+                )
+            )
         ),
     )

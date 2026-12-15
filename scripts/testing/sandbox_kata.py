@@ -16,7 +16,7 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
-from apps.sandbox.worker import KATA_RUNTIME, PROGRAM_IMAGE, KataClient
+from apps.sandbox.worker import CTR, KATA_RUNTIME, PROGRAM_IMAGE, KataClient
 from core.sandbox.build import BuildEnvironment, Environment, ProgramBuild
 from core.sandbox.program import Digest, ProgramStore
 from core.types import parse_json_object
@@ -119,13 +119,14 @@ def _bundle(cache: Path, destination: Path) -> None:
             "opt/kata/VERSION": "opt/kata/VERSION",
         })
         _extract_members(ctr, tar, {
-            "bin/containerd": "usr/local/bin/containerd",
-            "bin/ctr": "usr/local/bin/ctr",
+            "bin/containerd": "opt/linnex/bin/containerd",
+            "bin/ctr": "opt/linnex/bin/ctr",
         })
         for file, name in (
             (_PROFILE / _CONFIG, "etc/kata-containers/runtime-rs/configuration.toml"),
             (_PROFILE / _GIC_CONFIG, f"etc/default/grub.d/{_GIC_CONFIG}"),
             (_PROFILE / "linnex-containerd.service", "etc/systemd/system/linnex-containerd.service"),
+            (_PROFILE / "containerd.toml", "etc/linnex/containerd.toml"),
             (_PROFILE / "capacity.toml", "etc/linnex/capacity.toml"),
             (_ROOT / "apps/sandbox/worker.py", "opt/linnex/worker.py"),
         ):
@@ -138,7 +139,7 @@ def _bundle(cache: Path, destination: Path) -> None:
 
 def _install(bundle: Path) -> None:
     _check_kvm()
-    _ = _vm("sudo", "test", "!", "-e", "/usr/local/bin/containerd")
+    _ = _vm("sudo", "test", "!", "-e", "/opt/linnex/bin/containerd")
     _copy(bundle, "tar", "-xf", "-", "-C", "/")
     _ = _vm("sudo", "update-grub")
     _ = _vm("sudo", "systemctl", "enable", "linnex-containerd")
@@ -148,7 +149,7 @@ def _install(bundle: Path) -> None:
     )
     _check_kvm()
     _ = _vm("sudo", "systemctl", "is-active", "linnex-containerd")
-    _ = _vm("sudo", "/usr/local/bin/ctr", "version")
+    _ = _vm("sudo", *CTR, "version")
 
 
 def local_kit() -> Path:
@@ -172,7 +173,7 @@ def local_worker(store: ProgramStore) -> KataClient:
 def evict(worker: KataClient, digest: str) -> None:
     pinned = TypeAdapter(Digest).validate_python(digest)
     _ = _vm(
-        "sudo", "/usr/local/bin/ctr", "--namespace", f"linnex-{worker.scope}",
+        "sudo", *CTR, "--namespace", f"linnex-{worker.scope}",
         "images", "remove", f"{PROGRAM_IMAGE}@{pinned}",
     )
 
@@ -180,7 +181,7 @@ def evict(worker: KataClient, digest: str) -> None:
 def check_idle(worker: KataClient) -> None:
     for resource in ("tasks", "containers"):
         remaining = _vm(
-            "sudo", "/usr/local/bin/ctr", "--namespace", f"linnex-{worker.scope}",
+            "sudo", *CTR, "--namespace", f"linnex-{worker.scope}",
             resource, "list", "-q",
         )
         if remaining.strip():
@@ -257,7 +258,7 @@ def _restore(cache: Path, published: str) -> None:
     _check_node()
     if _vm("ip", "-4", "route", "show", "default") or _vm("ip", "-6", "route", "show", "default"):
         raise RuntimeError("restore requires a worker without an external route")
-    if _vm("sudo", "/usr/local/bin/ctr", "namespaces", "list", "-q").strip():
+    if _vm("sudo", *CTR, "namespaces", "list", "-q").strip():
         raise RuntimeError("restore requires a clean containerd node")
     owner = uuid.uuid4().hex
     with tempfile.TemporaryDirectory() as workspace:

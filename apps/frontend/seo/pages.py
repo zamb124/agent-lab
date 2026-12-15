@@ -6,8 +6,10 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 from typing import Literal
 
 PublicPageKind = Literal[
@@ -185,3 +187,14 @@ def page_url(seo_base_url: str, path: str, locale: SeoLocale) -> str:
     """Абсолютный canonical-URL страницы в локали."""
     localized = localized_marketing_path(path, locale)
     return f"{seo_base_url}/{localized}" if localized else f"{seo_base_url}/"
+
+
+_PAGE_IMAGES: dict[str, str] = json.loads(Path(__file__).with_name("previews.json").read_text(encoding="utf-8"))
+
+
+def preview_path(path: str, locale: SeoLocale) -> str:
+    """Одна и та же обложка для карточек соцсетей и карты сайта."""
+    image = _PAGE_IMAGES.get(path)
+    if image is None:
+        return "/static/frontend/assets/images/main_img.png"
+    return "/static/frontend/assets/images/land/optimized/" + image.format(locale=locale)

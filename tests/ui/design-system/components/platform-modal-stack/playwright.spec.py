@@ -14,7 +14,9 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-modal-stack",
     title="Стопка окон",
-    description="Если из одного окна открывается другое, они выстраиваются стопкой: верхнее активно, остальные ждут за полупрозрачной шторкой. Закроете верхнее — вернётесь к предыдущему.",
+    title_en="Stacked dialogs",
+    description="Если открыто несколько окон, действия относятся к верхнему.",
+    description_en="When several dialogs are open, actions apply to the top one.",
 )
 @pytest.mark.asyncio
 async def test_platform_modal_stack_default_gallery(
@@ -25,34 +27,18 @@ async def test_platform_modal_stack_default_gallery(
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Откройте вариант default",
+        "Стопка окон",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="Stacked dialogs",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
     )
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Определите активное окно",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Identify the active dialog",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
     )

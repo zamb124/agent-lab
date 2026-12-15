@@ -28,8 +28,24 @@ from tests.ui.scenario_doc import ScenarioRecorder
     doc_slug="create-and-upload-documents",
     title="Office: создание и загрузка документов",
     title_en="Office: create and upload documents",
-    description="**Для чего:** два способа наполнить каталог — создать документ с нуля прямо в сервисе или загрузить готовые файлы с компьютера.\n\n**Какие проблемы решает:** документы Word, Sheet и Slide создаются одной формой без установки программ; загрузка принимает файлы перетаскиванием — целую папку переносят за минуту.\n\n**Результат:** в каталоге лежат и созданные внутри документы, и загруженные файлы.",
-    description_en="**Purpose:** two ways to fill a catalog — create a document from scratch right in the service or upload ready files from your computer.\n\n**Problems solved:** Word, Sheet and Slide documents are created with one form without installing software; upload accepts drag-and-drop — a whole folder moves in a minute.\n\n**Result:** the catalog holds both internally created documents and uploaded files.",
+    description=(
+        "**Для чего:** два способа наполнить каталог — создать документ с нуля прямо в сервисе или "
+        "загрузить готовые файлы с компьютера.\n"
+        "\n"
+        "**Какие проблемы решает:** документы Word, Sheet и Slide создаются одной формой без "
+        "установки программ; загрузка принимает файлы перетаскиванием — целую папку переносят.\n"
+        "\n"
+        "**Результат:** в каталоге лежат и созданные внутри документы, и загруженные файлы."
+    ),
+    description_en=(
+        "**Purpose:** two ways to fill a catalog — create a document from scratch right in the "
+        "service or upload ready files from your computer.\n"
+        "\n"
+        "**Problems solved:** Word, Sheet and Slide documents are created with one form without "
+        "installing software; upload accepts drag-and-drop — a whole folder moves.\n"
+        "\n"
+        "**Result:** the catalog holds both internally created documents and uploaded files."
+    ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
@@ -132,7 +148,7 @@ async def test_office_create_and_upload_documents(
     upload_modal = await office_e2e_open_upload_modal(ui_page_system)
     await expect(upload_modal.get_by_text("Перетащите файлы сюда")).to_be_visible(timeout=5000)
     await scenario.step(
-        "Модалка загрузки с drag-and-drop",
+        "Окно загрузки с drag-and-drop",
         ui_page_system,
         label_en="Upload modal with drag-and-drop",
         screenshot_name="upload-modal-with-drag-and-drop",

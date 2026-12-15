@@ -163,7 +163,7 @@ async def test_platform_main_dashboard_user_menu_scenario(
     assert bounds["right"] <= bounds["vw"] + 1
     assert bounds["bottom"] <= bounds["vh"] + 1
     await scenario.step(
-        "Пункт Calendar открывает календарь на весь экран. Модалка не уезжает за край окна и готова к работе.",
+        "Пункт Calendar открывает календарь на весь экран. Окно не уезжает за край окна и готова к работе.",
         page,
         label_en="Calendar opens the fullscreen calendar. The modal stays inside the viewport and is ready to use.",
         screenshot_name="calendar-opens-the-fullscreen-calendar-the-modal-stays-inside-the-viewport-and-is-ready-to-use",

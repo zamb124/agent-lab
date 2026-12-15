@@ -14,7 +14,9 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-services-modal",
     title="Окно сервисов",
-    description="Все сервисы платформы в аккуратном окне: выберите нужный — и вы уже в нём.",
+    title_en="Services window",
+    description="Окно каталога помогает выбрать продукт для работы.",
+    description_en="Use the catalog window to choose a product.",
 )
 @pytest.mark.asyncio
 async def test_platform_services_modal_default_gallery(
@@ -25,34 +27,18 @@ async def test_platform_services_modal_default_gallery(
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Откройте вариант default",
+        "Окно сервисов",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="Services window",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
     )
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Найдите продукт по названию",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Look up a product by name",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
     )

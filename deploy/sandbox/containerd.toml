@@ -1,0 +1,13 @@
+version = 4
+root = "/var/lib/linnex/containerd"
+state = "/run/linnex/containerd"
+disabled_plugins = ["io.containerd.grpc.v1.cri", "io.containerd.cri.v1.images", "io.containerd.cri.v1.runtime"]
+
+[plugins."io.containerd.server.v1.grpc"]
+address = "/run/linnex/containerd.sock"
+
+[plugins."io.containerd.server.v1.ttrpc"]
+address = "/run/linnex/containerd.sock.ttrpc"
+
+[timeouts]
+"io.containerd.timeout.shim.cleanup" = "20s"

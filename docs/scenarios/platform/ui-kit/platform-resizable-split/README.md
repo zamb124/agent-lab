@@ -1,26 +1,11 @@
 # Разделённая панель
 
-Экран делится на две части — например, список слева и документ справа. Границу можно тянуть мышью, настраивая под себя.
+Перетащите границу, чтобы дать одной из областей больше места.
 
-**Component:** `platform-resizable-split`  
-**Variant:** `default`
 
-## Шаг 1. Откройте вариант default
-
-Здесь компонент показан так, как он выглядит в приложении. Посмотрите на его состояние — это то, что увидит пользователь.
 
 ![Step 1](platform-resizable-split--01-default-visible.png)
 
-## Шаг 2. Проверьте визуальный результат
-
-Снимок фиксирует, как компонент выглядит на самом деле — по нему удобно проверить, что всё на своих местах.
+## Найдите разделитель областей
 
 ![Step 2](platform-resizable-split--02-default-verified.png)
-
-## Run tests locally
-
-```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-resizable-split/contract.spec.ts
-uv run pytest tests/ui/design-system/components/platform-resizable-split/playwright.spec.py -v
-make ui-doc
-```

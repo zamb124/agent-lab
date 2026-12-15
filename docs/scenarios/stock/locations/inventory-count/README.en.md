@@ -26,10 +26,8 @@ In the «Actual» column type what is really on the shelf and press the checkmar
 
 ## Step 4. Apply the count
 
-«Apply» posts the adjustment: the recorded quantity is aligned with the actual count, and the difference lands in the moves journal.
+**Result demonstration.** Select Apply. Check that the bin balance matches the quantity you entered.
 
-**Result demonstration.** The screen shows the completed action.
-
-**Summary.** Five minutes on the shelf with a mobile — and the records match reality again.
+**Summary.** If the quantity changed, look up the adjustment in the movement log.
 
 ![Apply the count](inventory-count--04-inventory-applied.png)

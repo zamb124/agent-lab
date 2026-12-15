@@ -26,7 +26,7 @@ The move route is two bin scans and a digit: the terminal verifies both bins bel
 
 ## Step 4. Scan the destination bin — stock is there
 
-**Result demonstration.** Bin B shows both moved products with new quantities — the move hit the ledger, not just the screen.
+**Result demonstration.** Bin B shows both moved products with new quantities — the move hit the movement log, not just the screen.
 
 **Summary.** Moving on the handheld: scan product → «Move» → source → destination → quantity → commit.
 

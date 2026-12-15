@@ -2,7 +2,7 @@
 
 **Purpose:** two ways to fill a catalog — create a document from scratch right in the service or upload ready files from your computer.
 
-**Problems solved:** Word, Sheet and Slide documents are created with one form without installing software; upload accepts drag-and-drop — a whole folder moves in a minute.
+**Problems solved:** Word, Sheet and Slide documents are created with one form without installing software; upload accepts drag-and-drop — a whole folder moves.
 
 **Result:** the catalog holds both internally created documents and uploaded files.
 

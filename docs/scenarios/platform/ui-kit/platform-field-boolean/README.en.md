@@ -1,26 +1,11 @@
-# Переключатель «да/нет»
+# Yes or no field
 
-Простые настройки «включено/выключено» переключаются одним движением — понятный тумблер вместо галочек.
+The toggle represents one of two possible values.
 
-**Component:** `platform-field-boolean`  
-**Variant:** `default`
 
-## Step 1. Open the default variant
-
-The component is shown exactly as it appears in the application. Look at its state — this is what the user sees.
 
 ![Step 1](platform-field-boolean--01-default-visible.png)
 
-## Step 2. Verify the visual result
-
-The screenshot captures how the component actually looks — use it to check that everything is in place.
+## Identify the current setting
 
 ![Step 2](platform-field-boolean--02-default-verified.png)
-
-## Run tests locally
-
-```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-field-boolean/contract.spec.ts
-uv run pytest tests/ui/design-system/components/platform-field-boolean/playwright.spec.py -v
-make ui-doc
-```

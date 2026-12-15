@@ -1,26 +1,11 @@
-# Окно подтверждения
+# Confirmation dialog
 
-Перед необратимым действием — удалением или оплатой — платформа всегда спросит «Вы уверены?». Случайно ничего не удалится.
+Read the dialog to check which item the action affects.
 
-**Component:** `platform-confirm-modal`  
-**Variant:** `default`
 
-## Step 1. Open the default variant
-
-The component is shown exactly as it appears in the application. Look at its state — this is what the user sees.
 
 ![Step 1](platform-confirm-modal--01-default-visible.png)
 
-## Step 2. Enter the link address
-
-Edit the address before confirming.
+## Locate the cancel button
 
 ![Step 2](platform-confirm-modal--02-default-verified.png)
-
-## Run tests locally
-
-```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-confirm-modal/contract.spec.ts
-uv run pytest tests/ui/design-system/components/platform-confirm-modal/playwright.spec.py -v
-make ui-doc
-```

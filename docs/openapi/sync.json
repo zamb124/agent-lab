@@ -7623,6 +7623,27 @@
         "title": "MethodOption",
         "description": "Один пункт выбора способа подтверждения в `methods` из start."
       },
+      "MobileCompletion": {
+        "properties": {
+          "ticket": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Ticket"
+          },
+          "verifier": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Verifier"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ticket",
+          "verifier"
+        ],
+        "title": "MobileCompletion"
+      },
       "MockImageContent": {
         "properties": {
           "file_id": {
@@ -9016,6 +9037,14 @@
           "expired_subscriptions": {
             "type": "integer",
             "title": "Expired Subscriptions"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped"
           }
         },
         "additionalProperties": false,
@@ -9023,7 +9052,9 @@
         "required": [
           "success",
           "sent_to_devices",
-          "expired_subscriptions"
+          "expired_subscriptions",
+          "failed",
+          "skipped"
         ],
         "title": "TestPushResponse"
       },

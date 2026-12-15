@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import io
 import re
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -114,16 +113,6 @@ def _not_found() -> WsCommandError:
     return WsCommandError("not_found", "Not found", error_code="not_found")
 
 
-def _marketing_sitemap_lastmod() -> str:
-    """lastmod маркетинг-карты — mtime собранного UI-бандла (реальная дата контента)."""
-    index_path = _UI_STATIC_PATH / "index.html"
-    try:
-        mtime = index_path.stat().st_mtime
-    except OSError:
-        return datetime.now(UTC).strftime("%Y-%m-%d")
-    return datetime.fromtimestamp(mtime, UTC).strftime("%Y-%m-%d")
-
-
 def _blog_sitemap_entries() -> list[tuple[str, str | None, str, str | None]]:
     """``(ru_path, en_path|None, lastmod, cover_webpath|None)`` по посту — hreflang-пары и обложка в карте."""
     entries: list[tuple[str, str | None, str, str | None]] = []
@@ -151,11 +140,11 @@ async def get_robots_txt() -> PlainTextResponse:
 @public_router.get("/frontend/sitemap.xml")
 async def get_sitemap_xml() -> Response:
     """Корневая карта — sitemapindex на маркетинг, блог и документацию (RU+EN)."""
-    lastmod = _marketing_sitemap_lastmod()
+    lastmod = max((entry[2] for entry in _blog_sitemap_entries()), default=None)
     sitemap_xml = build_sitemap_index_xml(
         resolve_seo_base_url(),
         [
-            ("/sitemap-marketing.xml", lastmod),
+            ("/sitemap-marketing.xml", None),
             ("/sitemap-blog.xml", lastmod),
             ("/documentation/sitemap.xml", None),
             ("/documentation/en/sitemap.xml", None),
@@ -171,9 +160,7 @@ async def get_sitemap_xml() -> Response:
 @public_router.get("/sitemap-marketing.xml")
 @public_router.get("/frontend/sitemap-marketing.xml")
 async def get_sitemap_marketing_xml() -> Response:
-    sitemap_xml = build_marketing_sitemap_xml(
-        resolve_seo_base_url(), lastmod=_marketing_sitemap_lastmod()
-    )
+    sitemap_xml = build_marketing_sitemap_xml(resolve_seo_base_url())
     return Response(
         content=sitemap_xml,
         media_type="application/xml",
@@ -341,6 +328,21 @@ async def _shop_public_page(request: Request, upstream_path: str) -> Response | 
     return Response(content=upstream.content, status_code=200, headers=relay)
 
 
+def _canonical_redirect(request: Request, target: str) -> RedirectResponse | None:
+    """Нормализация только известных публичных путей. Host не попадает в Location."""
+    primary = get_frontend_settings().primary_platform_domain
+    host = request.url.hostname
+    # Внутри кластера Traefik ходит по HTTP, внешний протокол передаёт в заголовке.
+    forwarded = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip()
+    apex_redirect = host == f"www.{primary}" or (host == primary and forwarded == "http")
+    if request.url.path == target and not apex_redirect:
+        return None
+    location = resolve_seo_base_url() + target if apex_redirect else target
+    if request.url.query:
+        location += "?" + request.url.query
+    return RedirectResponse(url=location, status_code=301)
+
+
 # SPA-резерв (все неизвестные пути → index.html или снапшот публичной страницы).
 # Регистрируется последним в роутере — роутер подключается после всех остальных.
 @public_router.get("/")
@@ -368,7 +370,7 @@ async def serve_public_page(request: Request, di: Di, full_path: str = "") -> Re
     # Посты блога — статические страницы seo-dist (индексируемый контент).
     blog_response = _blog_post_response(full_path)
     if blog_response is not None:
-        return blog_response
+        return _canonical_redirect(request, "/" + full_path.strip("/")) or blog_response
 
     # /market — публичный агрегатор витрин для всех пользователей (в проде
     # ingress отдаёт его прямо в shop; в dev и как резерв — прокси сюда).
@@ -399,13 +401,13 @@ async def serve_public_page(request: Request, di: Di, full_path: str = "") -> Re
         "products/rag": "products/documents",
         "products/restaurant": "solutions/restaurant",
     }.get(path.rstrip("/"))
-    if target is not None:
-        location = "/" + localized_marketing_path(target, locale)
-        if request.url.query:
-            location += "?" + request.url.query
-        return RedirectResponse(url=location, status_code=301)
-
     page = public_page_for_path(path)
+    if target is not None or page is not None:
+        canonical = "/" + localized_marketing_path(target if target is not None else path, locale)
+        redirect = _canonical_redirect(request, canonical)
+        if redirect is not None:
+            return redirect
+
     # Снапшот — основной ответ публичной страницы для всех (не только ботов).
     # ?spa_shell=1 — собственный fetch пререндера, иначе цикл.
     if page is not None and SNAPSHOT_BYPASS_PARAM not in request.query_params:

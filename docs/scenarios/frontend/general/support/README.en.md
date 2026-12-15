@@ -12,17 +12,17 @@ The support page is reachable by a direct link even without signing in to the co
 
 ![Open the support page](support--01-support-page.png)
 
-## Step 2. Check the starting screen
+## Step 2. Identify the affected product
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Note the product and the action that led to the problem.
 
-![Check the starting screen](support--02-starting-screen.png)
+![Identify the affected product](support--02-starting-screen.png)
 
-## Step 3. Find the main controls
+## Step 3. Prepare an example
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Describe what you expected and what happened. Remove passwords and access keys from screenshots.
 
-![Find the main controls](support--03-main-controls.png)
+![Prepare an example](support--03-main-controls.png)
 
 ## Step 4. Fill in the contact form
 

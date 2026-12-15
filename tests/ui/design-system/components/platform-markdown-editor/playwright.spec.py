@@ -14,7 +14,9 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-markdown-editor",
     title="Редактор заметок",
-    description="Пишите документы и заметки с форматированием: заголовки, списки, выделение — результат виден сразу.",
+    title_en="Markdown editor",
+    description="Markdown задаёт структуру текста с помощью знаков разметки.",
+    description_en="Markdown uses plain text symbols to format a document.",
 )
 @pytest.mark.asyncio
 async def test_platform_markdown_editor_default_gallery(
@@ -25,34 +27,18 @@ async def test_platform_markdown_editor_default_gallery(
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Откройте вариант default",
+        "Редактор заметок",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="Markdown editor",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
     )
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Проверьте разметку заголовков",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Review heading syntax",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
     )

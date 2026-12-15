@@ -14,6 +14,7 @@ from apps.frontend.seo.pages import (
     PUBLIC_PRODUCT_KEYS,
     SEO_LOCALES,
     localized_marketing_path,
+    preview_path,
     public_page_for_path,
 )
 from apps.frontend.seo.postprocess import postprocess_snapshot
@@ -26,6 +27,8 @@ from apps.frontend.seo.sitemap import (
 from core.config.models import PlatformBrandConfig
 from core.platform_brand.resolver import resolve_brand_or_primary, resolve_seo_base_url
 from core.types import JsonObject, parse_json_object
+from scripts.seo.index_now import changed_urls
+from scripts.seo.validate_page import page_errors
 
 
 def _seo_base() -> str:
@@ -321,3 +324,53 @@ def test_render_index_html_en_and_noindex() -> None:
     )
     assert 'content="noindex,nofollow"' in private
     assert "hreflang" not in private
+
+
+def test_snapshot_preserves_reciprocal_language_links_and_svg_titles() -> None:
+    page = public_page_for_path("about")
+    assert page is not None
+    fragment = _SNAPSHOT_HTML.replace('<html lang="ru">', "").replace("</html>", "")
+    fragment = fragment.replace("</head>", "<title>stale</title></head>").replace(
+        "</body>", '<svg><title>Logo</title></svg><a href="/about">About</a></body>'
+    )
+    for locale in SEO_LOCALES:
+        result = postprocess_snapshot(
+            fragment, page=page, locale=locale, brand=_brand(), seo_base_url=_seo_base()
+        )
+        assert page_errors(result, _seo_base(), page.path, locale) == []
+        assert "<svg><title>Logo</title></svg>" in result
+        assert "<title>stale</title>" not in result
+        assert result.endswith("</html>")
+        if locale == "en":
+            assert 'href="/en/about"' in result
+        bad = result.replace("</body>", "<template shadowrootmode=\"open\">linnex-agent.dl_step4</template></body>")
+        assert any("dl_step4" in error for error in page_errors(bad, _seo_base(), page.path, locale))
+
+
+def test_static_and_rendered_product_previews_agree_with_sitemap() -> None:
+    base = _seo_base()
+    sitemap = build_marketing_sitemap_xml(base)
+    assert "<lastmod>" not in sitemap
+    for page in PUBLIC_PAGES:
+        if page.kind not in {"product", "solution"}:
+            continue
+        for locale in SEO_LOCALES:
+            expected = base + preview_path(page.path, locale)
+            assert expected in sitemap
+            shell = render_index_html(
+                _SNAPSHOT_HTML, brand=_brand(), seo_base_url=base,
+                locale=locale, indexable=True, path=page.path,
+            )
+            snapshot = postprocess_snapshot(
+                shell, page=page, locale=locale, brand=_brand(), seo_base_url=base
+            )
+            for document in (shell, snapshot):
+                assert f'property="og:image" content="{expected}"' in document
+                assert f'name="twitter:image" content="{expected}"' in document
+
+
+def test_indexnow_delta_includes_removed_pages_and_is_stable() -> None:
+    previous = {"a": "1", "b": "1", "gone": "1"}
+    current = {"a": "1", "b": "2", "new": "1"}
+    assert changed_urls(previous, current) == ["b", "gone", "new"]
+    assert changed_urls(current, current) == []

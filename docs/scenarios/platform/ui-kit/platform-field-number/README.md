@@ -2,8 +2,6 @@
 
 Увеличьте количество с 15 до 16 кнопкой справа. Для точного ввода можно набрать число с клавиатуры.
 
-**Component:** `platform-field-number`  
-**Variant:** `default`
 
 ## Шаг 1. Найдите кнопки справа от количества
 
@@ -16,11 +14,3 @@
 Теперь в поле 16. Для следующей правки можно поставить курсор в поле и нажать ↑ или ↓.
 
 ![Step 2](platform-field-number--02-default-verified.png)
-
-## Run tests locally
-
-```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-field-number/contract.spec.ts
-uv run pytest tests/ui/design-system/components/platform-field-number/playwright.spec.py -v
-make ui-doc
-```

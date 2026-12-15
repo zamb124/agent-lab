@@ -1,26 +1,11 @@
-# Превью задачи
+# Task preview
 
-Наведите на упоминание задачи — увидите её суть во всплывающей карточке, не открывая.
+A preview helps you choose a task before opening its full details.
 
-**Component:** `platform-work-item-preview`  
-**Variant:** `default`
 
-## Step 1. Open the default variant
-
-The component is shown exactly as it appears in the application. Look at its state — this is what the user sees.
 
 ![Step 1](platform-work-item-preview--01-default-visible.png)
 
-## Step 2. Verify the visual result
-
-The screenshot captures how the component actually looks — use it to check that everything is in place.
+## Read the short description
 
 ![Step 2](platform-work-item-preview--02-default-verified.png)
-
-## Run tests locally
-
-```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-work-item-preview/contract.spec.ts
-uv run pytest tests/ui/design-system/components/platform-work-item-preview/playwright.spec.py -v
-make ui-doc
-```

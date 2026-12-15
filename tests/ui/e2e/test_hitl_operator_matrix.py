@@ -268,8 +268,10 @@ async def test_hitl_operator_attach_file(
             screenshot_name="file-sent",
             label_en="Attach the photo and send the reply",
             details=(
-                "Выберите файл в композере чата и напишите подпись. Сообщение с "
-                "вложением уходит покупателю, не в ленту активности."
+                (
+                    "Выберите файл в поле ответае чата и напишите подпись. Сообщение с вложением уходит "
+                    "покупателю, не в ленту активности."
+                )
             ),
             details_en=(
                 "Pick a file in the chat composer and add a caption. The message with "
@@ -416,8 +418,10 @@ async def test_hitl_crm_open_in_tasks(
             screenshot_name="crm-open-in-tasks-click",
             label_en="Click Open in Tasks",
             details=(
-                "Кнопка ведёт в раздел задач, где живёт диалог с покупателем. "
-                "В CRM композера HITL нет — отвечать нужно там."
+                (
+                    "Кнопка ведёт в раздел задач, где живёт диалог с покупателем. В CRM поле ответаа HITL нет — "
+                    "отвечать нужно там."
+                )
             ),
             details_en=(
                 "The button takes you to Tasks, where the customer dialog lives. "
@@ -449,7 +453,7 @@ async def test_hitl_crm_open_in_tasks(
         await worktracker_claim_task(wt_page, editor)
         await expect(editor.locator("section.wt-hitl platform-flow-ui").first).to_be_visible()
         await scenario.step(
-            "Убедитесь, что композер только здесь",
+            "Убедитесь, что поле ответа только здесь",
             wt_page,
             screenshot_name="hitl-composer-in-tasks",
             label_en="Confirm the composer lives here",

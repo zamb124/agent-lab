@@ -200,10 +200,14 @@ class ComponentDocRecorder:
             intro = self.description or f"Компонент UI Kit `{self.component}`, variant `{self.variant}`."
             step_heading = "## Шаг"
 
-        lines = [f"# {title}", "", intro, "", f"**Component:** `{self.component}`  ", f"**Variant:** `{self.variant}`", ""]
+        lines = [f"# {title}", "", intro, "", ""]
+        details_present = any(step.details for step in self.steps)
         for index, step in enumerate(self.steps, start=1):
             label = step.label_en if lang == "en" and step.label_en else step.label
-            lines.append(f"{step_heading} {index}. {label}")
+            if details_present:
+                lines.append(f"{step_heading} {index}. {label}")
+            elif index > 1:
+                lines.append(f"## {label}")
             details = step.details_en if lang == "en" and step.details_en else step.details
             if details:
                 lines.append("")
@@ -212,18 +216,6 @@ class ComponentDocRecorder:
                 lines.append("")
                 lines.append(f"![Step {index}]({step.image_rel})")
             lines.append("")
-        lines.extend(
-            [
-                "## Run tests locally",
-                "",
-                "```bash",
-                f"npm run test:ui-components -- --files tests/ui/design-system/components/{self.component}/contract.spec.ts",
-                f"uv run pytest tests/ui/design-system/components/{self.component}/playwright.spec.py -v",
-                "make ui-doc",
-                "```",
-                "",
-            ]
-        )
         return "\n".join(lines).rstrip() + "\n"
 
     def finalize(self) -> None:

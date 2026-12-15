@@ -1,26 +1,11 @@
 # Текстовое поле
 
-Обычное однострочное поле ввода — имя, название, короткий текст.
+Для короткого названия или кода достаточно одной строки.
 
-**Component:** `platform-field-string`  
-**Variant:** `default`
 
-## Шаг 1. Откройте вариант default
-
-Здесь компонент показан так, как он выглядит в приложении. Посмотрите на его состояние — это то, что увидит пользователь.
 
 ![Step 1](platform-field-string--01-default-visible.png)
 
-## Шаг 2. Проверьте визуальный результат
-
-Снимок фиксирует, как компонент выглядит на самом деле — по нему удобно проверить, что всё на своих местах.
+## Проверьте введённую строку
 
 ![Step 2](platform-field-string--02-default-verified.png)
-
-## Run tests locally
-
-```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-field-string/contract.spec.ts
-uv run pytest tests/ui/design-system/components/platform-field-string/playwright.spec.py -v
-make ui-doc
-```

@@ -1,9 +1,4 @@
-"""Живые лимиты песочницы, паритет FlowInterrupt и unicode/binary roundtrip.
-
-Без моков: настоящие runner-поды и capability-gateway. CPU-лимит обязан убивать
-busy-loop, stdout-флуд не должен подвешивать runner, прерывание flow работает
-на всех языках одинаково, а байты файла переживают roundtrip через языки.
-"""
+"""Лимиты VM, прерывания SDK и передача файлов через capabilities."""
 
 from __future__ import annotations
 
@@ -26,7 +21,7 @@ from core.capabilities import (
 from core.capabilities.models import SANDBOX_EXEC_PATH
 from core.types import JsonObject, model_json_object, require_json_object
 from tests.capabilities.capability_language_helpers import fetch_manifest
-from tests.sandbox.publication import publish_function
+from tests.sandbox.publication import publish_function, validate_function
 
 pytestmark = pytest.mark.timeout(300)
 
@@ -56,7 +51,7 @@ def _context(company_id: str = "system", user_id: str = "test_user") -> Capabili
     )
 
 
-async def _payload(
+def _source(
     language: CapabilityLanguage,
     code: str,
     *,
@@ -64,9 +59,8 @@ async def _payload(
     cpu: int = 15,
     stdout_bytes: int = 1_048_576,
     manifest: CapabilityManifest | None = None,
-    args: JsonObject | None = None,
-) -> dict[str, object]:
-    source = CodeValidationRequest(
+) -> CodeValidationRequest:
+    return CodeValidationRequest(
         kind="node",
         language=language,
         code=code,
@@ -81,6 +75,19 @@ async def _payload(
         context=_context(),
         capability_manifest=manifest or CapabilityManifest(version="test", capabilities=[]),
     )
+
+
+async def _payload(
+    language: CapabilityLanguage,
+    code: str,
+    *,
+    wall: int = 60,
+    cpu: int = 15,
+    stdout_bytes: int = 1_048_576,
+    manifest: CapabilityManifest | None = None,
+    args: JsonObject | None = None,
+) -> dict[str, object]:
+    source = _source(language, code, wall=wall, cpu=cpu, stdout_bytes=stdout_bytes, manifest=manifest)
     request = await publish_function(source, args=args or {}, state={})
     return request.model_dump(mode="json")
 
@@ -395,22 +402,11 @@ async def test_python_library_open_compile_attributes_execute(sandbox_services: 
 
 
 @pytest.mark.asyncio
-async def test_python_builtin_open_stays_blocked(sandbox_services: dict[str, str]) -> None:
-    code = "async def run(args, state):\n    handle = open('/etc/passwd')\n    return handle.read()\n"
-    body = await _execute(sandbox_services, await _payload("python", code))
-    assert body.status == "failed", body
-    assert body.error is not None
-    assert "open" in body.error.message
-
-
-@pytest.mark.asyncio
-async def test_python_io_open_outside_workspace_stays_blocked(sandbox_services: dict[str, str]) -> None:
-    code = (
-        "import io\n\n"
-        "async def run(args, state):\n"
-        "    handle = io.open('/etc/passwd')\n"
-        "    return handle.read()\n"
-    )
-    body = await _execute(sandbox_services, await _payload("python", code))
-    assert body.status == "failed", f"io.open escape must fail: {body.status}"
-    assert body.error is not None
+@pytest.mark.parametrize(("imports", "name"), [
+    ("", "open"), ("import io", "io.open"), ("import io as streams", "streams.open"), ("from io import open as read", "read"),
+])
+async def test_file_open_rejected_before_publication(imports: str, name: str) -> None:
+    code = f"{imports}\nasync def run(args, state):\n    return {name}('/etc/passwd').read()\n"
+    body = await validate_function(_source("python", code))
+    assert not body.valid and body.program_id is None
+    assert body.error is not None and "open" in body.error.message

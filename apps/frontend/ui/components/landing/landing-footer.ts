@@ -330,7 +330,7 @@ export class LandingFooter extends PlatformElement {
                     </div>
                     
                     <div class="footer-right">
-                        <a href="/documentation" class="footer-link">${t('footer.docs')}</a>
+                        <a href=${this._localeSel.value === 'en' ? '/documentation/en/' : '/documentation/'} class="footer-link">${t('footer.docs')}</a>
                         ${telegramUrl !== ''
                             ? html`<a href=${telegramUrl} class="footer-link" target="_blank" rel="noopener noreferrer"
                                   >${t('footer.telegram')}</a

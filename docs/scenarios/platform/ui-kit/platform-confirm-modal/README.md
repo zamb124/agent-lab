@@ -1,26 +1,11 @@
 # Окно подтверждения
 
-Перед необратимым действием — удалением или оплатой — платформа всегда спросит «Вы уверены?». Случайно ничего не удалится.
+Перед подтверждением прочитайте, к какому объекту относится действие.
 
-**Component:** `platform-confirm-modal`  
-**Variant:** `default`
 
-## Шаг 1. Откройте вариант default
-
-Здесь компонент показан так, как он выглядит в приложении. Посмотрите на его состояние — это то, что увидит пользователь.
 
 ![Step 1](platform-confirm-modal--01-default-visible.png)
 
-## Шаг 2. Укажите адрес ссылки
-
-Адрес можно изменить до подтверждения действия.
+## Найдите кнопку отмены
 
 ![Step 2](platform-confirm-modal--02-default-verified.png)
-
-## Run tests locally
-
-```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-confirm-modal/contract.spec.ts
-uv run pytest tests/ui/design-system/components/platform-confirm-modal/playwright.spec.py -v
-make ui-doc
-```

@@ -26,7 +26,7 @@ After «5» for coffee the terminal waited for the next product. Tea scan → re
 
 ## Step 4. Stock: three items on one bin
 
-**Result demonstration.** The ledger confirms: coffee 5 + tea 7 + cocoa 3 sit on bin A — all posted by a single commit.
+**Result demonstration.** The movement log confirms: coffee 5 + tea 7 + cocoa 3 sit on bin A — all posted by a single commit.
 
 **Summary.** Batch receiving: product → bin → qty → next product → … → one commit.
 

@@ -14,7 +14,9 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-animated-number",
     title="Число с плавной анимацией",
-    description="Числа на дашбордах и в отчётах не перескакивают резко, а плавно перетекают из одного значения в другое — глазу приятнее, а изменение заметнее.",
+    title_en="Animated number",
+    description="При обновлении показателя цифры плавно меняются до нового значения.",
+    description_en="The digits move from the previous reading to the new value.",
 )
 @pytest.mark.asyncio
 async def test_platform_animated_number_default_gallery(
@@ -25,34 +27,18 @@ async def test_platform_animated_number_default_gallery(
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Откройте вариант default",
+        "Число с плавной анимацией",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="Animated number",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
     )
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Считайте значение после обновления",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Read the final value",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
     )

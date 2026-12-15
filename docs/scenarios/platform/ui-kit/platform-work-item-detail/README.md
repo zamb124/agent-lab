@@ -1,26 +1,11 @@
 # Карточка задачи
 
-Всё о задаче: описание, исполнитель, срок, файлы, обсуждение. Вся работа по ней — в одном месте.
+В карточке собраны описание задачи и сведения о её выполнении.
 
-**Component:** `platform-work-item-detail`  
-**Variant:** `default`
 
-## Шаг 1. Откройте вариант default
-
-Здесь компонент показан так, как он выглядит в приложении. Посмотрите на его состояние — это то, что увидит пользователь.
 
 ![Step 1](platform-work-item-detail--01-default-visible.png)
 
-## Шаг 2. Проверьте визуальный результат
-
-Снимок фиксирует, как компонент выглядит на самом деле — по нему удобно проверить, что всё на своих местах.
+## Проверьте статус в карточке
 
 ![Step 2](platform-work-item-detail--02-default-verified.png)
-
-## Run tests locally
-
-```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-work-item-detail/contract.spec.ts
-uv run pytest tests/ui/design-system/components/platform-work-item-detail/playwright.spec.py -v
-make ui-doc
-```

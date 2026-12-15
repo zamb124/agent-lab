@@ -2,7 +2,7 @@
 
 **Purpose:** see all lots with expiry dates — what to sell first, what expires soon.
 
-**Problems solved:** FEFO statuses are highlighted right in the list — no mental date math; a new lot is created with a form in a minute, no manual stock editing.
+**Problems solved:** FEFO statuses are highlighted right in the list — no mental date math; a new lot is created with a form, no manual stock editing.
 
 **Result:** the lot is created and visible in the registry with expiry and status.
 

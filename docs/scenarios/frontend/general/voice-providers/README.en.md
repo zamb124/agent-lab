@@ -12,11 +12,11 @@ Two cards: «Speech recognition» (hears the customer) and «Speech synthesis» 
 
 ![Open «Voice providers»](voice-providers--01-voice-providers-cards.png)
 
-## Step 2. Check the starting screen
+## Step 2. Pick a word to test
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Prepare a sentence with a brand name or abbreviation the voice mispronounces.
 
-![Check the starting screen](voice-providers--02-starting-screen.png)
+![Pick a word to test](voice-providers--02-starting-screen.png)
 
 ## Step 3. Add a pronunciation rule
 

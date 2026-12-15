@@ -4711,13 +4711,6 @@
             ],
             "title": "Invoke Listen Port"
           },
-          "egress_hosts": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Egress Hosts"
-          },
           "git_url": {
             "anyOf": [
               {
@@ -4802,6 +4795,18 @@
             "const": "code",
             "title": "Type",
             "default": "code"
+          },
+          "program_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Program Id"
           },
           "language": {
             "type": "string",
@@ -25642,6 +25647,18 @@
             ],
             "title": "Invoke Kind"
           },
+          "program_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Program Id"
+          },
           "invoke_argv": {
             "items": {
               "type": "string"
@@ -25659,26 +25676,6 @@
               }
             ],
             "title": "Invoke Listen Port"
-          },
-          "egress_hosts": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Egress Hosts"
-          },
-          "idle_ttl_seconds": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 86400.0,
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Idle Ttl Seconds"
           },
           "guest_env": {
             "additionalProperties": {
@@ -26154,6 +26151,11 @@
       },
       "GuestRebuildResponse": {
         "properties": {
+          "program_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Program Id"
+          },
           "sandbox_guest_id": {
             "type": "string",
             "title": "Sandbox Guest Id"
@@ -26187,6 +26189,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "program_id",
           "sandbox_guest_id",
           "build_status"
         ],
@@ -27516,6 +27519,17 @@
               }
             ],
             "title": "Profile"
+          },
+          "source_links_only": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Links Only"
           },
           "mode": {
             "anyOf": [
@@ -31406,6 +31420,27 @@
         "title": "MethodOption",
         "description": "Один пункт выбора способа подтверждения в `methods` из start."
       },
+      "MobileCompletion": {
+        "properties": {
+          "ticket": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Ticket"
+          },
+          "verifier": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Verifier"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ticket",
+          "verifier"
+        ],
+        "title": "MobileCompletion"
+      },
       "MoveChat": {
         "properties": {
           "project_id": {
@@ -32029,6 +32064,18 @@
             "title": "Invoke Kind",
             "description": "Способ запуска code_agent: CLI argv или A2A listen"
           },
+          "program_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Program Id"
+          },
           "invoke_argv": {
             "items": {
               "type": "string"
@@ -32048,28 +32095,6 @@
             ],
             "title": "Invoke Listen Port",
             "description": "Порт A2A-агента внутри guest для invoke_kind=a2a"
-          },
-          "egress_hosts": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Egress Hosts",
-            "description": "Дополнительные egress hosts NetworkPolicy guest"
-          },
-          "idle_ttl_seconds": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 86400.0,
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Idle Ttl Seconds",
-            "description": "Горячий idle контейнера code_agent, секунды; None = дефолт фермы 60"
           },
           "guest_env": {
             "additionalProperties": {
@@ -32929,6 +32954,18 @@
             "title": "Invoke Kind",
             "description": "Способ запуска code_agent: CLI argv или A2A listen"
           },
+          "program_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Program Id"
+          },
           "invoke_argv": {
             "items": {
               "type": "string"
@@ -32948,28 +32985,6 @@
             ],
             "title": "Invoke Listen Port",
             "description": "Порт A2A-агента внутри guest для invoke_kind=a2a"
-          },
-          "egress_hosts": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Egress Hosts",
-            "description": "Дополнительные egress hosts NetworkPolicy guest"
-          },
-          "idle_ttl_seconds": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 86400.0,
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Idle Ttl Seconds",
-            "description": "Горячий idle контейнера code_agent, секунды; None = дефолт фермы 60"
           },
           "guest_env": {
             "additionalProperties": {
@@ -37942,6 +37957,14 @@
           "expired_subscriptions": {
             "type": "integer",
             "title": "Expired Subscriptions"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped"
           }
         },
         "additionalProperties": false,
@@ -37949,7 +37972,9 @@
         "required": [
           "success",
           "sent_to_devices",
-          "expired_subscriptions"
+          "expired_subscriptions",
+          "failed",
+          "skipped"
         ],
         "title": "TestPushResponse"
       },
@@ -39927,6 +39952,18 @@
           "valid": {
             "type": "boolean",
             "title": "Valid"
+          },
+          "program_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Program Id"
           },
           "error": {
             "anyOf": [

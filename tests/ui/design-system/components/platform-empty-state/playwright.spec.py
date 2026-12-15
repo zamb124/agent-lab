@@ -14,7 +14,9 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-empty-state",
     title="Пустой раздел",
-    description="Когда в разделе пока ничего нет, платформа не показывает пустоту, а подсказывает, что здесь будет и с чего начать.",
+    title_en="Empty state",
+    description="Когда список пуст, пояснение помогает понять, с чего начать.",
+    description_en="An empty list includes guidance on how to get started.",
 )
 @pytest.mark.asyncio
 async def test_platform_empty_state_default_gallery(
@@ -25,34 +27,18 @@ async def test_platform_empty_state_default_gallery(
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Откройте вариант default",
+        "Пустой раздел",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="Empty state",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
     )
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Прочитайте подсказку под заголовком",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Read the guidance below the heading",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
     )

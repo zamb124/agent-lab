@@ -12,11 +12,11 @@ In the console open «Team»: the table lists every company member with their ro
 
 ![Open the Team page](invite-team-member--01-team-page.png)
 
-## Step 2. Check the starting screen
+## Step 2. Compare team roles
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Find someone with similar responsibilities in the table. Use their role as a starting point for the new hire.
 
-![Check the starting screen](invite-team-member--02-starting-screen.png)
+![Compare team roles](invite-team-member--02-starting-screen.png)
 
 ## Step 3. Pick the new colleague's role
 

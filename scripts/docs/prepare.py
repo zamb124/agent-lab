@@ -378,6 +378,24 @@ def _write_scenario_hub_indices(
     return [_nav_section(guides, services), *developer]
 
 
+def _guide_links(language: str) -> dict[str, list[str]]:
+    """Страницы продукта и инструкции ссылаются друг на друга из одного списка."""
+    source = Path("core/i18n/translations") / language / "frontend_products.json"
+    products = json.loads(source.read_text(encoding="utf-8"))
+    links: dict[str, list[str]] = {}
+    prefix = "/en" if language == "en" else ""
+    for slug, product in products.items():
+        if not isinstance(product, dict) or "guide1_path" not in product:
+            continue
+        section = product["guide_section"]
+        title = html.escape(product["meta_title"].replace("{platformName}", platform_name()))
+        for key in ("guide1_path", "guide2_path"):
+            links.setdefault(product[key], []).append(
+                f'<a href="{prefix}/{section}/{html.escape(slug)}">{title}</a>'
+            )
+    return links
+
+
 def _populate_scenario_index_tree(
     taxonomy: ScenarioTaxonomy,
     scenarios_src: Path,
@@ -392,17 +410,21 @@ def _populate_scenario_index_tree(
         if entry.service not in taxonomy.service_order:
             raise ValueError(f"Нет {entry.service} в service_order")
     _copy_service_screenshots(scenarios_src, scenarios_dst)
+    guide_links = _guide_links(language)
     for parts in sorted(entries, key=lambda t: (len(t), t)):
         entry = entries[parts]
         svc_dir = scenarios_dst / entry.service
         svc_dir.mkdir(parents=True, exist_ok=True)
         readme = entry.src_dir / "README.md"
         if language == "en":
-            en_readme = entry.src_dir / "README.en.md"
-            if en_readme.is_file():
-                readme = en_readme
+            readme = entry.src_dir / "README.en.md"
         page_md = _scenario_page_md(svc_dir, entry.slug)
         _write_index_md_from_readme(readme, page_md)
+        related = guide_links.get(f"{entry.service}/{entry.slug}")
+        if related:
+            heading = "Related products" if language == "en" else "Продукты и решения"
+            with page_md.open("a", encoding="utf-8") as stream:
+                stream.write(f"\n\n## {heading}\n\n" + "\n".join(f"- {link}" for link in related) + "\n")
         copy_scenario_images(entry.src_dir, svc_dir, slug=entry.slug)
     _publish_tag_hub_pages(scenarios_src, scenarios_dst, language=language)
     return _write_scenario_hub_indices(taxonomy, scenarios_dst, entries, language=language)

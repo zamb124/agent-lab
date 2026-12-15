@@ -4,7 +4,7 @@
 
 **Problems solved:** no need to ask in chat what's on you: the whole list is in one place, and you can add your own task right here.
 
-**Result:** you see your tasks, open any of them for details and create a personal task in a minute.
+**Result:** you see your tasks, open any of them for details and create a personal task.
 
 ## Step 1. Open My tasks
 
@@ -27,8 +27,6 @@ Before creating, review the personal task title and description. They make the e
 ## Step 4. Create a personal task
 
 **Result demonstration.** The + button in the header creates a task assigned to you right away — it appears in the list at once. A handy way to record promises to yourself: call, check, send.
-
-**Result demonstration.** The completed result is visible on screen.
 
 **Summary.** Now you know where your work lives: the My tasks list shows assigned items and lets you add your own in a second.
 

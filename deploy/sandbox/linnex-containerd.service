@@ -5,8 +5,10 @@ After=local-fs.target
 
 [Service]
 Type=notify
-Environment=PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
-ExecStart=/usr/local/bin/containerd
+Environment=PATH=/opt/linnex/bin:/usr/bin:/bin:/usr/sbin:/sbin
+ExecStart=/opt/linnex/bin/containerd --config /etc/linnex/containerd.toml
+MemoryMax=2G
+CPUQuota=200%
 Delegate=yes
 KillMode=process
 Restart=on-failure

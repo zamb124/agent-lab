@@ -12,11 +12,11 @@ At the top, cards show the active plan, balance and period limits. If a usage ne
 
 ![Open «Billing»: plan and balance](billing-and-limits--01-billing-overview.png)
 
-## Step 2. Check the starting screen
+## Step 2. Check the current plan
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Read the company’s plan name and remaining balance before reviewing the charges.
 
-![Check the starting screen](billing-and-limits--02-starting-screen.png)
+![Check the current plan](billing-and-limits--02-starting-screen.png)
 
 ## Step 3. This month's usage, item by item
 

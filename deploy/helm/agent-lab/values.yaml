@@ -702,7 +702,7 @@ applications:
         cpu: "1"
         memory: 1Gi
   sandbox:
-    # dockerd этой ноды. Реплики делят Service :8029 и сокет, у каждой свой каталог сборки.
+    # Локальные PVC и сокет оператора привязывают Sandbox к узлу Kata.
     nodeName: master
     enabled: true
     port: 8029

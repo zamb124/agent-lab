@@ -1,26 +1,11 @@
 # Поле выбора из списка
 
-Когда вариантов немного и они фиксированы — статус, тип, категория — выбирайте из аккуратного выпадающего списка.
+Значение выбирают из заранее заданного набора.
 
-**Component:** `platform-field-enum`  
-**Variant:** `default`
 
-## Шаг 1. Откройте вариант default
-
-Здесь компонент показан так, как он выглядит в приложении. Посмотрите на его состояние — это то, что увидит пользователь.
 
 ![Step 1](platform-field-enum--01-default-visible.png)
 
-## Шаг 2. Проверьте визуальный результат
-
-Снимок фиксирует, как компонент выглядит на самом деле — по нему удобно проверить, что всё на своих местах.
+## Проверьте выбранный вариант
 
 ![Step 2](platform-field-enum--02-default-verified.png)
-
-## Run tests locally
-
-```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-field-enum/contract.spec.ts
-uv run pytest tests/ui/design-system/components/platform-field-enum/playwright.spec.py -v
-make ui-doc
-```

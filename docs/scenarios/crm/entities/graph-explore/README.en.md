@@ -26,9 +26,7 @@ Right-click a node to open the menu: Open card, zoom to the node, build a path f
 
 ## Step 4. Record card from the graph
 
-Open card takes you to the record page: fields, links, notes and customer tasks.
-
-**Result demonstration.** The completed result is visible on screen.
+**Result demonstration.** Open card takes you to the record page: fields, links, notes and customer tasks.
 
 **Summary.** The graph is a live map of the card index: find a node — and you are already in the card.
 

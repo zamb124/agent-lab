@@ -1,26 +1,11 @@
 # Командная строка (Ctrl+K)
 
-Нажмите Ctrl+K — и начните печатать, что ищете: документ, клиента или действие. Платформа найдёт и сразу откроет. Самый быстрый способ навигации.
+Откройте список команд сочетанием Ctrl+K и начните вводить название действия.
 
-**Component:** `platform-command-palette`  
-**Variant:** `default`
 
-## Шаг 1. Откройте вариант default
-
-Здесь компонент показан так, как он выглядит в приложении. Посмотрите на его состояние — это то, что увидит пользователь.
 
 ![Step 1](platform-command-palette--01-default-visible.png)
 
-## Шаг 2. Найдите раздел «Документы»
-
-Снимок фиксирует, как компонент выглядит на самом деле — по нему удобно проверить, что всё на своих местах.
+## Найдите команду по названию
 
 ![Step 2](platform-command-palette--02-default-verified.png)
-
-## Run tests locally
-
-```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-command-palette/contract.spec.ts
-uv run pytest tests/ui/design-system/components/platform-command-palette/playwright.spec.py -v
-make ui-doc
-```

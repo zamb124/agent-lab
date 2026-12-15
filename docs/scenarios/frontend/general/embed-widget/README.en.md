@@ -12,11 +12,11 @@ The page lists company widgets: name, identifier, the bound agent and status. Th
 
 ![Open «Embed widgets»](embed-widget--01-embed-widgets-page.png)
 
-## Step 2. Check the starting screen
+## Step 2. Choose a website agent
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Decide which agent will greet visitors and try its replies in chat first.
 
-![Check the starting screen](embed-widget--02-starting-screen.png)
+![Choose a website agent](embed-widget--02-starting-screen.png)
 
 ## Step 3. Widget name, agent and toggles
 

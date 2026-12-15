@@ -189,7 +189,8 @@ def _scenario_step_calls(node: ast.AsyncFunctionDef | ast.FunctionDef) -> list[a
         if not isinstance(func.value, ast.Name) or func.value.id != "scenario":
             continue
         calls.append(child)
-    return calls
+    # ast.walk обходит дерево по уровням. Шаги внутри try и with должны идти в порядке исходника.
+    return sorted(calls, key=lambda call: call.lineno)
 
 
 def _scenario_test_files(repo_root: Path) -> list[Path]:

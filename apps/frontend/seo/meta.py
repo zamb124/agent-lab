@@ -8,11 +8,12 @@
 from __future__ import annotations
 
 import re
+from html import escape
 
-from apps.frontend.seo.pages import SeoLocale, page_url
+from apps.frontend.seo.ld_json import product_document_meta, product_marketing_names
+from apps.frontend.seo.pages import SeoLocale, page_url, preview_path, public_page_for_path
 from core.config.models import PlatformBrandConfig
 
-OG_IMAGE_PATH = "/static/frontend/assets/images/main_img.png"
 _INDEX_ROBOTS = "index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1"
 
 _TITLE_RE = re.compile(r"<title>[^<]*</title>")
@@ -31,15 +32,8 @@ def _set(pattern: str | re.Pattern[str], html: str, value: str) -> str:
 
 
 def _brand_description(brand: PlatformBrandConfig, locale: SeoLocale) -> str:
-    if locale == "en":
-        return (
-            f"{brand.platform_name} — ten products in one platform: AI Studio, NetWorkle, Sync, "
-            "Documents, Wiki, Shop, Tasks, Stock, Geo, and Linnex Desktop."
-        )
-    return (
-        f"{brand.platform_name} — десять продуктов в одном контуре: AI Studio, NetWorkle, Sync, "
-        "Документы, Wiki, Shop, Задачи, Склад, Geo и Linnex Desktop."
-    )
+    products = ", ".join(product_marketing_names(locale, brand))
+    return f"{brand.platform_name} — {products}."
 
 
 def render_index_html(
@@ -64,17 +58,21 @@ def render_index_html(
     )
     description = _brand_description(brand, locale)
     canonical_url = page_url(seo_base_url, path, locale)
-    og_image = seo_base_url + OG_IMAGE_PATH
+    page = public_page_for_path(path)
+    if page is not None and page.kind in ("product", "solution"):
+        title, description = product_document_meta(page, brand, locale)
+    title, description = escape(title), escape(description)
+    og_image = seo_base_url + preview_path(path, locale)
     robots = _INDEX_ROBOTS if indexable else "noindex,nofollow"
     og_locale = "en_US" if locale == "en" else "ru_RU"
 
-    html = _TITLE_RE.sub(f"<title>{title}</title>", template, count=1)
+    html = _TITLE_RE.sub(lambda _: f"<title>{title}</title>", template, count=1)
     html = _set(_HTML_LANG_RE, html, "en" if locale == "en" else "ru")
     html = _set(_DESCRIPTION_RE, html, description)
     html = _set(_CANONICAL_RE, html, canonical_url)
     html = _set(_ROBOTS_RE, html, robots)
     for prop, value in (
-        ("og:site_name", brand.platform_name),
+        ("og:site_name", escape(brand.platform_name)),
         ("og:title", title),
         ("og:description", description),
         ("og:url", canonical_url),
@@ -86,7 +84,7 @@ def render_index_html(
         ("twitter:title", title),
         ("twitter:description", description),
         ("twitter:image", og_image),
-        ("apple-mobile-web-app-title", brand.platform_name),
+        ("apple-mobile-web-app-title", escape(brand.platform_name)),
     ):
         html = _set(_META_NAME_RE_TEMPLATE.format(name=name), html, value)
     if indexable:

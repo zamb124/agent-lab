@@ -8,7 +8,7 @@ Dockerfile docs-builder). Работает с ``build/documentation-{ru,en}`` (�
 - рядом кладётся ``index.md`` — исходный markdown без YAML-шапки (зеркало для LLM);
 - в ``<head>`` добавляется ``<link rel="alternate" type="text/markdown">`` и
   ``<script type="application/ld+json">`` (TechArticle + BreadcrumbList);
-- в ``sitemap.xml`` каждому ``<url>`` ставится ``<lastmod>`` по mtime источника.
+- в ``sitemap.xml`` каждому ``<url>`` ставится ``<lastmod>`` по истории источника при наличии Git.
 """
 
 from __future__ import annotations
@@ -85,7 +85,7 @@ def _modified_docs() -> set[str]:
     return set(changed.stdout.split("\0"))
 
 
-def _lastmod(prepared_md: Path) -> str:
+def _lastmod(prepared_md: Path) -> str | None:
     source = _original_source(prepared_md)
     inputs = [source if source.is_file() else prepared_md]
     if source.is_file() and source.name in {"README.md", "README.en.md"}:
@@ -105,7 +105,7 @@ def _lastmod(prepared_md: Path) -> str:
         ).stdout.strip()
         if stamp:
             return stamp
-    return datetime.fromtimestamp(max(path.stat().st_mtime for path in inputs), UTC).date().isoformat()
+    return None
 
 
 def _source_md_for(dist_html: Path, build_root: Path) -> Path | None:
@@ -164,7 +164,7 @@ def _breadcrumb_items(page_url: str, locale: str, title: str) -> list[dict[str, 
     return items
 
 
-def _ld_script(page_url: str, locale: str, title: str, lastmod: str, md_url: str | None) -> str:
+def _ld_script(page_url: str, locale: str, title: str, lastmod: str | None, md_url: str | None) -> str:
     if not title:
         return ""
     article: dict[str, object] = {
@@ -173,7 +173,7 @@ def _ld_script(page_url: str, locale: str, title: str, lastmod: str, md_url: str
         "url": page_url,
         "inLanguage": locale,
         "image": OG_IMAGE_URL,
-        "dateModified": lastmod,
+        **({"dateModified": lastmod} if lastmod else {}),
         "publisher": {"@id": PUBLISHER_ID},
     }
     if md_url is not None:
@@ -213,8 +213,8 @@ def _alternates(relative: str) -> dict[str, str]:
     return {"ru": f"{DOC_BASE_RU}/{relative}", "en": f"{DOC_BASE_EN}/{relative}"}
 
 
-def _process_tree(dist_root: Path, build_root: Path, base: str, locale: str) -> dict[str, str]:
-    dates: dict[str, str] = {}
+def _process_tree(dist_root: Path, build_root: Path, base: str, locale: str) -> dict[str, str | None]:
+    dates: dict[str, str | None] = {}
     for html_path in sorted(dist_root.rglob("index.html")):
         rel = html_path.parent.relative_to(dist_root)
         if locale == "ru" and rel.parts[:1] == ("en",):
@@ -232,12 +232,17 @@ def _process_tree(dist_root: Path, build_root: Path, base: str, locale: str) -> 
         title = _page_title(html)
         if not title:
             raise ValueError(f"Пустой title для {page_url}")
+        if locale == "en":
+            descriptions = re.findall(r'<meta name="description" content="([^"]*)"', html)
+            if re.search("[а-яё]", unescape(" ".join([title, *descriptions])), re.I):
+                raise ValueError(f"Нужен перевод заголовка или описания {page_url}")
         md_url = f"{page_url}index.md"
         injections = [
             f'<link rel="alternate" hreflang="{code}" href="{url}">'
             for code, url in _alternates(relative).items()
         ]
         injections.append(f'<link rel="alternate" type="text/markdown" href="{md_url}">')
+        injections.append('<script type="module" src="/static/frontend/static-analytics.js"></script>')
         injections.append(_ld_script(page_url, locale, title, dates[page_url], md_url))
         html = re.sub(r"<!-- docs-seo -->.*?<!-- /docs-seo -->\n?", "", html, flags=re.S)
         block = "\n".join(["<!-- docs-seo -->", *injections, "<!-- /docs-seo -->"])
@@ -245,7 +250,7 @@ def _process_tree(dist_root: Path, build_root: Path, base: str, locale: str) -> 
     return dates
 
 
-def _patch_sitemap(sitemap_path: Path, dates: dict[str, str], base: str) -> None:
+def _patch_sitemap(sitemap_path: Path, dates: dict[str, str | None], base: str) -> None:
     tree = ET.parse(sitemap_path)
     ET.register_namespace("", _SITEMAP)
     ET.register_namespace("xhtml", _XHTML)
@@ -260,14 +265,15 @@ def _patch_sitemap(sitemap_path: Path, dates: dict[str, str], base: str) -> None
             raise ValueError(f"Нет loc в {sitemap_path}")
         for stale_element in node.findall(f"{{{_SITEMAP}}}lastmod") + node.findall(f"{{{_XHTML}}}link"):
             node.remove(stale_element)
-        ET.SubElement(node, f"{{{_SITEMAP}}}lastmod").text = dates[loc]
+        if dates[loc]:
+            ET.SubElement(node, f"{{{_SITEMAP}}}lastmod").text = dates[loc]
         for lang, href in _alternates(loc.removeprefix(base + "/")).items():
             ET.SubElement(node, f"{{{_XHTML}}}link", rel="alternate", hreflang=lang, href=href)
     ET.indent(tree)
     tree.write(sitemap_path, encoding="utf-8", xml_declaration=True)
 
 
-def _check_scenario_index(dist: Path, build: Path, base: str, dates: dict[str, str]) -> None:
+def _check_scenario_index(dist: Path, build: Path, base: str, dates: dict[str, str | None]) -> None:
     """Check every generated UI guide, even when a new test isn't part of a learning path."""
     search = json.loads((dist / "search.json").read_text(encoding="utf-8"))
     indexed = {item["location"].split("#", 1)[0] for item in search["items"]}

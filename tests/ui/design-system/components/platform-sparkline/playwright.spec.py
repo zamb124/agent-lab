@@ -14,7 +14,9 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-sparkline",
     title="График-линия тренда",
-    description="Крошечный график-линия прямо в карточке показателя: тренд вверх или вниз виден мгновенно.",
+    title_en="Trend line",
+    description="Компактный график показывает направление изменения показателя.",
+    description_en="A small chart shows how a value changes over time.",
 )
 @pytest.mark.asyncio
 async def test_platform_sparkline_default_gallery(
@@ -25,34 +27,18 @@ async def test_platform_sparkline_default_gallery(
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Откройте вариант default",
+        "График-линия тренда",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="Trend line",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
     )
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Сравните начало и конец линии",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Compare the start and end points",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
     )

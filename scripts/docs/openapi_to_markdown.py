@@ -33,7 +33,7 @@ LOCALIZATIONS = {
     "ru": {
         "api_title": "API",
         "endpoints": "Эндпоинты",
-        "interactive": "Интерактивная документация",
+        "interactive": "Спецификация API",
         "method": "Метод",
         "description": "Описание",
         "request": "Запрос",
@@ -43,7 +43,7 @@ LOCALIZATIONS = {
     "en": {
         "api_title": "API",
         "endpoints": "Endpoints",
-        "interactive": "Interactive Documentation",
+        "interactive": "API specification",
         "method": "Method",
         "description": "Description",
         "request": "Request",
@@ -72,7 +72,7 @@ def read_intro(service_name: str, lang: str) -> str | None:
     root = Path(__file__).resolve().parents[2]
 
     # Пытаемся прочитать intro.{lang}.md, затем intro.md
-    for filename in [f"intro.{lang}.md", "intro.md"]:
+    for filename in ([f"intro.{lang}.md", "intro.md"] if lang == "ru" else ["intro.en.md"]):
         intro_file = root / "docs" / "api" / service_name / filename
         if intro_file.exists():
             return intro_file.read_text(encoding="utf-8")
@@ -96,45 +96,19 @@ def service_pages(service_name: str, lang: str) -> list[tuple[str, Path]]:
             continue
         name, dot, page_lang = stem.rpartition(".")
         if dot == "" or page_lang not in {"ru", "en"}:
-            pages.setdefault(stem, page)
+            if lang == "ru":
+                pages.setdefault(stem, page)
             continue
         if page_lang == lang:
             pages[name] = page
     return sorted(pages.items())
 
 
-def generate_swagger_ui_embed(openapi_schema: dict, service_name: str) -> str:
-    """
-    Генерирует ссылки на встроенную документацию сервиса.
-
-    Args:
-        openapi_schema: OpenAPI схема
-        service_name: Имя сервиса
-
-    Returns:
-        Markdown строка со ссылками на интерактивную документацию
-    """
-    # Порты сервисов
-    service_ports = {
-        "flows": 8001,
-        "frontend": 8002,
-        "crm": 8003,
-        "rag": 8004,
-        "sync": 8005,
-    }
-
-    port = service_ports.get(service_name, 8001)
-
-    return f"""
-!!! info
-
-    Интерактивная документация сервиса:
-
-    - [Swagger UI](https://linnex.io:{port}/docs)
-    - [ReDoc](https://linnex.io:{port}/redoc)
-
-    Доступно полное описание всех эндпоинтов с возможностью тестирования.
-"""
+def _localized_description(value: str, lang: str) -> str:
+    """Спецификация сохраняется целиком. В английской справке не дублируем русскую прозу."""
+    if lang == "en" and re.search("[а-яё]", value, re.I):
+        return ""
+    return _brand_display_text(value)
 
 
 def resolve_schema_ref(schema: dict | str, openapi_schema: dict) -> dict:
@@ -213,8 +187,8 @@ def generate_endpoint_markdown(
     method_upper = method.upper()
     method_class = method_upper.lower()
 
-    summary = _brand_display_text(operation.get("summary", operation.get("description", "")))
-    description = _brand_display_text(operation.get("description", ""))
+    summary = _localized_description(operation.get("summary", operation.get("description", "")), lang)
+    description = _localized_description(operation.get("description", ""), lang)
 
     md = f'### <span class="docs-http-method docs-method-{method_class}">{method_upper}</span> `{path}`\n\n'
 
@@ -227,12 +201,12 @@ def generate_endpoint_markdown(
     # Параметры
     parameters = operation.get("parameters", [])
     if parameters:
-        md += "#### Параметры\n\n"
+        md += "#### Parameters\n\n" if lang == "en" else "#### Параметры\n\n"
         for param in parameters:
             param_name = param.get("name", "")
             param_in = param.get("in", "")
-            required = " (обязательно)" if param.get("required", False) else ""
-            param_desc = _brand_display_text(param.get("description", ""))
+            required = (" (required)" if lang == "en" else " (обязательно)") if param.get("required", False) else ""
+            param_desc = _localized_description(param.get("description", ""), lang)
             param_schema = param.get("schema", {})
 
             # Разворачиваем схему параметра
@@ -265,9 +239,9 @@ def generate_endpoint_markdown(
                         md += "```json\n"
                         md += "{\n"
                         for prop_name, prop_schema in resolved_schema["properties"].items():
-                            prop_required = " (обязательно)" if prop_name in required_fields else ""
+                            prop_required = (" (required)" if lang == "en" else " (обязательно)") if prop_name in required_fields else ""
                             prop_type = prop_schema.get("type", "any")
-                            prop_desc = _brand_display_text(prop_schema.get("description", ""))
+                            prop_desc = _localized_description(prop_schema.get("description", ""), lang)
                             md += (
                                 f'  "{prop_name}": <{prop_type}>{prop_required},  // {prop_desc}\n'
                             )
@@ -287,7 +261,7 @@ def generate_endpoint_markdown(
     if responses:
         md += f"#### {loc['response']}\n\n"
         for status_code, response in responses.items():
-            status_desc = _brand_display_text(response.get("description", ""))
+            status_desc = _localized_description(response.get("description", ""), lang)
             md += f"- **{status_code}**: {status_desc}\n"
         md += "\n"
 
@@ -315,7 +289,7 @@ def generate_service_markdown(
 
     info = openapi_schema.get("info", {})
     title = _brand_display_text(info.get("title", f"{service_name.title()} {loc['api_title']}"))
-    description = _brand_display_text(info.get("description", ""))
+    description = _localized_description(info.get("description", ""), lang)
 
     # YAML frontmatter
     md = f"---\ntitle: {json.dumps(title, ensure_ascii=False)}\n---\n\n"
@@ -332,7 +306,7 @@ def generate_service_markdown(
     paths = openapi_schema.get("paths", {})
     if paths:
         md += f"## {loc['interactive']}\n\n"
-        md += generate_swagger_ui_embed(openapi_schema, service_name)
+        md += f"[OpenAPI (JSON)](/documentation/openapi/{service_name}.json)"
         md += "\n\n"
 
     # Список эндпоинтов

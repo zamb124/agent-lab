@@ -1,26 +1,11 @@
-# Редактор JSON
+# JSON editor
 
-Для технических настроек интеграций: редактор структурированных данных с подсветкой и проверкой ошибок.
+Highlighting distinguishes JSON keys from their values.
 
-**Component:** `platform-json-editor`  
-**Variant:** `default`
 
-## Step 1. Open the default variant
-
-The component is shown exactly as it appears in the application. Look at its state — this is what the user sees.
 
 ![Step 1](platform-json-editor--01-default-visible.png)
 
-## Step 2. Verify the visual result
-
-The screenshot captures how the component actually looks — use it to check that everything is in place.
+## Check brackets and quotes
 
 ![Step 2](platform-json-editor--02-default-verified.png)
-
-## Run tests locally
-
-```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-json-editor/contract.spec.ts
-uv run pytest tests/ui/design-system/components/platform-json-editor/playwright.spec.py -v
-make ui-doc
-```

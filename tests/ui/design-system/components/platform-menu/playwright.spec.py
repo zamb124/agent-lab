@@ -14,7 +14,9 @@ from tests.ui.design_system_doc import ComponentDocRecorder
     variant="default",
     doc_slug="platform-menu",
     title="Выпадающее меню",
-    description="Меню действий открывается аккуратным списком у кнопки — все пункты на виду, ничего не прячется.",
+    title_en="Action menu",
+    description="Меню рядом с объектом содержит доступные для него команды.",
+    description_en="The menu beside an item lists its available actions.",
 )
 @pytest.mark.asyncio
 async def test_platform_menu_default_gallery(
@@ -25,34 +27,18 @@ async def test_platform_menu_default_gallery(
     root = ui_kit_page.root_locator
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Откройте вариант default",
+        "Выпадающее меню",
         page=ui_kit_page.page,
-        label_en="Open the default variant",
+        label_en="Action menu",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Здесь компонент показан так, как он выглядит в приложении. "
-            "Посмотрите на его состояние — это то, что увидит пользователь."
-        ),
-        details_en=(
-            "The component is shown exactly as it appears in the application. "
-            "Look at its state — this is what the user sees."
-        ),
     )
     await ui_kit_page.wait_rendered()
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Найдите команду в списке",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Locate a menu command",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Снимок фиксирует, как компонент выглядит на самом деле — "
-            "по нему удобно проверить, что всё на своих местах."
-        ),
-        details_en=(
-            "The screenshot captures how the component actually looks — "
-            "use it to check that everything is in place."
-        ),
     )

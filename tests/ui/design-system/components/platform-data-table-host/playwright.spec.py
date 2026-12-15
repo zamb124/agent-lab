@@ -32,7 +32,9 @@ _DEMO_ROWS = [
     variant="default",
     doc_slug="platform-data-table-host",
     title="Таблица данных",
-    description="Большие таблицы — остатки, прайсы, реестры — открываются быстрой таблицей с поиском и фильтрами по колонкам, как в привычных электронных таблицах.",
+    title_en="Data table",
+    description="Строки соответствуют записям, а заголовки столбцов объясняют значения.",
+    description_en="Each row represents a record. Column headings identify its values.",
 )
 @pytest.mark.asyncio
 async def test_platform_data_table_host_default_gallery(
@@ -98,33 +100,17 @@ async def test_platform_data_table_host_default_gallery(
     )
 
     await component_doc.step(
-        "Откройте таблицу данных",
+        "Таблица данных",
         page=ui_kit_page.page,
-        label_en="Open the data table",
+        label_en="Data table",
         screenshot_name="default-visible",
         focus=None,
-        details=(
-            "Приложение открывает файл таблицы — компонент загружает схему "
-            "и первые строки с сервера. Здесь — живой прайс-лист магазина."
-        ),
-        details_en=(
-            "The application opens a table file — the component loads the schema "
-            "and first rows from the server. Here — a live store price list."
-        ),
     )
     await component_doc.step(
-        "Проверьте визуальный результат",
+        "Сопоставьте строку с заголовками",
         page=ui_kit_page.page,
-        label_en="Verify the visual result",
+        label_en="Match row values to column headings",
         screenshot_name="default-verified",
         full_page=False,
         focus=root,
-        details=(
-            "Строки и колонки читаются с сервера постранично — таблица остаётся "
-            "быстрой даже на миллионах записей. Поиск и фильтры — в шапке колонок."
-        ),
-        details_en=(
-            "Rows and columns are paged from the server — the table stays fast "
-            "even on millions of records. Search and filters live in column headers."
-        ),
     )

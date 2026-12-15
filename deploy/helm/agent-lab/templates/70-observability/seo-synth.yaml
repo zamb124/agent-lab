@@ -57,10 +57,20 @@ spec:
           volumes:
             {{- include "agentlab.confVolume" . | nindent 12 }}
 ---
-# IndexNow: каждые 6 часов scripts.seo.index_now собирает все публичные URL
-# (реестр + блог + sitemap документации) и пушит их в IndexNow — Bing/Yandex
-# узнают о новом контенте без ожидания краула. Периодический пересабмит
-# самолечится: упавший прогон повторится следующим запуском. Ключ
+# Отдельный том хранит контрольные суммы между запусками. При отказе
+# любого получателя следующий запуск повторит отправку изменений.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: seo-indexnow-state
+  namespace: {{ .Values.namespace }}
+spec:
+  storageClassName: {{ .Values.storageClassName }}
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 64Mi
+---
 # frontend.indexnow_key берётся из смонтированного conf.json; без ключа скрипт
 # пишет seo.indexnow_skipped и выходит 0. Итог — JSON-строка
 # {"message": "seo.indexnow_*"} → Loki (service=seo-indexnow из pod label
@@ -98,6 +108,8 @@ spec:
                 - python
                 - -m
                 - scripts.seo.index_now
+                - --state
+                - /state/manifest.json
               env:
                 - name: PYTHONUNBUFFERED
                   value: "1"
@@ -109,8 +121,13 @@ spec:
                   cpu: 200m
                   memory: 256Mi
               volumeMounts:
+                - name: state
+                  mountPath: /state
                 {{- include "agentlab.confVolumeMount" . | nindent 16 }}
           volumes:
+            - name: state
+              persistentVolumeClaim:
+                claimName: seo-indexnow-state
             {{- include "agentlab.confVolume" . | nindent 12 }}
 ---
 # SEO-отчёт: раз в час scripts.seo.report собирает агрегаты seo.visit из Loki

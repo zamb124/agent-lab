@@ -14,9 +14,7 @@ The card shows Conversation with user and a hint: reply to the customer only via
 
 ## Step 2. Reply and complete the task
 
-**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
-
-**Summary.** This stage is complete; continue to the next action in the guide.
+Review the reply and complete the task to send it to the customer.
 
 ![Reply and complete the task](hitl-single-reply-complete--02-single-reply-completed.png)
 
@@ -29,8 +27,6 @@ Make sure the text answers the customer and contains no internal note. After com
 ## Step 4. Verify the reply in the customer chat
 
 **Result demonstration.** The customer chat shows the operator reply. The waiting banner clears after the task completes.
-
-**Result demonstration.** The completed result is visible on screen.
 
 **Summary.** In single-reply mode write only in Reply and complete; Activity is for internal team notes.
 

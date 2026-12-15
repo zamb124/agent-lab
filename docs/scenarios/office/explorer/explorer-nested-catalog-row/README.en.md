@@ -12,11 +12,11 @@ The nested catalog shows in the list as a regular row with a folder icon. Docume
 
 ![Nested catalog as file row](explorer-nested-catalog-row--01-nested-catalog-as-file-row.png)
 
-## Step 2. Check the starting screen
+## Step 2. Select the subfolder row
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Click once to inspect the folder without leaving the current directory.
 
-![Check the starting screen](explorer-nested-catalog-row--02-starting-screen.png)
+![Select the subfolder row](explorer-nested-catalog-row--02-starting-screen.png)
 
 ## Step 3. Selected catalog details
 

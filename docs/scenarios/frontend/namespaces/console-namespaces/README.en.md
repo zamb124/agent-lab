@@ -32,8 +32,8 @@ Click Create workspace. A dialog opens with name and description fields — with
 
 ## Step 5. Confirm the new workspace in the list
 
-**Result demonstration.** The final screen shows the user-facing outcome and confirms that the task completed successfully.
+**Result demonstration.** Find your new space by name in the full list.
 
-**Summary.** You can repeat the route and verify its result in the interface.
+**Summary.** Open its card to start working in the space.
 
 ![Confirm the new workspace in the list](console-namespaces--05-namespace-created-in-list.png)

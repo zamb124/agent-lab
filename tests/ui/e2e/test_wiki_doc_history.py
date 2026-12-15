@@ -153,11 +153,17 @@ async def test_wiki_page_version_history(
         focus=None,
         label_en="Press Restore — the page rolls back",
         details=(
-            "**Демонстрация результата.** На экране виден результат этого этапа и его связь с пользовательской целью.\n\n"
-            "**Итог.** Этап завершён; переходите к следующему действию инструкции."
+            (
+                "**Демонстрация результата.** Сравните текст на странице с выбранной версией в истории.\n"
+                "\n"
+                "**Итог.** На странице снова опубликован выбранный текст."
+            )
         ),
         details_en=(
-            "**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.\n\n"
-            "**Summary.** This stage is complete; continue to the next action in the guide."
+            (
+                "**Result demonstration.** Compare the current text with the revision you selected.\n"
+                "\n"
+                "**Summary.** The page now shows the restored text."
+            )
         ),
     )

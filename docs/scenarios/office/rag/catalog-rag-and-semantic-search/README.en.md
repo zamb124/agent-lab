@@ -4,7 +4,7 @@
 
 **Problems solved:** indexing binds the catalog to a search namespace once — everything else is automatic; semantic search understands phrasing in your own words: 'supplier contract' also finds 'supply agreement'.
 
-**Result:** documents are found by meaning in seconds, the right one opens straight from results.
+**Result:** documents are found by meaning, the right one opens straight from results.
 
 ## Step 1. Catalog with document for indexing
 

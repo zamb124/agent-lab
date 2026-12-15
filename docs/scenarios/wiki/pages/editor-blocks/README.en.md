@@ -26,8 +26,8 @@ Review the blocks and ensure their order matches your guide. The page can then b
 
 ## Step 4. Everything became blocks
 
-**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+**Result demonstration.** Check that headings and list items appear as separate blocks.
 
-**Summary.** This stage is complete; continue to the next action in the guide.
+**Summary.** You can edit each block independently.
 
 ![Everything became blocks](editor-blocks--04-blocks-rendered.png)

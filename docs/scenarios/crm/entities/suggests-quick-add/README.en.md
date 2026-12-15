@@ -26,8 +26,8 @@ Review which record the platform will create from the note. This prevents an inc
 
 ## Step 4. Draft records in the card index
 
-**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+**Result demonstration.** Check the records created from the selected draft.
 
-**Summary.** This stage is complete; continue to the next action in the guide.
+**Summary.** Open a record to add more information.
 
 ![Draft records in the card index](suggests-quick-add--04-suggest-applied-entity.png)

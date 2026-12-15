@@ -2,7 +2,7 @@
 
 **Purpose:** understand where things live in NetWorkle — notes, records, the relation graph and AI suggestions.
 
-**Problems solved:** after creating a space it is unclear where to go next. This tour shows every section in a minute and what it gives you.
+**Problems solved:** after creating a space it is unclear where to go next. This tour shows every section and what it gives you.
 
 **Result:** you know the space section map and can consciously pick where to do your work.
 
@@ -26,8 +26,8 @@ The Graph draws links between records: who works at which company, which deal be
 
 ## Step 4. AI suggestions
 
-**Result demonstration.** The outcome of this stage and its connection to the user goal are visible on screen.
+**Result demonstration.** Review the changes listed under AI suggestions.
 
-**Summary.** This stage is complete; continue to the next action in the guide.
+**Summary.** Start with a note, review the suggestions and explore the links in the graph.
 
 ![AI suggestions](crm-namespaces-tour--04-suggests.png)

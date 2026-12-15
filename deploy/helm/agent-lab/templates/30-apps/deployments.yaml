@@ -125,6 +125,9 @@ spec:
           volumeMounts:
             {{- include "agentlab.confVolumeMount" $ | nindent 12 }}
             {{- if eq $name "sandbox" }}
+            - name: operator
+              mountPath: /run/linnex/operator
+              readOnly: true
             - name: environments
               mountPath: /opt/linnex/environments
               readOnly: true
@@ -194,6 +197,10 @@ spec:
             sizeLimit: 1Gi
         {{- end }}
         {{- if eq $name "sandbox" }}
+        - name: operator
+          hostPath:
+            path: /run/linnex/operator
+            type: Directory
         - name: environments
           persistentVolumeClaim:
             claimName: sandbox-environments

@@ -12,17 +12,17 @@ Click your name at the top right, then «Calendar»: the window opens over your 
 
 ![From the user menu open «Calendar»](calendar-modal--01-calendar-open.png)
 
-## Step 2. Check the starting screen
+## Step 2. Choose a date
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Check the month as well as the day, especially for meetings early next month.
 
-![Check the starting screen](calendar-modal--02-starting-screen.png)
+![Choose a date](calendar-modal--02-starting-screen.png)
 
-## Step 3. Find the main controls
+## Step 3. Check the meeting time
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Find the meeting by name and read its scheduled start time.
 
-![Find the main controls](calendar-modal--03-main-controls.png)
+![Check the meeting time](calendar-modal--03-main-controls.png)
 
 ## Step 4. Consult and close
 

@@ -126,7 +126,9 @@ COPY docs ./docs
 COPY core/__init__.py ./core/__init__.py
 COPY core/types.py ./core/types.py
 COPY core/i18n/translations/ru/landing.json ./core/i18n/translations/ru/landing.json
+COPY core/i18n/translations/ru/frontend_products.json ./core/i18n/translations/ru/frontend_products.json
 COPY core/i18n/translations/en/landing.json ./core/i18n/translations/en/landing.json
+COPY core/i18n/translations/en/frontend_products.json ./core/i18n/translations/en/frontend_products.json
 COPY core/frontend/static/assets/service_logos ./core/frontend/static/assets/service_logos
 COPY scripts/__init__.py ./scripts/__init__.py
 COPY scripts/docs ./scripts/docs

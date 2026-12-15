@@ -12,17 +12,17 @@ The logo button at the top of the sidebar (or the Apps item in the account menu)
 
 ![Open the services hub](services-hub--01-services-hub.png)
 
-## Step 2. Check the starting screen
+## Step 2. Choose a task
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Use Documents to work on files or Wiki to write team guides and notes.
 
-![Check the starting screen](services-hub--02-starting-screen.png)
+![Choose a task](services-hub--02-starting-screen.png)
 
-## Step 3. Find the main controls
+## Step 3. Find the product card
 
-Review the current screen before the next action. Section names and available controls show where you are and what you can do next.
+Match the card title to the service you want to open.
 
-![Find the main controls](services-hub--03-main-controls.png)
+![Find the product card](services-hub--03-main-controls.png)
 
 ## Step 4. Open a product from the hub
 

@@ -232,6 +232,10 @@ output = "json"
         _ = ProgramBuild(store, environment, shim=b"different", files=files)
     with pytest.raises(ValueError, match="reserved"):
         _ = ProgramBuild(store, environment, shim=b"shim", files={**files, ".linnex-shim": b""})
+    with pytest.raises(ValueError, match="platform SDK launcher"):
+        _ = ProgramBuild(store, environment, shim=b"shim", files={
+            "sandbox.toml": b'[invoke]\nkind="cli"\nargv=["app"]\ninput="stdin_json"\nbootstrap=true\n',
+        })
     environment.runtime.packages = frozenset()
     with pytest.raises(ValueError, match="unresolved"):
         _ = ProgramBuild(store, environment, shim=b"shim", files=files)
