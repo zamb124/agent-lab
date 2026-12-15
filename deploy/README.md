@@ -35,6 +35,8 @@ MicroK8s (одна нода)
 
 Канон выкатки — **`make prod`** ([`deploy/scripts/prod.sh`](scripts/prod.sh)) на машине с репозиторием, Docker, kubectl, helm и ключом `linnex.cr.cloud.ru` (`CLOUD_RU_KEY_ID` / `CLOUD_RU_KEY_SECRET` или связка ключей `cloudru-linnex` на macOS).
 
+Для проверки кандидата до выкатки `bash deploy/scripts/prod.sh --publish-images` публикует образы приложения и GPU из HEAD без изменения кластера. После проверки `make prod` использует эти же образы.
+
 `make prod` идемпотентно:
 
 1. берёт immutable тег из первых 7 символов `HEAD`;

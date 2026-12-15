@@ -10,6 +10,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
+if [[ $# -gt 1 || ($# -eq 1 && $1 != --publish-images) ]]; then
+  log_error "Usage: prod.sh [--publish-images]"
+  exit 2
+fi
+
 require_command git || exit 1
 require_command docker || exit 1
 require_command python3 || exit 1
@@ -135,6 +140,11 @@ else
     --build-arg "BASE_GPU_IMAGE=${REGISTRY}/agent-lab-base-gpu@${gpu_digest}" \
     -t "${GPU_IMAGE}" \
     "${TREE}"
+fi
+
+if [[ ${1:-} == --publish-images ]]; then
+  log_ok "образы приложения и GPU ${TAG} опубликованы"
+  exit 0
 fi
 
 if have_manifest agent-lab-postgres "${PG_REV}"; then
