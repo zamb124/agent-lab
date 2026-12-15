@@ -22,6 +22,7 @@ from apps.frontend.seo.pages import (
     localized_marketing_path,
 )
 from apps.frontend.seo.postprocess import postprocess_snapshot
+from apps.frontend.seo.validate_page import page_errors
 from core.clients.browser.crawl_fetch_types import BrowserCrawlFetchResponse
 from core.clients.browser_fetch_client import BrowserFetchClient
 from core.clients.redis_client import RedisClient
@@ -143,13 +144,18 @@ class SeoSnapshotService:
             await self._mark_failure(page, locale)
             return None
         try:
+            base = resolve_seo_base_url()
             html = postprocess_snapshot(
                 response.html,
                 page=page,
                 locale=locale,
                 brand=resolve_brand_or_primary(None),
-                seo_base_url=resolve_seo_base_url(),
+                seo_base_url=base,
             )
+            # Не затираем последний удачный снимок при сбое локализации или рендера.
+            errors = page_errors(html, base, page.path, locale)
+            if errors:
+                raise ValueError(", ".join(errors[:5]))
         except Exception as exc:
             logger.warning(
                 "seo.snapshot.postprocess_failed",

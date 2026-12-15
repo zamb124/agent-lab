@@ -2,9 +2,9 @@
 
 **Purpose:** Count the items in a bin and record the difference from the system balance.
 
-**Problems solved:** goods get lost, broken or mixed up — without counts the records drift from the shelf. The screen shows which bins are due for counting.
+**Problems solved:** Damaged or misplaced items can throw off the recorded balance. The list on the left shows which bins are due for a count.
 
-**Result:** you entered the actual count, applied it — the recorded stock now matches reality.
+**Result:** You counted 7 units instead of 10. Once you confirm the count, the system shows 7.
 
 ## Step 1. Check the selected warehouse
 
@@ -20,14 +20,16 @@ The list on the left collects bins due for counting: not counted for a while or 
 
 ## Step 3. Enter the actual quantity
 
-In the «Actual» column type what is really on the shelf and press the checkmark — the system records the value and highlights the gap versus the book quantity.
+The bin shows 10 units on hand. If you count 7, enter 7 in the Counted column and select Record. The quantity on hand stays at 10 until you apply the difference.
 
 ![Enter the actual quantity](inventory-count--03-inventory-fact-entered.png)
 
 ## Step 4. Apply the count
 
-**Result demonstration.** Select Apply. Check that the bin balance matches the quantity you entered.
+Select Apply difference at the top of the page and confirm the count.
 
-**Summary.** If the quantity changed, look up the adjustment in the movement log.
+**Result demonstration.** The product row now shows 7 units instead of 10.
+
+**Summary.** The bin balance fell by 3 units. Check the adjustment in the movement log.
 
 ![Apply the count](inventory-count--04-inventory-applied.png)

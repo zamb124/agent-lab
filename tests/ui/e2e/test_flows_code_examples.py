@@ -152,24 +152,16 @@ async def _open_examples_modal(page: Page) -> None:
     title="Как вставить готовый пример кода в ноду",
     title_en="How to insert a ready-made code example into a node",
     description=(
-        (
-            (
-                "**Для чего:** Добавьте готовый пример в блок кода и проверьте его настройки перед запуском.\n\n"
-                "**Какие проблемы решает:** Выберите пример, близкий к вашей задаче. Перед запуском замените "
-                "входные данные своими.\n\n"
-                "**Результат:** пример вставлен в редактор в позицию курсора и готов к запуску."
-            )
-        )
+        "**Для чего:** Добавьте готовый пример в блок кода и проверьте его настройки перед запуском.\n\n"
+        "**Какие проблемы решает:** Выберите пример, близкий к вашей задаче. Перед запуском замените "
+        "входные данные своими.\n\n"
+        "**Результат:** пример вставлен в редактор в позицию курсора и готов к запуску."
     ),
     description_en=(
-        (
-            (
-                "**What for:** Insert a sample into a code block and review the settings before running it.\n\n"
-                "**Problems it solves:** Pick an example close to your task and replace the sample input with "
-                "your own.\n\n"
-                "**Result:** the example is inserted at the editor cursor and is ready to run."
-            )
-        )
+        "**What for:** Insert a sample into a code block and review the settings before running it.\n\n"
+        "**Problems it solves:** Pick an example close to your task and replace the sample input with "
+        "your own.\n\n"
+        "**Result:** the example is inserted at the editor cursor and is ready to run."
     ),
 )
 @pytest.mark.asyncio

@@ -22,26 +22,18 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Первое пространство и первая запись",
     title_en="First space and first record",
     description=(
-        (
-            (
-                "**Для чего:** Создайте пространство по шаблону и заполните первую карточку клиента.\n\n"
-                "**Какие проблемы решает:** клиенты в разрозненных таблицах и заметках. Здесь вы увидите, как "
-                "появляется структурированная картотека с нужными типами записей.\n\n"
-                "**Результат:** пространство с типами Лид, Клиент и Сделка — и первая карточка клиента "
-                "внутри."
-            )
-        )
+        "**Для чего:** Создайте пространство по шаблону и заполните первую карточку клиента.\n\n"
+        "**Какие проблемы решает:** клиенты в разрозненных таблицах и заметках. Здесь вы увидите, как "
+        "появляется структурированная картотека с нужными типами записей.\n\n"
+        "**Результат:** пространство с типами Лид, Клиент и Сделка — и первая карточка клиента "
+        "внутри."
     ),
     description_en=(
-        (
-            (
-                "**Purpose:** Create a space from a template and add your first customer record.\n\n"
-                "**Problems solved:** customers scattered across spreadsheets and notes. Here you will see a "
-                "structured card index with the right record types appear.\n\n"
-                "**Result:** a space with Lead, Account and Deal types — and the first customer record "
-                "inside."
-            )
-        )
+        "**Purpose:** Create a space from a template and add your first customer record.\n\n"
+        "**Problems solved:** customers scattered across spreadsheets and notes. Here you will see a "
+        "structured card index with the right record types appear.\n\n"
+        "**Result:** a space with Lead, Account and Deal types — and the first customer record "
+        "inside."
     ),
 )
 @pytest.mark.asyncio
@@ -234,29 +226,17 @@ async def test_crm_first_entity(
     title="Что живёт внутри пространства: обзор разделов",
     title_en="What lives inside a space: sections tour",
     description=(
-        (
-            (
-                (
-                    "**Для чего:** Проследите путь от заметки о встрече до связанных записей в NetWorkle.\n\n"
-                    "**Какие проблемы решает:** Если вы только что создали пространство, начните с заметки. Связи "
-                    "между клиентами и сделками удобнее смотреть на графе.\n\n"
-                    "**Результат:** вы знаете карту разделов пространства и можете сознательно выбрать, где вести "
-                    "свою работу."
-                )
-            )
-        )
+        "**Для чего:** Проследите путь от заметки о встрече до связанных записей в NetWorkle.\n\n"
+        "**Какие проблемы решает:** Если вы только что создали пространство, начните с заметки. Связи "
+        "между клиентами и сделками удобнее смотреть на графе.\n\n"
+        "**Результат:** вы знаете карту разделов пространства и можете сознательно выбрать, где вести "
+        "свою работу."
     ),
     description_en=(
-        (
-            (
-                (
-                    "**Purpose:** Follow a meeting note through to the linked records in NetWorkle.\n\n"
-                    "**Problems solved:** In a new space, start with a note. Use the graph to see how customers "
-                    "and deals connect.\n\n"
-                    "**Result:** you know the space section map and can consciously pick where to do your work."
-                )
-            )
-        )
+        "**Purpose:** Follow a meeting note through to the linked records in NetWorkle.\n\n"
+        "**Problems solved:** In a new space, start with a note. Use the graph to see how customers "
+        "and deals connect.\n\n"
+        "**Result:** you know the space section map and can consciously pick where to do your work."
     ),
 )
 @pytest.mark.asyncio

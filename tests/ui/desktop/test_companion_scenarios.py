@@ -76,21 +76,29 @@ async def desktop_chat_models(unique_id: str) -> AsyncIterator[str]:
     service="desktop",
     tag="getting-started",
     doc_slug="desktop-companion-first-run",
-    title="Первый запуск Linnex Desktop: вход, рабочая папка и выбор агента",
-    title_en="Linnex Desktop first run: sign in, workspace and agent picker",
+    title="Как войти в Linnex Desktop и выбрать рабочую папку",
+    title_en="Sign in to Linnex Desktop and choose a workspace folder",
     description=(
-        "**Для чего:** подключить Linnex Desktop к вашей компании, выбрать папку, с которой агенту "
-        "разрешено работать, и открыть чат с агентом.\n\n"
-        "**Какие проблемы решает:** вход идёт через браузер, пароль в приложении не хранится; "
-        "агент не видит ничего за пределами выбранной папки, а без папки не трогает файлы вовсе.\n\n"
-        "**Результат:** приложение подключено, рабочая папка выбрана, чат с агентом готов."
+        (
+            "**Для чего:** Подключите приложение к своей компании и выберите агента.\n"
+            "\n"
+            "**Какие проблемы решает:** Если агенту понадобятся документы, укажите папку с ними под полем "
+            "ввода. Полный путь можно проверить до начала работы.\n"
+            "\n"
+            "**Результат:** В чате видно имя рабочей папки. В списке «Агенты» доступны агенты вашей "
+            "компании."
+        )
     ),
     description_en=(
-        "**Purpose:** connect Linnex Desktop to your company, choose the folder the agent may work with, "
-        "and open the agent chat.\n\n"
-        "**Problems solved:** sign-in goes through the browser and no password is stored in the app; "
-        "the agent sees nothing outside the chosen folder and touches no files without one.\n\n"
-        "**Result:** the app is connected, the workspace folder is selected and the agent chat is ready."
+        (
+            "**Purpose:** Connect the app to your company and choose an agent.\n"
+            "\n"
+            "**Problems solved:** If your agent needs documents, select their folder below the message "
+            "box. Check the full path before you start.\n"
+            "\n"
+            "**Result:** The chat shows the folder name. Open Agents to see the agents available in your "
+            "company."
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -199,17 +207,28 @@ async def test_desktop_companion_first_run(
     service="desktop",
     tag="getting-started",
     doc_slug="desktop-companion-approval",
-    title="Подтверждение действий агента в Linnex Desktop",
-    title_en="Approving agent actions in Linnex Desktop",
+    title="Как разрешить правку файла и вернуть запросы подтверждения",
+    title_en="Allow a file edit and turn approval prompts back on",
     description=(
-        "**Для чего:** контролировать изменения, которые агент вносит на вашем компьютере.\n\n"
-        "**Какие проблемы решает:** перед правкой вы видите, какие строки отчёта изменятся.\n\n"
-        "**Результат:** вы разрешите правку в выбранной папке и вернёте запросы подтверждения."
+        (
+            "**Для чего:** Посмотрите, что агент предлагает изменить в отчёте.\n"
+            "\n"
+            "**Какие проблемы решает:** Для разовой правки можно дать разрешение только на неё. Если "
+            "разрешили сразу несколько правок в папке, запросы можно вернуть до перезапуска приложения.\n"
+            "\n"
+            "**Результат:** В отчёте вместо 12% указано 18%. Для следующей правки агент снова запросит "
+            "разрешение."
+        )
     ),
     description_en=(
-        "**Purpose:** control the changes the agent makes on your computer.\n\n"
-        "**Problems solved:** inspect the exact lines that will change in a report before approving an edit.\n\n"
-        "**Result:** approve an edit in the selected folder and restore approval prompts."
+        (
+            "**Purpose:** Review the change the agent proposes for your report.\n"
+            "\n"
+            "**Problems solved:** You can approve just one edit. If you enabled automatic edits for the "
+            "folder, you can restore prompts without restarting the app.\n"
+            "\n"
+            "**Result:** The report now says 18% instead of 12%. The next edit will require approval."
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -237,14 +256,16 @@ async def test_desktop_companion_approval_flow(
         screenshot_name="01-approval-card",
         label_en="Approval card",
         details=(
-            "Когда агент хочет изменить файл или выполнить команду, поверх окна появляется карточка: "
-            "инструмент и точный diff изменения. Исполнение стоит на паузе, пока вы не решите. "
-            "«Разрешить» — одно действие, «Отклонить» — агент получит отказ и скорректирует план."
+            (
+                "Сравните строки отчёта в карточке. Нажмите «Разрешить» для одной правки или «Отклонить», "
+                "чтобы оставить файл без изменений. В этом примере агент предлагает заменить 12% на 18%."
+            )
         ),
         details_en=(
-            "When the agent wants to change a file or run a command, a card appears over the window: "
-            "the tool and the exact change diff. Execution pauses until you decide. Allow permits one "
-            "action; Reject sends the refusal back and the agent adjusts its plan."
+            (
+                "Compare the two lines in the approval card. Select Allow to approve one edit or Reject to "
+                "leave the file unchanged. Here the agent proposes replacing 12% with 18%."
+            )
         ),
         focus=card,
     )
@@ -315,18 +336,27 @@ async def test_desktop_companion_approval_flow(
     service="desktop",
     tag="getting-started",
     doc_slug="desktop-companion-local-execution",
-    title="Агент работает с файлами вашего компьютера",
-    title_en="The agent works with files on your computer",
+    title="Как проверить правку отчёта в рабочей папке",
+    title_en="Review an edit to a report in your workspace",
     description=(
-        "**Для чего:** агент читает и изменяет файлы прямо на вашем компьютере — внутри рабочей папки.\n\n"
-        "**Какие проблемы решает:** файлы не нужно загружать в чат, а выход за пределы папки "
-        "заблокирован в ядре приложения.\n\n"
-        "**Результат:** изменения происходят в реальных файлах на диске после вашего подтверждения."
+        (
+            "**Для чего:** Попросите агента исправить число в отчёте на компьютере.\n"
+            "\n"
+            "**Какие проблемы решает:** До записи в файл можно сравнить прежний текст с предложенным и "
+            "разрешить только эту замену.\n"
+            "\n"
+            "**Результат:** В файле `documents/отчёт.txt` значение 12% изменилось на 18%."
+        )
     ),
     description_en=(
-        "**Purpose:** the agent reads and edits files right on your computer — inside the workspace folder.\n\n"
-        "**Problems solved:** no uploads to the chat, and leaving the folder is blocked in the app core.\n\n"
-        "**Result:** changes land in real files on disk after your approval."
+        (
+            "**Purpose:** Ask the agent to correct a number in a report on your computer.\n"
+            "\n"
+            "**Problems solved:** Compare the proposed text with the original and approve just this "
+            "replacement before it is saved.\n"
+            "\n"
+            "**Result:** The value in `documents/отчёт.txt` changed from 12% to 18%."
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -376,12 +406,16 @@ async def test_desktop_companion_local_execution(
         screenshot_name="02-approval-before-edit",
         label_en="Approval before editing",
         details=(
-            "Прежде чем изменить файл, окно показывает точный diff: что было и что станет. "
-            "Нажмите «Разрешить» — изменение применится к файлу на диске."
+            (
+                "Сравните исходную строку с предложенной. В отчёте должно быть 18% вместо 12%. Проверьте имя "
+                "файла и оба значения."
+            )
         ),
         details_en=(
-            "Before changing a file the window shows the exact diff: what was and what will be. "
-            "Click Allow and the change lands in the file on disk."
+            (
+                "Compare the original and proposed lines. The report should say 18% instead of 12%. Check the "
+                "filename and both values."
+            )
         ),
         focus=card,
     )
@@ -391,11 +425,16 @@ async def test_desktop_companion_local_execution(
         screenshot_name="03-allow-one-change",
         label_en="Allow one change",
         details=(
-            "Кнопка «Разрешить» применяет только этот diff. Следующее изменение файла снова "
-            "остановится и покажет свою карточку."
+            (
+                "Нажмите «Разрешить». Это разрешение действует только для показанной замены. Следующую правку "
+                "понадобится подтвердить отдельно."
+            )
         ),
         details_en=(
-            "Allow applies only this diff. The next file change stops again and shows its own card."
+            (
+                "Select Allow. This approves only the replacement shown here. You will be asked again for the "
+                "next edit."
+            )
         ),
         focus=card.locator("button.allow"),
     )
@@ -440,23 +479,27 @@ async def test_desktop_companion_local_execution(
     service="desktop",
     tag="getting-started",
     doc_slug="desktop-companion-live-local-tool",
-    title="Живой диалог: агент читает файл с вашего компьютера",
-    title_en="Live dialogue: the agent reads a file from your computer",
+    title="Как задать агенту вопрос о файле на компьютере",
+    title_en="Ask about a file on your computer",
     description=(
-        "**Для чего:** показать путь «сообщение в чате → локальный инструмент → реальный файл → "
-        "ответ агента» без ручной загрузки файла.\n\n"
-        "**Какие проблемы решает:** вы пишете в привычном чате, а исполнение идёт на вашем "
-        "компьютере внутри выбранной папки.\n\n"
-        "**Результат:** в ленте виден локальный инструмент с именем файла, агент отвечает по "
-        "реальному содержимому."
+        (
+            "**Для чего:** Узнайте, что написано в отчёте, указав путь к нему в чате.\n"
+            "\n"
+            "**Какие проблемы решает:** Если в нескольких папках есть отчёты с одинаковым именем, по пути "
+            "в истории чата можно понять, какой файл прочитал агент.\n"
+            "\n"
+            "**Результат:** В чате видны путь к файлу и ответ по его содержимому."
+        )
     ),
     description_en=(
-        "**Purpose:** show the path “chat message → local tool → real file → agent answer” without "
-        "uploading the file.\n\n"
-        "**Problems solved:** you write in the familiar chat while execution happens on your computer "
-        "inside the chosen folder.\n\n"
-        "**Result:** the feed shows the local tool with the file name and the agent answers from the "
-        "real contents."
+        (
+            "**Purpose:** Ask about a report by typing its path in the chat.\n"
+            "\n"
+            "**Problems solved:** If several folders contain reports with the same name, check the path "
+            "in the chat history to see which one the agent read.\n"
+            "\n"
+            "**Result:** The chat shows the file path and the agent’s answer."
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -516,12 +559,16 @@ async def test_desktop_companion_live_local_tool_roundtrip(
         screenshot_name="02-file-question",
         label_en="Question about a local file",
         details=(
-            "Напишите обычную просьбу в чат и укажите путь внутри рабочей папки. Файл загружать не нужно: "
-            "агент сам попросит приложение прочитать его на компьютере."
+            (
+                "Напишите в чате «Прочитай documents/отчёт.txt и скажи, что в нём». Укажите путь от рабочей "
+                "папки, чтобы агент открыл нужный файл."
+            )
         ),
         details_en=(
-            "Write an ordinary request in the chat and name a path inside the workspace folder. "
-            "There is nothing to upload: the agent asks the app to read the file on your computer."
+            (
+                "Type “Read documents/отчёт.txt and tell me what it says.” Use the path relative to the "
+                "workspace folder so the agent opens the right file."
+            )
         ),
         focus=composer,
     )
@@ -539,14 +586,16 @@ async def test_desktop_companion_live_local_tool_roundtrip(
         screenshot_name="03-live-local-tool-chip",
         label_en="Live local tool chip",
         details=(
-            "Агент вызвал `local_read`, приложение исполнило его на компьютере и вернуло содержимое "
-            "реального файла. Такие действия выделены в ленте отдельно: значок устройства, глагол "
-            "инструмента и путь внутри рабочей папки."
+            (
+                "Найдите в чате значок устройства. Рядом с ним указано действие `read` и имя файла. Сверьте "
+                "путь с тем, который отправили в сообщении."
+            )
         ),
         details_en=(
-            "The agent called `local_read`; the app executed it on the computer and returned the real "
-            "file contents. Such actions stand out in the feed: device icon, tool verb and the path "
-            "inside the workspace folder."
+            (
+                "Find the device icon in the chat. The `read` action and filename appear next to it. Check "
+                "the path against the one in your message."
+            )
         ),
         focus=local_chip.first,
     )
@@ -575,22 +624,29 @@ async def test_desktop_companion_live_local_tool_roundtrip(
     service="desktop",
     tag="getting-started",
     doc_slug="desktop-companion-device-routing",
-    title="Агент из веб-платформы работает на вашем компьютере",
-    title_en="An agent from the web platform works on your computer",
+    title="Как из браузера добавить задачу в файл на компьютере",
+    title_en="Add a task to a local file from a browser chat",
     description=(
-        "**Для чего:** писать агенту в браузере платформы, а действия с файлами исполнять на своём "
-        "компьютере.\n\n"
-        "**Какие проблемы решает:** чат не обязан жить в окне приложения — запущенный и подключённый "
-        "Linnex Desktop подхватывает локальные задачи ваших агентов, откуда бы вы ни писали.\n\n"
-        "**Результат:** карточка подтверждения появляется в окне приложения, файл меняется на диске, "
-        "диалог в браузере продолжается сам."
+        (
+            "**Для чего:** Попросите агента в браузере добавить задачу в список на компьютере.\n"
+            "\n"
+            "**Какие проблемы решает:** В Linnex Desktop можно проверить предложенную строку до записи. "
+            "Возвращаться к началу диалога или переносить ответ вручную не нужно.\n"
+            "\n"
+            "**Результат:** В файле `documents/notes.md` появилась задача про отчёт. В браузере "
+            "сохранилась история переписки."
+        )
     ),
     description_en=(
-        "**Purpose:** write to an agent in the platform browser UI while file actions run on your computer.\n\n"
-        "**Problems solved:** the chat need not live in the app window — a running, connected Linnex Desktop "
-        "picks up local tasks of your agents wherever you write from.\n\n"
-        "**Result:** the approval card shows up in the app window, the file changes on disk and the browser "
-        "dialogue continues by itself."
+        (
+            "**Purpose:** Ask the agent in a browser chat to add a task to a list on your computer.\n"
+            "\n"
+            "**Problems solved:** Review the proposed line in Linnex Desktop before saving. The result "
+            "goes back to the same browser chat.\n"
+            "\n"
+            "**Result:** The report task appears in `documents/notes.md`. The conversation stays in your "
+            "browser."
+        )
     ),
 )
 @pytest.mark.asyncio
@@ -637,12 +693,16 @@ async def test_desktop_companion_device_routing(
         screenshot_name="01-app-connected",
         label_en="App connected to the company",
         details=(
-            "Linnex Desktop уже вошёл в компанию и держит рабочую папку. Пока окно открыто, локальные "
-            "задачи агентов из браузера приходят сюда сами."
+            (
+                "Откройте Linnex Desktop и проверьте, что выбрали ту же компанию, что и в браузере. В рабочей "
+                "папке должен быть файл `documents/notes.md`."
+            )
         ),
         details_en=(
-            "Linnex Desktop is signed in to the company and keeps the workspace folder. While the window "
-            "is open, local tasks from browser agents arrive here on their own."
+            (
+                "Open Linnex Desktop and check that it shows the same company as your browser. Make sure the "
+                "workspace contains `documents/notes.md`."
+            )
         ),
         focus=shell.locator("flow-ui-workspace .folder"),
     )
@@ -711,14 +771,16 @@ async def test_desktop_companion_device_routing(
         screenshot_name="02-device-routing-approval",
         label_en="The app window asks for approval",
         details=(
-            "Вы пишете агенту в браузере, а действие с файлом исполняет Linnex Desktop на вашем "
-            "компьютере: окно приложения открывается само и показывает карточку с точным diff. "
-            "Настраивать ничего не нужно — достаточно запущенного приложения, входа и рабочей папки."
+            (
+                "Напишите агенту в браузере «Обнови notes.md: добавь задачу про отчёт». В окне Linnex Desktop "
+                "проверьте путь к файлу и текст новой строки."
+            )
         ),
         details_en=(
-            "You write to the agent in the browser while Linnex Desktop executes the file action on your "
-            "computer: the app window opens by itself and shows a card with the exact diff. Nothing to "
-            "configure — a running app, a sign-in and a workspace folder are enough."
+            (
+                "In the browser chat, ask the agent to add a task about the report to notes.md. Check the "
+                "file path and the new line in Linnex Desktop."
+            )
         ),
         focus=card,
     )
@@ -728,12 +790,16 @@ async def test_desktop_companion_device_routing(
         screenshot_name="03-allow-browser-change",
         label_en="Allow the browser change",
         details=(
-            "Кнопка «Разрешить» применяет diff на вашем компьютере. Диалог в браузере при этом не нужно "
-            "переключать: приложение само вернёт результат агенту."
+            (
+                "В приложении нажмите «Разрешить». Linnex Desktop запишет строку в файл и сообщит об этом "
+                "агенту в браузере."
+            )
         ),
         details_en=(
-            "Allow applies the diff on your computer. You do not switch the browser dialogue: "
-            "the app returns the result to the agent by itself."
+            (
+                "Select Allow in the app. Linnex Desktop saves the new line and reports the change to the "
+                "agent in your browser."
+            )
         ),
         focus=card.locator("button.allow"),
     )

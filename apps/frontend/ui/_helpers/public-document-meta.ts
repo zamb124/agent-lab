@@ -60,7 +60,7 @@ export function applyPublicDocumentMeta(params: { title?: unknown; description?:
     }
     const title = params.title;
     const description = params.description;
-    const canonicalUrl = params.canonicalUrl;
+    const target = params.canonicalUrl;
     const ogImageUrl = params.ogImageUrl;
     if (typeof title !== 'string' || title === '') {
         throw new Error('applyPublicDocumentMeta: title required');
@@ -68,11 +68,24 @@ export function applyPublicDocumentMeta(params: { title?: unknown; description?:
     if (typeof description !== 'string' || description === '') {
         throw new Error('applyPublicDocumentMeta: description required');
     }
-    if (typeof canonicalUrl !== 'string' || canonicalUrl === '') {
+    if (typeof target !== 'string' || target === '') {
         throw new Error('applyPublicDocumentMeta: canonicalUrl required');
     }
     if (typeof ogImageUrl !== 'string' || ogImageUrl === '') {
         throw new Error('applyPublicDocumentMeta: ogImageUrl required');
+    }
+
+    // При смене маршрута сохраняем основной домен из серверной разметки
+    // и обновляем обе языковые ссылки вместе с canonical.
+    const alternates = document.head.querySelectorAll<HTMLLinkElement>('link[rel="alternate"][hreflang]');
+    const origin = new URL(alternates[0]?.href || target).origin;
+    const path = new URL(target).pathname.replace(/^\/en(?=\/|$)/, '').replace(/\/+$/, '');
+    const ru = origin + (path || '/');
+    const en = origin + '/en' + path;
+    const canonicalUrl = /^\/en(\/|$)/.test(window.location.pathname) ? en : ru;
+    for (const link of alternates) {
+        if (link.hreflang === 'en') link.href = en;
+        if (link.hreflang === 'ru' || link.hreflang === 'x-default') link.href = ru;
     }
 
     document.title = title;

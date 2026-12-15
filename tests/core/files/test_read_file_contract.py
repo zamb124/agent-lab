@@ -140,7 +140,9 @@ async def test_budget_truncates_and_offers_continuation(
     total_chars = sum(r.span_chars for r in result.results)
     assert total_chars <= 2_000
     assert result.continuation.has_more is True
-    assert result.continuation.next_page_start >= 1
+    assert result.continuation.next_page_start == 0
+    assert result.continuation.next_offset == 2_000
+    assert result.results[0].span_chars == 2_000
     assert result.continuation.next_actions
 
 

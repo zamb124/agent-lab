@@ -241,26 +241,18 @@ async def test_flows_home_tour(
     doc_slug="create-first-agent",
     title="Создаём первого агента из шаблона",
     description=(
-        (
-            (
-                "**Для чего:** Создайте помощника магазина из шаблона и откройте готовую схему в редакторе.\n\n"
-                "**Какие проблемы решает:** В шаблоне уже есть блок ответа. Вам нужно назвать помощника, "
-                "выбрать модель и написать инструкцию.\n\n"
-                "**Результат:** «Помощник Зелёного сада» создан и открыт в редакторе с готовыми нодами."
-            )
-        )
+        "**Для чего:** Создайте помощника магазина из шаблона и откройте готовую схему в редакторе.\n\n"
+        "**Какие проблемы решает:** В шаблоне уже есть блок ответа. Вам нужно назвать помощника, "
+        "выбрать модель и написать инструкцию.\n\n"
+        "**Результат:** «Помощник Зелёного сада» создан и открыт в редакторе с готовыми нодами."
     ),
     title_en="Create your first agent from a template",
     description_en=(
-        (
-            (
-                "**What for:** Create a shop assistant from a template and open its workflow in the editor.\n\n"
-                "**Problems it solves:** The template includes a reply block. Name the assistant, choose a "
-                "model and add instructions.\n\n"
-                "**Result:** the Green Garden Assistant is created and opened in the editor with ready-made "
-                "nodes."
-            )
-        )
+        "**What for:** Create a shop assistant from a template and open its workflow in the editor.\n\n"
+        "**Problems it solves:** The template includes a reply block. Name the assistant, choose a "
+        "model and add instructions.\n\n"
+        "**Result:** the Green Garden Assistant is created and opened in the editor with ready-made "
+        "nodes."
     ),
 )
 @pytest.mark.asyncio

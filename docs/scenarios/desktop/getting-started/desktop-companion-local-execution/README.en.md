@@ -1,10 +1,10 @@
-# The agent works with files on your computer
+# Review an edit to a report in your workspace
 
-**Purpose:** the agent reads and edits files right on your computer — inside the workspace folder.
+**Purpose:** Ask the agent to correct a number in a report on your computer.
 
-**Problems solved:** no uploads to the chat, and leaving the folder is blocked in the app core.
+**Problems solved:** Compare the proposed text with the original and approve just this replacement before it is saved.
 
-**Result:** changes land in real files on disk after your approval.
+**Result:** The value in `documents/отчёт.txt` changed from 12% to 18%.
 
 ## Step 1. The agent reads your files
 
@@ -14,13 +14,13 @@ Reading files inside the workspace folder needs no approval: the agent opens a r
 
 ## Step 2. Approval before editing
 
-Before changing a file the window shows the exact diff: what was and what will be. Click Allow and the change lands in the file on disk.
+Compare the original and proposed lines. The report should say 18% instead of 12%. Check the filename and both values.
 
 ![Approval before editing](desktop-companion-local-execution--02-02-approval-before-edit.png)
 
 ## Step 3. Allow one change
 
-Allow applies only this diff. The next file change stops again and shows its own card.
+Select Allow. This approves only the replacement shown here. You will be asked again for the next edit.
 
 ![Allow one change](desktop-companion-local-execution--03-03-allow-one-change.png)
 

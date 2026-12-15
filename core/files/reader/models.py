@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import ClassVar, Self
+from typing import ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -23,9 +23,6 @@ from core.types import (
 
 MAX_READ_BUDGET: int = 100_000
 """Максимальный бюджет символов на один read-вызов (100K chars)."""
-
-TRUNCATION_MARKER: str = "\n…[truncated]"
-"""Маркер, добавляемый при обрезании текста по бюджету."""
 
 DEFAULT_VIRTUAL_PAGE_SIZE: int = 4_000
 """Размер виртуальной страницы для сплошных форматов (txt/csv/json/html/docx без нативных страниц)."""
@@ -65,6 +62,7 @@ class ContentMode(StrEnum):
     """Режим отображения контента в результате чтения."""
 
     FULL = "full"
+    OVERVIEW = "overview"
     SUMMARY = "summary"
     VISION = "vision"
     STT = "stt"
@@ -121,8 +119,16 @@ class PageLayout(BaseModel):
     """Метаданные разбиения на страницы."""
 
     kind: PageLayoutKind
-    pages_total: int = Field(ge=0)
+    pages_total: int | None = Field(ge=0)
+    unit: Literal["page", "slide", "sheet", "image", "entry", "segment"] = "page"
     page_size: int = Field(ge=0, description="Размер виртуальной страницы; 0 для нативных.")
+
+
+    @property
+    def count(self) -> int:
+        if self.pages_total is None:
+            raise ValueError("Unknown page count outside overview")
+        return self.pages_total
 
 
 class ExtractBlockKind(StrEnum):
@@ -163,6 +169,7 @@ class PageResult(BaseModel):
     page: int = Field(ge=0)
     label: str
     content_mode: ContentMode
+    offset: int = Field(default=0, ge=0)
     span_chars: int = Field(ge=0)
     truncated: bool = False
     result: str
@@ -172,9 +179,28 @@ class Continuation(BaseModel):
     """Инструкция продолжения чтения для следующего вызова."""
 
     file_id: str | None = None
+    cursor: str | None = None
+    next_offset: int = Field(default=0, ge=0)
     next_page_start: int = Field(default=0, ge=0)
     has_more: bool = False
     next_actions: list[str] = Field(default_factory=list)
+
+
+class FileSelection(BaseModel):
+    """Ссылка на снимок и окно внутри файла. Индексы начинаются с нуля."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    file_id: str = Field(min_length=1)
+    checksum: str | None = None
+    path: list[str] = Field(default_factory=list, max_length=8)
+    page_start: int = Field(default=0, ge=0)
+    page_end: int = Field(default=-1, ge=-1)
+
+    @model_validator(mode="after")
+    def valid_window(self) -> Self:
+        if 0 <= self.page_end < self.page_start:
+            raise ValueError("page_end must be >= page_start")
+        return self
 
 
 class ReadFileArgs(BaseModel):
@@ -182,6 +208,10 @@ class ReadFileArgs(BaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
+    mode: Literal["content","overview"] = "content"
+    refs: list[FileSelection] = Field(default_factory=list)
+    cursors: list[str] = Field(default_factory=list)
+    page_offset: int = Field(default=0, ge=0)
     page_start: int = Field(default=0, ge=0, description="Индекс первой страницы (0-based).")
     page_end: int = Field(default=-1, description="-1 = до конца.")
     page_summarizations: bool = Field(
@@ -293,6 +323,16 @@ class ReadFileArgs(BaseModel):
         return payload
 
     @model_validator(mode="after")
+    def validate_selection(self) -> Self:
+        if self.page_end >= 0 and self.page_end < self.page_start:
+            raise ValueError("page_end must be >= page_start")
+        if self.refs and (self.page_start or self.page_end != -1 or self.page_offset):
+            raise ValueError("Specify page bounds on each ref")
+        if self.cursors and (self.refs or self.names or self.page_start or self.page_end != -1 or self.page_offset):
+            raise ValueError("Pass cursors without a new selection")
+        return self
+
+    @model_validator(mode="after")
     def summarization_schema_requires_flag(self) -> Self:
         schema = self.summarization_schema
         if schema is None:
@@ -385,9 +425,12 @@ class FileResult(BaseModel):
     mime_type: str = "application/octet-stream"
     read_lane: ReadLane
     page_layout: PageLayout
-    pages_total: int = Field(default=0, ge=0)
+    pages_total: int | None = Field(default=None, ge=0)
     content_chars_total: int = Field(default=0, ge=0)
+    mode: Literal["content","overview"] = "content"
     page_start: int = Field(default=0, ge=0)
+    pages_read: list[int] = Field(default_factory=list)
+    source_checksum: str | None = None
     pages_processed: int = Field(default=0, ge=0)
     complete: bool = False
     truncated: bool = False

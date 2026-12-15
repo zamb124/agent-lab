@@ -1,26 +1,26 @@
-# An agent from the web platform works on your computer
+# Add a task to a local file from a browser chat
 
-**Purpose:** write to an agent in the platform browser UI while file actions run on your computer.
+**Purpose:** Ask the agent in a browser chat to add a task to a list on your computer.
 
-**Problems solved:** the chat need not live in the app window — a running, connected Linnex Desktop picks up local tasks of your agents wherever you write from.
+**Problems solved:** Review the proposed line in Linnex Desktop before saving. The result goes back to the same browser chat.
 
-**Result:** the approval card shows up in the app window, the file changes on disk and the browser dialogue continues by itself.
+**Result:** The report task appears in `documents/notes.md`. The conversation stays in your browser.
 
 ## Step 1. App connected to the company
 
-Linnex Desktop is signed in to the company and keeps the workspace folder. While the window is open, local tasks from browser agents arrive here on their own.
+Open Linnex Desktop and check that it shows the same company as your browser. Make sure the workspace contains `documents/notes.md`.
 
 ![App connected to the company](desktop-companion-device-routing--01-01-app-connected.png)
 
 ## Step 2. The app window asks for approval
 
-You write to the agent in the browser while Linnex Desktop executes the file action on your computer: the app window opens by itself and shows a card with the exact diff. Nothing to configure — a running app, a sign-in and a workspace folder are enough.
+In the browser chat, ask the agent to add a task about the report to notes.md. Check the file path and the new line in Linnex Desktop.
 
 ![The app window asks for approval](desktop-companion-device-routing--02-02-device-routing-approval.png)
 
 ## Step 3. Allow the browser change
 
-Allow applies the diff on your computer. You do not switch the browser dialogue: the app returns the result to the agent by itself.
+Select Allow in the app. Linnex Desktop saves the new line and reports the change to the agent in your browser.
 
 ![Allow the browser change](desktop-companion-device-routing--03-03-allow-browser-change.png)
 

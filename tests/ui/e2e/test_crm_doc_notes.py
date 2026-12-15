@@ -365,25 +365,17 @@ async def test_crm_suggests_quick_add_scenario(
     title="AI-разбор заметки: записи и связи из текста",
     title_en="AI note analysis: records and links from text",
     description=(
-        (
-            (
-                "**Для чего:** Разберите заметку о встрече и проверьте, какие контакты и связи распознал ИИ.\n\n"
-                "**Какие проблемы решает:** В одной заметке могут быть имена нескольких участников и "
-                "договорённости с разными компаниями. Проверьте, кого ИИ предлагает связать с каждой "
-                "компанией.\n\n"
-                "**Результат:** из заметки созданы записи и связи, заметка получила AI-резюме."
-            )
-        )
+        "**Для чего:** Разберите заметку о встрече и проверьте, какие контакты и связи распознал ИИ.\n\n"
+        "**Какие проблемы решает:** В одной заметке могут быть имена нескольких участников и "
+        "договорённости с разными компаниями. Проверьте, кого ИИ предлагает связать с каждой "
+        "компанией.\n\n"
+        "**Результат:** из заметки созданы записи и связи, заметка получила AI-резюме."
     ),
     description_en=(
-        (
-            (
-                "**Purpose:** Analyze a meeting note and check the contacts and links AI found.\n\n"
-                "**Problems solved:** One note may mention several people and companies. Check which people "
-                "AI matched to each company.\n\n"
-                "**Result:** records and links were created from the note, and the note got an AI summary."
-            )
-        )
+        "**Purpose:** Analyze a meeting note and check the contacts and links AI found.\n\n"
+        "**Problems solved:** One note may mention several people and companies. Check which people "
+        "AI matched to each company.\n\n"
+        "**Result:** records and links were created from the note, and the note got an AI summary."
     ),
 )
 @pytest.mark.asyncio

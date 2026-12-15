@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import re
 from html.parser import HTMLParser
+from typing import final, override
 
-from apps.frontend.seo.pages import PUBLIC_PRODUCT_KEYS, SEO_LOCALES, SeoLocale, page_url
+from apps.frontend.seo.pages import PUBLIC_PAGES, SEO_LOCALES, SeoLocale, page_url
 
 _RAW_KEY = re.compile(
     r"\b(?:frontend_products\.|landing\.|(?:"
-    + "|".join(map(re.escape, PUBLIC_PRODUCT_KEYS))
-    + r"|restaurant|flowers|coffee-shop|lawyer)\.)(?:[\w-]+\.)*[a-z_]+\d*[a-z_]*\b"
+    + "|".join(re.escape(page.path.split("/")[-1]) for page in PUBLIC_PAGES if page.kind in {"product", "solution"})
+    + r")\.)(?:[\w-]+\.)*[a-z_]+\d*[a-z_]*\b"
 )
 
 
+@final
 class _Page(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
@@ -25,11 +27,15 @@ class _Page(HTMLParser):
         self.in_head = False
         self.hidden = False
         self.raw_keys: set[str] = set()
+        self.links: set[str] = set()
 
+    @override
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
         if tag == "html":
             self.languages.append(values.get("lang") or "")
+        elif tag == "a":
+            self.links.add(values.get("href") or "")
         elif tag == "head":
             self.in_head = True
         elif tag == "title" and self.in_head:
@@ -44,6 +50,7 @@ class _Page(HTMLParser):
             if values.get("rel") == "alternate" and "hreflang" in values:
                 self.alternates.append((values.get("hreflang") or "", url))
 
+    @override
     def handle_endtag(self, tag: str) -> None:
         if tag == "head":
             self.in_head = False
@@ -52,6 +59,7 @@ class _Page(HTMLParser):
         if tag in {"script", "style"}:
             self.hidden = False
 
+    @override
     def handle_data(self, data: str) -> None:
         if self.in_title:
             self.titles[-1] += data
@@ -74,6 +82,12 @@ def page_errors(document: str, base: str, path: str, locale: SeoLocale) -> list[
     expected.append(("x-default", page_url(base, path, "ru")))
     if sorted(parsed.alternates) != sorted(expected):
         errors.append(f"hreflang: {parsed.alternates!r}")
+    for link in sorted(parsed.links):
+        target = link.removeprefix(base).split("?", 1)[0].split("#", 1)[0]
+        if target in {"/documentation", "/documentation/", "/documentation/en", "/documentation/en/"}:
+            expected_docs = "/documentation/en/" if locale == "en" else "/documentation/"
+            if target != expected_docs:
+                errors.append(f"ссылка на справку {link}, ожидается {expected_docs}")
     for key in sorted(parsed.raw_keys):
         errors.append(f"непереведённый ключ {key}")
     return errors

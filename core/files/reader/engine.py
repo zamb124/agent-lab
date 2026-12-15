@@ -32,7 +32,6 @@ from core.files.reader.extract_cache import (
 from core.files.reader.markdown import strip_nested_bytes
 from core.files.reader.models import (
     DEFAULT_VIRTUAL_PAGE_SIZE,
-    VISION_FULL_READ_MAX_PAGES,
     CompressionMode,
     ContentMode,
     Continuation,
@@ -45,6 +44,7 @@ from core.files.reader.models import (
     NestedMode,
     PageLayout,
     PageLayoutKind,
+    PageResult,
     ReadAsset,
     ReadFileArgs,
     ReadFileEnvelope,
@@ -237,8 +237,6 @@ def cached_extract_is_stale(extract: FileExtract) -> bool:
 def _lazy_native_indices(pages_total: int, args: ReadFileArgs) -> tuple[set[int], bool]:
     """Окно native-страниц. lazy=True только если извлечено не всё (нельзя класть в полный кэш)."""
     all_indices = set(range(pages_total))
-    if pages_total <= VISION_FULL_READ_MAX_PAGES:
-        return all_indices, False
     start = args.page_start
     end = pages_total - 1 if args.page_end == -1 else min(args.page_end, pages_total - 1)
     target = set(range(start, end + 1))
@@ -618,9 +616,9 @@ async def _deliver_nested(
 
     start = args.page_start
     end = (
-        extract.page_layout.pages_total - 1
+        extract.page_layout.count - 1
         if args.page_end == -1
-        else min(args.page_end, extract.page_layout.pages_total - 1)
+        else min(args.page_end, extract.page_layout.count - 1)
     )
     window_nested: list[NestedContent] = []
     for page in extract.pages:
@@ -814,7 +812,7 @@ async def _extract_document_inner(
         if lazy:
             warnings.append(
                 f"vision применён только к запрошенным страницам (pages_total={pages_total} "
-                + f"> порога {VISION_FULL_READ_MAX_PAGES})"
+                + "выбрано окно)"
             )
     else:
         opts = read_options_from_args(args, source_file_id=file_id, include_asset_bytes=True)
@@ -847,6 +845,14 @@ async def _extract_document_inner(
         warnings.extend(result.warnings)
         lazy = False
 
+    if kind == FileReadKind.SPREADSHEET:
+        page_layout.unit = "sheet"
+    elif kind == FileReadKind.IMAGE:
+        page_layout.unit = "image"
+    elif Path(file_name).suffix.lower() in {".pptx", ".ppt", ".odp"}:
+        page_layout.unit = "slide"
+    elif kind in {FileReadKind.AUDIO, FileReadKind.VIDEO}:
+        page_layout.unit = "segment"
     if force_vision and not any(page.assets for page in source_pages):
         if forced_lane is ReadLane.VISION:
             raise FileReadError(
@@ -899,9 +905,14 @@ async def _extract_document_inner(
         warnings=warnings,
         source_checksum=checksum,
     )
-    if not lazy:
+    if not lazy and _cacheable(args):
         await store_file_extract(_strip_extract_for_cache(extract))
     return extract
+
+
+def _cacheable(args: ReadFileArgs) -> bool:
+    return not (args.forced_lane or args.persist_assets_namespace or args.vision_prompt
+        or args.vision_model or args.transcription_company_id or args.compression != CompressionMode.NEVER)
 
 
 async def _get_or_extract(
@@ -931,7 +942,12 @@ async def _get_or_extract(
             tattr.ATTR_FILES_FILE_ID: file_id,
         },
     ) as cache_span:
-        cached = await load_file_extract(file_id=file_id, checksum=None)
+        digest = compute_content_checksum_sha256(resolved_raw)
+        if file_ref.checksum and file_ref.checksum != digest:
+            raise FileReadError("File version changed")
+        cached = await load_file_extract(
+            file_id=file_id, checksum=digest
+        ) if _cacheable(args) else None
         if cached is not None and not cached_extract_is_stale(cached):
             cache_span.set_attribute(tattr.ATTR_FILES_CACHE, "hit")
             return await _rehydrate_nested_from_raw(
@@ -979,6 +995,45 @@ def _error_file_result(file_ref: FileRef, message: str) -> FileResult:
     )
 
 
+async def _overview(reader: FileReader, ref: FileRef, budget: int) -> FileResult:
+    """Metadata only. Never build a full extract or trigger OCR/STT on a preview."""
+    kind = reader.recognize_file_type(file_name=ref.original_name).detected_kind
+    layout = PageLayout(kind=PageLayoutKind.NATIVE, pages_total=None, page_size=0)
+    checksum = ref.checksum
+    warnings: list[str] = []
+    if kind == FileReadKind.IMAGE:
+        layout.unit = "image"
+        layout.pages_total = 1
+    elif kind == FileReadKind.PDF:
+        _, raw, _ = await file_ref_from_source(reader, ref)
+        checksum = compute_content_checksum_sha256(raw)
+        if ref.checksum and checksum != ref.checksum:
+            raise FileReadError("File version changed")
+        try:
+            layout.pages_total = await asyncio.to_thread(pdf_page_count, raw)
+        except (RuntimeError, ValueError) as exc:
+            raise FileReadError("Cannot read PDF metadata") from exc
+    elif kind == FileReadKind.SPREADSHEET:
+        layout.unit = "sheet"
+    elif kind in {FileReadKind.AUDIO, FileReadKind.VIDEO}:
+        layout.unit = "segment"
+    elif Path(ref.original_name).suffix.lower() in {".pptx", ".ppt", ".odp"}:
+        layout.unit = "slide"
+    else:
+        layout.kind = PageLayoutKind.VIRTUAL
+        layout.page_size = DEFAULT_VIRTUAL_PAGE_SIZE
+    if layout.pages_total is None:
+        warnings.append("Число единиц неизвестно без разбора содержимого")
+    result = f"# {ref.original_name}\n\n{ref.content_type} · {ref.file_size} B"[:budget]
+    return FileResult(file_name=ref.original_name,file_id=ref.file_id,success=True,mode="overview",
+        kind=kind, mime_type=ref.content_type, source_checksum=checksum,
+        read_lane=ReadLane.TEXT, page_layout=layout, pages_total=layout.pages_total,
+        complete=True, stop_reason=StopReason.COMPLETE, warnings=warnings,
+        results=[PageResult(page=0, label="overview",content_mode=ContentMode.OVERVIEW,
+            span_chars=len(result),result=result)] if result else [],
+        continuation=Continuation(file_id=ref.file_id))
+
+
 async def read_files_to_envelope(
     file_refs: Sequence[FileRef],
     args: ReadFileArgs,
@@ -986,16 +1041,37 @@ async def read_files_to_envelope(
     tool_name: str,
 ) -> ReadFileEnvelope:
     total_files = len(file_refs)
-    per_file_budget = max(args.budget // total_files, 1)
+    if args.refs and len(args.refs) != total_files:
+        raise ValueError("Selection does not match input files")
+    request_args = args
+    if not total_files:
+        raise ValueError("No files selected")
+    per_file_budget, remainder = divmod(args.budget, total_files)
     carryover = 0
 
     reader = FileReader()
     files: list[FileResult] = []
     vision_prompt = args.vision_prompt.strip() if args.vision_prompt.strip() else None
     prompt = vision_prompt or "Опиши содержимое страницы и извлеки весь видимый текст."
-    for file_ref in file_refs:
-        file_budget = per_file_budget + carryover
+    for index, file_ref in enumerate(file_refs):
+        file_budget = per_file_budget + carryover + int(index < remainder)
+        carryover = 0
+        args = request_args
         try:
+            if args.refs:
+                selection = args.refs[index]
+                if selection.file_id != file_ref.file_id:
+                    raise FileReadError("Selection does not match file")
+                if selection.checksum and selection.checksum != file_ref.checksum:
+                    raise FileReadError("File version changed")
+                if selection.path:
+                    raise FileReadError("Unknown nested file")
+                args = args.model_copy(update={"refs":[], "page_start":selection.page_start,"page_end":selection.page_end})
+            if args.mode == "overview" or args.budget == 0:
+                overview = await _overview(reader, file_ref, file_budget)
+                files.append(overview)
+                carryover = file_budget - sum(r.span_chars for r in overview.results)
+                continue
             async with traced_operation(
                 "core.files.reader.read",
                 operation_category="files",
@@ -1025,7 +1101,7 @@ async def read_files_to_envelope(
                     extra_attributes={
                         tattr.ATTR_FILES_FILE_NAME: extract.file_name,
                         tattr.ATTR_FILES_FILE_ID: extract.file_id,
-                        tattr.ATTR_FILES_PAGES_COUNT: extract.page_layout.pages_total,
+                        tattr.ATTR_FILES_PAGES_COUNT: extract.page_layout.count,
                     },
                 ):
                     file_result = await render_file_result(
@@ -1047,7 +1123,7 @@ async def read_files_to_envelope(
                     sum(item.span_chars for item in file_result.results),
                 )
             if warn:
-                file_result = file_result.model_copy(update={"warnings": warn})
+                file_result.warnings = list(dict.fromkeys([*file_result.warnings,*warn]))
         except (FileReadError, ValueError) as exc:
             files.append(_error_file_result(file_ref, str(exc)))
             continue

@@ -16,7 +16,7 @@ from core.logging import get_logger
 logger = get_logger(__name__)
 
 _EXTRACT_CACHE_TTL_SECONDS: int = 24 * 60 * 60
-_KEY_PREFIX: str = "file_extract:v2"
+_KEY_PREFIX: str = "file_extract:v3"
 
 _installed: ProcessStore[FileExtractCache] = ProcessStore("FileExtractCache")
 
@@ -125,11 +125,11 @@ def require_file_extract_cache() -> FileExtractCache:
 
 
 def extract_cache_key(*, file_id: str | None, checksum: str | None) -> str | None:
-    if file_id is not None and file_id.strip():
-        return f"{_KEY_PREFIX}:{file_id.strip()}"
-    if checksum is not None and checksum.strip():
-        return f"{_KEY_PREFIX}:sha:{checksum.strip()}"
-    return None
+    if not checksum:
+        return None
+    if file_id:
+        return f"{_KEY_PREFIX}:{file_id}:sha:{checksum}"
+    return f"{_KEY_PREFIX}:sha:{checksum}"
 
 
 def _vision_page_key(*, file_id: str | None, checksum: str | None, page: int) -> str | None:

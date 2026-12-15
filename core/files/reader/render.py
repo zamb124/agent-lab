@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from core.files.reader.markdown import page_to_markdown, strip_nested_bytes
 from core.files.reader.models import (
     MAX_READ_BUDGET,
-    TRUNCATION_MARKER,
     ContentMode,
     Continuation,
     FileExtract,
@@ -39,43 +38,26 @@ def _resolve_window(pages_total: int, page_start: int, page_end: int) -> tuple[i
     return start, end
 
 
-def _apply_budget(candidates: list[_Candidate], budget: int) -> tuple[list[PageResult], bool]:
-    """Наполняет budget с усечением последнего фрагмента маркером. Возвращает (results, budget_hit)."""
+def _apply_budget(candidates: list[_Candidate], budget: int, offset: int) -> tuple[list[PageResult], bool]:
+    """Лимит относится только к содержимому. Позиция продолжения — внутри исходной страницы."""
     results: list[PageResult] = []
-    used = 0
-    budget_hit = False
     for candidate in candidates:
-        remaining = budget - used
-        text = candidate.text
-        if len(text) <= remaining:
-            results.append(
-                PageResult(
-                    page=candidate.page,
-                    label=candidate.label,
-                    content_mode=candidate.content_mode,
-                    span_chars=len(text),
-                    truncated=False,
-                    result=text,
-                )
-            )
-            used += len(text)
-            continue
-        if remaining > len(TRUNCATION_MARKER):
-            keep = remaining - len(TRUNCATION_MARKER)
-            truncated_text = text[:keep] + TRUNCATION_MARKER
-            results.append(
-                PageResult(
-                    page=candidate.page,
-                    label=candidate.label,
-                    content_mode=candidate.content_mode,
-                    span_chars=len(truncated_text),
-                    truncated=True,
-                    result=truncated_text,
-                )
-            )
-        budget_hit = True
-        break
-    return results, budget_hit
+        if offset > len(candidate.text):
+            raise ValueError("Offset beyond end of page")
+        text = candidate.text[offset:]
+        if text and not budget:
+            return results, True
+        portion = text[:budget]
+        truncated = len(portion) < len(text)
+        results.append(PageResult(
+            page=candidate.page, label=candidate.label, content_mode=candidate.content_mode,
+            offset=offset, span_chars=len(portion), truncated=truncated, result=portion,
+        ))
+        if truncated:
+            return results, True
+        budget -= len(portion)
+        offset = 0
+    return results, False
 
 
 async def render_file_result(
@@ -89,7 +71,7 @@ async def render_file_result(
     omitted_anchors: set[str] | None = None,
 ) -> FileResult:
     pages = extract.pages
-    pages_total = extract.page_layout.pages_total
+    pages_total = extract.page_layout.count
     warnings = list(extract.warnings)
     file_id = extract.file_id
     nested_items = nested if nested is not None else []
@@ -104,6 +86,7 @@ async def render_file_result(
     base = FileResult(
         file_name=extract.file_name,
         file_id=file_id,
+        source_checksum=extract.source_checksum,
         success=True,
         error="",
         warnings=warnings,
@@ -111,7 +94,7 @@ async def render_file_result(
         mime_type=extract.mime_type,
         read_lane=extract.read_lane,
         page_layout=extract.page_layout,
-        pages_total=extract.page_layout.pages_total,
+        pages_total=extract.page_layout.count,
         content_chars_total=extract.content_chars_total,
         page_start=args.page_start,
         pages_processed=0,
@@ -140,6 +123,8 @@ async def render_file_result(
             update={"stop_reason": StopReason.PAGE_END_REACHED, "complete": False}
         )
 
+    if args.page_end >= pages_total:
+        warnings.append(f"page_end limited to {end}")
     selected = [p for p in pages if start <= p.index <= end]
 
     summarizations_used = False
@@ -179,7 +164,7 @@ async def render_file_result(
             for p in selected
         ]
 
-    results, budget_hit = _apply_budget(candidates, budget)
+    results, budget_hit = _apply_budget(candidates, budget, args.page_offset)
     truncated_any = any(r.truncated for r in results)
     pages_processed = len(results)
 
@@ -195,7 +180,12 @@ async def render_file_result(
 
     complete = stop_reason == StopReason.COMPLETE
 
-    if pages_processed > 0:
+    next_offset = 0
+    if truncated_any:
+        last = results[-1]
+        next_page_start = last.page
+        next_offset = last.offset + last.span_chars
+    elif pages_processed > 0:
         next_page_start = results[-1].page + 1
     else:
         next_page_start = args.page_start
@@ -212,6 +202,8 @@ async def render_file_result(
         file_id=file_id,
         has_more=has_more,
         next_page_start=next_page_start,
+        next_offset=next_offset,
+        page_end=args.page_end if budget_hit else -1,
         page_summarizations=args.page_summarizations,
         budget_stalled=(pages_processed == 0 and budget_hit),
         budget=budget,
@@ -221,6 +213,7 @@ async def render_file_result(
         update={
             "warnings": warnings,
             "pages_processed": pages_processed,
+            "pages_read": [item.page for item in results if not item.truncated],
             "complete": complete,
             "truncated": truncated_any or budget_hit,
             "stop_reason": stop_reason,
@@ -229,6 +222,7 @@ async def render_file_result(
             "continuation": Continuation(
                 file_id=file_id,
                 next_page_start=next_page_start if has_more else 0,
+                next_offset=next_offset,
                 has_more=has_more,
                 next_actions=next_actions,
             ),
@@ -244,6 +238,8 @@ def _build_next_actions(
     file_id: str | None,
     has_more: bool,
     next_page_start: int,
+    next_offset: int,
+    page_end: int,
     page_summarizations: bool,
     budget_stalled: bool,
     budget: int,
@@ -259,8 +255,12 @@ def _build_next_actions(
         quoted = f'names=["{file_name}"]'
     actions: list[str] = []
     if budget_stalled:
-        bigger = min(budget * 2, MAX_READ_BUDGET)
+        bigger = max(1,min(budget * 2, MAX_READ_BUDGET))
         actions.append(f"{tool_name}({quoted}, budget={bigger})")
+    if next_offset:
+        quoted += f", page_offset={next_offset}"
+    if page_end >= 0:
+        quoted += f", page_end={page_end}"
     actions.append(f"{tool_name}({quoted}, page_start={next_page_start})")
     if not page_summarizations:
         actions.append(f"{tool_name}({quoted}, page_summarizations=true)")

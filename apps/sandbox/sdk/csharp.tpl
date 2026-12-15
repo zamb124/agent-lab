@@ -95,5 +95,10 @@ public sealed partial class UserCode
         {
             output.WriteLine(JsonSerializer.Serialize(new {status = "interrupted", state = Current, interrupt = error.Body}));
         }
+        catch (Exception error)
+        {
+            var failure = new {message = error.Message, exception_type = error.GetType().Name, traceback = error.ToString()};
+            output.WriteLine(JsonSerializer.Serialize(new {failure}));
+        }
     }
 }

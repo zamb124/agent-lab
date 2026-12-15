@@ -36,6 +36,7 @@ from core.files.reader.models import (
     Continuation,
     FileReadKind,
     FileResult,
+    FileSelection,
     NestedMode,
     PageLayout,
     PageLayoutKind,
@@ -163,7 +164,8 @@ def _upsert_nested_refs(state: ExecutionState, files: list[FileResult]) -> None:
 def _read_file_capability_kwargs(args: ReadFileArgs, file_ids: list[str]) -> JsonObject:
     dumped = require_json_object(args.model_dump(mode="json"), "ReadFileArgs")
     _ = dumped.pop("names", None)
-    dumped["file_ids"] = file_ids
+    if not args.refs and not args.cursors:
+        dumped["file_ids"] = file_ids
     return dumped
 
 
@@ -171,7 +173,9 @@ def _read_file_capability_kwargs(args: ReadFileArgs, file_ids: list[str]) -> Jso
     name="read_file",
     effects=["read"],
     description=(
-        "Читает вложения из state.files по списку имён names. "
+        "Выбери файлы по names либо refs с file_id, checksum и диапазоном page_start..page_end с нуля. "
+        "mode=overview — узнать page_layout.pages_total без OCR, content — прочитать Markdown. "
+        "При обрезке передай только cursors из continuation.cursor. "
         "Результат страниц — markdown с якорями вложенного content. "
         "nested_mode=refs (default): nested → FileRef в state.files; "
         "nested_mode=parts: markdown + interleaved Image {anchor}: и Part(raw) в tool-result. "
@@ -188,6 +192,10 @@ def _read_file_capability_kwargs(args: ReadFileArgs, file_ids: list[str]) -> Jso
     permission=list(STANDARD_USER_TOOL_GROUPS),
 )
 async def read_file(
+    refs: list[FileSelection] | None = None,
+    cursors: list[str] | None = None,
+    mode: Literal["content","overview"] = "content",
+    page_offset: int = 0,
     names: list[str] | None = None,
     page_start: int = 0,
     page_end: int = -1,
@@ -210,11 +218,17 @@ async def read_file(
     sandbox_client: SandboxClient,
 ) -> JsonObject:
     all_files = state.files
-    if not all_files:
+    if not all_files and not (refs or cursors):
         raise ValueError("No files to read")
 
     resolved_compression = compression if compression is not None else CompressionMode.NEVER
-    if names:
+    if refs or cursors:
+        if names:
+            raise ValueError("Choose names, refs or cursors")
+        file_refs = []
+        errors = []
+        resolved_names = []
+    elif names:
         file_refs, errors = _resolve_file_refs_for_read(state, names)
         resolved_names = names
     else:
@@ -224,6 +238,10 @@ async def read_file(
 
     args = ReadFileArgs(
         names=resolved_names,
+        refs=refs if refs is not None else [],
+        cursors=cursors if cursors is not None else [],
+        mode=mode,
+        page_offset=page_offset,
         page_start=page_start,
         page_end=page_end,
         page_summarizations=page_summarizations,
@@ -248,7 +266,7 @@ async def read_file(
                 err.error if err.error else f"File '{err.file_name}' not found" for err in errors
             )
         )
-    if not file_refs:
+    if not file_refs and not (refs or cursors):
         raise ValueError("No files to read")
 
     file_ids: list[str] = []

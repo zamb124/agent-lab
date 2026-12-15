@@ -10,13 +10,13 @@
 
 Choose Valuation and then Report. Each row shows the quantity on hand and its value.
 
-![Open the valuation report](valuation-report--01-valued-product-found.png)
+![Open the valuation report](valuation-report--01-valuation-report.png)
 
 ## Step 2. Find cocoa in the report
 
 The Cocoa row should show 16 units worth 3,560. Compare the two receipt prices to verify the total.
 
-![Find cocoa in the report](valuation-report--02-valuation-report.png)
+![Find cocoa in the report](valuation-report--02-valued-product-found.png)
 
 ## Step 3. Open the product entries
 

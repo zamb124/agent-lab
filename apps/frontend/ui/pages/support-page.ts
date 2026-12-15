@@ -29,6 +29,7 @@ export class SupportPage extends PlatformPage {
         _message: { state: true },
         _status: { state: true },
     }
+    private readonly _localeSel = this.select((s) => s.i18n.locale);
     declare _replyEmail: string;
     declare _subject: string;
     declare _message: string;
@@ -190,7 +191,7 @@ export class SupportPage extends PlatformPage {
                     </div>
 
                     <footer class="marketing-content-aside">
-                        <a class="marketing-content-aside-link" href="/documentation/">
+                        <a class="marketing-content-aside-link" href=${this._localeSel.value === 'en' ? '/documentation/en/' : '/documentation/'}>
                             <platform-icon name="book-open" size="16"></platform-icon>
                             <span>${this.t('support_page.doc_link')}</span>
                         </a>

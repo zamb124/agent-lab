@@ -28,25 +28,17 @@ os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
     doc_slug="enable-flow-employee",
     title="Включаем агента как AI-сотрудника",
     description=(
-        (
-            (
-                "**Для чего:** Добавьте агента в команду и проверьте его карточку в списке сотрудников.\n\n"
-                "**Какие проблемы решает:** Когда сценарий работает как сотрудник, его можно найти в списке "
-                "команды.\n\n"
-                "**Результат:** на странице команды виден бейдж AI-сотрудника у помощника «Зелёного сада»."
-            )
-        )
+        "**Для чего:** Добавьте агента в команду и проверьте его карточку в списке сотрудников.\n\n"
+        "**Какие проблемы решает:** Когда сценарий работает как сотрудник, его можно найти в списке "
+        "команды.\n\n"
+        "**Результат:** на странице команды виден бейдж AI-сотрудника у помощника «Зелёного сада»."
     ),
     title_en="Enable the agent as an AI employee",
     description_en=(
-        (
-            (
-                "**What for:** Add an agent to your team and find its entry in the member list.\n\n"
-                "**Problems it solves:** When a workflow acts as a team member, you can find it on the team "
-                "list.\n\n"
-                "**Result:** the team page shows an AI employee badge for the Green Garden assistant."
-            )
-        )
+        "**What for:** Add an agent to your team and find its entry in the member list.\n\n"
+        "**Problems it solves:** When a workflow acts as a team member, you can find it on the team "
+        "list.\n\n"
+        "**Result:** the team page shows an AI employee badge for the Green Garden assistant."
     ),
 )
 @pytest.mark.asyncio

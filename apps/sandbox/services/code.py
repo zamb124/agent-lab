@@ -30,6 +30,7 @@ from core.capabilities import (
 )
 from core.config.models import SandboxExecConfig
 from core.context.scope import company_scope
+from core.models.base import StrictBaseModel
 from core.sandbox.build import ProgramBuild
 from core.sandbox.guest.billing import (
     require_project_balance,
@@ -43,6 +44,12 @@ from core.sandbox.registry import SandboxProgram
 from core.tracing.context import reset_current_trace_context, set_current_trace_context
 from core.tracing.operation_span import traced_operation
 from core.tracing.tracer import get_tracer
+
+
+class _FunctionFailure(StrictBaseModel):
+    message: str
+    exception_type: str
+    traceback: str | None = None
 
 
 class CodeService:
@@ -165,7 +172,18 @@ class CodeService:
                         args=request.args, state=request.state, metadata=request.metadata, env=validate_guest_env(request.env),
                     )
                     if ready.is_function:
-                        return CodeExecutionResponse.model_validate(await ready.execute(data, context=request.context))
+                        result = await ready.execute(data, context=request.context)
+                        if "failure" in result:
+                            failure = _FunctionFailure.model_validate(result["failure"])
+                            return code_execution_failed_response(
+                                request, stage="user", message=failure.message[:4096],
+                                exception_type=failure.exception_type[:256],
+                                traceback_text=failure.traceback[-4096:] if failure.traceback else None,
+                            )
+                        response = CodeExecutionResponse.model_validate(result)
+                        if response.error is not None or response.status == "failed":
+                            raise ValueError("invalid SDK result")
+                        return response
                     async with self._project_run(request.context):
                         result = await ready.execute(data, context=request.context)
                         effects = result.pop("platform_effects", [])

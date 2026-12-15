@@ -102,26 +102,18 @@ async def _tsd_product_create(
     title="Полный цикл склада: настройка администратором → смена на ТСД",
     title_en="Full warehouse cycle: admin setup → operator shift on the handheld",
     description=(
-        (
-            (
-                "**Для чего:** Проследите путь товара от настройки склада и приёмки до сборки и отгрузки.\n\n"
-                "**Какие проблемы решает:** показывает, что администратору не нужен программист — все "
-                "справочники заводятся формами; оператору не нужен компьютер — вся работа идёт сканами.\n\n"
-                "**Результат:** склад с топологией, справочниками и правилами; принятый, перемещённый, "
-                "пересчитанный и отгруженный товар — всё записано в журнале движений."
-            )
-        )
+        "**Для чего:** Проследите путь товара от настройки склада и приёмки до сборки и отгрузки.\n\n"
+        "**Какие проблемы решает:** показывает, что администратору не нужен программист — все "
+        "справочники заводятся формами; оператору не нужен компьютер — вся работа идёт сканами.\n\n"
+        "**Результат:** склад с топологией, справочниками и правилами; принятый, перемещённый, "
+        "пересчитанный и отгруженный товар — всё записано в журнале движений."
     ),
     description_en=(
-        (
-            (
-                "**Purpose:** Follow goods from warehouse setup and receiving through picking and shipping.\n\n"
-                "**Problems solved:** shows the admin needs no programmer — every directory is filled through "
-                "forms; the operator needs no desktop — all work is done by scans.\n\n"
-                "**Result:** a warehouse with topology, directories and rules; product received, moved, "
-                "counted and shipped — all posted to the movement log."
-            )
-        )
+        "**Purpose:** Follow goods from warehouse setup and receiving through picking and shipping.\n\n"
+        "**Problems solved:** shows the admin needs no programmer — every directory is filled through "
+        "forms; the operator needs no desktop — all work is done by scans.\n\n"
+        "**Result:** a warehouse with topology, directories and rules; product received, moved, "
+        "counted and shipped — all posted to the movement log."
     ),
 )
 @pytest.mark.asyncio
@@ -699,14 +691,10 @@ async def test_stock_full_lifecycle(
         screenshot_name="tsd-shift-done",
         label_en="The shift ran the full cycle",
         details=(
-            (
-                (
-                    "**Демонстрация результата.** Принято два товара, проведён пересчёт, перемещение между "
-                    "ячейками, сборка двух позиций накладной и переезд паллеты — всё одними сканами и свайпами, "
-                    "на сущностях, которые администратор создал формами.\n\n"
-                    "**Итог.** Сверьте остатки после смены с записями о приёмке, перемещении и отгрузке."
-                )
-            )
+            "**Демонстрация результата.** Принято два товара, проведён пересчёт, перемещение между "
+            "ячейками, сборка двух позиций накладной и переезд паллеты — всё одними сканами и свайпами, "
+            "на сущностях, которые администратор создал формами.\n\n"
+            "**Итог.** Сверьте остатки после смены с записями о приёмке, перемещении и отгрузке."
         ),
         details_en=(
             "**Result demonstration.** Two products received, a count posted, a bin-to-bin move, a "

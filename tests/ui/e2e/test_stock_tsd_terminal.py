@@ -1643,16 +1643,12 @@ async def test_stock_tsd_putaway(
         "очередь."
     ),
     description_en=(
-        (
-            (
-                "**Purpose:** Report a discrepancy and check how it appears on the delivery note.\n\n"
-                "**Problems solved:** the problem button on the run screen opens a sheet: reason, shortage, "
-                "photos. The backend shortens the line, releases the empty spot's reservation and schedules a "
-                "recount — the movement log is fixed by inventory, not by «not found».\n\n"
-                "**Result:** shortage recorded, reserve freed, session closed — the queue gives the next "
-                "work."
-            )
-        )
+        "**Purpose:** Report a discrepancy and check how it appears on the delivery note.\n\n"
+        "**Problems solved:** the problem button on the run screen opens a sheet: reason, shortage, "
+        "photos. The backend shortens the line, releases the empty spot's reservation and schedules a "
+        "recount — the movement log is fixed by inventory, not by «not found».\n\n"
+        "**Result:** shortage recorded, reserve freed, session closed — the queue gives the next "
+        "work."
     ),
 )
 @pytest.mark.asyncio

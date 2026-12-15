@@ -1,14 +1,14 @@
-# Approving agent actions in Linnex Desktop
+# Allow a file edit and turn approval prompts back on
 
-**Purpose:** control the changes the agent makes on your computer.
+**Purpose:** Review the change the agent proposes for your report.
 
-**Problems solved:** inspect the exact lines that will change in a report before approving an edit.
+**Problems solved:** You can approve just one edit. If you enabled automatic edits for the folder, you can restore prompts without restarting the app.
 
-**Result:** approve an edit in the selected folder and restore approval prompts.
+**Result:** The report now says 18% instead of 12%. The next edit will require approval.
 
 ## Step 1. Approval card
 
-When the agent wants to change a file or run a command, a card appears over the window: the tool and the exact change diff. Execution pauses until you decide. Allow permits one action; Reject sends the refusal back and the agent adjusts its plan.
+Compare the two lines in the approval card. Select Allow to approve one edit or Reject to leave the file unchanged. Here the agent proposes replacing 12% with 18%.
 
 ![Approval card](desktop-companion-approval--01-01-approval-card.png)
 

@@ -36,7 +36,7 @@ import httpx2
 from apps.frontend.config import get_frontend_settings
 from apps.frontend.seo.pages import PUBLIC_PAGES, SEO_LOCALES, localized_marketing_path
 from scripts.seo.seo_config import primary_platform_domain, public_mirror_domains, seo_base_url
-from scripts.seo.validate_page import page_errors
+from apps.frontend.seo.validate_page import page_errors
 
 # Страницы из реестра на холодном кэше ждут DSD-рендер через browser-сервис
 # (Playwright + wait_selector): десятки секунд на страницу после выката.

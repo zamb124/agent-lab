@@ -28,25 +28,17 @@ os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
     doc_slug="manage-mcp-servers",
     title="Управляем MCP-серверами компании",
     description=(
-        (
-            (
-                "**Для чего:** Добавьте MCP-сервер компании и проверьте список доступных инструментов.\n\n"
-                "**Какие проблемы решает:** Перед установкой проверьте, не добавил ли другой участник команды "
-                "этот сервер в каталог компании.\n\n"
-                "**Результат:** MCP-сервер установлен, синхронизирован и готов к использованию агентами."
-            )
-        )
+        "**Для чего:** Добавьте MCP-сервер компании и проверьте список доступных инструментов.\n\n"
+        "**Какие проблемы решает:** Перед установкой проверьте, не добавил ли другой участник команды "
+        "этот сервер в каталог компании.\n\n"
+        "**Результат:** MCP-сервер установлен, синхронизирован и готов к использованию агентами."
     ),
     title_en="Manage company MCP servers",
     description_en=(
-        (
-            (
-                "**What for:** Add a company MCP server and review the available tools.\n\n"
-                "**Problems it solves:** Before installing, check whether a colleague has already added this "
-                "server to the company catalog.\n\n"
-                "**Result:** the MCP server is installed, synced, and ready for agents."
-            )
-        )
+        "**What for:** Add a company MCP server and review the available tools.\n\n"
+        "**Problems it solves:** Before installing, check whether a colleague has already added this "
+        "server to the company catalog.\n\n"
+        "**Result:** the MCP server is installed, synced, and ready for agents."
     ),
     timeout_seconds=120,
 )
@@ -202,25 +194,17 @@ async def test_flows_manage_mcp_servers(
     doc_slug="connect-oauth-integrations",
     title="Подключаем внешние аккаунты",
     description=(
-        (
-            (
-                "**Для чего:** Подключите учётную запись внешнего сервиса для работы агента.\n\n"
-                "**Какие проблемы решает:** Если у сервиса несколько учётных записей, проверьте, от чьего "
-                "имени агент будет выполнять действие.\n\n"
-                "**Результат:** открыт список интеграций с поиском и таблицей подключений."
-            )
-        )
+        "**Для чего:** Подключите учётную запись внешнего сервиса для работы агента.\n\n"
+        "**Какие проблемы решает:** Если у сервиса несколько учётных записей, проверьте, от чьего "
+        "имени агент будет выполнять действие.\n\n"
+        "**Результат:** открыт список интеграций с поиском и таблицей подключений."
     ),
     title_en="Connect external accounts",
     description_en=(
-        (
-            (
-                "**What for:** Connect an external account for the agent to use.\n\n"
-                "**Problems it solves:** If a service has several connected accounts, check which account the "
-                "agent will use.\n\n"
-                "**Result:** the integrations list with search and connection table is open."
-            )
-        )
+        "**What for:** Connect an external account for the agent to use.\n\n"
+        "**Problems it solves:** If a service has several connected accounts, check which account the "
+        "agent will use.\n\n"
+        "**Result:** the integrations list with search and connection table is open."
     ),
 )
 @pytest.mark.asyncio

@@ -311,27 +311,19 @@ async def test_flows_agent_decides_to_escalate(
     doc_slug="customer-waits-for-operator",
     title="Что видит покупатель, пока ждёт оператора",
     description=(
-        (
-            (
-                "**Для чего:** Посмотрите на передачу разговора оператору со стороны покупателя.\n\n"
-                "**Какие проблемы решает:** Проверьте, как чат сообщает об ожидании и где появится ответ "
-                "сотрудника.\n\n"
-                "**Результат:** покупатель видит ожидание, карточку задачи и получает ответ оператора прямо в "
-                "ленте чата."
-            )
-        )
+        "**Для чего:** Посмотрите на передачу разговора оператору со стороны покупателя.\n\n"
+        "**Какие проблемы решает:** Проверьте, как чат сообщает об ожидании и где появится ответ "
+        "сотрудника.\n\n"
+        "**Результат:** покупатель видит ожидание, карточку задачи и получает ответ оператора прямо в "
+        "ленте чата."
     ),
     title_en="What the customer sees while waiting for an operator",
     description_en=(
-        (
-            (
-                "**What for:** See what customers see during a handoff to an operator.\n\n"
-                "**Problems it solves:** Check how the chat indicates a wait and where the operator’s reply "
-                "appears.\n\n"
-                "**Result:** the customer sees waiting state, a task badge, and the operator's answer in the "
-                "chat feed."
-            )
-        )
+        "**What for:** See what customers see during a handoff to an operator.\n\n"
+        "**Problems it solves:** Check how the chat indicates a wait and where the operator’s reply "
+        "appears.\n\n"
+        "**Result:** the customer sees waiting state, a task badge, and the operator's answer in the "
+        "chat feed."
     ),
 )
 @pytest.mark.asyncio

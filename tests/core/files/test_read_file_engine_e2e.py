@@ -77,7 +77,7 @@ async def test_extract_cache_hit_on_drilldown(
 
     first_args = ReadFileArgs(names=[file_ref.original_name], budget=2_000)
     first = await read_files_to_envelope([file_ref], first_args, tool_name="read_file")
-    cached = await load_file_extract(file_id=file_ref.file_id, checksum=None)
+    cached = await load_file_extract(file_id=file_ref.file_id, checksum=file_ref.checksum)
     assert cached is not None
     assert cached.pages
 
@@ -109,7 +109,7 @@ async def test_extract_cache_miss_reextracts_without_crash(
     args = ReadFileArgs(names=[file_ref.original_name], budget=180_000)
     _ = await read_files_to_envelope([file_ref], args, tool_name="read_file")
 
-    key = extract_cache_key(file_id=file_ref.file_id, checksum=None)
+    key = extract_cache_key(file_id=file_ref.file_id, checksum=file_ref.checksum)
     assert key is not None
     from core.clients.redis_client import RedisClient
 
@@ -118,7 +118,7 @@ async def test_extract_cache_miss_reextracts_without_crash(
 
     again = await read_files_to_envelope([file_ref], args, tool_name="read_file")
     assert again.files[0].success is True
-    restored = await load_file_extract(file_id=file_ref.file_id, checksum=None)
+    restored = await load_file_extract(file_id=file_ref.file_id, checksum=file_ref.checksum)
     assert restored is not None
 
 
@@ -211,7 +211,7 @@ async def test_manual_extract_store_roundtrip(
         file_id="manual-roundtrip-id",
     )
     await store_file_extract(extract)
-    loaded = await load_file_extract(file_id="manual-roundtrip-id", checksum=None)
+    loaded = await load_file_extract(file_id="manual-roundtrip-id", checksum=extract.source_checksum)
     assert loaded is not None
     assert loaded.page_layout.pages_total == extract.page_layout.pages_total
     assert loaded.source_checksum == extract.source_checksum

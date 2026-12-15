@@ -28,7 +28,12 @@ import httpx2
 
 from apps.frontend.config import get_frontend_settings
 from apps.frontend.seo.blog_files import blog_index_path, blog_post_html_path, read_blog_index
-from apps.frontend.seo.pages import PUBLIC_PAGES, SEO_LOCALES, localized_marketing_path
+from apps.frontend.seo.pages import (
+    PUBLIC_PAGES,
+    SEO_LOCALES,
+    localized_marketing_path,
+    preview_path,
+)
 from core.platform_brand.resolver import (
     BrandResolver,
     install_brand_resolver,
@@ -105,6 +110,15 @@ def read_manifest(path: Path) -> dict[str, str]:
     return result
 
 
+def _documentation_hash(directory: Path) -> str:
+    markdown = (directory / "index.md").read_text(encoding="utf-8")
+    digest = hashlib.sha256(markdown.encode())
+    # Изменение только снимка экрана тоже меняет инструкцию.
+    for name in re.findall(r"!\[.*?\]\(\.\./([\w.-]+\.png)\)", markdown):
+        digest.update((directory.parent / name).read_bytes())
+    return digest.hexdigest()
+
+
 def content_manifest() -> dict[str, str]:
     """Не считать отсутствующий том, пустой индекс или битую сборку удалением страниц."""
     base = resolve_seo_base_url()
@@ -113,10 +127,25 @@ def content_manifest() -> dict[str, str]:
         folder = REPO_ROOT / "core/i18n/translations" / locale
         landing = parse_json_object((folder / "landing.json").read_text(encoding="utf-8"))
         products = parse_json_object((folder / "frontend_products.json").read_text(encoding="utf-8"))
+        frontend = parse_json_object((folder / "frontend.json").read_text(encoding="utf-8"))
+        legal = {"policy": "privacy", "terms": "terms", "cookies": "cookies", "consent/cookies": "cookie_consent"}
+        sections = {
+            "search": "search_page", "blog": "blog_page", "about": "about_page",
+            "roadmap": "roadmap_page", "demo/digital-workers": "digital_workers",
+        }
         for page in PUBLIC_PAGES:
             path = localized_marketing_path(page.path, locale)
-            value = products[page.path.split("/")[-1]] if page.kind in {"product", "solution"} else landing
-            data = json.dumps([page.route_key, value], sort_keys=True).encode()
+            if page.kind in {"product", "solution"}:
+                value = products[page.path.split("/")[-1]]
+            elif page.path in legal:
+                value = parse_json_object((folder / f"{legal[page.path]}.json").read_text(encoding="utf-8"))
+            elif page.path == "support":
+                value = frontend["support_page"]
+            elif page.path in sections:
+                value = landing[sections[page.path]]
+            else:
+                value = {key: content for key, content in landing.items() if key not in sections.values()}
+            data = json.dumps([page.route_key, value, preview_path(page.path, locale)], sort_keys=True).encode()
             current[f"{base}/{path}"] = hashlib.sha256(data).hexdigest()
         prefix = "en/" if locale == "en" else ""
         dist = REPO_ROOT / "documentation-dist"
@@ -130,8 +159,7 @@ def content_manifest() -> dict[str, str]:
             if not url.startswith(f"{base}/documentation/{prefix}") or ".." in url:
                 raise ValueError(f"Некорректный URL в {sitemap}")
             directory = dist / url.removeprefix(f"{base}/documentation/").strip("/")
-            markdown = directory / "index.md"
-            current[url] = hashlib.sha256(markdown.read_bytes()).hexdigest()
+            current[url] = _documentation_hash(directory)
     posts = read_blog_index()
     if not posts:
         raise ValueError(f"Пустой или повреждённый индекс {blog_index_path()}")
@@ -142,6 +170,9 @@ def content_manifest() -> dict[str, str]:
                 continue
             url = base + "/" + localized_marketing_path(f"blog/{slug}", locale)
             current[url] = hashlib.sha256(blog_post_html_path(slug, locale).read_bytes()).hexdigest()
+    for locale in SEO_LOCALES:
+        url = base + "/" + localized_marketing_path("blog", locale)
+        current[url] = hashlib.sha256((current[url] + json.dumps(posts, sort_keys=True)).encode()).hexdigest()
     return current
 
 

@@ -452,16 +452,15 @@ async def test_packages_containers(
     title_en="Inventory count: reconcile actual vs recorded",
     description=(
         "**Для чего:** Пересчитайте товар в ячейке и запишите расхождение с учётным остатком.\n\n"
-        "**Какие проблемы решает:** товар теряется, бьётся, пересортивается — без пересчёта учёт "
-        "расходится с полкой. Здесь видно, какие ячейки пора пересчитать.\n\n"
-        "**Результат:** вы внесли факт, применили пересчёт — остаток подровнялся под реальность."
+        "**Какие проблемы решает:** Если товар повредили или положили в другую ячейку, количество на "
+        "полке может отличаться от остатка в системе. Список слева подскажет, где пора провести пересчёт.\n\n"
+        "**Результат:** В ячейке нашли 7 единиц товара вместо 10. После подтверждения в учёте осталось 7."
     ),
     description_en=(
         "**Purpose:** Count the items in a bin and record the difference from the system balance.\n\n"
-        "**Problems solved:** goods get lost, broken or mixed up — without counts the records drift "
-        "from the shelf. The screen shows which bins are due for counting.\n\n"
-        "**Result:** you entered the actual count, applied it — the recorded stock now matches "
-        "reality."
+        "**Problems solved:** Damaged or misplaced items can throw off the recorded balance. "
+        "The list on the left shows which bins are due for a count.\n\n"
+        "**Result:** You counted 7 units instead of 10. Once you confirm the count, the system shows 7."
     ),
 )
 @pytest.mark.asyncio
@@ -511,7 +510,7 @@ async def test_inventory_count(
         ),
     )
     await scenario.step(
-        "Выберите ячейку из списка «пора считать»",
+        "Выберите ячейку в разделе «Ячейки к пересчёту»",
         page,
         focus=None,
         screenshot_name="inventory-due-list",
@@ -552,19 +551,17 @@ async def test_inventory_count(
         screenshot_name="inventory-fact-entered",
         label_en="Enter the actual quantity",
         details=(
-            "В колонке «Факт» впишите, сколько реально лежит на полке, и "
-            "нажмите галочку — система запомнит значение и подсветит "
-            "расхождение с учётным количеством."
+            "В ячейке числится 10 единиц товара. Если при пересчёте вы нашли 7, введите 7 в колонку "
+            "«Факт» и нажмите «Записать». Пока вы не примените разницу, в учёте останется 10."
         ),
         details_en=(
-            "In the «Actual» column type what is really on the shelf and "
-            "press the checkmark — the system records the value and "
-            "highlights the gap versus the book quantity."
+            "The bin shows 10 units on hand. If you count 7, enter 7 in the Counted column and select "
+            "Record. The quantity on hand stays at 10 until you apply the difference."
         ),
     )
 
     apply_btn = page.locator(
-        "stock-inventory-page .main platform-button[variant='primary']"
+        "stock-inventory-page page-header platform-button[slot='actions'][variant='primary']"
     ).first
     await apply_btn.locator("button").click()
     confirm = page.locator("platform-confirm-modal")
@@ -579,22 +576,14 @@ async def test_inventory_count(
         screenshot_name="inventory-applied",
         label_en="Apply the count",
         details=(
-            (
-                (
-                    "**Демонстрация результата.** Нажмите «Применить». Проверьте, что остаток в ячейке совпадает "
-                    "с количеством, которое вы ввели.\n\n"
-                    "**Итог.** Если количество изменилось, разницу можно проверить в журнале движений."
-                )
-            )
+            "Вверху страницы нажмите «Применить разницу» и подтвердите пересчёт.\n\n"
+            "**Демонстрация результата.** В строке товара теперь указано 7 единиц вместо 10.\n\n"
+            "**Итог.** Остаток в ячейке уменьшился на 3 единицы. Проверьте корректировку в журнале движений."
         ),
         details_en=(
-            (
-                (
-                    "**Result demonstration.** Select Apply. Check that the bin balance matches the quantity you "
-                    "entered.\n\n"
-                    "**Summary.** If the quantity changed, look up the adjustment in the movement log."
-                )
-            )
+            "Select Apply difference at the top of the page and confirm the count.\n\n"
+            "**Result demonstration.** The product row now shows 7 units instead of 10.\n\n"
+            "**Summary.** The bin balance fell by 3 units. Check the adjustment in the movement log."
         ),
     )
 

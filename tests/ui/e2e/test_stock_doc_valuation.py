@@ -177,22 +177,14 @@ async def test_valuation_report(
         screenshot_name="valuation-journal",
         label_en="Verify the two receipts",
         details=(
-            (
-                (
-                    "**Демонстрация результата.** В журнале две записи о поступлении какао. Десять единиц по 200 "
-                    "стоят 2 000, ещё шесть по 260 стоят 1 560.\n\n"
-                    "**Итог.** Сумма поставок равна 3 560. Сравните её с суммой в строке «Какао» в отчёте."
-                )
-            )
+            "**Демонстрация результата.** В журнале две записи о поступлении какао. Десять единиц по 200 "
+            "стоят 2 000, ещё шесть по 260 стоят 1 560.\n\n"
+            "**Итог.** Сумма поставок равна 3 560. Сравните её с суммой в строке «Какао» в отчёте."
         ),
         details_en=(
-            (
-                (
-                    "**Result demonstration.** The journal lists two cocoa receipts. Ten units at 200 cost 2,000 "
-                    "and six at 260 cost 1,560.\n\n"
-                    "**Summary.** The two receipts add up to 3,560. Compare this with the Cocoa row in the "
-                    "report."
-                )
-            )
+            "**Result demonstration.** The journal lists two cocoa receipts. Ten units at 200 cost 2,000 "
+            "and six at 260 cost 1,560.\n\n"
+            "**Summary.** The two receipts add up to 3,560. Compare this with the Cocoa row in the "
+            "report."
         ),
     )

@@ -671,25 +671,17 @@ async def test_worktracker_track_work_on_board(
     doc_slug="my-tasks",
     title="Мои задачи: всё, что назначено мне",
     description=(
-        (
-            (
-                "**Для чего:** Откройте список своих задач и добавьте напоминание для себя.\n\n"
-                "**Какие проблемы решает:** не нужно спрашивать в чате, что на вас висит: весь список в одном "
-                "месте, а свою задачу можно добавить прямо здесь.\n\n"
-                "**Результат:** вы видите свои задачи, открываете любую для деталей и создаёте личную задачу."
-            )
-        )
+        "**Для чего:** Откройте список своих задач и добавьте напоминание для себя.\n\n"
+        "**Какие проблемы решает:** не нужно спрашивать в чате, что на вас висит: весь список в одном "
+        "месте, а свою задачу можно добавить прямо здесь.\n\n"
+        "**Результат:** вы видите свои задачи, открываете любую для деталей и создаёте личную задачу."
     ),
     title_en="My tasks: everything assigned to me",
     description_en=(
-        (
-            (
-                "**What for:** Open your tasks and add a personal reminder.\n\n"
-                "**Problems solved:** no need to ask in chat what's on you: the whole list is in one place, "
-                "and you can add your own task right here.\n\n"
-                "**Result:** you see your tasks, open any of them for details and create a personal task."
-            )
-        )
+        "**What for:** Open your tasks and add a personal reminder.\n\n"
+        "**Problems solved:** no need to ask in chat what's on you: the whole list is in one place, "
+        "and you can add your own task right here.\n\n"
+        "**Result:** you see your tasks, open any of them for details and create a personal task."
     ),
 )
 @pytest.mark.asyncio

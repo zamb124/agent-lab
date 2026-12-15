@@ -274,24 +274,16 @@ async def test_stock_admin_waves(
     title="Партии и сроки годности: FEFO под контролем",
     title_en="Lots and expiry dates: FEFO under control",
     description=(
-        (
-            (
-                "**Для чего:** Найдите партии с ближайшим сроком годности и добавьте новую партию товара.\n\n"
-                "**Какие проблемы решает:** статусы FEFO подсвечены прямо в списке — не нужно считать даты в "
-                "уме; новая партия заводится формой, без ручного редактирования остатков.\n\n"
-                "**Результат:** партия создана и видна в реестре со сроком и статусом."
-            )
-        )
+        "**Для чего:** Найдите партии с ближайшим сроком годности и добавьте новую партию товара.\n\n"
+        "**Какие проблемы решает:** статусы FEFO подсвечены прямо в списке — не нужно считать даты в "
+        "уме; новая партия заводится формой, без ручного редактирования остатков.\n\n"
+        "**Результат:** партия создана и видна в реестре со сроком и статусом."
     ),
     description_en=(
-        (
-            (
-                "**Purpose:** Find lots approaching expiry and register a new lot.\n\n"
-                "**Problems solved:** FEFO statuses are highlighted right in the list — no mental date math; "
-                "a new lot is created with a form, no manual stock editing.\n\n"
-                "**Result:** the lot is created and visible in the registry with expiry and status."
-            )
-        )
+        "**Purpose:** Find lots approaching expiry and register a new lot.\n\n"
+        "**Problems solved:** FEFO statuses are highlighted right in the list — no mental date math; "
+        "a new lot is created with a form, no manual stock editing.\n\n"
+        "**Result:** the lot is created and visible in the registry with expiry and status."
     ),
 )
 @pytest.mark.asyncio

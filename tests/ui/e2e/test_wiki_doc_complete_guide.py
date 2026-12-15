@@ -26,26 +26,18 @@ _DESKTOP = ViewportSize(width=1440, height=900)
     title="Полный маршрут: от пустого дерева до опубликованной страницы",
     title_en="Complete route: from empty tree to published page",
     description=(
-        (
-            (
-                "**Для чего:** Напишите первую инструкцию в Wiki и откройте её для коллег.\n\n"
-                "**Какие проблемы решает:** регламенты и инструкции лежат в чатах и файлах. Здесь вы увидите, "
-                "как появляется аккуратная страница с заголовками, списками и общим доступом.\n\n"
-                "**Результат:** страница написана, автосохранена и открыта для всей компании — коллеги уже "
-                "могут её читать."
-            )
-        )
+        "**Для чего:** Напишите первую инструкцию в Wiki и откройте её для коллег.\n\n"
+        "**Какие проблемы решает:** регламенты и инструкции лежат в чатах и файлах. Здесь вы увидите, "
+        "как появляется аккуратная страница с заголовками, списками и общим доступом.\n\n"
+        "**Результат:** страница написана, автосохранена и открыта для всей компании — коллеги уже "
+        "могут её читать."
     ),
     description_en=(
-        (
-            (
-                "**Purpose:** Write your first Wiki guide and share it with colleagues.\n\n"
-                "**Problems solved:** rules and instructions scattered in chats and files. Here you will see "
-                "a tidy page with headings, lists and shared access appear.\n\n"
-                "**Result:** the page is written, autosaved and opened to the whole company — colleagues can "
-                "already read it."
-            )
-        )
+        "**Purpose:** Write your first Wiki guide and share it with colleagues.\n\n"
+        "**Problems solved:** rules and instructions scattered in chats and files. Here you will see "
+        "a tidy page with headings, lists and shared access appear.\n\n"
+        "**Result:** the page is written, autosaved and opened to the whole company — colleagues can "
+        "already read it."
     ),
 )
 @pytest.mark.asyncio

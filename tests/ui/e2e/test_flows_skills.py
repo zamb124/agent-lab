@@ -48,27 +48,19 @@ _RETURN_SKILL_BODY = (
     doc_slug="manage-agent-skills",
     title="Создаём Skill «Возврат заказа»",
     description=(
-        (
-            (
-                "**Для чего:** Опишите порядок возврата заказа и сохраните его как навык агента.\n\n"
-                "**Какие проблемы решает:** В навыке собраны правила и действия для одной задачи. Его можно "
-                "подключить к нескольким агентам.\n\n"
-                "**Результат:** Skill «Возврат заказа» есть в библиотеке с именем, описанием и текстом "
-                "процедуры."
-            )
-        )
+        "**Для чего:** Опишите порядок возврата заказа и сохраните его как навык агента.\n\n"
+        "**Какие проблемы решает:** В навыке собраны правила и действия для одной задачи. Его можно "
+        "подключить к нескольким агентам.\n\n"
+        "**Результат:** Skill «Возврат заказа» есть в библиотеке с именем, описанием и текстом "
+        "процедуры."
     ),
     title_en="Create the Order return Skill",
     description_en=(
-        (
-            (
-                "**What for:** Write a returns procedure and save it as an agent skill.\n\n"
-                "**Problems it solves:** A skill groups the instructions and actions for a task. You can "
-                "assign it to more than one agent.\n\n"
-                "**Result:** the Order return Skill is in the library with name, description, and procedure "
-                "text."
-            )
-        )
+        "**What for:** Write a returns procedure and save it as an agent skill.\n\n"
+        "**Problems it solves:** A skill groups the instructions and actions for a task. You can "
+        "assign it to more than one agent.\n\n"
+        "**Result:** the Order return Skill is in the library with name, description, and procedure "
+        "text."
     ),
 )
 @pytest.mark.asyncio
@@ -389,25 +381,17 @@ async def test_flows_attach_skills_to_agent(
     doc_slug="skills-unlock-in-chat",
     title="Skill активируется в чате",
     description=(
-        (
-            (
-                "**Для чего:** Спросите о возврате в чате и проверьте, выбрал ли агент нужный навык.\n\n"
-                "**Какие проблемы решает:** Сравните список доступных инструментов до и после вопроса, "
-                "который включает навык.\n\n"
-                "**Результат:** в чате виден чип загрузки Skill и ответ с расчётом."
-            )
-        )
+        "**Для чего:** Спросите о возврате в чате и проверьте, выбрал ли агент нужный навык.\n\n"
+        "**Какие проблемы решает:** Сравните список доступных инструментов до и после вопроса, "
+        "который включает навык.\n\n"
+        "**Результат:** в чате виден чип загрузки Skill и ответ с расчётом."
     ),
     title_en="A Skill unlocks in chat",
     description_en=(
-        (
-            (
-                "**What for:** Ask about a return in chat and check which skill the agent selected.\n\n"
-                "**Problems it solves:** Compare the available tools before and after the question that "
-                "activates the skill.\n\n"
-                "**Result:** the chat shows a Skill load chip and a reply with the calculation."
-            )
-        )
+        "**What for:** Ask about a return in chat and check which skill the agent selected.\n\n"
+        "**Problems it solves:** Compare the available tools before and after the question that "
+        "activates the skill.\n\n"
+        "**Result:** the chat shows a Skill load chip and a reply with the calculation."
     ),
     timeout_seconds=120,
 )

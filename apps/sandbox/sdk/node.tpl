@@ -57,7 +57,13 @@ export async function execute(invokeProgram) {
         process.stdout.write(JSON.stringify({status: "completed", state, state_returned: value === state,
                                             result: value === state ? null : value}));
     } catch (error) {
-        if (!(error instanceof Interrupt || error instanceof FlowInterrupt)) throw error;
+        if (!(error instanceof Interrupt || error instanceof FlowInterrupt)) {
+            const failure = error instanceof Error
+                ? {message: error.message || error.name, exception_type: error.name, traceback: error.stack}
+                : {message: String(error) || "Error", exception_type: "Error"};
+            process.stdout.write(JSON.stringify({failure}));
+            return;
+        }
         const interrupt = error instanceof FlowInterrupt
             ? {kind: error.body.kind ?? "user_message", body: error.body} : error.body;
         process.stdout.write(JSON.stringify({status: "interrupted", interrupt, state}));

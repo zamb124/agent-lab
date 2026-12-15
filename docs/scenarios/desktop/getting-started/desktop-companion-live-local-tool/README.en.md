@@ -1,10 +1,10 @@
-# Live dialogue: the agent reads a file from your computer
+# Ask about a file on your computer
 
-**Purpose:** show the path “chat message → local tool → real file → agent answer” without uploading the file.
+**Purpose:** Ask about a report by typing its path in the chat.
 
-**Problems solved:** you write in the familiar chat while execution happens on your computer inside the chosen folder.
+**Problems solved:** If several folders contain reports with the same name, check the path in the chat history to see which one the agent read.
 
-**Result:** the feed shows the local tool with the file name and the agent answers from the real contents.
+**Result:** The chat shows the file path and the agent’s answer.
 
 ## Step 1. Workspace agent
 
@@ -14,13 +14,13 @@ In the catalog find the agent allowed to use the workspace folder. Search by nam
 
 ## Step 2. Question about a local file
 
-Write an ordinary request in the chat and name a path inside the workspace folder. There is nothing to upload: the agent asks the app to read the file on your computer.
+Type “Read documents/отчёт.txt and tell me what it says.” Use the path relative to the workspace folder so the agent opens the right file.
 
 ![Question about a local file](desktop-companion-live-local-tool--02-02-file-question.png)
 
 ## Step 3. Live local tool chip
 
-The agent called `local_read`; the app executed it on the computer and returned the real file contents. Such actions stand out in the feed: device icon, tool verb and the path inside the workspace folder.
+Find the device icon in the chat. The `read` action and filename appear next to it. Check the path against the one in your message.
 
 ![Live local tool chip](desktop-companion-live-local-tool--03-03-live-local-tool-chip.png)
 

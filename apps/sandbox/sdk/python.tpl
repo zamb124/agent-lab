@@ -1,4 +1,6 @@
+import __future__
 import asyncio
+import traceback
 import importlib.util
 import inspect
 import json
@@ -65,7 +67,7 @@ async def main():
         setattr(user, name, module)
         if name not in sys.stdlib_module_names:
             sys.modules[name] = module
-    code = spec.loader.get_code(spec.name)
+    code = compile(spec.loader.get_source(spec.name), spec.origin, "exec", flags=__future__.annotations.compiler_flag)
     print("ready", file=calls, flush=True)
     request = json.loads(sys.stdin.readline())
     state.update(request["state"])
@@ -83,4 +85,7 @@ except FlowInterrupt as exc:
     response = {"status": "interrupted", "interrupt": {"kind": exc.body.get("kind", "user_message"), "body": exc.body}}
 except Interrupt as exc:
     response = {"status": "interrupted", "interrupt": exc.args[0]}
+except Exception as exc:
+    response = {"failure": {"message": str(exc) or type(exc).__name__, "exception_type": type(exc).__name__,
+                            "traceback": traceback.format_exc()}}
 json.dump({**response, "state": state}, out, ensure_ascii=False, allow_nan=False)

@@ -8,7 +8,7 @@
 
 ## Step 1. Open the agent catalog
 
-On the Flows home, the agent catalog is on the left. Here you can not only search existing assistants but also create a new one.
+Open the catalog on the left of the Flows home page and find the button to create an agent.
 
 ![Open the agent catalog](create-first-agent--01-catalog-before-create.png)
 

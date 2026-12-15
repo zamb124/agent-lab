@@ -91,28 +91,20 @@ async def _create_agent_wizard_steps(
     doc_slug="agent-plan-via-skill",
     title="План шагов агента через Skill",
     description=(
-        (
-            (
-                "**Для чего:** Подключите навык планирования и посмотрите, как агент разбивает задачу на "
-                "шаги.\n\n"
-                "**Какие проблемы решает:** Для длинного запроса полезно видеть, что агент уже сделал и какие "
-                "шаги остались.\n\n"
-                "**Результат:** у «Помощника Зелёного сада» в чате появляется план шагов; готовые шаги "
-                "зачёркнуты, текущий выделен."
-            )
-        )
+        "**Для чего:** Подключите навык планирования и посмотрите, как агент разбивает задачу на "
+        "шаги.\n\n"
+        "**Какие проблемы решает:** Для длинного запроса полезно видеть, что агент уже сделал и какие "
+        "шаги остались.\n\n"
+        "**Результат:** у «Помощника Зелёного сада» в чате появляется план шагов; готовые шаги "
+        "зачёркнуты, текущий выделен."
     ),
     title_en="Agent step plan via Skill",
     description_en=(
-        (
-            (
-                "**What for:** Enable the planning skill and inspect the steps the agent proposes.\n\n"
-                "**Problems it solves:** On a long request, the plan shows what the agent has done and what "
-                "remains.\n\n"
-                "**Result:** the Green Garden Assistant chat shows a step plan; completed steps are struck "
-                "through and the current one is highlighted."
-            )
-        )
+        "**What for:** Enable the planning skill and inspect the steps the agent proposes.\n\n"
+        "**Problems it solves:** On a long request, the plan shows what the agent has done and what "
+        "remains.\n\n"
+        "**Result:** the Green Garden Assistant chat shows a step plan; completed steps are struck "
+        "through and the current one is highlighted."
     ),
     timeout_seconds=120,
 )

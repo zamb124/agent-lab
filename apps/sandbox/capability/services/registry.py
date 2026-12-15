@@ -16,7 +16,7 @@ from hashlib import sha256
 from typing import Literal
 
 from a2a.types import Message, Part, Role
-from pydantic import ValidationError
+from pydantic import BaseModel
 
 from apps.sandbox.capability.services.context_service import CapabilityContextService
 from apps.sandbox.capability.services.crm_capabilities import (
@@ -114,14 +114,13 @@ from core.data_tables.service import DataTableService
 from core.errors.boundary import PlatformAccessDeniedError, PlatformNotFoundError
 from core.files.audio_probe import probe_audio_duration_seconds_from_upload
 from core.files.create_spec import (
-    RUNTIME_FLOW_ID,
     FileCreateSpec,
     FilePostCreate,
     FileSourceKind,
     FileSourceRef,
 )
 from core.files.docx_template import DocxTemplater
-from core.files.file_ref import FileRef, stored_file_ref
+from core.files.file_ref import stored_file_ref
 from core.files.image_region import (
     locate_image_regions,
     materialize_image_regions,
@@ -133,9 +132,10 @@ from core.files.object_store.policy import authorize_file, principal_can_view_fi
 from core.files.object_store.principals import ExecutionPrincipal
 from core.files.reader import FileReadError
 from core.files.reader.engine import read_files_to_envelope
-from core.files.reader.models import ReadFileArgs, ReadFileEnvelope
+from core.files.reader.models import FileSelection, ReadFileArgs, ReadFileEnvelope
 from core.files.reader.service import read_stored_file_by_id
 from core.files.registry import default_retention_for_source
+from core.files.retention import FileRetentionKind, FileRetentionSpec
 from core.files.service import FilesService
 from core.files.writer import ContentMode, FileWriteError, FileWriter, WriteOptions
 from core.http.client import HttpRequestKwargs
@@ -263,8 +263,19 @@ def _object_schema(description: str) -> JsonObject:
     return {"type": "object", "description": description, "additionalProperties": True}
 
 
+class _ReadPosition(BaseModel):
+    selection: FileSelection
+    args: ReadFileArgs
+
+
+def _position_key(request: CapabilityCallRequest, cursor: str) -> str:
+    context = request.context
+    scope = json.dumps([context.company_id,context.user_id,context.flow_id,context.session_id,cursor])
+    return "files:read:" + sha256(scope.encode()).hexdigest()
+
+
 def _files_read_input_schema() -> JsonObject:
-    """ReadFileArgs без names + обязательный file_ids (capability-контракт)."""
+    """ReadFileArgs с выборкой по ID, адресам или курсорам."""
     raw = require_json_object(ReadFileArgs.model_json_schema(), "ReadFileArgs.json_schema")
     properties = require_json_object(
         raw.get("properties") if isinstance(raw.get("properties"), dict) else {},
@@ -277,7 +288,7 @@ def _files_read_input_schema() -> JsonObject:
         "items": {"type": "string", "minLength": 1},
         "minItems": 1,
     }
-    required: list[str] = ["file_ids"]
+    required: list[str] = []
     required_raw = raw.get("required")
     if isinstance(required_raw, list):
         for item in required_raw:
@@ -586,6 +597,15 @@ def _http_query_params(params: JsonObject) -> dict[str, str]:
             raise TypeError("params values must be strings, numbers or booleans")
         encoded[key] = str(value)
     return encoded
+
+
+def _session_output_spec(request: CapabilityCallRequest) -> FileCreateSpec:
+    """Generated documents belong to the originating session. Keep durable output permanent."""
+    return FileCreateSpec(
+        source_kind=FileSourceKind.FLOW_SESSION,
+        source_ref=FileSourceRef(flow_id=request.context.flow_id, session_id=request.context.session_id),
+        retention=FileRetentionSpec(kind=FileRetentionKind.PERMANENT),
+    )
 
 
 def _writer_options(request: CapabilityCallRequest) -> WriteOptions:
@@ -2545,11 +2565,7 @@ class CapabilityRegistry:
         writer = FileWriter.bind_for_upload(
             files_service=self._files_service,
             options=_writer_options(request),
-            default_spec=FileCreateSpec(
-                source_kind=FileSourceKind.FLOW_ASSET,
-                source_ref=FileSourceRef(flow_id=RUNTIME_FLOW_ID),
-                retention=default_retention_for_source(FileSourceKind.FLOW_ASSET),
-            ),
+            default_spec=_session_output_spec(request),
         )
         with self._context_service.activate(context):
             try:
@@ -2799,42 +2815,63 @@ class CapabilityRegistry:
         if "file_id" in payload:
             raise ValueError("files.read does not accept file_id; pass file_ids")
         file_ids_raw = payload.pop("file_ids", None)
-        if not isinstance(file_ids_raw, list) or len(file_ids_raw) == 0:
-            raise ValueError("file_ids must be a non-empty list of strings")
-        file_ids: list[str] = []
-        for item in file_ids_raw:
-            if not isinstance(item, str) or item.strip() == "":
-                raise ValueError("file_ids items must be non-empty strings")
-            file_ids.append(item.strip())
-        try:
-            read_args = ReadFileArgs.model_validate(payload)
-        except ValidationError as exc:
-            raise ValueError(str(exc)) from exc
+        args = ReadFileArgs.model_validate(payload)
+        selections = list(args.refs)
+        if file_ids_raw is not None:
+            if selections or args.cursors or not isinstance(file_ids_raw, list):
+                raise ValueError("Select by file_ids, refs or cursors")
+            for fid in file_ids_raw:
+                if not isinstance(fid,str) or not fid.strip():
+                    raise ValueError("file_ids items must be non-empty strings")
+                selections.append(FileSelection(file_id=fid, page_start=args.page_start, page_end=args.page_end))
+        positions: list[_ReadPosition] = []
+        for cursor in args.cursors:
+            stored = await self._redis_client.get(_position_key(request,cursor))
+            if stored is None:
+                raise ValueError("Unknown or expired read cursor")
+            positions.append(_ReadPosition.model_validate_json(stored))
+        if not positions and not selections:
+            raise ValueError("file_ids, refs or cursors must be a non-empty list")
+        if not positions:
+            positions = [_ReadPosition(selection=ref,args=args.model_copy(update={
+                "refs":[], "page_start":ref.page_start,"page_end":ref.page_end,
+            })) for ref in selections]
 
         context = await self._context_service.build_context(request.context)
         with self._context_service.activate(context):
-            file_refs: list[FileRef] = []
-            for file_id in file_ids:
-                try:
-                    record = await self._require_authorized_file(request, file_id)
-                    file_refs.append(stored_file_ref(record))
-                except PlatformNotFoundError as exc:
-                    raise ValueError(str(exc)) from exc
-            read_args = read_args.model_copy(
-                update={"names": [file_ref.original_name for file_ref in file_refs]}
-            )
-            try:
-                envelope = await read_files_to_envelope(
-                    file_refs,
-                    read_args,
-                    tool_name="read_file",
-                )
-            except FileReadError as exc:
-                raise ValueError(str(exc)) from exc
-        return require_json_object(
-            envelope.model_dump(mode="json"),
-            "files.read.response",
-        )
+            envelope = ReadFileEnvelope(success=True,tool="read_file",files_processed=len(positions),budget=args.budget,result_chars_returned=0)
+            left = args.budget
+            for index, position in enumerate(positions):
+                ref = position.selection
+                record = await self._require_authorized_file(request,ref.file_id)
+                if ref.checksum and record.checksum != ref.checksum:
+                    raise ValueError("File changed since read")
+                budget = left // (len(positions) - index)
+                if args.cursors and "budget" not in payload:
+                    budget = min(budget,position.args.budget)
+                options = position.args.model_copy(update={"budget":budget,"names":[record.original_name]})
+                if ref.path:
+                    options = options.model_copy(update={"refs":[ref]})
+                batch = await read_files_to_envelope([stored_file_ref(record)],options,tool_name="read_file")
+                file = batch.files[0]
+                if file.continuation.has_more and file.truncated and budget:
+                    cursor = uuid.uuid4().hex
+                    start = file.continuation.next_page_start
+                    resume = _ReadPosition(
+                        selection=ref.model_copy(update={"checksum":record.checksum,"page_start":start}),
+                        args=options.model_copy(update={"refs":[],"page_start":start,
+                            "page_offset":file.continuation.next_offset}),
+                    )
+                    if not await self._redis_client.set(_position_key(request,cursor),resume.model_dump_json(),ttl=3600):
+                        raise FileReadError("Cannot save read cursor")
+                    file.continuation.cursor = cursor
+                    file.continuation.next_actions = [f'read_file(cursors=["{cursor}"])']
+                envelope.files.append(file)
+                envelope.names.append(record.original_name)
+                left -= batch.result_chars_returned
+                envelope.result_chars_returned += batch.result_chars_returned
+            envelope.success = all(file.success for file in envelope.files)
+        return require_json_object(envelope.model_dump(mode="json"),"files.read.response")
 
     async def _files_locate_image_regions(self, request: CapabilityCallRequest) -> JsonObject:
         sections = request.kwargs.get("sections")
@@ -3025,11 +3062,7 @@ class CapabilityRegistry:
         writer = FileWriter.bind_for_upload(
             files_service=self._files_service,
             options=_writer_options(request),
-            default_spec=FileCreateSpec(
-                source_kind=FileSourceKind.FLOW_ASSET,
-                source_ref=FileSourceRef(flow_id=RUNTIME_FLOW_ID),
-                retention=default_retention_for_source(FileSourceKind.FLOW_ASSET),
-            ),
+            default_spec=_session_output_spec(request),
         )
         with self._context_service.activate(context):
             template_record = await self._require_authorized_file(request, file_id)

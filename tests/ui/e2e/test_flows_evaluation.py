@@ -52,24 +52,16 @@ os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
     doc_slug="eval-first-case",
     title="Первый тест качества агента",
     description=(
-        (
-            (
-                "**Для чего:** Сохраните вопрос покупателя и ожидаемый ответ как первый тест агента.\n\n"
-                "**Какие проблемы решает:** Для первой проверки возьмите вопрос, на который у команды уже "
-                "есть согласованный ответ.\n\n"
-                "**Результат:** в Evaluation Lab сохранён первый тест-кейс в новом наборе."
-            )
-        )
+        "**Для чего:** Сохраните вопрос покупателя и ожидаемый ответ как первый тест агента.\n\n"
+        "**Какие проблемы решает:** Для первой проверки возьмите вопрос, на который у команды уже "
+        "есть согласованный ответ.\n\n"
+        "**Результат:** в Evaluation Lab сохранён первый тест-кейс в новом наборе."
     ),
     title_en="First agent quality test",
     description_en=(
-        (
-            (
-                "**What for:** Save a customer question and expected answer as your first agent test.\n\n"
-                "**Problems it solves:** Start with a question for which the team has an agreed answer.\n\n"
-                "**Result:** the first test case is saved in a new Evaluation Lab suite."
-            )
-        )
+        "**What for:** Save a customer question and expected answer as your first agent test.\n\n"
+        "**Problems it solves:** Start with a question for which the team has an agreed answer.\n\n"
+        "**Result:** the first test case is saved in a new Evaluation Lab suite."
     ),
 )
 @pytest.mark.asyncio
@@ -325,26 +317,18 @@ async def test_flows_eval_run_compare(
     doc_slug="eval-monitor-quality",
     title="Следим за качеством в работе",
     description=(
-        (
-            (
-                "**Для чего:** Проверьте результаты оценки на рабочих диалогах и найдите ответы, которые "
-                "стоит разобрать.\n\n"
-                "**Какие проблемы решает:** Если после обновления агента оценки снизились, откройте диалоги с "
-                "низкими баллами и сравните ответы.\n\n"
-                "**Результат:** открыта панель мониторинга с baselines и gate policies."
-            )
-        )
+        "**Для чего:** Проверьте результаты оценки на рабочих диалогах и найдите ответы, которые "
+        "стоит разобрать.\n\n"
+        "**Какие проблемы решает:** Если после обновления агента оценки снизились, откройте диалоги с "
+        "низкими баллами и сравните ответы.\n\n"
+        "**Результат:** открыта панель мониторинга с baselines и gate policies."
     ),
     title_en="Monitor quality in production",
     description_en=(
-        (
-            (
-                "**What for:** Review scores from live conversations and find replies worth investigating.\n\n"
-                "**Problems it solves:** If scores fall after an update, open the low-scoring conversations "
-                "and compare replies.\n\n"
-                "**Result:** the monitoring panel with baselines and gate policies is open."
-            )
-        )
+        "**What for:** Review scores from live conversations and find replies worth investigating.\n\n"
+        "**Problems it solves:** If scores fall after an update, open the low-scoring conversations "
+        "and compare replies.\n\n"
+        "**Result:** the monitoring panel with baselines and gate policies is open."
     ),
     timeout_seconds=120,
 )
@@ -458,25 +442,17 @@ async def test_flows_eval_monitor_quality(
     doc_slug="eval-case-turns-inputs",
     title="Как проверить диалог из нескольких сообщений",
     description=(
-        (
-            (
-                "**Для чего:** Проверьте, как агент отвечает на несколько связанных сообщений подряд.\n\n"
-                "**Какие проблемы решает:** Второе сообщение помогает проверить, учитывает ли агент сведения "
-                "из первого.\n\n"
-                "**Результат:** кейс сохранён с двумя turns, после перезагрузки данные на месте."
-            )
-        )
+        "**Для чего:** Проверьте, как агент отвечает на несколько связанных сообщений подряд.\n\n"
+        "**Какие проблемы решает:** Второе сообщение помогает проверить, учитывает ли агент сведения "
+        "из первого.\n\n"
+        "**Результат:** кейс сохранён с двумя turns, после перезагрузки данные на месте."
     ),
     title_en="Build a multi-turn evaluation case",
     description_en=(
-        (
-            (
-                "**What for:** Test how the agent handles several related messages in a row.\n\n"
-                "**Problems it solves:** The second message tests whether the agent uses details from the "
-                "first.\n\n"
-                "**Result:** the case is saved with two turns and survives reload."
-            )
-        )
+        "**What for:** Test how the agent handles several related messages in a row.\n\n"
+        "**Problems it solves:** The second message tests whether the agent uses details from the "
+        "first.\n\n"
+        "**Result:** the case is saved with two turns and survives reload."
     ),
 )
 @pytest.mark.asyncio
@@ -610,27 +586,19 @@ async def test_flows_eval_case_turns_and_input_kinds(
     doc_slug="eval-llm-judge-score",
     title="Оцениваем ответ судьёй LLM",
     description=(
-        (
-            (
-                "**Для чего:** Опишите критерии хорошего ответа и поручите модели проверить диалог по этим "
-                "критериям.\n\n"
-                "**Какие проблемы решает:** По одинаковым критериям можно сравнить ответы до и после "
-                "изменения инструкции.\n\n"
-                "**Результат:** кейс с LLM judge сохранён (только id), прогон показывает score."
-            )
-        )
+        "**Для чего:** Опишите критерии хорошего ответа и поручите модели проверить диалог по этим "
+        "критериям.\n\n"
+        "**Какие проблемы решает:** По одинаковым критериям можно сравнить ответы до и после "
+        "изменения инструкции.\n\n"
+        "**Результат:** кейс с LLM judge сохранён (только id), прогон показывает score."
     ),
     title_en="Score an answer with an LLM judge",
     description_en=(
-        (
-            (
-                "**What for:** Define what makes a good reply and have a model evaluate a conversation "
-                "against those criteria.\n\n"
-                "**Problems it solves:** Use the same criteria to compare replies before and after an "
-                "instruction change.\n\n"
-                "**Result:** an LLM judge case is saved (ids only) and the run shows a score."
-            )
-        )
+        "**What for:** Define what makes a good reply and have a model evaluate a conversation "
+        "against those criteria.\n\n"
+        "**Problems it solves:** Use the same criteria to compare replies before and after an "
+        "instruction change.\n\n"
+        "**Result:** an LLM judge case is saved (ids only) and the run shows a score."
     ),
     timeout_seconds=180,
 )

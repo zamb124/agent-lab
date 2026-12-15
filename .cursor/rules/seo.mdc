@@ -54,7 +54,7 @@ alwaysApply: false
 
 ## Гейты
 
-- `scripts/gates/repo/public_seo.py` (`make lint`) — HTML оболочки и DSD, title, lang, canonical, hreflang, обложки, пары ссылок на инструкции и тексты сценариев. `scripts/seo/validate_page.py` проверяет и живой HTML в seo_smoke.
+- `scripts/gates/repo/public_seo.py` (`make lint`) — HTML оболочки и DSD, title, lang, canonical, hreflang, обложки, пары ссылок на инструкции и тексты сценариев. `apps/frontend/seo/validate_page.py` проверяет и живой HTML в seo_smoke.
 - `scripts/gates/repo/public_pages_canon.py` (`make lint`) — реестр страниц, маршруты, анонимность и обязательные ru/en SEO-ключи.
 - `scripts/gates/repo/blog_canon.py` (`make lint`) — канон статей блога: frontmatter, обложки и изображения, паритет RU/EN, стоп-фразы живого текста.
 - `scripts/gates/frontend/public_copy.py` (`make lint`) — публичное ценовое обещание и паритет ключей → `frontend.mdc` § Дизайн.

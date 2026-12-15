@@ -29,7 +29,8 @@ from core.capabilities.models import SANDBOX_EXEC_PATH, SANDBOX_VALIDATE_PATH
 from core.types import JsonObject
 from tests.sandbox.publication import publish_function
 
-pytestmark = pytest.mark.timeout(180)
+# Сценарий последовательно публикует программы нескольких SDK в отдельных VM.
+pytestmark = pytest.mark.timeout(600)
 TOOLS_PACKAGE_ROOT = Path(__file__).resolve().parents[2] / "apps" / "flows" / "tools"
 SRC_TOOLS_PACKAGE_ROOT = Path(__file__).resolve().parents[2] / "apps" / "flows" / "src" / "tools"
 BUNDLES_ROOT = Path(__file__).resolve().parents[2] / "apps" / "flows" / "bundles"
@@ -558,7 +559,7 @@ async def test_runners_validate_code_without_user_execution(sandbox_services) ->
             "}\n",
         ),
     ]
-    async with AsyncClient(timeout=60.0) as client:
+    async with AsyncClient(timeout=250.0) as client:
         for language, code in valid_cases:
             capability_language = cast(CapabilityLanguage, language)
             response = await client.post(
@@ -770,11 +771,23 @@ async def test_example_bundles_inline_code_tools_execute_on_declared_languages(
 
 
 @pytest.mark.asyncio
-async def test_runner_failure_contains_traceback_and_correlation_ids(sandbox_services) -> None:
-    payload = await _request(
-        "javascript",
-        "async function run() { throw new Error('boom from js'); }\n",
-    )
+@pytest.mark.parametrize(("language", "code", "frame"), [
+    ("python", "async def run(args, state):\n    raise ValueError('boom from sdk')\n", "ValueError: boom from sdk"),
+    ("javascript", "async function run() { throw new Error('boom from sdk'); }", "Error: boom from sdk"),
+    ("typescript", "async function run(): Promise<never> { throw new Error('boom from sdk'); }", "Error: boom from sdk"),
+    ("go", 'package main\nfunc Run(args, state map[string]any) (any, error) { panic("boom from sdk") }', "main.Run"),
+    (
+        "csharp",
+        'using System;\nusing System.Collections.Generic;\nusing System.Threading.Tasks;\n'
+        'Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, object?> state) '
+        '{ throw new Exception("boom from sdk"); }',
+        "Exception: boom from sdk",
+    ),
+])
+async def test_runner_failure_contains_traceback_and_correlation_ids(
+    sandbox_services, language: CapabilityLanguage, code: str, frame: str,
+) -> None:
+    payload = await _request(language, code)
     async with AsyncClient(timeout=30.0) as client:
         response = await client.post(
             f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
@@ -784,10 +797,11 @@ async def test_runner_failure_contains_traceback_and_correlation_ids(sandbox_ser
     response.raise_for_status()
     body = response.json()
     assert body["status"] == "failed"
-    assert body["error"]["message"] == "boom from js"
+    assert body["error"]["stage"] == "user"
+    assert body["error"]["message"] == "boom from sdk"
     assert body["error"]["request_id"] == "test-request-id"
     assert body["error"]["trace_id"] == "test-trace-id"
-    assert "Error: boom from js" in body["error"]["traceback"]
+    assert frame in body["error"]["traceback"]
 
 
 @pytest.mark.asyncio

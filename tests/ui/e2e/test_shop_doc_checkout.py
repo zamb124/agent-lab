@@ -29,26 +29,18 @@ from tests.ui.scenario_doc import ScenarioRecorder
     title="Заказ на витрине глазами покупателя",
     title_en="Ordering on the storefront as a customer",
     description=(
-        (
-            (
-                "**Для чего:** Добавьте товар в корзину и пройдите оформление заказа до подтверждения.\n\n"
-                "**Какие проблемы решает:** Проверьте корзину, ввод адреса и выбор способа получения заказа "
-                "на примере одного товара.\n\n"
-                "**Результат:** заказ оформлен и попал в личный кабинет покупателя — вкладка «Заказы» "
-                "сигналит активной точкой."
-            )
-        )
+        "**Для чего:** Добавьте товар в корзину и пройдите оформление заказа до подтверждения.\n\n"
+        "**Какие проблемы решает:** Проверьте корзину, ввод адреса и выбор способа получения заказа "
+        "на примере одного товара.\n\n"
+        "**Результат:** заказ оформлен и попал в личный кабинет покупателя — вкладка «Заказы» "
+        "сигналит активной точкой."
     ),
     description_en=(
-        (
-            (
-                "**Purpose:** Add an item to the cart and complete checkout.\n\n"
-                "**Problems solved:** Try the cart, address field and fulfillment options with a single "
-                "product.\n\n"
-                "**Result:** the order is placed and sits in the customer's account — the Orders tab signals "
-                "with an active dot."
-            )
-        )
+        "**Purpose:** Add an item to the cart and complete checkout.\n\n"
+        "**Problems solved:** Try the cart, address field and fulfillment options with a single "
+        "product.\n\n"
+        "**Result:** the order is placed and sits in the customer's account — the Orders tab signals "
+        "with an active dot."
     ),
 )
 @pytest.mark.asyncio

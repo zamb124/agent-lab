@@ -151,6 +151,13 @@ RUN python -m scripts.docs.prepare && \
 # Включает docs-builder артефакт и собранные UI-бандлы (npm lazy-чанки —
 # внутри apps/<svc>/ui-dist/chunks/).
 FROM base-final AS full
+# Проверяем именно исходники образа, даже если релиз собирают без локального make lint.
+# Тесты и исходные скриншоты нужны только этой команде.
+RUN --mount=type=bind,source=tests/ui,target=/app/tests/ui \
+    --mount=type=bind,source=docs,target=/app/docs \
+    --mount=type=bind,source=conf.json,target=/app/conf.json \
+    python -m scripts.gates.repo.scenario_docs_quality --warnings-ok && \
+    python -m scripts.gates.repo.public_seo
 COPY --from=docs-builder /app/documentation-dist ./documentation-dist
 COPY --from=docs-builder /app/seo-dist ./seo-dist
 COPY --from=ui-builder /out/apps/ ./apps/

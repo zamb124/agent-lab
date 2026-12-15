@@ -13,7 +13,7 @@ from apps.frontend.seo.pages import PUBLIC_PAGES, SEO_LOCALES, preview_path
 from apps.frontend.seo.postprocess import postprocess_snapshot
 from scripts.gates.kit import REPO_ROOT, report
 from scripts.seo.seo_config import seo_base_url
-from scripts.seo.validate_page import page_errors
+from apps.frontend.seo.validate_page import page_errors
 
 _UI = REPO_ROOT / "apps/frontend/ui"
 _DOCS = REPO_ROOT / "docs/scenarios"
@@ -47,7 +47,7 @@ def _literal(node: ast.expr | None) -> str:
 
 
 def _guide_errors(path: Path, function: ast.AsyncFunctionDef | ast.FunctionDef, marker: ast.Call) -> list[str]:
-    """Сравнить литературные части теста с обеими публикациями, не исполняя Playwright."""
+    """Сверить текст теста с обеими версиями инструкции без запуска браузера."""
     fields = {item.arg: _literal(item.value) for item in marker.keywords}
     if not all(fields.get(key) for key in ("doc_slug", "service", "tag")):
         return []
@@ -70,14 +70,20 @@ def _guide_errors(path: Path, function: ast.AsyncFunctionDef | ast.FunctionDef, 
         text = readme.read_text(encoding="utf-8")
         for key in ("title", "description"):
             value = fields.get(key + suffix)
-            if not value or value not in text:
+            expected = f"# {value}\n\n" if key == "title" else f"\n\n{value}\n\n"
+            if not value or expected not in text:
                 errors.append(f"{path}:{marker.lineno}: {key}{suffix} не соответствует {readme}")
         # У некоторых тестов есть дополнительные кадры из общего helper.
         # Проверяем порядок и содержимое явно заданных шагов, пропускаем динамические значения.
         offset = 0
-        for call in calls:
+        for index, call in enumerate(calls, 1):
             values = {item.arg: _literal(item.value) for item in call.keywords}
             label = values.get("label_en") if suffix else _literal(call.args[0]) if call.args else None
+            if label and fields.get("component") and not values.get("details"):
+                # В справке UI Kit первый заголовок совпадает с названием компонента.
+                label = f"# {label}\n" if index == 1 else f"## {label}\n"
+            elif label:
+                label = f". {label}\n"
             for value in (label, values.get("details" + suffix)):
                 if not value:
                     continue
@@ -93,7 +99,7 @@ def _source_errors() -> list[str]:
     # Проверяем и маркеры до обновления README. AST собирает литералы, разбитые на строки.
     errors: list[str] = []
     ui_tests = REPO_ROOT / "tests/ui"
-    for pattern in ("e2e/**/test*.py", "design-system/components/*/playwright.spec.py"):
+    for pattern in ("e2e/**/test*.py", "desktop/**/test*.py", "design-system/components/*/playwright.spec.py"):
         for path in ui_tests.glob(pattern):
             text = path.read_text(encoding="utf-8")
             if "mark.scenario(" not in text and "mark.ui_component(" not in text:
@@ -172,7 +178,11 @@ def check() -> list[str]:
                 elif len(list(_DOCS.glob(link.replace("/", "/*/") + "/" + filename))) != 1:
                     errors.append(f"{label}: не найдена инструкция {link}")
             if slug == "linnex-agent":
-                for key in ("dl_step1", "dl_step2", "dl_step3"):
+                component = _UI / "components/product-landing/product-landing-page.ts"
+                keys = set(re.findall(r"""['"](dl_step\d+)['"]""", component.read_text(encoding="utf-8")))
+                if not keys:
+                    errors.append(f"{label}: не найдены шаги установки")
+                for key in sorted(keys):
                     if not product.get(key):
                         errors.append(f"{label}: отсутствует {key}")
     for readme in _DOCS.glob("*/*/*/README.md"):

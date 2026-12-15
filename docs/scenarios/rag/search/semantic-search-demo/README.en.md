@@ -2,7 +2,7 @@
 
 **Purpose:** Compare a passage with your question and interpret the similarity score.
 
-**Problems solved:** you rarely remember the exact wording. Semantic search finds the right passage and honestly shows a match percentage.
+**Problems solved:** you rarely remember the exact wording. Semantic search finds the right passage and shows a match percentage.
 
 **Result:** a result card with a match percentage and the document excerpt.
 
@@ -12,17 +12,17 @@ Open «Search» in the left menu, pick the space and type the question as you wo
 
 ![Ask in your own words](semantic-search-demo--01-search-query.png)
 
-## Step 2. Identify the source
+## Step 2. Run the search and review the results
 
-Check which document supplied each passage.
+Select Search and look for the card with a passage from the delivery policy.
 
-![Identify the source](semantic-search-demo--02-starting-screen.png)
+![Run the search and review the results](semantic-search-demo--02-matching-passage.png)
 
-## Step 3. Compare the passages
+## Step 3. Read the similarity score
 
-Look for a passage that addresses the whole question. Matching a few words may be misleading.
+A higher score means a closer match. Read the passage before replying to the customer.
 
-![Compare the passages](semantic-search-demo--03-main-controls.png)
+![Read the similarity score](semantic-search-demo--03-similarity-score.png)
 
 ## Step 4. Check the packing instructions
 

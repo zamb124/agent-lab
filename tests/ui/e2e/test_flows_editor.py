@@ -547,25 +547,17 @@ _STUDIO_PROMPT = "Ты — помощник «Зелёного сада». Кр�
     doc_slug="agent-focus-vs-canvas",
     title="Студия и схема: два режима редактора",
     description=(
-        (
-            (
-                "**Для чего:** Сравните редактор студии и схему, затем переключитесь в удобный режим.\n\n"
-                "**Какие проблемы решает:** В студии удобнее править инструкцию и модель, а на схеме видно, "
-                "как связаны шаги.\n\n"
-                "**Результат:** одно изменение промпта видно и в студии, и на схеме."
-            )
-        )
+        "**Для чего:** Сравните редактор студии и схему, затем переключитесь в удобный режим.\n\n"
+        "**Какие проблемы решает:** В студии удобнее править инструкцию и модель, а на схеме видно, "
+        "как связаны шаги.\n\n"
+        "**Результат:** одно изменение промпта видно и в студии, и на схеме."
     ),
     title_en="Studio and canvas: two editor modes",
     description_en=(
-        (
-            (
-                "**What for:** Compare the studio and graph views and switch between them.\n\n"
-                "**Problems it solves:** Use the studio to change instructions and models. The graph shows "
-                "how steps connect.\n\n"
-                "**Result:** one prompt change is visible both in Studio and on the canvas."
-            )
-        )
+        "**What for:** Compare the studio and graph views and switch between them.\n\n"
+        "**Problems it solves:** Use the studio to change instructions and models. The graph shows "
+        "how steps connect.\n\n"
+        "**Result:** one prompt change is visible both in Studio and on the canvas."
     ),
 )
 @pytest.mark.asyncio

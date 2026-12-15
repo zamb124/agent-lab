@@ -62,7 +62,7 @@ async def build_stored_file_text_preview(
     return FileReadPreviewResponse(
         text=text,
         truncated=truncated,
-        page_count=extract.page_layout.pages_total,
+        page_count=extract.page_layout.count,
         detected_kind=extract.kind.value,
         content_type=extract.mime_type,
         warnings=list(extract.warnings),

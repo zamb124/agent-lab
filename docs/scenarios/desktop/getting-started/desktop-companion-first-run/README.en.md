@@ -1,10 +1,10 @@
-# Linnex Desktop first run: sign in, workspace and agent picker
+# Sign in to Linnex Desktop and choose a workspace folder
 
-**Purpose:** connect Linnex Desktop to your company, choose the folder the agent may work with, and open the agent chat.
+**Purpose:** Connect the app to your company and choose an agent.
 
-**Problems solved:** sign-in goes through the browser and no password is stored in the app; the agent sees nothing outside the chosen folder and touches no files without one.
+**Problems solved:** If your agent needs documents, select their folder below the message box. Check the full path before you start.
 
-**Result:** the app is connected, the workspace folder is selected and the agent chat is ready.
+**Result:** The chat shows the folder name. Open Agents to see the agents available in your company.
 
 ## Step 1. Sign-in screen
 
@@ -14,7 +14,7 @@ After installation the Linnex Desktop window opens by itself. Click “Sign in w
 
 ## Step 2. Chat is open, no folder selected
 
-Right after sign-in the assistant chat opens. Until a workspace folder is chosen the agent does not touch files on your computer — choose a folder below the composer. The response model is picked in the composer: “Company model” is your company’s setting.
+Right after sign-in the assistant chat opens. Until a workspace folder is chosen the agent does not touch files on your computer — choose a folder below the composer. The response model is chosen automatically by the agent. When available, your selection applies only to this conversation.
 
 ![Chat is open, no folder selected](desktop-companion-first-run--02-02-chat-without-workspace.png)
 

@@ -5,6 +5,7 @@ import (
     "fmt"
     "os"
     "reflect"
+    "runtime"
     "strconv"
     stdsync "sync"
 )
@@ -57,6 +58,14 @@ func main() {
     if err := json.NewDecoder(os.Stdin).Decode(&request); err != nil { panic(err) }
     output := json.NewEncoder(os.Stdout)
     os.Stdout = os.Stderr
+    defer func() {
+        if cause := recover(); cause != nil {
+            stack := make([]byte, 4096)
+            size := runtime.Stack(stack, false)
+            failure := map[string]string{"message": fmt.Sprint(cause), "exception_type": fmt.Sprintf("%T", cause), "traceback": string(stack[:size])}
+            if err := output.Encode(map[string]any{"failure": failure}); err != nil { panic(err) }
+        }
+    }()
     variables, _ = request.State["variables"].(map[string]any)
     if variables == nil { variables = map[string]any{} }
     result, err := ENTRYPOINT(request.Args, request.State)

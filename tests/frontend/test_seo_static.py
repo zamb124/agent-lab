@@ -28,7 +28,7 @@ from core.config.models import PlatformBrandConfig
 from core.platform_brand.resolver import resolve_brand_or_primary, resolve_seo_base_url
 from core.types import JsonObject, parse_json_object
 from scripts.seo.index_now import changed_urls
-from scripts.seo.validate_page import page_errors
+from apps.frontend.seo.validate_page import page_errors
 
 
 def _seo_base() -> str:
@@ -343,6 +343,8 @@ def test_snapshot_preserves_reciprocal_language_links_and_svg_titles() -> None:
         assert result.endswith("</html>")
         if locale == "en":
             assert 'href="/en/about"' in result
+            wrong_docs = result.replace("</body>", '<a href="/documentation/">Docs</a></body>')
+            assert any("справку" in error for error in page_errors(wrong_docs, _seo_base(), page.path, locale))
         bad = result.replace("</body>", "<template shadowrootmode=\"open\">linnex-agent.dl_step4</template></body>")
         assert any("dl_step4" in error for error in page_errors(bad, _seo_base(), page.path, locale))
 
