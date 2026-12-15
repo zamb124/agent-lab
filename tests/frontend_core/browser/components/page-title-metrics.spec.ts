@@ -36,7 +36,8 @@ function titleEl(hostId: string): HTMLElement {
     if (!(host instanceof HTMLElement) || host.shadowRoot === null) {
         throw new Error(`${hostId} required`);
     }
-    const title = host.shadowRoot.querySelector('.title');
+    const header = host.localName === 'shop-page-head' ? host.shadowRoot.querySelector('page-header') : host;
+    const title = header?.shadowRoot?.querySelector('.title');
     if (!(title instanceof HTMLElement)) throw new Error(`${hostId} title required`);
     return title;
 }

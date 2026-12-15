@@ -57,7 +57,7 @@ export const marketingHeroStyles = css`
     }
 
     .marketing-hero-title {
-        font-size: var(--text-display-md);
+        font-size: clamp(var(--text-2xl), 8vw, var(--text-display-md));
         font-weight: var(--font-semibold);
         line-height: var(--leading-tight);
         letter-spacing: var(--tracking-tight);

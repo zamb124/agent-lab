@@ -77,6 +77,16 @@ class FakeElement {
     }
     addEventListener(): void {}
     removeEventListener(): void {}
+    querySelector(selector: string): FakeElement | null {
+        if (selector === 'link[rel="alternate"][hreflang="ru"]') {
+            for (const child of this.children) {
+                if (child.tagName === 'LINK' && child.getAttribute('rel') === 'alternate'
+                    && child.getAttribute('hreflang') === 'ru') return child;
+            }
+            return null;
+        }
+        throw new Error(`Unsupported element selector: ${selector}`);
+    }
     appendChild(child: FakeElement): void { this.children.push(child); }
 }
 

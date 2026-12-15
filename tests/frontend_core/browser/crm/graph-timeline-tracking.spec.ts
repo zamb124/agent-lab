@@ -75,6 +75,15 @@ function activeTrack(): HTMLElement {
     return el;
 }
 
+function assertVerticalRange(percent: number) {
+    const track = activeTrack().getBoundingClientRect();
+    const sliders = timeline().shadowRoot?.querySelector('.sliders')?.getBoundingClientRect();
+    if (!sliders) throw new Error('timeline sliders required');
+    const inset = sliders.height * percent / 100;
+    expect(track.top - sliders.top).to.be.closeTo(inset, 0.5);
+    expect(sliders.bottom - track.bottom).to.be.closeTo(inset, 0.5);
+}
+
 async function shoot(path: string) {
     const box = timeline().getBoundingClientRect();
     if (box.width < 40 || box.height < 80 || box.bottom > window.innerHeight) {
@@ -147,8 +156,7 @@ describe('crm graph timeline tracking', function () {
         if (topDate === undefined || bottomDate === undefined) throw new Error('timeline dates required');
         expect(topDate.textContent).to.equal(new Date(MAX_TS).toLocaleDateString());
         expect(bottomDate.textContent).to.equal(new Date(MIN_TS).toLocaleDateString());
-        expect(parseFloat(activeTrack().style.top)).to.equal(20);
-        expect(parseFloat(activeTrack().style.bottom)).to.equal(20);
+        assertVerticalRange(20);
 
         await setViewport({ width: 1000, height: 860 });
         const sliders = timeline().shadowRoot?.querySelector('.sliders');
@@ -188,8 +196,7 @@ describe('crm graph timeline tracking', function () {
         expect(full).to.deep.equal({ startPercent: 0, endPercent: 100 });
         expect(timeline().startPercent).to.equal(0);
         expect(timeline().endPercent).to.equal(100);
-        expect(parseFloat(activeTrack().style.top)).to.equal(0);
-        expect(parseFloat(activeTrack().style.bottom)).to.equal(0);
+        assertVerticalRange(0);
         await shoot(SHOT_MIN);
 
         timeline().minTimestamp = 0;
@@ -205,11 +212,11 @@ describe('crm graph timeline tracking', function () {
         void stage;
     });
 
-    it('на узком экране колонка уже, подпись не вылезает', async () => {
+    it('на телефоне шкала горизонтальная, сброс и подпись помещаются', async () => {
         await setViewport({ width: 420, height: 860 });
         await fixture<TestEl>(html`
             <div style="padding:var(--space-4);">
-                <span id="narrow-pad" style="display:none;padding:var(--space-1);"></span>
+                <span id="narrow-pad" style="display:none;padding:var(--space-2) var(--space-3);"></span>
                 <crm-graph-timeline
                     .minTimestamp=${MIN_TS}
                     .maxTimestamp=${MAX_TS}
@@ -227,9 +234,20 @@ describe('crm graph timeline tracking', function () {
         if (!(title instanceof HTMLElement) || !(sliders instanceof HTMLElement)) {
             throw new Error('narrow timeline required');
         }
-        expect(getComputedStyle(timeline()).width).to.equal('48px');
+        const frame = timeline().getBoundingClientRect();
+        expect(frame.left).to.equal(16);
+        expect(frame.right).to.equal(innerWidth - 16);
+        expect(getComputedStyle(timeline()).paddingLeft).to.equal(getComputedStyle(pad).paddingLeft);
         expect(getComputedStyle(timeline()).paddingTop).to.equal(getComputedStyle(pad).paddingTop);
-        expect(getComputedStyle(sliders).height).to.equal('100px');
+        const strip = sliders.getBoundingClientRect();
+        const range = activeTrack().getBoundingClientRect();
+        expect(strip.height).to.equal(48);
+        expect(range.left).to.equal(strip.left);
+        expect(range.right).to.equal(strip.right);
+        const reset = timeline().shadowRoot?.querySelector('.reset-btn')?.getBoundingClientRect();
+        if (!reset) throw new Error('timeline reset required');
+        expect(Math.min(reset.width, reset.height)).to.be.at.least(48);
+        expect(reset.left).to.be.at.least(strip.right);
         expect(title.textContent).to.equal('Period');
         expect(title.scrollWidth).to.be.at.most(title.clientWidth + 1);
         await shoot(SHOT_NARROW);

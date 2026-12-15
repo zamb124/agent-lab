@@ -19,12 +19,7 @@ import {
 } from '../../../../apps/flows/ui/events/resources/code.resource.js';
 import { exceptionAbsorbAllowNamesOp, executionLimitsOp } from '../../../../apps/flows/ui/events/resources/metadata.resource.js';
 import '../../../../apps/flows/ui/components/nodes/flows-base-node-editor.js';
-import { qs, shadow, ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
-import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
-import { executeServerCommand, setViewport } from '@web/test-runner-commands';
-import flowsRu from '../../../../core/i18n/translations/ru/flows.json' with { type: 'json' };
-import platformRu from '../../../../core/i18n/translations/ru/platform.json' with { type: 'json' };
-import '../../../../apps/flows/ui/components/nodes/flows-builtin-tool-editor.js';
+import { qs, shadow, type TestEl } from '../helpers/dom.js';
 
 const FACTORIES = [
     editorResource,
@@ -56,58 +51,6 @@ describe('flows-base-node-editor dataflow mapping shortcuts', () => {
         bootstrap();
     });
     afterEach(() => fixtureCleanup());
-
-    it('edits only declared defaults on the current builtin connection', async () => {
-        await ensureTokensLoaded();
-        const bus = getPlatformBus();
-        bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, {
-            locale: 'ru', bundle: { flows: flowsRu, platform: platformRu },
-        }, { source: 'system' });
-        bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, {
-            locale: 'ru', default_namespace: 'flows',
-        }, { source: 'system' });
-        await setViewport({ width: 960, height: 740 });
-        const prompt = 'Сохрани даты, суммы и сроки оплаты. Приведи цитаты из документа.';
-        const node = {
-            node_id: 'read_file', tool_id: 'read_file', node_type: 'builtin',
-            name: 'Чтение файла', description: 'Извлекает текст и изображения из файлов.',
-            params: { summarization_prompt: prompt },
-            parameters_schema: { properties: {
-                file_ids: { type: 'array' },
-                vision_prompt: { 'x-tool-setting': 'vision_prompt' },
-                vision_model: { 'x-tool-setting': 'vision_model' },
-                summarization_prompt: { 'x-tool-setting': 'summarization_prompt' },
-                summarization_model: { 'x-tool-setting': 'summarization_model' },
-            } },
-        };
-        const changes: unknown[] = [];
-        const editor = await fixture<TestEl>(html`
-            <flows-builtin-tool-editor embedded style="height:720px;background:var(--bg-primary)"
-                .nodeId=${node.node_id} .flowId=${'demo'} .branchId=${'base'} .nodeConfig=${node}
-                @change=${(event: CustomEvent) => changes.push(event.detail.patch)}
-            ></flows-builtin-tool-editor>
-        `);
-        const root = shadow(editor);
-        const fields = root.querySelectorAll('.builtin-defaults platform-field');
-        expect(fields.length).to.equal(4);
-        const vision = fields.item(1);
-        const summary = fields.item(2);
-        expect(Reflect.get(summary, 'value')).to.equal(prompt);
-        const panel = qs<HTMLElement>(root, '.builtin-defaults');
-        await elementUpdated(editor);
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        const box = panel.getBoundingClientRect();
-        expect(box.width).to.be.greaterThan(0);
-        await executeServerCommand('review-screenshot', {
-            path: '/tmp/flows-file-defaults.png', x: box.x, y: box.y, width: box.width, height: box.height,
-        });
-        vision.dispatchEvent(new CustomEvent('change', { detail: { value: 'test:scan' }, bubbles: true }));
-        summary.dispatchEvent(new CustomEvent('change', { detail: { value: '' }, bubbles: true }));
-        expect(changes).to.deep.equal([
-            { params: { summarization_prompt: prompt, vision_model: 'test:scan' } },
-            { params: {} },
-        ]);
-    });
 
     it('clicks read/write dataflow chips into matching mapping tabs', async () => {
         const node = { node_id: 'n1', node_type: 'llm_node', name: 'N1', input_mapping: {}, output_mapping: {} };

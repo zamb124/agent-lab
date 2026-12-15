@@ -228,7 +228,7 @@ describe('sync chat list section tracking', function () {
             <div id="frame" style="width:320px;height:760px;display:flex;background:var(--bg-primary);">
                 <span id="probe" style="display:none;font-size:var(--text-xs);font-weight:var(--font-semibold);letter-spacing:var(--tracking-wide);"></span>
                 <span id="accent" style="display:none;color:var(--accent);background:var(--accent-subtle);"></span>
-                <span id="page-pad" style="display:none;padding:var(--space-3) var(--space-4) var(--space-2);"></span>
+                <span id="page-pad" style="display:none;padding:var(--island-page-inset);"></span>
                 <sync-chat-list mode="sidebar"></sync-chat-list>
             </div>
         `);
