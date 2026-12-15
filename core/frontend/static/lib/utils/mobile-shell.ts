@@ -39,13 +39,19 @@ export async function prepareMobileLogin() {
     return { appId: app.id, challenge: hex(new Uint8Array(digest)), verifier };
 }
 
+// This is a fixed protocol message. WebViews disagree on the host of non-HTTP schemes.
+export function mobileLoginTicket(appId: string, callback: string): string {
+    const prefix = appId + '://login?ticket=';
+    const ticket = callback.slice(prefix.length);
+    if (!callback.startsWith(prefix) || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) {
+        throw new Error('Invalid login callback');
+    }
+    return ticket;
+}
+
 export async function openMobileLogin(authUrl: string, login: Awaited<ReturnType<typeof prepareMobileLogin>>) {
     if (!mobileShell) throw new Error('Missing mobile shell');
     const result = await mobileShell.authenticate({ url: authUrl });
     if ('cancelled' in result) return null;
-    const callback = new URL(result.url);
-    const ticket = callback.searchParams.get('ticket');
-    if (callback.protocol !== login.appId + ':' || callback.hostname !== 'login'
-        || !ticket || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) throw new Error('Invalid login callback');
-    return { ticket, verifier: login.verifier };
+    return { ticket: mobileLoginTicket(login.appId, result.url), verifier: login.verifier };
 }
