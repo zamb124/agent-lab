@@ -54,6 +54,7 @@ from apps.flows.src.models.code_api import (
     ValidateResponse,
 )
 from apps.flows.src.models.node_config import GraphNodeConfig
+from apps.flows.src.runners.remote import active_debug
 from apps.flows.src.runtime.exceptions import RemoteTaskParked
 from apps.flows.src.runtime.flow_interface_context import flow_interface_scope
 from apps.flows.src.runtime.nodes import create_node
@@ -67,8 +68,10 @@ from core.capabilities import (
     CodeExecutionKind,
     match_capability_language,
 )
+from core.capabilities.debug import DebugChannel, DebugCommand, DebugStatus
 from core.clients.sandbox_client import SandboxClient
 from core.context import get_context
+from core.context.scope import require_active_company_id
 from core.docs.models import CodeTemplate
 from core.errors import CodeExecutionRuntimeError, ImanBaseError
 from core.errors.boundary import PlatformNotFoundError
@@ -876,6 +879,15 @@ async def op_flows_code_validate(
     return ValidateResponse(valid=True, program_id=validation.program_id, warnings=validation.warnings)
 
 
+def _debug_channel(di: Di, user: User, session_id: uuid.UUID) -> DebugChannel:
+    return DebugChannel(di.node_constructor.redis_client, require_active_company_id(), user.user_id, session_id)
+
+
+async def op_flows_code_debug(payload: DebugCommand, *, user: User, di: Di) -> DebugStatus:
+    _ = await require_company_member(di)
+    return await _debug_channel(di, user, payload.session_id).control(payload)
+
+
 async def op_flows_code_execute(
     payload: ExecuteRequest,
     *,
@@ -917,7 +929,22 @@ async def op_flows_code_execute(
 
         node_config = await _build_node_config(request)
         before = execution_state_to_diff_json(state)
-        output_state = await _execute_node(node_config, state, di, flow_id=flow_id, interface=interface)
+        channel = None
+        if request.debug:
+            if request.node_type not in ("code", "map") or not node_config.get("code"):
+                raise ValueError("Debug requires a function source")
+            if request.node_type == "map":
+                node_config["max_concurrency"] = 1
+                node_config["failure_policy"] = "fail_fast"
+            channel = _debug_channel(di, user, request.debug.session_id)
+            await channel.start()
+        token = active_debug.set(request.debug)
+        try:
+            output_state = await _execute_node(node_config, state, di, flow_id=flow_id, interface=interface)
+        finally:
+            active_debug.reset(token)
+            if channel:
+                await channel.close()
 
         duration_ms = int((time.time() - start_time) * 1000)
         diff = compute_state_diff(before, output_state)

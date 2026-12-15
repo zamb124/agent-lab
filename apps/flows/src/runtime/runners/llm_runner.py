@@ -1698,12 +1698,16 @@ class LlmNodeRunner(BaseLlmNodeRunner):
 
     async def _restore_loaded_agent_skills(self, state: ExecutionState) -> None:
         host = self.agent_skill_host
+        initial = self.node_config.react.initial_agent_skills if self.node_config and self.node_config.react else []
         if host is None:
+            if initial:
+                raise ValueError("Initial skills require an attached skill catalog")
             return
         node_id = self._source_node_id()
-        for skill_id in state.loaded_agent_skill_ids.get(node_id, []):
+        for skill_id in dict.fromkeys([*initial, *state.loaded_agent_skill_ids.get(node_id, [])]):
             _ = await activate_agent_skill(host, skill_id)
         await self._flush_pending_agent_skill_tools()
+        self._commit_loaded_agent_skills(state)
 
     async def _append_user_turn(self, state: ExecutionState, content: str, source_node_id: str) -> bool:
         message_id = turn_message_id(state.turn_input_message_id, content, state.task_id)

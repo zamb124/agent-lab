@@ -3,8 +3,9 @@
 import pytest
 
 from apps.flows.src.code_templates import curated_example_templates, starter_template_code
+from apps.sandbox.services.instrument import instrument
 from apps.sandbox.services.sdk import function_project
-from apps.sandbox.services.syntax import select_function
+from apps.sandbox.services.syntax import parse_source, select_function
 from core.capabilities import CapabilityDefinition, CapabilityLanguage, CapabilityManifest
 from core.sandbox.guest.providers.toml import parse_sandbox_toml
 
@@ -69,3 +70,28 @@ def test_only_top_level_declarations_select_the_entrypoint(language: CapabilityL
 def test_duplicate_entrypoint_fails_before_publication() -> None:
     with pytest.raises(ValueError, match="unique function"):
         _ = select_function("python", "def run(): pass\ndef run(): pass", "run")
+
+
+@pytest.mark.parametrize("language", ["python", "javascript", "typescript", "go", "csharp"])
+def test_debug_examples(language: CapabilityLanguage) -> None:
+    manifest = CapabilityManifest(version="test")
+    examples = [starter_template_code(language), *(sample.code for sample in curated_example_templates(language))]
+    for code in examples:
+        debug = function_project(language, code, None, manifest, debug=True)
+        assert debug != function_project(language, code, None, manifest)
+        if language != "python":
+            assert not parse_source(language, instrument(language, code)).has_error
+
+
+@pytest.mark.parametrize(
+    ("language", "source", "probe"),
+    [
+        ("javascript", "const run = x =>\n x * 2;", "linnexDebugLine(2,{x})"),
+        ("typescript", "function run(x:number){if(x)\n return x; else\n return 0;}", "linnexDebugLine(3,{x})"),
+        ("csharp", "int run(int x){if(x>0)\n return x; else\n return 0;}", ".Line(3,"),
+    ],
+)
+def test_embedded_breakpoints(language, source, probe) -> None:
+    output = instrument(language, source)
+    assert probe in output
+    assert not parse_source(language, output).has_error

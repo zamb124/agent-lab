@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from apps.flows.di import Di
 from apps.flows.realtime.code_operations import (
+    op_flows_code_debug,
     op_flows_code_documentation,
     op_flows_code_editor_state,
     op_flows_code_execute,
@@ -33,6 +34,7 @@ from apps.flows.src.models.code_api import (
     ValidateRequest,
     ValidateResponse,
 )
+from core.capabilities.debug import DebugCommand, DebugStatus
 from core.context import require_context
 from core.types import JsonObject
 from core.websocket import (
@@ -138,6 +140,11 @@ async def validate_code(di: Di, request: ValidateRequest) -> ValidateResponse:
     return await op_flows_code_validate(
         request, user=require_context().user, di=di
     )
+
+
+@router.post("/debug", response_model=DebugStatus)
+async def debug_code(di: Di, request: DebugCommand) -> DebugStatus:
+    return await op_flows_code_debug(request, user=require_context().user, di=di)
 
 
 @router.post("/execute", response_model=ExecuteResponse)

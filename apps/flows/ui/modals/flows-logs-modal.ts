@@ -146,6 +146,7 @@ export class FlowsLogsModal extends PlatformModal {
         userId: { type: String },
         flowId: { type: String },
         nodeId: { type: String },
+        branchId: { type: String },
         contextId: { type: String },
         _mode: { type: String, state: true },
         _pollAttempt: { type: Number, state: true },
@@ -159,6 +160,7 @@ export class FlowsLogsModal extends PlatformModal {
     declare userId: string;
     declare flowId: string;
     declare nodeId: string;
+    declare branchId: string;
     declare contextId: string;
     declare _mode: string;
     declare _pollAttempt: number;
@@ -236,6 +238,7 @@ export class FlowsLogsModal extends PlatformModal {
         this.userId = '';
         this.flowId = '';
         this.nodeId = '';
+        this.branchId = 'default';
         this.contextId = '';
         this._mode = 'session';
         this._lastLogsLoadKey = '';
@@ -304,7 +307,7 @@ export class FlowsLogsModal extends PlatformModal {
 
     _logsLoadKey() {
         if (this._isGuestRuntimeMode()) {
-            return `guest|${this.flowId}|${this.nodeId}`;
+            return `guest|${this.flowId}|${this.branchId}|${this.nodeId}`;
         }
         const taskId = typeof this.taskId === 'string' ? this.taskId : '';
         const sessionId = typeof this.sessionId === 'string' ? this.sessionId : '';
@@ -408,7 +411,7 @@ export class FlowsLogsModal extends PlatformModal {
             if (flowId.length === 0 || nodeId.length === 0) {
                 throw new Error('flows-logs-modal: flowId and nodeId required for guest');
             }
-            const payload: Record<string, string> = { flow_id: flowId, node_id: nodeId };
+            const payload: Record<string, string> = { flow_id: flowId, branch_id: this.branchId, node_id: nodeId };
             const taskId = typeof this.taskId === 'string' ? this.taskId : '';
             if (taskId.length > 0) {
                 payload.task_id = taskId;

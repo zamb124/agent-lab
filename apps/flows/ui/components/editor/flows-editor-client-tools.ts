@@ -98,7 +98,7 @@ export function createFlowsEditorClientTools(
             branch_id: context.branchId,
             selected_node_id: selectedNodeId === '' ? null : selectedNodeId,
             multi_selection: multiSelection,
-            dirty: state.dirty === true,
+            dirty: state.isDirty === true,
         }));
     };
 

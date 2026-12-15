@@ -5,7 +5,7 @@ import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.ef
 import { toolsAllOp, toolsResource } from '../../../../apps/flows/ui/events/resources/tools.resource.js';
 import { toolTagGroupsOp } from '../../../../apps/flows/ui/events/resources/tool-tag-groups.resource.js';
 import {
-    codeLspSessionOp,
+    codeDebugOp, codeLspSessionOp,
     codeTemplatesOp,
     codeParseSignatureOp,
 } from '../../../../apps/flows/ui/events/resources/code.resource.js';
@@ -17,7 +17,7 @@ const FACTORIES = [
     toolsAllOp,
     toolsResource,
     toolTagGroupsOp,
-    codeLspSessionOp,
+    codeDebugOp, codeLspSessionOp,
     codeTemplatesOp,
     codeParseSignatureOp,
     mcpServersResource,

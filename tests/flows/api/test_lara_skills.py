@@ -43,7 +43,9 @@ async def test_lara_flow_attaches_full_skill_roots(di, unique_id: str) -> None:
     _ = unique_id
     flow = await ensure_lara_flow(di)
     assert_lara_attach(flow)
-    assert "reflection_node_helper" in (flow.branches or {})
+    assert {key for key in (flow.branches or {}) if key.endswith("_helper")} == {
+        "code_helper", "node_helper",
+    }
     main = flow.nodes["main"] if flow.nodes is not None else None
     main_obj = require_json_object(main, "lara.main")
     skills = require_json_array(main_obj.get("agent_skills", []), "lara.main.agent_skills")

@@ -8,7 +8,7 @@ Dockerfile docs-builder). Работает с ``build/documentation-{ru,en}`` (�
 - рядом кладётся ``index.md`` — исходный markdown без YAML-шапки (зеркало для LLM);
 - в ``<head>`` добавляется ``<link rel="alternate" type="text/markdown">`` и
   ``<script type="application/ld+json">`` (TechArticle + BreadcrumbList);
-- в ``sitemap.xml`` каждому ``<url>`` ставится ``<lastmod>`` по истории источника при наличии Git.
+- в ``sitemap.xml`` каждому ``<url>`` ставится ``<lastmod>`` по истории источника в Git.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from html import unescape
 from pathlib import Path
 from urllib.parse import urljoin
 
+from scripts.docs.source_dates import source_dates
 from scripts.seo.seo_config import platform_name, seo_base_url
 
 BASE_URL = seo_base_url()
@@ -96,16 +97,16 @@ def _lastmod(prepared_md: Path) -> str | None:
         modified = [path for path in inputs if str(path) in _modified_docs()]
         if modified:
             return datetime.fromtimestamp(max(path.stat().st_mtime for path in modified), UTC).date().isoformat()
-        stamp = subprocess.run(
-            ["git", "log", "-1", "--format=%cs", "--", *map(str, inputs)],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=True,
-        ).stdout.strip()
-        if stamp:
-            return stamp
-    return None
+    dates = _dates()
+    return max((dates[str(path)] for path in inputs if str(path) in dates), default=None)
+
+
+@cache
+def _dates() -> dict[str, str]:
+    archive = Path(__file__).with_name("source_dates.json")
+    if archive.is_file():
+        return json.loads(archive.read_text(encoding="utf-8"))
+    return source_dates("HEAD")
 
 
 def _source_md_for(dist_html: Path, build_root: Path) -> Path | None:

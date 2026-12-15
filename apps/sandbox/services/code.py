@@ -28,6 +28,8 @@ from core.capabilities import (
     code_validation_failed_response,
     verify_execution_context,
 )
+from core.capabilities.debug import DebugChannel, Debugger
+from core.clients.redis_client import RedisClient
 from core.config.models import SandboxExecConfig
 from core.context.scope import company_scope
 from core.models.base import StrictBaseModel
@@ -38,7 +40,7 @@ from core.sandbox.guest.billing import (
     trace_guest_start,
 )
 from core.sandbox.guest.env import validate_guest_env
-from core.sandbox.guest.models import GuestLogLine
+from core.sandbox.guest.models import GuestLogLine, sandbox_guest_id
 from core.sandbox.program import ProgramStore
 from core.sandbox.registry import SandboxProgram
 from core.tracing.context import reset_current_trace_context, set_current_trace_context
@@ -54,8 +56,9 @@ class _FunctionFailure(StrictBaseModel):
 
 class CodeService:
     def __init__(
-        self, settings: SandboxSettings, programs: ProgramService, logs: ProjectLogs, billing: BillingService,
+        self, settings: SandboxSettings, programs: ProgramService, logs: ProjectLogs, billing: BillingService, redis: RedisClient,
     ) -> None:
+        self._redis: RedisClient = redis
         self._logs: ProjectLogs = logs
         self._billing: BillingService = billing
         self._config: SandboxExecConfig = settings.sandbox_exec
@@ -114,7 +117,7 @@ class CodeService:
             async with self._operation(request.context, "publish"):
                 stage = "build"
                 files = await asyncio.to_thread(
-                    function_project, request.language, request.code, request.entrypoint, request.capability_manifest,
+                    function_project, request.language, request.code, request.entrypoint, request.capability_manifest, debug=request.debug,
                 )
                 limits = request.sandbox.limits
                 files["sandbox.toml"] += (
@@ -149,7 +152,8 @@ class CodeService:
                 company_id=context.company_id, user_id=user_id, flow_id=context.flow_id, node_id=node_id,
                 lifetime_seconds=max(1, int(time.monotonic() - started)),
             )
-            await self._logs.append_log(context.flow_id, node_id, GuestLogLine(
+            project_id = sandbox_guest_id(context.company_id, context.flow_id, context.branch_id, node_id)
+            await self._logs.append_log(project_id, GuestLogLine(
                 ts=datetime.now(UTC), event=event, line=message, request_id=context.request_id,
                 trace_id=context.trace_id, task_id=context.task_id, session_id=context.session_id, context_id=context.context_id,
             ))
@@ -172,7 +176,14 @@ class CodeService:
                         args=request.args, state=request.state, metadata=request.metadata, env=validate_guest_env(request.env),
                     )
                     if ready.is_function:
-                        result = await ready.execute(data, context=request.context)
+                        debugger = None
+                        if request.debug:
+                            ctx = request.context
+                            if not ctx.user_id:
+                                raise ValueError("Debug session requires a user")
+                            channel = DebugChannel(self._redis, ctx.company_id, ctx.user_id, request.debug.session_id)
+                            debugger = Debugger(channel, request.debug)
+                        result = await ready.execute(data, context=request.context, debugger=debugger)
                         if "failure" in result:
                             failure = _FunctionFailure.model_validate(result["failure"])
                             return code_execution_failed_response(

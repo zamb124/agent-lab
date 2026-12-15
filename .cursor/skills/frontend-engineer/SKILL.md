@@ -5,6 +5,8 @@ description: "Frontend инженер Платформы: TypeScript strict + Li
 
 # Frontend Engineer
 
+Для редактора функций проверяй `tests/ui/e2e/test_flows_code_lsp.py` и `test_flows_node_assistant.py`. Шаг отладки продолжает текущий Play. Предложение Lara проверяй чтением сохранённой ноды до и после подтверждения.
+
 Процедура UI-работы и автономного выравнивания UI под эталон. Нормы — `frontend.mdc`, `ui_factories.mdc`, `ui_components.mdc`, `ui_fields.mdc` и правило домена; эталон, к которому сходится код, — `references/target-architecture.md`; честное состояние мутаций — `references/immediate-intent.md`; планка экранов — `references/ui-bar.md`. Скил норм не пересказывает: он задаёт порядок работы и не даёт закрыть работу, пока код расходится с эталоном.
 
 ## Закон

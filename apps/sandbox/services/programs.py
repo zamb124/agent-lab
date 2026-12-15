@@ -16,6 +16,7 @@ from core.capabilities import (
     CapabilityExecutionContext,
     verify_execution_context,
 )
+from core.capabilities.debug import Debugger
 from core.capabilities.models import CapabilityInvocation
 from core.config.models import DatabaseConfig
 from core.context.scope import require_active_company_id
@@ -48,7 +49,8 @@ class ReadyProgram:
     completed: bool = field(init=False, default=False)
 
     async def execute(
-        self, data: ProgramInput, *, context: CapabilityExecutionContext | None = None
+        self, data: ProgramInput, *, context: CapabilityExecutionContext | None = None,
+        debugger: Debugger | None = None,
     ) -> JsonObject:
         if require_active_company_id() != self._company_id:
             raise ValueError("attempt belongs to another company")
@@ -64,6 +66,11 @@ class ReadyProgram:
             if trusted is None or self._gateway is None:
                 raise PermissionError("capabilities require a signed invocation")
             invocation = CapabilityInvocation.model_validate_json(body)
+            if invocation.name == "debug.line":
+                if debugger is None:
+                    raise PermissionError("Debug session required")
+                plan = await debugger.visit(invocation.kwargs)
+                return CapabilityCallResponse(status="ok", result=plan).model_dump_json().encode()
             response = await self._gateway(CapabilityCallRequest(
                 context=trusted, name=invocation.name, args=invocation.args,
                 kwargs=invocation.kwargs, state=invocation.state,
@@ -73,7 +80,8 @@ class ReadyProgram:
 
         if self.is_function and data.env:
             raise ValueError("SDK functions do not accept environment overrides")
-        raw = await self._attempt.assign(data.model_dump_json(exclude_defaults=True).encode(), call=call)
+        assignment = self._attempt.assign(data.model_dump_json(exclude_defaults=True).encode(), call=call)
+        raw = await debugger.run(assignment) if debugger else await assignment
         result = parse_json_object(raw, "program result")
         if "platform_effects" in result and result["platform_effects"] != effects:
             raise ValueError("program effects do not match the gateway invocation")

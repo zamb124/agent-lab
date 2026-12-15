@@ -10,6 +10,14 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
     return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+export function activeNodePanelId(state: Record<string, unknown>): string | null {
+    const selected = state.selectedNodeId;
+    if (typeof selected !== 'string' || !Array.isArray(state.openNodePanelIds)
+        || !state.openNodePanelIds.includes(selected)) return null;
+    const layout = isPlainObject(state.propertyPanelLayouts) ? state.propertyPanelLayouts[selected] : null;
+    return isPlainObject(layout) && layout.collapsed === true ? null : selected;
+}
+
 export function isNonEmptyString(value: unknown): value is string {
     return typeof value === 'string' && value.length > 0;
 }

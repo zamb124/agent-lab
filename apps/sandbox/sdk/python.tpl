@@ -38,6 +38,10 @@ state = ExecutionStateView()
 
 
 async def capability(name, /, *args, **kwargs):
+    return exchange(name, *args, **kwargs)
+
+
+def exchange(name, /, *args, **kwargs):
     message = {"name": name, "args": args, "kwargs": kwargs, "state": state}
     print(json.dumps(message, ensure_ascii=False, allow_nan=False), file=calls, flush=True)
     reply = json.loads(replies.readline())
@@ -73,6 +77,7 @@ async def main():
     state.update(request["state"])
     user.variables = state.get("variables", {})
     exec(code, user.__dict__)
+FLOW_DEBUG
     result = getattr(user, ENTRYPOINT)(request["args"], state)
     if inspect.isawaitable(result):
         result = await result

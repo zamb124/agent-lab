@@ -16,6 +16,10 @@ class Interrupt extends Error {
 }
 
 async function capability(name, kwargs = {}) {
+    return exchange(name, kwargs);
+}
+
+function exchange(name, kwargs) {
     const request = Buffer.from(JSON.stringify({ name, kwargs, state }) + "\n");
     let offset = 0;
     while (offset < request.length) {

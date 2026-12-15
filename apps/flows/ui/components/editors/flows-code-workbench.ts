@@ -99,13 +99,10 @@ export class FlowsCodeWorkbench extends PlatformElement {
                 gap: 0;
             }
             .toolbar-start-wrap {
-                display: flex;
-                flex-wrap: nowrap;
-                align-items: center;
-                gap: var(--space-2);
-                min-width: 0;
-                flex: 1 1 auto;
-                box-sizing: border-box;
+                display: contents;
+            }
+            @container code-toolbar (max-width: 450px) {
+                .toolbar-start-wrap > platform-segmented-control { order: -2; }
             }
             .toolbar-start-actions {
                 display: inline-flex;
@@ -309,13 +306,13 @@ export class FlowsCodeWorkbench extends PlatformElement {
     }
 
     _scheduleCodeValidation() {
+        this._codeValidationSeq += 1;
         const code = typeof this.code === 'string' ? this.code : '';
         if (this._codeValidationTimer) {
             window.clearTimeout(this._codeValidationTimer);
             this._codeValidationTimer = 0;
         }
         if (code.trim().length === 0) {
-            this._codeValidationSeq += 1;
             this._codeValidationStatus = 'idle';
             this._codeValidationMessage = '';
             return;
@@ -329,8 +326,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
     }
 
     async _runCodeValidation() {
-        const seq = this._codeValidationSeq + 1;
-        this._codeValidationSeq = seq;
+        const seq = this._codeValidationSeq;
         const payload = this._validationPayload();
         let result;
         try {
@@ -735,6 +731,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
                 ${this._mainTab === 'code'
                     ? html`
                         <flows-code-editor
+                            .debugScope=${this.scopeKey}
                             language=${cmLang}
                             .value=${code}
                             .completionContext=${completionCtx}

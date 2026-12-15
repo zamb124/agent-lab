@@ -89,7 +89,7 @@ import { providersListOp } from '../events/resources/providers.resource.js';
 import { codeLspSessionOp, codeDocumentationOp, codeTemplatesOp,
          codeEditorStateOp, codeSourceOp, codeFlowFunctionsOp,
          codeToolSourceOp, codeParseSignatureOp, codeValidateOp,
-         codeExecuteOp } from '../events/resources/code.resource.js';
+         codeDebugOp, codeExecuteOp } from '../events/resources/code.resource.js';
 import { promptRenderOp } from '../events/resources/prompts.resource.js';
 import { dataflowInspectOp } from '../events/resources/dataflow.resource.js';
 import { llmContextResolveParentOp } from '../events/resources/llm-context.resource.js';
@@ -171,11 +171,10 @@ import {
     evaluationRubricVersionsListOp,
     evaluationRubricVersionCreateOp,
 } from '../events/resources/evaluation.resource.js';
-import { asString, isPlainObject } from '../_helpers/flows-resolvers.js';
+import { activeNodePanelId, asString } from '../_helpers/flows-resolvers.js';
 import {
     LARA_FLOWS_BRANCH_ID,
     buildLaraFlowsContext,
-    type LaraFlowsOptions,
     flattenLaraFlowsContext,
 } from '../_helpers/lara-node-helper.js';
 import { applyCompanyHostRedirectIfNeeded, type CompanyListEntry } from '@platform/lib/utils/company-host-guard.js';
@@ -363,6 +362,7 @@ export class FlowsApp extends PlatformApp {
         codeToolSourceOp,
         codeParseSignatureOp,
         codeValidateOp,
+        codeDebugOp,
         codeExecuteOp,
         dataflowInspectOp,
         llmContextResolveParentOp,
@@ -619,23 +619,25 @@ export class FlowsApp extends PlatformApp {
         }
     }
 
+    override _platformAssistantConfig() {
+        const config = super._platformAssistantConfig();
+        const route = this._routerSelect.value.routeKey;
+        if ((route === 'flow_editor' || route === 'flow_editor_branch' || route === 'flow_canvas')
+            && activeNodePanelId(this._editor.state) !== null) {
+            config.showLauncher = false;
+        }
+        return config;
+    }
+
     override shouldRenderPlatformAssistant(routeKey: string | null) {
         // В полноэкранном чате плавающая кнопка перекрывает отправку и остановку.
         return routeKey === null || !FLOW_CHAT_ROUTES.includes(routeKey);
     }
 
     override async getPlatformAssistantContextVariables() {
-        return flattenLaraFlowsContext(this._buildLaraFlowsContext({
-            assistant_branch_id: LARA_FLOWS_BRANCH_ID,
-            request_kind: 'chat',
-        }));
-    }
-
-    _buildLaraFlowsContext(options: LaraFlowsOptions) {
-        const routerValue = this._routerSelect ? this._routerSelect.value : null;
-        const routeParams = routerValue === null ? null : routerValue.params;
-        const params = isPlainObject(routeParams) ? routeParams : {};
-        return buildLaraFlowsContext(this._editor?.state, params, options);
+        return flattenLaraFlowsContext(buildLaraFlowsContext(
+            this._editor.state, this._routerSelect.value.params, { request_kind: 'chat' },
+        ));
     }
 
     override render(): TemplateResult {

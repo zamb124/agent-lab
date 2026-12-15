@@ -39,6 +39,7 @@ def code_agent_source_upload_spec_json(
     *,
     flow_id: str,
     node_id: str,
+    branch_id: str = "default",
     relative_dir: str | None = None,
 ) -> str:
     if flow_id.strip() == "":
@@ -50,6 +51,7 @@ def code_agent_source_upload_spec_json(
         source_ref=FileSourceRef(
             flow_id=flow_id,
             node_id=node_id,
+            branch_id=branch_id,
             relative_dir=relative_dir,
         ),
         retention=default_retention_for_source(FileSourceKind.CODE_AGENT_SOURCE),

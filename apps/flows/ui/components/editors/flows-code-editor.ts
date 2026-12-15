@@ -25,6 +25,8 @@
  * Tab в фокусе редактора вставляет четыре пробела (без ухода фокуса в форму).
  */
 
+import { randomUuid } from '@platform/lib/a2a/a2a-codec.js';
+import type { DebugSession, DebugPause, DebugAction } from '@platform/lib/events/wire/flows.gen.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
@@ -111,6 +113,8 @@ interface CodeMirrorModule {
     EditorView: CodeMirrorEditorViewApi;
     history(): unknown;
     lineNumbers(): unknown;
+    debugGutter(doc: CodeMirrorDoc, points: number[], active: number, toggle: (line: number) => void): unknown;
+    revealDebugLine(doc: CodeMirrorDoc, line: number): unknown;
     tooltips(options: { parent: HTMLElement; position: 'absolute' }): unknown;
     keymap: CodeMirrorKeymapApi;
     defaultKeymap: readonly unknown[];
@@ -214,6 +218,10 @@ export class FlowsCodeEditor extends PlatformElement {
     static i18nNamespace = 'flows';
 
     static override properties: PropertyDeclarations = {
+        debugScope: { type: String },
+        _debugId: { state: true },
+        _pause: { state: true },
+        _points: { state: true },
         value: { type: String },
         language: { type: String },
         readonly: { type: Boolean },
@@ -226,7 +234,12 @@ export class FlowsCodeEditor extends PlatformElement {
         completionContext: { type: Object, attribute: false },
         completionVariableKeys: { type: Array, attribute: false },
         disableLsp: { type: Boolean },
+        _lspUnavailable: { state: true },
     }
+    declare debugScope: string;
+    declare _debugId: string;
+    declare _pause: DebugPause | null;
+    declare _points: number[];
     declare value: string;
     declare language: string;
     declare readonly: boolean;
@@ -234,6 +247,7 @@ export class FlowsCodeEditor extends PlatformElement {
     declare showToolbar: boolean;
     declare headerOnly: boolean;
     declare disableLsp: boolean;
+    declare _lspUnavailable: boolean;
     declare fillParent: boolean;
     declare fullscreen: boolean;
     declare lineWrapping: boolean;
@@ -332,9 +346,39 @@ export class FlowsCodeEditor extends PlatformElement {
                 min-height: 0;
                 overflow: auto;
             }
-            .editor-header {
+            .debug-tools, .debug-state {
                 display: flex;
-                flex-wrap: nowrap;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: var(--space-1);
+                padding: var(--space-2);
+                border-bottom: 1px solid var(--border-subtle);
+                color: var(--text-secondary);
+                font-size: var(--text-xs);
+            }
+            .debug-state {
+                display: block;
+                overflow: auto;
+                max-height: 12rem;
+                font-family: var(--font-mono);
+                overflow-wrap: anywhere;
+            }
+            .debug-state summary { cursor: pointer; }
+            .debug-state pre { white-space: pre-wrap; }
+            .cm-debug-line { background: var(--glass-tint-medium); box-shadow: inset 3px 0 var(--text-primary); }
+            .lsp-status {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: var(--space-2);
+                padding: var(--space-2);
+                font-size: var(--text-xs);
+                color: var(--text-secondary);
+            }
+            .editor-header {
+                container: code-toolbar / inline-size;
+                display: flex;
+                flex-wrap: wrap;
                 align-items: center;
                 justify-content: space-between;
                 gap: var(--space-2);
@@ -344,18 +388,20 @@ export class FlowsCodeEditor extends PlatformElement {
                 overflow-x: auto;
                 scrollbar-width: thin;
             }
-            .editor-header-leading {
-                flex: 1 1 auto;
-                min-width: 0;
-                display: flex;
-                align-items: center;
+            .editor-header-leading,
+            ::slotted([slot="toolbar-start"]) {
+                display: contents;
             }
             .editor-header-trailing {
+                margin-inline-start: auto;
                 display: flex;
                 flex-wrap: nowrap;
                 align-items: center;
                 gap: var(--space-2);
                 flex: 0 0 auto;
+            }
+            @container code-toolbar (max-width: 450px) {
+                .editor-header-trailing { order: -1; }
             }
             .header-actions {
                 display: flex;
@@ -431,6 +477,9 @@ export class FlowsCodeEditor extends PlatformElement {
     private _languageCompartment: CodeMirrorCompartment | null;
     private _themeCompartment: CodeMirrorCompartment | null;
     private _wrappingCompartment: CodeMirrorCompartment | null;
+    private _gutter: CodeMirrorCompartment | null = null;
+    private _debugOp: OpController;
+    private _debugTimer = 0;
     private _lspCompartment: CodeMirrorCompartment | null;
     private _lspClient: LspClient | null;
     private _lspSocket: WebSocket | null;
@@ -444,6 +493,11 @@ export class FlowsCodeEditor extends PlatformElement {
 
     constructor() {
         super();
+        this.debugScope = '';
+        this._debugId = '';
+        this._points = [];
+        this._pause = null;
+        this._debugOp = this.useOp('flows/code_debug');
         this.value = '';
         this.language = 'text';
         this.readonly = false;
@@ -451,6 +505,7 @@ export class FlowsCodeEditor extends PlatformElement {
         this.showToolbar = true;
         this.headerOnly = false;
         this.disableLsp = false;
+        this._lspUnavailable = false;
         this.fillParent = false;
         this.fullscreen = false;
         this.lineWrapping = false;
@@ -491,6 +546,7 @@ export class FlowsCodeEditor extends PlatformElement {
     }
 
     override disconnectedCallback(): void {
+        this._endDebug();
         this._stopLsp();
         if (this._lspRestartTimer) {
             window.clearTimeout(this._lspRestartTimer);
@@ -552,9 +608,19 @@ export class FlowsCodeEditor extends PlatformElement {
                 });
             }
         }
-        if (changed.has('readonly') && this._readonlyCompartment) {
+        if (changed.has('value') || changed.has('language') || changed.has('debugScope')) {
+            if (this._debugId) this._endDebug();
+            if (this._points.length) this._points = [];
+        }
+        if ((changed.has('_points') || changed.has('_pause') || changed.has('debugScope')) && this._gutter) {
+            const doc = this._editorView.state.doc;
+            const effects = [this._gutter.reconfigure(this._lineNumbers(doc))];
+            if (this._pause) effects.push(this._cm.revealDebugLine(doc, this._pause.line));
+            this._editorView.dispatch({ effects });
+        }
+        if ((changed.has('readonly') || changed.has('_debugId')) && this._readonlyCompartment) {
             this._editorView.dispatch({
-                effects: this._readonlyCompartment.reconfigure(this._cm.EditorState.readOnly.of(this.readonly)),
+                effects: this._readonlyCompartment.reconfigure(this._cm.EditorState.readOnly.of(this.readonly || Boolean(this._debugId))),
             });
         }
         if (changed.has('language') && this._languageCompartment) {
@@ -564,6 +630,7 @@ export class FlowsCodeEditor extends PlatformElement {
         }
         if (
             changed.has('language')
+            || changed.has('disableLsp')
             || changed.has('completionContext')
             || changed.has('completionVariableKeys')
         ) {
@@ -639,6 +706,7 @@ export class FlowsCodeEditor extends PlatformElement {
         this._languageCompartment = new cm.Compartment();
         this._themeCompartment = new cm.Compartment();
         this._wrappingCompartment = new cm.Compartment();
+        this._gutter = new cm.Compartment();
         this._lspCompartment = new cm.Compartment();
         this._lastTheme = this._themeSel.value;
         const fourSpaces = '    ';
@@ -669,7 +737,7 @@ export class FlowsCodeEditor extends PlatformElement {
         ];
         const extensions = [
             cm.history(),
-            cm.lineNumbers(),
+            this._gutter.of(cm.lineNumbers()),
             cm.tooltips({ parent: ensureFlowsCmTooltipMount(), position: 'absolute' }),
             this._readonlyCompartment.of(cm.EditorState.readOnly.of(this.readonly)),
             this._languageCompartment.of(this._buildLanguageExtension()),
@@ -699,6 +767,9 @@ export class FlowsCodeEditor extends PlatformElement {
             }),
             parent: host,
         });
+        if (this.debugScope) {
+            this._editorView.dispatch({ effects: this._gutter.reconfigure(this._lineNumbers(this._editorView.state.doc)) });
+        }
         const docText = asString(this.value);
         if (this._editorView.state.doc.toString() !== docText) {
             this._editorView.dispatch({
@@ -760,7 +831,7 @@ export class FlowsCodeEditor extends PlatformElement {
         return [];
     }
 
-    _lspFingerprintFromProps(): string {
+    _lspOptions() {
         const language = typeof this.language === 'string' && this.language.length > 0 ? this.language : 'text';
         const ctx = isPlainObject(this.completionContext) ? this.completionContext : {};
         const parametersSchema = isPlainObject(ctx.parameters_schema)
@@ -769,15 +840,15 @@ export class FlowsCodeEditor extends PlatformElement {
         const variableKeys = Array.isArray(this.completionVariableKeys)
             ? this.completionVariableKeys.filter((key) => typeof key === 'string' && key.length > 0)
             : [];
-        return JSON.stringify({
-            language,
-            parameters_schema: parametersSchema,
-            variable_keys: variableKeys,
-        });
+        return { language, parameters_schema: parametersSchema, variable_keys: variableKeys };
     }
 
     _maybeScheduleLspRestart() {
-        if (this._lspFingerprintFromProps() === this._lspSessionFingerprint) {
+        if (this.disableLsp) {
+            this._stopLsp();
+            return;
+        }
+        if (JSON.stringify(this._lspOptions()) === this._lspSessionFingerprint) {
             return;
         }
         this._scheduleLspRestart();
@@ -794,6 +865,7 @@ export class FlowsCodeEditor extends PlatformElement {
     }
 
     _stopLsp() {
+        this._lspUnavailable = false;
         this._lspGeneration += 1;
         this._lspSessionFingerprint = '';
         if (this._lspClient && typeof this._lspClient.disconnect === 'function') {
@@ -815,43 +887,22 @@ export class FlowsCodeEditor extends PlatformElement {
         if (!this._editorView || !this._cm || !this._lspCompartment) {
             return;
         }
-        const language = typeof this.language === 'string' && this.language.length > 0 ? this.language : 'text';
-        const fingerprint = this._lspFingerprintFromProps();
-        if (fingerprint === this._lspSessionFingerprint && this._lspClient !== null) {
-            return;
-        }
+        const options = this._lspOptions();
+        const fingerprint = JSON.stringify(options);
+        if (fingerprint === this._lspSessionFingerprint && this._lspClient !== null) return;
         this._stopLsp();
-        if (this.disableLsp) {
-            return;
-        }
-        if (!LSP_LANGUAGES.has(language)) {
-            return;
-        }
+        if (this.disableLsp || !LSP_LANGUAGES.has(options.language)) return;
         const generation = this._lspGeneration;
-        const ctx = isPlainObject(this.completionContext) ? this.completionContext : {};
-        const parametersSchema = isPlainObject(ctx.parameters_schema)
-            ? ctx.parameters_schema
-            : { type: 'object', properties: {} };
-        const variableKeys = Array.isArray(this.completionVariableKeys)
-            ? this.completionVariableKeys.filter((key) => typeof key === 'string' && key.length > 0)
-            : [];
         let session;
         try {
             session = await this._lspSessionOp.run({
-                language,
+                ...options,
                 source: this._editorView.state.doc.toString(),
-                parameters_schema: parametersSchema,
-                variable_keys: variableKeys,
             });
-        } catch (err) {
-            if (generation !== this._lspGeneration) {
-                return;
-            }
-            this.toast('code_editor.lsp_failed', { type: 'error' });
-            if (err instanceof Error) {
-                return;
-            }
-            throw err;
+        } catch (error) {
+            if (generation === this._lspGeneration) this._lspUnavailable = true;
+            if (!(error instanceof Error)) throw error;
+            return;
         }
         if (generation !== this._lspGeneration || !this.isConnected || !this._editorView) {
             return;
@@ -867,14 +918,22 @@ export class FlowsCodeEditor extends PlatformElement {
         }
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const socket = new WebSocket(`${protocol}//${window.location.host}${lsp.wsPath}`);
-        await new Promise((resolve, reject) => {
-            socket.addEventListener('open', () => resolve(undefined), { once: true });
-            socket.addEventListener('error', () => reject(new Error('code lsp websocket failed')), { once: true });
+        this._lspSocket = socket;
+        socket.addEventListener('close', () => {
+            if (generation !== this._lspGeneration) return;
+            this._stopLsp();
+            this._lspUnavailable = true;
+        }, { once: true });
+        await new Promise<void>((resolve) => {
+            const settled = () => {
+                socket.removeEventListener('open', settled);
+                socket.removeEventListener('close', settled);
+                resolve();
+            };
+            socket.addEventListener('open', settled);
+            socket.addEventListener('close', settled);
         });
-        if (generation !== this._lspGeneration) {
-            socket.close();
-            return;
-        }
+        if (generation !== this._lspGeneration || socket.readyState !== WebSocket.OPEN) return;
         const listeners = new Map<(data: unknown) => void, (event: Event) => void>();
         const transport: LspTransport = {
             send(message: string) {
@@ -906,7 +965,6 @@ export class FlowsCodeEditor extends PlatformElement {
         });
         client.connect(transport);
         this._lspClient = client;
-        this._lspSocket = socket;
         this._lspSessionFingerprint = fingerprint;
         this._editorView.dispatch({
             effects: this._lspCompartment.reconfigure(
@@ -915,16 +973,7 @@ export class FlowsCodeEditor extends PlatformElement {
         });
     }
 
-    /**
-     * Вставляет текст в позицию курсора (заменяя выделение) и возвращает фокус
-     * в редактор. Если редактор ещё не смонтирован — в начало документа.
-     * Путь через dispatch сам генерирует 'change' из updateListener.
-     */
-    /**
-     * Текст вставки в позицию курсора/выделения БЕЗ мутации документа:
-     * для атомарного patch целиком — единственный race-free путь, когда
-     * вставка должна нести сопутствующие изменения конфига (schema входов).
-     */
+    /** Формирует единый patch кода и схемы без изменения документа. */
     computeInsertionAtCursor(code: string): string {
         if (this._editorView) {
             const state = this._editorView.state;
@@ -961,6 +1010,93 @@ export class FlowsCodeEditor extends PlatformElement {
         } else {
             this.emit('save', { value: asString(this.value) });
         }
+    }
+
+    private _lineNumbers(doc: CodeMirrorDoc) {
+        const cm = this._cm;
+        if (!cm) throw new Error('CodeMirror required');
+        if (!this.debugScope) return cm.lineNumbers();
+        return cm.debugGutter(doc, this._points, this._pause?.line ?? 0, line => {
+            if (this._debugId) return;
+            this._points = this._points.includes(line) ? this._points.filter(n => n !== line) : [...this._points, line];
+        });
+    }
+
+    private _endDebug() {
+        window.clearTimeout(this._debugTimer);
+        if (this._debugId) void this._debugOp.run({ session_id: this._debugId, action: 'stop' });
+        this._debugId = '';
+        this._pause = null;
+    }
+
+    private async _startDebug() {
+        if (this._debugId) return;
+        const session = { session_id: randomUuid(), breakpoints: this._points };
+        const detail: { session: DebugSession; execution?: Promise<void> } = { session };
+        this._debugId = session.session_id;
+        try {
+            this.emit('debug-run', detail);
+            if (!detail.execution) throw new Error('Missing node execution');
+            this._debugTimer = window.setTimeout(() => void this._debugCommand(), 180);
+            await detail.execution;
+        } finally {
+            if (this._debugId === session.session_id) {
+                window.clearTimeout(this._debugTimer);
+                this._debugId = '';
+                this._pause = null;
+            }
+        }
+    }
+
+    private async _debugCommand(action?: DebugAction) {
+        const session_id = this._debugId;
+        if (!session_id || (action && !this._pause)) return;
+        const pause_id = this._pause?.pause_id;
+        this._pause = null;
+        try {
+            const status = await this._debugOp.run({ session_id, pause_id, action });
+            if (this._debugId !== session_id) return;
+            if (!isPlainObject(status)) throw new Error('Debug control failed');
+            if (isPlainObject(status.pause)) {
+                this._pause = status.pause as DebugPause;
+                return;
+            }
+            this._debugTimer = window.setTimeout(() => void this._debugCommand(), 180);
+        } catch {
+            if (this._debugId !== session_id) return;
+            this._endDebug();
+            this.toast('flows:code_editor.debug_error', { type: 'error' });
+        }
+    }
+
+    private _renderDebug() {
+        const pause = this._pause;
+        const steps: DebugAction[] = ['continue', 'over', 'into', 'out'];
+        return html`
+            <div class="debug-tools">
+                ${this._debugId ? html`
+                    <span role="status">${pause ? this.t('code_editor.line') + ' ' + pause.line : this.t('code_editor.running')}</span>
+                    ${steps.map(action => html`
+                        <platform-button density="compact" variant="ghost" ?disabled=${!pause}
+                            data-debug=${action} @click=${() => this._debugCommand(action)}>
+                            ${this.t('code_editor.' + action)}
+                        </platform-button>`)}
+                    <platform-button density="compact" variant="danger" data-debug="stop" @click=${this._endDebug}>
+                        ${this.t('code_editor.stop')}
+                    </platform-button>
+                ` : html`
+                    <platform-button density="compact" variant="secondary" data-debug="start" @click=${this._startDebug}>
+                        ${this.t('code_editor.debug')}
+                    </platform-button>
+                    <span>${this.t('code_editor.breakpoints')} · ${this._points.length}</span>
+                `}
+            </div>
+            ${pause ? html`
+                <details open class="debug-state">
+                    <summary>${pause.stack.join(' ← ')}</summary>
+                    <pre>${JSON.stringify(pause.variables, null, 2)}</pre>
+                </details>` : ''}
+        `;
     }
 
     override render(): TemplateResult {
@@ -1002,6 +1138,14 @@ export class FlowsCodeEditor extends PlatformElement {
                         </div>
                     `
                     : ''}
+                ${this.debugScope ? this._renderDebug() : ''}
+                ${this._lspUnavailable ? html`
+                    <div class="lsp-status" role="status">
+                        <span>${this.t('code_editor.lsp_failed')}</span>
+                        <platform-button density="compact" variant="secondary" @click=${this._restartLsp}>
+                            ${this.t('code_editor.reconnect')}
+                        </platform-button>
+                    </div>` : ''}
                 ${this.headerOnly
                     ? ''
                     : html`

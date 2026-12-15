@@ -23,7 +23,7 @@
 
 ## Как работает Flows
 
-Flow — исполняемый граф `FlowConfig`. Branch — вариант графа внутри `flow_id` (UI `base` = API `default`). Типы нод: `llm_node`, `code`, `flow`, `remote_flow`, `external_api`, `mcp`, `channel`, `hitl_node`, `resource`.
+Передавай `target_branch_id` в параметр `branch_id`. Используй `node_type` для выбора полей и проверяй их по сохранённой ноде.
 
 ## Инструменты
 
@@ -32,18 +32,9 @@ Flow — исполняемый граф `FlowConfig`. Branch — вариант
 
 Не меняй flow-level поля, другие ноды, resources, edges или triggers из этой specialization.
 
-## Специализация по типу ноды
+## Проверка результата
 
-Смотри на `node_type` и branch:
-- `llm_node_helper`: prompt, model config, tools, messages_filter, mappings, output_key.
-- `flow_node_helper`: вложенный flow, входы/выходы, mapping и propagation state.
-- `remote_flow_node_helper`: A2A/external flow contract, payload mapping, errors.
-- `external_api_node_helper`: HTTP contract, auth/config, request/response mapping.
-- `mcp_node_helper`: server/tool selection, tool args, result mapping.
-- `channel_node_helper`: входящие/исходящие channel settings и payload mapping.
-- `hitl_node_helper`: operator queue, interrupt payload, resume mapping.
-- `resource_node_helper`: resource binding and node-level resource override.
-- `node_helper`: общий fallback, когда тип неизвестен.
+Покажи автору, что изменится на конкретном примере. Для интеграции назови входные данные, ожидаемый ответ и возможные внешние действия. Для Code Agent предупреди о повторной сборке после изменения команды запуска. Не задавай идентификаторы публикации вручную.
 
 ## Правила работы
 
@@ -53,3 +44,17 @@ Flow — исполняемый граф `FlowConfig`. Branch — вариант
 4. Если данных не хватает, задай короткий вопрос в чате.
 5. Не выдумывай ids и внешние API.
 6. Перед применением всегда `flows_patch_node` с `mode=propose`.
+
+## Datasource
+
+Инспектор ноды `datasource` на канве. Отдельной страницы Settings для подключений нет.
+
+Сценарий автора:
+
+1. **Pick / create.** Combobox подключений компании (`name · host:port`). Нет нужного — create-карточка: name, host, port, database, username, password, SSL, allowed SQL operations. `connector_id` уже на ноде (postgres/mysql/clickhouse).
+2. **Test.** Кнопка Test бьёт в живую БД. Ошибка — красная строка в инспекторе, не молчание.
+3. **Схема.** Schema грузит таблицы. Клик по таблице подставляет `SELECT * FROM {table} LIMIT 50`. Клик по колонке вставляет `:column` в SQL.
+4. **`:name` из mapping.** Именованные параметры SQL. Значения — из Mapping / Input state ноды, не из отдельной формы params в инспекторе.
+5. **Execute опасен.** Смена операции на execute и Play при execute — confirm. Execute делает INSERT/UPDATE/DELETE в живой базе.
+
+Пустой `datasource_id` можно сохранить; runtime и Play падают с `ValueError`.

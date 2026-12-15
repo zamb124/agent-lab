@@ -1,14 +1,8 @@
-"""FlowsClient — REST load of FlowConfig + Lara propose/apply for editor tools.
-
-LLM `mode=propose|apply` is a workflow switch, not authorization. Apply still requires a
-server-validated `pending_action_id` from a prior propose (LaraActionEngine).
-
-ToolApprovalStore is written alongside Lara pending actions (approval_id in propose response).
-LaraActionEngine remains the apply path until Phase 4 migration.
-"""
+"""Доступ Lara к конфигурации графа и подтверждаемым правкам редактора."""
 
 from __future__ import annotations
 
+from difflib import unified_diff
 from urllib.parse import quote
 
 from apps.flows.src.models.flow_config import FlowConfig
@@ -222,12 +216,21 @@ class FlowsClient:
         node_before = require_json_object(action.preview.get("node_before"), "node_before")
         step_name = node_before.get("name")
         step_title = step_name if isinstance(step_name, str) and step_name else node_id
+        patch = require_json_object(action.payload["patch"], "node.patch")
+        changes = dict(patch)
+        saved_source, proposed_source = node_before.get("code"), patch.get("code")
+        if isinstance(saved_source, str) and isinstance(proposed_source, str):
+            lines = list(unified_diff(
+                saved_source.splitlines(), proposed_source.splitlines(), fromfile="До", tofile="После", lineterm="",
+            ))
+            if lines:
+                changes["code"] = "\n".join(lines)
         _ = show_action_preview(
             state,
             card_id=f"flows-node-preview-{action.pending_action_id}",
             title=f"Шаг «{step_title}»",
             summary="Проверьте изменения перед сохранением.",
-            parameters={"changes": patch},
+            parameters={"changes": changes, "branch": resolved_branch_id},
             apply_action="apply_pending_action",
             apply_payload={
                 "pending_action_id": action.pending_action_id,

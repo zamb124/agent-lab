@@ -1,38 +1,27 @@
 import { asString, executionBranchId, isPlainObject } from './flows-resolvers.js';
 
 export const LARA_FLOWS_BRANCH_ID = 'flows';
-export const LARA_CODE_HELPER_BRANCH_ID = 'code_helper';
-export const LARA_GENERIC_NODE_HELPER_BRANCH_ID = 'node_helper';
 
-export const LARA_NODE_HELPER_BRANCH_BY_TYPE: Readonly<Record<string, string>> = Object.freeze({
-    code: LARA_CODE_HELPER_BRANCH_ID,
-    llm_node: 'llm_node_helper',
-    flow: 'flow_node_helper',
-    remote_flow: 'remote_flow_node_helper',
-    code_agent: 'code_agent_node_helper',
-    external_api: 'external_api_node_helper',
-    mcp: 'mcp_node_helper',
-    datasource: 'datasource_node_helper',
-    channel: 'channel_node_helper',
-    hitl_node: 'hitl_node_helper',
-    reflection: 'reflection_node_helper',
-    resource: 'resource_node_helper',
-});
-
-export function laraNodeHelperBranchId(nodeType: unknown): string {
-    const key = typeof nodeType === 'string' ? nodeType.trim() : '';
-    if (!Object.hasOwn(LARA_NODE_HELPER_BRANCH_BY_TYPE, key)) return LARA_GENERIC_NODE_HELPER_BRANCH_ID;
-    const branch = LARA_NODE_HELPER_BRANCH_BY_TYPE[key];
-    if (branch === undefined) throw new Error(`Missing assistant branch for ${key}`);
-    return branch;
-}
-
-export function stableLaraContextStringify(value: unknown): string {
-    if (value === null || typeof value !== 'object') return JSON.stringify(value);
-    if (Array.isArray(value)) return `[${value.map(stableLaraContextStringify).join(',')}]`;
-    if (!isPlainObject(value)) throw new Error('Lara context must contain JSON values');
-    const keys = Object.keys(value).sort();
-    return `{${keys.map((key) => `${JSON.stringify(key)}:${stableLaraContextStringify(value[key])}`).join(',')}}`;
+export function laraNodeHelperBranchId(nodeType: string | null): string {
+    switch (nodeType) {
+        case 'code':
+        case 'map':
+            return 'code_helper';
+        case 'datasource':
+        case 'llm_node':
+        case 'flow':
+        case 'remote_flow':
+        case 'code_agent':
+        case 'external_api':
+        case 'mcp':
+        case 'channel':
+        case 'hitl_node':
+        case 'reflection':
+        case 'resource':
+            return 'node_helper';
+        default:
+            throw new Error(`Unsupported assistant node type: ${nodeType}`);
+    }
 }
 
 function _pickString(...candidates: unknown[]) {
@@ -44,8 +33,7 @@ function _pickString(...candidates: unknown[]) {
     return null;
 }
 
-export interface LaraFlowsOptions {
-    assistant_branch_id: string;
+interface LaraFlowsOptions {
     request_kind: 'chat' | 'node_ai_helper';
     node_id?: string;
     selection_source?: string;
@@ -75,7 +63,7 @@ export function buildLaraFlowsContext(editorStateRaw: unknown, routerParamsRaw: 
         flow_id: flowId,
         target_branch_id: branchId,
         api_branch_id: executionBranchId(branchId),
-        assistant_branch_id: options.assistant_branch_id,
+        assistant_branch_id: options.request_kind === 'chat' ? LARA_FLOWS_BRANCH_ID : laraNodeHelperBranchId(nodeType),
         lara_request_kind: options.request_kind,
         selection_source: asString(options.selection_source),
         node_id: nodeId,

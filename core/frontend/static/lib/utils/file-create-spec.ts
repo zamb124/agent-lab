@@ -274,12 +274,14 @@ export function buildCrmEntityFileCreateSpecJson({ entityId, entityType, entityT
 }
 
 export function buildCodeAgentSourceFileCreateSpecJson({
+    branchId,
     flowId,
     nodeId,
     relativeDir,
 }: {
     flowId: string;
     nodeId: string;
+    branchId: string;
     relativeDir?: string | undefined;
 }): string {
     if (typeof flowId !== 'string' || flowId.length === 0) {
@@ -288,7 +290,7 @@ export function buildCodeAgentSourceFileCreateSpecJson({
     if (typeof nodeId !== 'string' || nodeId.length === 0) {
         throw new Error('buildCodeAgentSourceFileCreateSpecJson: nodeId required');
     }
-    const sourceRef: Record<string, string> = { flow_id: flowId, node_id: nodeId };
+    const sourceRef: Record<string, string> = { flow_id: flowId, branch_id: branchId, node_id: nodeId };
     if (typeof relativeDir === 'string' && relativeDir.length > 0) {
         sourceRef.relative_dir = relativeDir;
     }

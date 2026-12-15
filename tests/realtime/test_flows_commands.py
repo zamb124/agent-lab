@@ -618,6 +618,10 @@ async def _setup_code_validate(_ctx: LiveCtx) -> JsonObject:
     }
 
 
+async def _setup_code_debug(_ctx: LiveCtx) -> JsonObject:
+    return {"session_id": str(uuid.uuid4())}
+
+
 async def _setup_code_execute(_ctx: LiveCtx) -> JsonObject:
     return {
         "node_type": "code",
@@ -1745,6 +1749,9 @@ _CASES: dict[str, OpCase] = {
     ),
     "flows/code/validate_requested": _op(
         "POST", f"{_API}/code/validate", "body", _setup_code_validate, same=True,
+    ),
+    "flows/code/debug_requested": _op(
+        "POST", f"{_API}/code/debug", "body", _setup_code_debug, same=True,
     ),
     "flows/code/execute_requested": _op(
         "POST", f"{_API}/code/execute", "body", _setup_code_execute, same=True,

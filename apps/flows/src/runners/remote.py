@@ -8,6 +8,7 @@ import json
 import time
 import uuid
 from collections import OrderedDict
+from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Never
@@ -53,6 +54,7 @@ from core.capabilities import (
     locked_down_code_sandbox_policy,
     match_capability_language,
 )
+from core.capabilities.debug import DebugSession
 from core.capabilities.models import SANDBOX_EXEC_PATH, SANDBOX_VALIDATE_PATH
 from core.capabilities.source_sanitize import reject_forbidden_platform_imports
 from core.capabilities.tokens import (
@@ -82,6 +84,9 @@ class _CachedManifest:
     def __init__(self, manifest: CapabilityManifest, stored_at: float) -> None:
         self.manifest = manifest
         self.stored_at = stored_at
+
+
+active_debug: ContextVar[DebugSession | None] = ContextVar("active_debug", default=None)
 
 
 def _sandbox_wall_time_limit_seconds() -> int:
@@ -310,7 +315,7 @@ class RemoteSandboxRunner:
             for item in sorted(manifest.capabilities, key=lambda method: method.name)
         ]
         key = hashlib.sha256(json.dumps([
-            request.context.company_id, request.language, request.code, request.entrypoint, manifest.version, methods,
+            request.context.company_id, request.debug, request.language, request.code, request.entrypoint, manifest.version, methods,
         ], ensure_ascii=False).encode()).digest()
         async with self._publishing.setdefault(key, asyncio.Lock()):
             program_id = self._publications.get(key)
@@ -359,6 +364,7 @@ class RemoteSandboxRunner:
             raise ValueError(f"Unsupported code language: {language}")
         context = capability_execution_context(state)
         source = await self._source(context, kind="tool", language=known, code=code, entrypoint=entrypoint)
+        source.debug = active_debug.get() is not None
         publication = await self._publish(source)
         if publication.program_id is None:
             self._raise_execution_failed(CodeExecutionResponse(status="failed", error=publication.error), known)
@@ -372,7 +378,7 @@ class RemoteSandboxRunner:
             raise ValueError(f"Unsupported code language: {language}")
         context = capability_execution_context(state)
         request = CodeExecutionRequest(
-            program_id=program_id, args=args, state=build_tool_context_view(state), context=context,
+            debug=active_debug.get(), program_id=program_id, args=args, state=build_tool_context_view(state), context=context,
             timeout_seconds=_sandbox_wall_time_limit_seconds(),
         )
         frozen_snapshot = snapshot_frozen_fields(state)

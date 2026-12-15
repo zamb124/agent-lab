@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 from apps.flows.src.models.agent_skill import (
@@ -9,7 +10,7 @@ from apps.flows.src.models.agent_skill import (
     parse_skill_md,
 )
 from core.files.create_spec import FileCreateSpec
-from core.files.file_ref import FileRef
+from core.files.file_ref import FileRef, stored_file_ref
 from core.files.service import FilesService
 from core.logging import get_logger
 
@@ -104,16 +105,7 @@ async def seed_platform_assistant_skills(
             existing = installed.get(skill_id)
             if missing_only and existing is not None:
                 continue
-            skill_dir = _SEED_ROOT / skill_id
-            skill = parse_skill_md((skill_dir / "SKILL.md").read_text(encoding="utf-8"))
-            if skill.agent_skill_id != skill_id:
-                raise ValueError(f"Skill {skill.agent_skill_id} does not match directory {skill_id}")
-            skill.references = await _resolve_reference_files(
-                files_service,
-                skill_dir / "references",
-                existing_references=existing.references if existing is not None else [],
-            )
-            _ = await AgentSkill.set(skill)
+            await install_platform_skill(files_service, skill_id, existing)
             seeded += 1
 
     logger.info(
@@ -122,6 +114,24 @@ async def seed_platform_assistant_skills(
         count=seeded,
     )
     return seeded
+
+
+async def install_platform_skill(
+    files_service: FilesService, skill_id: str, existing: AgentSkill | None,
+) -> None:
+    """Установка одного навыка внутри AgentSkill.seed_catalog."""
+    if skill_id not in PLATFORM_ASSISTANT_SEED_SKILL_IDS:
+        raise ValueError("Unknown platform skill")
+    skill_dir = _SEED_ROOT / skill_id
+    skill = parse_skill_md((skill_dir / "SKILL.md").read_text(encoding="utf-8"))
+    if skill.agent_skill_id != skill_id:
+        raise ValueError(f"Skill {skill.agent_skill_id} does not match directory {skill_id}")
+    skill.references = await _resolve_reference_files(
+        files_service,
+        skill_dir / "references",
+        existing_references=existing.references if existing is not None else [],
+    )
+    _ = await AgentSkill.set(skill)
 
 
 async def _resolve_reference_files(
@@ -140,10 +150,12 @@ async def _resolve_reference_files(
     refs: list[FileRef] = []
     for path in sorted(references_dir.glob("*.md")):
         reused = by_name.get(path.name)
-        if reused is not None:
-            refs.append(reused)
-            continue
         payload = path.read_bytes()
+        if reused and reused.file_id:
+            record = await files_service.get_optional(reused.file_id)
+            if record and record.checksum == hashlib.sha256(payload).hexdigest():
+                refs.append(stored_file_ref(record))
+                continue
         record = await files_service.create(
             FileCreateSpec.model_validate(
                 {
@@ -157,20 +169,13 @@ async def _resolve_reference_files(
             original_name=path.name,
             content_type="text/markdown",
         )
-        refs.append(
-            FileRef(
-                file_id=record.file_id,
-                original_name=record.original_name,
-                url=record.url,
-                content_type=record.content_type,
-                file_size=record.file_size,
-            )
-        )
+        refs.append(stored_file_ref(record))
     return refs
 
 
 __all__ = [
     "LARA_PLATFORM_SKILL_ROOTS",
     "PLATFORM_ASSISTANT_SEED_SKILL_IDS",
+    "install_platform_skill",
     "seed_platform_assistant_skills",
 ]

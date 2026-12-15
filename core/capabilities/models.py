@@ -7,6 +7,7 @@ from typing import ClassVar, Literal, Self, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from core.capabilities.debug import DebugSession
 from core.types import JsonObject, JsonValue
 from core.ui_document.protocol import FlowUIEvent
 
@@ -361,6 +362,7 @@ class CodeExecutionRequest(BaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
+    debug: DebugSession | None = None
     program_id: str = Field(pattern=r"^[0-9a-f]{64}$")
     env: dict[str, str] = Field(default_factory=dict)
     args: JsonObject = Field(default_factory=dict)
@@ -375,6 +377,7 @@ class CodeValidationRequest(BaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
+    debug: bool = False
     kind: CodeExecutionKind
     language: CapabilityLanguage
     code: str = Field(..., min_length=1)

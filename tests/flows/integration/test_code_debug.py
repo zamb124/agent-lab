@@ -1,0 +1,143 @@
+"""Сеанс исполнения удерживает одну VM от первой строки до результата."""
+
+import asyncio
+from contextlib import asynccontextmanager
+from uuid import uuid4
+
+import pytest
+
+from core.capabilities import CAPABILITY_LANGUAGES
+from core.capabilities.debug import DebugChannel, DebugCommand, Debugger, DebugSession
+
+_SOURCES = {
+    "python": (
+        "async def run(args, state):\n    total = 20\n    total += 1\n"
+        "    for index in range(300):\n        total += 0\n    return total * 2"
+    ),
+    "javascript": "async function run(args,state){\nlet total=20;\ntotal++;\nreturn total * 2;\n}",
+    "typescript": "async function run(args:any,state:any){\nlet total:number=20;\ntotal++;\nreturn total * 2;\n}",
+    "go": "func run(args, state map[string]any) (any,error) {\ntotal:=20\ntotal++\nreturn total * 2,nil\n}",
+    "csharp": (
+        "using System.Collections.Generic;\nusing System.Threading.Tasks;\n"
+        "Task<object?> run(Dictionary<string,object?> args, Dictionary<string,object?> state){\n"
+        "var total=20;\ntotal++;\nreturn Task.FromResult<object?>(total * 2);\n}"
+    ),
+}
+
+
+@asynccontextmanager
+async def debug_session(flows_client, auth_headers_system, payload):
+    url = "/flows/api/v1/code/"
+    session = {"session_id": str(uuid4())}
+    payload["debug"].update(session)
+    run = asyncio.create_task(flows_client.post(url + "execute", headers=auth_headers_system, timeout=190, json=payload))
+
+    async def get_pause():
+        while True:
+            status = await flows_client.post(url + "debug", headers=auth_headers_system, json=session)
+            assert status.status_code == 200, status.text
+            pause = status.json()["pause"]
+            if pause:
+                return pause
+            assert not run.done(), run.result().text
+            await asyncio.sleep(0.12)
+
+    async def resume(pause, action):
+        command = {**session, "action": action, "pause_id": pause["pause_id"]}
+        resumed = await flows_client.post(url + "debug", headers=auth_headers_system, json=command)
+        assert resumed.status_code == 200, resumed.text
+
+    try:
+        yield run, get_pause, resume
+    finally:
+        if not run.done():
+            await flows_client.post(url + "debug", headers=auth_headers_system, json={**session, "action": "stop"})
+            _ = await run
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@pytest.mark.timeout(240)
+async def test_debug_function(language: str, flows_client, auth_headers_system, flows_service, sandbox_services) -> None:
+    source = _SOURCES[language]
+    start = next(i for i, line in enumerate(source.splitlines(), 1) if "20" in line)
+    last = next(i for i, line in enumerate(source.splitlines(), 1) if "return" in line)
+    payload = {
+        "node_type": "code", "node_config": {"language": language, "code": source},
+        "state": {}, "debug": {"breakpoints": [last]},
+    }
+    async with debug_session(flows_client, auth_headers_system, payload) as (run, get_pause, resume):
+        async with asyncio.timeout(160):
+            for index, action in enumerate(("over", "continue", "continue")):
+                pause = await get_pause()
+                assert pause["line"] == (start, start + 1, last)[index], pause
+                if index:
+                    assert pause["variables"]["total"] == 19 + index
+                await resume(pause, action)
+            result = await run
+            assert result.json()["success"], result.text
+            assert result.json()["output_state"]["result"] == 42
+
+
+@pytest.mark.asyncio
+async def test_step_ownership_and_replay(di, unique_id: str) -> None:
+    session = DebugSession(session_id=uuid4())
+    redis = di.node_constructor.redis_client
+    owner = DebugChannel(redis, "test", unique_id, session.session_id)
+    debugger = Debugger(owner, session)
+    await owner.start()
+    status = DebugCommand(session_id=session.session_id)
+    try:
+        async with asyncio.timeout(5):
+            async with asyncio.TaskGroup() as group:
+                _ = group.create_task(debugger.visit({"line": 2, "stack": ["run"], "variables": {"api_key": "s"}}))
+                while not (pause := (await owner.control(status)).pause):
+                    await asyncio.sleep(0.01)
+                assert pause.variables == {"api_key": "•••"}
+                resume = DebugCommand(session_id=session.session_id, action="over", pause_id=pause.pause_id)
+                for company, user in [("other", unique_id), ("test", "other")]:
+                    other = DebugChannel(redis, company, user, session.session_id)
+                    assert (await other.control(status)).pause is None
+                    with pytest.raises(ValueError, match="Stale"):
+                        await other.control(resume)
+                await owner.control(resume)
+                with pytest.raises(ValueError, match="Stale"):
+                    await owner.control(resume)
+            with pytest.raises(ValueError, match="Unexpected"):
+                await debugger.visit({"line": 8, "stack": ["child", "run"], "variables": {}})
+            await owner.control(DebugCommand(session_id=session.session_id, action="stop"))
+            with pytest.raises(ValueError, match="changed"):
+                await debugger.visit({"line": 3, "stack": ["run"], "variables": {}})
+    finally:
+        await owner.close()
+
+
+@pytest.mark.timeout(180)
+async def test_map_step_into_out_and_stop(flows_client, auth_headers_system, flows_service, sandbox_services) -> None:
+    source = (
+        "async def run(args, state):\n"
+        "    result = double(args['item'])\n"
+        "    return result\n"
+        "def double(value):\n"
+        "    doubled = value * 2\n"
+        "    return doubled\n"
+    )
+    payload = {
+        "node_type": "map", "state": {"items": [7, 8]}, "debug": {},
+        "node_config": {"language": "python", "code": source, "input_mapping": {"items": "@state:items"}},
+    }
+    async with debug_session(flows_client, auth_headers_system, payload) as (run, get_pause, resume):
+        async with asyncio.timeout(150):
+            for line, action in [(2, "into"), (5, "out"), (3, "continue"), (2, "stop")]:
+                pause = await get_pause()
+                assert pause["line"] == line
+                if line == 5:
+                    assert pause["stack"] == ["double", "run"]
+                    assert pause["variables"]["value"] == 7
+                if line == 3:
+                    assert pause["variables"]["result"] == 14
+                if action == "stop":
+                    assert pause["variables"]["args"]["item"] == 8
+                await resume(pause, action)
+            result = await run
+            assert not result.json()["success"], result.text
+            assert "stopped" in result.text

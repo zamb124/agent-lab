@@ -22,7 +22,7 @@ import { glassStyles } from '@platform/lib/styles/shared/glass.styles.js';
 import { commitShaFromGitUrl } from '../../_helpers/code-agent-git.js';
 import { parseJsonStringList } from '../../_helpers/code-agent-json-list.js';
 import { splitCommandLine, joinArgv } from '../../_helpers/code-agent-command.js';
-import { isPlainObject } from '../../_helpers/flows-resolvers.js';
+import { executionBranchId, isPlainObject } from '../../_helpers/flows-resolvers.js';
 import './flows-base-node-editor.js';
 import '../editors/flows-state-mapping-editor.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
@@ -469,15 +469,12 @@ export class FlowsCodeAgentEditor extends PlatformElement {
     }
 
     _emitPatch(patch: Record<string, unknown>) {
-        this.emit('change', { nodeId: this.nodeId, patch });
-    }
-
-    _apiBranchId() {
-        const raw = typeof this.branchId === 'string' ? this.branchId : '';
-        if (raw.length === 0 || raw === 'base') {
-            return 'default';
+        const config = configRecord(this.nodeConfig);
+        const buildFields = ['language', 'invoke_kind', 'invoke_argv', 'invoke_listen_port', 'git_url', 'source_sha'];
+        if (buildFields.some(key => Object.hasOwn(patch, key) && JSON.stringify(patch[key]) !== JSON.stringify(config[key]))) {
+            patch.program_id = null;
         }
-        return raw;
+        this.emit('change', { nodeId: this.nodeId, patch });
     }
 
     _liveSourceUrl() {
@@ -522,7 +519,8 @@ export class FlowsCodeAgentEditor extends PlatformElement {
 
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
-        if (changed.has('flowId') || changed.has('nodeId')) {
+        if (changed.has('flowId') || changed.has('nodeId') || changed.has('branchId')) {
+            this._buildLogLines = [];
             this._draftSourceUrl = null;
             this._draftSourceSha = null;
             this._draftCommandText = null;
@@ -601,7 +599,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         const status = await this._statusOp.run({
             flow_id: this.flowId,
             node_id: this.nodeId,
-            branch_id: this._apiBranchId(),
+            branch_id: executionBranchId(this.branchId),
         });
         if (status === null) {
             this._status = null;
@@ -622,6 +620,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
             return;
         }
         const result = await this._guestLogsOp.run({
+            branch_id: executionBranchId(this.branchId),
             flow_id: this.flowId,
             node_id: this.nodeId,
         });
@@ -820,12 +819,13 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         const imported = await this._importArchiveOp.run({
             flow_id: this.flowId,
             node_id: this.nodeId,
-            branch_id: this._apiBranchId(),
+            branch_id: executionBranchId(this.branchId),
             url,
         });
         if (imported === null) {
             return;
         }
+        this._emitPatch({ program_id: null, git_url: null, source_sha: null });
         await this._reloadAfterMutation();
     }
 
@@ -842,7 +842,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         const imported = await this._importGitOp.run({
             flow_id: this.flowId,
             node_id: this.nodeId,
-            branch_id: this._apiBranchId(),
+            branch_id: executionBranchId(this.branchId),
             git_url: gitUrl,
             source_sha: sourceSha,
         });
@@ -853,7 +853,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
             throw new Error('flows-code-agent-editor: import-git source_sha required');
         }
         this._draftSourceSha = imported.source_sha;
-        this._emitPatch({ git_url: gitUrl, source_sha: imported.source_sha });
+        this._emitPatch({ git_url: gitUrl, source_sha: imported.source_sha, program_id: null });
         await this._reloadAfterMutation();
     }
 
@@ -937,7 +937,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         const rebuilt = await this._rebuildOp.run({
             flow_id: this.flowId,
             node_id: this.nodeId,
-            branch_id: this._apiBranchId(),
+            branch_id: executionBranchId(this.branchId),
             language,
             invoke_kind: invokeKind,
             invoke_argv: invokeArgv,
@@ -959,7 +959,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         if (this.flowId.length === 0 || this.nodeId.length === 0) {
             throw new Error('flows-code-agent-editor: flowId and nodeId required for logs');
         }
-        this.openModal('flows.logs', { flowId: this.flowId, nodeId: this.nodeId });
+        this.openModal('flows.logs', { branchId: executionBranchId(this.branchId), flowId: this.flowId, nodeId: this.nodeId });
     }
 
     _relativeDirFromFile(file: File) {
@@ -976,6 +976,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
 
     async _uploadSourceFile(file: File, relativeDir: string) {
         const spec = buildCodeAgentSourceFileCreateSpecJson({
+            branchId: executionBranchId(this.branchId),
             flowId: this.flowId,
             nodeId: this.nodeId,
             relativeDir: relativeDir.length > 0 ? relativeDir : undefined,
@@ -998,7 +999,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
             await this._importArchiveOp.run({
                 flow_id: this.flowId,
                 node_id: this.nodeId,
-                branch_id: this._apiBranchId(),
+                branch_id: executionBranchId(this.branchId),
                 file_id: fileId,
             });
         } else {
@@ -1006,6 +1007,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                 await this._uploadSourceFile(file, this._relativeDirFromFile(file));
             }
         }
+        this._emitPatch({ program_id: null });
         await this._reloadAfterMutation();
     }
 
@@ -1226,7 +1228,8 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         const catalogId = this._catalogId();
         const status = isPlainObject(this._status) ? this._status : null;
         const digest = status !== null && typeof status.image_digest === 'string' ? status.image_digest : '';
-        const buildStatus = status !== null && typeof status.build_status === 'string' ? status.build_status : 'none';
+        const recorded = status !== null && typeof status.build_status === 'string' ? status.build_status : 'none';
+        const buildStatus = recorded === 'ready' && !cfg.program_id ? 'required' : recorded;
         const buildError = status !== null && typeof status.build_error === 'string' ? status.build_error : '';
         const ingestBusy = this._ingestBusy();
         return html`

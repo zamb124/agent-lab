@@ -64,6 +64,9 @@ export interface ClientToolsHandler {
     execute(interrupt: ClientToolsInterruptWire, projectId: string | null, taskId?: string | null): Promise<ClientToolResultItem[]>;
 }
 
+type TurnVariables = Record<string, unknown> | null;
+export type TurnVariablesProvider = () => TurnVariables | Promise<TurnVariables>;
+
 export interface FlowUIClientOptions {
     baseUrl: string;
     flowId?: string;
@@ -71,7 +74,7 @@ export interface FlowUIClientOptions {
     branchId?: string | null;
     credentials?: RequestCredentials;
     getHeaders?: () => Promise<Record<string, string>> | Record<string, string>;
-    getVariables?: () => Record<string, unknown> | null;
+    getVariables?: TurnVariablesProvider;
     getBreakpoints?: () => Record<string, boolean> | null;
     store?: FlowUIStore;
     /** Исполнитель локальных инструментов (окно Linnex Agent); в браузере не задаётся. */
@@ -111,7 +114,7 @@ export class FlowUIClient {
     readonly decisions: PendingDecisions;
     readonly documents: DocumentClient;
     private _getHeaders: () => Promise<Record<string, string>> | Record<string, string>;
-    private _getVariables: () => Record<string, unknown> | null;
+    private readonly _getVariables: TurnVariablesProvider;
     private _getBreakpoints: () => Record<string, boolean> | null;
     store: FlowUIStore;
     private _listeners: Map<string, Set<FlowUiClientHandler>> = new Map();
@@ -307,7 +310,6 @@ export class FlowUIClient {
         if (this._streamAbort !== null) throw new Error('flow-ui: a turn is already streaming');
         const contextId = this.contextId;
         const message = buildUserMessage({ contextId, taskId, text, files, action });
-        const body = buildSendMessageBody(message, this._turnOptions());
         const abort = new AbortController();
         this._streamAbort = abort;
         this.store.setStreaming(true);
@@ -316,6 +318,8 @@ export class FlowUIClient {
         const fields = action && isPlainRecord(action.fields) ? Object.keys(action.fields) : [];
         let editsCleared = fields.length === 0;
         try {
+            const body = buildSendMessageBody(message, await this._turnOptions());
+            if (abort.signal.aborted || this.disposed) return null;
             await consumeA2AStream(
                 { url: this.endpoint, body, headers: await this._headers(), credentials: this.credentials, signal: abort.signal },
                 (frame: unknown) => {
@@ -353,11 +357,11 @@ export class FlowUIClient {
     }
 
     /** Метаданные хода: ветка, переменные хоста, выбор модели и исполнитель локальных инструментов. */
-    private _turnOptions() {
+    private async _turnOptions() {
         return {
             streaming: true,
             branchId: this.target.branchId,
-            variables: this._getVariables(),
+            variables: await this._getVariables(),
             breakpoints: this._getBreakpoints(),
             llmSelection: this.canSelectChatModel ? this._getLlmSelection() : null,
             deviceName: this._clientTools === null ? null : this._clientTools.deviceName,
@@ -575,12 +579,13 @@ export class FlowUIClient {
             taskId: this.store.activeTaskId,
             results,
         });
-        const body = buildSendMessageBody(message, this._turnOptions());
         const abort = new AbortController();
         this._streamAbort = abort;
         this.store.setStreaming(true);
         this.stopTail();
         try {
+            const body = buildSendMessageBody(message, await this._turnOptions());
+            if (abort.signal.aborted || this.disposed) return null;
             await consumeA2AStream(
                 { url: this.endpoint, body, headers: await this._headers(), credentials: this.credentials, signal: abort.signal },
                 (frame: unknown) => {

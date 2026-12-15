@@ -421,7 +421,7 @@ async def run(args, state):
         assert response.status_code == 200
 
         data = response.json()
-        assert_execute_response(data, expected_success=False, expected_error="code, tool_id or function is required")
+        assert_execute_response(data, expected_success=False, expected_error="code or program_id is required")
 
     @pytest.mark.asyncio
     async def test_function_whitespace_code(self, client, app):
@@ -433,7 +433,7 @@ async def run(args, state):
         assert response.status_code == 200
 
         data = response.json()
-        assert_execute_response(data, expected_success=False, expected_error="code, tool_id or function is required")
+        assert_execute_response(data, expected_success=False, expected_error="code or program_id is required")
 
     @pytest.mark.asyncio
     async def test_function_syntax_error(self, client, app):
@@ -448,7 +448,7 @@ async def run(args, state):
 
         data = response.json()
         assert_execute_response(data, expected_success=False)
-        assert "Syntax" in data["error"] or "синтакси" in data["error"].lower()
+        assert "invalid Python source at line 3" in data["error"]
 
     @pytest.mark.asyncio
     async def test_function_runtime_error(self, client, app):
@@ -470,7 +470,7 @@ async def run(args, state):
     @pytest.mark.asyncio
     async def test_function_finds_first_function(self, client, app):
         """auto_find находит первую функцию если нет run()."""
-        code = "def other_function(state):\n    return state"
+        code = "def other_function(args, state):\n    return state"
 
         response = await client.post(
             "/flows/api/v1/code/execute",

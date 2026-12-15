@@ -1,5 +1,5 @@
 import type { NodeTestHandler, RunHost, RunRequest } from './node-test-run-registry.js';
-import { isPlainObject } from './flows-resolvers.js';
+import { executionBranchId, isPlainObject } from './flows-resolvers.js';
 /**
  * Default Play: POST /flows/api/v1/code/execute для всех нод кроме resource.
  */
@@ -16,7 +16,7 @@ export const codeExecuteTestRunHandler = {
         opError: op.error,
         lastResult: op.lastResult,
     }),
-    run: async ({ host, op, requestClientId, matchCtx }: RunRequest<Omit<RunHost, "_ragNodeTest" | "nodeConfig">, { nodeType: string; resourceType: string | null }>) => {
+    run: async ({ debug, host, op, requestClientId, matchCtx }: RunRequest<Omit<RunHost, "_ragNodeTest" | "nodeConfig">, { nodeType: string; resourceType: string | null }>) => {
         if (!host || typeof host._stateValue !== 'function') {
             throw new Error('codeExecuteTestRunHandler: host._stateValue required');
         }
@@ -58,11 +58,12 @@ export const codeExecuteTestRunHandler = {
         if (!host.branchId) throw new Error('codeExecuteTestRunHandler: branchId required');
         setTestRunRequestClientId(requestClientId);
         const result = await op.run({
+            ...(debug ? { debug } : {}),
             node_type: nodeType,
             node_config: nodeConfig,
             state,
             flow_id: host.flowId,
-            branch_id: host.branchId,
+            branch_id: executionBranchId(host.branchId),
         });
         if (isPlainObject(result) && result.success === true) {
             if (isPlainObject(result.output_state)) {

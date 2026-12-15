@@ -10,7 +10,10 @@ from pydantic import Field, model_validator
 from apps.flows.src.services.flows_client import FlowsClient
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.decorator import tool
+from core.capabilities import match_capability_language
+from core.clients.sandbox_client import SandboxClient
 from core.models import StrictBaseModel
+from core.types import JsonObject, require_json_object
 
 
 class FlowsListNodesArgs(StrictBaseModel):
@@ -32,6 +35,9 @@ class FlowsReadContextArgs(FlowsListNodesArgs):
 
 
 class FlowsGetNodeArgs(FlowsListNodesArgs):
+    sdk_namespace: str | None = Field(
+        None, min_length=1, description="Первое чтение и любые ноды кроме code и map требуют null. Только для повторного чтения code или map укажи имя из sdk.namespaces.",
+    )
     node_id: str = Field(..., min_length=1, description="ID ноды в выбранной ветке.")
 
 
@@ -72,7 +78,7 @@ class FlowsPatchNodeArgs(_FlowsPatchArgs):
     node_id: str | None = Field(None, description="ID ноды (обязателен при mode=propose).")
     patch_json: str | None = Field(
         None,
-        description="JSON-объект изменений ноды при mode=propose.",
+        description="При mode=propose строка с сериализованным JSON изменений ноды. Передай pending_action_id=null и idempotency_key=null.",
     )
     branch_id: str | None = Field(
         None,
@@ -99,7 +105,8 @@ class FlowsPatchFlowArgs(_FlowsPatchArgs):
     name="flows_get_node",
     description=(
         "Точечно возвращает одну ноду flow по flow_id + branch_id + node_id "
-        "(полный config ноды, включая prompt/code). Не отдаёт весь graph."
+        "(конфигурация, включая prompt/code). Для code и map возвращает SDK языка ноды. "
+        "Первый вызов всегда с sdk_namespace=null."
     ),
     tags=["flows"],
     parameters_model=FlowsGetNodeArgs,
@@ -108,12 +115,38 @@ async def flows_get_node(
     flow_id: str,
     node_id: str,
     branch_id: str | None = None,
+    sdk_namespace: str | None = None,
     *,
     state: ExecutionState,
     flows_client: FlowsClient,
+    sandbox_client: SandboxClient,
 ) -> str:
     _ = state
     payload = await flows_client.get_node(flow_id, node_id, branch_id=branch_id)
+    node = require_json_object(payload["node"], "flows_get_node.node")
+    if node.get("node_type") in ("code", "map"):
+        language = node.get("language", "python")
+        known = match_capability_language(language) if isinstance(language, str) else None
+        if known is None:
+            raise ValueError("Unsupported SDK language")
+        docs = await sandbox_client.get_documentation(known)
+        sdk: JsonObject = {
+            "language": known,
+            "version": docs.version,
+            "namespaces": [namespace.name for namespace in docs.namespaces],
+        }
+        if sdk_namespace is not None:
+            methods: list[JsonObject] = [
+                {"method": item.method, "signature": item.signature, "description": item.description}
+                for item in docs.capabilities if item.namespace == sdk_namespace
+            ]
+            if not methods:
+                raise ValueError(f"Unknown SDK namespace: {sdk_namespace}")
+            sdk["namespace"] = sdk_namespace
+            sdk["methods"] = [*methods]
+        payload["sdk"] = sdk
+    elif sdk_namespace is not None:
+        raise ValueError("sdk_namespace requires a code or map node")
     return json.dumps(payload, ensure_ascii=False)
 
 

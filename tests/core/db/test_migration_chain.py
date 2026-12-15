@@ -222,3 +222,53 @@ async def test_upgrade_rejects_database_with_tables_and_without_initial(
         await connection.close()
     assert leftover == "leftover"
     assert probe is None
+
+
+@pytest.mark.asyncio
+async def test_project_branch_identity_and_rollback_guard(chain_database: ChainDatabase) -> None:
+    from importlib import import_module
+
+    from asyncpg.exceptions import RaiseError
+
+    from core.sandbox.guest.models import sandbox_guest_id
+
+    migration = import_module("migrations.shared.0024_project_branch")
+    connection = await open_postgres_connection(chain_database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
+
+    class Statements:
+        def __init__(self) -> None:
+            self.sql: list[str] = []
+
+        def execute(self, sql: str) -> None:
+            self.sql.append(sql)
+
+    async def apply(direction) -> None:
+        statements = Statements()
+        direction(statements)
+        for sql in statements.sql:
+            _ = await connection.execute(sql)
+
+    try:
+        _ = await connection.execute("""
+            CREATE TABLE sandbox_guests (
+                sandbox_guest_id text PRIMARY KEY, company_id text, flow_id text, node_id text,
+                catalog_id text, image_digest text
+            );
+            INSERT INTO sandbox_guests VALUES ('заказ:🧭', 'company', 'заказ', '🧭', 'test', 'sha256:value');
+        """)
+        await apply(migration.upgrade)
+        rows = await connection.fetch("SELECT * FROM sandbox_guests")
+        assert len(rows) == 1
+        assert rows[0]["branch_id"] == "default"
+        assert rows[0]["sandbox_guest_id"] == sandbox_guest_id("company", "заказ", "default", "🧭")
+        assert rows[0]["catalog_id"] == "test" and rows[0]["image_digest"] == "sha256:value"
+        _ = await connection.execute("UPDATE sandbox_guests SET branch_id = 'review'")
+        with pytest.raises(RaiseError, match="Cannot collapse branch-specific project publications"):
+            await apply(migration.downgrade)
+        _ = await connection.execute("UPDATE sandbox_guests SET branch_id = 'default'")
+        await apply(migration.downgrade)
+        rows = await connection.fetch("SELECT * FROM sandbox_guests")
+        assert rows[0]["sandbox_guest_id"] == "заказ:🧭"
+        assert "branch_id" not in rows[0]
+    finally:
+        await connection.close()

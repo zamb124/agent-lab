@@ -3507,38 +3507,10 @@ async def flows_seed_ui_mail_mailbox(
 
 
 async def flows_set_code_node_source(page: Page, code: str) -> None:
-    workbench = page.locator(
-        "flows-floating-panel[show-backdrop] flows-code-workbench"
-    ).first
-    await expect(workbench).to_be_visible(timeout=30_000)
-    code_editor = workbench.locator("flows-code-editor").first
-    await expect(code_editor).to_be_visible(timeout=30_000)
-    await code_editor.evaluate(
-        """
-        (el, value) => {
-            if (el._editorView) {
-                el._editorView.dispatch({
-                    changes: {
-                        from: 0,
-                        to: el._editorView.state.doc.length,
-                        insert: value,
-                    },
-                });
-                return;
-            }
-            el.value = value;
-            if (typeof el.requestUpdate === 'function') el.requestUpdate();
-            el.dispatchEvent(
-                new CustomEvent('change', {
-                    detail: { value },
-                    bubbles: true,
-                    composed: true,
-                })
-            );
-        }
-        """,
-        code,
-    )
+    content = await flows_code_editor_content(page)
+    await content.click()
+    await page.keyboard.press("ControlOrMeta+a")
+    await page.keyboard.insert_text(code)
 
 
 async def flows_code_editor_content(page: Page) -> Locator:
@@ -3726,25 +3698,9 @@ async def flows_code_wait_lsp_ready(
 
 
 async def flows_code_editor_trigger_completion(page: Page) -> None:
-    editor = page.locator(
-        "flows-floating-panel[show-backdrop] flows-code-workbench flows-code-editor"
-    ).first
-    started_raw: object = await editor.evaluate(
-        """
-        (el) => {
-            if (!el._cm || !el._editorView) {
-                throw new Error('codemirror is not mounted');
-            }
-            if (typeof el._cm.startCompletion !== 'function') {
-                throw new Error('codemirror startCompletion is required');
-            }
-            el._editorView.focus();
-            return el._cm.startCompletion(el._editorView) === true;
-        }
-        """
-    )
-    if started_raw is not True:
-        await page.keyboard.press("Control+Space")
+    content = await flows_code_editor_content(page)
+    await content.focus()
+    await page.keyboard.press("Control+Space")
 
 
 async def flows_code_wait_completion_labels(
@@ -3753,109 +3709,41 @@ async def flows_code_wait_completion_labels(
     timeout_ms: int = 90_000,
 ) -> list[str]:
     mount = page.locator("#flows-cm-tooltip-mount .cm-completionLabel")
-    deadline = time.monotonic() + (timeout_ms / 1000)
-    last: list[str] = []
-    last_trigger = 0.0
-    while time.monotonic() < deadline:
-        if await mount.count() > 0:
-            last = [item.strip() for item in await mount.all_inner_texts() if item.strip()]
-            if all(any(needle == label or needle in label for label in last) for needle in expected):
-                return last
-        now = time.monotonic()
-        if now - last_trigger >= 2.0:
-            await flows_code_editor_trigger_completion(page)
-            last_trigger = now
-        await page.wait_for_timeout(300)
-    raise AssertionError(f"code completion missing {expected!r}; labels={last!r}")
+    for label in expected:
+        await expect(mount.filter(has_text=re.compile(rf"^{re.escape(label)}$")).first).to_be_visible(timeout=timeout_ms)
+    return await mount.all_inner_texts()
 
 
 async def flows_code_hover_token(page: Page, token: str, *, timeout_ms: int = 30_000) -> str:
-    await page.keyboard.press("Escape")
-    autocomplete = page.locator("#flows-cm-tooltip-mount .cm-tooltip-autocomplete")
-    await expect(autocomplete).to_have_count(0, timeout=5_000)
-    editor = page.locator(
-        "flows-floating-panel[show-backdrop] flows-code-workbench flows-code-editor"
-    ).first
-    await expect(editor).to_be_visible(timeout=30_000)
-    opened_raw: object = await editor.evaluate(
-        """
-        async (el, token) => {
-            if (!el._editorView || !el._cm || !el._lspClient) {
-                throw new Error('code editor language server is not mounted');
-            }
-            const view = el._editorView;
-            const client = el._lspClient;
-            const doc = view.state.doc.toString();
-            const index = doc.lastIndexOf(token);
-            if (index < 0) {
-                throw new Error(`code editor token ${JSON.stringify(token)} is missing`);
-            }
-            const createOffset = token.indexOf('create');
-            const pos = createOffset >= 0
-                ? index + createOffset + 2
-                : index + Math.max(1, Math.floor(token.length / 2));
-            const file = client.workspace.files[0];
-            if (!file || typeof file.uri !== 'string') {
-                throw new Error('code editor workspace file is required');
-            }
-            client.sync();
-            const line = view.state.doc.lineAt(pos);
-            const result = await client.request('textDocument/hover', {
-                textDocument: { uri: file.uri },
-                position: { line: line.number - 1, character: pos - line.from },
-            });
-            if (!result || result.contents == null) {
-                throw new Error('language server hover is empty');
-            }
-            const asText = (contents) => {
-                if (typeof contents === 'string') {
-                    return contents;
+    await expect(page.locator("#flows-cm-tooltip-mount .cm-tooltip-autocomplete")).to_have_count(0)
+    content = await flows_code_editor_content(page)
+    # Highlighting can split one identifier across spans. Measure the real text range.
+    point = await content.evaluate(
+        """(root, token) => {
+            const line = Array.from(root.querySelectorAll('.cm-line')).find(el => el.textContent.includes(token));
+            if (!line) throw new Error('Identifier missing: ' + token);
+            const name = token.split('.').at(-1);
+            let offset = line.textContent.indexOf(token) + token.length - Math.ceil(name.length / 2);
+            const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) {
+                const node = walker.currentNode;
+                if (offset < node.length) {
+                    const range = new Range();
+                    range.setStart(node, offset);
+                    range.setEnd(node, offset + 1);
+                    const rect = range.getBoundingClientRect();
+                    return [rect.x + rect.width / 2, rect.y + rect.height / 2];
                 }
-                if (Array.isArray(contents)) {
-                    return contents.map(asText).join('\\n');
-                }
-                if (contents && typeof contents.value === 'string') {
-                    return contents.value;
-                }
-                throw new Error('language server hover contents are not text');
-            };
-            const text = asText(result.contents).trim();
-            if (!text) {
-                throw new Error('language server hover text is empty');
+                offset -= node.length;
             }
-            if (!el._cm.showTooltip || typeof el._cm.showTooltip.of !== 'function' || !el._cm.StateEffect) {
-                throw new Error('codemirror showTooltip is required');
-            }
-            const tooltipPos = result.range
-                ? view.state.doc.line(result.range.start.line + 1).from + result.range.start.character
-                : pos;
-            view.dispatch({
-                effects: el._cm.StateEffect.appendConfig.of(
-                    el._cm.showTooltip.of({
-                        pos: tooltipPos,
-                        above: true,
-                        create() {
-                            const dom = document.createElement('div');
-                            dom.className = 'cm-lsp-hover-tooltip cm-lsp-documentation';
-                            dom.textContent = text;
-                            return { dom };
-                        },
-                    }),
-                ),
-            });
-            return text;
-        }
-        """,
+            throw new Error('Identifier is not visible');
+        }""",
         token,
     )
-    if not isinstance(opened_raw, str) or opened_raw.strip() == "":
-        raise AssertionError(f"hover tooltip empty for {token!r}; payload={opened_raw!r}")
-    tooltip = page.locator(".cm-lsp-hover-tooltip, #flows-cm-tooltip-mount .cm-tooltip")
-    await expect(tooltip.last).to_be_visible(timeout=timeout_ms)
-    shown = (await tooltip.last.inner_text()).strip()
-    if shown == "":
-        raise AssertionError(f"hover tooltip empty for {token!r}")
-    return shown
+    await page.mouse.move(*point)
+    tooltip = page.locator("#flows-cm-tooltip-mount .cm-lsp-hover-tooltip")
+    await expect(tooltip).to_be_visible(timeout=timeout_ms)
+    return await tooltip.inner_text()
 
 
 async def flows_switch_code_language(page: Page, language: str) -> None:
@@ -3885,20 +3773,10 @@ async def flows_code_wait_diagnostic(page: Page, *, timeout_ms: int = 90_000) ->
         ".cm-lintRange-warning, .cm-lintRange-unused"
     )
     await expect(marker.first).to_be_visible(timeout=timeout_ms)
-    toast = page.locator("glass-toast").filter(
-        has_text=re.compile(r"language server|language server редактора", re.I)
-    )
-    await expect(toast).to_have_count(0)
 
 
-async def flows_code_assert_no_lsp_failed_toast(page: Page) -> None:
-    toast = page.locator("glass-toast").filter(
-        has_text=re.compile(
-            r"Failed to connect the code editor language server|Не удалось подключить language server",
-            re.I,
-        )
-    )
-    await expect(toast).to_have_count(0)
+async def flows_code_assert_lsp_connected(page: Page) -> None:
+    await expect(page.locator("flows-code-editor .lsp-status")).to_have_count(0)
 
 
 async def flows_ensure_channel_node_telegram(page: Page) -> None:

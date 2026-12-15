@@ -16,7 +16,7 @@ import '../../../../apps/flows/ui/modals/flows-span-details-modal.js';
 import { WsTransportError } from '@platform/lib/events/factories/_transport.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { sessionStateOp } from '../../../../apps/flows/ui/events/resources/sessions.resource.js';
-import { codeValidateOp, codeDocumentationOp, codeLspSessionOp } from '../../../../apps/flows/ui/events/resources/code.resource.js';
+import { codeValidateOp, codeDocumentationOp, codeDebugOp, codeLspSessionOp } from '../../../../apps/flows/ui/events/resources/code.resource.js';
 import { agentSkillsResource, agentSkillsEnsureSeedOp } from '../../../../apps/flows/ui/events/resources/agent-skills.resource.js';
 import { toolsResource } from '../../../../apps/flows/ui/events/resources/tools.resource.js';
 import { flowsResource, flowUpdateOp } from '../../../../apps/flows/ui/events/resources/flows.resource.js';
@@ -78,7 +78,7 @@ describe('Editing steps and inspecting results', () => {
         };
         resetPlatformState();
         const bus = bootstrapTestBus({ factories: [
-            flowsVoiceProvidersCatalogLoadOp, editorResource, sessionStateOp, codeValidateOp, codeDocumentationOp, codeLspSessionOp,
+            flowsVoiceProvidersCatalogLoadOp, editorResource, sessionStateOp, codeValidateOp, codeDocumentationOp, codeDebugOp, codeLspSessionOp,
             agentSkillsResource, agentSkillsEnsureSeedOp, toolsResource, flowsResource,
             flowUpdateOp, durableHistoryOp, durableBranchesOp, durableStateAtOp,
             durableForkOp, durableRewindOp, durableRetryFromFailureOp, durableManualPatchOp,

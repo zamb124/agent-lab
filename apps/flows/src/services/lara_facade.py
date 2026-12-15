@@ -256,6 +256,14 @@ class LaraFacade:
         node_before = graph_nodes.get(node_id)
         if node_before is None:
             raise ValueError(f"Node '{node_id}' not found in branch '{resolved_branch_id}'")
+        project = node_before.get("node_type") == "code_agent"
+        if "program_id" in patch or (project and "catalog_id" in patch):
+            raise ValueError("Project identities are assigned by the publication service")
+        if project and node_before.get("program_id") and any(
+            key in patch and patch[key] != node_before.get(key)
+            for key in ("language", "invoke_kind", "invoke_argv", "invoke_listen_port", "git_url", "source_sha")
+        ):
+            patch = {**patch, "program_id": None}
         node_after: JsonObject = {**node_before, **patch}
         try:
             _ = GraphNodeConfig.model_validate(node_after)

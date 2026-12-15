@@ -668,6 +668,7 @@
     "build_status_building": "собирается…",
     "build_status_failed": "ошибка сборки",
     "build_status_none": "образ ещё не собирался",
+    "build_status_required": "нужно собрать проект",
     "build_status_ready": "готов",
     "detection_applied": "Применено в конфиг",
     "detection_apply": "Применить",
@@ -761,9 +762,20 @@
     "load_error": "Не удалось загрузить справку по коду"
   },
   "code_editor": {
+    "debug": "Отладка",
+    "breakpoints": "Нажмите номер строки для остановки",
+    "continue": "Продолжить",
+    "over": "Шаг",
+    "into": "Войти",
+    "out": "Выйти",
+    "stop": "Стоп",
+    "line": "Строка",
+    "running": "Выполнение…",
+    "debug_error": "Связь с отладчиком потеряна",
     "exit_fullscreen": "Выйти из полноэкранного режима",
     "fullscreen": "Полноэкранный режим",
-    "lsp_failed": "Не удалось подключить language server редактора кода",
+    "lsp_failed": "Подсказки кода недоступны",
+    "reconnect": "Подключить снова",
     "save": "Сохранить (Ctrl+S / Cmd+S)"
   },
   "code_examples_modal": {
@@ -1616,6 +1628,8 @@
     "usage_hint": "В коде ноды и tools имя переменной совпадает с ключом ресурса в карте: это клиент S3 (read, write, list, exists, delete) для bucket и префикса. Если не заданы ключи доступа, используется S3 из настроек платформы."
   },
   "floating_panel": {
+    "base_branch": "Основная ветка",
+    "save_before_edit": "Сохраните черновик перед правкой с Lara",
     "close": "Закрыть",
     "close_node_ai": "Закрыть AI-ассистента",
     "drag_hint": "Перетащите за заголовок",

@@ -4,13 +4,15 @@
  * через reducer и выставляет multiSelection живыми transition'ами состояния.
  */
 
+import { buildSendMessageBody } from '@platform/lib/a2a/a2a-codec.js';
+import type { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
 import { fixture, fixtureCleanup, html, expect } from '../helpers/render.js';
 import { resetPlatformState } from '../helpers/reset.js';
 import { bootstrapFlowsEditor } from '../../helpers/flows-dataflow-fixtures.js';
 import '../../../../apps/flows/ui/components/editor/flows-node-ai-helper.js';
 import type { ClientToolsInterruptWire } from '@platform/lib/flow-ui/runtime/client-tools-interrupt.js';
 
-function seedEditorWithPositions(bus: { dispatch: (type: string, payload: unknown) => void }) {
+function seedEditorWithPositions(bus: { dispatch: (type: string, payload: unknown) => void }, kind: string) {
     bus.dispatch('flows/editor/flow_loaded', {
         branchId: 'default',
         flow: {
@@ -18,7 +20,7 @@ function seedEditorWithPositions(bus: { dispatch: (type: string, payload: unknow
             name: 'Editor client tools',
             entry: 'n1',
             nodes: {
-                n1: { node_type: 'code', name: 'One', pos_x: 1000, pos_y: 500 },
+                n1: { node_type: kind, name: 'One', pos_x: 1000, pos_y: 500 },
                 n2: { node_type: 'code', name: 'Two', pos_x: 1400, pos_y: 500 },
                 n3: { node_type: 'code', name: 'Three', pos_x: 600, pos_y: 500 },
             },
@@ -58,13 +60,36 @@ describe('flows editor client tools — живой редактор', () => {
     beforeEach(() => resetPlatformState());
     afterEach(() => fixtureCleanup());
 
-    async function mountHelper() {
+    async function mountHelper(kind = 'code') {
         const { bus, getState } = bootstrapFlowsEditor();
-        seedEditorWithPositions(bus);
+        seedEditorWithPositions(bus, kind);
         const el = await fixture<HelperElement>(html`
             <flows-node-ai-helper flow-id="flow_editor_ct" branch-id="default" node-id="n1"></flows-node-ai-helper>
         `);
         return { el, bus, getState };
+    }
+
+    const groups = {
+        code_helper: ['code', 'map'],
+        node_helper: ['datasource', 'llm_node', 'flow', 'remote_flow', 'code_agent', 'external_api',
+            'mcp', 'channel', 'hitl_node', 'reflection', 'resource'],
+    };
+    for (const [branch, kinds] of Object.entries(groups)) {
+        for (const kind of kinds) {
+            it(`передаёт цель ${kind} в сообщение Lara`, async () => {
+                const { el } = await mountHelper(kind);
+                const chat = el.shadowRoot?.querySelector<PlatformFlowUI>('platform-flow-ui');
+                if (!chat?.getExtraMetadataVariables) throw new Error('Node context is required');
+                const body = buildSendMessageBody(
+                    { role: 'ROLE_USER', messageId: 'question', parts: [{ text: 'Объясни этот шаг' }] },
+                    { branchId: chat.branchId, variables: await chat.getExtraMetadataVariables() },
+                );
+                expect(body.params.metadata).to.have.property('branch', branch);
+                expect(body.params.metadata).to.have.property('variables').that.includes({
+                    flow_id: 'flow_editor_ct', node_id: 'n1', node_type: kind, assistant_branch_id: branch,
+                });
+            });
+        }
     }
 
     it('handler заявляет editor tool names и deviceName=null', async () => {

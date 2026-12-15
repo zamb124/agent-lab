@@ -332,7 +332,7 @@ describe('FlowUIClient.send', () => {
             responseFrame('t1', 'Hello there', String(prop(submittedMessage(params), 'contextId'))),
             statusFrame('t1', 'TASK_STATE_COMPLETED', { contextId: String(prop(submittedMessage(params), 'contextId')) }),
         ], init.signal);
-        const client = await openClient(server, { branchId: 'sales', getVariables: () => ({ lang: 'ru' }) });
+        const client = await openClient(server, { branchId: 'sales', getVariables: async () => ({ lang: 'ru' }) });
         const events: { frame: number; state: unknown[]; ui: unknown[]; task: unknown[]; error: unknown[] } = { frame: 0, state: [], ui: [], task: [], error: [] };
         const frames: unknown[] = [];
         client.on('frame', (frame: unknown) => { events.frame += 1; frames.push(frame); });

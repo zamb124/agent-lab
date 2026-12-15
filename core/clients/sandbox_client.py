@@ -172,11 +172,11 @@ class SandboxClient:
             reraise_project_error(exc)
         return GuestRebuildResponse.model_validate(require_json_object(raw, "guest.rebuild"))
 
-    async def status(self, flow_id: str, node_id: str) -> SandboxGuestStatusResponse:
+    async def status(self, runtime_id: str) -> SandboxGuestStatusResponse:
         try:
             raw = await self._http.get(
                 "sandbox",
-                f"{SANDBOX_GUEST_PREFIX}/runtimes/{flow_id}/{node_id}",
+                f"{SANDBOX_GUEST_PREFIX}/runtimes/{runtime_id}",
                 timeout=30.0,
             )
         except ServiceClientError as exc:
@@ -187,8 +187,7 @@ class SandboxClient:
 
     async def logs(
         self,
-        flow_id: str,
-        node_id: str,
+        runtime_id: str,
         *,
         task_id: str | None = None,
         session_id: str | None = None,
@@ -210,7 +209,7 @@ class SandboxClient:
         try:
             raw = await self._http.get(
                 "sandbox",
-                f"{SANDBOX_GUEST_PREFIX}/runtimes/{flow_id}/{node_id}/logs",
+                f"{SANDBOX_GUEST_PREFIX}/runtimes/{runtime_id}/logs",
                 timeout=30.0,
                 params=params if params else None,
             )
@@ -220,11 +219,11 @@ class SandboxClient:
             require_json_object(raw, "guest.logs")
         )
 
-    async def drop(self, flow_id: str, node_id: str) -> None:
+    async def drop(self, runtime_id: str) -> None:
         try:
             _ = await self._http.delete(
                 "sandbox",
-                f"{SANDBOX_GUEST_PREFIX}/runtimes/{flow_id}/{node_id}",
+                f"{SANDBOX_GUEST_PREFIX}/runtimes/{runtime_id}",
                 timeout=60.0,
             )
         except ServiceClientError as exc:

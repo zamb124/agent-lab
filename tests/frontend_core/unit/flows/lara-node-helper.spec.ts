@@ -1,18 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
-    LARA_CODE_HELPER_BRANCH_ID,
     buildLaraFlowsContext,
     flattenLaraFlowsContext,
     laraNodeHelperBranchId,
 } from '../../../../apps/flows/ui/_helpers/lara-node-helper.js';
 
 describe('lara node helper context', () => {
-    it('maps node types to dedicated helper branches', () => {
-        expect(laraNodeHelperBranchId('code')).toBe('code_helper');
-        expect(laraNodeHelperBranchId('llm_node')).toBe('llm_node_helper');
-        expect(laraNodeHelperBranchId('code_agent')).toBe('code_agent_node_helper');
-        expect(laraNodeHelperBranchId('external_api')).toBe('external_api_node_helper');
-        expect(laraNodeHelperBranchId('unknown')).toBe('node_helper');
+    it('rejects unknown node types', () => {
+        expect(() => laraNodeHelperBranchId('unknown')).toThrow();
     });
 
     it('builds ID-only context for selected code node without payloads', () => {
@@ -44,7 +39,6 @@ describe('lara node helper context', () => {
         };
 
         const context = buildLaraFlowsContext(editorState, {}, {
-            assistant_branch_id: LARA_CODE_HELPER_BRANCH_ID,
             request_kind: 'node_ai_helper',
             selection_source: 'node_header_ai',
         });
@@ -87,13 +81,12 @@ describe('lara node helper context', () => {
             },
         };
         const context = buildLaraFlowsContext(editorState, {}, {
-            assistant_branch_id: laraNodeHelperBranchId('llm_node'),
             request_kind: 'node_ai_helper',
         });
         const flat = flattenLaraFlowsContext(context);
 
         expect(flat.api_branch_id).toBe('default');
         expect(flat.editor_dirty).toBe(false);
-        expect([flat.assistant_branch_id, flat.flow_id, flat.branch_id, flat.node_id]).toEqual(['llm_node_helper', 'demo_flow', 'base', 'talk']);
+        expect([flat.assistant_branch_id, flat.flow_id, flat.branch_id, flat.node_id]).toEqual(['node_helper', 'demo_flow', 'base', 'talk']);
     });
 });

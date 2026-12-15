@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime, timezone
 from enum import StrEnum
 from typing import ClassVar, Self, override
@@ -72,15 +73,14 @@ class CodeAgentSourceFile(StrictBaseModel):
         return value
 
 
-def sandbox_guest_id(flow_id: str, node_id: str) -> str:
-    return f"{flow_id}:{node_id}"
+def sandbox_guest_id(company_id: str, flow_id: str, branch_id: str, node_id: str) -> str:
+    """Однозначный адрес публикации и журнала в общей БД."""
+    key = "".join(f"{len(part)}:{part}" for part in (company_id, flow_id, branch_id, node_id))
+    return hashlib.sha256(key.encode()).hexdigest()
 
 
 class SandboxGuest(PlatformModel):
-    """Слот code_agent. Глобальная таблица ``sandbox_guests`` в ``platform_shared``.
-
-    Адрес — ``sandbox_guest_id`` = ``{flow_id}:{node_id}``. ``company_id`` — колонка.
-    """
+    """Слот публикации проекта компании в конкретной ветке графа."""
 
     __database_alias__: ClassVar[str | None] = "shared"
     __global_model__: ClassVar[bool] = True
@@ -91,8 +91,8 @@ class SandboxGuest(PlatformModel):
     class Meta:
         is_table: bool = True
         table_name: str = "sandbox_guests"
-        unique_together: list[tuple[str, str]] = [("flow_id", "node_id")]
 
+    branch_id: str = DbField(min_length=1)
     flow_id: str = DbField(min_length=1, db_index=True)
     node_id: str = DbField(min_length=1, db_index=True)
     company_id: str = DbField(min_length=1, db_index=True)
@@ -120,6 +120,7 @@ class SandboxGuest(PlatformModel):
 
 
 class GuestRebuildRequest(StrictBaseModel):
+    branch_id: str = Field(..., min_length=1)
     flow_id: str = Field(..., min_length=1)
     node_id: str = Field(..., min_length=1)
     company_id: str = Field(..., min_length=1)

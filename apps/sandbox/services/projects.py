@@ -64,11 +64,11 @@ class ProjectService:
             raise ValueError("sandbox.toml invoke.argv conflicts with the program")
         if manifest.invoke.listen_port is not None and manifest.invoke.listen_port != body.invoke_listen_port:
             raise ValueError("sandbox.toml invoke.listen_port conflicts with the program")
-        runtime_id = sandbox_guest_id(body.flow_id, body.node_id)
+        runtime_id = sandbox_guest_id(body.company_id, body.flow_id, body.branch_id, body.node_id)
         program = await self._code.publish(body.company_id, body.language, contents, is_function=False)
         runtime = SandboxGuest(
             sandbox_guest_id=runtime_id, company_id=body.company_id,
-            flow_id=body.flow_id, node_id=body.node_id, catalog_id=body.catalog_id,
+            flow_id=body.flow_id, branch_id=body.branch_id, node_id=body.node_id, catalog_id=body.catalog_id,
             language=body.language, invoke_kind=body.invoke_kind, invoke_argv=body.invoke_argv,
             invoke_listen_port=body.invoke_listen_port, git_url=body.git_url, source_sha=body.source_sha,
             image_digest=program.manifest_digest, image_bytes=program.image_bytes, build_status=GuestBuildStatus.READY,
@@ -90,7 +90,7 @@ class ProjectService:
                 raise RuntimeError("failed to persist project")
         if previous is None or previous.image_digest != program.manifest_digest:
             await self._trace_build_usage(body, started)
-        await self._logs.append_log(body.flow_id, body.node_id, GuestLogLine(
+        await self._logs.append_log(runtime_id, GuestLogLine(
             ts=datetime.now(timezone.utc), event="published", line=program.program_id,
         ))
         return GuestRebuildResponse(
@@ -98,21 +98,19 @@ class ProjectService:
             image_bytes=program.image_bytes, build_status=GuestBuildStatus.READY,
         )
 
-    async def status(self, flow_id: str, node_id: str) -> SandboxGuestStatusResponse:
-        runtime_id = sandbox_guest_id(flow_id, node_id)
+    async def status(self, runtime_id: str) -> SandboxGuestStatusResponse:
         runtime = await SandboxGuest.get(runtime_id)
         return SandboxGuestStatusResponse(runtime=runtime)
 
     async def logs(
         self,
-        flow_id: str,
-        node_id: str,
+        runtime_id: str,
         *,
         task_id: str | None = None,
         session_id: str | None = None,
         context_id: str | None = None,
     ) -> SandboxGuestLogsResponse:
-        items = await self._logs.list_logs(flow_id, node_id)
+        items = await self._logs.list_logs(runtime_id)
         filtered = [
             line
             for line in items
@@ -125,8 +123,7 @@ class ProjectService:
         ]
         return SandboxGuestLogsResponse(items=filtered)
 
-    async def drop_runtime(self, flow_id: str, node_id: str) -> None:
-        runtime_id = sandbox_guest_id(flow_id, node_id)
+    async def drop_runtime(self, runtime_id: str) -> None:
         runtime = await SandboxGuest.get(runtime_id)
         if runtime is None:
             return

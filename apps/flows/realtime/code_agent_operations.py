@@ -193,12 +193,13 @@ async def op_flows_code_agent_logs(
     di: Di,
 ) -> SandboxGuestLogsResponse:
     _ = user
-    flow_id, node_id, _branch_id = _require_node_ref(payload)
+    flow_id, node_id, branch_id = _require_node_ref(payload)
     _ = await require_view_flow(di, flow_id)
     return await _run_code_agent(
         di.code_agent_source_service.logs(
             flow_id=flow_id,
             node_id=node_id,
+            branch_id=branch_id,
             task_id=payload.task_id,
             session_id=payload.session_id,
             context_id=payload.context_id,

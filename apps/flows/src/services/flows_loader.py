@@ -26,6 +26,7 @@ from apps.flows.src.models import (
     TriggerConfig,
 )
 from apps.flows.src.models.bundle_registry import FlowBundleRegistry
+from apps.flows.src.models.flow_config import BranchConfig
 from apps.flows.src.models.node_config import NodeLLMConfig
 from apps.flows.src.services.agent_memory_provisioner import AgentMemoryNamespaceProvisioner
 from apps.flows.src.services.flow_access_service import FlowAccessService
@@ -412,6 +413,21 @@ class FlowsLoader:
             name=flow_config.name,
         )
         return flow_config.flow_id
+
+    async def build_bundle_branches(self, bundle_id: str, *, suffix: str) -> dict[str, BranchConfig]:
+        """Материализует только выбранные ветки, без загрузки остального графа."""
+        directory = self.bundles_dir / bundle_id
+        path = find_bundle_flow_config(directory)
+        if path is None:
+            raise ValueError(f"Missing bundle {bundle_id}")
+        raw = require_json_object(read_bundle_flow_config(path)["branches"], "branches")
+        selected = {key: item for key, item in raw.items() if key.endswith(suffix)}
+        branches = await self._load_branches_with_prompts(directory, {"branches": selected})
+        await self._ensure_references_resolved(self._collect_reference_ids({}, branches))
+        return {
+            key: BranchConfig.model_validate(value)
+            for key, value in self._inline_tools_in_branches(branches).items()
+        }
 
     async def build_flow_bundle_config(self, bundle_id: str) -> FlowConfig | None:
         """Собирает FlowConfig из bundle без сохранения в БД."""

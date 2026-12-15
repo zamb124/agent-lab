@@ -45,6 +45,7 @@ from apps.flows.realtime.code_agent_operations import (
     op_flows_code_agent_status,
 )
 from apps.flows.realtime.code_operations import (
+    op_flows_code_debug,
     op_flows_code_documentation,
     op_flows_code_editor_state,
     op_flows_code_execute,
@@ -431,6 +432,7 @@ from apps.flows.src.models.trigger_config import (
     TriggerVerifyPayload,
 )
 from apps.flows.src.services.tool_preview import ToolPreviewRequest
+from core.capabilities.debug import DebugCommand
 from core.data_tables.models import DataTableCreateRequest
 from core.datasources.models import (
     DatasourceConnectionCreate,
@@ -606,6 +608,7 @@ FLOWS_OPERATIONS: dict[str, RegisteredOperation[FlowsDi]] = {
     "flows/code/validate_requested": Operation(
         payload_model=ValidateRequest, fn=op_flows_code_validate
     ),
+    "flows/code/debug_requested": Operation(payload_model=DebugCommand, fn=op_flows_code_debug),
     "flows/code/execute_requested": Operation(
         payload_model=ExecuteRequest, fn=op_flows_code_execute
     ),

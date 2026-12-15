@@ -1,6 +1,6 @@
 ---
 name: flows-node-edit
-description: Patch a single Flows node with type-specific guidance (llm, nested flow, remote_flow, external_api, mcp, channel, hitl, resource). Use from node AI helper surfaces.
+description: Review and apply a focused change to one Flows node using its node_type and saved settings.
 allowed-tools: flows_get_node flows_patch_node
 ---
 
@@ -13,7 +13,7 @@ Make narrow, confirm-first patches to the currently selected node.
 ## Context
 
 Standing IDs: `flow_id`, `target_branch_id`, `node_id`, `node_type`, `editor_dirty`.
-Fetch the node body with `flows_get_node` before editing. For code nodes prefer skill `code-node`.
+Fetch the node body with `flows_get_node` before editing. For code and map nodes prefer skill `code-node`.
 
 ## Tools
 
@@ -32,7 +32,10 @@ Do not patch flow-level fields, other nodes, resources, edges, or triggers here.
 - `channel`: inbound/outbound channel settings and payload mapping.
 - `hitl_node`: operator queue, interrupt payload, resume mapping.
 - `resource`: resource binding and node-level overrides.
-- unknown: keep patches minimal; explain gaps.
+- `code_agent`: inspect the project command, source and language. Explain when to rebuild. Never patch catalog_id or program_id.
+- `datasource`: verify the selected connector and schema. Require confirmation for writes.
+- `reflection`: preserve policy criteria and approved/blocked exits.
+- `code`, `map`: use code-node for the selected language and per-item semantics.
 
 ## Rules
 
@@ -45,4 +48,4 @@ Do not patch flow-level fields, other nodes, resources, edges, or triggers here.
 
 ## Reference
 
-Read `flows-node-edit-lara-methodology.md` for the full former Lara node helper specialization text.
+Read `flows-node-edit-lara-methodology.md` for field-level guidance.

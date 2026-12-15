@@ -22,7 +22,7 @@ import { flowValidateOp, flowsResource } from '../../../../apps/flows/ui/events/
 import { modelsListOp } from '../../../../apps/flows/ui/events/resources/models.resource.js';
 import { providersListOp } from '../../../../apps/flows/ui/events/resources/providers.resource.js';
 import {
-    codeLspSessionOp, codeDocumentationOp, codeTemplatesOp,
+    codeDebugOp, codeLspSessionOp, codeDocumentationOp, codeTemplatesOp,
     codeEditorStateOp, codeSourceOp, codeFlowFunctionsOp,
     codeToolSourceOp, codeParseSignatureOp, codeValidateOp, codeExecuteOp,
 } from '../../../../apps/flows/ui/events/resources/code.resource.js';
@@ -64,7 +64,7 @@ const FACTORIES = [
     flowValidateOp, flowsResource,
     modelsListOp,
     providersListOp,
-    codeLspSessionOp, codeDocumentationOp, codeTemplatesOp, codeEditorStateOp,
+    codeDebugOp, codeLspSessionOp, codeDocumentationOp, codeTemplatesOp, codeEditorStateOp,
     codeSourceOp, codeFlowFunctionsOp, codeToolSourceOp, codeParseSignatureOp,
     codeValidateOp, codeExecuteOp,
     mcpServersResource, mcpServerSyncOp, mcpServerTestOp,

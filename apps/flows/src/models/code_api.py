@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from apps.flows.src.runtime.state_diff import DiffItem as StateDiffItem
+from core.capabilities.debug import DebugSession
 from core.docs.models import CodeTemplate
 from core.types import JsonObject, JsonValue
 
@@ -113,6 +114,7 @@ class ParseSignatureResponse(BaseModel):
 
 
 class ExecuteRequest(BaseModel):
+    debug: DebugSession | None = None
     node_type: str = "code"
     node_config: JsonObject = Field(default_factory=dict)
     code: str | None = None

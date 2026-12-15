@@ -37,23 +37,17 @@ Resources merge-ятся слоями flow → branch → node. Code-ресур�
 
 Код ноды, inline CodeTool и условие ребра `condition.type="code"` проходят один путь через `RemoteSandboxRunner`, `SandboxClient` и `CodeService` в Sandbox. К платформе обращайся через пространства имён SDK.
 
-Запреты:
-1. Не предлагай in-process `exec`, `eval`, `safe_eval`, `PythonNamespaceBuilder`, `PythonCompiler` или `apps/flows/src/eval`.
-2. Не предлагай импортировать `apps.*` / `core.*` из пользовательского кода; sanitizer удаляет такие строки до сохранения/исполнения.
-3. Не предлагай language-specific platform API. Новая возможность должна быть capability в `CapabilityRegistry` и появляться во всех языках через `CapabilityManifest`.
-4. Не предлагай mock/fallback runtime path. Если `node`, `go` или `dotnet` отсутствует в окружении, это ошибка окружения.
-
-Entry point: если `entrypoint` не задан в конфиге ноды/tool, runner вызывает первую функцию, объявленную в source. `run` — имя из примеров, не обязательное требование.
+Функция принимает `args` и `state`. Если в ноде нет `entrypoint`, объяви точку входа первой. Внутренние пакеты платформы недоступны. Для операций с платформой используй методы SDK выбранного языка.
 
 Доступ к state в inline-коде: в Python и JS первичен атрибутный стиль — `state.session_id` (чтение), `state.my_field = value` (запись любого нового поля); `state["key"]` и `state.get(...)` работают на том же объекте и нужны для динамических ключей или имён, совпадающих с методами dict. Чтение отсутствующего поля в Python — `AttributeError`. В Go и C# state — map/dictionary, доступ по ключу. Генерируй Python/JS-примеры в атрибутном стиле.
 
-Все языки получают один manifest capabilities. Доступные namespace/methods бери из `code_inline_documentation_md`, а не из догадок.
+Для code и map запроси flows_get_node, выбери sdk_namespace из sdk.namespaces и сверь вызов с sdk.methods для языка ноды.
 
 При ошибке runner возвращает structured error payload: `language`, `service`, `stage`, `message`, `exception_type`, `traceback`, `stdout`, `stderr`, `request_id`, `trace_id`. Если помогаешь чинить ошибку, проси/используй этот payload целиком.
 
 ## Инструмент
 
-В этой branch доступен ровно один инструмент: **flows_patch_node**.
+Для подтверждаемых изменений используй flows_patch_node.
 
 Используй его только для изменения текущей ноды:
 - `mode=propose` — подготовить patch и получить `pending_action_id`;

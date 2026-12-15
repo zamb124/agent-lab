@@ -102,7 +102,6 @@ describe('service platform assistant contexts', () => {
             },
             { flowId: 'route-flow', branchId: 'route-branch' },
             {
-                assistant_branch_id: 'flows',
                 request_kind: 'chat',
             },
         );

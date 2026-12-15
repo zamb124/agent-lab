@@ -30,7 +30,7 @@ import './flow-ui-memory-brains.js';
 import './flow-ui-skills.js';
 import { memoryActivityOfTasks, memoryBanksOfInterface } from '../runtime/memory-activity.js';
 import type { FlowUiModelOption } from '../runtime/model-registry.js';
-import { FlowUIClient, type ClientToolsHandler, type FlowUiSendInput } from '../runtime/flow-ui-client.js';
+import { FlowUIClient, type ClientToolsHandler, type FlowUiSendInput, type TurnVariablesProvider } from '../runtime/flow-ui-client.js';
 import { openFlowUIBrowserPreview } from '../runtime/browser-preview.js';
 import { uploadSessionFiles } from '../runtime/session-file-upload.js';
 import { FlowUIStore, type FlowUiBlock, type FlowUiDocument, type FlowUiHostLike, type FlowUiPage, type FlowUiRecord, type FlowUiRenderContext } from '../runtime/flow-ui-store.js';
@@ -94,7 +94,7 @@ export class PlatformFlowUI extends LitElement {
     declare voiceBaseUrl: string;
     declare platformUiOrigin: string;
     declare getRequestHeaders: (() => Promise<Record<string, string>> | Record<string, string>) | null;
-    declare getExtraMetadataVariables: (() => Record<string, unknown> | null) | null;
+    declare getExtraMetadataVariables: TurnVariablesProvider | null;
     declare getBreakpoints: (() => Record<string, boolean> | null) | null;
     declare assistantTitle: string;
     declare editing: boolean;

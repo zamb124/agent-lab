@@ -94,13 +94,22 @@ export const codeValidateOp = createAsyncOp({
     wsTimeoutMs: 30000,
 });
 
+export const codeDebugOp = createAsyncOp({
+    name: 'flows/code_debug',
+    silent: true,
+    transport: 'ws',
+    commandType: 'flows/code/debug_requested',
+    restMirror: { method: 'POST', path: '/flows/api/v1/code/debug' },
+    wsTimeoutMs: 10000,
+});
+
 export const codeExecuteOp = createAsyncOp({
     name: 'flows/code_execute',
     silent: true,
     transport: 'ws',
     commandType: 'flows/code/execute_requested',
     restMirror: { method: 'POST', path: '/flows/api/v1/code/execute' },
-    wsTimeoutMs: 60000,
+    wsTimeoutMs: 180000,
 });
 
 declare module '@platform/lib/events/factory-registry.js' {
@@ -114,6 +123,7 @@ declare module '@platform/lib/events/factory-registry.js' {
         'flows/code_tool_source': typeof codeToolSourceOp;
         'flows/code_parse_signature': typeof codeParseSignatureOp;
         'flows/code_validate': typeof codeValidateOp;
+        'flows/code_debug': typeof codeDebugOp;
         'flows/code_execute': typeof codeExecuteOp;
     }
 }

@@ -44,7 +44,7 @@ alwaysApply: false
 
 1. Палитра — секция «Источники» (`category: sources`) из `list_connectors()`; иконка — `DatasourceConnectorSpec.icon` из локальных SVG `core/frontend/static/assets/icons/`, runtime не грузит логотипы извне.
 2. Инспектор: выбор и правка подключения (пустой пароль — без ротации), «Проверить» — `flows/datasource_test`, «Схема» — `flows/datasource_introspect`; SQL — `platform-field` type=text; переключение на execute — `platformConfirm`; SSL по умолчанию `require`.
-3. Lara — `datasource_node_helper` в `LARA_NODE_HELPER_BRANCH_BY_TYPE`.
+3. Для `datasource` функция `laraNodeHelperBranchId` выбирает `node_helper`.
 
 ## Запреты
 

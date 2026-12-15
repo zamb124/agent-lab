@@ -56,22 +56,20 @@ async def rebuild_guest_image(
             raise_invalid(exc)
 
 
-@router.get("/runtimes/{flow_id}/{node_id}", response_model=SandboxGuestStatusResponse)
+@router.get("/runtimes/{runtime_id}", response_model=SandboxGuestStatusResponse)
 async def sandbox_guest_status(
-    flow_id: str,
-    node_id: str,
+    runtime_id: str,
     di: Di,
 ) -> SandboxGuestStatusResponse:
     try:
-        return await di.project_service.status(flow_id, node_id)
+        return await di.project_service.status(runtime_id)
     except ValueError as exc:
         raise_invalid(exc)
 
 
-@router.get("/runtimes/{flow_id}/{node_id}/logs", response_model=SandboxGuestLogsResponse)
+@router.get("/runtimes/{runtime_id}/logs", response_model=SandboxGuestLogsResponse)
 async def sandbox_guest_logs(
-    flow_id: str,
-    node_id: str,
+    runtime_id: str,
     di: Di,
     task_id: Annotated[str | None, Query()] = None,
     session_id: Annotated[str | None, Query()] = None,
@@ -79,8 +77,7 @@ async def sandbox_guest_logs(
 ) -> SandboxGuestLogsResponse:
     try:
         return await di.project_service.logs(
-            flow_id,
-            node_id,
+            runtime_id,
             task_id=task_id,
             session_id=session_id,
             context_id=context_id,
@@ -89,13 +86,12 @@ async def sandbox_guest_logs(
         raise_invalid(exc)
 
 
-@router.delete("/runtimes/{flow_id}/{node_id}", status_code=204)
+@router.delete("/runtimes/{runtime_id}", status_code=204)
 async def drop_sandbox_guest(
-    flow_id: str,
-    node_id: str,
+    runtime_id: str,
     di: Di,
 ) -> None:
     try:
-        await di.project_service.drop_runtime(flow_id, node_id)
+        await di.project_service.drop_runtime(runtime_id)
     except ValueError as exc:
         raise_invalid(exc)

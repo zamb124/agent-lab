@@ -958,7 +958,6 @@ export interface CodeAgentRebuildRequest {
     "invoke_kind": GuestInvokeKind;
     "invoke_argv": string[];
     "invoke_listen_port"?: number | null | undefined;
-    "egress_hosts"?: string[] | undefined;
     "git_url"?: string | null | undefined;
     "source_sha"?: string | null | undefined;
     [key: string]: unknown;
@@ -998,6 +997,7 @@ export interface CodeDocumentationResponse {
  */
 export interface CodeEdgeCondition {
     "type"?: "code" | undefined;
+    "program_id"?: string | null | undefined;
     /**
      * Язык code-condition
      */
@@ -1660,6 +1660,46 @@ export interface DatasourceTestResult {
     "ok": boolean;
     "latency_ms": number;
     "server_version"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+export type DebugAction = "into" | "over" | "out" | "continue" | "stop";
+
+/**
+ * DebugCommand
+ */
+export interface DebugCommand {
+    "session_id": string;
+    "pause_id"?: string | null | undefined;
+    "action"?: DebugAction | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * DebugPause
+ */
+export interface DebugPause {
+    "line": Line;
+    "stack": string[];
+    "variables": Record<string, JsonValue>;
+    "pause_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * DebugSession
+ */
+export interface DebugSession {
+    "session_id": string;
+    "breakpoints"?: Line[] | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * DebugStatus
+ */
+export interface DebugStatus {
+    "pause"?: DebugPause | null | undefined;
     [key: string]: unknown;
 }
 
@@ -3225,6 +3265,7 @@ export type ExceptionAbsorbAllowName = "ValueError" | "TypeError" | "RuntimeErro
  * ExecuteRequest
  */
 export interface ExecuteRequest {
+    "debug"?: DebugSession | null | undefined;
     "node_type"?: string | undefined;
     "node_config"?: Record<string, JsonValue> | undefined;
     "code"?: string | null | undefined;
@@ -3287,25 +3328,7 @@ export interface ExecutionExceptionRecord {
 }
 
 /**
- * Типизированное состояние выполнения агента.
- * 
- * Замена dict state с магическими __полями__.
- * Все системные поля явно типизированы и доступны через свойства.
- * 
- * Zero-Guess принципы:
- * - FlexibleBaseModel (extra='allow') - для runtime данных
- * - Явные типы для системных полей
- * - Нет магии, все через свойства
- * 
- * Примеры:
- *     >>> state = ExecutionState.create(
- *     ...     task_id="task-123",
- *     ...     context_id="ctx-456",
- *     ...     user_id="user-789",
- *     ...     content="Hello"
- *     ... )
- *     >>> state.task_id  # Типизированный доступ
- *     'task-123'
+ * Состояние выполнения агента, общее для планировщика, нод и журнала workflow.
  */
 export interface ExecutionState {
     /**
@@ -3527,6 +3550,7 @@ export interface ExecutionState {
      * Блоки, отрендеренные агентом, по целям рендера (slot_id)
      */
     "ui_slots"?: Record<string, (FlowUISection | FlowUIColumns | FlowUITabs | FlowUIHeading | FlowUIMarkdownText | FlowUIImage | FlowUIVideo | FlowUIAudio | FlowUICode | FlowUIBadge | FlowUIAlert | FlowUIMetric | FlowUIProgress | FlowUIStatus | FlowUIEmptyState | FlowUIDivider | FlowUITextInput | FlowUINumberInput | FlowUISelect | FlowUICheckbox | FlowUISwitch | FlowUISlider | FlowUIDateInput | FlowUIDateTimeInput | FlowUIFileUpload | FlowUIVoiceInput | FlowUIButton | FlowUILink | FlowUIDataTable | FlowUIChart | FlowUIJsonView | FlowUIFileCard | FlowUIFileList | FlowUIConversation | FlowUISlot | FlowUIAgentIdentity | FlowUIAvatar | FlowUIRunTrace | FlowUIToolActivity | FlowUIBrowserPreview | FlowUISkillActivity | FlowUIActionPreview | FlowUIActionResult | FlowUIReflection | FlowUIActivity | FlowUISuggestedPrompts | FlowUIAgentPlan | FlowUIHtml)[]> | undefined;
+    "memory_publication_revisions"?: Record<string, number> | undefined;
     /**
      * Закрытый offset сообщений для episodic memory context layer
      */
@@ -4758,6 +4782,7 @@ export interface FlowUIPage {
     "page_id": string;
     "title"?: string | undefined;
     "show_title"?: boolean | undefined;
+    "show_in_navigation"?: boolean | undefined;
     "blocks"?: (FlowUISection | FlowUIColumns | FlowUITabs | FlowUIHeading | FlowUIMarkdownText | FlowUIImage | FlowUIVideo | FlowUIAudio | FlowUICode | FlowUIBadge | FlowUIAlert | FlowUIMetric | FlowUIProgress | FlowUIStatus | FlowUIEmptyState | FlowUIDivider | FlowUITextInput | FlowUINumberInput | FlowUISelect | FlowUICheckbox | FlowUISwitch | FlowUISlider | FlowUIDateInput | FlowUIDateTimeInput | FlowUIFileUpload | FlowUIVoiceInput | FlowUIButton | FlowUILink | FlowUIDataTable | FlowUIChart | FlowUIJsonView | FlowUIFileCard | FlowUIFileList | FlowUIConversation | FlowUISlot | FlowUIAgentIdentity | FlowUIAvatar | FlowUIRunTrace | FlowUIToolActivity | FlowUIBrowserPreview | FlowUISkillActivity | FlowUIActionPreview | FlowUIActionResult | FlowUIReflection | FlowUIActivity | FlowUISuggestedPrompts | FlowUIAgentPlan | FlowUIHtml)[] | undefined;
     [key: string]: unknown;
 }
@@ -5434,10 +5459,9 @@ export interface GraphNodeConfig {
     "git_url"?: string | null | undefined;
     "source_sha"?: string | null | undefined;
     "invoke_kind"?: "cli" | "a2a" | null | undefined;
+    "program_id"?: string | null | undefined;
     "invoke_argv"?: string[] | undefined;
     "invoke_listen_port"?: number | null | undefined;
-    "egress_hosts"?: string[] | undefined;
-    "idle_ttl_seconds"?: number | null | undefined;
     "guest_env"?: Record<string, string> | undefined;
     "method"?: HTTPMethod | null | undefined;
     "headers"?: Record<string, string> | undefined;
@@ -5516,6 +5540,7 @@ export interface GuestLogLine {
  * GuestRebuildResponse
  */
 export interface GuestRebuildResponse {
+    "program_id": string;
     "sandbox_guest_id": string;
     "image_digest"?: string | null | undefined;
     "image_bytes"?: number | null | undefined;
@@ -5781,6 +5806,7 @@ export interface LLMContextBudgetPatch {
  */
 export interface LLMContextPatch {
     "profile"?: string | null | undefined;
+    "source_links_only"?: boolean | null | undefined;
     "mode"?: "off" | "window" | "smart" | "agent" | null | undefined;
     "budget"?: LLMContextBudgetPatch | "tiny" | "small" | "medium" | "large" | "max" | null | undefined;
     "retrieval"?: LLMContextRetrievalPatch | "off" | "semantic" | "lexical" | "hybrid" | null | undefined;
@@ -5890,6 +5916,8 @@ export interface LaraPendingActionApplyPayload {
     "idempotency_key"?: string | null | undefined;
     [key: string]: unknown;
 }
+
+export type Line = number;
 
 /**
  * ListResponse[ClientToolPendingItem]
@@ -6606,6 +6634,7 @@ export interface NodeConfig {
      * Способ запуска code_agent: CLI argv или A2A listen
      */
     "invoke_kind"?: "cli" | "a2a" | null | undefined;
+    "program_id"?: string | null | undefined;
     /**
      * Argv PID1 shim для code_agent (не entrypoint code-ноды)
      */
@@ -6614,14 +6643,6 @@ export interface NodeConfig {
      * Порт A2A-агента внутри guest для invoke_kind=a2a
      */
     "invoke_listen_port"?: number | null | undefined;
-    /**
-     * Дополнительные egress hosts NetworkPolicy guest
-     */
-    "egress_hosts"?: string[] | undefined;
-    /**
-     * Горячий idle контейнера code_agent, секунды; None = дефолт фермы 60
-     */
-    "idle_ttl_seconds"?: number | null | undefined;
     /**
      * Env гостя code_agent: KEY → @state:path / @var:name / @platform:KEY / литерал. Нельзя перекрывать PLATFORM_/OPENAI_/CAPABILITY_/GUEST_/PATH
      */
@@ -6809,7 +6830,7 @@ export type NodeInputMapping = Record<string, JsonValue>;
 export interface NodeLLMConfig {
     "provider"?: string | null | undefined;
     /**
-     * Модель (если None - из global LLMConfig)
+     * Закреплённая модель шага или автоматический выбор
      */
     "model"?: string | null | undefined;
     "temperature"?: number | null | undefined;
@@ -6832,6 +6853,10 @@ export interface NodeLLMConfig {
     "output_modalities"?: string[] | undefined;
     "context_length"?: number | null | undefined;
     "capability_metadata_verified"?: boolean | undefined;
+    /**
+     * Разрешить выбор модели диалога для этого шага
+     */
+    "allow_model_selection"?: boolean | null | undefined;
     /**
      * Ordered список полноценных LLM-конфигов fallback-попыток. Каждый элемент имеет тот же контракт, что основная модель: provider/model/api_key/base_url/temperature/headers/body и параметры sampling.
      */
@@ -7349,6 +7374,10 @@ export interface PromptHistoryItem {
  * Конфигурация ReAct цикла для llm_node
  */
 export interface ReactConfig {
+    /**
+     * Порядок активации доступных навыков до первого запроса модели
+     */
+    "initial_agent_skills"?: string[] | undefined;
     /**
      * Режим выхода: auto (текст = финал) или explicit (только через exit_tool)
      */
@@ -8520,6 +8549,7 @@ export interface ValidateRequest {
  */
 export interface ValidateResponse {
     "valid": boolean;
+    "program_id"?: string | null | undefined;
     "error"?: string | null | undefined;
     "warnings"?: string[] | undefined;
     "stage"?: string | null | undefined;
@@ -8725,6 +8755,7 @@ export interface FlowsCommandMap {
     "flows/client_tools/pending_requested": { payload: ClientToolPendingPayload; result: ListResponse_ClientToolPendingItem_ },
     "flows/client_tools/refresh_requested": { payload: ClientToolLeasePayload; result: ClientToolRefreshResponse },
     "flows/client_tools/release_requested": { payload: ClientToolLeasePayload; result: ClientToolReleaseResponse },
+    "flows/code/debug_requested": { payload: DebugCommand; result: DebugStatus },
     "flows/code/documentation_requested": { payload: CodeDocumentationPayload; result: CodeDocumentationResponse },
     "flows/code/editor_state_requested": { payload: CodeEditorStatePayload; result: Record<string, JsonValue> },
     "flows/code/execute_requested": { payload: ExecuteRequest; result: ExecuteResponse },
@@ -8995,6 +9026,9 @@ export interface FlowsEventMap {
     "flows/client_tools/release_failed": PlatformCommandEventPayload,
     "flows/client_tools/release_requested": PlatformCommandEventPayload,
     "flows/client_tools/release_succeeded": PlatformCommandEventPayload,
+    "flows/code/debug_failed": PlatformCommandEventPayload,
+    "flows/code/debug_requested": PlatformCommandEventPayload,
+    "flows/code/debug_succeeded": PlatformCommandEventPayload,
     "flows/code/documentation_failed": PlatformCommandEventPayload,
     "flows/code/documentation_requested": PlatformCommandEventPayload,
     "flows/code/documentation_succeeded": PlatformCommandEventPayload,

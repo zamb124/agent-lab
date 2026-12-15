@@ -28,7 +28,7 @@ function editorState(overrides: Record<string, unknown> = {}): Record<string, un
     return {
         selectedNodeId: 'n1',
         multiSelection: ['n1', 'n2'],
-        dirty: true,
+        isDirty: true,
         viewBox: { x: 0, y: 0, w: 800, h: 600 },
         branchData: {
             nodes: {

@@ -105,8 +105,14 @@ def _application(root: Path) -> list[str]:
     requests = [node for node in contract.body if isinstance(node, ast.ClassDef) and node.name == "CodeExecutionRequest"]
     fields = {stmt.target.id for cls in requests for stmt in cls.body
               if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)}
-    if len(requests) != 1 or fields != {"model_config", "program_id", "env", "context", "args", "state", "metadata", "timeout_seconds"}:
+    if len(requests) != 1 or fields != {"model_config", "program_id", "env", "context", "args", "state", "metadata", "timeout_seconds", "debug"}:
         errors.append("Execution requires a published program and invocation data only")
+    debug = ast.parse((root / "core/capabilities/debug.py").read_text())
+    sessions = [node for node in debug.body if isinstance(node, ast.ClassDef) and node.name == "DebugSession"]
+    options = {stmt.target.id for cls in sessions for stmt in cls.body
+               if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)}
+    if len(sessions) != 1 or options != {"session_id", "breakpoints"}:
+        errors.append("Debug accepts only a session identifier and line numbers")
     runner = ast.parse((root / "apps/flows/src/runners/remote.py").read_text())
     executions = [
         method for cls in runner.body if isinstance(cls, ast.ClassDef) and cls.name == "RemoteSandboxRunner"

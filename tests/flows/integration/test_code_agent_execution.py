@@ -122,3 +122,63 @@ async def test_code_agent_published_program_and_replay_return_echo(
     assert result.response == "echo-through-flow"
     replay = await node.execute(state)
     assert replay["response"] == "echo-through-flow"
+
+
+async def test_project_publication_is_scoped_to_one_branch(
+    flows_client_http: AsyncClient,
+    office_service: object,
+    sandbox_service: object,
+    auth_headers_system: dict[str, str],
+    unique_id: str,
+) -> None:
+    _ = office_service, sandbox_service
+    client = flows_client_http
+    headers = code_agent_headers(auth_headers_system)
+    flow_id = f"project_branches_{unique_id}"
+    url = f"/flows/api/v1/flows/{flow_id}"
+    project = f"{url}/nodes/agent/code-agent"
+    config = {"language": "python", "invoke_kind": "cli", "invoke_argv": _INVOKE_ARGV}
+    node = {"node_type": "code_agent", **config}
+    review = {"branch_id": "review"}
+    graph = {
+        "flow_id": flow_id, "name": flow_id, "entry": "agent",
+        "nodes": {"agent": node}, "edges": [{"from_node": "agent", "to_node": None}],
+        "branches": {"review": {"name": "Review", "nodes": {"agent": {**node, "name": "Review"}}}},
+    }
+    created = await client.post("/flows/api/v1/flows/", headers=headers, json=graph)
+    assert created.status_code == 200, created.text
+    try:
+        published: list[str] = []
+        for branch in ("default", "review"):
+            params = {"branch_id": branch}
+            source = await client.post(f"{project}/ensure-source", headers=headers, params=params)
+            assert source.status_code == 200, source.text
+            await upload_code_agent_file(
+                client, headers, flow_id=flow_id, node_id="agent", branch_id=branch, original_name="main.py",
+                content=example_echo_cli_bytes() + f"\n# {branch}\n".encode(),
+            )
+            built = await client.post(f"{project}/rebuild", headers=headers, params=params, json=config, timeout=120)
+            assert built.status_code == 200, built.text
+            published.append(built.json()["program_id"])
+        assert published[0] != published[1]
+        saved = (await client.get(url, headers=headers)).json()
+        base_node = saved["nodes"]["agent"]
+        branch_node = saved["branches"]["review"]["nodes"]["agent"]
+        assert base_node["catalog_id"] != branch_node["catalog_id"]
+        assert [base_node["program_id"], branch_node["program_id"]] == published
+        for branch, program in zip(("default", "review"), published, strict=True):
+            logs = await client.get(f"{project}/logs", headers=headers, params={"branch_id": branch})
+            assert logs.status_code == 200, logs.text
+            assert [item["line"] for item in logs.json()["items"] if item["event"] == "published"] == [program]
+        wrong = await client.delete(project, headers=headers, params={**review, "catalog_id": base_node["catalog_id"]})
+        assert wrong.status_code == 400
+        deleted = await client.delete(project, headers=headers, params=review)
+        assert deleted.status_code == 204, deleted.text
+        saved = (await client.get(url, headers=headers)).json()
+        assert saved["nodes"]["agent"] == base_node
+        assert saved["branches"]["review"]["nodes"]["agent"].get("program_id") is None
+        status = await client.get(project, headers=headers)
+        assert status.json()["build_status"] == "ready"
+        assert [item["relative_path"] for item in status.json()["files"]] == ["main.py"]
+    finally:
+        await client.delete(url, headers=headers)

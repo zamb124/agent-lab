@@ -15,6 +15,7 @@
  * уже ресурс, вложенные закрепления с той же ноды не редактируются.
  */
 
+import type { DebugSession } from '@platform/lib/events/wire/flows.gen.js';
 import { renderAttachmentField } from '@platform/lib/components/fields/attachment-field.js';
 import type { OpController, ResourceController, SliceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
@@ -136,11 +137,12 @@ export class FlowsBaseNodeEditor extends PlatformElement {
                 height: 100%;
                 min-height: 0;
                 box-sizing: border-box;
+                container: node-settings / inline-size;
             }
 
             .panel-layout {
                 display: grid;
-                grid-template-columns: 320px 1fr;
+                grid-template-columns: clamp(240px, 30%, 320px) minmax(0, 1fr);
                 gap: 0;
                 height: 100%;
                 min-height: 0;
@@ -425,7 +427,20 @@ export class FlowsBaseNodeEditor extends PlatformElement {
                     animation: none;
                 }
             }
-            @media (max-width: 720px) {
+            @container node-settings (max-width: 760px) {
+                .panel-layout:not(.focus-single) {
+                    display: flex;
+                    flex-direction: column;
+                    overflow-y: auto;
+                }
+                .panel-layout .panel-main, .panel-layout .panel-sidebar {
+                    padding: var(--space-3);
+                    overflow: visible;
+                    flex: none;
+                }
+                .panel-layout .panel-main { order: -1; }
+            }
+            @container node-settings (max-width: 720px) {
                 .dataflow-lanes {
                     grid-template-columns: minmax(0, 1fr);
                 }
@@ -482,6 +497,12 @@ export class FlowsBaseNodeEditor extends PlatformElement {
         this._flowEditor = this.useOp('flows/editor');
         this._nodeRunControlEl = null;
         this._panelHeaderHintEl = null;
+        this.addEventListener('debug-run', (event: Event) => {
+            if (!(event instanceof CustomEvent)) return;
+            event.stopPropagation();
+            const detail: { session: DebugSession; execution?: Promise<void> } = event.detail;
+            detail.execution = this._runNodeTest(detail.session);
+        });
         this._onNodeRunFired = () => { void this._runNodeTest(); };
         this._onNodeRunOpenFullEvent = (event: Event) => { this._onOpenExecuteFull(event); };
     }
@@ -720,7 +741,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
         return { ...asObject(this.nodeConfig) };
     }
 
-    async _runNodeTest() {
+    async _runNodeTest(debug?: DebugSession) {
         const matchCtx = this._testRunMatchCtx();
         if (matchCtx === null) {
             throw new Error('flows-base-node-editor: nodeType required for test-run');
@@ -731,6 +752,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
             throw new Error(`flows-base-node-editor: op ${handler.opName} not bound in constructor`);
         }
         await handler.run({
+            debug,
             host: this,
             op,
             requestClientId: this._testRunClientId,

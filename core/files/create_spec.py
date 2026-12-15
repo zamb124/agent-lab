@@ -46,6 +46,7 @@ class FileSourceRef(StrictBaseModel):
     entity_title: str | None = None
     flow_id: str | None = None
     flow_slug: str | None = None
+    branch_id: str | None = None
     session_id: str | None = None
     work_item_id: str | None = None
     work_queue_id: str | None = None
@@ -142,6 +143,8 @@ class FileCreateSpec(StrictBaseModel):
             if not ref.namespace_id or not ref.namespace_id.strip():
                 raise ValueError("source_ref.namespace_id required for wiki_page")
         if kind == FileSourceKind.CODE_AGENT_SOURCE:
+            if not ref.branch_id or not ref.branch_id.strip() or ref.branch_id == "base":
+                raise ValueError("source_ref.branch_id must identify the execution branch")
             if not ref.flow_id and not ref.flow_slug:
                 raise ValueError("source_ref.flow_id or flow_slug required for code_agent_source")
             if not ref.node_id or not ref.node_id.strip():

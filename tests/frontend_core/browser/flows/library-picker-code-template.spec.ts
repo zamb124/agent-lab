@@ -5,7 +5,7 @@ import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { toolsAllOp, toolsResource } from '../../../../apps/flows/ui/events/resources/tools.resource.js';
 import { toolTagGroupsOp } from '../../../../apps/flows/ui/events/resources/tool-tag-groups.resource.js';
 import {
-    codeLspSessionOp,
+    codeDebugOp, codeLspSessionOp,
     codeTemplatesOp,
     codeParseSignatureOp,
     codeValidateOp,
@@ -19,7 +19,7 @@ const FACTORIES = [
     toolsAllOp,
     toolsResource,
     toolTagGroupsOp,
-    codeLspSessionOp,
+    codeDebugOp, codeLspSessionOp,
     codeTemplatesOp,
     codeParseSignatureOp,
     codeValidateOp,

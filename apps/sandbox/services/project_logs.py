@@ -22,8 +22,8 @@ return redis.call('LRANGE', KEYS[1], 0, -1)
 """
 
 
-def logs_key(flow_id: str, node_id: str) -> str:
-    return f"{_LOG_PREFIX}{flow_id}:{node_id}"
+def logs_key(project_id: str) -> str:
+    return f"{_LOG_PREFIX}{project_id}"
 
 
 def _lua_int(result: JsonValue, *, label: str) -> int:
@@ -43,23 +43,22 @@ class ProjectLogs:
 
     async def append_log(
         self,
-        flow_id: str,
-        node_id: str,
+        project_id: str,
         line: GuestLogLine,
     ) -> None:
         ttl = self._config.log_retention_seconds
         result = await self._redis.eval(
             _LOG_APPEND_LUA,
             1,
-            logs_key(flow_id, node_id),
+            logs_key(project_id),
             line.model_dump_json(),
             self._config.log_lines_max,
             ttl,
         )
         _ = _lua_int(result, label="guest log append")
 
-    async def list_logs(self, flow_id: str, node_id: str) -> list[GuestLogLine]:
-        raw = await self._redis.eval(_LOG_LIST_LUA, 1, logs_key(flow_id, node_id))
+    async def list_logs(self, project_id: str) -> list[GuestLogLine]:
+        raw = await self._redis.eval(_LOG_LIST_LUA, 1, logs_key(project_id))
         if raw is None:
             return []
         if not isinstance(raw, list):

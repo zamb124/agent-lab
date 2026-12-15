@@ -113,6 +113,7 @@ export class FlowsFloatingPanel extends PlatformElement {
                 overflow: hidden;
                 pointer-events: auto;
                 animation: slideInPanel 250ms cubic-bezier(0.22, 1, 0.36, 1);
+                container: node-panel / inline-size;
                 --panel-assistant-width: 380px;
             }
 
@@ -271,7 +272,7 @@ export class FlowsFloatingPanel extends PlatformElement {
                 grid-template-columns:
                     minmax(0, 1fr)
                     10px
-                    var(--panel-assistant-width);
+                    min(var(--panel-assistant-width), 42%);
             }
 
             :host([data-collapsed]) .panel-body {
@@ -379,6 +380,15 @@ export class FlowsFloatingPanel extends PlatformElement {
                 display: none;
             }
 
+            @container node-panel (max-width: 820px) {
+                :host([ai-active]) .panel-body {
+                    grid-template-columns: minmax(0, 1fr);
+                    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+                }
+                .assistant-resize-handle { display: none; }
+                .panel-assistant { border-top: 1px solid var(--glass-border-medium); }
+            }
+
             .panel-body[data-lara-glow] {
                 animation: laraNodeGlow 3.2s ease-out;
             }
@@ -458,6 +468,7 @@ export class FlowsFloatingPanel extends PlatformElement {
         `,
     ];
     private _panelRect: PanelRect | null;
+    private _requestedRect: PanelRect | null = null;
     private _widthBeforeAi: number | null;
     private _dragState: PanelPointerState | null;
     private _resizeState: PanelPointerState | null;
@@ -583,7 +594,7 @@ export class FlowsFloatingPanel extends PlatformElement {
             return PANEL_COLLAPSED_WIDTH;
         }
         const viewport = this._panelViewport();
-        return Math.max(400, Math.min(PANEL_MIN_WIDTH, viewport.width - PANEL_VIEWPORT_MARGIN * 2));
+        return Math.min(PANEL_MIN_WIDTH, viewport.width - PANEL_VIEWPORT_MARGIN * 2);
     }
 
     _panelMinHeight(collapsed = this._collapsed) {
@@ -591,7 +602,7 @@ export class FlowsFloatingPanel extends PlatformElement {
             return PANEL_COLLAPSED_HEIGHT;
         }
         const viewport = this._panelViewport();
-        return Math.max(240, Math.min(PANEL_MIN_HEIGHT, viewport.height - PANEL_VIEWPORT_MARGIN * 2));
+        return Math.min(PANEL_MIN_HEIGHT, viewport.height - PANEL_VIEWPORT_MARGIN * 2);
     }
 
     _panelCapWidth() {
@@ -802,6 +813,7 @@ export class FlowsFloatingPanel extends PlatformElement {
     }
 
     _applyFloatingPanelRect(rect: PanelRect, { bringToFront = false, emit = false } = {}) {
+        this._requestedRect = rect;
         const clamped = this._clampPanelRect(rect);
         this._panelRect = {
             ...clamped,
@@ -836,10 +848,8 @@ export class FlowsFloatingPanel extends PlatformElement {
     }
 
     _clampFloatingPanelToViewport() {
-        if (!this._panelRect) {
-            return;
-        }
-        this._applyFloatingPanelRect(this._panelRect);
+        this._setGeometryTransition(false);
+        if (this._requestedRect) this._applyFloatingPanelRect(this._requestedRect);
     }
 
     _persistPanelRect({ flush = false } = {}) {

@@ -106,7 +106,11 @@ def source_catalog_path(source_kind: FileSourceKind, source_ref: FileSourceRef) 
         return ["Shop", shop_id]
     if kind is FileSourceKind.CODE_AGENT_SOURCE:
         node_id = _require(source_ref.node_id, "node_id required for code_agent_source placement")
-        path = ["Flows", _flow_label(source_ref), "code_agent", node_id]
+        branch_id = _require(source_ref.branch_id, "branch_id required for code_agent_source placement")
+        path = ["Flows", _flow_label(source_ref)]
+        if branch_id != "default":
+            path.extend(["branches", branch_id])
+        path.extend(["code_agent", node_id])
         if source_ref.relative_dir is not None and source_ref.relative_dir.strip():
             path.extend(validate_relative_dir(source_ref.relative_dir))
         return path

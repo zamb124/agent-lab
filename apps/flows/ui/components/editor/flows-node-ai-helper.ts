@@ -1,13 +1,11 @@
-import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
-import { html, css } from 'lit';
+import type { ControllerFor } from '@platform/lib/base/use-resource.js';
+import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/flow-ui/components/platform-flow-ui.js';
 import {
     buildLaraFlowsContext,
     flattenLaraFlowsContext,
-    laraNodeHelperBranchId,
 } from '../../_helpers/lara-node-helper.js';
-import { asObject, isPlainObject } from '../../_helpers/flows-resolvers.js';
 import { createFlowsEditorClientTools } from './flows-editor-client-tools.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 
@@ -16,10 +14,12 @@ export class FlowsNodeAiHelper extends PlatformElement {
         flowId: { type: String, attribute: 'flow-id' },
         branchId: { type: String, attribute: 'branch-id' },
         nodeId: { type: String, attribute: 'node-id' },
+        nodeTitle: { type: String, attribute: false },
     }
     declare flowId: string;
     declare branchId: string;
     declare nodeId: string;
+    declare nodeTitle: string;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -44,6 +44,24 @@ export class FlowsNodeAiHelper extends PlatformElement {
                 overflow: hidden;
             }
 
+            .target {
+                display: flex;
+                align-items: center;
+                flex-wrap: wrap;
+                gap: var(--space-1) var(--space-2);
+                padding: var(--space-1) var(--space-2) var(--space-2);
+                font-size: var(--text-xs);
+                color: var(--text-secondary);
+            }
+            .target strong {
+                color: var(--text-primary);
+                overflow: hidden;
+                white-space: nowrap;
+                text-overflow: ellipsis;
+            }
+            .target span { overflow-wrap: anywhere; }
+            .target .unsaved { color: var(--warning); }
+
             platform-flow-ui {
                 flex: 1 1 0;
                 min-height: 0;
@@ -59,37 +77,30 @@ export class FlowsNodeAiHelper extends PlatformElement {
         `,
     ];
     private _editor: ControllerFor<'flows/editor'>;
-    private _getExtraMetadataVariables: () => Promise<ReturnType<typeof flattenLaraFlowsContext>>;
+    private readonly _getExtraMetadataVariables = () => flattenLaraFlowsContext(this._nodeContext());
 
     constructor() {
         super();
         this.flowId = '';
         this.branchId = 'base';
         this.nodeId = '';
+        this.nodeTitle = '';
         this._editor = this.useOp('flows/editor');
-        this._getExtraMetadataVariables = async () => flattenLaraFlowsContext(this._nodeContext());
     }
 
     private _clientToolsHandler() {
-        return createFlowsEditorClientTools(this._editor as never, {
+        return createFlowsEditorClientTools(this._editor, {
             flowId: this.flowId,
             branchId: this.branchId,
         });
     }
 
     _nodeContext() {
-        const editorState = asObject(this._editor.state);
-        const branchData = isPlainObject(editorState.branchData) ? editorState.branchData : {};
-        const nodes = isPlainObject(branchData.nodes) ? branchData.nodes : {};
-        const node = nodes[this.nodeId];
-        const nodeType = isPlainObject(node) && typeof node.node_type === 'string' ? node.node_type : '';
-        const assistantBranchId = laraNodeHelperBranchId(nodeType);
         return buildLaraFlowsContext(
-            editorState,
+            this._editor.state,
             { flowId: this.flowId, branchId: this.branchId },
             {
                 node_id: this.nodeId,
-                assistant_branch_id: assistantBranchId,
                 request_kind: 'node_ai_helper',
                 selection_source: 'node_header_ai',
                 screen: 'flow_editor_node_ai_helper',
@@ -101,6 +112,11 @@ export class FlowsNodeAiHelper extends PlatformElement {
         const context = this._nodeContext();
         return html`
             <div class="chat-shell">
+                <div class="target" role="status">
+                    <strong title=${this.nodeId}>${this.nodeTitle}</strong>
+                    <span>${context.target_branch_id === 'base' ? this.t('floating_panel.base_branch') : context.target_branch_id}</span>
+                    ${context.editor_dirty ? html`<span class="unsaved">${this.t('floating_panel.save_before_edit')}</span>` : nothing}
+                </div>
                 <platform-flow-ui
                     display="panel"
                     profile="spa"

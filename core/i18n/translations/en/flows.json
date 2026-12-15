@@ -668,6 +668,7 @@
     "build_status_building": "building…",
     "build_status_failed": "build failed",
     "build_status_none": "image not built yet",
+    "build_status_required": "build required",
     "build_status_ready": "ready",
     "detection_applied": "Applied to config",
     "detection_apply": "Apply",
@@ -761,9 +762,20 @@
     "load_error": "Could not load code documentation"
   },
   "code_editor": {
+    "debug": "Debug",
+    "breakpoints": "Click a line number to set a breakpoint",
+    "continue": "Continue",
+    "over": "Step over",
+    "into": "Step into",
+    "out": "Step out",
+    "stop": "Stop",
+    "line": "Line",
+    "running": "Running…",
+    "debug_error": "Debugger disconnected",
     "exit_fullscreen": "Exit fullscreen",
     "fullscreen": "Fullscreen",
-    "lsp_failed": "Failed to connect the code editor language server",
+    "lsp_failed": "Code suggestions unavailable",
+    "reconnect": "Reconnect",
     "save": "Save (Ctrl+S / Cmd+S)"
   },
   "code_examples_modal": {
@@ -1616,6 +1628,8 @@
     "usage_hint": "In node and tool code, the variable name is the resource map key: an S3 client (read, write, list, exists, delete) for the bucket and prefix. If access keys are omitted, the platform default S3 settings are used."
   },
   "floating_panel": {
+    "base_branch": "Base branch",
+    "save_before_edit": "Save the draft before editing with Lara",
     "close": "Close",
     "close_node_ai": "Close AI assistant",
     "drag_hint": "Drag by header",

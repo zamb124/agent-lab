@@ -3,6 +3,7 @@
  * Не фабрика: без slice и транспорта.
  */
 
+import type { DebugSession } from '@platform/lib/events/wire/flows.gen.js';
 import type { FactoryNameOfKind } from '@platform/lib/events/factory-registry.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import type { RagNodeTestSlice } from '../events/editor.types.js';
@@ -37,6 +38,7 @@ export interface RunHost {
 }
 
 export interface RunRequest<Host = RunHost, Target = TestTarget & ResourceContext> {
+    debug?: DebugSession | undefined;
     host: Host;
     op: { run(payload: Record<string, unknown>): Promise<unknown> };
     requestClientId: string;

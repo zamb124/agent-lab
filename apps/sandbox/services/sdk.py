@@ -9,6 +9,7 @@ import textwrap
 from pathlib import Path
 from typing import Literal, assert_never
 
+from apps.sandbox.services.instrument import instrument
 from apps.sandbox.services.syntax import (
     select_function,
     validate_csharp,
@@ -24,9 +25,13 @@ def interrupt_declaration(language: Literal["python", "node", "go", "csharp"]) -
     return (_SDK / f"{language}.interrupt.tpl").read_text(encoding="utf-8")
 
 
-def _runtime(language: Literal["python", "node", "go", "csharp"]) -> str:
+def _runtime(language: Literal["python", "node", "go", "csharp"], debug: bool) -> str:
     source = (_SDK / f"{language}.tpl").read_text(encoding="utf-8")
-    return source.replace("FLOW_INTERRUPT_DECLARATION", interrupt_declaration(language))
+    source = source.replace("FLOW_INTERRUPT_DECLARATION", interrupt_declaration(language))
+    hook = (_SDK / f"{language}.debug.tpl").read_text(encoding="utf-8") if debug else ""
+    if language == "python":
+        return source.replace("FLOW_DEBUG", textwrap.indent(hook, "    "))
+    return source + "\n" + hook if debug else source
 
 
 def namespaces(manifest: CapabilityManifest) -> dict[str, dict[str, str]]:
@@ -196,6 +201,7 @@ def function_project(
     code: str,
     entrypoint: str | None,
     manifest: CapabilityManifest,
+    *, debug: bool = False,
 ) -> dict[str, bytes]:
     """Полный снимок функции для ProgramBuild. Код и разрешённые имена фиксируются при публикации."""
     entrypoint = select_function(language, code, entrypoint)
@@ -204,13 +210,15 @@ def function_project(
             methods = namespaces(manifest)
             validate_python_sandbox_ast(ast.parse(code), extra_roots=frozenset(methods))
             declarations = f"SDK = {methods!r}\nENTRYPOINT = {entrypoint!r}\n"
-            main = declarations + _runtime("python")
+            main = declarations + _runtime("python", debug)
             return {
                 "sandbox.toml": b'[invoke]\nkind="cli"\nbootstrap=true\nargv=["python3","program.py"]\ninput="stdin_json"\noutput="json"\n',
                 "program.py": main.encode(),
                 "user.py": code.encode(),
             }
         case "javascript" | "typescript":
+            if debug:
+                code = instrument(language, code)
             suffix = "mts" if language == "typescript" else "mjs"
             module = f"user.{suffix}"
             # Синхронная первая зависимость останавливает вычисление графа до назначения.
@@ -219,7 +227,7 @@ def function_project(
                 f'import {{ invokeProgram }} from "./{module}";\n'
                 'await execute(invokeProgram);\n'
             )
-            sdk = f"const SDK = {json.dumps(namespaces(manifest))};\n" + _runtime("node")
+            sdk = f"const SDK = {json.dumps(namespaces(manifest))};\n" + _runtime("node", debug)
             return {
                 "sandbox.toml": b'[invoke]\nkind="cli"\nbootstrap=true\nargv=["node","program.mjs"]\ninput="stdin_json"\noutput="json"\n',
                 "program.mjs": launcher.encode(),
@@ -228,7 +236,9 @@ def function_project(
             }
         case "go":
             validate_go(code)
-            main = _runtime("go").replace("ENTRYPOINT", entrypoint)
+            if debug:
+                code = instrument(language, code)
+            main = _runtime("go", debug).replace("ENTRYPOINT", entrypoint)
             return {
                 "sandbox.toml": b"""[build]
 steps = [
@@ -247,7 +257,9 @@ output = "json"
             }
         case "csharp":
             validate_csharp(code)
-            main = _runtime("csharp").replace("ENTRYPOINT", entrypoint)
+            if debug:
+                code = instrument(language, code)
+            main = _runtime("csharp", debug).replace("ENTRYPOINT", entrypoint)
             parts = (main, csharp_sdk(manifest), csharp_user(code))
             return {
                 "sandbox.toml": b"""[build]

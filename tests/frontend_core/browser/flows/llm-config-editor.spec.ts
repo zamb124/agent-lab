@@ -7,7 +7,7 @@ import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { registerFactory, collectFactories } from '@platform/lib/events/index.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { modelsListOp } from '../../../../apps/flows/ui/events/resources/models.resource.js';
-import { codeLspSessionOp } from '../../../../apps/flows/ui/events/resources/code.resource.js';
+import { codeDebugOp, codeLspSessionOp } from '../../../../apps/flows/ui/events/resources/code.resource.js';
 import { providersListOp } from '../../../../apps/flows/ui/events/resources/providers.resource.js';
 import '../../../../apps/flows/ui/components/editors/flows-llm-config-editor.js';
 import { qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
@@ -19,9 +19,10 @@ describe('flows-llm-config-editor', () => {
     beforeEach(() => {
         resetPlatformState();
         registerFactory(modelsListOp);
+        registerFactory(codeDebugOp);
         registerFactory(codeLspSessionOp);
         registerFactory(providersListOp);
-        const collected = collectFactories([modelsListOp, codeLspSessionOp, providersListOp]);
+        const collected = collectFactories([modelsListOp, codeDebugOp, codeLspSessionOp, providersListOp]);
         bootstrapTestBus({ slices: collected.slices });
         originalWsRequest = platformWs.request;
         platformWs.request = async (opts) => {

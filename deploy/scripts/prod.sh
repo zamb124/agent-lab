@@ -88,8 +88,9 @@ ensure_tree() {
   TREE="$(mktemp -d)"
   TREE_ARCHIVE="${TREE}.tar"
   log_do "дерево коммита ${TAG}"
-  git archive --format=tar --output="${TREE_ARCHIVE}" HEAD
+  git archive --format=tar --output="${TREE_ARCHIVE}" "${SHA}"
   tar -x -f "${TREE_ARCHIVE}" -C "${TREE}"
+  python3 "${TREE}/scripts/docs/source_dates.py" "${SHA}" > "${TREE}/scripts/docs/source_dates.json"
   rm -f "${TREE_ARCHIVE}"
   TREE_ARCHIVE=""
   if [ ! -f "${TREE}/Dockerfile" ]; then

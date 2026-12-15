@@ -835,7 +835,7 @@
     overflow: hidden;
 }
 
-#flows-cm-tooltip-mount .cm-tooltip.cm-tooltip-autocomplete > ul.cm-completionList {
+#flows-cm-tooltip-mount .cm-tooltip.cm-tooltip-autocomplete > ul[role="listbox"] {
     margin: 0;
     padding: var(--space-1) 0;
     list-style: none;
@@ -844,13 +844,13 @@
     font-size: var(--text-sm);
     max-height: min(18rem, 55vh);
     max-width: min(20rem, 92vw);
-    min-width: 11rem;
+    min-width: min(14rem, 85vw);
     overflow-x: hidden;
     overflow-y: auto;
     background-color: var(--glass-solid-strong) !important;
 }
 
-#flows-cm-tooltip-mount .cm-tooltip.cm-tooltip-autocomplete > ul.cm-completionList > li {
+#flows-cm-tooltip-mount .cm-tooltip.cm-tooltip-autocomplete > ul[role="listbox"] > li {
     padding: var(--space-2) var(--space-3);
     cursor: pointer;
     display: flex;
@@ -864,7 +864,7 @@
 
 #flows-cm-tooltip-mount
     .cm-tooltip.cm-tooltip-autocomplete
-    > ul.cm-completionList
+    > ul[role="listbox"]
     > li[aria-selected='true'] {
     background-color: var(--accent-subtle) !important;
     color: var(--text-primary);
@@ -902,6 +902,7 @@
     color: var(--accent);
 }
 
+#flows-cm-tooltip-mount .cm-tooltip.cm-tooltip-hover,
 #flows-cm-tooltip-mount .cm-tooltip.cm-completionInfo {
     border-radius: var(--radius-md) !important;
     color: var(--text-primary) !important;
@@ -928,7 +929,7 @@
     padding-top: var(--space-3) !important;
 }
 
-#flows-cm-tooltip-mount .cm-tooltip.cm-completionInfo code {
+#flows-cm-tooltip-mount .cm-lsp-documentation code {
     font-family: var(--font-mono);
     font-size: 0.88em;
     font-weight: 500;
@@ -938,38 +939,38 @@
     border: 1px solid var(--glass-border-subtle);
 }
 
-#flows-cm-tooltip-mount .cm-tooltip.cm-completionInfo .flows-cm-completion-md {
+#flows-cm-tooltip-mount .cm-lsp-documentation {
     white-space: normal;
 }
 
-#flows-cm-tooltip-mount .cm-tooltip.cm-completionInfo .flows-cm-completion-md p {
+#flows-cm-tooltip-mount .cm-lsp-documentation p {
     margin: 0 0 var(--space-2);
 }
 
-#flows-cm-tooltip-mount .cm-tooltip.cm-completionInfo .flows-cm-completion-md p:last-child {
+#flows-cm-tooltip-mount .cm-lsp-documentation p:last-child {
     margin-bottom: 0;
 }
 
-#flows-cm-tooltip-mount .cm-tooltip.cm-completionInfo .flows-cm-completion-md ul,
-#flows-cm-tooltip-mount .cm-tooltip.cm-completionInfo .flows-cm-completion-md ol {
+#flows-cm-tooltip-mount .cm-lsp-documentation ul,
+#flows-cm-tooltip-mount .cm-lsp-documentation ol {
     margin: 0 0 var(--space-2);
     padding-left: var(--space-5);
 }
 
-#flows-cm-tooltip-mount .cm-tooltip.cm-completionInfo .flows-cm-completion-md li {
+#flows-cm-tooltip-mount .cm-lsp-documentation li {
     margin: 0.2em 0;
 }
 
-#flows-cm-tooltip-mount .cm-tooltip.cm-completionInfo .flows-cm-completion-md h1,
-#flows-cm-tooltip-mount .cm-tooltip.cm-completionInfo .flows-cm-completion-md h2,
-#flows-cm-tooltip-mount .cm-tooltip.cm-completionInfo .flows-cm-completion-md h3,
-#flows-cm-tooltip-mount .cm-tooltip.cm-completionInfo .flows-cm-completion-md h4 {
+#flows-cm-tooltip-mount .cm-lsp-documentation h1,
+#flows-cm-tooltip-mount .cm-lsp-documentation h2,
+#flows-cm-tooltip-mount .cm-lsp-documentation h3,
+#flows-cm-tooltip-mount .cm-lsp-documentation h4 {
     margin: var(--space-2) 0 var(--space-1);
     font-size: 1em;
     font-weight: 600;
 }
 
-#flows-cm-tooltip-mount .cm-tooltip.cm-completionInfo .flows-cm-completion-md pre {
+#flows-cm-tooltip-mount .cm-lsp-documentation pre {
     margin: 0 0 var(--space-2);
     padding: var(--space-2) var(--space-3);
     overflow-x: auto;
@@ -981,7 +982,7 @@
     border: 1px solid var(--glass-border-subtle);
 }
 
-#flows-cm-tooltip-mount .cm-tooltip.cm-completionInfo .flows-cm-completion-md pre code {
+#flows-cm-tooltip-mount .cm-lsp-documentation pre code {
     padding: 0;
     background: transparent;
     border: none;
@@ -989,18 +990,11 @@
     font-weight: 400;
 }
 
-#flows-cm-tooltip-mount .cm-tooltip.cm-completionInfo .flows-cm-completion-md blockquote {
+#flows-cm-tooltip-mount .cm-lsp-documentation blockquote {
     margin: 0 0 var(--space-2);
     padding-left: var(--space-3);
     border-left: 3px solid var(--glass-border-subtle);
     color: var(--text-secondary);
-}
-
-#flows-cm-tooltip-mount .cm-tooltip.cm-completionInfo .flows-cm-completion-md-fallback {
-    margin: 0;
-    font-family: var(--font-mono);
-    font-size: 0.88em;
-    white-space: pre-wrap;
 }
 
 /* ========== СВЕТЛАЯ ТЕМА ========== */

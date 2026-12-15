@@ -163,6 +163,7 @@ async def upload_code_agent_file(
     node_id: str,
     original_name: str,
     content: bytes,
+    branch_id: str = "default",
     relative_dir: str | None = None,
 ) -> str:
     suffix = Path(original_name).suffix.lower()
@@ -175,6 +176,7 @@ async def upload_code_agent_file(
         spec_json=code_agent_source_upload_spec_json(
             flow_id=flow_id,
             node_id=node_id,
+            branch_id=branch_id,
             relative_dir=relative_dir,
         ),
         files_api_prefix=FLOWS_FILES_PREFIX,

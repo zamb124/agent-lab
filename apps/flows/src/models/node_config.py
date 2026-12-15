@@ -141,6 +141,9 @@ class ReactConfig(StrictBaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(use_enum_values=False)
 
+    initial_agent_skills: list[str] = Field(
+        default_factory=list, max_length=8, description="Порядок активации доступных навыков до первого запроса модели",
+    )
     loop_mode: ReactLoopMode = Field(
         default=ReactLoopMode.AUTO,
         description="Режим выхода: auto (текст = финал) или explicit (только через exit_tool)",

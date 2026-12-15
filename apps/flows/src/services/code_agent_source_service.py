@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 
 from apps.flows.src.models.flow_config import FlowConfig
+from apps.flows.src.resources.merge import branch_nodes
 from core.clients.documents_client import DocumentsClient
 from core.clients.files_client import FilesClient
 from core.clients.sandbox_client import SandboxClient
@@ -36,6 +37,7 @@ from core.sandbox.guest.models import (
     GuestRebuildRequest,
     GuestRebuildResponse,
     SandboxGuestLogsResponse,
+    sandbox_guest_id,
 )
 from core.sandbox.guest.providers import detect_language
 from core.sandbox.guest.source_budget import (
@@ -164,7 +166,7 @@ class CodeAgentSourceService:
             await self._require_flow(flow_id),
             node_id=node_id,
             branch_id=branch_id,
-            fields={"git_url": git_url.strip(), "source_sha": resolved_sha},
+            fields={"git_url": git_url.strip(), "source_sha": resolved_sha, "program_id": None},
         )
         source = await self._source_status(
             flow_id=flow_id, node_id=node_id, branch_id=branch_id
@@ -203,9 +205,11 @@ class CodeAgentSourceService:
             )
         finally:
             shutil.rmtree(dest, ignore_errors=False)
-        return await self._source_status(
-            flow_id=flow_id, node_id=node_id, branch_id=branch_id
+        await self._patch_node_if_present(
+            await self._require_flow(flow_id), node_id=node_id, branch_id=branch_id,
+            fields={"git_url": None, "source_sha": None, "program_id": None},
         )
+        return await self._source_status(flow_id=flow_id, node_id=node_id, branch_id=branch_id)
 
     async def _fetch_archive_url(self, url: str) -> bytes:
         """Серверный fetch архива с SSRF-защитой: ревалидация редиректов, потолок дерева."""
@@ -253,6 +257,7 @@ class CodeAgentSourceService:
             await self._create_source_file(
                 flow_id=flow_id,
                 node_id=node_id,
+                branch_id=branch_id,
                 relative_dir=parent,
                 filename=filename,
                 data=data,
@@ -274,7 +279,7 @@ class CodeAgentSourceService:
         source = await self._source_status(
             flow_id=flow_id, node_id=node_id, branch_id=branch_id
         )
-        farm_status = await self._sandbox.status(flow_id, node_id)
+        farm_status = await self._sandbox.status(_project_id(flow_id, branch_id, node_id))
         runtime = farm_status.runtime
         if runtime is None:
             return source
@@ -289,10 +294,8 @@ class CodeAgentSourceService:
     async def _source_status(
         self, *, flow_id: str, node_id: str, branch_id: str
     ) -> CodeAgentNodeStatusResponse:
-        ensured = await self._ensure_catalog(
-            flow_id=flow_id, node_id=node_id, branch_id=branch_id
-        )
-        node = await self._find_node(flow_id, node_id, branch_id)
+        node = _project_node(await self._require_flow(flow_id), branch_id, node_id)
+        ensured = await self._documents.ensure_catalog_path(_source_path(flow_id, branch_id, node_id))
         files = await self.list_files(catalog_id=ensured.catalog_id)
         return CodeAgentNodeStatusResponse(
             catalog_id=ensured.catalog_id,
@@ -364,6 +367,7 @@ class CodeAgentSourceService:
             GuestRebuildRequest(
                 flow_id=flow_id,
                 node_id=node_id,
+                branch_id=branch_id,
                 company_id=company.company_id,
                 user_id=ctx.user.user_id,
                 catalog_id=ensured.catalog_id,
@@ -387,13 +391,13 @@ class CodeAgentSourceService:
         *,
         flow_id: str,
         node_id: str,
+        branch_id: str,
         task_id: str | None = None,
         session_id: str | None = None,
         context_id: str | None = None,
     ) -> SandboxGuestLogsResponse:
         return await self._sandbox.logs(
-            flow_id,
-            node_id,
+            _project_id(flow_id, branch_id, node_id),
             task_id=task_id,
             session_id=session_id,
             context_id=context_id,
@@ -407,14 +411,15 @@ class CodeAgentSourceService:
         branch_id: str,
         catalog_id: str | None = None,
     ) -> None:
-        node = await self._find_node(flow_id, node_id, branch_id)
-        resolved_catalog_id = catalog_id.strip() if catalog_id is not None and catalog_id.strip() else None
-        if resolved_catalog_id is None and node is not None:
-            resolved_catalog_id = _node_string(node, "catalog_id")
-        if resolved_catalog_id is not None:
-            await self._delete_catalog_tree(resolved_catalog_id)
-        await self._sandbox.drop(flow_id, node_id)
         flow = await self._require_flow(flow_id)
+        node = _project_node(flow, branch_id, node_id)
+        catalog = await self._documents.ensure_catalog_path(_source_path(flow_id, branch_id, node_id))
+        if catalog_id is not None and catalog_id != catalog.catalog_id:
+            raise ValueError("catalog does not belong to this project")
+        if node is not None and _node_string(node, "catalog_id") not in (None, catalog.catalog_id):
+            raise ValueError("project source belongs to another branch")
+        await self._delete_catalog_tree(catalog.catalog_id)
+        await self._sandbox.drop(_project_id(flow_id, branch_id, node_id))
         await self._patch_node_if_present(
             flow,
             node_id=node_id,
@@ -460,6 +465,7 @@ class CodeAgentSourceService:
             await self._create_source_file(
                 flow_id=flow_id,
                 node_id=node_id,
+                branch_id=branch_id,
                 relative_dir=parent,
                 filename=filename,
                 data=data,
@@ -470,6 +476,7 @@ class CodeAgentSourceService:
         *,
         flow_id: str,
         node_id: str,
+        branch_id: str,
         relative_dir: str | None,
         filename: str,
         data: bytes,
@@ -480,6 +487,7 @@ class CodeAgentSourceService:
             source_ref=FileSourceRef(
                 flow_id=flow_id,
                 node_id=node_id,
+                branch_id=branch_id,
                 relative_dir=relative_dir,
             ),
             retention=default_retention_for_source(FileSourceKind.CODE_AGENT_SOURCE),
@@ -524,20 +532,16 @@ class CodeAgentSourceService:
         _ = require_context()
         _ = require_active_company()
         flow = await self._require_flow(flow_id)
-        segments = source_catalog_path(
-            FileSourceKind.CODE_AGENT_SOURCE,
-            FileSourceRef(flow_id=flow_id, flow_slug=flow.flow_id, node_id=node_id),
-        )
-        ensured = await self._documents.ensure_catalog_path(segments)
+        node = _project_node(flow, branch_id, node_id)
+        ensured = await self._documents.ensure_catalog_path(_source_path(flow_id, branch_id, node_id))
         # Дерево исходников создаётся и до сохранения ноды в графе (редактор ещё не нажал
         # «сохранить»): catalog_id закрепляем на ноде только когда она уже в конфиге.
-        node = await self._find_node(flow_id, node_id, branch_id)
         if node is not None and _node_string(node, "catalog_id") != ensured.catalog_id:
-            await self._patch_node(
+            await self._patch_node_if_present(
                 flow,
                 node_id=node_id,
                 branch_id=branch_id,
-                fields={"catalog_id": ensured.catalog_id},
+                fields={"catalog_id": ensured.catalog_id, "program_id": None},
             )
         return CodeAgentEnsureSourceResponse(
             catalog_id=ensured.catalog_id,
@@ -552,55 +556,6 @@ class CodeAgentSourceService:
             raise LookupError(f"flow not found: {flow_id}")
         return flow
 
-    async def _find_node(
-        self, flow_id: str, node_id: str, branch_id: str
-    ) -> JsonObject | None:
-        flow = await self._require_flow(flow_id)
-        resolved_branch = "default" if branch_id in {"", "base"} else branch_id
-        if resolved_branch == "default" and flow.nodes is not None:
-            raw = flow.nodes.get(node_id)
-            if isinstance(raw, dict):
-                return require_json_object(raw, "flow.nodes")
-        branch = flow.branches.get(resolved_branch)
-        if branch is not None and branch.nodes is not None:
-            raw = branch.nodes.get(node_id)
-            if isinstance(raw, dict):
-                return require_json_object(raw, "branch.nodes")
-        if flow.nodes is not None:
-            raw = flow.nodes.get(node_id)
-            if isinstance(raw, dict):
-                return require_json_object(raw, "flow.nodes")
-        return None
-
-    async def _patch_node(
-        self,
-        flow: FlowConfig,
-        *,
-        node_id: str,
-        branch_id: str,
-        fields: JsonObject,
-    ) -> None:
-        resolved_branch = "default" if branch_id in {"", "base"} else branch_id
-        updated = False
-        if flow.nodes is not None and node_id in flow.nodes:
-            current = dict(flow.nodes[node_id])
-            current.update(fields)
-            nodes = dict(flow.nodes)
-            nodes[node_id] = current
-            flow.nodes = nodes
-            updated = True
-        branch = flow.branches.get(resolved_branch)
-        if branch is not None and branch.nodes is not None and node_id in branch.nodes:
-            current = dict(branch.nodes[node_id])
-            current.update(fields)
-            branch.nodes[node_id] = current
-            updated = True
-        if not updated:
-            raise LookupError(f"code_agent node not found: {node_id}")
-        saved = await FlowConfig.create_version(flow, base_version=flow.version)
-        if not saved:
-            raise RuntimeError("failed to persist flow after code_agent source update")
-
     async def _patch_node_if_present(
         self,
         flow: FlowConfig,
@@ -609,14 +564,16 @@ class CodeAgentSourceService:
         branch_id: str,
         fields: JsonObject,
     ) -> None:
-        if await self._find_node(flow.flow_id, node_id, branch_id) is None:
+        node = _project_node(flow, branch_id, node_id)
+        if node is None:
             return
-        await self._patch_node(
-            flow,
-            node_id=node_id,
-            branch_id=branch_id,
-            fields=fields,
-        )
+        branch = flow.execution_branch(branch_id)
+        target = flow if branch is None else branch
+        nodes = dict(target.nodes) if target.nodes is not None else {}
+        nodes[node_id] = {**node, **fields}
+        target.nodes = nodes
+        if not await FlowConfig.create_version(flow, base_version=flow.version):
+            raise RuntimeError("failed to persist flow after code_agent source update")
 
     async def _run_cmd(
         self, argv: list[str], *, cwd: Path, env: dict[str, str]
@@ -648,6 +605,26 @@ def _split_relative_path(relative_path: str) -> tuple[str | None, str]:
         raise ValueError("relative_path must include a filename")
     parent = "/".join(parts[:-1])
     return (parent if parent else None, filename)
+
+
+def _source_path(flow_id: str, branch_id: str, node_id: str) -> list[str]:
+    return source_catalog_path(
+        FileSourceKind.CODE_AGENT_SOURCE,
+        FileSourceRef(flow_id=flow_id, branch_id=branch_id, node_id=node_id),
+    )
+
+
+def _project_id(flow_id: str, branch_id: str, node_id: str) -> str:
+    return sandbox_guest_id(require_active_company().company_id, flow_id, branch_id, node_id)
+
+
+def _project_node(flow: FlowConfig, branch_id: str, node_id: str) -> JsonObject | None:
+    branch = flow.execution_branch(branch_id)
+    nodes = flow.nodes if branch is None else branch_nodes(flow.nodes, branch)
+    node = nodes.get(node_id) if nodes is not None else None
+    if node is not None and node.get("node_type") != "code_agent":
+        raise ValueError(f"expected code_agent node: {node_id}")
+    return node
 
 
 def _node_string(node: JsonObject, field: str) -> str | None:

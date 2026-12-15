@@ -44,7 +44,7 @@ import '../modals/flows-raw-json-modal.js';
 import '../modals/flows-state-modal.js';
 import '../modals/flows-node-run-result-modal.js';
 import { getNodeTypeMeta, getCategoryToken } from '../_helpers/node-icons.js';
-import { asArray, executionBranchId, isPlainObject } from '../_helpers/flows-resolvers.js';
+import { activeNodePanelId, asArray, executionBranchId, isPlainObject } from '../_helpers/flows-resolvers.js';
 import {
     EDITOR_LAYOUT_AGENT,
     isAgentFocusEligible,
@@ -134,6 +134,7 @@ export class FlowEditorPage extends PlatformPage {
         workspacePaletteStyles,
         css`
             .publish-error { ${inlineAlert} }
+            .palette-toggle[hidden] { display: none; }
             .draft-notice { ${inlineNotice} }
             :host {
                 flex: 1; min-width: 0; min-height: 0;
@@ -318,7 +319,7 @@ export class FlowEditorPage extends PlatformPage {
         try {
             writeGraphDraft(this._graphScope, version, state.branchData, this._canvasName);
             this._lastGraph = state.branchData;
-            this._draftNotice = null;
+            if (this._draftNotice === 'unavailable') this._draftNotice = null;
         } catch (error) {
             if (!(error instanceof DOMException)) throw error;
             this._draftNotice = 'unavailable';
@@ -336,13 +337,19 @@ export class FlowEditorPage extends PlatformPage {
         this._draftNotice = null;
         try {
             const saved = readGraphDraft(key, version, state.branchData);
-            if (saved.status === 'missing') return;
+            if (saved.status === 'missing') {
+                if (state.isDirty) {
+                    this._lastGraph = null;
+                    this._cacheGraph();
+                }
+                return;
+            }
             if (saved.status === 'conflict') {
                 this._draftNotice = 'conflict';
                 return;
             }
             if (this.blank) this._canvasName = saved.name;
-            this._editor.updateBranchData({ data: saved.data });
+            if (!state.isDirty) this._editor.updateBranchData({ data: saved.data });
             this._lastGraph = this._editor.state.branchData;
             this._draftNotice = saved.excludedSecrets ? 'secret' : 'restored';
         } catch (error) {
@@ -359,14 +366,7 @@ export class FlowEditorPage extends PlatformPage {
         if (!this.flowId) return;
         const editorState = this._editor.state;
         if (editorState.flowId === this.flowId && editorState.currentBranchId === this.branchId) {
-            if (editorState.isDirty) {
-                if (!this._graphScope && this._auth.value.activeCompanyId && this._auth.value.user) {
-                    this._graphScope = this._graphKey();
-                    this._cacheGraph();
-                }
-            } else {
-                this._restoreGraph();
-            }
+            this._restoreGraph();
             return;
         }
         if (this.blank) {
@@ -549,15 +549,14 @@ export class FlowEditorPage extends PlatformPage {
             return '';
         }
         const layouts = isPlainObject(state.propertyPanelLayouts) ? state.propertyPanelLayouts : {};
-        const selectedNodeId = typeof state.selectedNodeId === 'string' ? state.selectedNodeId : '';
+        const activeId = activeNodePanelId(state);
         return openIds.map((nodeId: string) => {
             const header = this._panelHeaderForNode(nodeId, state);
             if (!header) {
                 return '';
             }
             const layout = isPlainObject(layouts[nodeId]) ? layouts[nodeId] : {};
-            const collapsed = layout.collapsed === true;
-            const isActive = nodeId === selectedNodeId && !collapsed;
+            const isActive = nodeId === activeId;
             const nodeAiOpen = Boolean(isActive && this._nodeAiHelperOpen);
             return html`
                 <flows-floating-panel
@@ -589,6 +588,7 @@ export class FlowEditorPage extends PlatformPage {
                                         .flowId=${this.flowId}
                                         .branchId=${this.branchId}
                                         .nodeId=${nodeId}
+                                        .nodeTitle=${header.title}
                                     ></flows-node-ai-helper>
                                 `
                                 : nothing}
@@ -952,7 +952,8 @@ export class FlowEditorPage extends PlatformPage {
                 ${agentLayout
                     ? ''
                     : html`
-                        <platform-button class="palette-toggle" data-action="toggle-palette" aria-controls="node-palette" variant="secondary"
+                        <platform-button ?hidden=${activeNodePanelId(state) !== null}
+                            class="palette-toggle" data-action="toggle-palette" aria-controls="node-palette" variant="secondary"
                             aria-expanded=${this._paletteOpen ? 'true' : 'false'}
                             @click=${() => { this._paletteOpen = !this._paletteOpen; }}>
                             <platform-icon name=${this._paletteOpen ? 'close' : 'plus'} size="16"></platform-icon>

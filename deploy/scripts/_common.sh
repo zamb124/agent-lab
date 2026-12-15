@@ -48,6 +48,7 @@ log_warn() {
 
 log_error() {
   __FAIL_COUNT=$((__FAIL_COUNT + 1))
+  __FAILED_STEPS+=("$*")
   printf '%s[ERROR]%s %s\n' "$C_RED" "$C_RESET" "$*" >&2
 }
 
@@ -103,8 +104,6 @@ check_step() {
     log_ok "$name"
     return 0
   else
-    __FAIL_COUNT=$((__FAIL_COUNT + 1))
-    __FAILED_STEPS+=("$name")
     log_error "$name"
     return 1
   fi
@@ -120,8 +119,6 @@ check_step_with_output() {
     log_ok "$name"
     return 0
   else
-    __FAIL_COUNT=$((__FAIL_COUNT + 1))
-    __FAILED_STEPS+=("$name")
     log_error "$name"
     printf '%s%s%s\n' "$C_DIM" "$out" "$C_RESET" | sed 's/^/        /'
     return 1
@@ -147,8 +144,6 @@ wait_for() {
     elapsed=$((elapsed + interval))
   done
   log_error "$desc — timeout ${max_sec}s"
-  __FAIL_COUNT=$((__FAIL_COUNT + 1))
-  __FAILED_STEPS+=("$desc — timeout ${max_sec}s")
   return 1
 }
 

@@ -51,7 +51,7 @@ def _declarations(node: Node) -> Iterator[Node]:
                 continue
 
 
-def _parse(language: Literal["go", "csharp", "javascript", "typescript"], code: str) -> Node:
+def parse_source(language: Literal["go", "csharp", "javascript", "typescript"], code: str) -> Node:
     if language not in downloaded_languages():
         raise RuntimeError(f"missing syntax grammar for {language}")
     root = get_parser(language).parse(code.encode()).root_node
@@ -62,7 +62,7 @@ def _parse(language: Literal["go", "csharp", "javascript", "typescript"], code: 
 
 def go_imports(code: str) -> list[str]:
     imports: list[str] = []
-    for declaration in _parse("go", code).named_children:
+    for declaration in parse_source("go", code).named_children:
         if declaration.type != "import_declaration":
             continue
         for group in declaration.named_children:
@@ -84,7 +84,7 @@ def _function_names(language: CapabilityLanguage, code: str) -> list[str]:
         except SyntaxError as error:
             raise ValueError(f"invalid Python source at line {error.lineno}") from error
         return [item.name for item in module.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))]
-    root = _parse(language, code)
+    root = parse_source(language, code)
     result: list[str] = []
     for declaration in _declarations(root):
         name = declaration.child_by_field_name("name")
@@ -192,7 +192,7 @@ def _csharp_tokens(node: Node) -> Iterator[str]:
 
 
 def validate_csharp(code: str) -> None:
-    root = _parse("csharp", code)
+    root = parse_source("csharp", code)
     for declaration in root.named_children:
         if declaration.type == "using_directive":
             namespace = "".join(_csharp_tokens(declaration)).removeprefix("using").removesuffix(";")

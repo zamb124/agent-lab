@@ -102,7 +102,7 @@ async def _run_bridge(session_id: str, root: Path, command: list[str], language:
     async def handler(connection: ServerConnection) -> None:
         _arm_idle()
 
-        documents = LspDocumentBridge(language)
+        documents = LspDocumentBridge(language, root.as_uri())
 
         async def client_to_server() -> None:
             async for payload in connection:
@@ -154,7 +154,8 @@ class LspDocumentBridge:
     CodeMirror update. Positions in the protocol are UTF-16 code units.
     """
 
-    def __init__(self, language: str) -> None:
+    def __init__(self, language: str, workspace_uri: str) -> None:
+        self.workspace_uri: str = workspace_uri
         self.language: str = language
         self._bounds: dict[str, tuple[int, list[int]]] = {}
 
@@ -174,6 +175,19 @@ class LspDocumentBridge:
             return payload
         frame = require_json_object(parse_json_value(payload, "lsp client frame"))
         method = frame.get("method")
+        if method == "initialize":
+            params = require_json_object(frame["params"])
+            if self.language == "python":
+                # Pyright resolves the generated SDK stubs from this session's workspace.
+                params["workspaceFolders"] = [{"uri": self.workspace_uri, "name": "workspace"}]
+            else:
+                # A syntax-only server answers early requests with local words instead of SDK members.
+                options = require_json_object(params.get("initializationOptions") or {})
+                server = require_json_object(options.get("tsserver", {}))
+                options["tsserver"] = {**server, "useSyntaxServer": "never"}
+                params["initializationOptions"] = options
+            frame["params"] = params
+            return json.dumps(frame, ensure_ascii=False)
         if method not in ("textDocument/didOpen", "textDocument/didChange", "textDocument/didClose"):
             return payload
         params = require_json_object(frame["params"])
