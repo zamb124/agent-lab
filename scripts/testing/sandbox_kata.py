@@ -144,10 +144,35 @@ def _install(bundle: Path) -> None:
     _ = _vm("sudo", "update-grub")
     _ = _vm("sudo", "systemctl", "enable", "linnex-containerd")
     _ = subprocess.run(["limactl", "stop", _VM], check=True, timeout=120)
+    _start_node()
+    _verify_node()
+
+
+def _start_node() -> None:
     _ = subprocess.run(
         ["limactl", "start", "--tty=false", "--timeout=6m", _VM], check=True, timeout=420
     )
-    _check_kvm()
+
+
+def ensure_local_node() -> None:
+    """Проверяем выделенный узел до запуска локального Sandbox."""
+    kit = local_kit()
+    status = subprocess.run(
+        ["limactl", "list", "--format", "{{.Status}}", _VM],
+        check=True, capture_output=True, text=True, timeout=30,
+    ).stdout.strip()
+    if not status:
+        raise RuntimeError(f"Create {_VM} with python -m scripts.testing.sandbox_kata --cache {kit} up")
+    if status == "Stopped":
+        _start_node()
+    elif status != "Running":
+        raise RuntimeError(f"{_VM}: unexpected Lima status {status}")
+    _verify_node()
+
+
+def _verify_node() -> None:
+    _check_node()
+    _verify(_ROOT / "apps/sandbox/worker.py", _vm("sha256sum", "/opt/linnex/worker.py").split()[0].decode())
     _ = _vm("sudo", "systemctl", "is-active", "linnex-containerd")
     _ = _vm("sudo", *CTR, "version")
 

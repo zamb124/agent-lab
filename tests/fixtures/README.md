@@ -137,7 +137,7 @@ async def test_with_worker(rag_worker):
 2. Добавь readiness-фикстуру в `services.py`/`workers.py`
    (`require_http_service` / `require_taskiq_worker`).
 3. При необходимости добавь клиента в `clients.py`.
-4. Добавь порт/команду в `scripts/testing/process_preflight_cleanup.py`.
+
 
 ## Best Practices
 
@@ -159,4 +159,4 @@ make test-up
 
 ### Порт занят посторонним процессом
 
-`make test-up` выполняет preflight-зачистку (`scripts/testing/process_preflight_cleanup.py`).
+Проверь кандидатов через `uv run python -m scripts.testing.stack cleanup --dry-run`. Очистка берёт порты и команды из каталога стека. Занятый порт сам по себе не подтверждает принадлежность процесса.

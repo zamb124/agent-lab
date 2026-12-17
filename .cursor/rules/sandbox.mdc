@@ -60,4 +60,5 @@ Sandbox полностью автономен. Все инфраструктур
 - `scripts/gates/backend/sandbox_exec_isolation.py` фиксирует контракт исполнения и границы приложения.
 - `tests/sandbox/test_kata_publication.py` проверяет публикацию, восстановление, повторное назначение, отмену, CLI, A2A и инструменты на KVM.
 - `tests/flows/integration/test_code_agent_execution.py` проверяет загрузку исходников, публикацию, вызов через Flow и воспроизведение.
+- Локальный тестовый стек на Apple Silicon проверяет выделенный узел Lima до остановки текущего стека. Остановленный узел запускается автоматически. Готовность требует вложенного KVM, профиля GIC, совпадения SHA-256 воркера, активного containerd и успешного исполнения программы.
 - Нагрузку измеряют `scripts/testing/kata_load.py` и `scripts/testing/sandbox_load.py`. Готовую VM проверяет `scripts/testing/sandbox_latency.py --hot`. Сроки сборки, очереди, готовности VM, назначения и завершения измеряются отдельно.

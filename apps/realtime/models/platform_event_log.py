@@ -67,6 +67,7 @@ class PlatformEventLog(PlatformModel):
             cls.objects.filter(
                 processing_state=BusProcessingState.RECEIVED.value,
                 owner_service__isnull=False,
+                deadline_at__gt=utcnow(),
                 created_at__lt=created_before,
             )
             .order_by("created_at")
@@ -79,6 +80,7 @@ class PlatformEventLog(PlatformModel):
         """Атомарный переход received → dispatched: True только у единственного победителя (rowcount=1)."""
         affected = await cls.objects.filter(
             event_id=event_id,
+            deadline_at__gt=utcnow(),
             processing_state=BusProcessingState.RECEIVED.value,
         ).update(
             processing_state=BusProcessingState.DISPATCHED.value,

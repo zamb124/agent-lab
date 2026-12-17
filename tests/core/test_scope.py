@@ -4,10 +4,11 @@ import pytest
 
 from core.config import get_settings
 from core.logging import bind_log_context, unbind_log_context
+from core.logging.attributes import LOG_TEST_SCOPE
 from core.test_scope import (
-    LOG_TEST_SCOPE,
     MOCK_LLM_SIDE_EFFECT_CRM_SUMMARY,
     MOCK_LLM_SIDE_EFFECT_NOTE_MARKDOWN,
+    live_test_model,
     mock_llm_side_effect_enqueue_labels,
     resolve_test_scope,
     side_effect_test_scope,
@@ -58,5 +59,26 @@ def test_mock_llm_side_effect_enqueue_labels_overrides_parent_scope() -> None:
         assert mock_llm_side_effect_enqueue_labels(MOCK_LLM_SIDE_EFFECT_CRM_SUMMARY) == {
             LOG_TEST_SCOPE: "test_deadbeef:crm_summary"
         }
+    finally:
+        unbind_log_context(LOG_TEST_SCOPE)
+
+
+def test_live_model_requires_explicit_isolated_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = get_settings()
+    scope = "test_e2e_live" + "a" * 32
+    monkeypatch.setattr(settings, "test_live_scope", scope)
+    monkeypatch.setattr(settings, "test_live_model", "groq:openai/gpt-oss-120b")
+    try:
+        bind_log_context(**{LOG_TEST_SCOPE: f"{scope}:memory"})
+        assert live_test_model() is None
+        bind_log_context(**{LOG_TEST_SCOPE: scope})
+        assert live_test_model() == ("groq", "openai/gpt-oss-120b")
+        monkeypatch.setattr(settings, "test_live_model", "groq:mock-test")
+        with pytest.raises(ValueError, match="provider:model"):
+            _ = live_test_model()
+        monkeypatch.setattr(settings, "test_live_scope", "test_e2e_gw0")
+        bind_log_context(**{LOG_TEST_SCOPE: "test_e2e_gw0"})
+        with pytest.raises(ValueError, match="dedicated"):
+            _ = live_test_model()
     finally:
         unbind_log_context(LOG_TEST_SCOPE)

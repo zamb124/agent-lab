@@ -154,6 +154,8 @@ class BaseSettings(PydanticBaseSettings):
         description="TTL Redis SET NX для ключа sync:transcribe_audio:{company_id}:{message_id}.",
     )
     sandbox_exec: SandboxExecConfig = Field(default_factory=SandboxExecConfig)
+    test_live_scope: str = ""
+    test_live_model: str = ""
     test_scope_default: str = Field(
         default="",
         description=(

@@ -16,7 +16,6 @@ import signal
 import subprocess
 import sys
 import time
-from pathlib import Path
 from urllib.parse import urlparse
 
 import pytest
@@ -28,79 +27,6 @@ from tests.fixtures.test_database_env import TEST_DATABASE_ENV
 _TASKIQ_REDIS_URL = "redis://localhost:63792/1"
 _TASKIQ_CONSUMER_GROUP = "taskiq"
 _READINESS_RETRY_SEC = 5.0
-
-_PLATFORM_TEST_CONTROLLER_PID = Path("/tmp/platform_test_pytest_controller.pid")
-
-
-def _pid_is_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except OSError:
-        return False
-    return True
-
-
-def _recorded_pid_is_pytest(pid: int) -> bool:
-    """Живой pid из маркера — реально pytest? Отсекает переиспользование pid."""
-    return _pid_cmdline(pid) is None or "pytest" in _pid_cmdline(pid)
-
-
-def _pid_cmdline(pid: int) -> str | None:
-    """Cmdline процесса; None — psutil недоступен."""
-    try:
-        import psutil
-    except ImportError:
-        return None
-    try:
-        return " ".join(psutil.Process(pid).cmdline())
-    except (psutil.NoSuchProcess, psutil.ZombieProcess):
-        return ""
-    except psutil.AccessDenied:
-        return None
-
-
-def require_idle_pytest() -> None:
-    if _PLATFORM_TEST_CONTROLLER_PID.exists():
-        try:
-            existing_pid = int(
-                _PLATFORM_TEST_CONTROLLER_PID.read_text(encoding="utf-8").strip()
-            )
-        except ValueError:
-            existing_pid = -1
-        if (
-            existing_pid > 0
-            and _pid_is_alive(existing_pid)
-            and _recorded_pid_is_pytest(existing_pid)
-        ):
-            cmdline = _pid_cmdline(existing_pid) or ""
-            raise RuntimeError(
-                f"pytest controller уже запущен (pid={existing_pid}"
-                f"{', ' + cmdline if cmdline else ''}). "
-                "Дождитесь завершения make test или завершите процесс вручную."
-            )
-
-
-def claim_pytest_controller_session() -> None:
-    require_idle_pytest()
-    _PLATFORM_TEST_CONTROLLER_PID.write_text(str(os.getpid()), encoding="utf-8")
-
-
-def release_pytest_controller_session() -> None:
-    if not _PLATFORM_TEST_CONTROLLER_PID.exists():
-        return
-    try:
-        recorded_pid = int(
-            _PLATFORM_TEST_CONTROLLER_PID.read_text(encoding="utf-8").strip()
-        )
-    except ValueError:
-        _PLATFORM_TEST_CONTROLLER_PID.unlink(missing_ok=True)
-        return
-    if recorded_pid == os.getpid():
-        _PLATFORM_TEST_CONTROLLER_PID.unlink(missing_ok=True)
-
-
-def prepare_pytest_controller_session() -> None:
-    claim_pytest_controller_session()
 
 
 def _redis_client() -> redis.Redis:

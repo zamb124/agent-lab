@@ -27,6 +27,7 @@ E2E UI (Playwright): браузер шлёт ``X-Test-Scope`` per xdist-worker
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from core.config import get_settings, is_testing
@@ -58,6 +59,22 @@ def resolve_test_scope() -> str | None:
 
 
 _SESSION_SCOPE_TTL_SECONDS = 6 * 3600
+
+
+def live_test_model() -> tuple[str, str] | None:
+    """Сетевой прогон разрешён только для явно привязанного одноразового scope."""
+    if not is_testing():
+        return None
+    settings = get_settings()
+    scope = settings.test_live_scope
+    if not scope or get_log_context().get(LOG_TEST_SCOPE) != scope:
+        return None
+    if re.fullmatch(r"test_e2e_live[0-9a-f]{32}", scope) is None:
+        raise ValueError("A live model requires a dedicated test scope")
+    provider, _, model = settings.test_live_model.partition(":")
+    if not provider or provider == "linnex_llm" or not model or model.startswith("mock-"):
+        raise ValueError("Specify a live provider:model pair")
+    return provider, model
 
 
 def session_test_scope_key(session_id: str) -> str:

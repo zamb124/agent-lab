@@ -67,6 +67,7 @@ from core.clients.llm.provider_resolution import (
 from core.config.models import LLMConfig, ServerConfig
 from core.config.testing import is_testing as _is_testing
 from core.logging import get_logger
+from core.test_scope import live_test_model
 from core.types import JsonObject
 
 logger = get_logger(__name__)
@@ -151,6 +152,13 @@ class LLMClientFactory:
         """
         settings = self
         testing = _is_testing()
+        if testing and (selection := live_test_model()):
+            provider, model_name = selection
+            api_key = base_url = folder_id = None
+            fallback_models = None
+            extra_request_headers = extra_request_body = None
+            logger.info("llm.test_live", provider=provider, model=model_name)
+            testing = False
 
         split_provider, split_model = split_provider_prefixed_model(provider, model_name)
         if split_provider is not None:

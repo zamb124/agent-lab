@@ -8,6 +8,10 @@ from oxyde.exceptions import IntegrityError
 
 from apps.realtime.models.platform_event_log import PlatformEventLog
 from apps.realtime.services.command_dispatcher import CommandDispatcher
+from core.capabilities.models import (
+    CODE_EXEC_HTTP_TIMEOUT_SLACK_SECONDS,
+    CODE_SANDBOX_DEFAULT_WALL_TIME_LIMIT_SECONDS,
+)
 from core.config.models import RealtimeConfig
 from core.events.contract import (
     PLATFORM_EVENTS_STREAM,
@@ -31,6 +35,13 @@ logger = get_logger(__name__)
 _TERMINAL_FAILED_DETAIL = "deadline_exceeded"
 
 
+def command_timeout_seconds(event_type: str, default: int) -> float:
+    """Срок команды назначает сервер. Запуск из редактора включает ожидание отладчика."""
+    if event_type == "flows/code/execute_requested":
+        return CODE_SANDBOX_DEFAULT_WALL_TIME_LIMIT_SECONDS + CODE_EXEC_HTTP_TIMEOUT_SLACK_SECONDS
+    return default
+
+
 class RealtimeBusService:
     def __init__(self, realtime: RealtimeConfig, command_dispatcher: CommandDispatcher) -> None:
         if realtime.command_deadline_seconds <= 0:
@@ -51,7 +62,7 @@ class RealtimeBusService:
             owner_service = owner_service_for_event_type(event.type)
             processing_state = BusProcessingState.RECEIVED
             deadline_at = datetime.now(timezone.utc) + timedelta(
-                seconds=self.command_deadline_seconds
+                seconds=command_timeout_seconds(event.type, self.command_deadline_seconds)
             )
 
         terminal_causation = await self._command_terminal_causation(event)
@@ -103,11 +114,11 @@ class RealtimeBusService:
             company_id=event.company_id,
         )
 
-        if is_command_event_type(event.type):
+        if deadline_at is not None:
             # Ack не ждёт исполнения: outbox-диспетчер исполняет фоном,
             # исход приходит терминалом. Порядок исполнения команд не
             # гарантирован — сериализация леджерных эффектов в lanes.
-            self.command_dispatcher.dispatch_new(event)
+            self.command_dispatcher.dispatch_new(event, deadline_at)
         elif terminal_causation is not None:
             await PlatformEventLog.mark_command_terminal_reached(terminal_causation)
         return event

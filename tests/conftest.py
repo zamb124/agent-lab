@@ -171,11 +171,6 @@ def pytest_sessionfinish(session, exitstatus):
 
     close_all_open_aiohttp_sessions_sync()
     shutdown_test_logging_handlers()
-    if hasattr(session.config, "workerinput"):
-        return
-    from tests.fixtures.workers import release_pytest_controller_session
-
-    release_pytest_controller_session()
 
 
 def _expected_migration_names(script_location: str) -> list[str]:
@@ -279,10 +274,10 @@ def pytest_configure(config):
     # --collect-only (IDE discovery) не запускает тесты и не трогает БД —
     # контроллер не захватываем, иначе фоновый discovery конфликтует с make test.
     if not hasattr(config, "workerinput") and not config.option.collectonly:
-        from tests.fixtures.workers import prepare_pytest_controller_session
+        from scripts.testing.stack_lock import acquire_stack
 
         try:
-            prepare_pytest_controller_session()
+            config.add_cleanup(acquire_stack().close)
         except RuntimeError as exc:
             raise pytest.UsageError(str(exc)) from exc
 

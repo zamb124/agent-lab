@@ -56,6 +56,8 @@ alwaysApply: false
 
 ### MockLLM и задачи
 
+Сетевой UI-тест использует отдельную компанию и явный scope `test_e2e_live<uuid.hex>`. В режиме TESTING только точное совпадение метки запроса с `TEST_LIVE_SCOPE` включает выбранный оператором `TEST_LIVE_MODEL=provider:model`. Фоновые задачи и обычные прогоны изолированы. Данные синтетические. Ключи провайдера берутся из конфигурации стека.
+
 - `mock_llm_with_queue([...])` — очередь ответов в процессе теста (текст или `{"type": "tool_call", ...}`); `mock_llm_redis([...])` — очередь `mock_llm:responses:<test_scope>` для granian и воркеров; `mock_llm_capture` — журнал вызовов `mock_llm:capture:<test_scope>`. `MockLLM` любого процесса снимает ответы только из очереди своего scope (`resolve_test_scope`, `core/test_scope.py`). `[без гейта]`
 - Фоновая side-effect задача (CRM daily/period summary, note markdown format) получает scope `{parent}:{kind}` (`side_effect_test_scope`, `core/test_scope.py`) и не снимает FIFO породившего теста. `[без гейта]`
 - UI E2E под xdist — scope `test_e2e_<worker>` от `ui_e2e_test_scope()` (`tests/ui/e2e_worker.py`); E2E без заголовка `X-Test-Scope` (`-n0`) — статический `test_e2e_static` через `test_scope_default` (ENV `TEST_SCOPE_DEFAULT`). `[без гейта]`
@@ -73,6 +75,7 @@ alwaysApply: false
 - Namespace тест создаёт только через `NamespaceService` (`core/namespace/service.py`): запись в обход сервиса не пишет tuples OpenFGA → `namespace.mdc`. `[без гейта]`
 - Seed-данные компании `system` (переменные, шаблоны, roster) тест не перезаписывает и не ассертит целиком; мутирует только свои ключи с `unique_id`. `[без гейта]`
 - `BaseTool.run` (`apps/flows/src/tools/base.py`) вне HTTP-контекста исполняется под authz-контекстом фикстуры `bind_flow_tool_authz_context` (`tests/flows/_tool_authz_context.py`); обход authz-гейта тулов запрещён. `[без гейта]`
+- Контроллер pytest и управление стендом используют одну системную блокировку `acquire_stack`. Очистка, подготовка инфраструктуры и запуск выполняются под одной блокировкой.
 - Процессы зачищаются только по точным сигнатурам и портам стека (`scripts/testing/process_preflight_cleanup.py`); широкие шаблоны (`taskiq.*worker`) запрещены. `[без гейта]`
 
 ### Живой тайминг

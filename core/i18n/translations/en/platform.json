@@ -590,6 +590,7 @@
         "wave_stop_warehouse_mismatch": "Stop transfer belongs to another warehouse",
         "ws_connect_timeout": "Cannot reach the server. Check your connection and try again.",
         "ws_disconnected": "Connection closed. Reload the page.",
+        "deadline_exceeded": "The operation timed out. Check the result before trying again.",
         "ws_terminal_timeout": "The server did not confirm the result. Check your data before trying again.",
         "ws_handler_not_found": "Unknown command",
         "ws_invalid_cursor": "Invalid cursor",

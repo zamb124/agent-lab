@@ -29,15 +29,15 @@ uv run pytest tests/ -n 5 -m "not integration and not network"
 
 `make test-up` (`mk/test.mk`) — единственный путь поднять стек. Шаги по порядку:
 
-1. `runtime-bootstrap` — `scripts/dev/bootstrap_runtimes.py`.
-2. `uv run python -m scripts.testing.stack down` — остановка прошлого стека.
-3. `uv run python -m scripts.testing.process_preflight_cleanup` (`scripts/testing/process_preflight_cleanup.py`) — зачистка stale pytest, granian и TaskIQ процессов по точным сигнатурам и портам.
+1. `scripts.testing.stack up --infra` захватывает общую с pytest блокировку до завершения запуска и проверяет узел Kata.
+2. Подготовка runtime, сборка UI и остановка предыдущего стека.
+3. Очистка процессов по каталогу Granian и TaskIQ и их дочерним PID. Для просмотра кандидатов используй `uv run python -m scripts.testing.stack cleanup --dry-run`.
 4. `uv run python -m scripts.testing.ensure_compose_images` — local-first pull-or-build exact images из `linnex.cr.cloud.ru`, файл `.env.test-compose-images`. GitHub CLI/GHCR не нужны; registry auth требуется только при cache miss/pull/push и берётся из docker config, `CLOUD_RU_KEY_ID`/`CLOUD_RU_KEY_SECRET` или macOS keychain `cloudru-linnex`. Отсутствующий exact tag не подменяется `latest`, а собирается локально.
 5. `docker-compose -f docker-compose-test.yaml up -d` — Postgres `:54322`, Redis `:63792`, redis-realtime `:63793`, Centrifugo `:19000`, SeaweedFS `:19002`, OnlyOffice `:18088`, provider_litserve, `test-a2a-agent` `:18052`, LiveKit, Loki, Tempo, Alloy, Grafana.
 6. `uv run python -m scripts.testing.db_reset` (`scripts/testing/db_reset.py`) — TRUNCATE managed-таблиц всех баз и Redis FLUSHDB. Backend Postgres завис в `BgworkerShutdown` и `pg_terminate_backend` не снимает lock'и — скрипт делает один `docker restart agentlab_postgres_test` и повторяет drain.
 7. `uv run python -m scripts.testing.migrate` (`scripts/testing/migrate.py`) — цепочка миграций всех сервисных баз и сид компании `system`.
 8. OpenFGA — `openfga-migrate-test` и `openfga-test` (`:9093`), `scripts/dev/openfga_env_bootstrap.py` пишет store и модель в `reports/openfga-test.env`.
-9. `WORKERS=$(WORKERS) uv run python -m scripts.testing.stack up` (`scripts/testing/stack.py`) — параллельный старт granian-сервисов (9001–9026) и TaskIQ-воркеров, параллельное ожидание readiness, манифест `/tmp/platform_test_stack.json` (`pytest_workers_requested`, `stack_scale_factor`, `stack_capacity`).
+9. Параллельный запуск Granian и TaskIQ, проверка готовности, публикация и выполнение программы в Sandbox. Готовность фиксирует манифест `/tmp/platform_test_stack.json` (`pytest_workers_requested`, `stack_scale_factor`, `stack_capacity`).
 
 ```bash
 make test-down                                   # test_stack down + compose stop

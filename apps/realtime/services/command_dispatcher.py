@@ -19,7 +19,7 @@ accept — исполнение возможно идёт, повтор запр
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import httpx2
 
@@ -57,7 +57,6 @@ class CommandDispatcher:
     def __init__(self, realtime: RealtimeConfig) -> None:
         if realtime.dispatch_max_concurrent < 1:
             raise ValueError("realtime.dispatch_max_concurrent must be greater than 0.")
-        self._command_deadline_seconds: int = realtime.command_deadline_seconds
         self._stranded_after_seconds: float = realtime.dispatch_stranded_after_seconds
         self._retry_base_seconds: float = realtime.dispatch_connect_retry_base_seconds
         self._shutdown_grace_seconds: float = realtime.dispatch_shutdown_grace_seconds
@@ -66,7 +65,7 @@ class CommandDispatcher:
         self._tasks: set[asyncio.Task[None]] = set()
         self._closed: bool = False
 
-    def dispatch_new(self, command: PlatformEvent) -> None:
+    def dispatch_new(self, command: PlatformEvent, deadline_at: datetime) -> None:
         """Быстрый путь после insert: фоновая задача без блокировки ingest."""
         if self._closed:
             logger.warning(
@@ -79,7 +78,7 @@ class CommandDispatcher:
             return
         self._in_flight.add(command.event_id)
         task = run_with_log_context(
-            self._execute(command),
+            self._execute(command, deadline_at),
             name=f"realtime.dispatch.{command.event_id}",
             background_kind="dispatch",
         )
@@ -94,7 +93,9 @@ class CommandDispatcher:
         for row in rows:
             if row.event_id in self._in_flight:
                 continue
-            self.dispatch_new(row.platform_event())
+            if row.deadline_at is None:
+                raise ValueError(f"Missing command deadline for {row.event_id}")
+            self.dispatch_new(row.platform_event(), row.deadline_at)
             picked += 1
         if picked:
             logger.warning("realtime.dispatch.stranded", count=picked)
@@ -112,10 +113,10 @@ class CommandDispatcher:
             _ = await asyncio.wait(pending, timeout=1.0)
         _ = done
 
-    async def _execute(self, command: PlatformEvent) -> None:
+    async def _execute(self, command: PlatformEvent, deadline_at: datetime) -> None:
         try:
             async with self._semaphore:
-                await self._execute_claimed(command)
+                await self._execute_claimed(command, deadline_at)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -127,7 +128,7 @@ class CommandDispatcher:
         finally:
             self._in_flight.discard(command.event_id)
 
-    async def _execute_claimed(self, command: PlatformEvent) -> None:
+    async def _execute_claimed(self, command: PlatformEvent, deadline_at: datetime) -> None:
         owner = owner_service_for_event_type(command.type)
         claimed = await PlatformEventLog.claim_received_for_dispatch(command.event_id)
         if not claimed:
@@ -137,21 +138,20 @@ class CommandDispatcher:
                 event_type=command.type,
             )
             return
-        await self._post_owner(command, owner)
+        await self._post_owner(command, owner, deadline_at)
 
-    async def _post_owner(self, command: PlatformEvent, owner: str) -> None:
+    async def _post_owner(self, command: PlatformEvent, owner: str, deadline_at: datetime) -> None:
         client = ServiceClient()
         path = f"/{owner}/api/internal/realtime/command"
-        deadline_monotonic = asyncio.get_running_loop().time() + float(self._command_deadline_seconds)
         attempt: int = 0
-        while True:
+        while (remaining := (deadline_at - utcnow()).total_seconds()) > 0:
             attempt += 1
             try:
                 _ = await client.post(
                     owner,
                     path,
                     json=command.model_dump(mode="json"),
-                    timeout=float(self._command_deadline_seconds),
+                    timeout=remaining,
                 )
                 return
             except ServiceClientError as exc:
@@ -171,7 +171,7 @@ class CommandDispatcher:
                         detail=str(exc)[:500],
                     )
                     return
-                remaining: float = deadline_monotonic - asyncio.get_running_loop().time()
+                remaining = (deadline_at - utcnow()).total_seconds()
                 if remaining <= 0:
                     logger.warning(
                         "realtime.dispatch.retry_budget_exhausted",

@@ -29,7 +29,7 @@
 Из корня проекта с подготовленным `LINNEX_KATA_KIT` выполнить команду. Измеритель использует отдельное пространство `bench-latency`. Одновременный запуск второго измерителя с тем же комплектом отклоняется.
 
 ```sh
-uv run python -m scripts.testing.sandbox_latency --hot --count 5
+uv run python -m scripts.testing.sandbox_latency --hot --markers --count 5
 ```
 
 Для одного SDK добавь `--language python`, `--language javascript`, `--language typescript`, `--language go` или `--language csharp`. На свободном узле очередь будет другой. В тестовом стеке измеряй задержку HTTP отдельно через `scripts.testing.sandbox_load`.

@@ -37,14 +37,25 @@ def normalized(branch: BranchConfig) -> BranchConfig:
         prompt = main.get("prompt")
         if isinstance(prompt, str):
             main["prompt"] = prompt.strip()
+        tools = main.get("tools")
+        if not isinstance(tools, list):
+            return copy
+        for tool in tools:
+            if not isinstance(tool, dict):
+                continue
+            if tool.get("tools") == []:
+                del tool["tools"]
+            code = tool.get("code")
+            if isinstance(code, str):
+                tool["code"] = code.removesuffix("\n")
     return copy
 
 
-def editor_skill(root: Path, key: str) -> tuple[AgentSkill, dict[str, str]]:
+def editor_skill(root: Path, key: str) -> tuple[AgentSkill, dict[str, tuple[int, str]]]:
     directory = root / BUNDLES / "_seed/agent_skills" / key
     skill = parse_skill_md((directory / "SKILL.md").read_text(encoding="utf-8"))
     return skill, {
-        path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+        path.name: (path.stat().st_size, hashlib.sha256(path.read_bytes()).hexdigest())
         for path in (directory / "references").glob("*.md")
     }
 
@@ -71,20 +82,35 @@ async def sync(di: FlowsDi, roots: list[Path], company_id: str, apply: bool) -> 
     async with AgentSkill.seed_catalog(company_id, SKILLS) as skills:
         for key in SKILLS:
             installed = skills[key]
-            refs: dict[str, str] = {}
+            refs: dict[str, tuple[int, str]] = {}
+            missing: dict[str, tuple[int, str | None]] = {}
             for ref in installed.references:
                 if not ref.file_id or not ref.original_name:
                     raise ValueError(f"Invalid reference in {key}")
-                record = await di.files_service.get(ref.file_id)
+                if ref.original_name in refs or ref.original_name in missing:
+                    raise ValueError(f"Duplicate reference in {key}")
+                record = await di.files_service.get_optional(ref.file_id)
+                if record is None:
+                    missing[ref.original_name] = ref.file_size, ref.checksum
+                    continue
                 if not record.checksum:
                     raise ValueError(f"Missing checksum in {key}")
-                refs[ref.original_name] = record.checksum
+                refs[ref.original_name] = record.file_size, record.checksum
             current_skill = installed.model_copy(update={"references": []})
             desired, files = editor_skill(Path.cwd(), key)
-            if current_skill == desired and refs == files:
+            if not missing and current_skill == desired and refs == files:
                 continue
-            known = [editor_skill(root, key) for root in roots]
-            if not any(current_skill == skill for skill, _ in known) or not any(refs == match for _, match in known):
+            # Восстанавливаем отсутствующий файл только из той же поставки, что и весь навык.
+            if not any(
+                current_skill == skill
+                and refs.keys() | missing.keys() == manifest.keys()
+                and refs.items() <= manifest.items()
+                and all(
+                    size == manifest[name][0] and (digest is None or digest == manifest[name][1])
+                    for name, (size, digest) in missing.items()
+                )
+                for skill, manifest in (editor_skill(root, key) for root in [Path.cwd(), *roots])
+            ):
                 raise ValueError(f"Company-specific skill {key}")
             changes += 1
             if apply:

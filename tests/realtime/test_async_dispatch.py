@@ -8,14 +8,15 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from httpx2 import AsyncClient
 
-from apps.realtime.services.bus_service import RealtimeBusService
+from apps.realtime.services.bus_service import RealtimeBusService, command_timeout_seconds
 from core.events.contract import EventDelivery, PlatformEvent, PlatformEventMeta
 from core.realtime.models import BusProcessingState
+from core.types import JsonObject
 from tests.realtime.centrifugo_ws import connect_centrifugo, wait_platform_event
 
 
-def _command(event_id: str, user_id: str, *, payload: dict[str, object] | None = None) -> PlatformEvent:
-    body: dict[str, object] = payload if payload is not None else {"name": f"ch-{event_id}"}
+def _command(event_id: str, user_id: str, *, payload: JsonObject | None = None) -> PlatformEvent:
+    body: JsonObject = payload if payload is not None else {"name": f"ch-{event_id}"}
     return PlatformEvent(
         event_id=event_id,
         type="sync/channels/create_requested",
@@ -88,7 +89,6 @@ async def test_inbound_ack_does_not_wait_for_execution(
 @pytest.mark.timeout(40)
 async def test_backstop_dispatches_stranded_received(
     realtime_event_log: RealtimeBusService,
-    realtime_session_client: AsyncClient,
     auth_token_system: str,
     system_user_id: str,
     unique_id: str,
@@ -134,7 +134,7 @@ async def test_first_terminal_wins_and_duplicate_is_dropped(
     if not inserted:
         raise AssertionError(f"ftw command {event_id} already existed")
 
-    async with connect_centrifugo(auth_token_system) as ws:
+    async with connect_centrifugo(auth_token_system):
         first = await realtime_session_client.post(
             "/realtime/api/v1/internal/events",
             json=_terminal(
@@ -218,3 +218,9 @@ async def test_reverse_race_deadline_fail_dropped_after_real_terminal(
         f"/realtime/api/v1/events/{event_id}/terminal"
     )
     assert terminal.json()["type"] == "sync/channels/create_succeeded"
+
+
+def test_execution_budget_is_reserved_for_editor_runs() -> None:
+    assert command_timeout_seconds("flows/code/execute_requested", 60) == 180
+    assert command_timeout_seconds("flows/code/debug_requested", 42) == 42
+    assert command_timeout_seconds("sync/channels/create_requested", 42) == 42

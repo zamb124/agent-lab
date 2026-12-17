@@ -46,7 +46,7 @@ endif
 
 test-static:
 	@echo "Preflight: зачистка stale pytest/granian/taskiq процессов..."
-	@uv run python -m scripts.testing.process_preflight_cleanup
+	@uv run python -m scripts.testing.stack cleanup
 	@$(MAKE) --no-print-directory _lint-py
 	@uv run python -m scripts.gates --suite static
 	@uv run pytest -q tests/core/ai/test_platform_model_scoring_fixtures.py
@@ -57,12 +57,11 @@ check-strict-agent-architecture:
 check-wider-repo-strictness:
 	@uv run python -m scripts.gates.backend.wider_repo_strictness
 
-test-up: runtime-bootstrap ui-build
-	@WORKERS=$(WORKERS) uv run python -m scripts.testing.stack preflight
-	@echo "Preflight: остановка предыдущего test_stack (granian + TaskIQ)..."
-	@uv run python -m scripts.testing.stack down 2>/dev/null || true
-	@echo "Preflight: зачистка stale pytest/granian/taskiq процессов..."
-	@uv run python -m scripts.testing.process_preflight_cleanup
+test-up:
+	@WORKERS=$(WORKERS) uv run python -m scripts.testing.stack up --infra
+
+.PHONY: _test-infra-up _test-infra-down
+_test-infra-up:
 	@uv run python -m scripts.testing.ensure_compose_images
 	docker-compose -f docker-compose-test.yaml --env-file $(DOCKER_COMPOSE_ENV_FILE) up -d --pull $(DOCKER_COMPOSE_PULL) postgres-test redis-test redis-realtime-test centrifugo-test seaweedfs-test seaweedfs-test-ext onlyoffice-documentserver test-a2a-agent livekit-test livekit-egress-test livekit-cli-test loki-test tempo-test alloy-test grafana-test greenmail-test
 	@echo "Ожидание готовности сервисов (postgres, redis, redis-realtime, centrifugo, seaweedfs, seaweedfs-ext, onlyoffice, test-a2a-agent, livekit, livekit-egress, livekit-cli, loki, tempo, alloy, grafana, greenmail)..."
@@ -75,15 +74,15 @@ test-up: runtime-bootstrap ui-build
 	@docker-compose -f docker-compose-test.yaml --env-file $(DOCKER_COMPOSE_ENV_FILE) up -d --pull $(DOCKER_COMPOSE_PULL) openfga-migrate-test openfga-test
 	@echo "Bootstrap OpenFGA store + authorization model..."
 	@uv run python -m scripts.dev.openfga_env_bootstrap --api-url http://127.0.0.1:9093 --env-path reports/openfga-test.env --timeout-sec 180 --reset-store
-	@echo "Старт стека сервисов (granian + TaskIQ) через test_stack..."
-	@WORKERS=$(WORKERS) uv run python -m scripts.testing.stack up
 
 # Ручной сброс тестовой БД и Redis без поднятия контейнеров.
 test-reset:
 	@uv run python -m scripts.testing.db_reset
 
 test-down:
-	@uv run python -m scripts.testing.stack down
+	@uv run python -m scripts.testing.stack down --infra
+
+_test-infra-down:
 	docker-compose -f docker-compose-test.yaml --env-file $(DOCKER_COMPOSE_ENV_FILE) stop postgres-test redis-test redis-realtime-test centrifugo-test seaweedfs-test seaweedfs-test-ext onlyoffice-documentserver test-a2a-agent livekit-test livekit-egress-test livekit-cli-test loki-test tempo-test alloy-test grafana-test openfga-test greenmail-test
 
 # Запуск unit/API тестов параллельно (без browser тестов)
@@ -207,7 +206,7 @@ seo-build:
 # Сборка UI-бандлов: esbuild per-app → apps/<svc>/ui-dist/ (index.js + hashed chunks + ассеты).
 ui-build: runtime-bootstrap seo-build
 	@echo "ui-build: esbuild bundles → ui-dist/"
-	@npm ci --silent
+	@npm ci --loglevel=error
 	@npm run build:ui
 
 # Регенерация wire-типов из OpenAPI-моделей сервисов → lib/events/wire/*.gen.ts
@@ -370,7 +369,7 @@ test-until-fail:
 	@$(MAKE) --no-print-directory test-frontend-core
 	@$(MAKE) --no-print-directory test-up
 	@echo "=== pytest phase 1 (exit on first failure, -x) ==="
-	@rm -f /tmp/platform_test_pytest_controller.pid .pytest_cache/v/cache/lastfailed
+	@rm -f .pytest_cache/v/cache/lastfailed
 	@trap 'uv run python -m scripts.testing.stack down' EXIT; \
 	export LOGGING__LEVEL=WARNING; \
 	uv run python -m scripts.testing.pytest_with_timeout $(PYTEST_COMMAND_TIMEOUT_SECONDS) uv run pytest tests/ $(_PYTEST_XDIST) \

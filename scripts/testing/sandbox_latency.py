@@ -7,6 +7,7 @@ import asyncio
 import fcntl
 import json
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from apps.sandbox.services.pool import ProgramPool
@@ -23,14 +24,16 @@ from scripts.testing.sandbox_probe import Probe
 _COMPANY = "bench-latency"
 
 
-async def _hot(count: int, store: ProgramStore, jobs: dict[str, tuple[ProgramBuild, str]]) -> None:
+async def _hot(
+    count: int, store: ProgramStore, jobs: dict[str, tuple[ProgramBuild, str]], *, markers: bool,
+) -> None:
     worker = local_worker(store)
     with company_scope(_COMPANY):
         async with ProgramPool.open(SandboxExecConfig()) as pool:
             for language, (job, digest) in jobs.items():
                 program = await asyncio.to_thread(job.publication, digest)
                 for index in range(count):
-                    probe = Probe(index, markers=True)
+                    probe = Probe(index, markers=markers)
                     async with asyncio.timeout(90):
                         start = time.monotonic()
                         pool.warm(program, store, worker)
@@ -39,7 +42,7 @@ async def _hot(count: int, store: ProgramStore, jobs: dict[str, tuple[ProgramBui
                         async with pool.reserve(program, store, worker) as (attempt, hot):
                             if not hot:
                                 raise RuntimeError("missing warm reservation")
-                            raw = await attempt.assign(probe.payload, call=probe.mark)
+                            raw = await attempt.assign(probe.payload, call=probe.mark if markers else None)
                         end = time.monotonic()
                     probe.report(language, raw, ready, refill=(ready - start) * 1000, total=(end - ready) * 1000)
     await asyncio.to_thread(check_idle, worker)
@@ -51,7 +54,7 @@ async def run(count: int, *, markers: bool, transport: bool, hot: bool, language
     worker = local_worker(store)
     manifest = CapabilityManifest(version="load", capabilities=[])
     jobs: dict[str, tuple[ProgramBuild, str]] = {}
-    for language, code in programs(markers=markers or hot):
+    for language, code in programs(markers=markers):
         if languages and language not in languages:
             continue
         files = function_project(language, code, None, manifest)
@@ -59,7 +62,7 @@ async def run(count: int, *, markers: bool, transport: bool, hot: bool, language
         jobs[language] = job, await job.deploy(worker, timeout=240)
     check_idle(worker)
     if hot:
-        await _hot(count, store, jobs)
+        await _hot(count, store, jobs, markers=markers)
         return
     digests = {language: digest for language, (_, digest) in jobs.items()}
     if transport:
@@ -87,15 +90,26 @@ async def run(count: int, *, markers: bool, transport: bool, hot: bool, language
     check_idle(worker)
 
 
+@dataclass
+class _Args(argparse.Namespace):
+    count: int = 0
+    language: list[str] = field(default_factory=list)
+    hot: bool = False
+    markers: bool = False
+    transport: bool = False
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     _ = parser.add_argument("--count", type=int, required=True)
-    _ = parser.add_argument("--language", action="append", choices=CAPABILITY_LANGUAGES, default=[])
+    _ = parser.add_argument("--language", action="append", choices=CAPABILITY_LANGUAGES)
     mode = parser.add_mutually_exclusive_group()
     _ = mode.add_argument("--hot", action="store_true")
-    _ = mode.add_argument("--markers", action="store_true")
+    _ = parser.add_argument("--markers", action="store_true")
     _ = mode.add_argument("--transport", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(namespace=_Args())
+    if args.markers and args.transport:
+        parser.error("--markers requires program execution")
     if args.count < 1:
         parser.error("--count must be positive")
     with (local_kit() / f"{_COMPANY}.lock").open("a") as lock:
