@@ -141,4 +141,4 @@ class ProgramService:
                 ready = ReadyProgram(company_id, attempt, gateway, program.is_function, hot)
                 yield ready
             if ready.completed:
-                self.pool.replenish(program, store, worker)
+                self.pool.replenish(program, store, worker, hot=ready.hot)

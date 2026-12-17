@@ -141,15 +141,17 @@ class ProgramPool:
             self._retire(next(iter(self._idle)))
         self._idle[key] = self._start(program, store, worker)
 
-    def replenish(self, program: SandboxProgram, store: ProgramStore, worker: ProgramWorker) -> None:
-        """Запас получают программы с повторным спросом в пределах срока резерва."""
+    def replenish(
+        self, program: SandboxProgram, store: ProgramStore, worker: ProgramWorker, *, hot: bool,
+    ) -> None:
+        """Восполняем готовый резерв сразу, холодный старт прогреваем при повторном спросе."""
         now = asyncio.get_running_loop().time()
         key = program.program_id
         last = self._recent.pop(key, None)
         if len(self._recent) >= self._limit:
             del self._recent[next(iter(self._recent))]
         self._recent[key] = now
-        if last is not None and now - last <= self._ttl:
+        if hot or (last is not None and now - last <= self._ttl):
             self.warm(program, store, worker)
 
     @asynccontextmanager

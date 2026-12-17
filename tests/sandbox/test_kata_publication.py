@@ -186,13 +186,15 @@ public sealed partial class UserCode
     program = await service.publish(job, worker=worker, timeout=180)
     try:
         service.pool.warm(program, store, worker)
-        await service.pool.wait_ready(program.program_id)
-        async with service.reserve(program.program_id, store=store, worker=worker, timeout=30) as ready:
-            assert ready.hot
-            data = ProgramInput(args={}, state={"variables": {"request": unique_id}}, metadata={})
-            result = CodeExecutionResponse.model_validate(await ready.execute(data))
-            assert result.status == "completed"
-            assert result.result == unique_id
+        for request in (unique_id, f"{unique_id}-repeat"):
+            async with asyncio.timeout(45):
+                await service.pool.wait_ready(program.program_id)
+            async with service.reserve(program.program_id, store=store, worker=worker, timeout=30) as ready:
+                assert ready.hot
+                data = ProgramInput(args={}, state={"variables": {"request": request}}, metadata={})
+                result = CodeExecutionResponse.model_validate(await ready.execute(data))
+                assert result.status == "completed"
+                assert result.result == request
         await service.pool.drain()
         await asyncio.to_thread(check_idle, worker)
     finally:
