@@ -11,7 +11,7 @@
 # Этап 1: базовый образ (предсобранный, содержит весь Python-стек)
 # ============================================
 ARG BASE_IMAGE=linnex.cr.cloud.ru/agent-lab-base:latest
-FROM ${BASE_IMAGE} AS base-with-core
+FROM ${BASE_IMAGE} AS base-final
 ARG PIP_INDEX_URL=https://pypi-mirror.gitverse.ru/simple
 ARG NPM_REGISTRY=https://npm-mirror.gitverse.ru
 
@@ -19,14 +19,6 @@ ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 
-# Алиас стадии для совместимости с историческими ссылками (base-final FROM builder-all).
-FROM base-with-core AS builder-all
-
-# ============================================
-# Этап 4: base-final - общий образ со всем кодом
-# ============================================
-FROM builder-all AS base-final
-WORKDIR /app
 # GeoIP DB-IP Lite (CC-BY) лежит в репозитории: сборка не ходит на download.db-ip.com.
 RUN mkdir -p /app/data/geoip
 COPY core/geoip/dbip-country-lite-2026-11.csv.gz /app/data/geoip/dbip-country.csv.gz
@@ -69,11 +61,21 @@ COPY mobile/config/products.json ./mobile/config/products.json
 COPY apps/ ./apps/
 COPY scripts/ ./scripts/
 ENV TREE_SITTER_LANGUAGE_PACK_CACHE_DIR=/opt/sandbox/grammars
-# Прокси сборочной машины (buildx прокидывает HTTP(S)_PROXY в RUN) может запрещать
-# CONNECT к github.com — грамматики скачиваются напрямую, egress в образе и CI прямой.
-RUN env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u ALL_PROXY -u all_proxy \
-    python -c "from apps.sandbox.services.syntax import install_grammars; install_grammars()" \
-    && chmod -R a+rX /opt/sandbox/grammars
+# Архивы остаются в кэше BuildKit. В образ входят только парсеры установленной версии.
+RUN --mount=type=cache,id=linnex-tree-sitter,target=/var/cache/parsers,sharing=locked \
+    env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u ALL_PROXY -u all_proxy \
+    TREE_SITTER_LANGUAGE_PACK_CACHE_DIR=/var/cache/parsers python - <<'PYTHON'
+import shutil
+from pathlib import Path
+from tree_sitter_language_pack import cache_dir
+from apps.sandbox.services.syntax import install_grammars
+
+install_grammars()
+libs = Path(cache_dir())
+shutil.copytree(libs, Path("/opt/sandbox/grammars") / libs.relative_to("/var/cache/parsers"))
+PYTHON
+RUN --network=none chmod -R a+rX /opt/sandbox/grammars \
+    && python -c "from apps.sandbox.services.syntax import install_grammars; install_grammars()"
 COPY migrations/ ./migrations/
 COPY conf/ ./conf/
 COPY tests/ui/design-system/catalog.yaml ./tests/ui/design-system/catalog.yaml
