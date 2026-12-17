@@ -111,6 +111,7 @@ if [ "$(docker info --format '{{.HTTPProxy}}' 2>/dev/null || true)" = "http.dock
   BUILDX_PROXY_ARGS+=(
     --build-arg "HTTP_PROXY=http://http.docker.internal:3128"
     --build-arg "HTTPS_PROXY=http://http.docker.internal:3128"
+    --build-arg "NO_PROXY=pypi-mirror.gitverse.ru,npm-mirror.gitverse.ru"
   )
 fi
 

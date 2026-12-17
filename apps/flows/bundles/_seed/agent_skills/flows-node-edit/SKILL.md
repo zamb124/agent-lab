@@ -25,7 +25,7 @@ Do not patch flow-level fields, other nodes, resources, edges, or triggers here.
 ## Specialization by `node_type` / assistant branch
 
 - `llm_node`: prompt, model config, tools, `messages_filter`, mappings, `output_key`, `agent_skills`.
-- nested `flow`: nested flow contract, I/O mappings, state propagation.
+- For nested `flow` nodes, `flow_id` and `branch_id` inside `patch_json` select the child flow and its branch. Keep the parent flow, `target_branch_id` and selected node in the tool arguments. Read the node before requesting clarification.
 - `remote_flow`: A2A/external flow contract, payload mapping, errors.
 - `external_api`: HTTP contract, auth/config, request/response mapping.
 - `mcp`: server/tool selection, args, result mapping.
