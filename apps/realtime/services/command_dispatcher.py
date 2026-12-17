@@ -24,9 +24,10 @@ from datetime import UTC, datetime, timedelta
 import httpx2
 
 from apps.realtime.models.platform_event_log import PlatformEventLog
-from core.clients.service_client import ServiceClient, ServiceClientError
+from core.clients.service_client import NAMESPACE_HEADER, ServiceClient, ServiceClientError
 from core.config.models import RealtimeConfig
 from core.events.contract import EventDelivery, PlatformEvent, PlatformEventMeta
+from core.internal_context_headers import build_internal_context_headers
 from core.logging import get_logger
 from core.realtime.command_owners import owner_service_for_event_type
 from core.realtime.models import BusProcessingState
@@ -142,15 +143,21 @@ class CommandDispatcher:
         await self._post_owner(command, owner, deadline_at)
 
     async def _post_owner(self, command: PlatformEvent, owner: str, deadline_at: datetime) -> None:
+        actor = command.meta.actor_user_id
+        if not actor:
+            raise ValueError(f"Missing command actor for {command.event_id}")
         client = ServiceClient()
         path = f"/{owner}/api/internal/realtime/command"
         attempt: int = 0
         while (remaining := (deadline_at - utcnow()).total_seconds()) > 0:
             attempt += 1
             try:
+                headers = build_internal_context_headers(company_id=command.company_id, user_id=actor)
+                headers[NAMESPACE_HEADER] = command.meta.namespace
                 _ = await client.post(
                     owner,
                     path,
+                    headers=headers,
                     json=command.model_dump(mode="json"),
                     timeout=remaining,
                 )

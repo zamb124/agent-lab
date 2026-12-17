@@ -58,6 +58,18 @@ def _terminal(
 
 
 @pytest.mark.asyncio
+async def test_event_ingest_rejects_command_actor(
+    realtime_session_client: AsyncClient, unique_id: str, channel_payload: JsonObject,
+) -> None:
+    command = _command(f"e_actor_{unique_id}", "other", payload=channel_payload)
+    response = await realtime_session_client.post(
+        "/realtime/api/v1/internal/events", json=command.model_dump(mode="json"),
+    )
+    assert response.status_code == 400
+    assert "platform.event" in response.text
+
+
+@pytest.mark.asyncio
 async def test_inbound_ack_does_not_wait_for_execution(
     realtime_client_http: AsyncClient,
     channel_payload: JsonObject,

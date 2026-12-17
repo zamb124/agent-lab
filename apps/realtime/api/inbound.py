@@ -89,6 +89,8 @@ async def centrifugo_inbound(
 
 @router.post("/internal/events", response_model=PlatformEvent)
 async def ingest_platform_event(event: PlatformEvent, di: Di) -> PlatformEvent:
+    if is_command_event_type(event.type):
+        raise WsCommandError("ws_invalid_payload", "Commands require platform.event RPC", error_code="ws_invalid_payload")
     return await di.bus_service.ingest(event)
 
 
