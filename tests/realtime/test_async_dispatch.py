@@ -9,10 +9,18 @@ import pytest
 from httpx2 import AsyncClient
 
 from apps.realtime.services.bus_service import RealtimeBusService, command_timeout_seconds
+from core.di.platform import PlatformDi
 from core.events.contract import EventDelivery, PlatformEvent, PlatformEventMeta
 from core.realtime.models import BusProcessingState
 from core.types import JsonObject
 from tests.realtime.centrifugo_ws import connect_centrifugo, wait_platform_event
+from tests.sync.api._helpers import seed_namespace_via_repo
+
+
+@pytest.fixture
+async def channel_payload(frontend_di: PlatformDi, unique_id: str) -> JsonObject:
+    namespace = await seed_namespace_via_repo(frontend_di, "system", f"ns_{unique_id}")
+    return {"type": "topic", "namespace": namespace, "name": f"Ch{unique_id}"}
 
 
 def _command(event_id: str, user_id: str, *, payload: JsonObject | None = None) -> PlatformEvent:
@@ -52,6 +60,7 @@ def _terminal(
 @pytest.mark.asyncio
 async def test_inbound_ack_does_not_wait_for_execution(
     realtime_client_http: AsyncClient,
+    channel_payload: JsonObject,
     system_user_id: str,
     unique_id: str,
 ) -> None:
@@ -67,7 +76,7 @@ async def test_inbound_ack_does_not_wait_for_execution(
             "event_id": f"e_ack_{unique_id}",
             "type": "sync/channels/create_requested",
             "company_id": "system",
-            "payload": {"name": f"ack-{unique_id}"},
+            "payload": channel_payload,
             "meta": {"source": "ws"},
         },
         "meta": {"company_id": "system"},
@@ -88,6 +97,7 @@ async def test_inbound_ack_does_not_wait_for_execution(
 @pytest.mark.asyncio
 @pytest.mark.timeout(40)
 async def test_backstop_dispatches_stranded_received(
+    channel_payload: JsonObject,
     realtime_event_log: RealtimeBusService,
     auth_token_system: str,
     system_user_id: str,
@@ -95,16 +105,15 @@ async def test_backstop_dispatches_stranded_received(
 ) -> None:
     """Команда, застрявшая в received (крэш fast path), подхватывается backstop-сканером."""
     event_id = f"e_stranded_{unique_id}"
-    command = _command(event_id, system_user_id, payload={"name": f"stranded-{unique_id}"})
-    inserted = await realtime_event_log.insert_if_absent(
-        command,
-        processing_state=BusProcessingState.RECEIVED,
-        owner_service="sync",
-        deadline_at=datetime.now(timezone.utc) + timedelta(seconds=55),
-    )
-    if not inserted:
-        raise AssertionError(f"stranded command {event_id} already existed")
+    command = _command(event_id, system_user_id, payload=channel_payload)
     async with connect_centrifugo(auth_token_system) as ws:
+        inserted = await realtime_event_log.insert_if_absent(
+            command,
+            processing_state=BusProcessingState.RECEIVED,
+            owner_service="sync",
+            deadline_at=datetime.now(timezone.utc) + timedelta(seconds=55),
+        )
+        assert inserted
         terminal = await wait_platform_event(
             ws,
             type_="sync/channels/create_succeeded",
