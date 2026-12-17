@@ -37,22 +37,18 @@ RUN n=0; until uv pip install --python /opt/venv/bin/python --index-url "${PIP_I
 
 # Предсобранные библиотеки sandbox: под с readOnlyRootFilesystem не качает колёса на старте.
 # Каталоги читает uid 10001 (securityContext пода sandbox).
-RUN groupadd --system --gid 10001 sandbox \
+RUN --mount=type=cache,id=linnex-sandbox-uv,target=/var/cache/sdk-python,sharing=locked \
+    --mount=type=cache,id=linnex-sandbox-npm,target=/var/cache/sdk-node,sharing=locked \
+    groupadd --system --gid 10001 sandbox \
     && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin sandbox \
     && mkdir -p /opt/sandbox/python-site /opt/sandbox/node-modules \
-    && n=0; until uv pip install --python /opt/venv/bin/python --index-url "${PIP_INDEX_URL}" --target /opt/sandbox/python-site \
-        -r apps/sandbox/sdk/requirements.txt; do \
-         n=$((n + 1)); \
-         if [ "$n" -ge 5 ]; then exit 1; fi; \
-         sleep $((n * 15)); \
-       done \
-    && python -c "import hashlib, pathlib; src=pathlib.Path('apps/sandbox/sdk/requirements.txt').read_bytes(); pathlib.Path('/opt/sandbox/python-site/.requirements.sha256').write_text(hashlib.sha256(src).hexdigest())" \
+    && UV_HTTP_TIMEOUT=300 uv pip install --cache-dir /var/cache/sdk-python --link-mode copy \
+        --python /opt/venv/bin/python --index-url "${PIP_INDEX_URL}" --target /opt/sandbox/python-site \
+        -r apps/sandbox/sdk/requirements.txt \
     && cp apps/sandbox/sdk/package*.json /opt/sandbox/node-modules/ \
-    && n=0; until npm ci --ignore-scripts --prefix /opt/sandbox/node-modules --omit=dev --no-audit --no-fund --registry "${NPM_REGISTRY}" --replace-registry-host=npmjs; do \
-         n=$((n + 1)); \
-         if [ "$n" -ge 5 ]; then exit 1; fi; \
-         sleep $((n * 15)); \
-       done \
+    && npm ci --cache /var/cache/sdk-node --prefer-offline --ignore-scripts --prefix /opt/sandbox/node-modules \
+        --omit=dev --no-audit --no-fund --registry "${NPM_REGISTRY}" --replace-registry-host=npmjs \
+    && python -c "import hashlib, pathlib; src=pathlib.Path('apps/sandbox/sdk/requirements.txt').read_bytes(); pathlib.Path('/opt/sandbox/python-site/.requirements.sha256').write_text(hashlib.sha256(src).hexdigest())" \
     && python -c "import hashlib, pathlib; src=pathlib.Path('apps/sandbox/sdk/package.json').read_bytes()+pathlib.Path('apps/sandbox/sdk/package-lock.json').read_bytes(); pathlib.Path('/opt/sandbox/node-modules/.package.sha256').write_text(hashlib.sha256(src).hexdigest())" \
     && chmod -R a+rX /opt/sandbox
 
