@@ -8,7 +8,7 @@ import pytest
 
 
 def test_stack_port_overrides() -> None:
-    subprocess.run(
+    _ = subprocess.run(
         [
             sys.executable,
             "-c",
@@ -55,4 +55,4 @@ def test_preflight_refuses_running_controller() -> None:
         check=False,
     )
     assert result.returncode != 0
-    assert "pytest controller" in result.stderr
+    assert "Тестовый стек занят" in result.stderr

@@ -19,7 +19,7 @@ accept — исполнение возможно идёт, повтор запр
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import httpx2
 
@@ -95,7 +95,8 @@ class CommandDispatcher:
                 continue
             if row.deadline_at is None:
                 raise ValueError(f"Missing command deadline for {row.event_id}")
-            self.dispatch_new(row.platform_event(), row.deadline_at)
+            # Oxyde читает UTC из timestamp без tzinfo.
+            self.dispatch_new(row.platform_event(), row.deadline_at.replace(tzinfo=UTC))
             picked += 1
         if picked:
             logger.warning("realtime.dispatch.stranded", count=picked)
