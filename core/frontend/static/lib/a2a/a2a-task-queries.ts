@@ -9,11 +9,25 @@ export function historyHasUserMessage(history: unknown, messageId: string): bool
         isPlainRecord(item) && item.role === 'ROLE_USER' && item.messageId === messageId);
 }
 
-export async function acceptedTask(message: A2aUserMessage, request: RequestTask) {
+type Turn = Pick<A2aUserMessage, 'taskId' | 'contextId' | 'messageId'>;
+
+export function confirmsTurn(task: unknown, message: Turn): boolean {
+    return isPlainRecord(task) && task.id === message.taskId && task.contextId === message.contextId
+        && historyHasUserMessage(task.history, message.messageId);
+}
+
+export async function acceptedTask(message: Turn, request: RequestTask) {
     if (!message.taskId || !message.contextId) return null;
-    const { result } = await request(buildGetTaskBody(message.taskId));
-    if (!isPlainRecord(result) || result.id !== message.taskId || result.contextId !== message.contextId) return null;
-    return historyHasUserMessage(result.history, message.messageId) ? result : null;
+    try {
+        const { result } = await request(buildGetTaskBody(message.taskId));
+        if (!isPlainRecord(result) || result.id !== message.taskId || result.contextId !== message.contextId) {
+            throw new Error('flow-ui: GetTask returned a different task');
+        }
+        return confirmsTurn(result, message) ? result : null;
+    } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === -32001) return null;
+        throw error;
+    }
 }
 
 /** Сохраняем порядок создания с сервера. Повтор задачи либо курсора означает ошибку протокола. */
@@ -27,7 +41,7 @@ export async function* contextTasks(contextId: string, request: RequestTask) {
             throw new Error('flow-ui: ListTasks result.tasks must be an array');
         }
         for (const task of result.tasks) {
-            if (!isPlainRecord(task)) throw new Error('flow-ui: ListTasks task must be an object');
+            if (!isPlainRecord(task) || task.contextId !== contextId) throw new Error('flow-ui: ListTasks returned invalid context');
             if (typeof task.id !== 'string' || !task.id || taskIds.has(task.id)) {
                 throw new Error('flow-ui: ListTasks returned duplicate task');
             }

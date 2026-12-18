@@ -1,5 +1,6 @@
 import { isInternalProductNavigationUrl } from '../../utils/native-app-shell.js';
 import { clearMobileDrafts } from '../../utils/mobile-drafts.js';
+import { clearDeliveries } from '../../a2a/a2a-delivery.js';
 import { mobileShell, openMobileLogin, prepareMobileLogin } from '../../utils/mobile-shell.js';
 /**
  * Эффект auth.
@@ -184,6 +185,7 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                     headers: id ? { 'X-Push-Subscription-Id': id } : undefined,
                 });
                 if (mobileShell) clearMobileDrafts();
+                clearDeliveries();
                 forgetPushSubscription();
                 ctx.dispatch(CoreEvents.AUTH_LOGGED_OUT, null, { causation_id: event.id, source: 'http' });
                 if (typeof globalThis.window !== 'undefined' && globalThis.window.location) {

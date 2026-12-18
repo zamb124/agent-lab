@@ -382,6 +382,7 @@ describe('FlowUIClient.send', () => {
     it('sends a ui action, clears only the acted fields after the first state artifact, and keeps edits when no state arrives', async () => {
         const server = fakeServer();
         server.handlers.SendStreamingMessage = (params, init) => sseResponse([
+            submittedTaskFrame('t1', submittedMessage(params)),
             statusFrame('t1', 'TASK_STATE_WORKING', { contextId: String(prop(submittedMessage(params), 'contextId')) }),
             stateFrame('t1', { name: 'Ann' }, String(prop(submittedMessage(params), 'contextId'))),
             statusFrame('t1', 'TASK_STATE_COMPLETED', { contextId: String(prop(submittedMessage(params), 'contextId')) }),
@@ -397,6 +398,7 @@ describe('FlowUIClient.send', () => {
         expect(client.store.state).toEqual({ name: 'Ann' });
 
         server.handlers.SendStreamingMessage = (params, init) => sseResponse([
+            submittedTaskFrame('t2', submittedMessage(params)),
             statusFrame('t2', 'TASK_STATE_WORKING', { contextId: String(prop(submittedMessage(params), 'contextId')) }),
             statusFrame('t2', 'TASK_STATE_COMPLETED', { contextId: String(prop(submittedMessage(params), 'contextId')) }),
         ], init.signal);
@@ -453,6 +455,7 @@ describe('FlowUIClient.send', () => {
     it('continues an interrupted task with taskId and tails a task that is still working after the stream closed', async () => {
         const server = fakeServer();
         server.handlers.SendStreamingMessage = (params, init) => sseResponse([
+            submittedTaskFrame('t1', submittedMessage(params)),
             statusFrame('t1', 'TASK_STATE_WORKING', { contextId: String(prop(submittedMessage(params), 'contextId')) }),
         ], init.signal);
         const client = await openClient(server);
@@ -466,6 +469,7 @@ describe('FlowUIClient.send', () => {
         expect(client.store.taskRunning).toBe(false);
 
         server.handlers.SendStreamingMessage = (params, init) => sseResponse([
+            submittedTaskFrame('t1', submittedMessage(params)),
             statusFrame(String(prop(submittedMessage(params), 'taskId')), 'TASK_STATE_COMPLETED', { contextId: String(prop(submittedMessage(params), 'contextId')) }),
         ], init.signal);
         await client.send({ text: 'Ann', taskId: 't1' });
@@ -528,6 +532,7 @@ describe('FlowUIClient tail, cancel, context and share', () => {
     it('cancels only a running task and folds the CancelTask reply into the store', async () => {
         const server = fakeServer();
         server.handlers.SendStreamingMessage = (params, init) => sseResponse([
+            submittedTaskFrame('t1', submittedMessage(params)),
             statusFrame('t1', 'TASK_STATE_WORKING', { contextId: String(prop(submittedMessage(params), 'contextId')) }),
         ], init.signal);
         server.handlers.SubscribeToTask = (params, init) => sseResponse([], init.signal, { hang: true });
@@ -623,6 +628,13 @@ describe('FlowUIClient client-tools claim choreography', () => {
         });
     }
 
+    function toolRequest(message: Record<string, unknown>, signal: AbortSignal | undefined) {
+        return sseResponse([
+            submittedTaskFrame('t1', message),
+            clientToolsInterruptFrame('t1', String(message.contextId)),
+        ], signal);
+    }
+
     function claimResult(granted: boolean) {
         return jsonResponse({ granted, claimed_by: granted ? 'dev-1' : 'other', project_id: null });
     }
@@ -643,7 +655,7 @@ describe('FlowUIClient client-tools claim choreography', () => {
             return jsonResponse({ released: true });
         };
         server.handlers.SendStreamingMessage = (params, init) =>
-            sseResponse([clientToolsInterruptFrame('t1', String(submittedMessage(params).contextId))], init.signal);
+            toolRequest(submittedMessage(params), init.signal);
         const client = createClient({ clientTools: {
             deviceName: 'Mac',
             execute: async (_interrupt: unknown, _project: unknown, task: string, id: string) => {
@@ -821,8 +833,8 @@ describe('FlowUIClient client-tools claim choreography', () => {
         await client.open();
         server.handlers.SendStreamingMessage = (params, init) => {
             const message = submittedMessage(params);
-            if (message.taskId === undefined) {
-                return sseResponse([clientToolsInterruptFrame('t1', String(message.contextId))], init.signal);
+            if (server.rpcCalls('SendStreamingMessage').length === 1) {
+                return toolRequest(message, init.signal);
             }
             return sseResponse([statusFrame(String(message.taskId), 'TASK_STATE_COMPLETED', { contextId: String(message.contextId) })], init.signal);
         };
@@ -868,7 +880,7 @@ describe('FlowUIClient client-tools claim choreography', () => {
         await client.open();
         server.handlers.SendStreamingMessage = (params, init) => {
             const message = submittedMessage(params);
-            return sseResponse([clientToolsInterruptFrame('t1', String(message.contextId))], init.signal);
+            return toolRequest(message, init.signal);
         };
 
         await client.send({ text: 'запиши файл' });
@@ -909,7 +921,7 @@ describe('FlowUIClient client-tools claim choreography', () => {
             const event = wave <= 2
                 ? clientToolsInterruptFrame('t1', contextId, `c${wave}`)
                 : statusFrame('t1', 'TASK_STATE_COMPLETED', { contextId });
-            return sseResponse([event], init.signal);
+            return sseResponse([submittedTaskFrame('t1', submittedMessage(params)), event], init.signal);
         };
         await client.send({ text: 'two steps' });
         expect(order).toEqual(['claim', 'c1', 'claim', 'c2']);
@@ -942,7 +954,7 @@ describe('FlowUIClient client-tools claim choreography', () => {
         } });
         await client.open();
         server.handlers.SendStreamingMessage = (params, init) =>
-            sseResponse([clientToolsInterruptFrame('t1', String(submittedMessage(params).contextId))], init.signal);
+            toolRequest(submittedMessage(params), init.signal);
         await client.send({ text: 'сохрани' });
         page.dispatchEvent(new Event('pagehide'));
         expect(dig(acquired, 'lease_id')).toBeTruthy();
@@ -979,7 +991,7 @@ describe('FlowUIClient client-tools claim choreography', () => {
         } });
         await client.open();
         server.handlers.SendStreamingMessage = (params, init) =>
-            sseResponse([clientToolsInterruptFrame('t1', String(submittedMessage(params).contextId))], init.signal);
+            toolRequest(submittedMessage(params), init.signal);
         expect(await client.send({ text: 'секретное письмо' })).toBeNull();
         await flush();
         expect(server.rpcCalls('SubscribeToTask')).toHaveLength(1);
@@ -1013,7 +1025,7 @@ describe('FlowUIClient client-tools claim choreography', () => {
         await client.open();
         server.handlers.SendStreamingMessage = (params, init) => {
             const message = submittedMessage(params);
-            return sseResponse([clientToolsInterruptFrame('t1', String(message.contextId))], init.signal);
+            return toolRequest(message, init.signal);
         };
 
         server.handlers.SubscribeToTask = (_params, init) => sseResponse([], init.signal, { hang: true });
@@ -1048,8 +1060,8 @@ describe('FlowUIClient client-tools claim choreography', () => {
         await client.open();
         server.handlers.SendStreamingMessage = (params, init) => {
             const message = submittedMessage(params);
-            if (message.taskId === undefined || extra) {
-                return sseResponse([clientToolsInterruptFrame('t1', String(message.contextId))], init.signal);
+            if (server.rpcCalls('SendStreamingMessage').length === 1 || extra) {
+                return toolRequest(message, init.signal);
             }
             return sseResponse([statusFrame(String(message.taskId), 'TASK_STATE_COMPLETED', { contextId: String(message.contextId) })], init.signal);
         };

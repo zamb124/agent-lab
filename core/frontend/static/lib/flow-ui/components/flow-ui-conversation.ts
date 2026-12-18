@@ -387,9 +387,9 @@ export class FlowUIConversation extends LitElement {
         setTimeout(() => { this._copiedTaskId = ''; }, 1500);
     }
 
-    private _userFiles(files: A2aFileSource[], extraClass: string) {
+    private _userFiles(files: A2aFileSource[]) {
         if (files.length === 0) return nothing;
-        return html`<div class="files ${extraClass}">${files.map((file) => html`<span class="composer-file-chip">
+        return html`<div class="files user">${files.map((file) => html`<span class="composer-file-chip">
             ${flowUIGlyph('file-text', 12, this.host === null ? '' : this.host.platformUiOrigin)}${presentText(file.original_name)}
         </span>`)}</div>`;
     }
@@ -475,7 +475,7 @@ export class FlowUIConversation extends LitElement {
                     ? html`<div class="bubble user">${entry.text}</div>`
                     : html`<div class="bubble assistant"><div class="assistant-response fu-prose">${unsafeHTML(markdownToHtml(entry.text))}</div></div>`)
                 : turn.user ? html`${turn.user.text !== '' ? html`<div class="bubble user">${turn.user.text}</div>` : ''}` : ''}
-            ${turn.user ? this._userFiles(turn.user.files, 'user') : ''}
+            ${turn.user ? this._userFiles(turn.user.files) : ''}
             ${turn.activity.length > 0 ? activityChips(turn.activity, this._locale, this.host?.interface) : ''}
             ${turn.reasoning !== '' ? html`<details class="reasoning"><summary>${flowUIText(this._locale, 'reasoning')}</summary><pre>${turn.reasoning}</pre></details>` : ''}
             ${loggedAssistant ? nothing : this._assistant(turn)}
@@ -492,7 +492,7 @@ export class FlowUIConversation extends LitElement {
         if (pending === null) return nothing;
         return html`<article class="task" data-pending="true">
             ${pending.text !== '' ? html`<div class="bubble user">${pending.text}</div>` : ''}
-            ${this._userFiles(pending.files, 'user')}
+            ${this._userFiles(pending.files)}
             <div class="typing"><i></i><i></i><i></i></div>
         </article>`;
     }
@@ -587,7 +587,7 @@ export class FlowUIConversation extends LitElement {
                 <button type="button" aria-label=${flowUIText(locale, 'remove_file', { name: file.name })}
                     @click=${() => { this._files = this._files.filter((_: File, i: number) => i !== index); }}>${flowUIGlyph('close', 12, host.platformUiOrigin)}</button>
             </span>`)}</div>` : ''}
-            ${this._sendFailed ? html`<div class="bubble error" role="alert">${flowUIText(locale, 'composer_failed')}</div>` : nothing}
+            ${this._sendFailed || host.store.deliveryUnconfirmed ? html`<div class="bubble error" role="alert">${flowUIText(locale, 'composer_failed')}</div>` : nothing}
             ${remind ? html`<div class="attachment-note">
                 <span id="missing-files" role="status">${flowUIText(locale, filesAllowed ? 'composer_reattach' : 'composer_no_upload',
                     { count: String(this._missingFiles) })}</span>

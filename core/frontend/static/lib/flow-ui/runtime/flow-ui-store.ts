@@ -146,6 +146,7 @@ export class FlowUIStore {
     activeTaskId: string | null = null;
     revealTaskId: string | null = null;
     pending: PendingMessage | null = null;
+    deliveryUnconfirmed = false;
     streaming = false;
     offline = false;
     executingDevice: string | null = null;
@@ -296,6 +297,7 @@ export class FlowUIStore {
     /** Локальный ход пользователя до первого кадра Task. */
     setPending(pending: PendingMessage | null): void {
         this.pending = pending;
+        if (pending) this.deliveryUnconfirmed = false;
         this.emitChange();
     }
 
@@ -372,6 +374,7 @@ export class FlowUIStore {
         this._cancelFailedFor = null;
         this.executingDevice = null;
         this.pending = null;
+        this.deliveryUnconfirmed = false;
         this.state = {};
         this.edits = {};
         this.fieldErrors = new Set();

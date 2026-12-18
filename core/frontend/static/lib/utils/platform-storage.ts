@@ -38,6 +38,12 @@ export function storageRemove(key: string): void {
     globalThis.localStorage.removeItem(key);
 }
 
+/** Snapshot before deleting members so removal never skips the next key. */
+export function storageGroupKeys(group: string): string[] {
+    _assertKey(group);
+    return Object.keys(globalThis.localStorage).filter(key => key.startsWith(group + ':'));
+}
+
 function thrownMessage(err: unknown): string {
     if (err instanceof Error && err.message.length > 0) return err.message;
     throw new Error('storageGetJson: failure has no message');

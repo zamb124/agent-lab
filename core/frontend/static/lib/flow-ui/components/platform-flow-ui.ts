@@ -283,10 +283,6 @@ export class PlatformFlowUI extends LitElement {
         this.store.navigate(this.pageId);
     }
 
-    _fitsDocument() {
-        return this.editing === true || this.initialDocument !== null;
-    }
-
     async _start() {
         await this.updateComplete;
         if (!this.isConnected || this.editing || this.client) return;
@@ -314,6 +310,8 @@ export class PlatformFlowUI extends LitElement {
                 flowId: this.flowId,
                 embedId: this.embedId,
                 branchId: this.branchId,
+                deliveryProfile: this.sessionNavigation && !this.readonly && this.flowId
+                    ? chatProfileKey(this.baseUrl, this.companyId, this.userId, this.flowId, normalizeFlowUIBranchId(this.branchId)) : '',
                 getVariables: () => (typeof this.getExtraMetadataVariables === 'function' ? this.getExtraMetadataVariables() : null),
                 getBreakpoints: () => (typeof this.getBreakpoints === 'function' ? this.getBreakpoints() : null),
                 clientTools: this.clientToolsHandler,
@@ -683,7 +681,7 @@ export class PlatformFlowUI extends LitElement {
             throw new Error('platform-flow-ui: current page is missing');
         }
         const chromeMode = this._chromeMode();
-        const fitDocument = this._fitsDocument();
+        const fitDocument = this.editing || this.initialDocument !== null;
         const tabs = this.store.navigationPages;
         this.setAttribute('data-chrome', chromeMode);
         this.setAttribute('data-fit', fitDocument ? 'document' : 'viewport');

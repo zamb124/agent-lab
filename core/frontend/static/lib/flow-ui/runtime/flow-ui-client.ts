@@ -41,7 +41,8 @@ import {
 } from '../../a2a/a2a-stream.js';
 import { STATE_ARTIFACT_ID } from '../../a2a/constants.js';
 import type { A2aAccumulatedTask } from '../../a2a/a2a-task-accumulator.js';
-import { contextTasks, acceptedTask } from '../../a2a/a2a-task-queries.js';
+import { contextTasks, acceptedTask, confirmsTurn } from '../../a2a/a2a-task-queries.js';
+import { A2aDeliveries, type DeliveryReference } from '../../a2a/a2a-delivery.js';
 import { FlowUIStore, type ApplyFrameResult, type FlowUiDocument, type FlowUiInterfaceResponse, type FlowUiRecord } from './flow-ui-store.js';
 import { frameArtifactId, requireFrame, statusState } from './frame-readers.js';
 import { taskInterrupt } from './operator-handoff-from-task.js';
@@ -70,6 +71,7 @@ export type TurnVariablesProvider = () => TurnVariables | Promise<TurnVariables>
 
 export interface FlowUIClientOptions {
     baseUrl: string;
+    deliveryProfile?: string;
     flowId?: string;
     embedId?: string;
     branchId?: string | null;
@@ -106,6 +108,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 export class FlowUIClient {
+    private _deliveries: A2aDeliveries | null;
     private readonly _clientTools: ClientToolsHandler | null;
     private readonly _getLlmSelection: () => LLMSelection | null;
     private readonly _maxClientToolRounds: number;
@@ -135,6 +138,8 @@ export class FlowUIClient {
         };
         this.endpoint = a2aEndpointUrl(this.target);
         this.credentials = options.credentials === 'omit' ? 'omit' : 'include';
+        this._deliveries = options.deliveryProfile && !this.target.embedId && this.credentials === 'include'
+            ? new A2aDeliveries(options.deliveryProfile) : null;
         this.createdTasks = new CreatedTaskCatalog(this.target.baseUrl, this.credentials, () => this._headers(), () => {
             const viewer = this.store.interface?.viewer;
             return !this.disposed && !this.target.embedId && isPlainRecord(viewer) && viewer.auth_mode === 'platform' && viewer.can_interact === true;
@@ -209,29 +214,28 @@ export class FlowUIClient {
         return readSkillCatalog(raw, this._clientTools?.workspaceRevision?.());
     }
 
-    /**
-     * Interface с сервера (viewer, capabilities, look, документ); ``document`` — локальный
-     * документ редактора поверх серверного. Существующий ``contextId`` — replay Tasks;
-     * без него клиент создаёт новый: A2A принимает contextId от клиента.
-     */
+    /** Explicit session, interrupted delivery for this profile, or a new chat. */
     async open({ contextId = null, document = null }: { contextId?: string | null; document?: FlowUiDocument | null } = {}): Promise<FlowUIStore> {
         this.abortStream();
         this.stopTail();
-        const hydrateExisting = typeof contextId === 'string' && contextId !== '';
-        this.store.resetContext(hydrateExisting ? contextId : createProtocolId('context'));
-        this.store.setInterface(await this._interface());
+        const face = await this._interface();
         if (this.disposed) return this.store;
+        if (!isPlainRecord(face.viewer) || face.viewer.auth_mode !== 'platform' || face.viewer.can_interact !== true) this._deliveries = null;
+        const reference = this._deliveries?.pending(contextId);
+        const existing = contextId || reference?.contextId;
+        this.store.resetContext(existing ?? createProtocolId('context'));
+        this.store.setInterface(face);
         const tools = this._clientTools;
         if (tools?.deviceName && tools.leaseScope) {
             await this._leases().recover(tools.leaseScope(), tools.deviceName);
         }
         if (document !== null) this.store.setDocument(document);
-        if (hydrateExisting) await this.hydrate();
+        if (existing) await this.hydrate(reference);
         return this.store;
     }
 
     /** Последняя по порядку создания задача контекста может требовать подписки. */
-    async hydrate() {
+    async hydrate(reference?: DeliveryReference | null) {
         const contextId = this.store.contextId;
         if (contextId === null) throw new Error('flow-ui: hydrate requires contextId');
         for await (const task of contextTasks(contextId, body => this._request(body))) {
@@ -239,6 +243,15 @@ export class FlowUIClient {
             this.applyFrame({ result: { task } });
         }
         if (this.disposed || this.contextId !== contextId) return;
+        if (reference && this._deliveries) {
+            if (!confirmsTurn(this.store.task(reference.taskId), reference)) {
+                const task = await acceptedTask(reference, body => this._request(body));
+                if (this.disposed || this.contextId !== contextId) return;
+                if (task) this.applyFrame({ result: { task } });
+                else this.store.deliveryUnconfirmed = true;
+            }
+            this._deliveries.finish(reference);
+        }
         const last = this.store.orderedTasks().at(-1);
         if (last) {
             this.store.activeTaskId = last.id;
@@ -318,7 +331,7 @@ export class FlowUIClient {
         const pending = this.store.pending;
         if (!contextId || pending?.messageId !== messageId || contextId !== this.contextId) return false;
         this.store.setPending({ ...pending, checkingDelivery: true });
-        for (let attempt = 0; attempt < 3; attempt++) {
+        for (let attempt = 0; ; attempt++) {
             if (attempt && !this.store.offline) await sleep(400 * attempt, signal);
             await this.store.whenOnline(signal);
             try {
@@ -327,27 +340,28 @@ export class FlowUIClient {
                 this.applyFrame({ result: { task } });
                 return true;
             } catch (error) {
-                if (!(error instanceof A2aTransportError)) throw error;
+                if (!(error instanceof A2aTransportError) || attempt === 2) throw error;
             }
         }
-        return false;
     }
 
     private async _streamMessage(message: A2aUserMessage, signal: AbortSignal, fields: string[] = []) {
         let editsCleared = fields.length === 0;
         let accepted = false;
+        let reference: DeliveryReference | undefined;
         try {
             const body = buildSendMessageBody(message, await this._turnOptions());
             if (signal.aborted || this.disposed) return;
             const headers = await this._headers();
             if (signal.aborted || this.disposed) return;
+            if (this.store.pending?.messageId === message.messageId) reference = this._deliveries?.begin(message);
             await consumeA2AStream(
                 { url: this.endpoint, body, headers, credentials: this.credentials, signal },
                 (frame: unknown) => {
                     if (signal.aborted) return;
                     const record = requireFrame(frame);
                     const applied = this.applyFrame(record);
-                    if (applied?.changedTaskId) accepted = true;
+                    if (applied?.frameKind === 'task' && confirmsTurn(this.store.task(applied.changedTaskId), message)) accepted = true;
                     if (!editsCleared && applied?.frameKind === 'artifactUpdate'
                         && frameArtifactId(record) === STATE_ARTIFACT_ID) {
                         editsCleared = true;
@@ -360,11 +374,16 @@ export class FlowUIClient {
             }
         } catch (error) {
             if (signal.aborted && flowUIIsAbortError(error)) return;
-            if (!(error instanceof A2aTransportError) || signal.aborted) throw error;
-            if (!accepted && !await this._recoverDelivery(message, signal)) throw error;
+            if (signal.aborted) throw error;
+            if (!(error instanceof A2aTransportError)) throw error;
+            if (!accepted && !await this._recoverDelivery(message, signal)) {
+                if (reference && !signal.aborted) this._deliveries?.finish(reference);
+                throw error;
+            }
         } finally {
             if (this.store.pending?.messageId === message.messageId) this.store.setPending(null);
         }
+        if (reference && !signal.aborted) this._deliveries?.finish(reference);
     }
 
     /** Метаданные хода: ветка, переменные хоста, выбор модели и исполнитель локальных инструментов. */
